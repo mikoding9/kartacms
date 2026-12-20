@@ -1,0 +1,7 @@
+.idea/
+node_modules/
+dist/
+.venv/
+graphify-out/
+LICENSE
+packages/schemas/LICENSE
