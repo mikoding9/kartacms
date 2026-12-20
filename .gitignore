@@ -22,3 +22,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+
+# Graphify knowledge graph: built locally, not committed
+graphify-out/
