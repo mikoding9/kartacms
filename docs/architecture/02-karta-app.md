@@ -1,0 +1,144 @@
+# Components inside karta-app
+
+One process serves the admin SPA, the CMS API and tiles. The source is two packages, `server` (Hono) and `web` (React + Vite), each with its own dev server. In production they build into one `karta-app` image.
+
+## Role flag
+
+A role flag lets someone run tiles-only replicas later without a code split.
+
+| Value | Serves |
+|---|---|
+| `tiles` | `/ogc` and `/pub`: everything a map client needs |
+| `api` | `/api`, including the tile-token exchange endpoint, and the admin SPA |
+| `all` (default) | Everything |
+
+## Route prefixes
+
+Three prefixes, then the SPA fallback mounted last on `/*` (D-053).
+
+| Prefix | What it holds | Auth |
+|---|---|---|
+| `/api` | The admin API and the tile-token exchange | Session |
+| `/ogc` | Only what the OGC standards define: Tiles, Features, TileJSON beside them, and styles shaped like the OGC API Styles draft | Tile token, API key, or none for public content |
+| `/pub` | kartaCMS's own public delivery endpoints: assembled map styles, sprites, glyphs, the signed-URL redirect and the remote-layer proxy | Tile token, API key, or none for public content |
+
+## Request path
+
+Every request to the routes below passes through one **auth and permissions middleware**:
+
+- **Admin sessions** (better-auth) on `/api` and the admin SPA. In Milestone 1, every `/api` route that changes anything requires an admin.
+- **On `/ogc` and `/pub`**, with no database round trip (D-044):
+  - short-lived signed tile tokens, verified by signature and expiry only;
+  - API keys, for third-party clients such as QGIS, resolved through an in-memory cache of key hash → grants;
+  - signed URLs;
+  - anonymous access for public layers and maps.
+- **Admin sessions never go on the tile path.** The admin SPA and the shared map viewer exchange a session or key for a tile token under `/api`, and refresh it before it expires.
+
+The middleware identifies the caller and role. Permission rules are compiled into SQL filters further down.
+
+## Catalog cache
+
+The tile path reads layer configuration and mode, role permissions and row filters, map membership and visibility from an **in-memory catalog cache**.
+
+- It is invalidated by LISTEN/NOTIFY on catalog changes, with a short TTL (about 60 s) as a safety net.
+- LISTEN runs on its own direct connection; it does not work through a transaction-mode pooler.
+- Where correctness depends on the layer revision, it is not taken from the cache: live and cached modes resolve it in the same SQL statement that reads the tile.
+- `karta-app` and `karta-worker` both send the NOTIFY in the same transaction as any catalog write (D-049).
+- Revocation is therefore bounded, not instant: within the token lifetime (about 5 minutes) at worst, usually seconds.
+
+## Route groups and the service behind each
+
+| Routes | Service | What the service does |
+|---|---|---|
+| Auth routes (`/api`: login, logout, session, tile-token exchange) | better-auth, token service | Email and password login and sessions. Exchanges a session or an API key for a short-lived tile token; this is where the database lookup happens |
+| Admin routes (`/api`: layers, maps, basemaps, users, roles) | Schema registry | Introspects the PostGIS tables the app's role can read; keeps layers, maps, basemaps and metadata in the `karta` schema. New layers and maps are private, and new layers start in live mode with the starting style for their geometry type, read from the schemas package. The refresh action bumps a layer's revision |
+| Data routes (`/api` items, OGC Features on `/ogc`) | Data service | Read-only in version 1 (D-051): queries, with row rules as SQL filters in live mode |
+| Tile routes (`/ogc`: OGC Tiles, TileJSON) | Tile engine | Per layer: live `ST_AsMVT`, live with a cache keyed by layer revision and bounded by a maximum age, PMTiles/COG, or a proxied remote source |
+| Style routes (`/ogc`: styles shaped like OGC API Styles) and delivery routes (`/pub`: assembled map styles, sprites, glyphs) | Style service | Assembles each map's style on top of its basemap from stored styles; serves sprites and glyphs |
+| File redirect and proxy routes (`/pub`) | Tile engine | Checks permission and redirects to a fresh pre-signed URL; proxies remote layers when switched on |
+| File and job routes (`/api`: uploads, job status) | Job service | Records jobs, enqueues work including purges, signs upload URLs |
+| SPA fallback (`/*`, mounted last) | | Serves the admin SPA: map preview, style editor |
+
+The CMS item API and OGC Features are two URL shapes over the same data service.
+
+## Dependencies
+
+- All services use **PostgreSQL**, through Drizzle (D-039). Tile SQL is hand-written and runs through Drizzle's raw SQL.
+- `karta-app` connects as the `karta_app` role (D-047), which has no DDL. `statement_timeout` is set on each connection from configuration (D-050). Migrations run as `karta_owner`, under a PostgreSQL advisory lock.
+- The catalog cache holds one extra direct connection for LISTEN.
+- The tile engine and style service read **object storage**.
+- Only the job service talks to **Hatchet**.
+- Signing an upload URL is a local computation; it does not call storage.
+- Table, schema and column names from introspection are always quoted as identifiers.
+
+## Tile performance
+
+The framework does not decide tile speed. What does: the SQL (`ST_TileEnvelope`, zoom-dependent simplification, feature caps), connection pooling, and ETag and cache headers. Benchmark the live path against Martin as a baseline.
+
+## Auth
+
+better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside service.
+
+- Its tables live in the `karta` schema. Roles and permissions are kartaCMS tables, and each user has one role.
+- The first admin is created at first start from two env variables (email and password), and only if no user exists.
+- Tile tokens follow D-044. better-auth's JWT and API-key plugins are used if they fit; otherwise kartaCMS signs tokens itself.
+- The token-signing secret is one env value shared by all replicas. A second, previous value is accepted for verification only, so the secret can be rotated without invalidating live tokens.
+- OAuth/OIDC login comes after version 1, as another way to obtain a session.
+- Session cookies set the `Secure` flag only when the public app URL is HTTPS.
+
+## Diagram: components
+
+```mermaid
+flowchart TB
+  auth["Auth and permissions middleware<br/>sessions on /api; tile tokens, API keys on /ogc and /pub"]
+  cache["Catalog cache, in memory<br/>layers, permissions, map membership, API keys"]
+  subgraph routes["Route groups"]
+    r_auth["Auth routes<br/>login, tile-token exchange"]
+    r_admin["Admin routes"]
+    r_data["Data routes, read-only<br/>/api items, OGC Features"]
+    r_tile["Tile routes on /ogc<br/>OGC Tiles, TileJSON"]
+    r_style["Style routes on /ogc,<br/>styles, sprites, glyphs on /pub"]
+    r_file["File redirect and proxy on /pub"]
+    r_job["File and job routes"]
+    spa["SPA fallback, mounted last"]
+  end
+  subgraph services["Services"]
+    authsvc["better-auth, token service"]
+    registry["Schema registry"]
+    data["Data service"]
+    tile["Tile engine"]
+    s_style["Style service"]
+    job["Job service"]
+  end
+  pg[("PostgreSQL + PostGIS")]
+  s3[("S3-compatible storage")]
+  hatchet[["Hatchet"]]
+  remote["Remote server"]
+  auth -->|"reads, no round trip"| cache
+  auth --> r_auth
+  auth --> r_admin
+  auth --> r_data
+  auth --> r_tile
+  auth --> r_style
+  auth --> r_file
+  auth --> r_job
+  r_auth --> authsvc
+  r_admin --> registry
+  r_data --> data
+  r_tile --> tile
+  r_style --> s_style
+  r_file --> tile
+  r_job --> job
+  authsvc -->|"users, sessions, API keys"| pg
+  registry -->|"catalog, config, revision bumps"| pg
+  data -->|"queries"| pg
+  tile -->|"ST_AsMVT, tile cache, revision in the same statement"| pg
+  tile -->|"layer config, permissions"| cache
+  s_style -->|"styles as JSONB"| pg
+  job -->|"jobs table"| pg
+  pg -.->|"NOTIFY on catalog changes"| cache
+  tile -->|"range reads"| s3
+  s_style -->|"sprites, glyphs"| s3
+  job -->|"enqueues"| hatchet
+  tile -->|"proxied requests, when switched on"| remote
+```

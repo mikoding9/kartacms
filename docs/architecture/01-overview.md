@@ -1,0 +1,126 @@
+# Overview: context, containers and scope
+
+## Level 1: system context
+
+- **Admin / editor** (person): manages data, layers, styles, maps and users through the admin panel.
+- **Map clients and apps** (external systems): MapLibre, QGIS and custom apps that request tiles and features.
+- **kartaCMS** (the system): an open-source geospatial CMS.
+
+## Level 2: containers
+
+| Container | Kind | Technology | Responsibility |
+|---|---|---|---|
+| `karta-app` | We build | Hono, React + Vite SPA, Drizzle, better-auth | CMS API on `/api`, OGC Tiles and Features on `/ogc`, public delivery on `/pub`, self-hosted auth, admin SPA on `/` |
+| `karta-worker` | We build | Python, GDAL-based image | Ingest, reproject, build PMTiles and COG, exports, sprites, glyphs, cleanup |
+| PostgreSQL + PostGIS | Hard dependency | | User tables, the `karta` schema (kartaCMS's own data, jobs, tile cache), the `karta_data` schema (datasets loaded from uploads) |
+| S3-compatible storage | Hard dependency | RustFS by default | Uploads, PMTiles, COG, exports, sprite sheets, glyphs |
+| Hatchet | Hard dependency | Hatchet Lite by default | Task queue, retries, cron schedules |
+
+### Connections
+
+- Admin → `karta-app`: admin panel and `/api`.
+- Map clients → `karta-app`: tiles, TileJSON and features on `/ogc`; assembled map styles, sprites, glyphs, the signed-URL redirect and the remote-layer proxy on `/pub`.
+- Map clients → storage: range reads of public files, or of private files through a signed URL.
+- `karta-app` → PostgreSQL: CRUD on the `karta` schema, `ST_AsMVT`, tile cache, LISTEN for catalog changes. It connects as `karta_app` (D-047).
+- `karta-app` → storage: range reads, pre-signed URLs.
+- `karta-app` → Hatchet: enqueue jobs.
+- `karta-worker` → Hatchet: pulls queued and scheduled tasks.
+- `karta-worker` → PostgreSQL: loads data into `karta_data`, reads layers, writes job status, and writes the catalog rows for what it produces (layers, starting styles, builds). It connects as `karta_worker`.
+- `karta-worker` → storage: reads uploads, writes build artefacts.
+- Hatchet → PostgreSQL: its own database and role on the same server, with no access to the `karta` database.
+
+Both kartaCMS containers live in one monorepo: pnpm workspaces for the TypeScript side and uv for the worker.
+
+## Layer modes
+
+Each layer is served in one of three modes, chosen per layer.
+
+| Mode | Served from | Use |
+|---|---|---|
+| Live | PostGIS, `ST_AsMVT` on every request | Data that changes often. The default for a new layer. The only mode with row-level rules. |
+| Cached | PostGIS, with tiles kept in an unlogged table keyed by layer revision and rebuilt after a per-layer maximum age | Live data that is read much more than written |
+| Published | PMTiles (vector) or COG (raster) in object storage | Data that rarely changes |
+
+Row-level rules apply in live mode only. Switching a layer that has row rules to cached or published removes them, after an explicit confirmation, and fails closed: each affected role loses access unless the admin grants it whole-layer read (D-043, D-055).
+
+New layers and new maps are private by default (D-054).
+
+## Standards
+
+- **OGC API Tiles**: core, tileset and tilesets list, in the Web Mercator grid, vector tiles as MVT. TileJSON is served too, because MapLibre consumes it.
+  - Tile addresses use the OGC order `{tileMatrix}/{tileRow}/{tileCol}`, which is z/y/x.
+  - There is one tile endpoint. TileJSON's `tiles` template points at it, written `{z}/{y}/{x}`.
+- **OGC API Features**: Part 1 (WGS84 longitude/latitude by default), with other coordinate systems on request (Part 2).
+- **COG** for rasters. PMTiles is a kartaCMS extra beside the standard endpoints.
+- Run OGC's conformance test suites in CI: OGC API Tiles from Milestone 1, OGC API Features as soon as it exists.
+- Style URLs are shaped like the OGC API Styles draft, without claiming conformance.
+
+## Version 1 scope: spatial data publishing
+
+In version 1:
+
+- Register existing PostGIS tables as layers, with metadata
+- Upload files, which are loaded into `karta_data` and registered as layers
+- Vector layers served live, cached, or as PMTiles
+- Raster layers as COG, read directly by the browser
+- Remote layers, read directly or through an optional proxy
+- Maps: layers arranged on a vector or raster basemap
+- MapLibre styles with an editor, sprites and glyphs
+- Map preview in the admin panel
+- Sharing by map: public, API keys or signed URLs, with a public viewer page
+- Exports to download files
+
+Out of version 1:
+
+- Geometry editing in the browser (maybe after), and writing to user tables
+- Serving WMS and WMTS, and server-rendered map images. Clients that need WMS can run GeoServer or QGIS Server on the same database.
+- Tiles in grids other than Web Mercator
+- Multi-tenancy, a Helm chart, OAuth/OIDC login, SLD import and export
+
+## Projections
+
+Any coordinate system in. Web Mercator tiles out. Features in WGS84 by default, with other systems on request. Exports in a system the user picks.
+
+For a tile, transform the tile's bounding box into the table's own coordinate system and filter there, so the table's existing spatial index is used; only the matching rows are transformed to Web Mercator.
+
+## Tenancy
+
+Single-tenant: one install serves one organisation and one database. Teams inside it are separated by users, roles and map ownership. One role per user; there are no separate teams in version 1.
+
+A future hosted service starts as one install per customer, and may later share one bucket (a prefix per install) and one Hatchet (a tenant per install). To keep that possible: all configuration from the environment, a storage prefix per install, and no state that assumes a single database.
+
+## Diagram: system context
+
+```mermaid
+flowchart LR
+  admin["Admin / editor"]
+  clients["Map clients and apps<br/>MapLibre, QGIS, custom apps"]
+  karta["kartaCMS"]
+  admin -->|"manages"| karta
+  clients -->|"tiles, features"| karta
+```
+
+## Diagram: containers
+
+```mermaid
+flowchart LR
+  admin["Admin / editor"]
+  clients["Map clients and apps"]
+  subgraph kartacms["kartaCMS"]
+    app["karta-app<br/>Hono + React SPA"]
+    worker["karta-worker<br/>Python + GDAL"]
+  end
+  pg[("PostgreSQL + PostGIS<br/>schemas karta, karta_data")]
+  s3[("S3-compatible storage<br/>RustFS by default")]
+  hatchet[["Hatchet Lite"]]
+  admin -->|"admin panel, /api"| app
+  clients -->|"tiles and features on /ogc, styles and assets on /pub"| app
+  clients -->|"range reads"| s3
+  app -->|"SQL as karta_app: CRUD, ST_AsMVT, tile cache, LISTEN"| pg
+  app -->|"range reads, pre-signed URLs"| s3
+  app -->|"enqueue jobs"| hatchet
+  worker -->|"pulls tasks"| hatchet
+  worker -->|"SQL as karta_worker: loads data into karta_data, job status, catalog rows"| pg
+  worker -->|"reads uploads, writes builds"| s3
+  hatchet -->|"own database and role"| pg
+```

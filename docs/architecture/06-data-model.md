@@ -1,0 +1,120 @@
+# Data model: the karta schema
+
+A first draft of the tables kartaCMS owns. They all live in the `karta` schema and are declared with Drizzle (D-039). The user's PostGIS tables are registered, never altered. Field lists show the columns that carry the design, not every column.
+
+`layers` is the hub: almost everything else points to it.
+
+## Schemas and roles
+
+| Schema | Holds | Owner |
+|---|---|---|
+| `karta` | kartaCMS's own records: the tables below | `karta_owner` |
+| `karta_data` (name configurable) | Tables created from uploaded files (D-048) | `karta_owner`; only `karta_worker` may create tables in it |
+| The user's schemas (`public` and others) | The user's own tables, registered as layers | The user. kartaCMS reads only what the database owner has granted to `karta_app` and `karta_worker` (D-047) |
+
+Introspection lists tables in every schema the app's role can read, and skips `karta`.
+
+## Access
+
+| Table | Key columns |
+|---|---|
+| `users`, `sessions`, `accounts`, `verifications` | Managed by better-auth (D-045); the exact table set follows its schema and plugins. `users` adds kartaCMS's own columns: role_id → roles, status |
+| `roles` | id, name, is_admin |
+| `permissions` | id, role_id → roles, layer_id → layers, action (read, export; write is reserved for after version 1, D-051), row_filter (JSONB, live mode only) |
+| `api_keys` | id, user_id → users, key_hash, scopes (may name a map), expires_at. Provided by better-auth's API-key plugin if it fits D-044 |
+
+- One role per user, as in Directus. Roles are the application-level groups; there are no separate teams in version 1.
+- The first admin is created at first start from env variables, only if no user exists.
+- `row_filter` can be set only while the layer is in live mode. Switching the layer to cached or published fails closed (D-055): each permission with a row filter is deleted, so the role loses access to the layer, unless the admin explicitly grants that role whole-layer read in the same step (the row filter is then cleared instead).
+
+## Catalog
+
+| Table | Key columns |
+|---|---|
+| `layers` | id, slug, kind (vector, raster), source type (PostGIS table, upload, remote), source (schema, table, geometry column, SRID, primary key), mode (live, cached, published; new layers start live), revision, cache_max_age (cached mode), visibility (public, private; private by default), metadata (title, description, attribution, licence, extent, zoom range), current_build_id → builds (nullable), default_style_id → styles (nullable) |
+| `builds` | id, layer_id → layers, format (pmtiles, cog), storage_key (never reused), status, size, created_at, superseded_at (deleted after the grace period of D-052) |
+| `styles` | id, layer_id → layers, name, spec (JSONB, MapLibre style rules for this layer) |
+| `remote_sources` | layer_id → layers, protocol, url_template, proxy (off by default), rewrite rules (headers, path, query string), secret (encrypted) |
+
+- A registered table needs a primary key and a geometry column with a known SRID. Views are read-only.
+- A layer from an upload points at its table in `karta_data`. The worker inserts that layer and its starting style in the same transaction that completes the ingest job (D-049). Deleting such a layer may drop the table, through a worker task. Deleting the layer of a registered user table never touches the table.
+- A new layer gets the starting style for its geometry type. The starting styles are JSON files in the shared schemas package, read by both `karta-app` and `karta-worker`.
+- `revision` is bumped, in the same transaction as the change, by exactly three things: a re-ingest, a change to layer configuration that alters tile contents, and the refresh action (D-042, D-051).
+- `default_style_id` and `current_build_id` are both nullable, with no deferrable constraints. A layer is created first, then its default style, then the pointer is set, all in one transaction.
+- Remote protocols in version 1: raster XYZ tiles, WMS, vector tiles by URL or TileJSON, and PMTiles or COG by URL.
+- With the proxy off, a URL template may not contain a secret.
+- Only admins can create or edit a proxied remote layer.
+
+## Maps
+
+| Table | Key columns |
+|---|---|
+| `maps` | id, slug, title, description, owner_id → users, basemap_id → basemaps, visibility (public, private; private by default), view (centre, zoom) |
+| `map_layers` | map_id → maps, layer_id → layers, style_id → styles (empty: the layer's default), position, visible, opacity |
+| `basemaps` | id, name, type (vector style, raster tiles), url, attribution, is_default |
+
+- A map is a first-class entity with an owner, like a project, and is what people share.
+- A style belongs to a layer. Each layer has a default. `map_layers` picks which style a map uses.
+- **Permission follows the map**: sharing a map grants read access to its layers, for requests made through that map only. `maps.visibility` covers public maps, and an API key's scope can name a map. A map-scoped tile token names the map, and the tile engine checks the layer belongs to it (D-044).
+- A default basemap must always exist. The install seeds OpenFreeMap Liberty (the default), Positron and Dark from a small JSON file (D-046). An env variable can point at a replacement file. Seeding happens only when the `basemaps` table is empty.
+
+### How a map's style document is assembled
+
+`karta-app` builds the full MapLibre style for a map and serves it on `/pub` (D-053):
+
+- A **vector basemap** is a remote style. It is fetched, cached, and used as the base document, so its glyph address and fonts are used, and the kartaCMS sprite is added beside its own.
+- A **raster basemap** is a tile URL placed at the bottom of the document.
+- The map's own sources and drawing rules are appended in `map_layers` order.
+- With a vector basemap, the style editor offers the fonts that basemap's style uses. With a raster basemap or none, it offers kartaCMS's bundled and uploaded fonts.
+- Uploaded fonts cannot be combined with a vector basemap yet.
+
+The layer preview uses the same assembly with the default basemap and one layer. It needs a basemap, but not a saved map.
+
+## Map assets
+
+| Table | Key columns |
+|---|---|
+| `sprite_sets` | id, name, storage_key, revision |
+| `icons` | id, sprite_set_id → sprite_sets, name, storage_key (SVG) |
+| `fonts` | id, family, storage_prefix, built_in |
+
+## Operations
+
+| Table | Key columns |
+|---|---|
+| `jobs` | id, type, status, progress, layer_id → layers (optional), payload and result (JSONB), error, hatchet_run_id, created_by → users |
+| `uploads` | id, storage_key, filename, size, content type, status, uploaded_by → users |
+| `exports` | id, layer_id → layers, format, storage_key, expires_at |
+| `tile_cache` (unlogged) | layer_id → layers, revision, z, y, x (together the key), tile (bytes), etag (hash of the bytes), created_at |
+
+The tile cache is unlogged because tiles can always be regenerated. It is emptied after a crash, which is acceptable for a cache. drizzle-kit cannot declare an unlogged table, so it is created in a hand-written SQL migration. A tile older than its layer's `cache_max_age` is rebuilt on its next request.
+
+## Diagram: relationships
+
+```mermaid
+erDiagram
+  roles ||--o{ users : "has"
+  roles ||--o{ permissions : "grants"
+  layers ||--o{ permissions : "is protected by"
+  users ||--o{ api_keys : "owns"
+  users ||--o{ sessions : "has"
+  users ||--o{ accounts : "has"
+  layers ||--o{ builds : "has"
+  layers ||--o{ styles : "has"
+  layers |o--o| builds : "current build (nullable)"
+  layers |o--o| styles : "default style (nullable)"
+  layers ||--o| remote_sources : "may have"
+  maps ||--o{ map_layers : "contains"
+  layers ||--o{ map_layers : "appears in"
+  styles ||--o{ map_layers : "is chosen by"
+  basemaps ||--o{ maps : "is used by"
+  users ||--o{ maps : "owns"
+  sprite_sets ||--o{ icons : "contains"
+  layers ||--o{ jobs : "is the subject of"
+  users ||--o{ jobs : "created"
+  users ||--o{ uploads : "uploaded"
+  layers ||--o{ exports : "has"
+  layers ||--o{ tile_cache : "has"
+  fonts
+  verifications
+```

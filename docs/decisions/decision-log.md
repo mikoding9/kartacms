@@ -1,0 +1,317 @@
+# Decision log
+
+Each entry is a decision made during design, with its reason. Add new entries at the end; when one is reversed, mark it superseded and link the entry that replaces it, do not delete it.
+
+Status of every entry: **accepted**, December 2026, unless the entry says it is superseded.
+
+## Product and licence
+
+**D-001. kartaCMS is an open-source geospatial CMS; version 1 is about publishing spatial data.**
+Reason: a narrow first version that does one job well. Editing and analysis come later.
+
+**D-002. The server is AGPL-3.0. Client SDKs and JSON Schemas are MIT.**
+Reason: AGPL keeps the project open source while requiring anyone who hosts a modified version to publish their changes, which protects a future hosted service. Geospatial users are used to copyleft. MIT on SDKs and schemas means integrating never raises a licence question.
+
+**D-003. Outside contributors sign a CLA (licence grant), through a bot on their first pull request. The core will stay under an OSI-approved licence.**
+Reason: a CLA keeps open the option of selling a commercial licence to organisations that cannot use AGPL, and it is close to impossible to add later. The public commitment answers the trust concern a CLA raises.
+
+## System shape
+
+**D-004. Two deployables in one monorepo: `karta-app` (Hono backend that also serves the React + Vite admin SPA) and `karta-worker` (Python).**
+Reason: the fewest moving parts that still keep heavy geospatial processing out of the request path.
+
+**D-005. PostgreSQL + PostGIS is a hard dependency.**
+
+**D-006. The S3 protocol is a hard dependency; RustFS is the default store.**
+Reason: RustFS is Apache-2.0 and reached general availability in September 2026. kartaCMS depends only on a small S3 feature set (range GET, multipart upload, pre-signed URLs, CORS, ETags), so the default stays cheap to change. Test against more than one store.
+
+**D-007. Hatchet is a hard dependency, with Hatchet Lite as the default. There is no orchestrator abstraction.**
+Reason: it suits a TypeScript API handing jobs to Python workers and can run on Postgres alone. An abstraction layer brought no real benefit. Temporal was rejected as too heavy a model for this kind of job.
+
+**D-008. kartaCMS keeps its own `jobs` table as the record of what happened; Hatchet runs the work.**
+Reason: the admin panel needs job history tied to layers, users and permissions, and Hatchet's own run history is retention-limited.
+
+**D-009. The tile path is built into `karta-app`, not delegated to a separate tile server.**
+Reason: injecting per-role and per-row permissions into the tile query is the CMS's real value. Benchmark against Martin as a baseline.
+
+<a id="d-010"></a>
+**D-010. Routes: `/api` for the CMS API, `/ogc` for standards endpoints, SPA fallback mounted last. A role flag (`all`, `api`, `tiles`; default `all`) allows tiles-only replicas later.**
+*Partly superseded by [D-053](#d-053): there are three prefixes, `/api`, `/ogc` and `/pub`, and D-053 defines what each role-flag value serves.*
+
+<a id="d-011"></a>
+**D-011. Job payloads are defined once as JSON Schema; TypeScript and Python types are generated from it.**
+Reason: it is the one place the two languages meet, and hand-written copies drift.
+
+## Data and serving
+
+**D-012. Introspection from day one. kartaCMS registers existing PostGIS tables and never alters them; its own data lives in the `karta` schema.**
+Reason: teams that already have data in PostGIS are the strongest draw. A registered table needs a primary key and a geometry column with a known SRID; views are read-only.
+*See also [D-048](#d-048): datasets loaded from uploads live in a separate `karta_data` schema.*
+
+**D-013. Three layer modes, chosen per layer: live (`ST_AsMVT`), cached, and published (PMTiles or COG). A new layer starts in live mode.**
+Reason: most datasets are edited for a while and then go quiet. Live needs no build, so a new layer is visible at once.
+
+<a id="d-014"></a>
+**D-014. The tile cache is an unlogged PostgreSQL table keyed by layer revision. A write bumps the revision in the same transaction.**
+Reason: no extra cache service. Stale tiles become unreachable immediately, so purging is only about reclaiming space.
+*See also [D-042](#d-042): edits made outside kartaCMS, the refresh action, and the maximum age of cached tiles.*
+*Partly superseded by [D-051](#d-051): kartaCMS does not write to user tables in version 1. The revision is bumped by a re-ingest, a layer configuration change that alters tile contents, or the refresh action.*
+
+<a id="d-015"></a>
+**D-015. Tile-cache purge is a worker task with two triggers: `karta-app` after a write, and a Hatchet schedule as a sweep. Cleanup of old builds and expired exports runs on the same schedule and finds files by query.**
+*Partly superseded by [D-051](#d-051): the purge follows a revision bump, not a write. See [D-052](#d-052) for the grace period before superseded builds are deleted.*
+
+**D-016. Published builds get a storage key that is never reused; publishing swaps a pointer in Postgres.**
+Reason: no dependence on bucket versioning, and safe caching.
+
+**D-017. Rasters are COG, read directly by the browser through a MapLibre COG protocol. The worker writes a Web Mercator COG and keeps the original upload. Raster PMTiles are optional.**
+Reason: no server-side raster tiling is needed.
+
+<a id="d-018"></a>
+**D-018. Private PMTiles and COG are read through short-lived S3 pre-signed URLs, reached through a redirect endpoint: the style holds a stable `karta-app` address that checks permission and redirects to a fresh signed URL. A layer with row-level rules cannot be published as PMTiles.**
+Reason: signed URLs keep the app out of the data path. A signed URL grants the whole file, so row rules can only apply to the live modes. The redirect means a long-lived style never contains an expired URL, and it works in third-party clients, which cannot refresh a URL themselves. Test early that the PMTiles and COG protocols keep their `Range` header across the redirect.
+*Partly superseded by [D-043](#d-043): the last sentence of the decision, and "the live modes" in the reason, no longer hold. Row rules apply in live mode only, and a layer with row rules can be published: the switch removes its rules. The rest of D-018 stands.*
+
+**D-019. Projections: any coordinate system in; Web Mercator tiles out; features in WGS84 by default with others on request; exports in a system the user picks.**
+
+<a id="d-020"></a>
+**D-020. Auth is in-house from the start: sessions for admins, stateless tokens or signed URLs on the tile path. OAuth/OIDC comes later.**
+Reason: tile requests must be verifiable without a database lookup.
+*Superseded by [D-045](#d-045) (auth with better-auth) and [D-044](#d-044) (what "without a database lookup" means on the tile path).*
+
+## Worker
+
+**D-021. The worker image is based on the GDAL image, with tippecanoe, spreet and build_pbf_glyphs added.**
+Reason: per-format Python libraries wrap GDAL anyway and conflict with each other; a CMS cannot choose its input formats. Tippecanoe generalises vector tiles better at low zooms.
+
+<a id="d-022"></a>
+**D-022. Eight worker tasks in version 1: vector ingest, vector tile build, raster processing, export, tile-cache purge, cleanup, sprite build, glyph build.**
+*Partly superseded by [D-049](#d-049): dropping a `karta_data` table is a ninth task.*
+
+## Styling, maps and sharing
+
+<a id="d-023"></a>
+**D-023. The MapLibre style specification is the native styling format, stored as JSONB and edited in the admin panel. SLD import and export come later.**
+Reason: it is what vector tile clients consume. The OGC styling standards that would replace SLD are still drafts.
+
+**D-024. Sprites are built with spreet from SVG icons uploaded in the admin panel, and stored in object storage.**
+
+<a id="d-025"></a>
+**D-025. Glyphs are self-hosted: a default set of open fonts ships with `karta-app`, and a worker task builds glyphs from uploaded fonts.**
+Reason: a fresh install renders labels with no third-party key.
+*Reason partly superseded by [D-046](#d-046): labels need no third-party key only for maps with a raster basemap or none. A vector basemap brings its provider's glyphs. The decision itself stands.*
+
+**D-026. A map is a first-class entity with an owner, and is the unit of sharing. Permission follows the map: sharing a map grants read access to its layers, for requests made through that map only.**
+Reason: owners manage permissions in one place.
+
+**D-027. A style belongs to a layer; each layer has a default; `map_layers` picks which style a map uses. A new layer gets a starting style automatically.**
+Reason: follows GeoServer and GeoNode. The default serves the layer preview and single-layer clients; two maps can reuse one style.
+
+**D-028. Basemaps have their own table. A vector basemap is a remote style used as the base of the map's style document, so its fonts are used; a raster basemap is a tile URL at the bottom. Uploaded fonts cannot be combined with a vector basemap yet.**
+Reason: this matches how people already use free basemaps. A MapLibre style has one glyph address, so fonts follow the basemap.
+
+**D-029. Remote layers are described in `remote_sources`. Version 1 accepts raster XYZ tiles, WMS, vector tiles by URL or TileJSON, and PMTiles or COG by URL.**
+
+**D-030. Proxying remote layers through `karta-app` is off by default and switched on per layer. The proxy can rewrite headers, the URL path or the query string, fills in an encrypted secret, applies kartaCMS permissions, and refuses internal addresses. Only admins can create or edit a proxied remote layer.**
+Reason: it hides keys, removes cross-origin problems and puts remote layers under kartaCMS permissions, at the cost of bandwidth and a server-side request forgery risk that must be guarded.
+
+**D-031. The layer preview draws the layer over the default basemap; it needs a basemap but not a saved map. A default basemap must always exist.**
+
+<a id="d-032"></a>
+**D-032. Version 1 includes a public viewer page for shared maps. Maps is the home screen of the admin panel. One role per user.**
+
+## Scope
+
+**D-033. Out of version 1: geometry editing in the browser, serving WMS and WMTS, server-rendered map images, tiles in grids other than Web Mercator.**
+Reason: all of the WMS and WMTS work hinges on a server-side renderer, which is a large addition. Clients that need WMS can run GeoServer or QGIS Server on the same database. A renderer is far-future work and is not planned.
+
+**D-034. Single-tenant: one install per organisation and database. A hosted service starts as one install per customer.**
+Reason: kartaCMS registers tables the user already owns, so a tenant is naturally a database, not a column.
+
+## Deployment
+
+**D-035. Version 1 ships one Compose file with profiles, and no Helm chart. Production uses Caddy for TLS with two hostnames, one for the app and one for storage.**
+Reason: early adopters will find their own way onto other platforms; a Helm chart is a maintenance commitment.
+
+<a id="d-036"></a>
+**D-036. Local development uses plain HTTP. By default Compose runs the dependencies and the worker, and the `karta-app` dev servers run on the host with Vite's dev proxy. An app profile adds the `karta-app` container and Caddy for a production-like check.**
+Reason: running a stale `karta-app` container beside the dev server puts two versions of the app on one database.
+*Superseded by [D-040](#d-040): there is no app profile. The production-like check is the `prod` profile with a localhost env file. Plain HTTP and the dev servers on the host still hold.*
+
+## Tooling
+
+**D-037. The monorepo uses pnpm workspaces for TypeScript and uv for Python.**
+Reason: both are fast and need little configuration; a heavier monorepo tool is not needed yet.
+
+**D-038. Graphify is used from day one to give coding agents a knowledge graph of the repository.**
+Reason: an agent that can query how files, schemas and documents connect spends less effort searching. The design documents are part of the graph's input.
+
+## Decisions from the Milestone 1 plan review
+
+<a id="d-039"></a>
+**D-039. Drizzle is used for all database access from TypeScript, and drizzle-kit for migrations.**
+- All kartaCMS tables are declared in the `karta` schema.
+- Tile SQL stays hand-written and runs through Drizzle's raw SQL.
+- What drizzle-kit cannot generate (the unlogged `tile_cache` table, roles and grants, extensions) goes in hand-written SQL migration files in the same migration sequence.
+- The migration run holds a PostgreSQL advisory lock, so several replicas can start at once.
+
+Reason: one TypeScript declaration of the schema gives typed queries and generated migrations, and better-auth's Drizzle adapter ([D-045](#d-045)) keeps its tables in the same schema and migration sequence. Tile SQL is performance-critical and PostGIS-specific, so it is written by hand.
+
+<a id="d-040"></a>
+**D-040. One Compose file with two profiles, `dev` and `prod`. Supersedes [D-036](#d-036).**
+- No profile (always start): PostgreSQL + PostGIS, RustFS and Hatchet Lite. Their ports are published on a bind address taken from an env variable, `127.0.0.1` by default.
+- `dev`: `karta-worker-dev`, built from the worker's dev target with the source mounted and auto-reload. The `karta-app` dev servers run on the host with Vite's proxy.
+- `prod`: `karta-app` and `karta-worker` from built images, and Caddy. Only Caddy publishes 80 and 443 publicly.
+- `karta-worker-dev` and `karta-worker` share their common configuration (a YAML anchor or `extends`), so they cannot drift.
+- The production-like local check is the `prod` profile with a localhost env file. Caddy serves `http://app.localhost` and `http://storage.localhost` over plain HTTP, and the two public-URL settings point at those. There is no third mode.
+- Never start both profiles together.
+
+Reason: Compose profiles can only add services; they cannot remove ports or mounts. Localhost-only ports are harmless in production on one machine, so each dependency needs only one definition. The pre-release check runs the built images, which are what gets released. Two workers with different code must never pull from the same queue.
+
+<a id="d-041"></a>
+**D-041. The admin SPA uses React, Tailwind CSS, Base UI, react-icons, Zustand, SWR, wouter and MapLibre GL JS.**
+"Base UI" is the unstyled component library at base-ui.com, styled with Tailwind. It is not the npm package `baseui`, which is Uber's Base Web. Check the current package name in the Base UI docs before installing.
+Reason: small libraries that each do one job. Base UI provides accessible components without imposing a look, and Tailwind supplies the look. Zustand, SWR and wouter cover client state, server data and routing without a framework. MapLibre GL JS is the client the style format targets ([D-023](#d-023)).
+
+<a id="d-042"></a>
+**D-042. Edits made outside kartaCMS reach clients within a bounded time. Extends [D-014](#d-014).**
+- Live mode: the ETag is a hash of the tile bytes, not the layer revision.
+- A "refresh" action bumps a layer's revision. It is a button in the layer detail and an API endpoint, so a user's own load script can call it after changing data.
+- Cached mode: each cached layer has a maximum age. A cached tile older than that is rebuilt on its next request.
+- A change to layer configuration that alters tile contents bumps the revision, as a write does.
+- No triggers on user tables: rule 1 stands.
+
+Reason: kartaCMS registers tables that people keep editing with their own tools, and it cannot see those writes without altering the tables. A revision-based ETag or a cache that never expires would hide such edits indefinitely.
+*Partly superseded by [D-051](#d-051): "as a write does" no longer applies, because the data service is read-only in version 1.*
+
+<a id="d-043"></a>
+**D-043. Row-level rules apply in live mode only. Partly supersedes [D-018](#d-018).**
+- Cached and published layers support layer-level permission only. The tile cache key stays layer + revision + z/y/x.
+- A layer with row rules can be switched to cached or published, and the switch removes its row rules:
+  - Only admins can make the switch.
+  - The admin panel lists the rules that will be removed and asks for confirmation.
+  - The API refuses the switch unless the request says explicitly that the rules may be dropped.
+- A row rule cannot be added to a layer while it is cached or published; the admin panel says why.
+- Switching back to live does not restore the removed rules.
+
+Reason: a cached tile is shared by every caller, and a signed URL grants the whole file, so neither can respect row rules. Removing the rules widens who can see which rows, so it has to be an explicit choice.
+*Partly superseded by [D-055](#d-055): removing a row rule takes the role's access to the layer away. It does not widen the role to the whole layer.*
+
+<a id="d-044"></a>
+**D-044. The tile path makes no extra database round trip for auth or catalog data. Refines [D-020](#d-020).**
+1. Token verification is cryptographic only: signature and expiry, no lookup.
+2. Catalog data (layer configuration and mode, role permissions and row filters, map membership, visibility) comes from an in-memory cache. It is invalidated by LISTEN/NOTIFY on catalog changes, with a short TTL (about 60 s) as a safety net for missed notifications. LISTEN needs its own direct connection; it does not work through a transaction-mode pooler.
+3. The layer revision does not come from the cache where correctness depends on it. Live and cached modes already query PostgreSQL for the tile, so the revision is resolved in that same statement (a join to `karta.layers`).
+4. Tile tokens are short-lived signed tokens (about 5 minutes) carrying subject, role, scope (a map id or layer ids) and expiry. An exchange endpoint under `/api` turns an admin session or an API key into a tile token; that is where the database lookup happens. First-party clients (the admin SPA, the shared map viewer) refresh the token before it expires.
+5. API keys are also accepted directly on the tile path, for third-party clients such as QGIS that cannot do the exchange. They are resolved through an in-memory cache of key hash → grants with a short TTL (about 60 s), invalidated by NOTIFY on revoke.
+6. Admin sessions never go on the tile path. The SPA always uses an exchanged tile token.
+7. Revocation is bounded, not instant. A revoked key or changed permission takes effect within the token lifetime at worst (about 5 minutes), and usually within seconds through NOTIFY. The admin panel states this where keys are revoked.
+8. Public maps and layers need no token; visibility comes from the catalog cache.
+9. Map-scoped access: the token names the map, and the tile engine checks that the requested layer belongs to it using cached map membership.
+
+Reason: rule 2 means no extra database round trip per tile request for auth or catalog resolution, not that the tile path never uses catalog data. Tile requests arrive by the hundred per map view, so a lookup per request would dominate the cost of serving them.
+
+<a id="d-045"></a>
+**D-045. Auth uses better-auth with its Drizzle adapter, from Milestone 1. Supersedes [D-020](#d-020).**
+- It is still self-hosted, with no outside service; this changes the wording of D-020, not its intent.
+- Milestone 1 scope: email and password login, sessions, and an admin check on every `/api` route that changes anything. The tile path stays public for public layers.
+- The first admin is created at first start from two env variables (email and password), and only if no user exists.
+- better-auth's tables (users, sessions and the others it needs) live in the `karta` schema. Roles and permissions stay kartaCMS tables. One role per user.
+- Tile tokens follow [D-044](#d-044). better-auth's JWT and API-key plugins are used if they fit that design; otherwise kartaCMS signs tokens itself. No session lookup on the tile path.
+- OAuth/OIDC stays out of version 1.
+
+Reason: login, sessions and password storage are well solved and are not where kartaCMS adds value. better-auth runs inside `karta-app` with no outside service, and its Drizzle adapter fits [D-039](#d-039).
+
+<a id="d-046"></a>
+**D-046. The install seeds OpenFreeMap basemaps: Liberty as the default, plus Positron and Dark. Partly supersedes the reason of [D-025](#d-025).**
+- The seed list is data, not code: a small JSON file that an installer can replace.
+- Users add other basemaps, including ones that need a key, in the Basemaps screen.
+- Correction to D-025: "labels with no third-party key" holds for maps with a raster basemap or none. A vector basemap brings its provider's glyphs.
+
+Reason: OpenFreeMap needs no key and allows commercial use. Other candidates were rejected: the CartoCDN styles now need an API key, the ArcGIS and OpenStreetMap styles that were considered are style files in a personal GitHub repository, and the ICGC styles are regional.
+
+<a id="d-047"></a>
+**D-047. kartaCMS connects to PostgreSQL through separate, non-superuser roles, and never grants itself access to user tables.**
+
+| Role | Used by | Rights |
+|---|---|---|
+| `karta_owner` | The migration step only | Owns the `karta` and `karta_data` schemas; runs migrations |
+| `karta_app` | `karta-app` at runtime | Read/write on tables in `karta`, no DDL. SELECT on registered user tables. A `statement_timeout` so one heavy tile query cannot hold a connection for long |
+| `karta_worker` | `karta-worker` at runtime | Read/write on the `karta` tables it touches (jobs, builds, exports, tile_cache). SELECT on registered user tables. DDL only in `karta_data` |
+| `hatchet` | Hatchet | Its own database; no access to the `karta` database |
+
+- The separate roles are a deployment choice, not a requirement. kartaCMS takes a database URL for the app, and optional separate URLs for migrations and for the worker, which default to the first. The Compose setup creates and uses the separate roles. A user who brings one URL can run everything on it, provided that role may create the `karta` and `karta_data` schemas.
+- The database owner grants USAGE on a schema and SELECT on its tables to `karta_app` and `karta_worker`. The "add layer from a PostGIS table" screen lists only what those roles can read, and says so when it finds nothing.
+- Write access to user tables is out of version 1. When it comes, the database owner grants it per table.
+- kartaCMS never needs superuser at runtime. PostGIS must already be enabled. The Compose setup creates the roles, the two databases and the extension in an init script. On a database someone else manages, `karta-app` checks for PostGIS at start and fails with a clear message.
+- Table, schema and column names from introspection are always quoted as identifiers, never interpolated into SQL as text.
+- Application-level groups are the `roles` table: one role per user, as in Directus ([D-032](#d-032)). There are no separate teams in version 1.
+
+Reason: each process gets only the rights it needs. The tables belong to the user, so access to them is the user's decision.
+*Partly superseded by [D-049](#d-049) (the worker also writes `layers`, `styles` and `uploads`) and [D-050](#d-050) (`statement_timeout` is set per connection; grants go only to roles that exist).*
+
+<a id="d-048"></a>
+**D-048. Datasets loaded from uploads go into their own schema, `karta_data`, in the same database. The name is configurable.**
+- Vector ingest creates tables there. It may not create them in the user's schemas or in `karta`. Only the worker has CREATE in `karta_data`.
+- One PostgreSQL URL still reaches it: a schema is a namespace inside a database.
+- Introspection lists tables in every schema the app's role can read, which usually includes `public`, and skips `karta`.
+- Tables created from uploads are registered as layers automatically.
+- Deleting a layer made from an upload may drop its table. Deleting the layer of a registered user table never touches the table.
+
+Reason: ingest has to create tables. Rule 1 keeps it out of the user's schemas, and `karta` holds only kartaCMS's own records, so uploaded data needs a schema of its own.
+
+<a id="d-049"></a>
+**D-049. The worker writes catalog rows itself when ingest and builds complete. Extends [D-047](#d-047); partly supersedes [D-022](#d-022).**
+- `karta_worker` also gets INSERT and UPDATE on `layers`, `styles` and `uploads`.
+- Ingest: in the same transaction that completes the job, the worker inserts the layer and its starting style and marks the upload done.
+- Build: in the same transaction that completes the job, the worker inserts the `builds` row and swaps `layers.current_build_id`.
+- Dropping a `karta_data` table is a worker task. This makes nine worker tasks in version 1, not the eight in D-022.
+- The starting styles, one per geometry type, are JSON data files in the shared schemas package. `karta-app` and `karta-worker` both read them; neither generates them in code.
+- A layer the worker creates has the same defaults as a table registered through `karta-app`: private ([D-054](#d-054)) and in live mode.
+- Catalog writes from either side send the NOTIFY that invalidates the catalog cache ([D-044](#d-044)), in the same transaction.
+
+Reason: completing the job, creating the layer and swapping the build in one transaction leaves no window where a job is done but its layer or build is missing. Only the table owner can drop a table, and the worker owns the tables in `karta_data`. Shared data files keep the two languages from drifting, as with job payloads ([D-011](#d-011)).
+
+<a id="d-050"></a>
+**D-050. Database settings and grants work the same with or without separate roles. Partly supersedes [D-047](#d-047).**
+- `statement_timeout` is set per connection from configuration in every setup, not with `ALTER ROLE`. There is one code path.
+- Grants to the named roles in migrations run only if the role exists.
+- After the worker creates a table in `karta_data`, it grants SELECT on it to `karta_app` if that role exists. The Compose init script also sets `ALTER DEFAULT PRIVILEGES` for the same effect.
+
+Reason: someone who brings one PostgreSQL URL has none of the named roles, and `ALTER ROLE` and `ALTER DEFAULT PRIVILEGES FOR ROLE` need rights kartaCMS does not have at runtime.
+
+<a id="d-051"></a>
+**D-051. The data service is read-only in version 1. Partly supersedes [D-014](#d-014) and [D-042](#d-042).**
+- The `write` permission action is reserved for after version 1.
+- The layer revision is bumped by exactly three things: a re-ingest, a change to layer configuration that alters tile contents, and the refresh action. Wording about "a write" bumping the revision no longer applies.
+- In cached mode, the ETag is a hash of the tile bytes, stored with the tile, as in live mode.
+
+Reason: version 1 is about publishing (D-001), and write access to user tables would have to be granted per table by the database owner ([D-047](#d-047)). A cached tile can be rebuilt after its maximum age with the same revision but different content, so a revision-based ETag would be wrong.
+
+<a id="d-052"></a>
+**D-052. Superseded builds are deleted only after a grace period. Extends [D-015](#d-015).**
+The default is 24 hours, and it is configurable. It is never shorter than the catalog-cache TTL or the signed-URL lifetime.
+Reason: after a publish, a `karta-app` replica may still serve the previous build until its catalog cache is invalidated, and a signed URL issued before the swap stays valid for its lifetime.
+
+<a id="d-053"></a>
+**D-053. Three route prefixes: `/api`, `/ogc` and `/pub`. Partly supersedes [D-010](#d-010).**
+- `/api`: the admin API and the tile-token exchange. Session auth.
+- `/ogc`: only what the OGC standards define: Tiles, Features, TileJSON beside them, and styles shaped like the OGC API Styles draft.
+- `/pub`: kartaCMS's own public delivery endpoints: assembled map styles, sprites, glyphs, the signed-URL redirect and the remote-layer proxy.
+- The SPA fallback is still mounted last on `/*`.
+- Role flag: `tiles` serves `/ogc` and `/pub`; `api` serves `/api` and the SPA; `all` (the default) serves everything.
+
+Reason: `/ogc` stays a clean standards surface that conformance tests can cover as a whole, and everything a map client needs sits under two prefixes that tiles-only replicas serve.
+
+<a id="d-054"></a>
+**D-054. New layers and new maps are private by default.**
+This applies however the layer was created: registered by `karta-app` or created by the worker from an upload.
+Reason: making data public should be a deliberate act.
+
+<a id="d-055"></a>
+**D-055. Removing row rules fails closed. Partly supersedes [D-043](#d-043).**
+- When a switch to cached or published removes a row rule, the affected role loses its access to that layer. It does not keep layer-level read.
+- The confirmation dialog lists the affected roles and lets the admin grant each one whole-layer read instead, explicitly.
+- The API takes the same choice: the request must allow dropping the rules, and may name the roles that get whole-layer read.
+
+Reason: a row rule exists because the role must not see the whole layer. Silently widening it to the whole layer would expose exactly the rows the rule was hiding.

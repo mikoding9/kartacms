@@ -1,0 +1,24 @@
+# IDE and local notes
+.idea/
+.vscode/
+.DS_Store
+
+# Environment: commit .env.example, never .env
+.env
+.env.*
+!.env.example
+
+# TypeScript / Node
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+coverage/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
