@@ -1,0 +1,204 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Layer } from "../api/types.ts";
+import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { LayerDetailPage } from "./LayerDetailPage.tsx";
+
+const user = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "a@example.org",
+    name: "A",
+    roleId: "r1",
+    roleName: "admin",
+    isAdmin: user.isAdmin,
+  }),
+}));
+vi.mock("../map/LayerMap.tsx", () => ({
+  LayerMap: ({ slug }: { slug: string }) => <div data-testid="layer-map">map {slug}</div>,
+}));
+
+const layer = makeLayer();
+const PATH = `/api/layers/${layer.id}`;
+
+beforeEach(() => {
+  user.isAdmin = true;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function section(name: string): HTMLElement {
+  return screen.getByRole("region", { name });
+}
+
+function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
+  const stub = stubFetch({ [`GET ${PATH}`]: { body: { layer } }, ...routes });
+  const rendered = renderAt(`/layers/${layer.id}`, <LayerDetailPage id={layer.id} />);
+  return { ...stub, ...rendered };
+}
+
+const patched =
+  (changes: Partial<Layer>) =>
+  ({ body }: { body: unknown }) => ({
+    body: { layer: { ...layer, ...(body as Partial<Layer>), ...changes } },
+  });
+
+describe("LayerDetailPage", () => {
+  it("renders the map and all sections", async () => {
+    renderDetail();
+    expect(await screen.findByRole("heading", { name: "Country borders" })).toBeInTheDocument();
+    // The map is lazy-loaded (its own chunk), so it appears a moment later.
+    expect(await screen.findByTestId("layer-map")).toHaveTextContent("map country-borders");
+    expect(screen.getByText("rev 3")).toBeInTheDocument();
+    for (const name of ["Details", "Visibility", "Zoom range", "Source", "Links"]) {
+      expect(section(name)).toBeInTheDocument();
+    }
+    const source = within(section("Source"));
+    expect(source.getByText("public.country_borders")).toBeInTheDocument();
+    expect(source.getByText("MultiPolygon · EPSG:4326")).toBeInTheDocument();
+    expect(source.getByText("name")).toBeInTheDocument();
+    const links = within(section("Links"));
+    expect(links.getByLabelText("OGC collection")).toHaveValue(
+      `${window.location.origin}/ogc/collections/country-borders`,
+    );
+    expect(links.getByLabelText("TileJSON")).toHaveValue(
+      `${window.location.origin}/ogc/collections/country-borders/tiles/WebMercatorQuad?f=tilejson`,
+    );
+    expect(links.getByLabelText("Style")).toHaveValue(
+      `${window.location.origin}/pub/layers/country-borders/style.json`,
+    );
+    expect(links.getByText(/need a token/)).toBeInTheDocument();
+  });
+
+  it("saves only the changed fields", async () => {
+    const { calls } = renderDetail({ [`PATCH ${PATH}`]: patched({}) });
+    await screen.findByRole("heading", { name: "Country borders" });
+    const details = within(section("Details"));
+    await userEvent.type(details.getByLabelText("Attribution"), "© Survey");
+    await userEvent.click(details.getByRole("button", { name: "Save" }));
+    expect(await details.findByText("Saved")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+      { attribution: "© Survey" },
+    ]);
+  });
+
+  it("shows a server error when saving fails", async () => {
+    renderDetail({
+      [`PATCH ${PATH}`]: { status: 400, body: { error: "invalid_title", message: "Too long." } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    const details = within(section("Details"));
+    await userEvent.type(details.getByLabelText("Title"), "!");
+    await userEvent.click(details.getByRole("button", { name: "Save" }));
+    expect(await details.findByText("Too long.")).toBeInTheDocument();
+  });
+
+  it("validates the zoom range before sending", async () => {
+    const { calls } = renderDetail({
+      [`PATCH ${PATH}`]: patched({ revision: 4 }),
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    const zoom = within(section("Zoom range"));
+    const min = zoom.getByLabelText("Minimum zoom");
+    await userEvent.clear(min);
+    await userEvent.type(min, "16");
+    await userEvent.click(zoom.getByRole("button", { name: "Save zoom range" }));
+    expect(zoom.getByRole("alert")).toHaveTextContent("0 ≤ minimum ≤ maximum ≤ 24");
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+
+    await userEvent.clear(min);
+    await userEvent.type(min, "2");
+    await userEvent.click(zoom.getByRole("button", { name: "Save zoom range" }));
+    expect(await zoom.findByText("Saved")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ minZoom: 2 });
+    expect(await screen.findByText("rev 4")).toBeInTheDocument();
+  });
+
+  it("shows the server's zoom error", async () => {
+    renderDetail({
+      [`PATCH ${PATH}`]: {
+        status: 400,
+        body: { error: "invalid_zoom_range", message: "The server refused the zoom range." },
+      },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    const zoom = within(section("Zoom range"));
+    await userEvent.clear(zoom.getByLabelText("Maximum zoom"));
+    await userEvent.type(zoom.getByLabelText("Maximum zoom"), "20");
+    await userEvent.click(zoom.getByRole("button", { name: "Save zoom range" }));
+    expect(await zoom.findByRole("alert")).toHaveTextContent("The server refused the zoom range.");
+  });
+
+  it("switches visibility with a PATCH", async () => {
+    const { calls } = renderDetail({ [`PATCH ${PATH}`]: patched({}) });
+    await screen.findByRole("heading", { name: "Country borders" });
+    const visibility = within(section("Visibility"));
+    await userEvent.click(visibility.getByRole("radio", { name: /Public/ }));
+    await vi.waitFor(() => expect(visibility.getByRole("radio", { name: /Public/ })).toBeChecked());
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ visibility: "public" });
+    expect(within(section("Links")).getByText(/This layer is public/)).toBeInTheDocument();
+  });
+
+  it("refreshes and shows the new revision", async () => {
+    renderDetail({
+      [`POST ${PATH}/refresh`]: { body: { layer: { ...layer, revision: 4 } } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("rev 4")).toBeInTheDocument();
+    expect(screen.getByText(/now at revision 4/)).toBeInTheDocument();
+    expect(screen.getByText(/changed outside kartaCMS/)).toBeInTheDocument();
+  });
+
+  it("deletes after confirmation and goes back to the list", async () => {
+    const { calls, location } = renderDetail({ [`DELETE ${PATH}`]: { status: 204 } });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("public.country_borders itself is not touched");
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete layer" }));
+    await vi.waitFor(() => expect(location.history.at(-1)).toBe("/layers"));
+    expect(calls.some((c) => c.method === "DELETE" && c.url === PATH)).toBe(true);
+  });
+
+  it("shows why a delete was refused", async () => {
+    renderDetail({
+      [`DELETE ${PATH}`]: {
+        status: 409,
+        body: { error: "not_supported_yet", message: "Upload layers cannot be deleted yet." },
+      },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete layer" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Upload layers cannot be deleted yet.",
+    );
+  });
+
+  it("shows no change actions to non-admins", async () => {
+    user.isAdmin = false;
+    renderDetail();
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.getByText(/Only administrators can change layers/)).toBeInTheDocument();
+    for (const name of ["Refresh", "Delete", "Save", "Save zoom range"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(within(section("Details")).getByLabelText("Title")).toBeDisabled();
+    expect(within(section("Visibility")).getByRole("radio", { name: /Public/ })).toBeDisabled();
+  });
+
+  it("shows a not-found message with a way back", async () => {
+    stubFetch({
+      [`GET ${PATH}`]: { status: 404, body: { error: "layer_not_found", message: "No layer." } },
+    });
+    renderAt(`/layers/${layer.id}`, <LayerDetailPage id={layer.id} />);
+    expect(await screen.findByText("Layer not found")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to layers" })).toHaveAttribute("href", "/layers");
+  });
+});

@@ -1,0 +1,143 @@
+/** Shared test helpers: a fetch stub with routes, a render with router + SWR, and fixtures. */
+import { render } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { SWRConfig } from "swr";
+import { vi } from "vitest";
+import { Router } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
+import { fetcher } from "../api/client.ts";
+import type { CurrentUser, Layer } from "../api/types.ts";
+
+/** What a route answers: a JSON reply (status defaults to 200) or a network failure. */
+export type StubReply = { status?: number; body?: unknown } | "network";
+
+/** A request as the stub saw it. `path` is the pathname without the query. */
+export interface StubRequest {
+  url: string;
+  path: string;
+  method: string;
+  body: unknown;
+}
+
+export type StubHandler = (request: StubRequest) => StubReply;
+export type StubRoutes = Record<string, StubReply | StubHandler>;
+
+/**
+ * Stubs global `fetch` with routes keyed "METHOD /path", matched on the pathname (query ignored).
+ * A handler route is called for each request. A "network" reply rejects like a failed fetch.
+ * Unknown requests answer 599 `unexpected_request`, so a missing route is obvious.
+ */
+export function stubFetch(routes: StubRoutes) {
+  const calls: StubRequest[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const method = (
+      init?.method ?? (input instanceof Request ? input.method : "GET")
+    ).toUpperCase();
+    const path = new URL(url, "http://localhost").pathname;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+    const request: StubRequest = { url, path, method, body };
+    calls.push(request);
+    const route = routes[`${method} ${path}`];
+    const reply: StubReply =
+      typeof route === "function"
+        ? route(request)
+        : (route ?? {
+            status: 599,
+            body: { error: "unexpected_request", message: `${method} ${path}` },
+          });
+    if (reply === "network") throw new TypeError("Failed to fetch");
+    const status = reply.status ?? 200;
+    return new Response(
+      status === 204 || reply.body === undefined ? null : JSON.stringify(reply.body),
+      { status, headers: { "content-type": "application/json" } },
+    );
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return { fetchMock, calls };
+}
+
+/** Renders `ui` at `path` with a fresh SWR cache. `location.history` records navigation. */
+export function renderAt(path: string, ui: ReactNode) {
+  const location = memoryLocation({ path, record: true });
+  const current = () => location.history[location.history.length - 1];
+  const result = render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, fetcher }}>
+      <Router hook={location.hook} searchHook={location.searchHook}>
+        {ui}
+      </Router>
+    </SWRConfig>,
+  );
+  return { ...result, location, current };
+}
+
+export const ADMIN: CurrentUser = {
+  id: "u1",
+  email: "ada@example.org",
+  name: "Ada Admin",
+  roleId: "r-admin",
+  roleName: "Admin",
+  isAdmin: true,
+};
+
+export const EDITOR: CurrentUser = {
+  id: "u2",
+  email: "ed@example.org",
+  name: "Ed Editor",
+  roleId: "r-editor",
+  roleName: "Editor",
+  isAdmin: false,
+};
+
+export function makeLayer(overrides: Partial<Layer> = {}): Layer {
+  return {
+    id: "11111111-1111-4111-8111-111111111111",
+    slug: "country-borders",
+    kind: "vector",
+    sourceType: "postgis_table",
+    sourceSchema: "public",
+    sourceTable: "country_borders",
+    geometryColumn: "geom",
+    geometryType: "MultiPolygon",
+    srid: 4326,
+    primaryKey: "id",
+    attributes: [
+      { name: "id", type: "integer" },
+      { name: "name", type: "text" },
+    ],
+    mode: "live",
+    revision: 3,
+    visibility: "private",
+    title: "Country borders",
+    description: null,
+    attribution: null,
+    licence: null,
+    extent: [-180, -90, 180, 90],
+    minZoom: 0,
+    maxZoom: 14,
+    defaultStyleId: null,
+    createdAt: "2026-12-01T10:00:00Z",
+    updatedAt: "2026-12-20T10:00:00Z",
+    ...overrides,
+  };
+}
+
+let tokenCounter = 0;
+
+/** A route for POST /api/tile-tokens answering token-1, token-2, … valid for `expiresIn` s. */
+export function tokenRoute(expiresIn = 300): StubHandler {
+  return () => {
+    tokenCounter += 1;
+    return {
+      body: {
+        token: `token-${tokenCounter}`,
+        expiresIn,
+        expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
+      },
+    };
+  };
+}
+
+export function resetTokenCounter() {
+  tokenCounter = 0;
+}

@@ -1,0 +1,640 @@
+import { type FormEvent, lazy, Suspense, useState } from "react";
+import { LuCheck, LuCopy, LuRefreshCw, LuTrash2 } from "react-icons/lu";
+import useSWR, { useSWRConfig } from "swr";
+import { Link, useLocation } from "wouter";
+import { ApiError, api } from "../api/client.ts";
+import type { Layer, LayerUpdate } from "../api/types.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+
+// MapLibre is most of the bundle: load it only where a map is shown.
+const LayerMap = lazy(() =>
+  import("../map/LayerMap.tsx").then((module) => ({ default: module.LayerMap })),
+);
+
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  PageHeader,
+  Spinner,
+  TextArea,
+  TextField,
+} from "../ui/index.tsx";
+import {
+  Card,
+  cx,
+  formatGeometry,
+  ModeBadge,
+  sourceName,
+  useStoreLayer,
+  VisibilityBadge,
+} from "./shared.tsx";
+
+const toMessage = (error: unknown) =>
+  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+
+/** One layer: preview, metadata, visibility, zoom range, source and links. */
+export function LayerDetailPage({ id }: { id: string }) {
+  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const { data, error, isLoading } = useSWR<{ layer: Layer }, ApiError>(
+    `/api/layers/${encodeURIComponent(id)}`,
+  );
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Spinner label="Loading layer" />
+      </div>
+    );
+  }
+  if (error?.status === 404) {
+    return (
+      <EmptyState
+        title="Layer not found"
+        action={
+          <Link href="/layers" className="text-sm text-blue-600 hover:underline">
+            Back to layers
+          </Link>
+        }
+      >
+        It may have been deleted, or the link is wrong.
+      </EmptyState>
+    );
+  }
+  if (error || !data) {
+    return (
+      <Alert title="The layer could not be loaded">{error?.message ?? "No data received."}</Alert>
+    );
+  }
+  return <LayerDetail layer={data.layer} isAdmin={isAdmin} />;
+}
+
+function LayerDetail({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+  return (
+    <div>
+      <LayerHeader layer={layer} isAdmin={isAdmin} />
+      {!isAdmin && (
+        <div className="mb-4">
+          <Alert tone="info">Only administrators can change layers. You can view everything.</Alert>
+        </div>
+      )}
+      <div className="mb-6 h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-white">
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center">
+              <Spinner label="Loading map" />
+            </div>
+          }
+        >
+          <LayerMap slug={layer.slug} />
+        </Suspense>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
+          <DetailsSection key={`details-${layer.id}`} layer={layer} isAdmin={isAdmin} />
+          <VisibilitySection layer={layer} isAdmin={isAdmin} />
+          <ZoomSection key={`zoom-${layer.id}`} layer={layer} isAdmin={isAdmin} />
+        </div>
+        <div className="space-y-6">
+          <SourceSection layer={layer} />
+          <LinksSection layer={layer} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+  const [, navigate] = useLocation();
+  const { mutate } = useSWRConfig();
+  const storeLayer = useStoreLayer();
+  const [refreshing, setRefreshing] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function refresh() {
+    setRefreshing(true);
+    setNotice(null);
+    try {
+      const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}/refresh`, {
+        method: "POST",
+      });
+      await storeLayer(result.layer);
+      setNotice({
+        tone: "success",
+        text: `Refreshed. The layer is now at revision ${result.layer.revision}; clients will fetch fresh tiles.`,
+      });
+    } catch (error) {
+      setNotice({ tone: "error", text: toMessage(error) });
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function remove() {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api<void>(`/api/layers/${layer.id}`, { method: "DELETE" });
+      await mutate(
+        "/api/layers",
+        (current: { layers: Layer[] } | undefined) =>
+          current ? { layers: current.layers.filter((item) => item.id !== layer.id) } : current,
+        { revalidate: false },
+      );
+      setConfirmDelete(false);
+      navigate("/layers");
+    } catch (error) {
+      setDeleteError(toMessage(error));
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="mb-1 text-sm">
+        <Link href="/layers" className="text-blue-600 hover:underline">
+          Layers
+        </Link>
+      </div>
+      <PageHeader
+        title={layer.title}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            <VisibilityBadge visibility={layer.visibility} />
+            <ModeBadge mode={layer.mode} />
+            <Badge>rev {layer.revision}</Badge>
+            <span className="font-mono text-xs text-gray-500">{layer.slug}</span>
+          </span>
+        }
+        actions={
+          isAdmin ? (
+            <>
+              <Button
+                onClick={refresh}
+                busy={refreshing}
+                title="Use after the data changed outside kartaCMS: bumps the revision so clients refetch."
+                aria-describedby="layer-refresh-help"
+              >
+                {!refreshing && <LuRefreshCw className="size-4" aria-hidden />}
+                Refresh
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setDeleteError(null);
+                  setConfirmDelete(true);
+                }}
+              >
+                <LuTrash2 className="size-4" aria-hidden />
+                Delete
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
+      {isAdmin && (
+        <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
+          Refresh after the data changed outside kartaCMS: it bumps the revision so clients and
+          caches fetch fresh tiles.
+        </p>
+      )}
+      {notice && (
+        <div className="mb-4">
+          <Alert tone={notice.tone}>{notice.text}</Alert>
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={(open) => !deleting && setConfirmDelete(open)}
+        title={`Delete “${layer.title}”?`}
+        confirmLabel="Delete layer"
+        tone="danger"
+        busy={deleting}
+        onConfirm={remove}
+      >
+        <p>
+          The layer, its styles and its settings are removed from kartaCMS. The table{" "}
+          <span className="font-mono">{sourceName(layer)}</span> itself is not touched.
+        </p>
+        {deleteError && (
+          <div className="mt-3">
+            <Alert>{deleteError}</Alert>
+          </div>
+        )}
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/** PATCH a layer and update the caches; returns an error message or null. */
+function usePatchLayer(layer: Layer) {
+  const storeLayer = useStoreLayer();
+  return async (update: LayerUpdate): Promise<Layer> => {
+    const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
+      method: "PATCH",
+      body: update,
+    });
+    await storeLayer(result.layer);
+    return result.layer;
+  };
+}
+
+function SaveStatus({ saved, error }: { saved: boolean; error: string | null }) {
+  if (error) return <Alert>{error}</Alert>;
+  if (saved)
+    return (
+      <p role="status" className="flex items-center gap-1 text-sm text-green-700">
+        <LuCheck className="size-4" aria-hidden /> Saved
+      </p>
+    );
+  return null;
+}
+
+const optional = (value: string) => (value.trim() === "" ? null : value.trim());
+
+function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+  const patch = usePatchLayer(layer);
+  const [form, setForm] = useState({
+    title: layer.title,
+    description: layer.description ?? "",
+    attribution: layer.attribution ?? "",
+    licence: layer.licence ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [titleError, setTitleError] = useState<string | undefined>();
+  const [saved, setSaved] = useState(false);
+
+  const changes: LayerUpdate = {};
+  if (form.title.trim() !== layer.title) changes.title = form.title.trim();
+  if (optional(form.description) !== layer.description)
+    changes.description = optional(form.description);
+  if (optional(form.attribution) !== layer.attribution)
+    changes.attribution = optional(form.attribution);
+  if (optional(form.licence) !== layer.licence) changes.licence = optional(form.licence);
+  const dirty = Object.keys(changes).length > 0;
+
+  const set = (field: keyof typeof form) => (event: { target: { value: string } }) => {
+    setSaved(false);
+    setForm((current) => ({ ...current, [field]: event.target.value }));
+  };
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!dirty) return;
+    if (changes.title !== undefined && changes.title === "") {
+      setTitleError("Enter a title.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setTitleError(undefined);
+    try {
+      const updated = await patch(changes);
+      setForm({
+        title: updated.title,
+        description: updated.description ?? "",
+        attribution: updated.attribution ?? "",
+        licence: updated.licence ?? "",
+      });
+      setSaved(true);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === "invalid_title") {
+        setTitleError(caught.message);
+      } else {
+        setError(toMessage(caught));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="Details" description="Shown in the OGC collection metadata and in map legends.">
+      <form className="space-y-4" onSubmit={save} noValidate>
+        <TextField
+          label="Title"
+          value={form.title}
+          onChange={set("title")}
+          error={titleError}
+          disabled={!isAdmin}
+        />
+        <TextArea
+          label="Description"
+          value={form.description}
+          onChange={set("description")}
+          disabled={!isAdmin}
+        />
+        <TextField
+          label="Attribution"
+          description="Credit for the data, e.g. “© City Survey Office”."
+          value={form.attribution}
+          onChange={set("attribution")}
+          disabled={!isAdmin}
+        />
+        <TextField
+          label="Licence"
+          description="e.g. CC BY 4.0"
+          value={form.licence}
+          onChange={set("licence")}
+          disabled={!isAdmin}
+        />
+        <SaveStatus saved={saved} error={error} />
+        {isAdmin && (
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
+              Save
+            </Button>
+          </div>
+        )}
+      </form>
+    </Card>
+  );
+}
+
+function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+  const patch = usePatchLayer(layer);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function change(visibility: Layer["visibility"]) {
+    if (visibility === layer.visibility) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await patch({ visibility });
+    } catch (caught) {
+      setError(toMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const options: { value: Layer["visibility"]; label: string; help: string }[] = [
+    {
+      value: "private",
+      label: "Private",
+      help: "Only clients with a token (from a signed-in user or an API key) can read it.",
+    },
+    {
+      value: "public",
+      label: "Public",
+      help: "Anyone can read it without signing in, through /ogc and /pub.",
+    },
+  ];
+
+  return (
+    <Card title="Visibility">
+      <fieldset disabled={!isAdmin || busy} aria-busy={busy || undefined}>
+        <legend className="sr-only">Visibility</legend>
+        <div className="space-y-2">
+          {options.map((option) => (
+            <label
+              key={option.value}
+              className={cx(
+                "flex cursor-pointer items-start gap-3 rounded-md border p-3",
+                layer.visibility === option.value
+                  ? "border-blue-600 bg-blue-50/50"
+                  : "border-gray-200",
+                (!isAdmin || busy) && "cursor-not-allowed",
+              )}
+            >
+              <input
+                type="radio"
+                name={`visibility-${layer.id}`}
+                value={option.value}
+                checked={layer.visibility === option.value}
+                onChange={() => change(option.value)}
+                className="mt-0.5 accent-blue-600"
+              />
+              <span>
+                <span className="block text-sm font-medium text-gray-900">{option.label}</span>
+                <span className="block text-xs text-gray-600">{option.help}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {busy && (
+        <p className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+          <Spinner className="size-3.5 text-gray-500" /> Saving…
+        </p>
+      )}
+      {error && (
+        <div className="mt-3">
+          <Alert>{error}</Alert>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ZoomSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+  const patch = usePatchLayer(layer);
+  const [min, setMin] = useState(String(layer.minZoom));
+  const [max, setMax] = useState(String(layer.maxZoom));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const minZoom = Number(min);
+  const maxZoom = Number(max);
+  const dirty = minZoom !== layer.minZoom || maxZoom !== layer.maxZoom;
+
+  function validate(): string | null {
+    if (min.trim() === "" || max.trim() === "") return "Enter both zoom levels.";
+    if (!Number.isInteger(minZoom) || !Number.isInteger(maxZoom))
+      return "Zoom levels are whole numbers.";
+    if (minZoom < 0 || maxZoom > 24 || minZoom > maxZoom)
+      return "The zoom range must satisfy 0 ≤ minimum ≤ maximum ≤ 24.";
+    return null;
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaved(false);
+    const problem = validate();
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    const update: LayerUpdate = {};
+    if (minZoom !== layer.minZoom) update.minZoom = minZoom;
+    if (maxZoom !== layer.maxZoom) update.maxZoom = maxZoom;
+    setBusy(true);
+    setError(null);
+    try {
+      await patch(update);
+      setSaved(true);
+    } catch (caught) {
+      setError(toMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card
+      title="Zoom range"
+      description="Tiles are served between these zoom levels. Changing the range bumps the layer's revision, so clients fetch fresh tiles."
+    >
+      <form className="space-y-4" onSubmit={save} noValidate>
+        <div className="grid grid-cols-2 gap-4">
+          <TextField
+            label="Minimum zoom"
+            type="number"
+            min={0}
+            max={24}
+            step={1}
+            value={min}
+            onChange={(event) => {
+              setSaved(false);
+              setMin(event.target.value);
+            }}
+            disabled={!isAdmin}
+          />
+          <TextField
+            label="Maximum zoom"
+            type="number"
+            min={0}
+            max={24}
+            step={1}
+            value={max}
+            onChange={(event) => {
+              setSaved(false);
+              setMax(event.target.value);
+            }}
+            disabled={!isAdmin}
+          />
+        </div>
+        <SaveStatus saved={saved} error={error} />
+        {isAdmin && (
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
+              Save zoom range
+            </Button>
+          </div>
+        )}
+      </form>
+    </Card>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-3 gap-3 py-2">
+      <dt className="text-gray-500">{label}</dt>
+      <dd className="col-span-2 text-gray-900">{children}</dd>
+    </div>
+  );
+}
+
+function SourceSection({ layer }: { layer: Layer }) {
+  const extent = layer.extent?.map((value) => value.toFixed(5)).join(", ");
+  return (
+    <Card title="Source">
+      <dl className="divide-y divide-gray-100 text-sm">
+        <Row label="Table">
+          <span className="font-mono">{sourceName(layer)}</span>
+        </Row>
+        <Row label="Geometry column">
+          <span className="font-mono">{layer.geometryColumn ?? "—"}</span>
+        </Row>
+        <Row label="Geometry">{formatGeometry(layer.geometryType, layer.srid)}</Row>
+        <Row label="Primary key">
+          <span className="font-mono">{layer.primaryKey ?? "—"}</span>
+        </Row>
+        <Row label="Extent">
+          {extent ? (
+            <span className="font-mono text-xs" title="west, south, east, north (WGS84)">
+              {extent}
+            </span>
+          ) : (
+            "—"
+          )}
+        </Row>
+      </dl>
+      <h3 className="mt-4 mb-2 text-sm font-medium text-gray-800">
+        Attributes ({layer.attributes.length})
+      </h3>
+      {layer.attributes.length === 0 ? (
+        <p className="text-sm text-gray-500">No attributes besides the geometry.</p>
+      ) : (
+        <ul
+          aria-label="Attributes"
+          className="divide-y divide-gray-100 rounded-md border border-gray-200 text-sm"
+        >
+          {layer.attributes.map((attribute) => (
+            <li key={attribute.name} className="flex justify-between gap-3 px-3 py-1.5">
+              <span className="font-mono text-gray-900">{attribute.name}</span>
+              <span className="text-gray-500">{attribute.type}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function CopyField({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard unavailable (e.g. insecure origin): the text is still selectable.
+    }
+  }
+  return (
+    <div>
+      <p className="mb-1 text-sm font-medium text-gray-800">{label}</p>
+      <div className="flex gap-2">
+        <input
+          readOnly
+          aria-label={label}
+          value={value}
+          onFocus={(event) => event.target.select()}
+          className="min-w-0 flex-1 rounded-md border border-gray-300 bg-gray-50 px-3 py-1.5 font-mono text-xs text-gray-800"
+        />
+        <Button onClick={copy} aria-label={`Copy ${label}`}>
+          {copied ? (
+            <LuCheck className="size-4 text-green-600" aria-hidden />
+          ) : (
+            <LuCopy className="size-4" aria-hidden />
+          )}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function LinksSection({ layer }: { layer: Layer }) {
+  const origin = window.location.origin;
+  const slug = encodeURIComponent(layer.slug);
+  return (
+    <Card
+      title="Links"
+      description={
+        layer.visibility === "private"
+          ? "This layer is private: clients need a token to use these links."
+          : "This layer is public: anyone can use these links."
+      }
+    >
+      <div className="space-y-3">
+        <CopyField label="OGC collection" value={`${origin}/ogc/collections/${slug}`} />
+        <CopyField
+          label="TileJSON"
+          value={`${origin}/ogc/collections/${slug}/tiles/WebMercatorQuad?f=tilejson`}
+        />
+        <CopyField label="Style" value={`${origin}/pub/layers/${slug}/style.json`} />
+      </div>
+    </Card>
+  );
+}

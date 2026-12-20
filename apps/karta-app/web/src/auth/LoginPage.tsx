@@ -1,0 +1,99 @@
+import type { FormEvent } from "react";
+import { useState } from "react";
+import { Redirect, useSearch } from "wouter";
+import { ApiError } from "../api/client.ts";
+import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
+import { safeNextPath, useSession } from "./session.ts";
+
+/** A human message for a failed sign-in. */
+export function signInErrorMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) return "Something went wrong. Please try again.";
+  if (error.status === 0) return "kartaCMS cannot be reached. Check your connection and try again.";
+  if (error.status === 429) return "Too many sign-in attempts. Wait a minute and try again.";
+  if (
+    error.code === "failed_to_create_session" ||
+    error.code === "banned_user" ||
+    error.status === 403
+  ) {
+    return "This account is disabled. Ask an administrator to enable it.";
+  }
+  if (error.status === 401 || error.code === "invalid_email_or_password") {
+    return "The email or password is incorrect.";
+  }
+  return "Signing in failed. Please try again.";
+}
+
+export function LoginPage() {
+  const { user, isLoading, signIn } = useSession();
+  const next = safeNextPath(new URLSearchParams(useSearch()).get("next"));
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Signed in already, or just now: go where the user was heading.
+  if (user) return <Redirect to={next} replace />;
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(email.trim(), password);
+    } catch (caught) {
+      setError(signInErrorMessage(caught));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+      <div className="w-full max-w-sm">
+        <p className="mb-6 text-center text-2xl font-semibold tracking-tight text-gray-900">
+          karta<span className="text-blue-600">CMS</span>
+        </p>
+        <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+          <h1 className="mb-4 text-base font-semibold text-gray-900">Sign in</h1>
+          {user === undefined && isLoading ? (
+            <div className="flex justify-center py-8">
+              <Spinner label="Loading" />
+            </div>
+          ) : (
+            <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+              {error && <Alert>{error}</Alert>}
+              <TextField
+                label="Email"
+                name="email"
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              <TextField
+                label="Password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                busy={busy}
+                disabled={!email.trim() || !password}
+              >
+                Sign in
+              </Button>
+            </form>
+          )}
+        </div>
+        <p className="mt-4 text-center text-xs text-gray-500">
+          Accounts are created by an administrator.
+        </p>
+      </div>
+    </main>
+  );
+}

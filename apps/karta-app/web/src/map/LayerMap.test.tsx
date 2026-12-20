@@ -1,0 +1,344 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SWRConfig } from "swr";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetTokenCounter, stubFetch, tokenRoute } from "../test/utils.tsx";
+import { useBasemapChoice } from "./basemapChoice.ts";
+import { LayerMap } from "./LayerMap.tsx";
+import { resetTileTokenForTests } from "./tileToken.ts";
+
+type Handler = (event: Record<string, unknown>) => void;
+
+const fake = vi.hoisted(() => ({
+  maps: [] as unknown[],
+  throwOnCreate: false,
+  popups: [] as { content: HTMLElement | null }[],
+}));
+
+vi.mock("maplibre-gl", () => {
+  class FakeMap {
+    options: Record<string, unknown>;
+    handlers = new Map<string, Handler[]>();
+    styleJson: Record<string, unknown> = {};
+    canvas = document.createElement("canvas");
+    setStyle = vi.fn();
+    remove = vi.fn();
+    addControl = vi.fn();
+    fitBounds = vi.fn();
+    jumpTo = vi.fn();
+    easeTo = vi.fn();
+    getSource = vi.fn();
+    queryRenderedFeatures = vi.fn((): unknown[] => []);
+    constructor(options: Record<string, unknown>) {
+      if (fake.throwOnCreate) throw new Error("Failed to initialize WebGL");
+      this.options = options;
+      fake.maps.push(this);
+    }
+    on(type: string, handler: Handler) {
+      this.handlers.set(type, [...(this.handlers.get(type) ?? []), handler]);
+      return this;
+    }
+    fire(type: string, event: Record<string, unknown> = {}) {
+      for (const handler of this.handlers.get(type) ?? []) handler(event);
+    }
+    getStyle() {
+      return this.styleJson;
+    }
+    getCenter() {
+      return {
+        lng: 10,
+        lat: 20,
+      };
+    }
+    getZoom() {
+      return 7;
+    }
+    getBearing() {
+      return 0;
+    }
+    getPitch() {
+      return 0;
+    }
+    getCanvas() {
+      return this.canvas;
+    }
+  }
+  class Control {}
+  class Popup {
+    content: HTMLElement | null = null;
+    constructor() {
+      fake.popups.push(this);
+    }
+    setLngLat() {
+      return this;
+    }
+    setDOMContent(node: HTMLElement) {
+      this.content = node;
+      return this;
+    }
+    addTo() {
+      return this;
+    }
+    remove() {}
+  }
+  return {
+    Map: FakeMap,
+    setWorkerUrl: vi.fn(),
+    NavigationControl: Control,
+    ScaleControl: Control,
+    AttributionControl: Control,
+    Popup,
+  };
+});
+
+interface FakeMapT {
+  options: {
+    style: string;
+    transformRequest: (url: string, type: string) => unknown;
+  };
+  styleJson: Record<string, unknown>;
+  setStyle: ReturnType<typeof vi.fn>;
+  remove: ReturnType<typeof vi.fn>;
+  fitBounds: ReturnType<typeof vi.fn>;
+  jumpTo: ReturnType<typeof vi.fn>;
+  getSource: ReturnType<typeof vi.fn>;
+  queryRenderedFeatures: ReturnType<typeof vi.fn>;
+  canvas: HTMLCanvasElement;
+  fire: (type: string, event?: Record<string, unknown>) => void;
+}
+
+const BASEMAPS = [
+  {
+    id: "bm-default",
+    name: "OpenFreeMap",
+    type: "vector_style",
+    url: "https://tiles.openfreemap.org/styles/liberty",
+    attribution: null,
+    isDefault: true,
+  },
+  {
+    id: "bm-osm",
+    name: "OSM raster",
+    type: "raster_tiles",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attribution: null,
+    isDefault: false,
+  },
+];
+
+let fetchMock: ReturnType<typeof stubFetch>["fetchMock"];
+const origin = window.location.origin;
+
+function renderMap(slug = "roads") {
+  return render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <LayerMap slug={slug} />
+    </SWRConfig>,
+  );
+}
+
+async function createdMap(): Promise<FakeMapT> {
+  await waitFor(() => expect(fake.maps.length).toBeGreaterThan(0));
+  return fake.maps[fake.maps.length - 1] as FakeMapT;
+}
+
+function loadStyle(map: FakeMapT, style: Record<string, unknown> = {}) {
+  map.styleJson = style;
+  act(() => map.fire("style.load"));
+}
+
+const tokenCalls = () =>
+  fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/api/tile-tokens")).length;
+
+beforeEach(() => {
+  fake.maps.length = 0;
+  fake.popups.length = 0;
+  fake.throwOnCreate = false;
+  resetTileTokenForTests();
+  resetTokenCounter();
+  sessionStorage.clear();
+  useBasemapChoice.setState({ choice: null });
+  ({ fetchMock } = stubFetch({
+    "POST /api/tile-tokens": tokenRoute(),
+    "GET /api/basemaps": () => ({ body: { basemaps: BASEMAPS } }),
+  }));
+});
+
+afterEach(() => {
+  resetTileTokenForTests();
+  vi.unstubAllGlobals();
+});
+
+describe("LayerMap", () => {
+  it("creates the map after the token exchange with the layer's style URL", async () => {
+    renderMap();
+    expect(screen.getByRole("region", { name: "Map preview of roads" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading map" })).toBeInTheDocument();
+    const map = await createdMap();
+    expect(tokenCalls()).toBe(1);
+    expect(map.options.style).toBe("/pub/layers/roads/style.json");
+
+    // The token goes to kartaCMS's own /ogc and /pub, never to the basemap host.
+    expect(
+      map.options.transformRequest(
+        `${origin}/ogc/collections/roads/tiles/WebMercatorQuad/1/2/3`,
+        "Tile",
+      ),
+    ).toMatchObject({ headers: { Authorization: "Bearer token-1" } });
+    expect(
+      map.options.transformRequest("https://tiles.openfreemap.org/styles/liberty", "Style"),
+    ).toBeUndefined();
+
+    loadStyle(map, { sources: { "karta:roads": { type: "vector", bounds: [1, 2, 3, 4] } } });
+    expect(map.fitBounds).toHaveBeenCalledWith(
+      [1, 2, 3, 4],
+      expect.objectContaining({ animate: false }),
+    );
+    expect(screen.queryByRole("status", { name: "Loading map" })).not.toBeInTheDocument();
+  });
+
+  it("reloads the style with the picked basemap and keeps the camera", async () => {
+    const user = userEvent.setup();
+    renderMap();
+    const map = await createdMap();
+    loadStyle(map);
+    const select = await screen.findByRole("combobox", { name: "Basemap" });
+    await waitFor(() =>
+      expect(screen.getByRole("option", { name: "OpenFreeMap (default)" })).toBeInTheDocument(),
+    );
+
+    await user.selectOptions(select, "none");
+    expect(map.setStyle).toHaveBeenLastCalledWith("/pub/layers/roads/style.json?basemap=none", {
+      diff: false,
+    });
+    expect(useBasemapChoice.getState().choice).toBe("none");
+    loadStyle(map);
+    expect(map.jumpTo).toHaveBeenLastCalledWith(
+      expect.objectContaining({ center: [10, 20], zoom: 7 }),
+    );
+
+    await user.selectOptions(select, "bm-osm");
+    expect(map.setStyle).toHaveBeenLastCalledWith("/pub/layers/roads/style.json?basemap=bm-osm", {
+      diff: false,
+    });
+    await user.selectOptions(select, "");
+    expect(map.setStyle).toHaveBeenLastCalledWith("/pub/layers/roads/style.json", { diff: false });
+  });
+
+  it("loads a new layer's style when the slug changes, fitting to it", async () => {
+    const view = renderMap("roads");
+    const map = await createdMap();
+    loadStyle(map);
+    view.rerender(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <LayerMap slug="rivers" />
+      </SWRConfig>,
+    );
+    expect(map.setStyle).toHaveBeenLastCalledWith("/pub/layers/rivers/style.json", { diff: false });
+    expect(fake.maps).toHaveLength(1);
+    loadStyle(map, { sources: { "karta:rivers": { type: "vector", bounds: [5, 6, 7, 8] } } });
+    expect(map.fitBounds).toHaveBeenLastCalledWith([5, 6, 7, 8], expect.anything());
+  });
+
+  it("shows a notice when the basemap is unavailable", async () => {
+    renderMap();
+    const map = await createdMap();
+    loadStyle(map, { metadata: { "karta:basemapStatus": "unavailable" } });
+    expect(screen.getByText("Basemap unavailable — showing the layer only")).toBeInTheDocument();
+  });
+
+  it("says the layer is not found on a 404 style response", async () => {
+    renderMap();
+    const map = await createdMap();
+    act(() =>
+      map.fire("error", {
+        error: { status: 404, url: `${origin}/pub/layers/roads/style.json`, message: "Not Found" },
+      }),
+    );
+    expect(await screen.findByText("Layer not found or not visible to you")).toBeInTheDocument();
+  });
+
+  it("renews the token and retries the style once on 401", async () => {
+    renderMap();
+    const map = await createdMap();
+    const unauthorized = {
+      error: { status: 401, url: `${origin}/pub/layers/roads/style.json`, message: "Unauthorized" },
+    };
+    act(() => map.fire("error", unauthorized));
+    await waitFor(() =>
+      expect(map.setStyle).toHaveBeenCalledWith("/pub/layers/roads/style.json", { diff: false }),
+    );
+    expect(tokenCalls()).toBe(2);
+
+    act(() => map.fire("error", unauthorized));
+    expect(await screen.findByText("Map access was refused")).toBeInTheDocument();
+    expect(map.setStyle).toHaveBeenCalledTimes(1);
+  });
+
+  it("renews the token and reloads the layer's tiles on a tile 401", async () => {
+    renderMap();
+    const map = await createdMap();
+    loadStyle(map);
+    const source = {
+      tiles: [`${origin}/ogc/collections/roads/tiles/WebMercatorQuad/{z}/{y}/{x}`],
+      setTiles: vi.fn(),
+    };
+    map.getSource.mockReturnValue(source);
+    act(() => map.fire("error", { sourceId: "karta:roads", error: { status: 401 } }));
+    await waitFor(() => expect(source.setTiles).toHaveBeenCalledWith(source.tiles));
+    expect(tokenCalls()).toBe(2);
+
+    // Basemap errors are not the layer's problem.
+    act(() => map.fire("error", { sourceId: "openmaptiles", error: { status: 401 } }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows feature properties in a popup on click", async () => {
+    renderMap();
+    const map = await createdMap();
+    loadStyle(map);
+    map.queryRenderedFeatures.mockReturnValue([
+      {
+        id: 7,
+        source: "karta:roads",
+        layer: { id: "karta:roads:line" },
+        properties: { name: "Main <b>St</b>" },
+      },
+    ]);
+    act(() => map.fire("mousemove", { point: { x: 1, y: 1 } }));
+    expect(map.canvas.style.cursor).toBe("pointer");
+    act(() => map.fire("click", { point: { x: 1, y: 1 }, lngLat: { lng: 0, lat: 0 } }));
+    const content = fake.popups.at(-1)?.content;
+    expect(content?.textContent).toContain("Feature 7");
+    expect(content?.textContent).toContain("Main <b>St</b>");
+    expect(content?.querySelector("b")).toBeNull();
+  });
+
+  it("explains when WebGL is unavailable", async () => {
+    fake.throwOnCreate = true;
+    renderMap();
+    expect(
+      await screen.findByText("This browser cannot show maps (WebGL unavailable)"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows an error when the token cannot be obtained", async () => {
+    stubFetch({
+      "POST /api/tile-tokens": () => ({
+        status: 500,
+        body: { error: "internal", message: "Boom" },
+      }),
+      "GET /api/basemaps": () => ({ body: { basemaps: BASEMAPS } }),
+    });
+    renderMap();
+    expect(await screen.findByText("Map access could not be obtained")).toBeInTheDocument();
+    expect(fake.maps).toHaveLength(0);
+  });
+
+  it("removes the map on unmount", async () => {
+    const view = renderMap();
+    const map = await createdMap();
+    view.unmount();
+    expect(map.remove).toHaveBeenCalled();
+  });
+});

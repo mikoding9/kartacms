@@ -1,0 +1,377 @@
+/**
+ * A MapLibre map showing one layer through /pub/layers/{slug}/style.json, with a
+ * basemap picker. Fills its container (give it a height).
+ *
+ * Decisions:
+ * - The map is created once, after the first tile token arrives (D-044: the SPA
+ *   never sends its session on the tile path). A change of slug or basemap calls
+ *   `setStyle(url, {diff: false})`, a full reload so `style.load` always fires.
+ *   A basemap-only change keeps the camera (saved before, restored with jumpTo
+ *   after `style.load`); a new layer fits to the layer's extent.
+ * - "Fit to layer" uses the `bounds` of the style source `karta:<slug>`, falling
+ *   back to the style's center and zoom.
+ * - Style request 401: clear the token, exchange a new one and load the style
+ *   again, once. A second 401 shows an error. 404: "not found or not visible".
+ * - Tile 401 on the layer's source: clear the token, exchange a new one and
+ *   reload the source's tiles (`setTiles` with the same URLs), at most once per
+ *   30 s so a layer that really refuses access cannot loop.
+ * - Errors from basemap sources, sprites and glyphs are left to MapLibre (the
+ *   console); the layer still shows.
+ */
+import "maplibre-gl/dist/maplibre-gl.css";
+import {
+  AttributionControl,
+  type CameraOptions,
+  type LngLatBoundsLike,
+  type ErrorEvent as MapErrorEvent,
+  Map as MapLibreMap,
+  type MapMouseEvent,
+  NavigationControl,
+  type PointLike,
+  Popup,
+  ScaleControl,
+  setWorkerUrl,
+} from "maplibre-gl";
+// MapLibre finds its worker as a file beside its own module. Neither Vite's dev
+// pre-bundling nor the production build keeps that file there, so hand MapLibre
+// the worker as an asset URL instead.
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { LuMaximize } from "react-icons/lu";
+import useSWR from "swr";
+import { fetcher } from "../api/client.ts";
+import type { Basemap } from "../api/types.ts";
+import { Alert, Button, Spinner } from "../ui/index.tsx";
+import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
+import { featurePopupContent } from "./featurePopup.ts";
+import { clearTileToken, currentTileToken, getTileToken, useTileToken } from "./tileToken.ts";
+import { createTransformRequest } from "./transformRequest.ts";
+
+setWorkerUrl(maplibreWorkerUrl);
+
+const TILE_REFRESH_INTERVAL_MS = 30_000;
+
+type Status =
+  | { kind: "loading" }
+  | { kind: "ready" }
+  | { kind: "error"; title: string; message?: string | undefined };
+
+interface Controller {
+  load: (url: string, slug: string) => void;
+  fit: () => void;
+  url: () => string;
+}
+
+const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
+
+function samePath(a: string | undefined, b: string): boolean {
+  if (!a) return false;
+  try {
+    const origin = window.location.origin;
+    const left = new URL(a, origin);
+    const right = new URL(b, origin);
+    return left.origin === right.origin && left.pathname === right.pathname;
+  } catch {
+    return false;
+  }
+}
+
+export function LayerMap({ slug, className }: { slug: string; className?: string }) {
+  const { token, error: tokenError } = useTileToken();
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (token) setStarted(true);
+  }, [token]);
+
+  const choice = useBasemapChoice((state) => state.choice);
+  const setChoice = useBasemapChoice((state) => state.setChoice);
+  const { data: basemapData } = useSWR<{ basemaps: Basemap[] }>("/api/basemaps", fetcher);
+  const basemaps = basemapData?.basemaps;
+
+  // A remembered basemap that no longer exists falls back to the default.
+  useEffect(() => {
+    if (!basemaps || choice === null || choice === "none") return;
+    if (!basemaps.some((basemap) => basemap.id === choice)) setChoice(null);
+  }, [basemaps, choice, setChoice]);
+
+  const styleUrl = layerStyleUrl(slug, choice);
+  const latest = useRef({ slug, styleUrl });
+  latest.current = { slug, styleUrl };
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<Controller | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const [basemapUnavailable, setBasemapUnavailable] = useState(false);
+
+  // Create the map once a token exists; destroy it on unmount.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!started || !container) return;
+
+    const state = {
+      url: latest.current.styleUrl,
+      slug: latest.current.slug,
+      camera: null as CameraOptions | null,
+      styleLoaded: false,
+      styleRetried: false,
+      tileRefreshing: false,
+      lastTileRefresh: 0,
+    };
+
+    let map: MapLibreMap;
+    try {
+      map = new MapLibreMap({
+        container,
+        style: state.url,
+        transformRequest: createTransformRequest(currentTileToken),
+        attributionControl: false,
+      });
+    } catch {
+      setStatus({ kind: "error", title: "This browser cannot show maps (WebGL unavailable)" });
+      return;
+    }
+
+    let disposed = false;
+    let popup: Popup | null = null;
+    const sourceId = () => `karta:${state.slug}`;
+
+    map.addControl(new NavigationControl(), "top-right");
+    map.addControl(new ScaleControl(), "bottom-left");
+    map.addControl(new AttributionControl({ compact: true }), "bottom-right");
+
+    const fitToLayer = (animate: boolean) => {
+      const style = map.getStyle();
+      const source = style?.sources?.[sourceId()] as { bounds?: number[] } | undefined;
+      const bounds = source?.bounds;
+      if (bounds && bounds.length === 4) {
+        map.fitBounds(bounds as unknown as LngLatBoundsLike, { padding: 40, animate });
+      } else if (style?.center) {
+        const camera: CameraOptions = {
+          center: style.center as [number, number],
+          ...(style.zoom !== undefined ? { zoom: style.zoom } : {}),
+        };
+        if (animate) map.easeTo(camera);
+        else map.jumpTo(camera);
+      }
+    };
+
+    const setStyle = (url: string) => {
+      state.styleLoaded = false;
+      setStatus({ kind: "loading" });
+      map.setStyle(url, { diff: false });
+    };
+
+    const load = (url: string, nextSlug: string) => {
+      const center = map.getCenter();
+      state.camera =
+        nextSlug === state.slug
+          ? {
+              center: [center.lng, center.lat],
+              zoom: map.getZoom(),
+              bearing: map.getBearing(),
+              pitch: map.getPitch(),
+            }
+          : null;
+      state.url = url;
+      state.slug = nextSlug;
+      state.styleRetried = false;
+      state.lastTileRefresh = 0;
+      popup?.remove();
+      popup = null;
+      setBasemapUnavailable(false);
+      setStyle(url);
+    };
+
+    const retryStyle = async () => {
+      state.styleRetried = true;
+      clearTileToken();
+      try {
+        await getTileToken();
+      } catch (error) {
+        if (disposed) return;
+        setStatus({
+          kind: "error",
+          title: "Map access could not be renewed",
+          message: error instanceof Error ? error.message : undefined,
+        });
+        return;
+      }
+      if (!disposed) setStyle(state.url);
+    };
+
+    const refreshTiles = async () => {
+      const now = Date.now();
+      if (state.tileRefreshing || now - state.lastTileRefresh < TILE_REFRESH_INTERVAL_MS) return;
+      state.tileRefreshing = true;
+      state.lastTileRefresh = now;
+      clearTileToken();
+      try {
+        await getTileToken();
+      } catch {
+        return;
+      } finally {
+        state.tileRefreshing = false;
+      }
+      if (disposed) return;
+      const source = map.getSource(sourceId()) as
+        | { tiles?: string[]; setTiles?: (tiles: string[]) => unknown }
+        | undefined;
+      if (source?.tiles && source.setTiles) source.setTiles([...source.tiles]);
+    };
+
+    map.on("style.load", () => {
+      if (disposed) return;
+      state.styleLoaded = true;
+      if (state.camera) map.jumpTo(state.camera);
+      else fitToLayer(false);
+      state.camera = null;
+      const metadata = map.getStyle()?.metadata as Record<string, unknown> | undefined;
+      setBasemapUnavailable(metadata?.["karta:basemapStatus"] === "unavailable");
+      setStatus({ kind: "ready" });
+    });
+
+    map.on("error", (event: MapErrorEvent) => {
+      if (disposed) return;
+      const error = event.error as { status?: number; url?: string; message?: string };
+      const eventSource = (event as { sourceId?: string }).sourceId;
+      if (eventSource) {
+        if (eventSource === sourceId() && error.status === 401) void refreshTiles();
+        return;
+      }
+      const isStyleError =
+        !state.styleLoaded && (error.url === undefined || samePath(error.url, state.url));
+      if (!isStyleError) return;
+      if (error.status === 401 && !state.styleRetried) {
+        void retryStyle();
+      } else if (error.status === 404) {
+        setStatus({ kind: "error", title: "Layer not found or not visible to you" });
+      } else if (error.status === 401) {
+        setStatus({ kind: "error", title: "Map access was refused", message: error.message });
+      } else {
+        setStatus({ kind: "error", title: "The map could not be loaded", message: error.message });
+      }
+    });
+
+    const kartaFeatures = (point: PointLike) =>
+      map
+        .queryRenderedFeatures(point)
+        .filter((feature) => typeof feature.source === "string" && feature.source === sourceId());
+
+    map.on("click", (event: MapMouseEvent) => {
+      const [feature] = kartaFeatures(event.point);
+      popup?.remove();
+      popup = null;
+      if (!feature) return;
+      popup = new Popup({ maxWidth: "320px" })
+        .setLngLat(event.lngLat)
+        .setDOMContent(
+          featurePopupContent({ id: feature.id, properties: feature.properties ?? null }),
+        )
+        .addTo(map);
+    });
+
+    map.on("mousemove", (event: MapMouseEvent) => {
+      map.getCanvas().style.cursor = kartaFeatures(event.point).length > 0 ? "pointer" : "";
+    });
+
+    controllerRef.current = { load, fit: () => fitToLayer(true), url: () => state.url };
+
+    return () => {
+      disposed = true;
+      controllerRef.current = null;
+      popup?.remove();
+      map.remove();
+    };
+  }, [started]);
+
+  // A new layer or basemap: reload the style in the existing map.
+  useEffect(() => {
+    const controller = controllerRef.current;
+    if (controller && controller.url() !== styleUrl) controller.load(styleUrl, slug);
+  }, [styleUrl, slug]);
+
+  const defaultBasemap = basemaps?.find((basemap) => basemap.isDefault) ?? basemaps?.[0];
+  const showPicker = basemaps === undefined || basemaps.length > 0;
+
+  let overlay: ReactNode = null;
+  if (status.kind === "error") {
+    overlay = (
+      <div className="absolute inset-0 flex items-center justify-center bg-white/80 p-4">
+        <div className="max-w-sm">
+          <Alert title={status.title}>{status.message}</Alert>
+        </div>
+      </div>
+    );
+  } else if (!started && tokenError) {
+    overlay = (
+      <div className="absolute inset-0 flex items-center justify-center bg-white/80 p-4">
+        <div className="max-w-sm">
+          <Alert title="Map access could not be obtained">{tokenError.message}</Alert>
+        </div>
+      </div>
+    );
+  } else if (!started || status.kind === "loading") {
+    overlay = (
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <Spinner className="size-6 text-gray-500" label="Loading map" />
+      </div>
+    );
+  }
+
+  return (
+    <section
+      aria-label={`Map preview of ${slug}`}
+      className={cx("relative h-full min-h-48 w-full overflow-hidden bg-gray-100", className)}
+    >
+      {/* MapLibre's CSS sets position: relative on the map element itself, so the
+          positioned box is a wrapper and the map element just fills it. */}
+      <div className="absolute inset-0">
+        <div ref={containerRef} className="h-full w-full" />
+      </div>
+
+      <div className="absolute top-2 left-2 z-10 flex items-center gap-2">
+        {showPicker && (
+          <label className="flex items-center gap-1 rounded-md bg-white/90 px-2 py-1 text-xs text-gray-700 shadow">
+            <span>Basemap</span>
+            <select
+              className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs"
+              value={choice ?? ""}
+              onChange={(event) => setChoice(event.target.value === "" ? null : event.target.value)}
+            >
+              <option value="">
+                {defaultBasemap ? `${defaultBasemap.name} (default)` : "Default basemap"}
+              </option>
+              {basemaps
+                ?.filter((basemap) => basemap.id !== defaultBasemap?.id)
+                .map((basemap) => (
+                  <option key={basemap.id} value={basemap.id}>
+                    {basemap.name}
+                  </option>
+                ))}
+              <option value="none">No basemap</option>
+            </select>
+          </label>
+        )}
+        <Button
+          className="bg-white/90 px-2 py-1 text-xs shadow"
+          disabled={status.kind !== "ready"}
+          onClick={() => controllerRef.current?.fit()}
+        >
+          <LuMaximize aria-hidden className="size-3.5" />
+          Fit to layer
+        </Button>
+      </div>
+
+      {basemapUnavailable && status.kind === "ready" && (
+        <p
+          role="status"
+          className="absolute bottom-8 left-1/2 z-10 -translate-x-1/2 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-900 shadow"
+        >
+          Basemap unavailable — showing the layer only
+        </p>
+      )}
+
+      {overlay}
+    </section>
+  );
+}

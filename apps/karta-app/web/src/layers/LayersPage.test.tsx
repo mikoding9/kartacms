@@ -1,0 +1,93 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { LayersPage } from "./LayersPage.tsx";
+
+const user = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "a@example.org",
+    name: "A",
+    roleId: "r1",
+    roleName: user.isAdmin ? "admin" : "viewer",
+    isAdmin: user.isAdmin,
+  }),
+}));
+
+beforeEach(() => {
+  user.isAdmin = true;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("LayersPage", () => {
+  it("shows a spinner while loading", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
+    renderAt("/layers", <LayersPage />);
+    expect(screen.getByRole("status", { name: "Loading layers" })).toBeInTheDocument();
+  });
+
+  it("shows the empty state with an add action for admins", async () => {
+    stubFetch({ "GET /api/layers": { body: { layers: [] } } });
+    const { location } = renderAt("/layers", <LayersPage />);
+    expect(await screen.findByText("No layers yet")).toBeInTheDocument();
+    const buttons = screen.getAllByRole("button", { name: "Add layer" });
+    expect(buttons).toHaveLength(2);
+    await userEvent.click(buttons[1] as HTMLElement);
+    await vi.waitFor(() => expect(location.history.at(-1)).toBe("/layers/new"));
+  });
+
+  it("shows an error", async () => {
+    stubFetch({
+      "GET /api/layers": { status: 500, body: { error: "internal", message: "Database down." } },
+    });
+    renderAt("/layers", <LayersPage />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Database down.");
+  });
+
+  it("lists layers with source, geometry, badges and a link", async () => {
+    stubFetch({
+      "GET /api/layers": {
+        body: {
+          layers: [
+            makeLayer(),
+            makeLayer({
+              id: "2",
+              title: "Rivers",
+              sourceTable: "rivers",
+              visibility: "public",
+              geometryType: "LineString",
+              srid: 3857,
+            }),
+          ],
+        },
+      },
+    });
+    renderAt("/layers", <LayersPage />);
+    const link = await screen.findByRole("link", { name: "Country borders" });
+    expect(link).toHaveAttribute("href", "/layers/11111111-1111-4111-8111-111111111111");
+    const rows = screen.getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    const rivers = within(rows[2] as HTMLElement);
+    expect(rivers.getByText("public.rivers")).toBeInTheDocument();
+    expect(rivers.getByText("LineString · EPSG:3857")).toBeInTheDocument();
+    expect(rivers.getByText("Public")).toBeInTheDocument();
+    expect(rivers.getByText("Live")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("Private")).toBeInTheDocument();
+  });
+
+  it("hides the add action from non-admins", async () => {
+    user.isAdmin = false;
+    stubFetch({ "GET /api/layers": { body: { layers: [] } } });
+    renderAt("/layers", <LayersPage />);
+    expect(await screen.findByText("No layers yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add layer" })).not.toBeInTheDocument();
+  });
+});

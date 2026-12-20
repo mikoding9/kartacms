@@ -1,0 +1,119 @@
+import type { ReactNode } from "react";
+import { useState } from "react";
+import type { IconType } from "react-icons";
+import { LuLayers, LuLogOut, LuMap } from "react-icons/lu";
+import { Link, useLocation } from "wouter";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { useSession } from "../auth/session.ts";
+import { Badge, Button } from "../ui/index.tsx";
+
+interface NavItem {
+  label: string;
+  href: string;
+  icon: IconType;
+  isActive: (path: string) => boolean;
+}
+
+/** Sidebar items in the order of docs/architecture/07-admin-panel.md; only screens that exist. */
+const NAV: NavItem[] = [
+  { label: "Maps", href: "/", icon: LuMap, isActive: (path) => path === "/" },
+  {
+    label: "Layers",
+    href: "/layers",
+    icon: LuLayers,
+    isActive: (path) => path === "/layers" || path.startsWith("/layers/"),
+  },
+];
+
+/** The signed-in frame: sidebar (a top bar below md) and the scrolling content area. */
+export function AppShell({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  const user = useCurrentUser();
+  const { signOut } = useSession();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    setSignOutFailed(false);
+    try {
+      await signOut();
+    } catch {
+      setSignOutFailed(true);
+      setSigningOut(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 md:h-screen md:flex-row">
+      <aside className="flex shrink-0 flex-row items-center gap-4 border-b border-gray-200 bg-gray-100 px-4 py-2 md:w-56 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:p-0">
+        <Link
+          href="/"
+          className="text-base font-semibold tracking-tight text-gray-900 md:px-5 md:pt-5 md:pb-4"
+        >
+          karta<span className="text-blue-600">CMS</span>
+        </Link>
+        <nav aria-label="Main" className="flex-1 md:px-3">
+          <ul className="flex flex-row gap-1 md:flex-col">
+            {NAV.map((item) => {
+              const active = item.isActive(location);
+              const Icon = item.icon;
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={
+                      "flex items-center gap-2 rounded-md px-3 py-1.5 font-medium " +
+                      "focus-visible:outline-2 focus-visible:outline-blue-600 " +
+                      (active
+                        ? "bg-white text-blue-700 shadow-sm"
+                        : "text-gray-700 hover:bg-gray-200 hover:text-gray-900")
+                    }
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden />
+                    {item.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        <div className="flex items-center gap-2 md:flex-col md:items-stretch md:gap-2 md:border-t md:border-gray-200 md:p-4">
+          <div className="hidden min-w-0 md:block">
+            <p className="truncate font-medium text-gray-900" title={user.name}>
+              {user.name || user.email}
+            </p>
+            {user.name && (
+              <p className="truncate text-xs text-gray-500" title={user.email}>
+                {user.email}
+              </p>
+            )}
+            <div className="mt-1.5">
+              <Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>
+            </div>
+          </div>
+          {signOutFailed && (
+            <p role="alert" className="text-xs text-red-600">
+              Signing out failed. Try again.
+            </p>
+          )}
+          <Button
+            variant="ghost"
+            busy={signingOut}
+            onClick={handleSignOut}
+            className="md:justify-start"
+          >
+            {!signingOut && <LuLogOut className="size-4" aria-hidden />}
+            Sign out
+          </Button>
+        </div>
+      </aside>
+      {/* relative: absolutely positioned content (sr-only labels, overlays) stays
+          inside this scroll area instead of stretching the whole page. */}
+      <main className="relative min-w-0 flex-1 overflow-y-auto">
+        <div className="p-6 md:p-8">{children}</div>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,250 @@
+/**
+ * The admin panel's small UI kit, on Base UI (@base-ui/react, base-ui.com) and
+ * Tailwind. Neutral greys with one accent (blue-600). Screens build from these
+ * instead of styling raw elements, so the panel stays consistent.
+ */
+import { Dialog } from "@base-ui/react/dialog";
+import { Field } from "@base-ui/react/field";
+import type { ButtonHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+import { useId } from "react";
+import { LuLoaderCircle } from "react-icons/lu";
+
+const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
+
+type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
+const BUTTON: Record<ButtonVariant, string> = {
+  primary: "bg-blue-600 text-white hover:bg-blue-700 disabled:bg-blue-300",
+  secondary:
+    "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 disabled:text-gray-400",
+  danger: "bg-red-600 text-white hover:bg-red-700 disabled:bg-red-300",
+  ghost: "text-gray-700 hover:bg-gray-100 disabled:text-gray-400",
+};
+
+export function Button({
+  variant = "secondary",
+  busy = false,
+  className,
+  children,
+  disabled,
+  type = "button",
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; busy?: boolean }) {
+  return (
+    <button
+      type={type}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
+      className={cx(
+        "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600",
+        "disabled:cursor-not-allowed",
+        BUTTON[variant],
+        className,
+      )}
+      {...rest}
+    >
+      {busy && <Spinner className="size-4" />}
+      {children}
+    </button>
+  );
+}
+
+export function Spinner({ className, label }: { className?: string; label?: string }) {
+  return (
+    <LuLoaderCircle
+      className={cx("animate-spin", className ?? "size-5 text-gray-500")}
+      role={label ? "status" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    />
+  );
+}
+
+const CONTROL =
+  "w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 " +
+  "placeholder:text-gray-400 focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 " +
+  "data-[invalid]:border-red-500 disabled:bg-gray-50";
+
+interface FieldProps {
+  label: string;
+  description?: ReactNode;
+  /** Shown under the control and marks it invalid. */
+  error?: string | undefined;
+  className?: string;
+}
+
+export function TextField({
+  label,
+  description,
+  error,
+  className,
+  ...input
+}: FieldProps & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
+  return (
+    <Field.Root invalid={Boolean(error)} className={cx("flex flex-col gap-1", className)}>
+      <Field.Label className="text-sm font-medium text-gray-800">{label}</Field.Label>
+      <Field.Control className={CONTROL} {...input} />
+      {description && (
+        <Field.Description className="text-xs text-gray-500">{description}</Field.Description>
+      )}
+      {error && <p className="text-xs text-red-600">{error}</p>}
+    </Field.Root>
+  );
+}
+
+export function TextArea({
+  label,
+  description,
+  error,
+  className,
+  ...textarea
+}: FieldProps & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "className">) {
+  const id = useId();
+  return (
+    <div className={cx("flex flex-col gap-1", className)}>
+      <label htmlFor={id} className="text-sm font-medium text-gray-800">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        className={CONTROL}
+        aria-invalid={error ? true : undefined}
+        rows={3}
+        {...textarea}
+      />
+      {description && <p className="text-xs text-gray-500">{description}</p>}
+      {error && <p className="text-xs text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+export function Alert({
+  tone = "error",
+  title,
+  children,
+}: {
+  tone?: "error" | "info" | "success";
+  title?: string;
+  children?: ReactNode;
+}) {
+  const tones = {
+    error: "border-red-200 bg-red-50 text-red-800",
+    info: "border-blue-200 bg-blue-50 text-blue-900",
+    success: "border-green-200 bg-green-50 text-green-900",
+  };
+  return (
+    <div
+      role={tone === "error" ? "alert" : "status"}
+      className={cx("rounded-md border p-3 text-sm", tones[tone])}
+    >
+      {title && <p className="font-medium">{title}</p>}
+      {children && <div className={title ? "mt-1" : undefined}>{children}</div>}
+    </div>
+  );
+}
+
+export function Badge({
+  tone = "gray",
+  children,
+}: {
+  tone?: "gray" | "blue" | "green" | "amber";
+  children: ReactNode;
+}) {
+  const tones = {
+    gray: "bg-gray-100 text-gray-700",
+    blue: "bg-blue-50 text-blue-700",
+    green: "bg-green-50 text-green-700",
+    amber: "bg-amber-50 text-amber-800",
+  };
+  return (
+    <span
+      className={cx(
+        "inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium",
+        tones[tone],
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h1 className="text-xl font-semibold text-gray-900">{title}</h1>
+        {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
+      </div>
+      {actions && <div className="flex items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function EmptyState({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border border-dashed border-gray-300 p-10 text-center">
+      <p className="font-medium text-gray-900">{title}</p>
+      {children && <div className="mx-auto mt-2 max-w-md text-sm text-gray-600">{children}</div>}
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+/** A confirmation dialog (Base UI Dialog). `onConfirm` may be async; the button shows progress. */
+export function ConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  children,
+  confirmLabel,
+  tone = "primary",
+  busy = false,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  children?: ReactNode;
+  confirmLabel: string;
+  tone?: "primary" | "danger";
+  busy?: boolean;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
+        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-5 shadow-xl">
+          <Dialog.Title className="text-base font-semibold text-gray-900">{title}</Dialog.Title>
+          {children && (
+            <Dialog.Description render={<div />} className="mt-2 text-sm text-gray-600">
+              {children}
+            </Dialog.Description>
+          )}
+          <div className="mt-5 flex justify-end gap-2">
+            <Dialog.Close render={<Button variant="secondary" />}>Cancel</Dialog.Close>
+            <Button variant={tone} busy={busy} onClick={onConfirm}>
+              {confirmLabel}
+            </Button>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}

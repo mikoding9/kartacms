@@ -44,3 +44,15 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 - **About**: version, licence.
 
 The map editor and the layer detail are where most of the work, and most of the frontend effort, will be.
+
+## Built so far (Milestone 1)
+
+The SPA is `apps/karta-app/web`. Milestone 1 has Login, the Maps home screen (empty until maps exist), the Layers list, Add layer from a PostGIS table, and the Layer detail without styles, publishing, permissions or exports. The sidebar shows only the screens that exist.
+
+- **Session**: `/api/me` decides whether you are signed in. Any later `/api` answer of 401 means the session ended and sends you to the login page, which returns you to where you were (`?next=`, same-origin paths only). Accounts are created by an admin; there is no sign-up.
+- **Admins and others**: every change needs an admin (D-045). Other users see the same screens with the change actions hidden or disabled.
+- **Add layer**: the list shows what the server's introspection reports, and explains problems before you register: no SRID, no or a composite primary key, a view that needs a key column, several geometry columns.
+- **Map preview** (MapLibre GL JS) loads `/pub/layers/{slug}/style.json`, with a basemap picker remembered for the browser session, a fit-to-layer button and a popup with the clicked feature's properties.
+  - **Tile token** (D-044): the SPA exchanges its session once for a tile token, shares it between maps and refreshes it a minute before it expires. MapLibre sends it as `Authorization: Bearer` only to `/ogc/` and `/pub/` on the SPA's own origin, never to a basemap's host. A 401 on the style or the layer's tiles fetches a new token and retries once.
+  - The style's tile URLs are absolute on the public app URL, so **the public app URL must be the origin the SPA is served from**. In development that is the Vite server (`http://localhost:5173`); otherwise private layers do not draw.
+  - MapLibre is loaded only on screens with a map, as its own chunk. Its worker is passed to MapLibre as an asset URL (`setWorkerUrl`), because neither Vite's dev pre-bundling nor the build keeps it beside the module where MapLibre looks for it.

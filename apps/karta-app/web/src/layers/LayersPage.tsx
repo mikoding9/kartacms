@@ -1,0 +1,101 @@
+import { LuPlus } from "react-icons/lu";
+import useSWR from "swr";
+import { Link, useLocation } from "wouter";
+import type { ApiError } from "../api/client.ts";
+import type { Layer } from "../api/types.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { Alert, Button, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
+import { formatDate, formatGeometry, ModeBadge, sourceName, VisibilityBadge } from "./shared.tsx";
+
+/** The layers list (docs/architecture/07-admin-panel.md, "Layers"). */
+export function LayersPage() {
+  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const [, navigate] = useLocation();
+  const { data, error, isLoading } = useSWR<{ layers: Layer[] }, ApiError>("/api/layers");
+
+  const addButton = isAdmin ? (
+    <Button variant="primary" onClick={() => navigate("/layers/new")}>
+      <LuPlus className="size-4" aria-hidden />
+      Add layer
+    </Button>
+  ) : undefined;
+
+  return (
+    <div>
+      <PageHeader
+        title="Layers"
+        description="Spatial data registered in kartaCMS, served as tiles and features."
+        actions={addButton}
+      />
+      {isLoading ? (
+        <div className="flex justify-center py-12">
+          <Spinner label="Loading layers" />
+        </div>
+      ) : error ? (
+        <Alert title="The layers could not be loaded">{error.message}</Alert>
+      ) : !data || data.layers.length === 0 ? (
+        <EmptyState title="No layers yet" action={addButton}>
+          {isAdmin
+            ? "Add a layer from a PostGIS table to publish it as tiles and features."
+            : "An administrator has not added any layers yet."}
+        </EmptyState>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
+              <tr>
+                <th scope="col" className="px-4 py-2.5">
+                  Title
+                </th>
+                <th scope="col" className="px-4 py-2.5">
+                  Source
+                </th>
+                <th scope="col" className="px-4 py-2.5">
+                  Geometry
+                </th>
+                <th scope="col" className="px-4 py-2.5">
+                  Visibility
+                </th>
+                <th scope="col" className="px-4 py-2.5">
+                  Mode
+                </th>
+                <th scope="col" className="px-4 py-2.5">
+                  Updated
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {data.layers.map((layer) => (
+                <tr key={layer.id} className="hover:bg-gray-50">
+                  <td className="px-4 py-2.5">
+                    <Link
+                      href={`/layers/${layer.id}`}
+                      className="font-medium text-blue-600 hover:underline"
+                    >
+                      {layer.title}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-2.5 font-mono text-xs text-gray-700">
+                    {sourceName(layer)}
+                  </td>
+                  <td className="px-4 py-2.5 text-gray-700">
+                    {formatGeometry(layer.geometryType, layer.srid)}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <VisibilityBadge visibility={layer.visibility} />
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <ModeBadge mode={layer.mode} />
+                  </td>
+                  <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">
+                    <time dateTime={layer.updatedAt}>{formatDate(layer.updatedAt)}</time>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

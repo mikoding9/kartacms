@@ -1,16 +1,35 @@
-import useSWR from "swr";
+import { SWRConfig } from "swr";
+import { Route, Switch } from "wouter";
+import { fetcher } from "./api/client.ts";
+import { LoginPage } from "./auth/LoginPage.tsx";
+import { RequireSession } from "./auth/RequireSession.tsx";
+import { AddLayerPage } from "./layers/AddLayerPage.tsx";
+import { LayerDetailPage } from "./layers/LayerDetailPage.tsx";
+import { LayersPage } from "./layers/LayersPage.tsx";
+import { AppShell } from "./layout/AppShell.tsx";
+import { MapsHomePage } from "./pages/MapsHomePage.tsx";
+import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 
-const fetchJson = (url: string) => fetch(url).then((res) => res.json() as Promise<unknown>);
-
-/** Placeholder shell; the real admin panel starts in Milestone 1 step 9. */
+/** Routes of the admin panel (docs/architecture/07-admin-panel.md). */
 export function App() {
-  const { data, error } = useSWR("/api/health", fetchJson);
-  const status = error ? "unreachable" : data ? "reachable" : "checking…";
-
   return (
-    <main className="mx-auto max-w-xl p-8 font-sans">
-      <h1 className="text-2xl font-semibold">kartaCMS</h1>
-      <p className="mt-2 text-sm text-gray-600">API: {status}</p>
-    </main>
+    <SWRConfig value={{ fetcher, revalidateOnFocus: false }}>
+      <Switch>
+        <Route path="/login" component={LoginPage} />
+        <Route>
+          <RequireSession>
+            <AppShell>
+              <Switch>
+                <Route path="/" component={MapsHomePage} />
+                <Route path="/layers" component={LayersPage} />
+                <Route path="/layers/new" component={AddLayerPage} />
+                <Route path="/layers/:id">{(params) => <LayerDetailPage id={params.id} />}</Route>
+                <Route component={NotFoundPage} />
+              </Switch>
+            </AppShell>
+          </RequireSession>
+        </Route>
+      </Switch>
+    </SWRConfig>
   );
 }

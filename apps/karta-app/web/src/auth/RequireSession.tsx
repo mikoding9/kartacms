@@ -1,0 +1,59 @@
+import type { ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
+import { Redirect, useLocation, useSearch } from "wouter";
+import { onUnauthorized } from "../api/client.ts";
+import type { CurrentUser } from "../api/types.ts";
+import { Alert, Button, Spinner } from "../ui/index.tsx";
+import { loginPath, useSession } from "./session.ts";
+
+const CurrentUserContext = createContext<CurrentUser | null>(null);
+
+/** Provides a signed-in user without RequireSession, e.g. in tests of other screens. */
+export function CurrentUserProvider({
+  user,
+  children,
+}: {
+  user: CurrentUser;
+  children: ReactNode;
+}) {
+  return <CurrentUserContext.Provider value={user}>{children}</CurrentUserContext.Provider>;
+}
+
+/** The signed-in user. Only for components rendered inside RequireSession. */
+export function useCurrentUser(): CurrentUser {
+  const user = useContext(CurrentUserContext);
+  if (!user) throw new Error("useCurrentUser() must be used inside <RequireSession>");
+  return user;
+}
+
+/**
+ * Renders its children only for a signed-in user; otherwise sends the browser to
+ * /login?next=<here>. While mounted, any /api call answering 401 ends the session.
+ */
+export function RequireSession({ children }: { children: ReactNode }) {
+  const { user, error, isLoading, endSession, retry } = useSession();
+  const [location] = useLocation();
+  const search = useSearch();
+
+  const here = useRef(loginPath(location, search));
+  here.current = loginPath(location, search);
+  useEffect(() => onUnauthorized(() => endSession(here.current)), [endSession]);
+
+  if (user) return <CurrentUserProvider user={user}>{children}</CurrentUserProvider>;
+  if (user === null) return <Redirect to={loginPath(location, search)} replace />;
+  if (error && !isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+        <div className="flex w-full max-w-sm flex-col gap-3">
+          <Alert title="kartaCMS cannot be reached">{error.message}</Alert>
+          <Button onClick={retry}>Try again</Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gray-50">
+      <Spinner className="size-6 text-gray-400" label="Loading" />
+    </div>
+  );
+}

@@ -1,0 +1,80 @@
+/**
+ * The one way the admin panel talks to /api: same-origin JSON with the session
+ * cookie. Errors become ApiError with the server's stable `error` code.
+ */
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    /** The server's error code, e.g. "primary_key_missing"; "network" when unreachable. */
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+type UnauthorizedListener = () => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+
+/** Called whenever /api answers 401 (the session ended). Returns an unsubscribe function. */
+export function onUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => unauthorizedListeners.delete(listener);
+}
+
+export interface ApiRequest {
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+export async function api<T>(path: string, request: ApiRequest = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: request.method ?? "GET",
+      credentials: "same-origin",
+      headers: {
+        accept: "application/json",
+        ...(request.body !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      ...(request.body !== undefined ? { body: JSON.stringify(request.body) } : {}),
+      ...(request.signal ? { signal: request.signal } : {}),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new ApiError(0, "network", "kartaCMS cannot be reached. Check your connection.");
+  }
+
+  if (response.status === 204) return undefined as T;
+  const text = await response.text();
+  let data: unknown;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    data = undefined;
+  }
+
+  if (!response.ok) {
+    const body = (data ?? {}) as { error?: unknown; code?: unknown; message?: unknown };
+    const code =
+      typeof body.error === "string"
+        ? body.error
+        : typeof body.code === "string"
+          ? body.code.toLowerCase()
+          : `http_${response.status}`;
+    const message =
+      typeof body.message === "string" ? body.message : `Request failed (${response.status}).`;
+    // Sign-in failures are 401 too, but they are not a lost session.
+    if (response.status === 401 && !path.startsWith("/api/auth/")) {
+      for (const listener of unauthorizedListeners) listener();
+    }
+    throw new ApiError(response.status, code, message);
+  }
+  return data as T;
+}
+
+/** SWR fetcher for GET requests. */
+export const fetcher = <T>(path: string) => api<T>(path);
