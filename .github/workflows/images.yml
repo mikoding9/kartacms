@@ -1,0 +1,40 @@
+name: Images
+
+# Builds the worker and PostGIS images natively on amd64 and arm64, and checks
+# that the worker image has every tool it needs (D-021).
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - apps/karta-worker/**
+      - packages/schemas/python/**
+      - deploy/postgres/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/images.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the worker image (prod target)
+        run: docker build -f apps/karta-worker/Dockerfile --target prod -t karta-worker:ci .
+      - name: Check the worker's tools
+        run: docker run --rm karta-worker:ci python -m karta_worker --check-tools
+      - name: Build the PostGIS image
+        run: docker build -t karta-postgres:ci deploy/postgres

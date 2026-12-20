@@ -16,6 +16,9 @@ One Compose file with two profiles, `dev` and `prod` (D-035, D-040). No Helm cha
 - **Never start both profiles together**: two workers would pull from the same queue with different code.
 - Localhost-only ports are harmless in production on a single machine, so each dependency has one definition.
 - A PostgreSQL init script creates the database roles, the two databases and the PostGIS extension (see below).
+- The PostgreSQL image is built in `deploy/postgres` from the official multi-arch `postgres` image plus the PostGIS package from the PostgreSQL apt repository, because `postgis/postgis` publishes amd64 images only.
+- One-shot services: `rustfs-init` creates the bucket and sets its CORS rules (deployment-side, rule 5); in `dev`, `sample-data` loads Natural Earth tables into a `sample` schema and grants kartaCMS's roles read access, as a database owner would.
+- Hatchet Lite generates its own keys on first start. The worker's API token is created once with `deploy/hatchet/create-token.sh`, which writes it to `.env`.
 
 ## Option A: one machine, Docker Compose (production)
 

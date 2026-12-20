@@ -20,8 +20,8 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 
 ## Tooling
 
-- **TypeScript**: pnpm workspaces.
-- **Python**: uv, with a virtual workspace root. Python 3.12.
+- **TypeScript**: pnpm workspaces, Node 26 LTS. `.node-version` pins the exact version (fnm and CI read it).
+- **Python**: uv, with a virtual workspace root. Python 3.14, the Python of the GDAL base image.
 - **Lint and format**: Biome for TypeScript, JSON and CSS (not Markdown); ruff for Python. Tests: Vitest and pytest.
 - **Commands** (from the repository root):
   - `pnpm install` and `uv sync`: install everything.

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Creates a Hatchet API token for kartaCMS and stores it in .env as
+# HATCHET_CLIENT_TOKEN. Run once after the first `docker compose up`, then
+# restart the worker. Re-run with --force to replace an existing token.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+TENANT_ID="707d0855-80ab-4e1f-a156-f1c4546cbf52" # Hatchet's default tenant
+ENV_FILE=.env
+
+[[ -f $ENV_FILE ]] || { echo "No .env file: copy .env.example to .env first." >&2; exit 1; }
+
+if grep -qE '^HATCHET_CLIENT_TOKEN=.+' "$ENV_FILE" && [[ ${1:-} != --force ]]; then
+  echo "HATCHET_CLIENT_TOKEN is already set in .env (use --force to replace it)."
+  exit 0
+fi
+
+token=$(docker compose exec -T hatchet-lite /hatchet-admin token create \
+  --config /config --tenant-id "$TENANT_ID" --name kartacms | tail -n 1 | tr -d '\r')
+[[ $token == ey* ]] || { echo "Unexpected output from hatchet-admin: $token" >&2; exit 1; }
+
+tmp=$(mktemp)
+grep -vE '^HATCHET_CLIENT_TOKEN=' "$ENV_FILE" > "$tmp" || true
+printf 'HATCHET_CLIENT_TOKEN=%s\n' "$token" >> "$tmp"
+mv "$tmp" "$ENV_FILE"
+echo "Wrote HATCHET_CLIENT_TOKEN to .env. Restart the worker: docker compose up -d"

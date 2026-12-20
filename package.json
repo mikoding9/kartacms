@@ -4,7 +4,7 @@
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@11.20.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @karta/server --filter @karta/web dev",

@@ -9,6 +9,28 @@ Status: design agreed; Milestone 1 in progress.
 - First milestone and what comes after: [`docs/roadmap.md`](docs/roadmap.md)
 - Instructions for coding agents: [`AGENTS.md`](AGENTS.md)
 
+## Development
+
+You need Docker, Node 26 (the version in `.node-version`; fnm picks it up) with pnpm, and uv 0.14 or later. Everything else (PostgreSQL + PostGIS, RustFS, Hatchet Lite, GDAL and the tile tools) runs in containers.
+
+```sh
+cp .env.example .env              # then change the passwords
+docker compose up -d              # dependencies, the dev worker, sample data
+deploy/hatchet/create-token.sh    # once: writes HATCHET_CLIENT_TOKEN to .env
+docker compose up -d              # restarts the worker with its token
+pnpm install && uv sync
+pnpm dev                          # karta-app dev servers on the host
+```
+
+| Service | Address |
+|---|---|
+| Admin SPA (Vite) | http://localhost:5173 |
+| PostgreSQL | 127.0.0.1:5432, database `karta` |
+| RustFS (S3 API / console) | http://localhost:9000 / http://localhost:9001 |
+| Hatchet dashboard | http://localhost:8888 |
+
+The Compose profiles are described in [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md).
+
 ## Licence
 
 Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors.
