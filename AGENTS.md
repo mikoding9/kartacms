@@ -28,6 +28,9 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
   - `pnpm dev`: the Hono and Vite dev servers on the host.
   - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
   - `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest`.
+  - `pnpm --filter @karta/server db:generate`: create a migration after changing `src/db/schema.ts`; add `--custom --name=<name>` for a hand-written one (grants and anything drizzle-kit cannot express). See `apps/karta-app/server/migrations/README.md`.
+  - `pnpm --filter @karta/server db:migrate`: apply migrations and the seed without starting the server (`karta-app` also does this at start).
+  - Server integration tests run against PostgreSQL when `KARTA_TEST_ADMIN_DATABASE_URL` is set (it is in `.env.example`); otherwise they are skipped.
   - `pnpm codegen`: regenerate TypeScript and Python types from `packages/schemas/jobs`. Never edit files under `generated/` by hand; CI fails if they differ from what codegen produces.
 - **Compose**: one file (D-040). PostgreSQL, RustFS and Hatchet Lite always start. The `dev` profile adds the worker with its source mounted; the `prod` profile adds the built `karta-app`, the built `karta-worker` and Caddy. **Never start both profiles together.**
 - **Graphify**: the project uses a Graphify knowledge graph of this repository to help coding agents. When one is present, query it for structure and relationships before searching files, and rebuild it after structural changes.

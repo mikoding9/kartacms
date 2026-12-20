@@ -1,12 +1,38 @@
 import { Hono } from "hono";
+import type { ServerRole } from "./config.js";
+import { apiRoutes } from "./routes/api.js";
+import { ogcRoutes } from "./routes/ogc.js";
+import { pubRoutes } from "./routes/pub.js";
+import { mountSpa } from "./spa.js";
+
+export interface AppOptions {
+  serverRole: ServerRole;
+  webDist?: string | undefined;
+}
 
 /**
- * Builds the karta-app HTTP application.
- * Route groups (/api, /ogc, /pub, then the SPA fallback last) are added in
- * Milestone 1 step 4; for now only the health check exists.
+ * Builds the HTTP application: three route prefixes, then the SPA fallback
+ * mounted last (rule 11, D-053). The role flag decides which groups exist:
+ * `tiles` serves /ogc and /pub; `api` serves /api and the SPA; `all` both.
  */
-export function createApp(): Hono {
+export function createApp(options: AppOptions): Hono {
   const app = new Hono();
-  app.get("/api/health", (c) => c.json({ status: "ok" }));
+  const servesApi = options.serverRole !== "tiles";
+  const servesTiles = options.serverRole !== "api";
+
+  const groups: [prefix: string, routes: Hono, served: boolean][] = [
+    ["/api", apiRoutes(), servesApi],
+    ["/ogc", ogcRoutes(), servesTiles],
+    ["/pub", pubRoutes(), servesTiles],
+  ];
+  for (const [prefix, routes, served] of groups) {
+    if (served) app.route(prefix, routes);
+    // Unknown paths under a prefix get a JSON 404, never the SPA's index.html.
+    const notFound = { error: served ? "not_found" : "not_served_by_this_replica" };
+    app.all(prefix, (c) => c.json(notFound, 404));
+    app.all(`${prefix}/*`, (c) => c.json(notFound, 404));
+  }
+
+  if (servesApi) mountSpa(app, options.webDist);
   return app;
 }

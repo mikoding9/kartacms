@@ -1,0 +1,119 @@
+/**
+ * kartaCMS's own tables, all in the `karta` schema (D-039). See
+ * docs/architecture/06-data-model.md. Only the tables Milestone 1 needs are
+ * declared so far; the others arrive with the features that use them.
+ *
+ * After changing this file: `pnpm --filter @karta/server db:generate`.
+ * Grants to the runtime roles are written by hand in the same migration
+ * sequence (see migrations/README.md).
+ */
+
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  bigint,
+  boolean,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgSchema,
+  smallint,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const karta = pgSchema("karta");
+
+export const layerKind = karta.enum("layer_kind", ["vector", "raster"]);
+export const layerSourceType = karta.enum("layer_source_type", [
+  "postgis_table",
+  "upload",
+  "remote",
+]);
+export const layerMode = karta.enum("layer_mode", ["live", "cached", "published"]);
+export const visibility = karta.enum("visibility", ["public", "private"]);
+export const basemapType = karta.enum("basemap_type", ["vector_style", "raster_tiles"]);
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+};
+
+export const layers = karta.table(
+  "layers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: text("slug").notNull(),
+    kind: layerKind("kind").notNull(),
+    sourceType: layerSourceType("source_type").notNull(),
+    // Source table, for postgis_table and upload layers. Never altered (rule 1).
+    sourceSchema: text("source_schema"),
+    sourceTable: text("source_table"),
+    geometryColumn: text("geometry_column"),
+    srid: integer("srid"),
+    primaryKey: text("primary_key"),
+    // New layers start live and private (D-013, D-054).
+    mode: layerMode("mode").notNull().default("live"),
+    // Bumped by a re-ingest, a tile-altering configuration change, or refresh (D-051).
+    revision: bigint("revision", { mode: "number" }).notNull().default(1),
+    // Cached mode only: tiles older than this are rebuilt (D-042).
+    cacheMaxAgeSeconds: integer("cache_max_age_seconds"),
+    visibility: visibility("visibility").notNull().default("private"),
+    title: text("title").notNull(),
+    description: text("description"),
+    attribution: text("attribution"),
+    licence: text("licence"),
+    // [west, south, east, north] in WGS84.
+    extent: doublePrecision("extent").array(4),
+    minZoom: smallint("min_zoom").notNull().default(0),
+    maxZoom: smallint("max_zoom").notNull().default(22),
+    // Nullable pointer, set in the same transaction that creates the style (06-data-model).
+    defaultStyleId: uuid("default_style_id").references((): AnyPgColumn => styles.id, {
+      onDelete: "set null",
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("layers_slug_key").on(t.slug),
+    // A source table is registered at most once.
+    uniqueIndex("layers_source_table_key")
+      .on(t.sourceSchema, t.sourceTable)
+      .where(sql`${t.sourceTable} is not null`),
+  ],
+);
+
+export const styles = karta.table(
+  "styles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    layerId: uuid("layer_id")
+      .notNull()
+      .references(() => layers.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // MapLibre style rules for this layer (D-023).
+    spec: jsonb("spec").notNull(),
+    ...timestamps,
+  },
+  (t) => [index("styles_layer_id_idx").on(t.layerId)],
+);
+
+export const basemaps = karta.table(
+  "basemaps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    type: basemapType("type").notNull(),
+    url: text("url").notNull(),
+    attribution: text("attribution"),
+    isDefault: boolean("is_default").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("basemaps_name_key").on(t.name),
+    // At most one default; that one always exists is enforced by the app (D-031).
+    uniqueIndex("basemaps_one_default").on(t.isDefault).where(sql`${t.isDefault}`),
+  ],
+);

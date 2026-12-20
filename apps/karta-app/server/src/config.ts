@@ -1,0 +1,111 @@
+import { z } from "zod";
+
+/** Which route groups this process serves (the role flag, D-053). */
+export type ServerRole = "all" | "api" | "tiles";
+
+export interface Config {
+  serverRole: ServerRole;
+  host: string;
+  port: number;
+  publicAppUrl: string;
+  publicStorageUrl: string;
+  /** Runtime connection (the karta_app role in the Compose setup). */
+  databaseUrl: string;
+  /** Migration connection (karta_owner); defaults to databaseUrl (D-047). */
+  migrationDatabaseUrl: string;
+  /** Applied to every runtime connection (D-050), e.g. "30s". */
+  statementTimeout: string;
+  /** Schema for datasets loaded from uploads (D-048). */
+  dataSchema: string;
+  storage: {
+    endpoint: string;
+    bucket: string;
+    /** Empty, or ends with "/". Every object key is relative to it (rule 5). */
+    prefix: string;
+    region: string;
+    accessKey: string;
+    secretKey: string;
+  };
+  /** JSON file with the basemaps seeded into an empty table (D-046). */
+  basemapSeedFile: string | undefined;
+  /** Built admin SPA; when absent the SPA fallback answers 404. */
+  webDist: string | undefined;
+  /** Run migrations and seeding at start (under an advisory lock). */
+  migrateOnStart: boolean;
+}
+
+const postgresUrl = z.string().refine((v) => /^postgres(ql)?:\/\//.test(v) && URL.canParse(v), {
+  message: "must be a postgres:// or postgresql:// URL",
+});
+
+const httpUrl = z
+  .string()
+  .refine((v) => /^https?:\/\//.test(v) && URL.canParse(v), {
+    message: "must be an http:// or https:// URL",
+  })
+  .transform((v) => v.replace(/\/+$/, ""));
+
+const identifier = z
+  .string()
+  .regex(/^[a-z_][a-z0-9_]{0,62}$/, "must be a lower-case SQL identifier");
+
+const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
+
+const EnvSchema = z.object({
+  KARTA_SERVER_ROLE: z.enum(["all", "api", "tiles"]).default("all"),
+  KARTA_HOST: z.string().min(1).default("127.0.0.1"),
+  KARTA_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  KARTA_PUBLIC_APP_URL: httpUrl,
+  KARTA_PUBLIC_STORAGE_URL: httpUrl,
+  KARTA_DATABASE_URL: postgresUrl,
+  KARTA_MIGRATION_DATABASE_URL: postgresUrl.optional(),
+  KARTA_DB_STATEMENT_TIMEOUT: z
+    .string()
+    .regex(/^\d+(ms|s|min)?$/, 'must look like "30s", "500ms" or "2min"')
+    .default("30s"),
+  KARTA_DATA_SCHEMA: identifier.default("karta_data"),
+  KARTA_STORAGE_ENDPOINT: httpUrl,
+  KARTA_STORAGE_BUCKET: z.string().min(3),
+  KARTA_STORAGE_PREFIX: z
+    .string()
+    .default("")
+    .refine((v) => !v.startsWith("/"), { message: 'must not start with "/"' })
+    .transform((v) => (v === "" || v.endsWith("/") ? v : `${v}/`)),
+  KARTA_STORAGE_REGION: z.string().min(1).default("us-east-1"),
+  KARTA_STORAGE_ACCESS_KEY: z.string().min(1),
+  KARTA_STORAGE_SECRET_KEY: z.string().min(1),
+  KARTA_BASEMAP_SEED_FILE: z.string().min(1).optional(),
+  KARTA_WEB_DIST: z.string().min(1).optional(),
+  KARTA_MIGRATE_ON_START: bool.default(true),
+});
+
+/** Reads the configuration from the environment; throws one error listing every problem. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  const parsed = EnvSchema.safeParse(env);
+  if (!parsed.success) {
+    throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
+  }
+  const e = parsed.data;
+  return {
+    serverRole: e.KARTA_SERVER_ROLE,
+    host: e.KARTA_HOST,
+    port: e.KARTA_PORT,
+    publicAppUrl: e.KARTA_PUBLIC_APP_URL,
+    publicStorageUrl: e.KARTA_PUBLIC_STORAGE_URL,
+    databaseUrl: e.KARTA_DATABASE_URL,
+    migrationDatabaseUrl: e.KARTA_MIGRATION_DATABASE_URL ?? e.KARTA_DATABASE_URL,
+    statementTimeout: e.KARTA_DB_STATEMENT_TIMEOUT,
+    dataSchema: e.KARTA_DATA_SCHEMA,
+    storage: {
+      endpoint: e.KARTA_STORAGE_ENDPOINT,
+      bucket: e.KARTA_STORAGE_BUCKET,
+      prefix: e.KARTA_STORAGE_PREFIX,
+      region: e.KARTA_STORAGE_REGION,
+      accessKey: e.KARTA_STORAGE_ACCESS_KEY,
+      secretKey: e.KARTA_STORAGE_SECRET_KEY,
+    },
+    basemapSeedFile: e.KARTA_BASEMAP_SEED_FILE,
+    webDist: e.KARTA_WEB_DIST,
+    migrateOnStart: e.KARTA_MIGRATE_ON_START,
+  };
+}

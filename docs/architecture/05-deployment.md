@@ -58,7 +58,7 @@ kartaCMS never needs superuser at runtime (D-047).
 
 | Role | Used by | Rights |
 |---|---|---|
-| `karta_owner` | The migration step only | Owns the `karta` and `karta_data` schemas; runs migrations |
+| `karta_owner` | The migration step only | CREATE on the `karta` database; owns the `karta` and `karta_data` schemas; runs migrations |
 | `karta_app` | `karta-app` | Read/write on tables in `karta`, no DDL, SELECT on registered user tables |
 | `karta_worker` | `karta-worker` | Read/write on `jobs`, `builds`, `exports`, `tile_cache`; INSERT and UPDATE on `layers`, `styles`, `uploads`; SELECT on registered user tables; DDL only in `karta_data` (D-049) |
 | `hatchet` | Hatchet Lite | Its own database; no access to `karta` |

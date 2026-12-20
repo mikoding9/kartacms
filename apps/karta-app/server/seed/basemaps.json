@@ -1,0 +1,23 @@
+[
+  {
+    "name": "OpenFreeMap Liberty",
+    "type": "vector_style",
+    "url": "https://tiles.openfreemap.org/styles/liberty",
+    "attribution": "<a href=\"https://openfreemap.org\" target=\"_blank\">OpenFreeMap</a> <a href=\"https://www.openmaptiles.org/\" target=\"_blank\">&copy; OpenMapTiles</a> Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap</a>",
+    "isDefault": true
+  },
+  {
+    "name": "OpenFreeMap Positron",
+    "type": "vector_style",
+    "url": "https://tiles.openfreemap.org/styles/positron",
+    "attribution": "<a href=\"https://openfreemap.org\" target=\"_blank\">OpenFreeMap</a> <a href=\"https://www.openmaptiles.org/\" target=\"_blank\">&copy; OpenMapTiles</a> Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap</a>",
+    "isDefault": false
+  },
+  {
+    "name": "OpenFreeMap Dark",
+    "type": "vector_style",
+    "url": "https://tiles.openfreemap.org/styles/dark",
+    "attribution": "<a href=\"https://openfreemap.org\" target=\"_blank\">OpenFreeMap</a> <a href=\"https://www.openmaptiles.org/\" target=\"_blank\">&copy; OpenMapTiles</a> Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap</a>",
+    "isDefault": false
+  }
+]

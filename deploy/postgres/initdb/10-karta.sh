@@ -25,6 +25,9 @@ CREATE DATABASE hatchet OWNER hatchet;
 REVOKE ALL ON DATABASE karta FROM PUBLIC;
 REVOKE ALL ON DATABASE hatchet FROM PUBLIC;
 GRANT CONNECT ON DATABASE karta TO karta_owner, karta_app, karta_worker;
+-- The migration role creates kartaCMS's schemas (CREATE SCHEMA IF NOT EXISTS
+-- checks this privilege even when the schema exists).
+GRANT CREATE ON DATABASE karta TO karta_owner;
 GRANT CONNECT ON DATABASE hatchet TO hatchet;
 
 \connect karta
