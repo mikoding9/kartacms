@@ -3,11 +3,13 @@
 #   No profile (always start): postgres, rustfs, hatchet-lite, rustfs-init.
 #   dev:  karta-worker-dev (source mounted, reloads) and sample-data.
 #         The karta-app dev servers run on the host (`pnpm dev`).
-#   prod: karta-worker (built image). karta-app and Caddy join in a later step.
+#   prod: karta-app and karta-worker (built images) and Caddy, which alone
+#         publishes ports (80 and 443) and serves both public URLs.
 #
 # Choose the profile with COMPOSE_PROFILES in .env. Never run dev and prod
 # together: two workers would pull from the same queue with different code.
-# Published ports bind to KARTA_BIND_ADDRESS (127.0.0.1 by default).
+# Published ports bind to KARTA_BIND_ADDRESS (127.0.0.1 by default); Caddy's
+# bind to KARTA_PUBLIC_BIND_ADDRESS (0.0.0.0 by default).
 
 name: kartacms
 
@@ -147,6 +149,72 @@ services:
       target: prod
     image: kartacms/karta-worker:latest
 
+  karta-app:
+    profiles: [prod]
+    build:
+      context: .
+      dockerfile: apps/karta-app/Dockerfile
+    image: kartacms/karta-app:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+    # Runs migrations and the seed at start, under an advisory lock (D-047).
+    environment:
+      KARTA_SERVER_ROLE: ${KARTA_SERVER_ROLE:-all}
+      KARTA_DATABASE_URL: postgresql://karta_app:${KARTA_APP_DB_PASSWORD}@postgres:5432/karta
+      KARTA_MIGRATION_DATABASE_URL: postgresql://karta_owner:${KARTA_OWNER_DB_PASSWORD}@postgres:5432/karta
+      KARTA_LISTEN_DATABASE_URL: postgresql://karta_app:${KARTA_APP_DB_PASSWORD}@postgres:5432/karta
+      KARTA_DB_STATEMENT_TIMEOUT: ${KARTA_DB_STATEMENT_TIMEOUT:-30s}
+      KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
+      KARTA_MIGRATE_ON_START: ${KARTA_MIGRATE_ON_START:-true}
+      KARTA_CATALOG_TTL_SECONDS: ${KARTA_CATALOG_TTL_SECONDS:-60}
+      KARTA_OUTBOUND_ALLOW_PRIVATE: ${KARTA_OUTBOUND_ALLOW_PRIVATE:-false}
+      KARTA_STORAGE_ENDPOINT: http://rustfs:9000
+      KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
+      KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}
+      KARTA_STORAGE_REGION: ${KARTA_STORAGE_REGION:-us-east-1}
+      KARTA_STORAGE_ACCESS_KEY: ${KARTA_STORAGE_ACCESS_KEY}
+      KARTA_STORAGE_SECRET_KEY: ${KARTA_STORAGE_SECRET_KEY}
+      KARTA_PUBLIC_APP_URL: ${KARTA_PUBLIC_APP_URL:?set KARTA_PUBLIC_APP_URL}
+      KARTA_PUBLIC_STORAGE_URL: ${KARTA_PUBLIC_STORAGE_URL:?set KARTA_PUBLIC_STORAGE_URL}
+      KARTA_AUTH_SECRET: ${KARTA_AUTH_SECRET}
+      KARTA_TILE_TOKEN_SECRET: ${KARTA_TILE_TOKEN_SECRET}
+      KARTA_TILE_TOKEN_TTL_SECONDS: ${KARTA_TILE_TOKEN_TTL_SECONDS:-300}
+      # Optional: config rejects an empty value, so a name without a value
+      # passes the variable only when it is set (in .env or the shell).
+      KARTA_TILE_TOKEN_PREVIOUS_SECRET:
+      KARTA_ADMIN_EMAIL:
+      KARTA_ADMIN_PASSWORD:
+    # Health: the image's role-aware HEALTHCHECK (/api/health, or /pub/health
+    # when KARTA_SERVER_ROLE=tiles); Caddy waits for it.
+    # init: signals reach node, and nothing is left as a zombie.
+    init: true
+    restart: unless-stopped
+
+  caddy:
+    profiles: [prod]
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    depends_on:
+      karta-app:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+    environment:
+      KARTA_PUBLIC_APP_URL: ${KARTA_PUBLIC_APP_URL:?set KARTA_PUBLIC_APP_URL}
+      KARTA_PUBLIC_STORAGE_URL: ${KARTA_PUBLIC_STORAGE_URL:?set KARTA_PUBLIC_STORAGE_URL}
+      KARTA_ACME_EMAIL: ${KARTA_ACME_EMAIL:-}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:80:80
+      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:443:443
+      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:443:443/udp
+    restart: unless-stopped
+
   # Development only: loads Natural Earth sample tables into the `sample` schema.
   sample-data:
     profiles: [dev]
@@ -170,3 +238,5 @@ volumes:
   postgres-data:
   rustfs-data:
   hatchet-config:
+  caddy-data:
+  caddy-config:

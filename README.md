@@ -36,7 +36,20 @@ OGC_TILE_URL_TEMPLATE="http://host.docker.internal:<port>/ogc/collections/<slug>
   scripts/ogc-conformance.sh http://host.docker.internal:<port>/ogc /tmp/ogc-results
 ```
 
-The Compose profiles are described in [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md).
+### Production-like check
+
+The `prod` profile runs the built images behind Caddy. On your own machine, switch the `.env` settings below, then check the stack with the smoke test (CI does the same):
+
+```sh
+# in .env: COMPOSE_PROFILES=prod, KARTA_PUBLIC_BIND_ADDRESS=127.0.0.1,
+# KARTA_PUBLIC_APP_URL=http://app.localhost, KARTA_PUBLIC_STORAGE_URL=http://storage.localhost,
+# KARTA_STORAGE_CORS_ORIGINS=http://app.localhost
+docker compose stop karta-worker-dev   # never run the dev and prod workers together
+docker compose up -d --build --wait
+(set -a; . ./.env; set +a; scripts/prod-smoke.sh http://app.localhost http://storage.localhost)
+```
+
+The admin panel is then at http://app.localhost. The Compose profiles and production settings are described in [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md).
 
 ## Licence
 

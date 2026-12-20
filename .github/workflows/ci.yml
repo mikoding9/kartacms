@@ -175,3 +175,88 @@ jobs:
           path: |
             ogc-conformance-results/
             karta-app.log
+
+  prod-smoke:
+    name: Production stack smoke test (Compose prod profile behind Caddy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Write .env from .env.example with CI values
+        run: |
+          python3 -I - <<'PY'
+          import os, re, secrets
+
+          # Every placeholder secret ("change-me...") gets a fresh random value; the
+          # same old value inside other lines (the database URLs) is replaced too.
+          # Hex keeps the values safe in URLs; 48 characters meet every minimum.
+          overrides = {
+              "KARTA_PUBLIC_APP_URL": "http://app.localhost",
+              "KARTA_PUBLIC_STORAGE_URL": "http://storage.localhost",
+              "KARTA_PUBLIC_BIND_ADDRESS": "127.0.0.1",
+              "KARTA_STORAGE_CORS_ORIGINS": "http://app.localhost",
+          }
+          drop = {"COMPOSE_PROFILES"}  # the workflow passes --profile prod itself
+
+          lines = open(".env.example", encoding="utf-8").read().splitlines()
+          assignment = re.compile(r"^([A-Z0-9_]+)=(.*)$")
+          replaced = {}
+          for line in lines:
+              m = assignment.match(line)
+              if m and m[2].startswith("change-me"):
+                  value = secrets.token_hex(24)
+                  if m[1] == "HATCHET_ADMIN_PASSWORD":
+                      value += "Aa1"  # Hatchet wants upper case, lower case and a digit
+                  replaced[m[2]] = value
+                  print(f"::add-mask::{value}")
+
+          out, seen = [], set()
+          for line in lines:
+              m = assignment.match(line)
+              if m and m[1] in drop:
+                  continue
+              if m and m[1] in overrides:
+                  line = f"{m[1]}={overrides[m[1]]}"
+                  seen.add(m[1])
+              for old in sorted(replaced, key=len, reverse=True):
+                  line = line.replace(old, replaced[old])
+              out.append(line)
+          out += [f"{k}={v}" for k, v in overrides.items() if k not in seen]
+          text = "\n".join(out) + "\n"
+          assert "change-me" not in text, "a placeholder was left in .env"
+          with open(".env", "w", encoding="utf-8") as f:
+              f.write(text)
+          os.chmod(".env", 0o600)
+
+          env = dict(assignment.match(l).groups() for l in out if assignment.match(l))
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              for key in ("KARTA_ADMIN_EMAIL", "KARTA_ADMIN_PASSWORD", "KARTA_STORAGE_BUCKET"):
+                  f.write(f"{key}={env[key]}\n")
+          print(f".env written: {len(replaced)} secrets generated, overrides: {', '.join(overrides)}")
+          PY
+      - name: Build and start karta-app and Caddy (with PostgreSQL and RustFS)
+        run: docker compose --profile prod up -d --build --wait karta-app caddy
+      - name: karta-app runs as a non-root user
+        run: |
+          uid="$(docker compose --profile prod exec -T karta-app id -u)"
+          echo "karta-app runs as uid $uid"
+          test "$uid" != 0
+      - name: A user table to publish (created by the database owner)
+        run: |
+          docker compose --profile prod exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d karta <<'SQL'
+          CREATE TABLE public.ci_points (id integer PRIMARY KEY, name text, geom geometry(Point, 4326) NOT NULL);
+          INSERT INTO public.ci_points VALUES (1, 'a', 'SRID=4326;POINT(10 50)'), (2, 'b', 'SRID=4326;POINT(-70 -20)');
+          ANALYZE public.ci_points;
+          GRANT USAGE ON SCHEMA public TO karta_app;
+          GRANT SELECT ON public.ci_points TO karta_app;
+          SQL
+      - name: Smoke test through Caddy
+        run: scripts/prod-smoke.sh http://app.localhost http://storage.localhost
+        env:
+          SMOKE_TABLE: public.ci_points
+      - name: Logs
+        if: failure()
+        run: docker compose --profile prod logs --no-color karta-app caddy rustfs postgres
+      - name: Stop and remove the stack
+        if: always()
+        run: docker compose --profile prod down -v

@@ -1,0 +1,428 @@
+#!/usr/bin/env bash
+# Smoke test of a running production stack (Compose profile `prod`): karta-app
+# behind Caddy, and RustFS behind Caddy. Checks the SPA, the three route groups,
+# session auth, tile delivery and storage through the public URLs.
+#
+# Usage:
+#   scripts/prod-smoke.sh <app-url> <storage-url>
+#   e.g. scripts/prod-smoke.sh http://app.localhost http://storage.localhost
+#
+# Environment:
+#   KARTA_ADMIN_EMAIL, KARTA_ADMIN_PASSWORD  An admin account (required).
+#   SMOKE_TABLE           schema.table of a user table karta_app can read. When set,
+#                         it is registered as a layer, made public, its tiles and style
+#                         are checked, and the layer is deleted again.
+#   KARTA_STORAGE_BUCKET  The bucket (default karta).
+#   SMOKE_READY_TIMEOUT   Seconds to wait for {app}/api/health (default 60).
+#
+# Prints one line per check (`ok`, `FAIL`, or `info` for what is only reported).
+# Exit status: 0 when every check passed, 1 otherwise, 2 on a usage error.
+# Never prints the password, cookies or tokens.
+set -euo pipefail
+
+die() {
+  echo "prod-smoke: $*" >&2
+  exit 2
+}
+
+[[ $# -eq 2 ]] || die "usage: $0 <app-url> <storage-url>"
+app="${1%/}"
+storage="${2%/}"
+[[ -n "${KARTA_ADMIN_EMAIL:-}" ]] || die "set KARTA_ADMIN_EMAIL"
+[[ -n "${KARTA_ADMIN_PASSWORD:-}" ]] || die "set KARTA_ADMIN_PASSWORD"
+bucket="${KARTA_STORAGE_BUCKET:-karta}"
+smoke_table="${SMOKE_TABLE:-}"
+ready_timeout="${SMOKE_READY_TIMEOUT:-60}"
+if [[ -n "$smoke_table" && "$smoke_table" != *.* ]]; then
+  die "SMOKE_TABLE must be schema.table, not '$smoke_table'"
+fi
+command -v curl >/dev/null || die "curl is required"
+command -v python3 >/dev/null || die "python3 is required"
+
+tmp="$(mktemp -d)"
+jar="$tmp/cookies"
+body="$tmp/body"
+hdrs="$tmp/headers"
+: >"$jar"
+chmod 600 "$jar"
+
+failures=0
+ok() { echo "ok    $*"; }
+fail() {
+  echo "FAIL  $*"
+  failures=$((failures + 1))
+}
+info() { echo "info  $*"; }
+
+# req METHOD URL [curl args...]: body to $body, headers to $hdrs, prints the status
+# (000 when the request itself failed). Never fails the script.
+req() {
+  local method="$1" url="$2"
+  shift 2
+  : >"$body"
+  : >"$hdrs"
+  curl -sS -X "$method" -o "$body" -D "$hdrs" -w '%{http_code}' --max-time 20 \
+    "$@" "$url" 2>"$tmp/curl-error" || true
+}
+
+# header NAME: the value of the last NAME header of the last response, or empty.
+header() {
+  python3 -I - "$hdrs" "$1" <<'PY'
+import sys
+path, name = sys.argv[1], sys.argv[2].lower()
+value = ""
+with open(path, encoding="latin-1") as f:
+    for line in f:
+        key, sep, rest = line.partition(":")
+        if sep and key.strip().lower() == name:
+            value = rest.strip()
+print(value)
+PY
+}
+
+# json EXPR [ARG...]: evaluates a Python expression over the last response body
+# parsed as JSON (`d`), with the extra arguments as the list `a`. Prints the result; exits non-zero (prints nothing) when the body is
+# not JSON or the expression fails.
+json() {
+  python3 -I - "$body" "$@" <<'PY' 2>/dev/null
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    d = json.load(f)
+r = eval(sys.argv[2], {"d": d, "a": sys.argv[3:]})
+print(str(r).lower() if isinstance(r, bool) else r)
+PY
+}
+
+# A short description of a failed response, for FAIL lines (no bodies with secrets
+# are ever requested on paths that would return them).
+why() {
+  local code="$1"
+  if [[ "$code" == 000 ]]; then
+    echo "request failed: $(head -c 200 "$tmp/curl-error")"
+  else
+    echo "HTTP $code, $(header content-type), $(head -c 200 "$body" | tr '\n' ' ')"
+  fi
+}
+
+layer_id=""
+layer_deleted=false
+signed_in=false
+cleanup() {
+  if [[ -n "$layer_id" && "$layer_deleted" != true ]]; then
+    # Fallback when the script stopped before its own delete check.
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/layers/$layer_id" || true
+    echo "info  cleanup: attempted to delete the smoke-test layer"
+  fi
+  if [[ "$signed_in" == true ]]; then
+    curl -sS -o /dev/null -X POST -b "$jar" -c "$jar" -H "Origin: $app" \
+      -H 'Content-Type: application/json' -d '{}' --max-time 20 \
+      "$app/api/auth/sign-out" || true
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+# --- Readiness ----------------------------------------------------------------
+echo "prod-smoke: waiting for $app/api/health (up to ${ready_timeout}s)"
+started=$SECONDS
+until [[ "$(req GET "$app/api/health")" == 200 ]]; do
+  if ((SECONDS - started >= ready_timeout)); then
+    fail "readiness: $app/api/health not 200 after ${ready_timeout}s ($(why "$(req GET "$app/api/health")"))"
+    exit 1
+  fi
+  sleep 2
+done
+ok "readiness: $app/api/health answered after $((SECONDS - started))s"
+
+# --- 1. The admin SPA ---------------------------------------------------------
+code="$(req GET "$app/")"
+ctype="$(header content-type)"
+if [[ "$code" == 200 && "$ctype" == text/html* ]] && grep -q 'id="root"' "$body"; then
+  ok "spa: GET / is the SPA (200 $ctype)"
+else
+  fail "spa: GET / is not the SPA ($(why "$code"))"
+fi
+asset="$(grep -oE '/assets/[^"'"'"' ]+\.js' "$body" | head -n 1 || true)"
+nosniff="$(header x-content-type-options)"
+info "headers: X-Content-Type-Options on /: ${nosniff:-<absent>}"
+info "headers: Server on /: $(header server)"
+
+code="$(req GET "$app/layers")"
+ctype="$(header content-type)"
+if [[ "$code" == 200 && "$ctype" == text/html* ]] && grep -q 'id="root"' "$body"; then
+  ok "spa: deep link /layers falls back to index.html"
+else
+  fail "spa: deep link /layers ($(why "$code"))"
+fi
+
+if [[ -z "$asset" ]]; then
+  fail "spa: no /assets/*.js script in index.html"
+else
+  code="$(req GET "$app$asset")"
+  ctype="$(header content-type)"
+  if [[ "$code" == 200 && "$ctype" =~ (text|application)/(javascript|ecmascript) ]]; then
+    ok "spa: $asset is 200 $ctype"
+  else
+    fail "spa: $asset (HTTP $code, ${ctype:-no content type})"
+  fi
+fi
+
+code="$(req GET "$app/api/nope")"
+ctype="$(header content-type)"
+if [[ "$code" =~ ^4 && "$ctype" != text/html* ]]; then
+  ok "spa: /api/nope is not the SPA (HTTP $code $ctype)"
+else
+  fail "spa: /api/nope fell through to the SPA or answered 2xx ($(why "$code"))"
+fi
+
+# --- 2. Health and the public URL -----------------------------------------------
+code="$(req GET "$app/api/health")"
+if [[ "$code" == 200 ]]; then
+  ok "health: /api/health 200"
+else
+  fail "health: /api/health ($(why "$code"))"
+fi
+
+code="$(req GET "$app/pub/health")"
+catalog="$(json 'd.get("catalog")' || true)"
+if [[ "$code" == 200 && "$catalog" == listening ]]; then
+  ok "health: /pub/health 200, catalog listening"
+else
+  fail "health: /pub/health (HTTP $code, catalog=${catalog:-?})"
+fi
+
+code="$(req GET "$app/ogc" -H 'Accept: application/json')"
+links_ok="$(json "bool(d['links']) and all(l['href'].startswith(a[0]) for l in d['links'])" "$app/ogc" || true)"
+if [[ "$code" == 200 && "$links_ok" == true ]]; then
+  ok "ogc: landing page links start with $app/ogc (KARTA_PUBLIC_APP_URL reaches the app)"
+else
+  first="$(json "d['links'][0]['href']" || true)"
+  fail "ogc: landing page (HTTP $code, first link ${first:-?}, expected prefix $app/ogc)"
+fi
+
+code="$(req GET "$app/ogc/conformance" -H 'Accept: application/json')"
+if [[ "$code" == 200 ]] && json 'd["conformsTo"][0]' >/dev/null; then
+  ok "ogc: /ogc/conformance 200"
+else
+  fail "ogc: /ogc/conformance ($(why "$code"))"
+fi
+
+# --- 3. Session auth ---------------------------------------------------------------
+code="$(req GET "$app/api/me")"
+if [[ "$code" == 401 ]]; then
+  ok "auth: anonymous /api/me is 401"
+else
+  fail "auth: anonymous /api/me (HTTP $code, expected 401)"
+fi
+
+credentials="$(python3 -I -c 'import json, os; print(json.dumps({"email": os.environ["KARTA_ADMIN_EMAIL"], "password": os.environ["KARTA_ADMIN_PASSWORD"]}))')"
+code="$(req POST "$app/api/auth/sign-in/email" -c "$jar" -b "$jar" -H "Origin: $app" \
+  -H 'Content-Type: application/json' --data-binary @- <<<"$credentials")"
+unset credentials
+if [[ "$code" == 200 ]]; then
+  signed_in=true
+  ok "auth: sign-in 200"
+else
+  # The body of a failed sign-in holds an error message only, never the password.
+  fail "auth: sign-in (HTTP $code, $(head -c 200 "$body" | tr '\n' ' '))"
+fi
+
+if [[ "$signed_in" == true ]]; then
+  code="$(req GET "$app/api/me" -b "$jar")"
+  is_admin="$(json 'd["user"]["isAdmin"]' || true)"
+  if [[ "$code" == 200 && "$is_admin" == true ]]; then
+    ok "auth: /api/me 200 with isAdmin true"
+  else
+    fail "auth: /api/me (HTTP $code, isAdmin=${is_admin:-?})"
+  fi
+
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H 'Origin: http://evil.example' \
+    -H 'Content-Type: application/json' -d '{}')"
+  if [[ "$code" == 403 ]]; then
+    ok "auth: a change with a foreign Origin is refused (403)"
+  else
+    fail "auth: a change with a foreign Origin answered HTTP $code, expected 403"
+  fi
+
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{}')"
+  token_len="$(json 'len(d["token"])' || true)"
+  if [[ "$code" == 200 && "${token_len:-0}" -gt 0 ]]; then
+    ok "auth: tile-token exchange 200 (token not shown)"
+  else
+    fail "auth: tile-token exchange (HTTP $code)"
+  fi
+  : >"$body" # the token is no longer needed
+fi
+
+# --- 4 and 5. A layer from SMOKE_TABLE, end to end ------------------------------------
+if [[ -z "$smoke_table" ]]; then
+  info "layer: SMOKE_TABLE not set, layer and tile checks skipped"
+elif [[ "$signed_in" != true ]]; then
+  fail "layer: skipped, not signed in"
+else
+  schema_name="${smoke_table%%.*}"
+  table_name="${smoke_table#*.}"
+
+  code="$(req GET "$app/api/sources/postgis" -b "$jar")"
+  listed="$(json "any(t['schema'] == a[0] and t['table'] == a[1] for t in d['tables'])" "$schema_name" "$table_name" || true)"
+  if [[ "$code" == 200 && "$listed" == true ]]; then
+    ok "layer: /api/sources/postgis lists $smoke_table"
+  else
+    fail "layer: /api/sources/postgis does not list $smoke_table (HTTP $code)"
+  fi
+
+  register="$(python3 -I -c 'import json, sys; print(json.dumps({"schema": sys.argv[1], "table": sys.argv[2]}))' \
+    "$schema_name" "$table_name")"
+  code="$(req POST "$app/api/layers" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d "$register")"
+  if [[ "$code" == 201 ]]; then
+    layer_id="$(json 'd["layer"]["id"]' || true)"
+    slug="$(json 'd["layer"]["slug"]' || true)"
+  fi
+  if [[ "$code" == 201 && -n "$layer_id" && -n "$slug" ]]; then
+    ok "layer: registered $smoke_table as '$slug' (201)"
+  else
+    fail "layer: register $smoke_table ($(why "$code"))"
+    slug=""
+  fi
+
+  if [[ -n "$slug" ]]; then
+    code="$(req PATCH "$app/api/layers/$layer_id" -b "$jar" -H "Origin: $app" \
+      -H 'Content-Type: application/json' -d '{"visibility":"public"}')"
+    visibility="$(json 'd["layer"]["visibility"]' || true)"
+    if [[ "$code" == 200 && "$visibility" == public ]]; then
+      ok "layer: made public"
+    else
+      fail "layer: make public ($(why "$code"))"
+    fi
+
+    # The catalog cache follows NOTIFY, so this is near instant; allow a few seconds.
+    collection="$app/ogc/collections/$slug"
+    for _ in $(seq 1 10); do
+      code="$(req GET "$collection" -H 'Accept: application/json')"
+      [[ "$code" == 200 ]] && break
+      sleep 1
+    done
+    if [[ "$code" == 200 ]]; then
+      ok "layer: anonymous GET /ogc/collections/$slug 200"
+    else
+      fail "layer: anonymous GET /ogc/collections/$slug ($(why "$code"))"
+    fi
+
+    code="$(req GET "$collection/tiles/WebMercatorQuad?f=tilejson")"
+    tiles_ok="$(json "d['tiles'][0].startswith(a[0])" "$collection/tiles/" || true)"
+    if [[ "$code" == 200 && "$tiles_ok" == true ]]; then
+      ok "layer: TileJSON 200, tiles template on $app"
+    else
+      fail "layer: TileJSON (HTTP $code, template=$(json "d['tiles'][0]" || echo '?'))"
+    fi
+
+    tile="$collection/tiles/WebMercatorQuad/0/0/0"
+    code="$(req GET "$tile")"
+    ctype="$(header content-type)"
+    etag="$(header etag)"
+    size="$(wc -c <"$body" | tr -d ' ')"
+    if [[ "$code" == 200 && "$ctype" == application/vnd.mapbox-vector-tile* && "$size" -gt 0 ]]; then
+      ok "tile: z0 200 $ctype, $size bytes"
+    else
+      fail "tile: z0 (HTTP $code, ${ctype:-no content type}, $size bytes)"
+    fi
+    info "tile: Cache-Control: $(header cache-control); Content-Encoding: $(header content-encoding)"
+    if [[ -n "$etag" ]]; then
+      ok "tile: ETag present"
+      code="$(req GET "$tile" -H "If-None-Match: $etag")"
+      if [[ "$code" == 304 ]]; then
+        ok "tile: revalidation with If-None-Match is 304 through the proxy"
+      else
+        fail "tile: revalidation answered HTTP $code, expected 304"
+      fi
+    else
+      fail "tile: no ETag"
+    fi
+
+    # What browsers do: ask for a compressed response, then revalidate with the ETag
+    # that came with it. Caddy's encode handler may rewrite the ETag.
+    code="$(req GET "$tile" --compressed)"
+    ctype="$(header content-type)"
+    etag_c="$(header etag)"
+    info "tile (compressed): HTTP $code, Content-Encoding: $(header content-encoding), ETag $([[ "$etag_c" == "$etag" ]] && echo unchanged || echo "changed to $etag_c")"
+    if [[ "$code" == 200 && "$ctype" == application/vnd.mapbox-vector-tile* && -s "$body" ]]; then
+      ok "tile (compressed): 200 $ctype, decodes to a non-empty body"
+    else
+      fail "tile (compressed): HTTP $code, ${ctype:-no content type}"
+    fi
+    if [[ -n "$etag_c" ]]; then
+      code="$(req GET "$tile" --compressed -H "If-None-Match: $etag_c")"
+      if [[ "$code" == 304 ]]; then
+        ok "tile (compressed): revalidation is 304"
+      else
+        fail "tile (compressed): revalidation answered HTTP $code, expected 304 (does the proxy rewrite the ETag?)"
+      fi
+    else
+      fail "tile (compressed): no ETag"
+    fi
+
+    code="$(req GET "$app/pub/layers/$slug/style.json?basemap=none")"
+    has_source="$(json "'karta:' + a[0] in d['sources'] and d['version'] == 8" "$slug" || true)"
+    if [[ "$code" == 200 && "$has_source" == true ]]; then
+      ok "style: /pub/layers/$slug/style.json has source karta:$slug"
+    else
+      fail "style: /pub/layers/$slug/style.json ($(why "$code"))"
+    fi
+
+    code="$(req DELETE "$app/api/layers/$layer_id" -b "$jar" -H "Origin: $app")"
+    if [[ "$code" == 204 ]]; then
+      layer_deleted=true
+      ok "layer: deleted again (204)"
+    else
+      fail "layer: delete ($(why "$code"))"
+    fi
+  fi
+fi
+
+# --- 6. Storage through Caddy ------------------------------------------------------
+code="$(req GET "$storage/health")"
+if [[ "$code" == 200 ]]; then
+  ok "storage: $storage/health 200"
+else
+  fail "storage: $storage/health ($(why "$code"))"
+fi
+
+# An anonymous bucket listing must be refused by RustFS itself (S3 XML error), which
+# shows the storage hostname reaches RustFS, not the app, and the bucket is private.
+code="$(req GET "$storage/$bucket/")"
+ctype="$(header content-type)"
+s3_code="$(grep -oE '<Code>[^<]*</Code>' "$body" | head -n 1 | sed -E 's#</?Code>##g' || true)"
+if [[ "$code" == 403 && "$s3_code" == AccessDenied ]]; then
+  ok "storage: anonymous listing of bucket '$bucket' is 403 AccessDenied (S3 XML)"
+else
+  fail "storage: anonymous listing of bucket '$bucket' (HTTP $code, ${ctype:-no content type}, S3 code ${s3_code:-none})"
+fi
+
+code="$(req GET "$storage/")"
+s3_code="$(grep -oE '<Code>[^<]*</Code>' "$body" | head -n 1 | sed -E 's#</?Code>##g' || true)"
+if [[ "$code" =~ ^4 && -n "$s3_code" ]]; then
+  ok "storage: anonymous GET / is an S3 error ($code $s3_code)"
+else
+  fail "storage: anonymous GET / (HTTP $code, not an S3 XML error)"
+fi
+
+# --- Done ---------------------------------------------------------------------------
+if [[ "$signed_in" == true ]]; then
+  code="$(req POST "$app/api/auth/sign-out" -b "$jar" -c "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{}')"
+  if [[ "$code" == 200 ]]; then
+    signed_in=false
+    ok "auth: signed out"
+  else
+    fail "auth: sign-out (HTTP $code)"
+  fi
+fi
+
+if ((failures > 0)); then
+  echo "prod-smoke: $failures check(s) FAILED"
+  exit 1
+fi
+echo "prod-smoke: all checks passed"

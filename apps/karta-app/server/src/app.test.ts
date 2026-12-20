@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -99,11 +99,32 @@ describe("createApp: SPA fallback, mounted last", () => {
   const dist = mkdtempSync(join(tmpdir(), "karta-web-"));
   writeFileSync(join(dist, "index.html"), "<!doctype html><title>kartaCMS</title>");
   writeFileSync(join(dist, "app.js"), "console.log(1)");
+  mkdirSync(join(dist, "assets"));
+  writeFileSync(join(dist, "assets", "index-Ab12.js"), "console.log(2)");
   const app = make({ serverRole: "all", webDist: dist });
 
   it("serves files and falls back to index.html for client routes", async () => {
     expect(await (await app.request("/app.js")).text()).toBe("console.log(1)");
-    expect(await (await app.request("/layers/abc")).text()).toContain("<title>kartaCMS</title>");
+    for (const path of ["/", "/layers", "/layers/9b1a27d-9c4e-486f"]) {
+      const res = await app.request(path);
+      expect(await res.text(), path).toContain("<title>kartaCMS</title>");
+      expect(res.headers.get("cache-control"), path).toBe("no-cache");
+    }
+  });
+
+  it("caches hashed assets for good, and everything else is revalidated", async () => {
+    const asset = await app.request("/assets/index-Ab12.js");
+    expect(await asset.text()).toBe("console.log(2)");
+    expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect((await app.request("/app.js")).headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("answers a missing file with 404, never with index.html", async () => {
+    for (const path of ["/assets/index-Gone.js", "/favicon.ico", "/layers/x.png"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(404);
+      expect(await res.text(), path).not.toContain("<title>");
+    }
   });
 
   it("never answers an unknown API path with the SPA", async () => {

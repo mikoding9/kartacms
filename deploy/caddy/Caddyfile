@@ -1,0 +1,55 @@
+# kartaCMS reverse proxy for the Compose `prod` profile (D-040).
+#
+# The two site addresses ARE the public URLs from the environment. Each must be
+# scheme://host[:port] only, with no path and no trailing slash (Caddy reads a
+# path in a site address as a path matcher, so every other path would 404).
+#   http://...   plain HTTP on that port: the local production-like check,
+#                e.g. http://app.localhost and http://storage.localhost.
+#   https://...  automatic certificates (ACME); ports 80 and 443 must be
+#                reachable from the internet and DNS must point here.
+{
+	# Optional ACME account email. Quoted, so an empty value means "no email"
+	# rather than a parse error.
+	email "{$KARTA_ACME_EMAIL}"
+	# The admin API stays on its default, localhost:2019 inside the container
+	# (never published), so `caddy reload` works through `docker compose exec`.
+}
+
+# karta-app: /api, /ogc, /pub and the admin SPA.
+{$KARTA_PUBLIC_APP_URL} {
+	# Compress text and tiles only. Caddy suffixes the ETag with the encoding
+	# ("...-gzip") and strips the suffix from If-None-Match on the way back, so
+	# the byte-hash tile ETags (D-042) still revalidate to 304.
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type text/*
+			header Content-Type application/json*
+			header Content-Type application/*+json*
+			header Content-Type application/javascript*
+			header Content-Type image/svg+xml*
+			header Content-Type application/vnd.mapbox-vector-tile*
+			header Content-Type application/x-protobuf*
+		}
+	}
+	# No Content-Security-Policy yet: MapLibre needs workers and blob: URLs.
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	reverse_proxy karta-app:3000
+}
+
+# Object storage (RustFS): pre-signed downloads and multipart uploads.
+# - The Host header is passed through unchanged (Caddy's default for an HTTP
+#   upstream): pre-signed URLs include the public host in their signature.
+# - No `encode`: compressing would break range GETs and object ETags.
+# - No request body limit and no buffering (Caddy's defaults), so large
+#   multipart parts stream straight through.
+{$KARTA_PUBLIC_STORAGE_URL} {
+	reverse_proxy rustfs:9000 {
+		flush_interval -1
+	}
+}

@@ -35,6 +35,21 @@ The `prod` profile. Six containers:
 
 Browsers must reach object storage as well as `karta-app`, because public files and signed URLs are read straight from storage.
 
+### Settings and behaviour
+
+- **Caddy's two site addresses are the two public URLs** (`deploy/caddy/Caddyfile`), so they are set once. Each must be `scheme://host`, with no path and no trailing slash: Caddy reads a path as a matcher, and every other path would then fail. Use the default ports, because only 80 and 443 are published.
+  - An `https://` URL gets a certificate automatically. That needs public DNS for both hostnames and ports 80 and 443 reachable. `KARTA_ACME_EMAIL` is optional.
+  - An `http://` URL is served as plain HTTP: the production-like check uses `http://app.localhost` and `http://storage.localhost`, which browsers and curl resolve to the loopback address.
+- Caddy publishes on `KARTA_PUBLIC_BIND_ADDRESS` (`0.0.0.0` by default; `127.0.0.1` for the local check). PostgreSQL, RustFS and Hatchet still publish only on `KARTA_BIND_ADDRESS`, `127.0.0.1` by default.
+- `KARTA_STORAGE_CORS_ORIGINS` must include the public app URL: `rustfs-init` sets the bucket's CORS rules from it.
+- **App site**: text responses, JSON and vector tiles are compressed. Caddy marks the ETag of a compressed response and removes the mark from `If-None-Match` before passing it on, so tile revalidation still ends in 304. Responses carry `X-Content-Type-Options: nosniff` and a referrer policy, and no `Server` header. There is no Content Security Policy yet: MapLibre needs workers and `blob:` URLs, which a policy must allow explicitly.
+- **Storage site**: no compression (it would break range requests and object ETags), no body size limit and no buffering, for multipart uploads. The `Host` header passes through unchanged, because a signed URL includes the host in its signature.
+- **The `karta-app` image** (`apps/karta-app/Dockerfile`, build context the repository root): Node from `.node-version`, the server's production dependencies, and the built SPA. It runs as a non-root user without a package manager. It keeps the repository layout under `/app`, because the server finds its migrations, basemap seed and starting styles relative to its own modules. It migrates the database at start (`KARTA_MIGRATE_ON_START`), and its health check follows `KARTA_SERVER_ROLE`. Compose builds it, or run `docker build -f apps/karta-app/Dockerfile .`.
+- Leave optional secrets out of `.env` rather than setting them empty: an empty `KARTA_TILE_TOKEN_PREVIOUS_SECRET`, `KARTA_ADMIN_EMAIL` or `KARTA_ADMIN_PASSWORD` fails validation at start.
+- Certificates live in the `caddy-data` volume. After editing the Caddyfile: `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+- **Smoke test**: `scripts/prod-smoke.sh <app-url> <storage-url>` checks a running stack from outside: the SPA and its assets, health, the public URL in OGC links, sign-in and the Origin check, the tile-token exchange, and storage reaching RustFS. With `SMOKE_TABLE=schema.table` it also registers that table, serves it publicly, checks tiles, revalidation and the style through the proxy, and deletes the layer again. CI runs it against the `prod` profile.
+- The admin SPA answers a missing file with 404, never with its `index.html`. Vite's hashed `/assets/*` files are cached for a year; `index.html` is revalidated on every load, so a deploy reaches browsers at once.
+
 ## Local development
 
 Plain HTTP on localhost.

@@ -2,8 +2,16 @@
 **/.venv
 **/__pycache__
 **/dist
+**/coverage
+**/.vite
+**/*.tsbuildinfo
+**/.DS_Store
 .git
+.github
 .idea
+.pytest_cache
+.ruff_cache
 .env
 .env.*
+docs
 graphify-out
