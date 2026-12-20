@@ -22,8 +22,10 @@ Reason: the fewest moving parts that still keep heavy geospatial processing out 
 
 **D-005. PostgreSQL + PostGIS is a hard dependency.**
 
+<a id="d-006"></a>
 **D-006. The S3 protocol is a hard dependency; RustFS is the default store.**
 Reason: RustFS is Apache-2.0 and reached general availability in September 2026. kartaCMS depends only on a small S3 feature set (range GET, multipart upload, pre-signed URLs, CORS, ETags), so the default stays cheap to change. Test against more than one store.
+*See also [D-056](#d-056): the S3 client libraries.*
 
 **D-007. Hatchet is a hard dependency, with Hatchet Lite as the default. There is no orchestrator abstraction.**
 Reason: it suits a TypeScript API handing jobs to Python workers and can run on Postgres alone. An abstraction layer brought no real benefit. Temporal was rejected as too heavy a model for this kind of job.
@@ -315,3 +317,12 @@ Reason: making data public should be a deliberate act.
 - The API takes the same choice: the request must allow dropping the rules, and may name the roles that get whole-layer read.
 
 Reason: a row rule exists because the role must not see the whole layer. Silently widening it to the whole layer would expose exactly the rows the rule was hiding.
+
+<a id="d-056"></a>
+**D-056. S3 access uses s3mini in `karta-app` and obstore in `karta-worker`, not the AWS SDKs. Extends [D-006](#d-006).**
+- Each library sits behind one small storage module; nothing else imports it directly.
+- Before kartaCMS relies on them, the Milestone 1 storage smoke test must pass against RustFS for: range GET, multipart upload, and pre-signed GET and PUT URLs signed for the public storage URL.
+- In the worker, GDAL accesses storage itself for datasets (`/vsis3/`); obstore handles everything else. Both read the same storage settings.
+- If either library fails the smoke test, the switch to another library is decided by the maintainers, not made silently.
+
+Reason: both are small and fast, and kartaCMS uses only a small S3 feature set ([D-006](#d-006)).

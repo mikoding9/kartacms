@@ -15,6 +15,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 
 - **Database access and migrations**: Drizzle and drizzle-kit (D-039). Tile SQL is hand-written and runs through Drizzle's raw SQL. What drizzle-kit cannot generate (the unlogged tile cache, roles and grants, extensions) goes in hand-written SQL files in the same migration sequence.
 - **Auth**: better-auth with its Drizzle adapter, self-hosted (D-045).
+- **Object storage**: s3mini in `karta-app`, obstore in `karta-worker`, not the AWS SDKs (D-056). Each sits behind one small storage module, and nothing else imports the library directly. In the worker, GDAL reads datasets itself through `/vsis3/`, configured from the same storage settings.
 - **Admin SPA**: React, Tailwind CSS, Base UI, react-icons, Zustand, SWR, wouter and MapLibre GL JS (D-041). Base UI is the library at base-ui.com, **not** the npm package `baseui` (Uber's Base Web). Check its current package name in the Base UI docs before installing.
 
 ## Tooling

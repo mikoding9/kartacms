@@ -8,6 +8,13 @@ The image has two targets: a dev target, run with the source mounted and auto-re
 
 Geospatial work runs as subprocesses (`ogr2ogr`, the GDAL raster tools) that stream between object storage and PostGIS, so data does not pass through Python memory.
 
+## Object storage
+
+Two clients, both configured from the same storage settings: endpoint, bucket, prefix and credentials (D-056).
+
+- **GDAL** reads and writes datasets itself through `/vsis3/`. The worker passes the storage settings to it as GDAL configuration options, and every path is under the prefix.
+- **obstore** handles everything else: tool output such as PMTiles, sprites and glyphs, exports, and deleting files. It sits behind one storage module; nothing else imports it.
+
 ## Task runner
 
 Built on the Hatchet Python SDK. It pulls queued and scheduled tasks, validates payloads against the shared JSON Schema, handles retries and cancellation, and writes status, progress and results to the `jobs` table for every task.

@@ -10,7 +10,7 @@ Prove introspection, the tile path, auth and the development setup before adding
 4. `karta-app` registers one existing PostGIS table as a layer (private, live, with its starting style).
 5. Live tiles for that layer through the OGC Tiles endpoint, with tile tokens and the catalog cache (D-044). The OGC API Tiles conformance suite runs in CI.
 6. The admin panel shows that layer over the default basemap, OpenFreeMap Liberty (D-046).
-7. Early checks against RustFS: bucket CORS, pre-signed URLs, and the `Range` header kept across a redirect.
+7. The storage smoke test against RustFS, for both s3mini (`karta-app`) and obstore (`karta-worker`): range GET, multipart upload, and pre-signed GET and PUT URLs signed for the public storage URL (D-056). Also bucket CORS, and the `Range` header kept across a redirect. If either library fails, stop and decide before switching.
 
 ## Milestone 2: uploads and the worker
 
