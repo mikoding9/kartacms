@@ -38,6 +38,8 @@ export interface Config {
   catalogTtlMs: number;
   /** Tile tokens (D-044): signing secret, a previous one accepted for rotation, and lifetime. */
   tileTokens: { secret: string; previousSecret: string | undefined; ttlSeconds: number };
+  /** Lets outbound requests (basemap styles) reach private addresses: for local setups only (rule 13). */
+  outboundAllowPrivate: boolean;
   /** Signs session cookies (better-auth). */
   authSecret: string;
   /** First admin, created at start only if no user exists (D-045). */
@@ -99,6 +101,7 @@ const EnvSchema = z
       .min(32, "must be at least 32 characters (e.g. openssl rand -base64 32)"),
     KARTA_TILE_TOKEN_PREVIOUS_SECRET: z.string().min(32).optional(),
     KARTA_TILE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+    KARTA_OUTBOUND_ALLOW_PRIVATE: bool.default(false),
     KARTA_ADMIN_EMAIL: z.email().optional(),
     KARTA_ADMIN_PASSWORD: z.string().min(12, "must be at least 12 characters").optional(),
   })
@@ -142,6 +145,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       previousSecret: e.KARTA_TILE_TOKEN_PREVIOUS_SECRET,
       ttlSeconds: e.KARTA_TILE_TOKEN_TTL_SECONDS,
     },
+    outboundAllowPrivate: e.KARTA_OUTBOUND_ALLOW_PRIVATE,
     authSecret: e.KARTA_AUTH_SECRET,
     firstAdmin:
       e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD

@@ -35,6 +35,7 @@ export const MAX_ZOOM = 24;
 
 export interface LayerRegistry {
   listSources(): Promise<SourceTable[]>;
+  listBasemaps(): Promise<(typeof schema.basemaps.$inferSelect)[]>;
   registerTable(input: RegisterTableInput): Promise<Layer>;
   list(): Promise<Layer[]>;
   get(id: string): Promise<Layer>;
@@ -145,6 +146,12 @@ export function createLayerRegistry(
 
   return {
     listSources: () => listSourceTables(db, { dataSchema: options.dataSchema }),
+
+    listBasemaps: () =>
+      db
+        .select()
+        .from(schema.basemaps)
+        .orderBy(desc(schema.basemaps.isDefault), schema.basemaps.name),
 
     async registerTable(input) {
       const [source] = await listSourceTables(db, {

@@ -61,6 +61,26 @@ Registering a PostGIS table (`POST /api/layers`) reads only the system catalogs 
 - The slug comes from the title or the table name, with `-2`, `-3` added when taken. One table is registered at most once.
 - The layer, its starting style and the default-style pointer are written in one transaction, with the catalog NOTIFY.
 
+## Style service
+
+`GET /pub/layers/{slug}/style.json` returns a complete MapLibre style: the layer's default style over a basemap (D-027, D-028). It answers from the catalog cache, which also holds each layer's default style and the basemaps, so a style request makes no database query.
+
+- Credentials and status codes are the same as for tiles (an unreadable layer is a 404, a bad token a 401). A token given as `?token=` is written into the tile URL in the style; a header token is not.
+- `?basemap=<id>` picks a basemap, `?basemap=none` leaves it out; otherwise the default basemap.
+- A vector basemap's style is fetched and used as the base document: its sprite, glyphs and sources, with relative URLs made absolute. kartaCMS sources and layers are added on top, namespaced `karta:<slug>` and `karta:<slug>:<id>`. A raster basemap becomes a raster layer at the bottom.
+- Fetched basemap styles are cached in memory for 10 minutes. If a fetch fails, the last good copy is served for up to 24 hours. Failures are remembered for 30 seconds, so a dead basemap does not slow every request. A style that MapLibre would reject is not used.
+- When the basemap cannot be had, the style is served without it, and `metadata["karta:basemapStatus"]` says `unavailable`.
+- The map is centred on the layer's extent.
+
+### Outbound requests
+
+Every request to a URL an admin typed goes through one guard, `src/net/safe-fetch.ts` (rule 13). Basemap styles use it now, and the remote-layer proxy will too.
+
+- Only http and https, with no credentials in the URL. An https page cannot redirect to http.
+- Every address a name resolves to is checked before connecting, on the connection actually made, so DNS rebinding cannot get past it. Loopback, private, link-local, carrier-grade NAT, documentation, multicast and reserved ranges are refused, including IPv4 written in odd forms and IPv4 embedded in IPv6.
+- `KARTA_OUTBOUND_ALLOW_PRIVATE=true` allows private addresses for local setups. The cloud metadata addresses stay refused even then.
+- Redirects, time (the whole request) and size (after decompression) are limited.
+
 ## Route groups and the service behind each
 
 | Routes | Service | What the service does |

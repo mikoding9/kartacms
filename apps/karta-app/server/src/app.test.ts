@@ -18,11 +18,24 @@ const ADMIN: CurrentUser = {
 };
 
 /** App with a fake session: `x-test-user: admin|editor`, or none. */
-function make(options: Omit<AppOptions, "api" | "catalog" | "ogc">) {
+function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
   const unused = () => Promise.reject(new Error("not used in these tests"));
   return createApp({
     ...options,
-    catalog: { listening: true },
+    pub: {
+      catalog: {
+        listening: true,
+        current: async () => ({
+          layersById: new Map(),
+          layersBySlug: new Map(),
+          defaultStyles: new Map(),
+          basemaps: [],
+        }),
+      },
+      tokens,
+      basemapStyles: { get: async () => undefined },
+      ogcBaseUrl: "http://localhost:5173/ogc",
+    },
     ogc: {
       catalog: {
         layerBySlug: async () => undefined,
@@ -35,6 +48,7 @@ function make(options: Omit<AppOptions, "api" | "catalog" | "ogc">) {
     api: {
       registry: {
         listSources: unused,
+        listBasemaps: unused,
         registerTable: unused,
         list: unused,
         get: unused,

@@ -31,7 +31,20 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
     app = createApp({
       serverRole: "all",
-      catalog: { listening: true },
+      pub: {
+        catalog: {
+          listening: true,
+          current: async () => ({
+            layersById: new Map(),
+            layersBySlug: new Map(),
+            defaultStyles: new Map(),
+            basemaps: [],
+          }),
+        },
+        tokens,
+        basemapStyles: { get: async () => undefined },
+        ogcBaseUrl: `${APP_URL}/ogc`,
+      },
       ogc: {
         catalog: {
           layerBySlug: async () => undefined,

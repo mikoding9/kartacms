@@ -177,6 +177,14 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     );
     expect(cached).toMatchObject({ id: layer.id, srid: 4326, geometryType: "Point" });
     expect(cached).not.toHaveProperty("revision");
+    // The default style and the basemaps come with the snapshot (no lookup per style request).
+    const snapshot = await cache.current();
+    expect(snapshot.defaultStyles.get(layer.id)?.layers[0]?.type).toBe("circle");
+    expect(snapshot.basemaps.map((b) => [b.name, b.isDefault])).toEqual([
+      ["OpenFreeMap Liberty", true],
+      ["OpenFreeMap Dark", false],
+      ["OpenFreeMap Positron", false],
+    ]);
   });
 
   it("refuses what cannot be served, with a reason", async () => {

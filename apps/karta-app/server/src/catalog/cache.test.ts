@@ -6,6 +6,8 @@ function snapshotWith(...slugs: string[]): CatalogSnapshot {
   return {
     layersById: new Map(layers.map((l) => [l.id, l])),
     layersBySlug: new Map(layers.map((l) => [l.slug, l])),
+    defaultStyles: new Map(),
+    basemaps: [],
   };
 }
 

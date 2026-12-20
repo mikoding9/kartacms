@@ -7,7 +7,9 @@ import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
+import { createSafeFetcher } from "./net/safe-fetch.js";
 import { createLayerRegistry } from "./registry/layers.js";
+import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createLiveTileEngine } from "./tiles/live.js";
 import { createTileTokenService } from "./tiles/token.js";
 
@@ -60,7 +62,22 @@ async function main(): Promise<void> {
       registry: createLayerRegistry(db, { dataSchema: config.dataSchema, log }),
       tokens,
     },
-    catalog,
+    pub: {
+      catalog,
+      tokens,
+      // Remote basemap styles, fetched through the outbound guard (rule 13).
+      basemapStyles: createBasemapStyleCache(
+        createSafeFetcher({
+          timeoutMs: 5_000,
+          maxBytes: 5 * 1024 * 1024,
+          maxRedirects: 3,
+          allowPrivate: config.outboundAllowPrivate,
+          accept: "application/json",
+        }),
+        { ttlMs: 10 * 60_000, staleTtlMs: 24 * 60 * 60_000, log },
+      ),
+      ogcBaseUrl: `${config.publicAppUrl}/ogc`,
+    },
     ogc: {
       catalog,
       tiles: createLiveTileEngine(db),

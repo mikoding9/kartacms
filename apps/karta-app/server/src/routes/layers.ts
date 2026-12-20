@@ -49,6 +49,9 @@ export function layerRoutes(registry: LayerRegistry): Hono<AuthEnv> {
 
   routes.get("/layers", async (c) => c.json({ layers: await registry.list() }));
 
+  // Basemaps a map can sit on (D-046), the default first.
+  routes.get("/basemaps", async (c) => c.json({ basemaps: await registry.listBasemaps() }));
+
   routes.post("/layers", async (c) => {
     const body = RegisterBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) {

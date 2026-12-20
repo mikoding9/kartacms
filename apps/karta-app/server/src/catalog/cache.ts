@@ -1,7 +1,9 @@
-import { eq, getTableColumns } from "drizzle-orm";
+import { asc, desc, eq, getTableColumns, isNotNull } from "drizzle-orm";
 import pg from "pg";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { LayerStyleSpec } from "../registry/starting-styles.js";
+import type { Basemap } from "../styles/types.js";
 import { CATALOG_CHANNEL } from "./notify.js";
 
 /**
@@ -14,6 +16,10 @@ export type CachedLayer = Omit<typeof schema.layers.$inferSelect, "revision">;
 export interface CatalogSnapshot {
   layersById: ReadonlyMap<string, CachedLayer>;
   layersBySlug: ReadonlyMap<string, CachedLayer>;
+  /** Each layer's default style (D-027), by layer id. */
+  defaultStyles: ReadonlyMap<string, LayerStyleSpec>;
+  /** All basemaps, the default first (D-046). */
+  basemaps: readonly Basemap[];
 }
 
 /** Reads the whole catalog. It is small: one row per layer, role and map. */
@@ -24,9 +30,34 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
     .from(schema.layers)
     // Only vector layers from tables are served in Milestone 1.
     .where(eq(schema.layers.kind, "vector"));
+  const styles = await db
+    .select({ layerId: schema.layers.id, spec: schema.styles.spec })
+    .from(schema.layers)
+    .innerJoin(schema.styles, eq(schema.styles.id, schema.layers.defaultStyleId))
+    .where(isNotNull(schema.layers.defaultStyleId));
+  const defaultStyles = new Map<string, LayerStyleSpec>();
+  for (const s of styles) {
+    // A spec that is not a valid layer style is skipped; the style service
+    // then falls back to the starting style for the geometry type.
+    const parsed = LayerStyleSpec.safeParse(s.spec);
+    if (parsed.success) defaultStyles.set(s.layerId, parsed.data);
+  }
+  const basemaps = await db
+    .select({
+      id: schema.basemaps.id,
+      name: schema.basemaps.name,
+      type: schema.basemaps.type,
+      url: schema.basemaps.url,
+      attribution: schema.basemaps.attribution,
+      isDefault: schema.basemaps.isDefault,
+    })
+    .from(schema.basemaps)
+    .orderBy(desc(schema.basemaps.isDefault), asc(schema.basemaps.name));
   return {
     layersById: new Map(rows.map((l) => [l.id, l])),
     layersBySlug: new Map(rows.map((l) => [l.slug, l])),
+    defaultStyles,
+    basemaps,
   };
 }
 
