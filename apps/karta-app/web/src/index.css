@@ -1,0 +1,11 @@
+@import "tailwindcss";
+
+/* Base UI setup: portaled popups stack above the page, and backdrops
+   can use position: absolute (needed on iOS 26+ Safari). */
+.root {
+  isolation: isolate;
+}
+
+body {
+  position: relative;
+}

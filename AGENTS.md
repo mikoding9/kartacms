@@ -16,12 +16,19 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 - **Database access and migrations**: Drizzle and drizzle-kit (D-039). Tile SQL is hand-written and runs through Drizzle's raw SQL. What drizzle-kit cannot generate (the unlogged tile cache, roles and grants, extensions) goes in hand-written SQL files in the same migration sequence.
 - **Auth**: better-auth with its Drizzle adapter, self-hosted (D-045).
 - **Object storage**: s3mini in `karta-app`, obstore in `karta-worker`, not the AWS SDKs (D-056). Each sits behind one small storage module, and nothing else imports the library directly. In the worker, GDAL reads datasets itself through `/vsis3/`, configured from the same storage settings.
-- **Admin SPA**: React, Tailwind CSS, Base UI, react-icons, Zustand, SWR, wouter and MapLibre GL JS (D-041). Base UI is the library at base-ui.com, **not** the npm package `baseui` (Uber's Base Web). Check its current package name in the Base UI docs before installing.
+- **Admin SPA**: React, Tailwind CSS, Base UI, react-icons, Zustand, SWR, wouter and MapLibre GL JS (D-041). Base UI is the library at base-ui.com, installed as `@base-ui/react`; it is **not** the npm package `baseui` (Uber's Base Web). The SPA root element has `isolation: isolate`, as Base UI requires for its popups.
 
 ## Tooling
 
 - **TypeScript**: pnpm workspaces.
-- **Python**: uv.
+- **Python**: uv, with a virtual workspace root. Python 3.12.
+- **Lint and format**: Biome for TypeScript, JSON and CSS (not Markdown); ruff for Python. Tests: Vitest and pytest.
+- **Commands** (from the repository root):
+  - `pnpm install` and `uv sync`: install everything.
+  - `pnpm dev`: the Hono and Vite dev servers on the host.
+  - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
+  - `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest`.
+  - `pnpm codegen`: regenerate TypeScript and Python types from `packages/schemas/jobs`. Never edit files under `generated/` by hand; CI fails if they differ from what codegen produces.
 - **Compose**: one file (D-040). PostgreSQL, RustFS and Hatchet Lite always start. The `dev` profile adds the worker with its source mounted; the `prod` profile adds the built `karta-app`, the built `karta-worker` and Caddy. **Never start both profiles together.**
 - **Graphify**: the project uses a Graphify knowledge graph of this repository to help coding agents. When one is present, query it for structure and relationships before searching files, and rebuild it after structural changes.
 

@@ -1,0 +1,23 @@
+# uv workspace root (virtual: it is not a package itself).
+[tool.uv.workspace]
+members = ["apps/karta-worker", "packages/schemas/python"]
+
+[dependency-groups]
+dev = ["pytest", "ruff", "datamodel-code-generator"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["**/generated/**"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["karta_job_types", "karta_worker"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["apps/karta-worker/tests", "packages/schemas/python/tests"]

@@ -1,0 +1,23 @@
+{
+  "name": "kartacms",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@11.20.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @karta/server --filter @karta/web dev",
+    "build": "pnpm -r build",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "codegen": "pnpm --filter @karta/job-types codegen && uv run --group dev python packages/schemas/python/scripts/generate.py",
+    "codegen:check": "pnpm codegen && git diff --exit-code -- packages/schemas"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "typescript": "^7.1.2"
+  }
+}

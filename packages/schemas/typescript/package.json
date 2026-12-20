@@ -1,0 +1,19 @@
+{
+  "name": "@karta/job-types",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "TypeScript types generated from the kartaCMS job payload schemas.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "codegen": "node scripts/generate.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "^16.0.0",
+    "typescript": "^7.1.2"
+  }
+}
