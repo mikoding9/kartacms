@@ -1,0 +1,14 @@
+{
+  "layers": [
+    {
+      "id": "fill",
+      "type": "fill",
+      "paint": { "fill-color": "#2563eb", "fill-opacity": 0.25 }
+    },
+    {
+      "id": "outline",
+      "type": "line",
+      "paint": { "line-color": "#1d4ed8", "line-width": 1 }
+    }
+  ]
+}

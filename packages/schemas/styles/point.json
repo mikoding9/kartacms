@@ -1,0 +1,15 @@
+{
+  "layers": [
+    {
+      "id": "circle",
+      "type": "circle",
+      "paint": {
+        "circle-radius": 5,
+        "circle-color": "#2563eb",
+        "circle-opacity": 0.85,
+        "circle-stroke-width": 1,
+        "circle-stroke-color": "#ffffff"
+      }
+    }
+  ]
+}

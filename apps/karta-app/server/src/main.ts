@@ -3,9 +3,11 @@ import { createApp } from "./app.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
+import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
+import { createLayerRegistry } from "./registry/layers.js";
 
 const log = (message: string) => console.log(`[karta-app] ${message}`);
 
@@ -35,6 +37,15 @@ async function main(): Promise<void> {
     }
   }
 
+  // The catalog cache serves the tile path, so only replicas with /ogc and /pub keep one.
+  const catalog = new CatalogCache({
+    load: () => loadCatalog(db),
+    listenUrl: config.serverRole === "api" ? undefined : config.listenDatabaseUrl,
+    ttlMs: config.catalogTtlMs,
+    log,
+  });
+  if (config.serverRole !== "api") await catalog.start();
+
   const app = createApp({
     serverRole: config.serverRole,
     webDist: config.webDist,
@@ -42,7 +53,9 @@ async function main(): Promise<void> {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
+      registry: createLayerRegistry(db, { dataSchema: config.dataSchema, log }),
     },
+    catalog,
   });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     log(`Serving role "${config.serverRole}" on http://${info.address}:${info.port}`);
@@ -50,7 +63,9 @@ async function main(): Promise<void> {
 
   const shutdown = () => {
     log("Shutting down.");
-    server.close(() => void db.$client.end().then(() => process.exit(0)));
+    server.close(
+      () => void Promise.all([catalog.stop(), db.$client.end()]).then(() => process.exit(0)),
+    );
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);

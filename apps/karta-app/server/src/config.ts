@@ -32,6 +32,10 @@ export interface Config {
   webDist: string | undefined;
   /** Run migrations and seeding at start (under an advisory lock). */
   migrateOnStart: boolean;
+  /** Direct connection for the catalog cache's LISTEN; defaults to databaseUrl. */
+  listenDatabaseUrl: string;
+  /** Safety-net lifetime of the catalog cache, in milliseconds (D-044). */
+  catalogTtlMs: number;
   /** Signs session cookies (better-auth). */
   authSecret: string;
   /** First admin, created at start only if no user exists (D-045). */
@@ -64,6 +68,9 @@ const EnvSchema = z
     KARTA_PUBLIC_STORAGE_URL: httpUrl,
     KARTA_DATABASE_URL: postgresUrl,
     KARTA_MIGRATION_DATABASE_URL: postgresUrl.optional(),
+    // LISTEN needs a direct connection, never a transaction-mode pooler.
+    KARTA_LISTEN_DATABASE_URL: postgresUrl.optional(),
+    KARTA_CATALOG_TTL_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
     KARTA_DB_STATEMENT_TIMEOUT: z
       .string()
       .regex(/^\d+(ms|s|min)?$/, 'must look like "30s", "500ms" or "2min"')
@@ -121,6 +128,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     basemapSeedFile: e.KARTA_BASEMAP_SEED_FILE,
     webDist: e.KARTA_WEB_DIST,
     migrateOnStart: e.KARTA_MIGRATE_ON_START,
+    listenDatabaseUrl: e.KARTA_LISTEN_DATABASE_URL ?? e.KARTA_DATABASE_URL,
+    catalogTtlMs: e.KARTA_CATALOG_TTL_SECONDS * 1000,
     authSecret: e.KARTA_AUTH_SECRET,
     firstAdmin:
       e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD

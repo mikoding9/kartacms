@@ -15,10 +15,20 @@ const ADMIN: CurrentUser = {
 };
 
 /** App with a fake session: `x-test-user: admin|editor`, or none. */
-function make(options: Omit<AppOptions, "api">) {
+function make(options: Omit<AppOptions, "api" | "catalog">) {
+  const unused = () => Promise.reject(new Error("not used in these tests"));
   return createApp({
     ...options,
+    catalog: { listening: true },
     api: {
+      registry: {
+        listSources: unused,
+        registerTable: unused,
+        list: unused,
+        get: unused,
+        remove: unused,
+        refresh: unused,
+      },
       authHandler: async () => new Response("auth", { status: 200 }),
       resolveUser: async (h) => {
         const who = h.get("x-test-user");

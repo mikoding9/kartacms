@@ -1,0 +1,10 @@
+{
+  "layers": [
+    {
+      "id": "line",
+      "type": "line",
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "#2563eb", "line-width": 2 }
+    }
+  ]
+}

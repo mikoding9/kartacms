@@ -6,3 +6,9 @@ The one place the TypeScript and Python sides meet (D-011, D-049):
 - Shared data files, such as the starting style for each geometry type.
 
 Everything in this package, including the generated types, is licensed under the MIT licence (see `LICENSE`), unlike the AGPL-3.0 server.
+
+## Starting styles
+
+`styles/` holds the starting style for each geometry type (D-027, D-049): `point.json`, `line.json`, `polygon.json`, and `geometry.json` for columns that allow any geometry type. `karta-app` reads them when it registers a table; `karta-worker` reads them when it ingests an upload. Neither side generates them in code.
+
+Each file is `{ "layers": [...] }`: MapLibre style layers **without** `source` and `source-layer`. Each `id` is local to the style. The style service adds the source, the source layer and an id prefix when it assembles a map's style.

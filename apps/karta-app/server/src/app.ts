@@ -9,6 +9,8 @@ export interface AppOptions {
   serverRole: ServerRole;
   webDist?: string | undefined;
   api: ApiDeps;
+  /** The catalog cache: needed by replicas that serve /ogc and /pub. */
+  catalog: { listening: boolean };
 }
 
 /**
@@ -25,7 +27,7 @@ export function createApp(options: AppOptions): Hono {
   const groups: [prefix: string, routes: Hono<any>, served: boolean][] = [
     ["/api", apiRoutes(options.api), servesApi],
     ["/ogc", ogcRoutes(), servesTiles],
-    ["/pub", pubRoutes(), servesTiles],
+    ["/pub", pubRoutes({ catalog: options.catalog }), servesTiles],
   ];
   for (const [prefix, routes, served] of groups) {
     if (served) app.route(prefix, routes);

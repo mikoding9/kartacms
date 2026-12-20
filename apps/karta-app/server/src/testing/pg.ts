@@ -24,10 +24,13 @@ export function urlFor(role: string | undefined, database: string): string {
   return url.toString();
 }
 
+export type TestRole = "karta_owner" | "karta_app" | "karta_worker" | "superuser";
+
 export interface TestDatabase {
   name: string;
-  urlFor(role: "karta_owner" | "karta_app" | "karta_worker"): string;
-  query(role: "karta_owner" | "karta_app" | "karta_worker", sql: string): Promise<pg.QueryResult>;
+  urlFor(role: TestRole): string;
+  /** "superuser" stands in for the database owner, who creates the user's tables. */
+  query(role: TestRole, sql: string, params?: unknown[]): Promise<pg.QueryResult>;
   drop(): Promise<void>;
 }
 
@@ -53,12 +56,14 @@ export async function createTestDatabase(
   }
   return {
     name,
-    urlFor: (role) => urlFor(role, name),
-    async query(role, sql) {
-      const client = new pg.Client({ connectionString: urlFor(role, name) });
+    urlFor: (role) => urlFor(role === "superuser" ? undefined : role, name),
+    async query(role, sql, params) {
+      const client = new pg.Client({
+        connectionString: urlFor(role === "superuser" ? undefined : role, name),
+      });
       await client.connect();
       try {
-        return await client.query(sql);
+        return await client.query(sql, params);
       } finally {
         await client.end();
       }

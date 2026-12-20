@@ -12,7 +12,7 @@ A first draft of the tables kartaCMS owns. They all live in the `karta` schema a
 | `karta_data` (name configurable) | Tables created from uploaded files (D-048) | `karta_owner`; only `karta_worker` may create tables in it |
 | The user's schemas (`public` and others) | The user's own tables, registered as layers | The user. kartaCMS reads only what the database owner has granted to `karta_app` and `karta_worker` (D-047) |
 
-Introspection lists tables in every schema the app's role can read, and skips `karta`.
+Introspection lists tables in every schema the app's role can read, and skips `karta` and the data schema (see the schema registry in [02-karta-app](02-karta-app.md)).
 
 ## Access
 
@@ -31,12 +31,12 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 
 | Table | Key columns |
 |---|---|
-| `layers` | id, slug, kind (vector, raster), source type (PostGIS table, upload, remote), source (schema, table, geometry column, SRID, primary key), mode (live, cached, published; new layers start live), revision, cache_max_age (cached mode), visibility (public, private; private by default), metadata (title, description, attribution, licence, extent, zoom range), current_build_id → builds (nullable), default_style_id → styles (nullable) |
+| `layers` | id, slug, kind (vector, raster), source type (PostGIS table, upload, remote), source (schema, table, geometry column, geometry type, SRID, primary key), attributes (the columns put in tiles, captured at registration), mode (live, cached, published; new layers start live), revision, cache_max_age (cached mode), visibility (public, private; private by default), metadata (title, description, attribution, licence, extent, zoom range), current_build_id → builds (nullable), default_style_id → styles (nullable) |
 | `builds` | id, layer_id → layers, format (pmtiles, cog), storage_key (never reused), status, size, created_at, superseded_at (deleted after the grace period of D-052) |
 | `styles` | id, layer_id → layers, name, spec (JSONB, MapLibre style rules for this layer) |
 | `remote_sources` | layer_id → layers, protocol, url_template, proxy (off by default), rewrite rules (headers, path, query string), secret (encrypted) |
 
-- A registered table needs a primary key and a geometry column with a known SRID. Views are read-only.
+- A registered table needs a single-column primary key and a geometry column with an SRID in its type. A view has no primary key: the admin names a column with unique values. Views are read-only.
 - A layer from an upload points at its table in `karta_data`. The worker inserts that layer and its starting style in the same transaction that completes the ingest job (D-049). Deleting such a layer may drop the table, through a worker task. Deleting the layer of a registered user table never touches the table.
 - A new layer gets the starting style for its geometry type. The starting styles are JSON files in the shared schemas package, read by both `karta-app` and `karta-worker`.
 - `revision` is bumped, in the same transaction as the change, by exactly three things: a re-ingest, a change to layer configuration that alters tile contents, and the refresh action (D-042, D-051).

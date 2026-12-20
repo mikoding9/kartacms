@@ -27,6 +27,13 @@ import {
 
 export const karta = pgSchema("karta");
 
+/** A source column that becomes a feature property in tiles. */
+export interface LayerAttribute {
+  name: string;
+  /** PostgreSQL type, as format_type() gives it. */
+  type: string;
+}
+
 export const layerKind = karta.enum("layer_kind", ["vector", "raster"]);
 export const layerSourceType = karta.enum("layer_source_type", [
   "postgis_table",
@@ -57,8 +64,13 @@ export const layers = karta.table(
     sourceSchema: text("source_schema"),
     sourceTable: text("source_table"),
     geometryColumn: text("geometry_column"),
+    // From the column's type modifier: Point, MultiPolygon, Geometry (any), ...
+    geometryType: text("geometry_type"),
     srid: integer("srid"),
     primaryKey: text("primary_key"),
+    // Columns put in tiles as feature properties, captured at registration, so
+    // the tile path never introspects the source table (D-044).
+    attributes: jsonb("attributes").$type<LayerAttribute[]>().notNull().default([]),
     // New layers start live and private (D-013, D-054).
     mode: layerMode("mode").notNull().default("live"),
     // Bumped by a re-ingest, a tile-altering configuration change, or refresh (D-051).

@@ -5,12 +5,15 @@ import {
   requireAdminForChanges,
   requireUser,
 } from "../auth/guard.js";
+import type { LayerRegistry } from "../registry/layers.js";
+import { layerRoutes } from "./layers.js";
 
 export interface ApiDeps {
   /** better-auth's request handler, mounted on /api/auth/*. */
   authHandler: (request: Request) => Promise<Response>;
   resolveUser: ResolveUser;
   publicAppUrl: string;
+  registry: LayerRegistry;
 }
 
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
@@ -26,6 +29,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.use("*", requireAdminForChanges(deps.publicAppUrl));
 
   api.get("/me", (c) => c.json({ user: c.var.user }));
+  api.route("/", layerRoutes(deps.registry));
 
   return api;
 }

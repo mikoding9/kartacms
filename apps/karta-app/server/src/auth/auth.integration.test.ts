@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
+import { createLayerRegistry } from "../registry/layers.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { type Auth, createAuth } from "./auth.js";
 import { ensureFirstAdmin } from "./bootstrap.js";
@@ -27,10 +28,12 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     auth = createAuth({ db, secret: "s".repeat(40), publicAppUrl: APP_URL });
     app = createApp({
       serverRole: "all",
+      catalog: { listening: true },
       api: {
         authHandler: auth.handler,
         resolveUser: sessionResolver(auth, db),
         publicAppUrl: APP_URL,
+        registry: createLayerRegistry(db, { dataSchema: "karta_data" }),
       },
     });
   });

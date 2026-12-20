@@ -30,7 +30,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 
 ## Catalog writes
 
-The worker writes the catalog rows for what it produces, in the same transaction that completes the job, and sends the NOTIFY that invalidates `karta-app`'s catalog cache (D-049).
+The worker writes the catalog rows for what it produces, in the same transaction that completes the job, and sends the NOTIFY on the `karta_catalog` channel that invalidates `karta-app`'s catalog cache (D-049).
 
 - **Ingest**: inserts the layer (private, live mode) and its starting style, and marks the upload done. A re-ingest bumps the layer's revision instead.
 - **Build**: inserts the `builds` row and swaps `layers.current_build_id`.

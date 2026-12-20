@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { setupDatabase } from "./setup.js";
@@ -23,7 +24,10 @@ describe.skipIf(!adminUrl)("setupDatabase (integration)", () => {
     await Promise.all([setupDatabase(options), setupDatabase(options)]);
 
     const migrations = await asOwner("select count(*)::int as n from karta.schema_migrations");
-    expect(migrations.rows[0].n).toBe(3);
+    const journal = JSON.parse(
+      readFileSync(new URL("../../migrations/meta/_journal.json", import.meta.url), "utf8"),
+    ) as { entries: unknown[] };
+    expect(migrations.rows[0].n).toBe(journal.entries.length);
     const basemaps = await asApp("select name, is_default from karta.basemaps order by name");
     expect(basemaps.rows).toHaveLength(3);
     expect(basemaps.rows.filter((b) => b.is_default).map((b) => b.name)).toEqual([

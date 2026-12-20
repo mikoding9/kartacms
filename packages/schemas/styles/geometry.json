@@ -1,0 +1,31 @@
+{
+  "layers": [
+    {
+      "id": "fill",
+      "type": "fill",
+      "filter": ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]],
+      "paint": { "fill-color": "#2563eb", "fill-opacity": 0.25 }
+    },
+    {
+      "id": "line",
+      "type": "line",
+      "filter": [
+        "in",
+        ["geometry-type"],
+        ["literal", ["Polygon", "MultiPolygon", "LineString", "MultiLineString"]]
+      ],
+      "paint": { "line-color": "#1d4ed8", "line-width": 1.5 }
+    },
+    {
+      "id": "circle",
+      "type": "circle",
+      "filter": ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]],
+      "paint": {
+        "circle-radius": 5,
+        "circle-color": "#2563eb",
+        "circle-stroke-width": 1,
+        "circle-stroke-color": "#ffffff"
+      }
+    }
+  ]
+}

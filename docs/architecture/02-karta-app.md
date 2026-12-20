@@ -45,6 +45,21 @@ The tile path reads layer configuration and mode, role permissions and row filte
 - Where correctness depends on the layer revision, it is not taken from the cache: live and cached modes resolve it in the same SQL statement that reads the tile.
 - `karta-app` and `karta-worker` both send the NOTIFY in the same transaction as any catalog write (D-049).
 - Revocation is therefore bounded, not instant: within the token lifetime (about 5 minutes) at worst, usually seconds.
+- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`) for debugging; the cache reloads its whole snapshot, which is small.
+- Readers wait for a reload only when the snapshot is invalidated or past its TTL. A notification that arrives during a reload triggers another one, so a write that lands mid-load is never lost.
+- If the LISTEN connection drops, the cache reconnects with backoff and reloads, since notifications sent meanwhile are lost. The TTL bounds staleness until then. `/pub/health` reports `"catalog": "listening"` or `"reconnecting"`.
+- Settings: `KARTA_CATALOG_TTL_SECONDS` (default 60), and `KARTA_LISTEN_DATABASE_URL` when the main database URL goes through a pooler. Replicas with the `api` role keep no catalog cache.
+
+## Schema registry
+
+Registering a PostGIS table (`POST /api/layers`) reads only the system catalogs and the table's extent; it never alters the table (rule 1).
+
+- Introspection (`GET /api/sources/postgis`) lists tables, partitioned tables, views, materialized views and foreign tables that have a `geometry` column and that `karta_app` can read (USAGE on the schema, SELECT on the table). It skips `karta`, the data schema (upload tables are registered by the worker), and system schemas.
+- The geometry column needs an SRID in its type. A table needs a single-column primary key. A view or other relation without one is accepted when the admin names a column with unique values; kartaCMS does not check that it is unique.
+- Registration captures the feature properties: every column except spatial and binary ones, with their types. The tile path uses this list and never introspects the table. A column added to the table later does not appear in tiles on its own.
+- The extent is stored in WGS84: from the planner's statistics when they exist, otherwise by scanning the geometry column, bounded by `statement_timeout` (on timeout the extent is left empty).
+- The slug comes from the title or the table name, with `-2`, `-3` added when taken. One table is registered at most once.
+- The layer, its starting style and the default-style pointer are written in one transaction, with the catalog NOTIFY.
 
 ## Route groups and the service behind each
 

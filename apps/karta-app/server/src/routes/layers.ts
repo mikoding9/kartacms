@@ -1,0 +1,55 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import type { AuthEnv } from "../auth/guard.js";
+import { RegistryError } from "../registry/errors.js";
+import type { LayerRegistry } from "../registry/layers.js";
+
+const RegisterBody = z.strictObject({
+  schema: z.string().min(1),
+  table: z.string().min(1),
+  geometryColumn: z.string().min(1).optional(),
+  primaryKey: z.string().min(1).optional(),
+  title: z.string().max(200).optional(),
+});
+
+/**
+ * Admin routes for the schema registry, under /api. Reads need a signed-in
+ * user; changes need an admin (the /api guards).
+ */
+export function layerRoutes(registry: LayerRegistry): Hono<AuthEnv> {
+  const routes = new Hono<AuthEnv>();
+
+  routes.onError((error, c) => {
+    if (error instanceof RegistryError) {
+      return c.json({ error: error.code, message: error.message }, error.status);
+    }
+    throw error;
+  });
+
+  // PostGIS tables the app's role can read, with what registration needs to know.
+  routes.get("/sources/postgis", async (c) => c.json({ tables: await registry.listSources() }));
+
+  routes.get("/layers", async (c) => c.json({ layers: await registry.list() }));
+
+  routes.post("/layers", async (c) => {
+    const body = RegisterBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) {
+      return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
+    }
+    return c.json({ layer: await registry.registerTable(body.data) }, 201);
+  });
+
+  routes.get("/layers/:id", async (c) => c.json({ layer: await registry.get(c.req.param("id")) }));
+
+  routes.delete("/layers/:id", async (c) => {
+    await registry.remove(c.req.param("id"));
+    return c.body(null, 204);
+  });
+
+  // The refresh action (D-051): bumps the revision so clients and caches refetch.
+  routes.post("/layers/:id/refresh", async (c) =>
+    c.json({ layer: await registry.refresh(c.req.param("id")) }),
+  );
+
+  return routes;
+}
