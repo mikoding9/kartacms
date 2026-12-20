@@ -80,7 +80,12 @@ The framework does not decide tile speed. What does: the SQL (`ST_TileEnvelope`,
 better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside service.
 
 - Its tables live in the `karta` schema. Roles and permissions are kartaCMS tables, and each user has one role.
-- The first admin is created at first start from two env variables (email and password), and only if no user exists.
+- The first admin is created at first start from two env variables (`KARTA_ADMIN_EMAIL`, `KARTA_ADMIN_PASSWORD`), and only if no user exists. An advisory lock makes sure only one replica creates it.
+- Sign-up is disabled: admins create the other users. Passwords are at least 12 characters.
+- Session cookies are signed with `KARTA_AUTH_SECRET`. better-auth's endpoints sit under `/api/auth/*`; `/api/health` and those endpoints are the only `/api` routes open without a session.
+- A disabled user cannot start a session, and their existing sessions stop working at once: each `/api` request reads the user and role with the session.
+- Requests that change anything (any method but GET, HEAD and OPTIONS) need an admin and are refused when their `Origin` is not the public app URL.
+- Install seeds two roles into an empty table: Admin (`is_admin`) and Editor.
 - Tile tokens follow D-044. better-auth's JWT and API-key plugins are used if they fit; otherwise kartaCMS signs tokens itself.
 - The token-signing secret is one env value shared by all replicas. A second, previous value is accepted for verification only, so the secret can be rotated without invalidating live tokens.
 - OAuth/OIDC login comes after version 1, as another way to obtain a session.

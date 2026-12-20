@@ -1,8 +1,31 @@
 import { Hono } from "hono";
+import {
+  type AuthEnv,
+  type ResolveUser,
+  requireAdminForChanges,
+  requireUser,
+} from "../auth/guard.js";
+
+export interface ApiDeps {
+  /** better-auth's request handler, mounted on /api/auth/*. */
+  authHandler: (request: Request) => Promise<Response>;
+  resolveUser: ResolveUser;
+  publicAppUrl: string;
+}
 
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
-export function apiRoutes(): Hono {
-  const api = new Hono();
+export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
+  const api = new Hono<AuthEnv>();
+
+  // Open routes, registered before the guards.
   api.get("/health", (c) => c.json({ status: "ok" }));
+  api.on(["GET", "POST"], "/auth/*", (c) => deps.authHandler(c.req.raw));
+
+  // Everything below needs a signed-in user; changes need an admin.
+  api.use("*", requireUser(deps.resolveUser));
+  api.use("*", requireAdminForChanges(deps.publicAppUrl));
+
+  api.get("/me", (c) => c.json({ user: c.var.user }));
+
   return api;
 }

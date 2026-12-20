@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../app.js";
+import { createDb, type Db } from "../db/client.js";
+import { setupDatabase } from "../db/setup.js";
+import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { type Auth, createAuth } from "./auth.js";
+import { ensureFirstAdmin } from "./bootstrap.js";
+import { sessionResolver } from "./guard.js";
+
+const APP_URL = "http://localhost:5173";
+const ADMIN = { email: "admin@example.test", password: "correct horse battery" };
+
+describe.skipIf(!adminUrl)("auth (integration)", () => {
+  let testDb: TestDatabase;
+  let db: Db;
+  let auth: Auth;
+  let app: ReturnType<typeof createApp>;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    await setupDatabase({
+      migrationDatabaseUrl: testDb.urlFor("karta_owner"),
+      dataSchema: "karta_data",
+    });
+    // The runtime role, as in production.
+    db = createDb(testDb.urlFor("karta_app"), "5s");
+    auth = createAuth({ db, secret: "s".repeat(40), publicAppUrl: APP_URL });
+    app = createApp({
+      serverRole: "all",
+      api: {
+        authHandler: auth.handler,
+        resolveUser: sessionResolver(auth, db),
+        publicAppUrl: APP_URL,
+      },
+    });
+  });
+  afterAll(async () => {
+    await db?.$client.end();
+    await testDb?.drop();
+  });
+
+  const signIn = (email: string, password: string) =>
+    app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: APP_URL },
+      body: JSON.stringify({ email, password }),
+    });
+  const cookieOf = (res: Response) =>
+    res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+
+  it("does nothing without admin settings", async () => {
+    expect(await ensureFirstAdmin(auth, db, undefined)).toBe("not-configured");
+  });
+
+  it("creates the first admin exactly once, even when replicas race", async () => {
+    const results = await Promise.all([
+      ensureFirstAdmin(auth, db, ADMIN),
+      ensureFirstAdmin(auth, db, ADMIN),
+    ]);
+    expect(results.sort()).toEqual(["created", "users-exist"]);
+    const { rows } = await testDb.query(
+      "karta_app",
+      "select u.email, r.is_admin, a.provider_id, a.password like '%:%' as hashed from karta.users u join karta.roles r on r.id = u.role_id join karta.accounts a on a.user_id = u.id",
+    );
+    expect(rows).toEqual([
+      { email: ADMIN.email, is_admin: true, provider_id: "credential", hashed: true },
+    ]);
+    expect(await ensureFirstAdmin(auth, db, { ...ADMIN, email: "other@example.test" })).toBe(
+      "users-exist",
+    );
+  });
+
+  it("refuses a wrong password and has no sign-up", async () => {
+    expect((await signIn(ADMIN.email, "wrong password here")).status).toBe(401);
+    const signUp = await app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: APP_URL },
+      body: JSON.stringify({ email: "new@example.test", password: "long enough pw", name: "N" }),
+    });
+    expect(signUp.ok).toBe(false);
+    const { rows } = await testDb.query("karta_app", "select count(*)::int as n from karta.users");
+    expect(rows[0].n).toBe(1);
+  });
+
+  it("signs the admin in; the session reaches /api/me", async () => {
+    expect((await app.request("/api/me")).status).toBe(401);
+    const res = await signIn(ADMIN.email, ADMIN.password);
+    expect(res.status).toBe(200);
+    const cookie = cookieOf(res);
+    expect(cookie).toMatch(/session_token=/);
+    const me = await app.request("/api/me", { headers: { cookie } });
+    expect(me.status).toBe(200);
+    expect(((await me.json()) as { user: unknown }).user).toMatchObject({
+      email: ADMIN.email,
+      isAdmin: true,
+      roleName: "Admin",
+    });
+  });
+
+  it("requires an admin for changes, and refuses cross-origin changes", async () => {
+    // An editor, created the way admins will create users in the admin API.
+    const { rows } = await testDb.query(
+      "karta_app",
+      "select id from karta.roles where name = 'Editor'",
+    );
+    const ctx = await auth.$context;
+    const hash = await ctx.password.hash("editor password 1");
+    const user = await testDb.query(
+      "karta_app",
+      `insert into karta.users (name, email, role_id) values ('Ed', 'ed@example.test', '${rows[0].id}') returning id`,
+    );
+    await testDb.query(
+      "karta_app",
+      `insert into karta.accounts (user_id, provider_id, account_id, password) values ('${user.rows[0].id}', 'credential', '${user.rows[0].id}', '${hash}')`,
+    );
+
+    const editor = cookieOf(await signIn("ed@example.test", "editor password 1"));
+    const admin = cookieOf(await signIn(ADMIN.email, ADMIN.password));
+    // No change routes exist yet: an allowed change reaches the router and gets 404.
+    const post = (cookie: string, origin?: string) =>
+      app.request("/api/anything", {
+        method: "POST",
+        headers: { cookie, ...(origin ? { origin } : {}) },
+      });
+    expect((await app.request("/api/me", { headers: { cookie: editor } })).status).toBe(200);
+    expect((await post(editor, APP_URL)).status).toBe(403);
+    expect((await post(admin, APP_URL)).status).toBe(404);
+    expect((await post(admin, "https://evil.example")).status).toBe(403);
+  });
+
+  it("ends a disabled user's sessions at once and refuses new ones", async () => {
+    const editor = cookieOf(await signIn("ed@example.test", "editor password 1"));
+    await testDb.query(
+      "karta_app",
+      "update karta.users set status = 'disabled' where email = 'ed@example.test'",
+    );
+    expect((await app.request("/api/me", { headers: { cookie: editor } })).status).toBe(401);
+    const refused = await signIn("ed@example.test", "editor password 1");
+    expect(refused.status).toBe(401);
+  });
+});

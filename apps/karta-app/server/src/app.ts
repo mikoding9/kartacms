@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { ServerRole } from "./config.js";
-import { apiRoutes } from "./routes/api.js";
+import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { ogcRoutes } from "./routes/ogc.js";
 import { pubRoutes } from "./routes/pub.js";
 import { mountSpa } from "./spa.js";
@@ -8,6 +8,7 @@ import { mountSpa } from "./spa.js";
 export interface AppOptions {
   serverRole: ServerRole;
   webDist?: string | undefined;
+  api: ApiDeps;
 }
 
 /**
@@ -20,8 +21,9 @@ export function createApp(options: AppOptions): Hono {
   const servesApi = options.serverRole !== "tiles";
   const servesTiles = options.serverRole !== "api";
 
-  const groups: [prefix: string, routes: Hono, served: boolean][] = [
-    ["/api", apiRoutes(), servesApi],
+  // biome-ignore lint/suspicious/noExplicitAny: route groups differ only in their Env type.
+  const groups: [prefix: string, routes: Hono<any>, served: boolean][] = [
+    ["/api", apiRoutes(options.api), servesApi],
     ["/ogc", ogcRoutes(), servesTiles],
     ["/pub", pubRoutes(), servesTiles],
   ];

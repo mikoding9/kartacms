@@ -32,6 +32,10 @@ export interface Config {
   webDist: string | undefined;
   /** Run migrations and seeding at start (under an advisory lock). */
   migrateOnStart: boolean;
+  /** Signs session cookies (better-auth). */
+  authSecret: string;
+  /** First admin, created at start only if no user exists (D-045). */
+  firstAdmin: { email: string; password: string } | undefined;
 }
 
 const postgresUrl = z.string().refine((v) => /^postgres(ql)?:\/\//.test(v) && URL.canParse(v), {
@@ -51,33 +55,43 @@ const identifier = z
 
 const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
-const EnvSchema = z.object({
-  KARTA_SERVER_ROLE: z.enum(["all", "api", "tiles"]).default("all"),
-  KARTA_HOST: z.string().min(1).default("127.0.0.1"),
-  KARTA_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-  KARTA_PUBLIC_APP_URL: httpUrl,
-  KARTA_PUBLIC_STORAGE_URL: httpUrl,
-  KARTA_DATABASE_URL: postgresUrl,
-  KARTA_MIGRATION_DATABASE_URL: postgresUrl.optional(),
-  KARTA_DB_STATEMENT_TIMEOUT: z
-    .string()
-    .regex(/^\d+(ms|s|min)?$/, 'must look like "30s", "500ms" or "2min"')
-    .default("30s"),
-  KARTA_DATA_SCHEMA: identifier.default("karta_data"),
-  KARTA_STORAGE_ENDPOINT: httpUrl,
-  KARTA_STORAGE_BUCKET: z.string().min(3),
-  KARTA_STORAGE_PREFIX: z
-    .string()
-    .default("")
-    .refine((v) => !v.startsWith("/"), { message: 'must not start with "/"' })
-    .transform((v) => (v === "" || v.endsWith("/") ? v : `${v}/`)),
-  KARTA_STORAGE_REGION: z.string().min(1).default("us-east-1"),
-  KARTA_STORAGE_ACCESS_KEY: z.string().min(1),
-  KARTA_STORAGE_SECRET_KEY: z.string().min(1),
-  KARTA_BASEMAP_SEED_FILE: z.string().min(1).optional(),
-  KARTA_WEB_DIST: z.string().min(1).optional(),
-  KARTA_MIGRATE_ON_START: bool.default(true),
-});
+const EnvSchema = z
+  .object({
+    KARTA_SERVER_ROLE: z.enum(["all", "api", "tiles"]).default("all"),
+    KARTA_HOST: z.string().min(1).default("127.0.0.1"),
+    KARTA_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    KARTA_PUBLIC_APP_URL: httpUrl,
+    KARTA_PUBLIC_STORAGE_URL: httpUrl,
+    KARTA_DATABASE_URL: postgresUrl,
+    KARTA_MIGRATION_DATABASE_URL: postgresUrl.optional(),
+    KARTA_DB_STATEMENT_TIMEOUT: z
+      .string()
+      .regex(/^\d+(ms|s|min)?$/, 'must look like "30s", "500ms" or "2min"')
+      .default("30s"),
+    KARTA_DATA_SCHEMA: identifier.default("karta_data"),
+    KARTA_STORAGE_ENDPOINT: httpUrl,
+    KARTA_STORAGE_BUCKET: z.string().min(3),
+    KARTA_STORAGE_PREFIX: z
+      .string()
+      .default("")
+      .refine((v) => !v.startsWith("/"), { message: 'must not start with "/"' })
+      .transform((v) => (v === "" || v.endsWith("/") ? v : `${v}/`)),
+    KARTA_STORAGE_REGION: z.string().min(1).default("us-east-1"),
+    KARTA_STORAGE_ACCESS_KEY: z.string().min(1),
+    KARTA_STORAGE_SECRET_KEY: z.string().min(1),
+    KARTA_BASEMAP_SEED_FILE: z.string().min(1).optional(),
+    KARTA_WEB_DIST: z.string().min(1).optional(),
+    KARTA_MIGRATE_ON_START: bool.default(true),
+    KARTA_AUTH_SECRET: z
+      .string()
+      .min(32, "must be at least 32 characters (e.g. openssl rand -base64 32)"),
+    KARTA_ADMIN_EMAIL: z.email().optional(),
+    KARTA_ADMIN_PASSWORD: z.string().min(12, "must be at least 12 characters").optional(),
+  })
+  .refine((e) => (e.KARTA_ADMIN_EMAIL === undefined) === (e.KARTA_ADMIN_PASSWORD === undefined), {
+    message: "set both KARTA_ADMIN_EMAIL and KARTA_ADMIN_PASSWORD, or neither",
+    path: ["KARTA_ADMIN_PASSWORD"],
+  });
 
 /** Reads the configuration from the environment; throws one error listing every problem. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -107,5 +121,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     basemapSeedFile: e.KARTA_BASEMAP_SEED_FILE,
     webDist: e.KARTA_WEB_DIST,
     migrateOnStart: e.KARTA_MIGRATE_ON_START,
+    authSecret: e.KARTA_AUTH_SECRET,
+    firstAdmin:
+      e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD
+        ? { email: e.KARTA_ADMIN_EMAIL.toLowerCase(), password: e.KARTA_ADMIN_PASSWORD }
+        : undefined,
   };
 }

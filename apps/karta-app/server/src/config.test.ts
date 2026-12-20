@@ -9,6 +9,7 @@ const base = {
   KARTA_STORAGE_BUCKET: "karta",
   KARTA_STORAGE_ACCESS_KEY: "key",
   KARTA_STORAGE_SECRET_KEY: "secret",
+  KARTA_AUTH_SECRET: "a-test-secret-that-is-long-enough-1234",
 };
 
 describe("loadConfig", () => {
@@ -49,6 +50,26 @@ describe("loadConfig", () => {
     expect(run).toThrow(/KARTA_DATABASE_URL/);
     expect(run).toThrow(/KARTA_STORAGE_PREFIX/);
     expect(run).toThrow(/KARTA_DATA_SCHEMA/);
+  });
+
+  it("reads the first admin, lower-casing the email, and wants both settings or neither", () => {
+    expect(loadConfig(base).firstAdmin).toBeUndefined();
+    const config = loadConfig({
+      ...base,
+      KARTA_ADMIN_EMAIL: "Admin@Example.test",
+      KARTA_ADMIN_PASSWORD: "twelve chars",
+    });
+    expect(config.firstAdmin).toEqual({ email: "admin@example.test", password: "twelve chars" });
+    expect(() => loadConfig({ ...base, KARTA_ADMIN_EMAIL: "a@example.test" })).toThrow(
+      /set both KARTA_ADMIN_EMAIL and KARTA_ADMIN_PASSWORD/,
+    );
+    expect(() =>
+      loadConfig({ ...base, KARTA_ADMIN_EMAIL: "a@example.test", KARTA_ADMIN_PASSWORD: "short" }),
+    ).toThrow(/KARTA_ADMIN_PASSWORD/);
+  });
+
+  it("refuses a short auth secret", () => {
+    expect(() => loadConfig({ ...base, KARTA_AUTH_SECRET: "short" })).toThrow(/KARTA_AUTH_SECRET/);
   });
 
   it("refuses a missing public storage URL", () => {

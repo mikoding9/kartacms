@@ -1,5 +1,8 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { createAuth } from "./auth/auth.js";
+import { ensureFirstAdmin } from "./auth/bootstrap.js";
+import { sessionResolver } from "./auth/guard.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
@@ -21,7 +24,26 @@ async function main(): Promise<void> {
   const db = createDb(config.databaseUrl, config.statementTimeout);
   await db.$client.query("select 1"); // Fail fast if the runtime role cannot connect.
 
-  const app = createApp({ serverRole: config.serverRole, webDist: config.webDist });
+  const auth = createAuth({ db, secret: config.authSecret, publicAppUrl: config.publicAppUrl });
+  if (config.serverRole !== "tiles") {
+    const firstAdmin = await ensureFirstAdmin(auth, db, config.firstAdmin);
+    if (firstAdmin === "created") log(`Created the first admin, ${config.firstAdmin?.email}.`);
+    if (firstAdmin === "not-configured") {
+      log(
+        "No users yet: set KARTA_ADMIN_EMAIL and KARTA_ADMIN_PASSWORD to create the first admin.",
+      );
+    }
+  }
+
+  const app = createApp({
+    serverRole: config.serverRole,
+    webDist: config.webDist,
+    api: {
+      authHandler: auth.handler,
+      resolveUser: sessionResolver(auth, db),
+      publicAppUrl: config.publicAppUrl,
+    },
+  });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     log(`Serving role "${config.serverRole}" on http://${info.address}:${info.port}`);
   });

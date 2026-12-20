@@ -36,10 +36,14 @@ export const layerSourceType = karta.enum("layer_source_type", [
 export const layerMode = karta.enum("layer_mode", ["live", "cached", "published"]);
 export const visibility = karta.enum("visibility", ["public", "private"]);
 export const basemapType = karta.enum("basemap_type", ["vector_style", "raster_tiles"]);
+export const userStatus = karta.enum("user_status", ["active", "disabled"]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
 };
 
 export const layers = karta.table(
@@ -116,4 +120,90 @@ export const basemaps = karta.table(
     // At most one default; that one always exists is enforced by the app (D-031).
     uniqueIndex("basemaps_one_default").on(t.isDefault).where(sql`${t.isDefault}`),
   ],
+);
+
+// --- Access ---------------------------------------------------------------
+// roles is kartaCMS's own; users, sessions, accounts and verifications follow
+// better-auth's schema (D-045), in the karta schema with plural names.
+
+export const roles = karta.table(
+  "roles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    isAdmin: boolean("is_admin").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("roles_name_key").on(t.name)],
+);
+
+export const users = karta.table(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    email: text("email").notNull(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    // One role per user (D-032). A role in use cannot be deleted.
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "restrict" }),
+    status: userStatus("status").notNull().default("active"),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("users_email_key").on(t.email), index("users_role_id_idx").on(t.roleId)],
+);
+
+export const sessions = karta.table(
+  "sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    token: text("token").notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("sessions_token_key").on(t.token),
+    index("sessions_user_id_idx").on(t.userId),
+  ],
+);
+
+export const accounts = karta.table(
+  "accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+    scope: text("scope"),
+    // Password hash for the email-and-password provider.
+    password: text("password"),
+    ...timestamps,
+  },
+  (t) => [index("accounts_user_id_idx").on(t.userId)],
+);
+
+export const verifications = karta.table(
+  "verifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [index("verifications_identifier_idx").on(t.identifier)],
 );

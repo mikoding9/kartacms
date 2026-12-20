@@ -62,6 +62,7 @@ jobs:
           KARTA_STORAGE_BUCKET: karta
           KARTA_STORAGE_ACCESS_KEY: unused
           KARTA_STORAGE_SECRET_KEY: unused
+          KARTA_AUTH_SECRET: ci-auth-secret-not-used-by-migrations-0000
       - run: pnpm test
       - run: pnpm build
 
