@@ -260,3 +260,51 @@ jobs:
       - name: Stop and remove the stack
         if: always()
         run: docker compose --profile prod down -v
+
+  # D-056: the storage clients must pass against RustFS before kartaCMS relies
+  # on them: range GET, multipart upload, pre-signed GET and PUT URLs signed for
+  # the public storage URL. The app talks to 127.0.0.1 and signs for localhost,
+  # so the test proves the signature follows the public URL, not the endpoint.
+  storage-smoke:
+    name: Storage smoke test (s3mini and obstore against RustFS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KARTA_TEST_STORAGE: "true"
+      KARTA_STORAGE_ENDPOINT: http://127.0.0.1:9000
+      KARTA_PUBLIC_STORAGE_URL: http://localhost:9000
+      KARTA_STORAGE_BUCKET: karta
+      KARTA_STORAGE_PREFIX: ci/
+      KARTA_STORAGE_REGION: us-east-1
+      KARTA_STORAGE_ACCESS_KEY: karta-ci
+      KARTA_STORAGE_SECRET_KEY: ci-storage-secret-not-a-real-one
+      KARTA_STORAGE_CORS_ORIGINS: http://localhost:5173
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The same RustFS image and bucket setup as the Compose file.
+      - name: Start RustFS and create the bucket
+        run: |
+          docker run -d --name rustfs -p 127.0.0.1:9000:9000 \
+            -e RUSTFS_ACCESS_KEY="$KARTA_STORAGE_ACCESS_KEY" -e RUSTFS_SECRET_KEY="$KARTA_STORAGE_SECRET_KEY" \
+            -e RUSTFS_VOLUMES=/data -e RUSTFS_ADDRESS=":9000" -e RUSTFS_REGION="$KARTA_STORAGE_REGION" \
+            rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:9000/health >/dev/null && break; sleep 1; done
+          docker run --rm --network host \
+            -e S3_ENDPOINT=http://127.0.0.1:9000 \
+            -e AWS_ACCESS_KEY_ID="$KARTA_STORAGE_ACCESS_KEY" -e AWS_SECRET_ACCESS_KEY="$KARTA_STORAGE_SECRET_KEY" \
+            -e AWS_DEFAULT_REGION="$KARTA_STORAGE_REGION" \
+            -e KARTA_STORAGE_BUCKET -e KARTA_STORAGE_CORS_ORIGINS \
+            -v "$PWD/deploy/rustfs/init.sh:/init.sh:ro" --entrypoint /bin/sh \
+            amazon/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835 /init.sh
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: karta-app (s3mini)
+        run: pnpm --filter @karta/server exec vitest run src/storage
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - name: karta-worker (obstore)
+        run: uv run pytest apps/karta-worker/tests -k storage

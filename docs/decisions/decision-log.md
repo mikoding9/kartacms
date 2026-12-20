@@ -326,6 +326,7 @@ Reason: a row rule exists because the role must not see the whole layer. Silentl
 - Before kartaCMS relies on them, the Milestone 1 storage smoke test must pass against RustFS for: range GET, multipart upload, and pre-signed GET and PUT URLs signed for the public storage URL.
 - In the worker, GDAL accesses storage itself for datasets (`/vsis3/`); obstore handles everything else. Both read the same storage settings.
 - If either library fails the smoke test, the switch to another library is decided by the maintainers, not made silently.
+- *Result, Milestone 1 step 11: both pass against RustFS 1.1.0 (s3mini 1.0.3, obstore 0.12.1), and GDAL `/vsis3/` reads and writes with the same settings. The test also shows that RustFS refuses a signed URL sent to another host, so signing for the public URL is required, not optional. CI repeats the test (`storage-smoke`).*
 
 Reason: both are small and fast, and kartaCMS uses only a small S3 feature set ([D-006](#d-006)).
 

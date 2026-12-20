@@ -13,7 +13,11 @@ Geospatial work runs as subprocesses (`ogr2ogr`, the GDAL raster tools) that str
 Two clients, both configured from the same storage settings: endpoint, bucket, prefix and credentials (D-056).
 
 - **GDAL** reads and writes datasets itself through `/vsis3/`. The worker passes the storage settings to it as GDAL configuration options, and every path is under the prefix.
-- **obstore** handles everything else: tool output such as PMTiles, sprites and glyphs, exports, and deleting files. It sits behind one storage module; nothing else imports it.
+- **obstore** handles everything else: tool output such as PMTiles, sprites and glyphs, exports, and deleting files. It sits behind one storage module, `karta_worker/storage.py`; nothing else imports it.
+  - Large files are uploaded from disk in parts (multipart), without reading them into memory. `get_range(key, start, end)` follows Python slicing: `end` is exclusive.
+  - Pre-signed URLs are signed by a second store configured with the public storage URL.
+  - The module passes its credentials to obstore explicitly, so stray `AWS_*` variables in the environment cannot change them.
+  - `gdal_config()` turns the same settings into GDAL configuration options for `/vsis3/`. They are passed to each tool with `--config`, never through the process environment. FlatGeobuf written to `/vsis3/` needs `-lco TEMPORARY_DIR=<local directory>`, so its spatial-index temporary file stays out of the bucket.
 
 ## Task runner
 

@@ -1,0 +1,234 @@
+/**
+ * The storage smoke test (D-056): s3mini against a real S3-compatible store
+ * (RustFS in the Compose setup). Runs only with KARTA_TEST_STORAGE=true and
+ * the KARTA_STORAGE_* settings and KARTA_PUBLIC_STORAGE_URL in the
+ * environment. Everything it writes lives under smoke/<random>/ and is
+ * deleted at the end.
+ */
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createStorage } from "./storage.js";
+import type { Storage } from "./types.js";
+
+const env = process.env;
+const enabled = env.KARTA_TEST_STORAGE === "true";
+const MiB = 1024 * 1024;
+
+function setting(name: string, fallback?: string): string {
+  const value = env[name] ?? fallback;
+  if (!value) throw new Error(`${name} is required for the storage smoke test`);
+  return value;
+}
+
+/** Deterministic, non-repeating bytes, so a misplaced range is noticed. */
+function pattern(size: number, seed: number): Uint8Array {
+  const out = new Uint8Array(size);
+  let x = seed >>> 0 || 1;
+  for (let i = 0; i < size; i++) {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    out[i] = x & 0xff;
+  }
+  return out;
+}
+
+describe.skipIf(!enabled)("storage smoke test (integration)", () => {
+  let storage: Storage;
+  const run = `smoke/${randomBytes(6).toString("hex")}/`;
+  const written = new Set<string>();
+  const key = (name: string) => {
+    written.add(run + name);
+    return run + name;
+  };
+  const origin = (env.KARTA_STORAGE_CORS_ORIGINS ?? "http://localhost:5173").split(",")[0]?.trim();
+
+  beforeAll(() => {
+    const prefix = env.KARTA_STORAGE_PREFIX ?? "";
+    storage = createStorage(
+      {
+        endpoint: setting("KARTA_STORAGE_ENDPOINT"),
+        bucket: setting("KARTA_STORAGE_BUCKET"),
+        prefix: prefix === "" || prefix.endsWith("/") ? prefix : `${prefix}/`,
+        region: setting("KARTA_STORAGE_REGION", "us-east-1"),
+        accessKey: setting("KARTA_STORAGE_ACCESS_KEY"),
+        secretKey: setting("KARTA_STORAGE_SECRET_KEY"),
+      },
+      setting("KARTA_PUBLIC_STORAGE_URL"),
+      { requestTimeoutMs: 30_000 },
+    );
+  });
+
+  afterAll(async () => {
+    if (!storage) return;
+    for (const k of written) await storage.delete(k);
+    for (const k of written) expect(await storage.head(k)).toBeNull();
+  });
+
+  it("put, get, head and delete", async () => {
+    const k = key("hello.txt");
+    const put = await storage.put(k, "hello, storage", { contentType: "text/plain" });
+    expect(put.etag).toMatch(/^[^"]+$/);
+
+    const got = await storage.get(k);
+    expect(got?.status).toBe(200);
+    expect(got?.contentType).toBe("text/plain");
+    expect(got?.etag).toBe(put.etag);
+    expect(new TextDecoder().decode(await got?.bytes())).toBe("hello, storage");
+
+    expect(await storage.head(k)).toEqual({ etag: put.etag, size: 14 });
+
+    await storage.delete(k);
+    expect(await storage.head(k)).toBeNull();
+    expect(await storage.get(k)).toBeNull();
+    // Deleting again is not an error.
+    await storage.delete(k);
+  });
+
+  it("range GET", async () => {
+    const k = key("range.bin");
+    const data = pattern(1000, 7);
+    await storage.put(k, data);
+    const got = await storage.get(k, { range: { start: 10, end: 19 } });
+    expect(got?.status).toBe(206);
+    expect(got?.contentRange).toBe("bytes 10-19/1000");
+    const bytes = await got?.bytes();
+    expect(bytes?.byteLength).toBe(10);
+    expect(bytes).toEqual(data.subarray(10, 20));
+  });
+
+  it("multipart upload of 11 MiB in parts of 5, 5 and 1 MiB", async () => {
+    const k = key("multipart.bin");
+    const size = 11 * MiB;
+    const data = pattern(size, 42);
+    // Fed as uneven pieces, so the module has to re-cut them into parts.
+    async function* pieces() {
+      for (let at = 0; at < size; at += 3 * MiB + 7) yield data.subarray(at, at + 3 * MiB + 7);
+    }
+    const result = await storage.multipartUpload(k, pieces(), {
+      partSize: 5 * MiB,
+      contentType: "application/octet-stream",
+    });
+    expect(result.parts).toBe(3);
+    expect(result.size).toBe(size);
+    // S3 multipart ETags end in -<number of parts>.
+    expect(result.etag).toMatch(/-3$/);
+
+    const head = await storage.head(k);
+    expect(head?.size).toBe(size);
+    expect(head?.etag).toBe(result.etag);
+
+    // Across the boundary between part 1 and part 2.
+    const start = 5 * MiB - 100;
+    const got = await storage.get(k, { range: { start, end: start + 199 } });
+    expect(got?.status).toBe(206);
+    expect(got?.contentRange).toBe(`bytes ${start}-${start + 199}/${size}`);
+    expect(await got?.bytes()).toEqual(data.subarray(start, start + 200));
+  });
+
+  it("a failed multipart upload is aborted and leaves no object", async () => {
+    const k = key("aborted.bin");
+    async function* failing() {
+      yield pattern(6 * MiB, 3);
+      throw new Error("source failed");
+    }
+    await expect(storage.multipartUpload(k, failing(), { partSize: 5 * MiB })).rejects.toThrow(
+      "source failed",
+    );
+    expect(await storage.head(k)).toBeNull();
+  });
+
+  it("pre-signed GET on the public storage URL, whole and ranged", async () => {
+    const k = key("signed-get.bin");
+    const data = pattern(4096, 11);
+    await storage.put(k, data);
+    const url = await storage.presignGet(k, { expiresIn: 300 });
+    expect(url.startsWith(`${setting("KARTA_PUBLIC_STORAGE_URL").replace(/\/+$/, "")}/`)).toBe(
+      true,
+    );
+
+    const whole = await fetch(url);
+    expect(whole.status).toBe(200);
+    expect(new Uint8Array(await whole.arrayBuffer())).toEqual(data);
+
+    const ranged = await fetch(url, { headers: { Range: "bytes=100-199" } });
+    expect(ranged.status).toBe(206);
+    expect(ranged.headers.get("content-range")).toBe("bytes 100-199/4096");
+    expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(data.subarray(100, 200));
+  });
+
+  it("pre-signed PUT on the public storage URL, with the signed content type", async () => {
+    const k = key("signed-put.json");
+    const body = JSON.stringify({ hello: "signed put" });
+    const url = await storage.presignPut(k, { expiresIn: 300, contentType: "application/json" });
+    const res = await fetch(url, {
+      method: "PUT",
+      body,
+      headers: { "Content-Type": "application/json" },
+    });
+    expect(res.status).toBe(200);
+
+    const got = await storage.get(k);
+    expect(got?.contentType).toBe("application/json");
+    expect(new TextDecoder().decode(await got?.bytes())).toBe(body);
+
+    // A different content type than the one signed is refused.
+    const other = await fetch(url, {
+      method: "PUT",
+      body,
+      headers: { "Content-Type": "text/plain" },
+    });
+    expect(other.status).toBe(403);
+  });
+
+  it("refuses a tampered or expired pre-signed URL", async () => {
+    const k = key("tamper.txt");
+    await storage.put(k, "secret-ish");
+
+    const url = new URL(await storage.presignGet(k, { expiresIn: 300 }));
+    const sig = url.searchParams.get("X-Amz-Signature") ?? "";
+    url.searchParams.set("X-Amz-Signature", (sig[0] === "0" ? "1" : "0") + sig.slice(1));
+    expect((await fetch(url)).status).toBe(403);
+
+    const otherKey = new URL(await storage.presignGet(k, { expiresIn: 300 }));
+    otherKey.pathname = otherKey.pathname.replace(/tamper\.txt$/, "other.txt");
+    expect((await fetch(otherKey)).status).toBe(403);
+
+    // The host is signed: the same URL sent to the internal endpoint is refused
+    // whenever that differs from the public storage URL.
+    const internal = new URL(setting("KARTA_STORAGE_ENDPOINT"));
+    const onInternal = new URL(await storage.presignGet(k, { expiresIn: 300 }));
+    if (onInternal.host !== internal.host) {
+      onInternal.host = internal.host;
+      expect((await fetch(onInternal)).status).toBe(403);
+    }
+
+    const longer = new URL(await storage.presignGet(k, { expiresIn: 300 }));
+    longer.searchParams.set("X-Amz-Expires", "3600");
+    expect((await fetch(longer)).status).toBe(403);
+
+    const expiring = await storage.presignGet(k, { expiresIn: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect((await fetch(expiring)).status).toBe(403);
+  });
+
+  it("allows the CORS preflight a browser upload sends", async () => {
+    const url = await storage.presignPut(key("cors.bin"), {
+      expiresIn: 300,
+      contentType: "application/octet-stream",
+    });
+    const res = await fetch(url, {
+      method: "OPTIONS",
+      headers: {
+        Origin: origin ?? "http://localhost:5173",
+        "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Headers": "content-type",
+      },
+    });
+    expect([200, 204]).toContain(res.status);
+    expect(res.headers.get("access-control-allow-origin")).toMatch(
+      new RegExp(`^(\\*|${(origin ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})$`),
+    );
+    expect(res.headers.get("access-control-allow-methods") ?? "").toMatch(/PUT/i);
+  });
+});

@@ -101,7 +101,10 @@ The CMS item API and OGC Features are two URL shapes over the same data service.
 - All services use **PostgreSQL**, through Drizzle (D-039). Tile SQL is hand-written and runs through Drizzle's raw SQL.
 - `karta-app` connects as the `karta_app` role (D-047), which has no DDL. `statement_timeout` is set on each connection from configuration (D-050). Migrations run as `karta_owner`, under a PostgreSQL advisory lock.
 - The catalog cache holds one extra direct connection for LISTEN.
-- The tile engine and style service read **object storage** through one storage module built on s3mini (D-056). Nothing else imports s3mini. Pre-signed URLs are signed for the public storage URL; signing is local and makes no request.
+- The tile engine and style service read **object storage** through one storage module built on s3mini (D-056), `src/storage/`. Nothing else imports s3mini. Pre-signed URLs are signed for the public storage URL; signing is local and makes no request.
+  - The module holds two s3mini clients: one on the storage endpoint sends the app's requests, the other is configured with the public storage URL and only signs. The host is part of the signature, and the storage checks it.
+  - It covers rule 6's feature set: put, get with a byte range (an inclusive `{start, end}`), head, delete, multipart upload (parts of at least 5 MiB, aborted on failure), and pre-signed GET and PUT. Keys are relative to the prefix, and the module refuses keys that start with `/` or contain `.` or `..` segments.
+  - ETags come back without quotes.
 - Only the job service talks to **Hatchet**.
 - Signing an upload URL is a local computation; it does not call storage.
 - Table, schema and column names from introspection are always quoted as identifiers.
