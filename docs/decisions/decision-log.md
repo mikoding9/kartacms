@@ -12,8 +12,10 @@ Reason: a narrow first version that does one job well. Editing and analysis come
 **D-002. The server is AGPL-3.0. Client SDKs and JSON Schemas are MIT.**
 Reason: AGPL keeps the project open source while requiring anyone who hosts a modified version to publish their changes, which protects a future hosted service. Geospatial users are used to copyleft. MIT on SDKs and schemas means integrating never raises a licence question.
 
+<a id="d-003"></a>
 **D-003. Outside contributors sign a CLA (licence grant), through a bot on their first pull request. The core will stay under an OSI-approved licence.**
 Reason: a CLA keeps open the option of selling a commercial licence to organisations that cannot use AGPL, and it is close to impossible to add later. The public commitment answers the trust concern a CLA raises.
+*See also [D-057](#d-057): who holds the copyright and receives the CLA grant.*
 
 ## System shape
 
@@ -326,3 +328,12 @@ Reason: a row rule exists because the role must not see the whole layer. Silentl
 - If either library fails the smoke test, the switch to another library is decided by the maintainers, not made silently.
 
 Reason: both are small and fast, and kartaCMS uses only a small S3 feature set ([D-006](#d-006)).
+
+<a id="d-057"></a>
+**D-057. The copyright holder of the kartaCMS core, and the party that receives the CLA grant, is Jatmiko Herjati personally. Refines [D-003](#d-003).**
+- Contributors keep the copyright in their own contributions; the CLA grants a licence to Jatmiko Herjati.
+- No company is named for now. The rights can be assigned to a company later.
+- Copyright notices read "Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors".
+- The repository starts on a personal GitHub account; it can move to an organisation later.
+
+Reason: keep the start simple and leave open the choice of where, and in which country, a company might later hold the rights and sell commercial licences.
