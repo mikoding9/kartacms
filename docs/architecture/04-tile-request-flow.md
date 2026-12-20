@@ -12,10 +12,31 @@ Every tile request starts the same way (D-044):
 
 Revocation is bounded: a revoked key or changed permission takes effect within the token lifetime at worst, usually within seconds.
 
+## Endpoints and responses on `/ogc`
+
+OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, OpenAPI 3.0), with the WebMercatorQuad tile matrix set of OGC 2D-TMS 2.0. The collection id is the layer slug.
+
+| Path | What |
+|---|---|
+| `/ogc`, `/ogc/conformance`, `/ogc/api` | Landing page, conformance classes, OpenAPI document |
+| `/ogc/tileMatrixSets/WebMercatorQuad` | The tile matrix set, zoom 0 to 24 |
+| `/ogc/collections`, `/ogc/collections/{slug}` | Only the layers the caller can read |
+| `/ogc/collections/{slug}/tiles/WebMercatorQuad` | Tileset metadata; `?f=tilejson` gives TileJSON 3.0 |
+| `/ogc/collections/{slug}/tiles/WebMercatorQuad/{z}/{y}/{x}` | The tile, `application/vnd.mapbox-vector-tile` |
+
+- **Credentials**: `Authorization: Bearer <tile token>` or `?token=`. TileJSON fetched with `?token=` repeats it in its `tiles` template. Any signed-in user gets a token from `POST /api/tile-tokens` (body optionally `{"layers": [ids]}` to narrow it).
+- **Who reads what (Milestone 1)**: public layers, anyone. Private layers, admin tokens only, until role permissions arrive.
+- **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204.
+- **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for public layers and `private, no-cache` plus `Vary: Authorization` for private ones, so clients revalidate and see edits made outside kartaCMS.
+- **CORS**: `Access-Control-Allow-Origin: *`. Tokens are bearer credentials, never cookies.
+- The tileset metadata advertises tile matrix limits from the stored extent, but tiles outside them are served (empty), because the extent can be out of date when the table is edited outside kartaCMS.
+
 ## Mode 1: live from PostGIS
 
 1. The tile engine builds one SQL query: tile envelope transformed into the table's coordinate system, zoom rules, the role's row filter.
-2. PostGIS runs `ST_AsMVT` on the user table.
+   - The bounding-box filter runs in the table's own SRID, so its GiST index is used. For other SRIDs the envelope is densified before it is transformed; at zoom 0 there is no filter.
+   - Geometries are clipped to the buffered tile in the source SRID before the transform to Web Mercator, so data reaching the poles does not break the transform.
+2. PostGIS runs `ST_AsMVT` on the user table. The MVT layer name is the layer slug. An integer primary key becomes the feature id (and is not repeated as a property). Other key types are properties. json and jsonb columns are sent as JSON text. Timestamps are rendered in UTC.
 3. The client gets the tile with an ETag that is a hash of the tile bytes. Edits made outside kartaCMS therefore never hide behind an old ETag (D-042).
 
 Live is the only mode with row-level rules (D-043).

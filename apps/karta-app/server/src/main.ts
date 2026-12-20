@@ -8,6 +8,8 @@ import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
 import { createLayerRegistry } from "./registry/layers.js";
+import { createLiveTileEngine } from "./tiles/live.js";
+import { createTileTokenService } from "./tiles/token.js";
 
 const log = (message: string) => console.log(`[karta-app] ${message}`);
 
@@ -46,6 +48,8 @@ async function main(): Promise<void> {
   });
   if (config.serverRole !== "api") await catalog.start();
 
+  const tokens = createTileTokenService(config.tileTokens);
+
   const app = createApp({
     serverRole: config.serverRole,
     webDist: config.webDist,
@@ -54,8 +58,15 @@ async function main(): Promise<void> {
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
       registry: createLayerRegistry(db, { dataSchema: config.dataSchema, log }),
+      tokens,
     },
     catalog,
+    ogc: {
+      catalog,
+      tiles: createLiveTileEngine(db),
+      tokens,
+      baseUrl: `${config.publicAppUrl}/ogc`,
+    },
   });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     log(`Serving role "${config.serverRole}" on http://${info.address}:${info.port}`);

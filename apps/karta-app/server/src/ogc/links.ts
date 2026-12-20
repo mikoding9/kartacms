@@ -1,0 +1,34 @@
+/** Links, link relations and media types of the /ogc surface. */
+
+export interface Link {
+  href: string;
+  rel: string;
+  type?: string;
+  title?: string;
+  templated?: boolean;
+}
+
+const OGC_REL = "http://www.opengis.net/def/rel/ogc/1.0";
+
+/** OGC link relations (OGC Naming Authority register, http://www.opengis.net/def/rel/ogc/1.0/). */
+export const REL = {
+  conformance: `${OGC_REL}/conformance`,
+  data: `${OGC_REL}/data`,
+  geodata: `${OGC_REL}/geodata`,
+  dataset: `${OGC_REL}/dataset`,
+  tilingSchemes: `${OGC_REL}/tiling-schemes`,
+  tilingScheme: `${OGC_REL}/tiling-scheme`,
+  tilesetsVector: `${OGC_REL}/tilesets-vector`,
+} as const;
+
+export const MEDIA = {
+  json: "application/json",
+  openapi: "application/vnd.oai.openapi+json;version=3.0",
+  mvt: "application/vnd.mapbox-vector-tile",
+  tilejson: "application/vnd.mapbox.tile+json",
+} as const;
+
+/** Joins the public /ogc URL and a path; path segments from data are encoded. */
+export function href(baseUrl: string, ...segments: string[]): string {
+  return `${baseUrl.replace(/\/+$/, "")}${segments.map((s) => `/${encodeURIComponent(s)}`).join("")}`;
+}

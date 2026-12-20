@@ -19,11 +19,26 @@ export interface RegisterTableInput {
   title?: string | undefined;
 }
 
+/** Fields an admin can change. Zoom range changes alter tile contents (rule 4). */
+export interface LayerUpdate {
+  title?: string | undefined;
+  description?: string | null | undefined;
+  attribution?: string | null | undefined;
+  licence?: string | null | undefined;
+  visibility?: "public" | "private" | undefined;
+  minZoom?: number | undefined;
+  maxZoom?: number | undefined;
+}
+
+/** Highest zoom kartaCMS serves; matches the WebMercatorQuad matrices it declares. */
+export const MAX_ZOOM = 24;
+
 export interface LayerRegistry {
   listSources(): Promise<SourceTable[]>;
   registerTable(input: RegisterTableInput): Promise<Layer>;
   list(): Promise<Layer[]>;
   get(id: string): Promise<Layer>;
+  update(id: string, changes: LayerUpdate): Promise<Layer>;
   remove(id: string): Promise<void>;
   refresh(id: string): Promise<Layer>;
 }
@@ -267,6 +282,44 @@ export function createLayerRegistry(
     list: () => db.select().from(schema.layers).orderBy(desc(schema.layers.createdAt)),
 
     get,
+
+    async update(id, changes) {
+      const current = await get(id);
+      const minZoom = changes.minZoom ?? current.minZoom;
+      const maxZoom = changes.maxZoom ?? current.maxZoom;
+      if (minZoom < 0 || maxZoom > MAX_ZOOM || minZoom > maxZoom) {
+        throw new RegistryError(
+          400,
+          "invalid_zoom_range",
+          `The zoom range must satisfy 0 <= minZoom <= maxZoom <= ${MAX_ZOOM}.`,
+        );
+      }
+      const title = changes.title?.trim();
+      if (changes.title !== undefined && !title) {
+        throw new RegistryError(400, "invalid_title", "The title cannot be empty.");
+      }
+      // The zoom range decides which tiles exist: a new revision, so caches miss (D-051).
+      const altersTiles = minZoom !== current.minZoom || maxZoom !== current.maxZoom;
+      return db.transaction(async (tx) => {
+        const [layer] = await tx
+          .update(schema.layers)
+          .set({
+            ...(title !== undefined ? { title } : {}),
+            ...(changes.description !== undefined ? { description: changes.description } : {}),
+            ...(changes.attribution !== undefined ? { attribution: changes.attribution } : {}),
+            ...(changes.licence !== undefined ? { licence: changes.licence } : {}),
+            ...(changes.visibility !== undefined ? { visibility: changes.visibility } : {}),
+            minZoom,
+            maxZoom,
+            ...(altersTiles ? { revision: sql`${schema.layers.revision} + 1` } : {}),
+          })
+          .where(eq(schema.layers.id, id))
+          .returning();
+        if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        await notifyCatalog(tx, { entity: "layer", id, action: "update" });
+        return layer;
+      });
+    },
 
     async remove(id) {
       const layer = await get(id);

@@ -10,6 +10,7 @@ const base = {
   KARTA_STORAGE_ACCESS_KEY: "key",
   KARTA_STORAGE_SECRET_KEY: "secret",
   KARTA_AUTH_SECRET: "a-test-secret-that-is-long-enough-1234",
+  KARTA_TILE_TOKEN_SECRET: "a-tile-token-secret-that-is-long-enough",
 };
 
 describe("loadConfig", () => {

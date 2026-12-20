@@ -36,6 +36,8 @@ export interface Config {
   listenDatabaseUrl: string;
   /** Safety-net lifetime of the catalog cache, in milliseconds (D-044). */
   catalogTtlMs: number;
+  /** Tile tokens (D-044): signing secret, a previous one accepted for rotation, and lifetime. */
+  tileTokens: { secret: string; previousSecret: string | undefined; ttlSeconds: number };
   /** Signs session cookies (better-auth). */
   authSecret: string;
   /** First admin, created at start only if no user exists (D-045). */
@@ -92,6 +94,11 @@ const EnvSchema = z
     KARTA_AUTH_SECRET: z
       .string()
       .min(32, "must be at least 32 characters (e.g. openssl rand -base64 32)"),
+    KARTA_TILE_TOKEN_SECRET: z
+      .string()
+      .min(32, "must be at least 32 characters (e.g. openssl rand -base64 32)"),
+    KARTA_TILE_TOKEN_PREVIOUS_SECRET: z.string().min(32).optional(),
+    KARTA_TILE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
     KARTA_ADMIN_EMAIL: z.email().optional(),
     KARTA_ADMIN_PASSWORD: z.string().min(12, "must be at least 12 characters").optional(),
   })
@@ -130,6 +137,11 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     migrateOnStart: e.KARTA_MIGRATE_ON_START,
     listenDatabaseUrl: e.KARTA_LISTEN_DATABASE_URL ?? e.KARTA_DATABASE_URL,
     catalogTtlMs: e.KARTA_CATALOG_TTL_SECONDS * 1000,
+    tileTokens: {
+      secret: e.KARTA_TILE_TOKEN_SECRET,
+      previousSecret: e.KARTA_TILE_TOKEN_PREVIOUS_SECRET,
+      ttlSeconds: e.KARTA_TILE_TOKEN_TTL_SECONDS,
+    },
     authSecret: e.KARTA_AUTH_SECRET,
     firstAdmin:
       e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD

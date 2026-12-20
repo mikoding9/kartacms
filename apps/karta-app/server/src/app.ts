@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { ServerRole } from "./config.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
-import { ogcRoutes } from "./routes/ogc.js";
+import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
 import { pubRoutes } from "./routes/pub.js";
 import { mountSpa } from "./spa.js";
 
@@ -11,6 +11,8 @@ export interface AppOptions {
   api: ApiDeps;
   /** The catalog cache: needed by replicas that serve /ogc and /pub. */
   catalog: { listening: boolean };
+  /** The tile path's dependencies (D-044). */
+  ogc: OgcDeps;
 }
 
 /**
@@ -26,7 +28,7 @@ export function createApp(options: AppOptions): Hono {
   // biome-ignore lint/suspicious/noExplicitAny: route groups differ only in their Env type.
   const groups: [prefix: string, routes: Hono<any>, served: boolean][] = [
     ["/api", apiRoutes(options.api), servesApi],
-    ["/ogc", ogcRoutes(), servesTiles],
+    ["/ogc", ogcRoutes(options.ogc), servesTiles],
     ["/pub", pubRoutes({ catalog: options.catalog }), servesTiles],
   ];
   for (const [prefix, routes, served] of groups) {

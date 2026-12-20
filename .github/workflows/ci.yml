@@ -63,6 +63,7 @@ jobs:
           KARTA_STORAGE_ACCESS_KEY: unused
           KARTA_STORAGE_SECRET_KEY: unused
           KARTA_AUTH_SECRET: ci-auth-secret-not-used-by-migrations-0000
+          KARTA_TILE_TOKEN_SECRET: ci-tile-token-secret-not-used-by-migrations
       - run: pnpm test
       - run: pnpm build
 
@@ -92,3 +93,85 @@ jobs:
       - run: uv sync --locked
       - name: Regenerate and fail on any difference
         run: pnpm codegen:check
+
+  ogc-conformance:
+    name: OGC API - Tiles conformance (official test suite)
+    runs-on: ubuntu-latest
+    env:
+      KARTA_POSTGRES_SUPERUSER_PASSWORD: ci-superuser
+      KARTA_OWNER_DB_PASSWORD: ci-owner
+      KARTA_APP_DB_PASSWORD: ci-app
+      KARTA_WORKER_DB_PASSWORD: ci-worker
+      HATCHET_DB_PASSWORD: ci-hatchet
+      # The suite runs in a container: the links karta-app emits must resolve from
+      # there, so the public URL is host.docker.internal (mapped on the runner too).
+      KARTA_HOST: 0.0.0.0
+      KARTA_PORT: "8787"
+      KARTA_PUBLIC_APP_URL: http://host.docker.internal:8787
+      KARTA_PUBLIC_STORAGE_URL: http://localhost:9000
+      KARTA_DATABASE_URL: postgresql://karta_app:ci-app@127.0.0.1:5432/karta
+      KARTA_MIGRATION_DATABASE_URL: postgresql://karta_owner:ci-owner@127.0.0.1:5432/karta
+      KARTA_STORAGE_ENDPOINT: http://127.0.0.1:9000
+      KARTA_STORAGE_BUCKET: karta
+      KARTA_STORAGE_ACCESS_KEY: unused
+      KARTA_STORAGE_SECRET_KEY: unused
+      KARTA_AUTH_SECRET: ci-auth-secret-for-the-conformance-job-0000
+      KARTA_TILE_TOKEN_SECRET: ci-tile-token-secret-for-conformance-0000
+      KARTA_ADMIN_EMAIL: admin@example.com
+      KARTA_ADMIN_PASSWORD: ci-admin-password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start PostgreSQL + PostGIS
+        run: |
+          docker build -t karta-postgres deploy/postgres
+          docker run -d --name pg -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
+            -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
+            -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
+            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" karta-postgres
+          for i in $(seq 1 60); do docker exec pg pg_isready -U postgres -d karta && break; sleep 1; done
+      - run: pnpm --filter @karta/server db:migrate
+      - name: A user table to publish (created by the database owner)
+        run: |
+          docker exec -i pg psql -v ON_ERROR_STOP=1 -U postgres -d karta <<'SQL'
+          CREATE TABLE public.ci_points (id integer PRIMARY KEY, name text, geom geometry(Point, 4326) NOT NULL);
+          INSERT INTO public.ci_points VALUES (1, 'a', 'SRID=4326;POINT(10 50)'), (2, 'b', 'SRID=4326;POINT(-70 -20)');
+          ANALYZE public.ci_points;
+          GRANT USAGE ON SCHEMA public TO karta_app;
+          GRANT SELECT ON public.ci_points TO karta_app;
+          SQL
+      - name: Start karta-app
+        run: |
+          echo "127.0.0.1 host.docker.internal" | sudo tee -a /etc/hosts
+          pnpm --filter @karta/server build
+          nohup node apps/karta-app/server/dist/main.js > karta-app.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8787/ogc/ >/dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8787/ogc/ >/dev/null
+      - name: Register the table as a public layer
+        run: |
+          api=http://host.docker.internal:8787/api
+          curl -sf -c jar -H "Origin: $KARTA_PUBLIC_APP_URL" -H 'Content-Type: application/json' \
+            -d "{\"email\":\"$KARTA_ADMIN_EMAIL\",\"password\":\"$KARTA_ADMIN_PASSWORD\"}" "$api/auth/sign-in/email" >/dev/null
+          layer=$(curl -sf -b jar -H "Origin: $KARTA_PUBLIC_APP_URL" -H 'Content-Type: application/json' \
+            -d '{"schema":"public","table":"ci_points"}' "$api/layers")
+          id=$(jq -r .layer.id <<<"$layer"); slug=$(jq -r .layer.slug <<<"$layer")
+          curl -sf -b jar -H "Origin: $KARTA_PUBLIC_APP_URL" -H 'Content-Type: application/json' \
+            -X PATCH -d '{"visibility":"public"}' "$api/layers/$id" >/dev/null
+          echo "OGC_SLUG=$slug" >> "$GITHUB_ENV"
+      - name: Run the OGC API - Tiles conformance suite
+        run: |
+          OGC_TILE_URL_TEMPLATE="http://host.docker.internal:8787/ogc/collections/$OGC_SLUG/tiles/WebMercatorQuad/{tileMatrix}/{tileRow}/{tileCol}" \
+            scripts/ogc-conformance.sh http://host.docker.internal:8787/ogc ogc-conformance-results
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ogc-conformance-results
+          path: |
+            ogc-conformance-results/
+            karta-app.log

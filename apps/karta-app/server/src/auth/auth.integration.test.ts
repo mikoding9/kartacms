@@ -4,6 +4,8 @@ import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { createLiveTileEngine } from "../tiles/live.js";
+import { createTileTokenService } from "../tiles/token.js";
 import { type Auth, createAuth } from "./auth.js";
 import { ensureFirstAdmin } from "./bootstrap.js";
 import { sessionResolver } from "./guard.js";
@@ -26,14 +28,25 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     // The runtime role, as in production.
     db = createDb(testDb.urlFor("karta_app"), "5s");
     auth = createAuth({ db, secret: "s".repeat(40), publicAppUrl: APP_URL });
+    const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
     app = createApp({
       serverRole: "all",
       catalog: { listening: true },
+      ogc: {
+        catalog: {
+          layerBySlug: async () => undefined,
+          current: async () => ({ layersBySlug: new Map() }),
+        },
+        tiles: createLiveTileEngine(db),
+        tokens,
+        baseUrl: `${APP_URL}/ogc`,
+      },
       api: {
         authHandler: auth.handler,
         resolveUser: sessionResolver(auth, db),
         publicAppUrl: APP_URL,
         registry: createLayerRegistry(db, { dataSchema: "karta_data" }),
+        tokens,
       },
     });
   });

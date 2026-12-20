@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type AppOptions, createApp } from "./app.js";
 import type { CurrentUser } from "./auth/guard.js";
+import { createTileTokenService } from "./tiles/token.js";
+
+const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
 
 const ADMIN: CurrentUser = {
   id: "u1",
@@ -15,17 +18,27 @@ const ADMIN: CurrentUser = {
 };
 
 /** App with a fake session: `x-test-user: admin|editor`, or none. */
-function make(options: Omit<AppOptions, "api" | "catalog">) {
+function make(options: Omit<AppOptions, "api" | "catalog" | "ogc">) {
   const unused = () => Promise.reject(new Error("not used in these tests"));
   return createApp({
     ...options,
     catalog: { listening: true },
+    ogc: {
+      catalog: {
+        layerBySlug: async () => undefined,
+        current: async () => ({ layersBySlug: new Map() }),
+      },
+      tiles: { render: unused },
+      tokens,
+      baseUrl: "http://localhost:5173/ogc",
+    },
     api: {
       registry: {
         listSources: unused,
         registerTable: unused,
         list: unused,
         get: unused,
+        update: unused,
         remove: unused,
         refresh: unused,
       },
@@ -37,6 +50,7 @@ function make(options: Omit<AppOptions, "api" | "catalog">) {
         return null;
       },
       publicAppUrl: "http://localhost:5173",
+      tokens,
     },
   });
 }
@@ -115,5 +129,46 @@ describe("createApp: /api guards (D-045)", () => {
     expect((await as("admin", "POST")).status).toBe(404); // allowed; no such route
     expect((await as("admin", "DELETE", "http://localhost:5173")).status).toBe(404);
     expect((await as("admin", "POST", "http://elsewhere.test")).status).toBe(403);
+  });
+});
+
+describe("createApp: tile-token exchange (D-044)", () => {
+  const app = make({ serverRole: "all" });
+  const exchange = (who: string | undefined) =>
+    app.request("/api/tile-tokens", {
+      method: "POST",
+      headers: { origin: "http://localhost:5173", ...(who ? { "x-test-user": who } : {}) },
+    });
+
+  it("is open to any signed-in user, not only admins", async () => {
+    const res = await exchange("editor");
+    expect(res.status).toBe(200);
+    const { token } = (await res.json()) as { token: string };
+    const verified = await tokens.verify(token);
+    expect(verified.ok && verified.caller.kind === "token" && verified.caller.claims.admin).toBe(
+      false,
+    );
+  });
+
+  it("still needs a session, and other changes still need an admin", async () => {
+    expect((await exchange(undefined)).status).toBe(401);
+    const other = await app.request("/api/layers", {
+      method: "POST",
+      headers: { origin: "http://localhost:5173", "x-test-user": "editor" },
+    });
+    expect(other.status).toBe(403);
+  });
+
+  it("is not served under /ogc or reachable without the api role", async () => {
+    const tilesOnly = make({ serverRole: "tiles" });
+    expect((await tilesOnly.request("/api/tile-tokens", { method: "POST" })).status).toBe(404);
+  });
+});
+
+describe("createApp: /ogc mounted, both landing forms", () => {
+  const app = make({ serverRole: "tiles" });
+  it.each(["/ogc", "/ogc/"])("answers %s", async (path) => {
+    const res = await app.request(path, { headers: { accept: "application/json" } });
+    expect(res.status).toBe(200);
   });
 });

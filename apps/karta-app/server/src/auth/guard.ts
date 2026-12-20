@@ -45,6 +45,12 @@ export function sessionResolver(auth: Auth, db: Db): ResolveUser {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/**
+ * Changes open to any signed-in user, not only admins: exchanging one's own
+ * session for a tile token (D-044) changes nothing in the catalog.
+ */
+const OPEN_TO_ANY_USER = new Set(["POST /api/tile-tokens"]);
+
 /** Requires a signed-in, active user; answers 401 otherwise. */
 export const requireUser = (resolveUser: ResolveUser) =>
   createMiddleware<AuthEnv>(async (c, next) => {
@@ -66,6 +72,7 @@ export const requireAdminForChanges = (publicAppUrl: string) =>
     if (origin !== undefined && origin !== publicAppUrl) {
       return c.json({ error: "cross_origin_request_refused" }, 403);
     }
+    if (OPEN_TO_ANY_USER.has(`${c.req.method} ${c.req.path}`)) return next();
     if (!c.var.user.isAdmin) return c.json({ error: "admin_required" }, 403);
     await next();
   });

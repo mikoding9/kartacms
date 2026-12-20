@@ -12,6 +12,24 @@ const RegisterBody = z.strictObject({
   title: z.string().max(200).optional(),
 });
 
+const nullableText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .transform((v) => v.trim() || null)
+    .nullable()
+    .optional();
+
+const UpdateBody = z.strictObject({
+  title: z.string().max(200).optional(),
+  description: nullableText(5000),
+  attribution: nullableText(1000),
+  licence: nullableText(200),
+  visibility: z.enum(["public", "private"]).optional(),
+  minZoom: z.number().int().optional(),
+  maxZoom: z.number().int().optional(),
+});
+
 /**
  * Admin routes for the schema registry, under /api. Reads need a signed-in
  * user; changes need an admin (the /api guards).
@@ -40,6 +58,14 @@ export function layerRoutes(registry: LayerRegistry): Hono<AuthEnv> {
   });
 
   routes.get("/layers/:id", async (c) => c.json({ layer: await registry.get(c.req.param("id")) }));
+
+  routes.patch("/layers/:id", async (c) => {
+    const body = UpdateBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) {
+      return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
+    }
+    return c.json({ layer: await registry.update(c.req.param("id"), body.data) });
+  });
 
   routes.delete("/layers/:id", async (c) => {
     await registry.remove(c.req.param("id"));

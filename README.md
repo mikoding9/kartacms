@@ -29,6 +29,13 @@ pnpm dev                          # karta-app dev servers on the host
 | RustFS (S3 API / console) | http://localhost:9000 / http://localhost:9001 |
 | Hatchet dashboard | http://localhost:8888 |
 
+The official OGC API – Tiles conformance suite runs in CI. To run it locally against a running `karta-app` with a public layer (the suite container reaches the host as `host.docker.internal`, so start `karta-app` with `KARTA_PUBLIC_APP_URL=http://host.docker.internal:<port>`):
+
+```sh
+OGC_TILE_URL_TEMPLATE="http://host.docker.internal:<port>/ogc/collections/<slug>/tiles/WebMercatorQuad/{tileMatrix}/{tileRow}/{tileCol}" \
+  scripts/ogc-conformance.sh http://host.docker.internal:<port>/ogc /tmp/ogc-results
+```
+
 The Compose profiles are described in [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md).
 
 ## Licence

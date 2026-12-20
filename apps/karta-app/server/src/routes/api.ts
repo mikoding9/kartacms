@@ -6,7 +6,9 @@ import {
   requireUser,
 } from "../auth/guard.js";
 import type { LayerRegistry } from "../registry/layers.js";
+import type { TileTokenService } from "../tiles/types.js";
 import { layerRoutes } from "./layers.js";
+import { tileTokenRoutes } from "./tile-tokens.js";
 
 export interface ApiDeps {
   /** better-auth's request handler, mounted on /api/auth/*. */
@@ -14,6 +16,7 @@ export interface ApiDeps {
   resolveUser: ResolveUser;
   publicAppUrl: string;
   registry: LayerRegistry;
+  tokens: TileTokenService;
 }
 
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
@@ -30,6 +33,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
 
   api.get("/me", (c) => c.json({ user: c.var.user }));
   api.route("/", layerRoutes(deps.registry));
+  // Exchange a session for a short-lived tile token (D-044); open to any signed-in user.
+  api.route("/", tileTokenRoutes(deps.tokens));
 
   return api;
 }
