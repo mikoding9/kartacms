@@ -122,9 +122,19 @@ A layer to a download file, in a format and coordinate system the user picks, na
 4. Admin panel: the Export dialog, My exports, the Export column on permissions.
 5. CI and the prod smoke test cover exports.
 
-## Then, in rough order
+## Milestone 12: raster layers
 
-- Raster layers: raster upload and processing, COG, published COG (D-077).
+Upload rasters; process them into a Web Mercator COG and display tiles; style imagery and data rasters in the browser; serve and download them like published layers (D-102 to D-106).
+
+1. Raster build columns, the raster jobs' schemas, and the data and elevation starting styles.
+2. The worker's raster inspection and `raster_build`: COG, MBTiles, PMTiles, value encoding; cleanup of both files.
+3. Server: raster uploads, inspect and reprocess, the catalog, raster tiles on `/ogc` and `/pub`, the COG download, styles with colour relief and hillshade.
+4. Admin panel: the raster upload flow, the raster layer page, the colour-ramp and hillshade editors, the value readout.
+5. CI, the prod smoke test and OGC conformance cover rasters.
+
+## Then
+
+Milestone 12 completes the version 1 scope in `01-overview.md`. What remains is hardening and release work.
 
 ## After version 1
 

@@ -70,6 +70,7 @@ Reason: no dependence on bucket versioning, and safe caching.
 
 **D-017. Rasters are COG, read directly by the browser through a MapLibre COG protocol. The worker writes a Web Mercator COG and keeps the original upload. Raster PMTiles are optional.**
 Reason: no server-side raster tiling is needed.
+*Partly superseded by [D-102](#d-102): browsers read display tiles made from the COG, served through the tile routes, not the COG through a COG protocol. The Web Mercator COG and the kept original stand.*
 
 <a id="d-018"></a>
 **D-018. Private PMTiles and COG are read through short-lived S3 pre-signed URLs, reached through a redirect endpoint: the style holds a stable `karta-app` address that checks permission and redirects to a fresh signed URL. A layer with row-level rules cannot be published as PMTiles.**
@@ -774,3 +775,49 @@ Reason: files leave on short-lived links, and never outlive the rights that made
 - It is not an export: there is no job and no permission action, and only admins can do it, because the file may hold attributes that were never registered.
 
 Reason: the original is often what people want back, and it is already stored.
+
+## Decisions from the Milestone 12 plan
+
+<a id="d-102"></a>
+**D-102. Rasters are displayed from tiles; the COG is the canonical file. Supersedes part of [D-017](#d-017).**
+- Processing a raster writes two files under new keys (rule 7): a Web Mercator COG (`TILING_SCHEME=GoogleMapsCompatible`, with overviews), and a raster PMTiles file of display tiles made from it.
+- Browsers and other clients read the display tiles through the tile routes, by range from the PMTiles file, as for published vector layers ([D-079](#d-079)). Tokens, keys, `?map=`, permissions, ETags and caching headers work the same.
+- The COG is for download and GIS clients, through the signed-URL redirect ([D-018](#d-018)). The browser does not read it through a COG protocol.
+- The tiles are written with GDAL's MBTiles driver and converted to PMTiles with the `pmtiles` Python package, because GDAL's PMTiles driver writes vector only.
+
+Reason: browser COG protocols are young and most clients cannot use them; the tile route already carries every access rule. Serving COG tiles by range without the PMTiles file stays possible later.
+
+<a id="d-103"></a>
+**D-103. Three kinds of raster: imagery, data and multiband.**
+- The worker inspects an uploaded raster and proposes a treatment; the admin confirms it or changes it through Reprocess. A plain GeoTIFF is processed at once with the proposal.
+  - **Imagery**: RGB or RGBA Byte bands, or one band with a colour table, which is expanded to RGBA so classes keep their exact colours. Tiles are WebP: lossy at quality 90, lossless for palettes. Pixels with no data are transparent.
+  - **Data**: one numeric band, optionally marked as elevation. Values are encoded as 24-bit raster-dem tiles (lossless WebP), with a per-build scale and offset; code 0 is nodata. MapLibre decodes them with `encoding: "custom"`.
+  - **Multiband**: the admin picks three bands and a stretch (min/max, or 2–98 % from statistics), baked into imagery tiles.
+- Zooms run from where the raster covers a few tiles to the native resolution's zoom, at most 22.
+
+Reason: imagery is a picture; data is numbers that must be coloured by the style.
+
+<a id="d-104"></a>
+**D-104. Data rasters are coloured in the browser. Extends [D-023](#d-023) and [D-095](#d-095).**
+- A data raster is styled with `color-relief` (a ramp, or steps for classes, with nodata transparent) and, for elevation, optionally `hillshade`. Both are plain MapLibre style layers, so restyling needs no rebuild.
+- New starting styles: `raster-data.json` (viridis over the band's range) and `raster-elevation.json` (a terrain ramp with hillshade).
+- The value under the cursor is decoded from the displayed tile in the browser, so it is approximate at the zoom shown.
+
+Reason: the style stays the single place that decides how data looks.
+
+<a id="d-105"></a>
+**D-105. Raster layers are always published, and served by kind. Refines [D-013](#d-013), [D-077](#d-077) and rule 11.**
+- A raster layer is created published, in the transaction that completes its first build ([D-049](#d-049), [D-078](#d-078)). Reprocess makes a new build and swaps the pointer; cleanup removes the old one after the grace period ([D-081](#d-081)). There is no live or cached mode.
+- Imagery is served as OGC API Tiles map tiles under `/ogc/collections/{id}/map/tiles/…`. Data rasters are served on `/pub/layers/{slug}/tiles/{z}/{x}/{y}`, because encoded values are not a standard map. TileJSON is served for both.
+- Permissions are layer-level: visibility, role read, map sharing and export. Row rules do not apply.
+- The build's COG can be downloaded, without a job, by anyone who may export the layer, through a signed URL with a filename. Admins can download the original file ([D-101](#d-101)). Clipping and reprojecting raster exports come later.
+
+Reason: one published-build model for vector and raster; only standard tiles go under `/ogc`.
+
+<a id="d-106"></a>
+**D-106. Raster uploads: formats and limits.**
+- Allowed GDAL raster drivers: GTiff (COG included), JP2OpenJPEG, HFA and AAIGrid, alone or zipped with their sidecars (`.tfw`, `.prj`, `.aux.xml`, `.ige`). VRT, other formats that read other files or URLs, and subdatasets are refused. The driver is checked after opening, as for vector ingest.
+- Limits: `KARTA_RASTER_MAX_PIXELS` (2.5 billion), a native zoom of at most 22, the build time limit, and free temporary disk of at least three times the input, checked before starting.
+- COG by URL is deferred again: GDAL's `/vsicurl/` would bypass the outbound guard (rule 13). An import by URL through a guarded download may come later.
+
+Reason: GDAL opens almost anything; only formats that stay inside one upload are safe to open.
