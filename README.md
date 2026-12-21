@@ -1,13 +1,34 @@
 # kartaCMS
 
-An open-source geospatial CMS. Register or upload spatial data, style it, arrange it into maps, and share those maps through OGC API Tiles, OGC API Features and MapLibre-compatible endpoints.
+An open-source geospatial CMS for **publishing spatial data**. Register PostGIS tables or upload files, style them in the browser, arrange them into maps, and share those maps through standard APIs: OGC API – Tiles, OGC API – Features, and MapLibre styles.
 
-Status: design agreed; Milestone 1 in progress.
+**Status:** version 0.1.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)). The API is not stable before 1.0.0.
+
+## What it does
+
+- **Data in.** Register existing PostGIS tables without changing them, or upload GeoPackage, GeoJSON, FlatGeobuf or a zipped Shapefile, in parts, straight to object storage. Rasters too (GeoTIFF, JPEG 2000, ERDAS Imagine, ASCII Grid): imagery, elevation and other data rasters become Cloud Optimized GeoTIFFs and tiles.
+- **Layers, served three ways.** *Live* vector tiles from PostGIS, *cached* tiles that rebuild when the data changes, or *published* PMTiles files served from object storage. Remote layers (XYZ, WMS, vector tiles and TileJSON, PMTiles) can be added as they are or through a guarded proxy.
+- **Styling in the browser.** MapLibre styles with an editor, icon sets and fonts, colour relief and hillshade for data rasters.
+- **Maps.** Layers in order over a basemap, with a shareable viewer, public or private.
+- **Access control.** Users and roles, layer permissions, and row rules that become SQL filters. API keys for scripts and sites, exchanged for short-lived tile tokens.
+- **Standard delivery.** OGC API – Tiles and Features (checked against the official OGC test suites), TileJSON, MapLibre styles, sprites and glyphs.
+- **Exports** to GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf and KML, with filters; rasters as COG.
+- **An API reference** in the panel at `/docs/api`, generated from the code.
+
+It runs as two containers of its own, `karta-app` (Hono server and the React admin panel) and `karta-worker` (Python with GDAL and the tile tools), on PostgreSQL + PostGIS, any S3-compatible object store (RustFS by default) and Hatchet.
+
+## Documentation
 
 - Architecture: [`docs/architecture/`](docs/architecture/README.md)
+- Deployment: [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md)
 - Decisions and their reasons: [`docs/decisions/decision-log.md`](docs/decisions/decision-log.md)
-- First milestone and what comes after: [`docs/roadmap.md`](docs/roadmap.md)
+- Roadmap: [`docs/roadmap.md`](docs/roadmap.md)
+- The API: `/docs/api` on a running instance, or the OpenAPI documents in [`apps/karta-app/server/openapi/`](apps/karta-app/server/openapi/)
 - Instructions for coding agents: [`AGENTS.md`](AGENTS.md)
+
+## Contributing and security
+
+Contributions are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md); contributors sign the [CLA](CLA.md) once, on their first pull request. Report security problems privately, as [`SECURITY.md`](SECURITY.md) describes.
 
 ## Development
 
