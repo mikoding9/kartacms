@@ -9,6 +9,7 @@ import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style } from "../api/types.ts";
 import { Card, cx, useStoreLayer } from "../layers/shared.tsx";
+import { dataRange } from "../raster/raster.ts";
 import {
   Alert,
   Badge,
@@ -259,6 +260,7 @@ export function StylesTab({
                 isAdmin={isAdmin}
                 onSaved={(style) => void storeStyle(style)}
                 onDirtyChange={onDirtyChange}
+                dem={dataRange(layer) ?? undefined}
               />
             ) : (
               <StyleEditor

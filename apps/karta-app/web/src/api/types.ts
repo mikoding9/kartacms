@@ -1,5 +1,8 @@
 /** Shapes of the /api responses the admin panel uses (see apps/karta-app/server/src). */
+import type { RasterSettings } from "@karta/job-types";
 import type { RowRule } from "@karta/job-types/row-rule";
+
+export type { RasterSettings };
 
 export interface CurrentUser {
   id: string;
@@ -68,8 +71,65 @@ export interface Layer {
    * `protocol` and `proxy`. Never the secret itself (D-093).
    */
   remote?: RemoteSource | null;
+  /** An uploaded raster's inspection and settings (D-103); absent for other layers. */
+  raster?: RasterInfo | null;
+  /** An uploaded raster's current build: how its tiles are encoded, and file sizes (D-102). */
+  build?: RasterBuildInfo | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One band of an inspected raster (`layers.raster.inspection.bands`). */
+export interface RasterBand {
+  /** 1-based. */
+  index: number;
+  /** GDAL's data type, e.g. "Byte", "Float32". */
+  type: string;
+  nodata: number | null;
+  min: number | null;
+  max: number | null;
+  mean: number | null;
+  colorInterpretation: string | null;
+  hasColorTable: boolean;
+}
+
+export interface RasterInspection {
+  driver: string;
+  width: number;
+  height: number;
+  bands: RasterBand[];
+  /** e.g. "EPSG:32748", or a WKT name. */
+  crs: string | null;
+  /** Pixel size [x, y] in the file's units. */
+  resolution: [number, number] | null;
+  /** [west, south, east, north] in WGS84. */
+  extent4326: [number, number, number, number] | null;
+}
+
+/** `layers.raster`, written by the worker (contract "Shared names"). */
+export interface RasterInfo {
+  inspection: RasterInspection;
+  /** The settings the current build used. */
+  settings: RasterSettings;
+  /** What the worker proposes from the inspection. */
+  proposed: RasterSettings;
+  /** Data rasters: the encoded band's range. */
+  statistics?: { min: number; max: number } | null;
+}
+
+/** A data raster's value encoding: value = (R·65536 + G·256 + B) · scale + offset; code 0 is nodata. */
+export interface DemEncoding {
+  scale: number;
+  offset: number;
+}
+
+/** `layer.build` of an uploaded raster. */
+export interface RasterBuildInfo {
+  tileEncoding: "image" | "dem";
+  /** Only for `dem`. */
+  encoding: DemEncoding | null;
+  /** Bytes; null when not known. */
+  sizes: { cog: number | null; tiles: number | null };
 }
 
 export type RemoteProtocol = "xyz" | "wms" | "vector_xyz" | "tilejson" | "pmtiles";
@@ -320,7 +380,9 @@ export interface Build {
   maxZoom: number;
   /** [west, south, east, north] in WGS84. */
   bounds: [number, number, number, number] | null;
-  /** The vector_tile_build job that made it; null once that job is gone. */
+  /** A raster build's display tiles (PMTiles), in bytes; `size` is then the COG's. */
+  tilesSize?: number | null;
+  /** The job that made it; null once that job is gone. */
   jobId: string | null;
   createdAt: string;
   /** When another build replaced it, or the layer stopped being published. */
@@ -332,7 +394,7 @@ export interface LayerBuilds {
   builds: Build[];
   currentBuildId: string | null;
   /**
-   * The newest vector_tile_build of the layer that is queued or running; else the newest
+   * The newest vector_tile_build (raster_build for a raster) of the layer that is queued or running; else the newest
    * one if it failed or was cancelled after the newest build; else null.
    */
   activeJob: Job | null;
@@ -357,6 +419,9 @@ export interface UploadSettings {
   partSize: number;
   /** Accepted extensions, lower case with the dot, e.g. ".gpkg". */
   extensions: string[];
+  /** The vector and raster sets (M12); absent from older servers. */
+  vectorExtensions?: string[];
+  rasterExtensions?: string[];
 }
 
 export type UploadStatus = "pending" | "uploaded" | "processing" | "done" | "failed" | "aborted";
@@ -383,7 +448,8 @@ export type JobType =
   | "tile_cache_purge"
   | "vector_tile_build"
   | "cleanup"
-  | "export";
+  | "export"
+  | "raster_build";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {
@@ -441,6 +507,12 @@ export interface UploadPartUrls {
 export interface CompletedPart {
   partNumber: number;
   etag: string;
+}
+
+/** POST /api/uploads/:id/complete; `kind` only matters for a .zip (M12). */
+export interface CompleteUploadInput {
+  parts?: CompletedPart[];
+  kind?: "vector" | "raster";
 }
 
 export interface CompleteUploadResponse {

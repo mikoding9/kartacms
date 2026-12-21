@@ -16,6 +16,7 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   vector_tile_build: "Vector tile build",
   cleanup: "Cleanup",
   export: "Export",
+  raster_build: "Raster processing",
 };
 
 export function jobTypeLabel(type: string): string {

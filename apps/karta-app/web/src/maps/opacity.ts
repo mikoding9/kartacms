@@ -22,6 +22,8 @@ export const OPACITY_PROPERTIES: Record<string, readonly string[]> = {
   symbol: ["icon-opacity", "text-opacity"],
   heatmap: ["heatmap-opacity"],
   raster: ["raster-opacity"],
+  // Data rasters (D-104). Hillshade has no opacity property and is left as it is.
+  "color-relief": ["color-relief-opacity"],
 };
 
 const ZOOM_CURVES = new Set(["interpolate", "interpolate-hcl", "interpolate-lab", "step"]);

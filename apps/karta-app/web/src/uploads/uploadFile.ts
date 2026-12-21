@@ -8,6 +8,7 @@
 import { ApiError, api } from "../api/client.ts";
 import type {
   CompletedPart,
+  CompleteUploadInput,
   CompleteUploadResponse,
   CreateUploadResponse,
   UploadPartUrls,
@@ -30,6 +31,8 @@ export interface UploadFileOptions {
   partBatchSize?: number;
   /** How many times a failed part is tried again before giving up. */
   partRetries?: number;
+  /** What a .zip holds; the server tells other files apart by extension (M12). */
+  kind?: "vector" | "raster";
   /** Makes the XMLHttpRequest; tests pass a fake. */
   createXhr?: () => XMLHttpRequest;
 }
@@ -53,6 +56,9 @@ const CONTENT_TYPES: Record<string, string> = {
   ".json": "application/json",
   ".fgb": "application/octet-stream",
   ".zip": "application/zip",
+  ".tif": "image/tiff",
+  ".tiff": "image/tiff",
+  ".jp2": "image/jp2",
 };
 
 /** ".GeoJSON" for "Roads.GeoJSON"; "" when there is none. */
@@ -80,14 +86,26 @@ export function formatBytes(bytes: number): string {
   return `${value.toFixed(digits).replace(/\.0$/, "")} ${units[unit]}`;
 }
 
+/** Every accepted extension: the server's list, and its vector and raster sets. */
+export function acceptedExtensions(settings: UploadSettings): string[] {
+  return [
+    ...new Set([
+      ...settings.extensions,
+      ...(settings.vectorExtensions ?? []),
+      ...(settings.rasterExtensions ?? []),
+    ]),
+  ];
+}
+
 /** Why the file cannot be uploaded, checked before anything is sent; null when it can. */
 export function checkFile(
   file: Pick<File, "name" | "size">,
   settings: UploadSettings,
 ): string | null {
   const extension = extensionOf(file.name);
-  if (!settings.extensions.includes(extension)) {
-    return `“${file.name}” is not a supported format. Upload one of: ${settings.extensions.join(", ")}. A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files.`;
+  const accepted = acceptedExtensions(settings);
+  if (!accepted.includes(extension)) {
+    return `“${file.name}” is not a supported format. Upload one of: ${accepted.join(", ")}. A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files.`;
   }
   if (file.size === 0) return `“${file.name}” is empty.`;
   if (file.size > settings.maxBytes) {
@@ -200,10 +218,10 @@ export async function uploadFile(
       });
     }
     if (signal.aborted) throw abortError();
-    return await api<CompleteUploadResponse>(`${base}/complete`, {
-      method: "POST",
-      body: parts ? { parts } : {},
-    });
+    const body: CompleteUploadInput = {};
+    if (parts) body.parts = parts;
+    if (options.kind) body.kind = options.kind;
+    return await api<CompleteUploadResponse>(`${base}/complete`, { method: "POST", body });
   } catch (error) {
     inner.abort();
     // Best effort: the server also cleans up uploads left pending.

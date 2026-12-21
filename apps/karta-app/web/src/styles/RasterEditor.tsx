@@ -3,6 +3,8 @@
  * style's raster layer (opacity, brightness, contrast, saturation, hue and
  * resampling) and the JSON, with the same live preview as vector styles.
  * Raster styles have no visual model: the controls edit the layer itself.
+ * A data raster (`dem`, D-104) gets the colour-relief and hillshade controls
+ * instead, and the preview reads the value under the cursor.
  */
 import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 import { LuBraces, LuSlidersHorizontal } from "react-icons/lu";
@@ -10,6 +12,8 @@ import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { ReliefControls } from "./ReliefControls.tsx";
+import type { ReliefContext } from "./relief.ts";
 import { JsonEditor, ModeOption } from "./StyleEditor.tsx";
 import { canonicalJson, parseSpec, prettyJson } from "./spec.ts";
 
@@ -119,12 +123,15 @@ export function RasterStyleEditor({
   isAdmin,
   onSaved,
   onDirtyChange,
+  dem,
 }: {
   layer: Layer;
   style: Style;
   isAdmin: boolean;
   onSaved: (style: Style) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** A data raster: its range and encoding. */
+  dem?: ReliefContext | undefined;
 }) {
   const [saved, setSaved] = useState(style);
   const [mode, setMode] = useState<Mode>("visual");
@@ -238,6 +245,8 @@ export function RasterStyleEditor({
         {mode === "visual" ? (
           !spec ? (
             <Alert tone="info">Fix the JSON to use the controls.</Alert>
+          ) : dem ? (
+            <ReliefControls spec={spec} context={dem} disabled={!isAdmin} onChange={edit} />
           ) : rasterIndex(spec) === -1 ? (
             <Alert tone="info">This style has no raster layer. Add one in the JSON mode.</Alert>
           ) : (
@@ -254,11 +263,20 @@ export function RasterStyleEditor({
             disabled={!isAdmin}
             visual={false}
             help={
-              <>
-                <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre raster style
-                layers without <span className="font-mono">source</span>. The server checks them
-                when you save.
-              </>
+              dem ? (
+                <>
+                  <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre{" "}
+                  <span className="font-mono">color-relief</span> and{" "}
+                  <span className="font-mono">hillshade</span> layers without{" "}
+                  <span className="font-mono">source</span>. The server checks them when you save.
+                </>
+              ) : (
+                <>
+                  <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre raster
+                  style layers without <span className="font-mono">source</span>. The server checks
+                  them when you save.
+                </>
+              )
             }
             onChange={(next) => {
               setSavedNotice(false);
@@ -277,11 +295,17 @@ export function RasterStyleEditor({
               </div>
             }
           >
-            <LayerMap slug={layer.slug} styleId={saved.id} previewLayers={preview} />
+            <LayerMap
+              slug={layer.slug}
+              styleId={saved.id}
+              previewLayers={preview}
+              valueEncoding={dem?.encoding ?? undefined}
+            />
           </Suspense>
         </div>
         <p className="mt-2 text-xs text-gray-500">
           The preview shows unsaved changes; other clients see the saved style.
+          {dem?.encoding && " Point at the map to read a value."}
         </p>
       </div>
       {leaveDialog}

@@ -4,6 +4,7 @@ import { Link, useLocation } from "wouter";
 import type { ApiError } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
 import { Alert, Button, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
 import { isRemote, protocolLabel } from "./remote.ts";
 import {
@@ -81,19 +82,27 @@ export function LayersPage() {
                       >
                         {layer.title}
                       </Link>
-                      {/* Live is the usual mode: only the others are marked. */}
-                      {layer.mode !== "live" && <ModeBadge mode={layer.mode} />}
+                      {/* Live is the usual mode: only the others are marked. Rasters are always published. */}
+                      {layer.mode !== "live" && !isUploadedRaster(layer) && (
+                        <ModeBadge mode={layer.mode} />
+                      )}
                       {layer.access === "rows" && <RowsLimitedBadge />}
                       <RemoteBadges layer={layer} />
                     </span>
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-gray-700">
-                    {isRemote(layer) ? protocolLabel(layer.remote?.protocol) : sourceName(layer)}
+                    {isRemote(layer)
+                      ? protocolLabel(layer.remote?.protocol)
+                      : isUploadedRaster(layer)
+                        ? "Uploaded raster"
+                        : sourceName(layer)}
                   </td>
                   <td className="px-4 py-2.5 text-gray-700">
-                    {layer.kind === "raster"
-                      ? "Raster"
-                      : formatGeometry(layer.geometryType, layer.srid)}
+                    {layer.kind === "raster" ? (
+                      <RasterKindText layer={layer} />
+                    ) : (
+                      formatGeometry(layer.geometryType, layer.srid)
+                    )}
                   </td>
                   <td className="px-4 py-2.5">
                     <VisibilityBadge visibility={layer.visibility} />
@@ -109,4 +118,10 @@ export function LayersPage() {
       )}
     </div>
   );
+}
+
+/** "Raster", and its kind for an uploaded one: "Raster · Data". */
+function RasterKindText({ layer }: { layer: Layer }) {
+  const kind = rasterKind(layer);
+  return <>{kind ? `Raster · ${KIND_LABEL[kind]}` : "Raster"}</>;
 }

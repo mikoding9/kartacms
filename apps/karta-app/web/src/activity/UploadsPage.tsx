@@ -49,7 +49,7 @@ export function UploadsPage() {
         <Alert title="The uploads could not be loaded">{error.message}</Alert>
       ) : !data || data.uploads.length === 0 ? (
         <EmptyState title="No uploads yet">
-          Upload a GeoPackage, GeoJSON, FlatGeobuf or zipped Shapefile from Add layer.
+          Upload a vector file or a raster from Add layer.
         </EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">

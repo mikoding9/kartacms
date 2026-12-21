@@ -26,6 +26,8 @@ import { ExportButton } from "../exports/ExportButton.tsx";
 import { layerExportable } from "../exports/formats.ts";
 import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
+import { RasterFileSection, RasterProcessingSection } from "../raster/RasterSections.tsx";
+import { isDataRaster, isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
 import { StylesTab } from "../styles/StylesTab.tsx";
 import { DataTab } from "./DataTab.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
@@ -76,6 +78,8 @@ const hasFeatures = (layer: Layer) => layer.kind === "vector" && layer.sourceTab
  * (vector layers), Publishing (mode, maximum age, cache, builds) at
  * /layers/:id/publishing and Permissions (roles and row rules) at
  * /layers/:id/permissions. Non-admins see the overview and styles, read-only (D-085).
+ * An uploaded raster has Overview, Styles and Permissions: it is always published
+ * and is reprocessed from its Overview (D-105).
  */
 export function LayerDetailPage({
   id,
@@ -131,9 +135,9 @@ function LayerDetail({
   tab: LayerTab;
   styleId?: string | undefined;
 }) {
-  // Remote layers have styles of either kind; others only when vector (for now).
-  const hasStyles = layer.kind === "vector" || isRemote(layer);
-  const hasPublishing = isAdmin && !isRemote(layer);
+  // Remote layers and uploaded rasters have styles of either kind.
+  const hasStyles = layer.kind === "vector" || isRemote(layer) || isUploadedRaster(layer);
+  const hasPublishing = isAdmin && !isRemote(layer) && layer.kind === "vector";
   return (
     <div>
       <LayerHeader layer={layer} isAdmin={isAdmin} />
@@ -167,11 +171,11 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
     ...(hasFeatures(layer)
       ? [{ value: "data" as const, label: "Data", href: `/layers/${layer.id}/data` }]
       : []),
-    ...(layer.kind === "vector" || isRemote(layer)
+    ...(layer.kind === "vector" || isRemote(layer) || isUploadedRaster(layer)
       ? [{ value: "styles" as const, label: "Styles", href: `/layers/${layer.id}/styles` }]
       : []),
-    // Remote layers have nothing to publish or cache (D-091).
-    ...(isAdmin && !isRemote(layer)
+    // Remote layers have nothing to publish or cache (D-091); rasters are always published (D-105).
+    ...(isAdmin && !isRemote(layer) && layer.kind === "vector"
       ? [
           {
             value: "publishing" as const,
@@ -218,6 +222,7 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
 
 function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const remote = isRemote(layer);
+  const raster = isUploadedRaster(layer);
   return (
     <div>
       <div className="mb-6 h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-white">
@@ -228,15 +233,20 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             </div>
           }
         >
-          <LayerMap slug={layer.slug} />
+          <LayerMap
+            slug={layer.slug}
+            valueEncoding={isDataRaster(layer) ? (layer.build?.encoding ?? undefined) : undefined}
+          />
         </Suspense>
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           <DetailsSection key={`details-${layer.id}`} layer={layer} isAdmin={isAdmin} />
           <VisibilitySection layer={layer} isAdmin={isAdmin} />
-          {/* A remote layer's zooms are part of its source. */}
-          {!remote && <ZoomSection key={`zoom-${layer.id}`} layer={layer} isAdmin={isAdmin} />}
+          {/* A remote layer's zooms are part of its source; a raster's come from its build. */}
+          {!remote && !raster && (
+            <ZoomSection key={`zoom-${layer.id}`} layer={layer} isAdmin={isAdmin} />
+          )}
           {isAdmin && hasFeatures(layer) && (
             <FeatureSettingsSection key={`features-${layer.id}`} layer={layer} />
           )}
@@ -246,6 +256,11 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             <>
               <RemoteSourceSection layer={layer} isAdmin={isAdmin} />
               {isAdmin && <ProxySection layer={layer} />}
+            </>
+          ) : raster ? (
+            <>
+              <RasterProcessingSection layer={layer} isAdmin={isAdmin} />
+              <RasterFileSection layer={layer} />
             </>
           ) : (
             <SourceSection layer={layer} isAdmin={isAdmin} />
@@ -265,8 +280,10 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: ReactNode } | null>(null);
   const published = layer.mode === "published";
   const remote = isRemote(layer);
-  // Maps take vector and remote layers (D-095).
-  const mappable = layer.kind === "vector" || remote;
+  const raster = isUploadedRaster(layer);
+  const kind = rasterKind(layer);
+  // Maps take vector, remote and raster layers (D-095, D-105).
+  const mappable = layer.kind === "vector" || remote || raster;
   const exportable = layerExportable(layer, isAdmin);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -382,7 +399,9 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         description={
           <span className="flex flex-wrap items-center gap-2">
             <VisibilityBadge visibility={layer.visibility} />
-            {!remote && <ModeBadge mode={layer.mode} />}
+            {!remote && !raster && <ModeBadge mode={layer.mode} />}
+            {raster && <Badge tone="blue">Raster</Badge>}
+            {raster && kind && <Badge>{KIND_LABEL[kind]}</Badge>}
             {layer.access === "rows" && <RowsLimitedBadge />}
             {remote && <RemoteBadges layer={layer} />}
             {!remote && <Badge>rev {layer.revision}</Badge>}
@@ -399,7 +418,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                   New map with this layer
                 </Button>
               )}
-              {remote ? null : published ? (
+              {remote || raster ? null : published ? (
                 <Button
                   onClick={() => void rebuild()}
                   busy={refreshing}
@@ -446,6 +465,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       />
       {isAdmin &&
         !remote &&
+        !raster &&
         (published ? (
           <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
             Edits made outside kartaCMS show after a rebuild.
@@ -476,6 +496,11 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <p>
             The layer, its styles and its settings are removed from kartaCMS. The remote server is
             not touched.
+          </p>
+        ) : raster ? (
+          <p>
+            The layer, its styles and its files are removed from kartaCMS. The uploaded file stays
+            in Activity › Uploads.
           </p>
         ) : layer.sourceType === "upload" ? (
           <p>
@@ -963,6 +988,9 @@ function CopyField({ label, value }: { label: string; value: string }) {
 function LinksSection({ layer }: { layer: Layer }) {
   const origin = window.location.origin;
   const slug = encodeURIComponent(layer.slug);
+  const raster = isUploadedRaster(layer);
+  // Data rasters are served on /pub, imagery as OGC map tiles (D-105).
+  const data = raster && isDataRaster(layer);
   return (
     <Card
       title="Links"
@@ -974,14 +1002,26 @@ function LinksSection({ layer }: { layer: Layer }) {
     >
       <div className="space-y-3">
         {/* Remote layers are not OGC collections (D-091). */}
-        {!isRemote(layer) && (
+        {data ? (
+          <CopyField label="TileJSON" value={`${origin}/pub/layers/${slug}/tilejson.json`} />
+        ) : raster ? (
           <>
             <CopyField label="OGC collection" value={`${origin}/ogc/collections/${slug}`} />
             <CopyField
               label="TileJSON"
-              value={`${origin}/ogc/collections/${slug}/tiles/WebMercatorQuad?f=tilejson`}
+              value={`${origin}/ogc/collections/${slug}/map/tiles/WebMercatorQuad?f=tilejson`}
             />
           </>
+        ) : (
+          !isRemote(layer) && (
+            <>
+              <CopyField label="OGC collection" value={`${origin}/ogc/collections/${slug}`} />
+              <CopyField
+                label="TileJSON"
+                value={`${origin}/ogc/collections/${slug}/tiles/WebMercatorQuad?f=tilejson`}
+              />
+            </>
+          )
         )}
         <CopyField label="Style" value={`${origin}/pub/layers/${slug}/style.json`} />
       </div>

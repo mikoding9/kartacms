@@ -1,4 +1,7 @@
-/** Add layer › Upload a file: pick or drop a file, send it to storage, then follow its job. */
+/**
+ * Add layer › Upload a file: pick or drop a file, send it to storage, then follow its job.
+ * A .zip may hold vector data or a raster: the panel asks, and says so on completion (M12).
+ */
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { LuFileUp } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
@@ -8,7 +11,9 @@ import type { UploadSettings } from "../api/types.ts";
 import { Card, cx } from "../layers/shared.tsx";
 import { Alert, Button, ProgressBar, Spinner } from "../ui/index.tsx";
 import {
+  acceptedExtensions,
   checkFile,
+  extensionOf,
   formatBytes,
   isAbortError,
   StorageError,
@@ -18,7 +23,7 @@ import {
 
 type State =
   | { phase: "idle"; notice?: { tone: "error" | "info"; title?: string; text: string } }
-  | { phase: "ready"; file: File }
+  | { phase: "ready"; file: File; kind: "vector" | "raster" }
   | { phase: "uploading"; file: File; progress: UploadProgress; cancelling: boolean };
 
 export function UploadPanel() {
@@ -71,13 +76,13 @@ function Uploader({ settings }: { settings: UploadSettings }) {
             phase: "idle",
             notice: { tone: "error", title: "This file cannot be uploaded", text: problem },
           }
-        : { phase: "ready", file },
+        : { phase: "ready", file, kind: "vector" },
     );
     // Picking the same file again must fire `change` again.
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  async function start(file: File) {
+  async function start(file: File, kind: "vector" | "raster") {
     const abort = new AbortController();
     controller.current = abort;
     setState({
@@ -89,6 +94,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
     try {
       const { upload, job } = await uploadFile(file, {
         signal: abort.signal,
+        ...(askKind(file) ? { kind } : {}),
         onProgress: (progress) =>
           setState((current) =>
             current.phase === "uploading" && current.file === file
@@ -142,12 +148,20 @@ function Uploader({ settings }: { settings: UploadSettings }) {
     choose(files[0]);
   }
 
-  const formats = settings.extensions.join(", ");
+  const accepted = acceptedExtensions(settings);
+  const formats = accepted.join(", ");
+  const rasters = (settings.rasterExtensions?.length ?? 0) > 0;
+  // A .zip is vector unless the user says it holds a raster.
+  const askKind = (file: File) => rasters && extensionOf(file.name) === ".zip";
 
   return (
     <Card
       title="Upload a file"
-      description="kartaCMS loads each layer in the file into its own table and adds it as a layer. Your file stays in storage."
+      description={
+        rasters
+          ? "Each layer of a vector file goes into its own table. A raster is made into tiles and a Cloud-Optimized GeoTIFF. Your file stays in storage."
+          : "kartaCMS loads each layer in the file into its own table and adds it as a layer. Your file stays in storage."
+      }
     >
       {state.phase === "uploading" ? (
         <div className="space-y-3">
@@ -197,7 +211,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
               ref={inputRef}
               id={inputId}
               type="file"
-              accept={settings.extensions.join(",")}
+              accept={accepted.join(",")}
               aria-label="Choose a file to upload"
               aria-describedby={helpId}
               className="sr-only"
@@ -212,6 +226,33 @@ function Uploader({ settings }: { settings: UploadSettings }) {
               {state.notice.text}
             </Alert>
           )}
+          {state.phase === "ready" && askKind(state.file) && (
+            <fieldset className="space-y-1">
+              <legend className="text-sm font-medium text-gray-800">
+                Vector data or a raster?
+              </legend>
+              {(
+                [
+                  ["vector", "Vector data", "A Shapefile or other vector files."],
+                  ["raster", "A raster", "One raster with its sidecar files, e.g. .asc and .prj."],
+                ] as const
+              ).map(([kind, label, help]) => (
+                <label key={kind} className="flex items-start gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="upload-kind"
+                    className="mt-0.5 accent-blue-600"
+                    checked={state.kind === kind}
+                    onChange={() => setState({ ...state, kind })}
+                  />
+                  <span>
+                    <span className="font-medium text-gray-900">{label}</span>{" "}
+                    <span className="text-xs text-gray-600">{help}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           {state.phase === "ready" && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gray-200 p-3">
               <p className="min-w-0 text-sm">
@@ -220,7 +261,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
               </p>
               <div className="flex gap-2">
                 <Button onClick={() => setState({ phase: "idle" })}>Remove</Button>
-                <Button variant="primary" onClick={() => start(state.file)}>
+                <Button variant="primary" onClick={() => start(state.file, state.kind)}>
                   Upload
                 </Button>
               </div>

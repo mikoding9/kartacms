@@ -217,13 +217,22 @@ function JobResult({ job }: { job: Job }) {
   );
   const isPurge = job.type === "tile_cache_purge";
   const isBuild = job.type === "vector_tile_build";
+  const isRaster = job.type === "raster_build";
   const isCleanup = job.type === "cleanup";
+  const succeeded = job.status === "succeeded";
+  // A raster's new layer may be named in the result rather than on the job (M12).
+  const resultLayer =
+    typeof job.result?.layer_id === "string" ? (job.result.layer_id as string) : null;
+  const layerIds = succeeded
+    ? (job.result?.layer_ids ?? (resultLayer && !job.layerId ? [resultLayer] : []))
+    : [];
+  const ownLayerId = job.layerId ?? (isRaster && succeeded ? resultLayer : null);
   // A purge or build names its layer only by id: fetch the title (the layer may be gone).
   const namedLayer = useSWR<{ layer: Layer }, ApiError>(
-    (isPurge || isBuild) && job.layerId ? `/api/layers/${encodeURIComponent(job.layerId)}` : null,
+    (isPurge || isBuild || isRaster) && ownLayerId
+      ? `/api/layers/${encodeURIComponent(ownLayerId)}`
+      : null,
   );
-  const succeeded = job.status === "succeeded";
-  const layerIds = succeeded ? (job.result?.layer_ids ?? []) : [];
   const titles = new Map(upload.data?.layers.map((layer) => [layer.id, layer.title]));
   if (namedLayer.data) titles.set(namedLayer.data.layer.id, namedLayer.data.layer.title);
   const deleted = succeeded ? job.result?.deleted : undefined;
@@ -271,6 +280,7 @@ function JobResult({ job }: { job: Job }) {
         )}
         {isPurge && !job.layerId && <Row label="Layers">All layers (scheduled sweep)</Row>}
         {built && <Row label="Build">{built}</Row>}
+        {isRaster && job.status === "running" && <Row label="Step">{rasterStep(job.progress)}</Row>}
         {cleaned && <Row label="Files">{cleaned}</Row>}
         {typeof deleted === "number" && (
           <Row label="Tiles">
@@ -283,4 +293,12 @@ function JobResult({ job }: { job: Job }) {
       </dl>
     </Card>
   );
+}
+
+/** The step of a raster build, from its progress (contract: 5, 40, 85 and 100 %). */
+export function rasterStep(progress: number): string {
+  if (progress < 0.05) return "Inspecting the raster";
+  if (progress < 0.4) return "Writing the Cloud-Optimized GeoTIFF";
+  if (progress < 0.85) return "Making the tiles";
+  return "Uploading the files";
 }

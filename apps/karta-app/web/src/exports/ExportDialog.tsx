@@ -1,11 +1,12 @@
 /**
  * The Export dialog (D-097 to D-100): format, coordinate system, area, filters
  * and attributes, with a feature estimate against the limit. Exporting starts a
- * job; the file shows up on My exports.
+ * job; the file shows up on My exports. An uploaded raster offers only its
+ * Web Mercator COG, downloaded at once without a job (D-105).
  */
 import { Dialog } from "@base-ui/react/dialog";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { LuPlus, LuX } from "react-icons/lu";
+import { LuDownload, LuPlus, LuX } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -20,6 +21,7 @@ import type {
 import { FilterControl } from "../layers/FilterControl.tsx";
 import { type ColumnFilter, type Filters, filterInput } from "../layers/items.ts";
 import { cx, SelectField } from "../layers/shared.tsx";
+import { cogDownloadUrl, isUploadedRaster } from "../raster/raster.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { showToast } from "../ui/toast.tsx";
 import {
@@ -79,19 +81,66 @@ export function ExportDialog({
               Export “{layer.title}”
             </Dialog.Title>
             <Dialog.Description className="mt-1 text-sm text-gray-600">
-              A file of the layer's data, made in the background.
+              {isUploadedRaster(layer)
+                ? "The raster as one file."
+                : "A file of the layer's data, made in the background."}
             </Dialog.Description>
           </div>
-          {open && (
-            <ExportForm
-              layer={layer}
-              initialFilters={initialFilters ?? {}}
-              onDone={() => onOpenChange(false)}
-            />
+          {open && isUploadedRaster(layer) ? (
+            <RasterExport layer={layer} onDone={() => onOpenChange(false)} />
+          ) : (
+            open && (
+              <ExportForm
+                layer={layer}
+                initialFilters={initialFilters ?? {}}
+                onDone={() => onOpenChange(false)}
+              />
+            )
           )}
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** Rasters: the build's COG, through the signed-URL redirect (D-105). */
+function RasterExport({ layer, onDone }: { layer: Layer; onDone: () => void }) {
+  return (
+    <>
+      <div className="space-y-3 px-5 py-4">
+        <fieldset>
+          <legend className="mb-2 text-sm font-medium text-gray-800">Format</legend>
+          <label className="flex items-start gap-2 rounded-md border border-blue-600 bg-blue-50/50 p-3 text-sm">
+            <input
+              type="radio"
+              name="raster-format"
+              className="mt-0.5 accent-blue-600"
+              checked
+              readOnly
+            />
+            <span>
+              <span className="block font-medium text-gray-900">
+                Cloud-Optimized GeoTIFF (Web Mercator)
+              </span>
+              <span className="block text-xs text-gray-600">
+                For QGIS and most GIS tools. Clipping and other systems come later.
+              </span>
+            </span>
+          </label>
+        </fieldset>
+      </div>
+      <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-3">
+        <Dialog.Close render={<Button variant="secondary" />}>Cancel</Dialog.Close>
+        <a
+          href={cogDownloadUrl(layer.id)}
+          onClick={onDone}
+          className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          <LuDownload className="size-4" aria-hidden />
+          Download
+        </a>
+      </div>
+    </>
   );
 }
 

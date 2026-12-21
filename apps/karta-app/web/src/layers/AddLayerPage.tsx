@@ -107,7 +107,7 @@ export function AddLayerPage() {
             title="Upload a file"
             description={
               isAdmin
-                ? "GeoPackage, GeoJSON, FlatGeobuf or a zipped Shapefile."
+                ? "GeoPackage, GeoJSON, FlatGeobuf, a zipped Shapefile, or a raster such as a GeoTIFF."
                 : "Only administrators can upload files."
             }
             selected={source === "upload"}

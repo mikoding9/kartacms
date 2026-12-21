@@ -188,6 +188,58 @@ describe("Add layer › Upload a file", () => {
     );
   });
 
+  it("accepts rasters, and asks what a .zip holds", async () => {
+    const { calls, current } = setup(() => ({}), {
+      "GET /api/uploads/settings": {
+        body: {
+          ...SETTINGS,
+          vectorExtensions: SETTINGS.extensions,
+          rasterExtensions: [".tif", ".tiff", ".jp2", ".img", ".asc"],
+        },
+      },
+      "POST /api/uploads/up1/complete": {
+        body: { upload: UPLOAD, job: { ...JOB, type: "raster_build" } },
+      },
+    });
+    const input = await openUpload();
+    expect(input).toHaveAttribute(
+      "accept",
+      ".gpkg,.geojson,.json,.fgb,.zip,.tif,.tiff,.jp2,.img,.asc",
+    );
+
+    // A GeoTIFF needs no question: the server knows it by its extension.
+    await events.upload(input, file(10, "dem.tif"));
+    expect(screen.queryByRole("group", { name: "Vector data or a raster?" })).toBeNull();
+
+    await events.upload(input, file(10, "grid.zip"));
+    const kind = screen.getByRole("group", { name: "Vector data or a raster?" });
+    expect(screen.getByRole("radio", { name: /Vector data/ })).toBeChecked();
+    await events.click(screen.getByRole("radio", { name: /A raster/ }));
+    expect(kind).toBeInTheDocument();
+    await events.click(screen.getByRole("button", { name: "Upload" }));
+    await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+    expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({
+      kind: "raster",
+    });
+  });
+
+  it("sends no kind for other files", async () => {
+    const { calls, current } = setup(() => ({}), {
+      "GET /api/uploads/settings": {
+        body: {
+          ...SETTINGS,
+          extensions: [...SETTINGS.extensions, ".tif"],
+          rasterExtensions: [".tif"],
+        },
+      },
+    });
+    const input = await openUpload();
+    await events.upload(input, file(10, "dem.tif"));
+    await events.click(screen.getByRole("button", { name: "Upload" }));
+    await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+    expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({});
+  });
+
   it("shows the server's refusal before any bytes are sent", async () => {
     const { xhr } = setup(() => ({}), {
       "POST /api/uploads": {

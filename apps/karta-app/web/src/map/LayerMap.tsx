@@ -21,6 +21,8 @@
  *   style layers after every style load and whenever they change (styles/preview.ts).
  * - `highlight` (the Data tab's selected row, D-090) outlines a bounding box and
  *   zooms to it; the outline is drawn again after every style load (highlight.ts).
+ * - `valueEncoding` (a data raster, D-104): hovering or clicking reads the value
+ *   under the cursor from the tile shown there (raster/readout.ts), and shows it.
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
@@ -45,7 +47,9 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuMaximize } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, fetcher } from "../api/client.ts";
-import type { Basemap, StyleLayer } from "../api/types.ts";
+import type { Basemap, DemEncoding, StyleLayer } from "../api/types.ts";
+import { formatValue } from "../raster/raster.ts";
+import { createValueReader } from "../raster/readout.ts";
 import { applyPreview } from "../styles/preview.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
@@ -99,6 +103,7 @@ export function LayerMap({
   tokenSource,
   notVisibleTitle = "Layer not found or not visible to you",
   highlight,
+  valueEncoding,
 }: {
   slug: string;
   className?: string;
@@ -114,6 +119,8 @@ export function LayerMap({
   notVisibleTitle?: string;
   /** A [west, south, east, north] box in WGS84 to outline and zoom to; null clears it. */
   highlight?: BBox | null | undefined;
+  /** A data raster's encoding: show the value under the cursor. */
+  valueEncoding?: DemEncoding | undefined;
 }) {
   const shared = useTileToken(tokenSource === undefined);
   const [own, setOwn] = useState<{ token: string | undefined; error: ApiError | null }>({
@@ -161,8 +168,9 @@ export function LayerMap({
   }, [basemaps, choice, setChoice]);
 
   const styleUrl = layerStyleUrl(slug, choice, styleId);
-  const latest = useRef({ slug, styleUrl, previewLayers, onStyleLoad, highlight });
-  latest.current = { slug, styleUrl, previewLayers, onStyleLoad, highlight };
+  const latest = useRef({ slug, styleUrl, previewLayers, onStyleLoad, highlight, valueEncoding });
+  latest.current = { slug, styleUrl, previewLayers, onStyleLoad, highlight, valueEncoding };
+  const [readout, setReadout] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<Controller | null>(null);
@@ -341,6 +349,10 @@ export function LayerMap({
         .filter((feature) => typeof feature.source === "string" && feature.source === sourceId());
 
     map.on("click", (event: MapMouseEvent) => {
+      if (latest.current.valueEncoding) {
+        readValue(event);
+        return;
+      }
       const [feature] = kartaFeatures(event.point);
       popup?.remove();
       popup = null;
@@ -354,7 +366,50 @@ export function LayerMap({
     });
 
     map.on("mousemove", (event: MapMouseEvent) => {
+      if (latest.current.valueEncoding) {
+        readValue(event);
+        return;
+      }
       map.getCanvas().style.cursor = kartaFeatures(event.point).length > 0 ? "pointer" : "";
+    });
+
+    // The value under the cursor of a data raster: one read at a time, the latest wins.
+    const reader = createValueReader(() => sourceRef.current.current());
+    let reading = false;
+    let next: MapMouseEvent | null = null;
+    let readSeq = 0;
+    const readValue = (event: MapMouseEvent) => {
+      next = event;
+      if (!reading) void drain();
+    };
+    const drain = async () => {
+      reading = true;
+      while (next && !disposed) {
+        const event = next;
+        next = null;
+        const encoding = latest.current.valueEncoding;
+        // The source object, not getStyle(): that copies the whole style on every move.
+        const source = map.getSource(sourceId()) as
+          | { tiles?: string[]; minzoom?: number; maxzoom?: number }
+          | undefined;
+        const template = source?.tiles?.[0];
+        if (!encoding || !template) break;
+        const seq = ++readSeq;
+        const value = await reader.valueAt(
+          { template, minZoom: source.minzoom ?? 0, maxZoom: source.maxzoom ?? 22 },
+          encoding,
+          event.lngLat.lng,
+          event.lngLat.lat,
+          map.getZoom(),
+        );
+        if (!disposed && seq === readSeq) setReadout(value === null ? null : formatValue(value));
+      }
+      reading = false;
+    };
+    map.on("mouseout", () => {
+      next = null;
+      readSeq += 1;
+      setReadout(null);
     });
 
     const highlight = (bbox: BBox | null) => {
@@ -472,6 +527,16 @@ export function LayerMap({
           Fit to layer
         </Button>
       </div>
+
+      {valueEncoding && readout && status.kind === "ready" && (
+        <p
+          role="status"
+          aria-label="Value under the cursor"
+          className="absolute top-12 left-2 z-10 rounded-md bg-white/90 px-2 py-1 font-mono text-xs text-gray-900 shadow"
+        >
+          {readout}
+        </p>
+      )}
 
       {basemapUnavailable && status.kind === "ready" && (
         <p

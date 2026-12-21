@@ -13,12 +13,15 @@ export interface PreviewTarget {
   addLayer(layer: never, beforeId?: string): unknown;
 }
 
+/** Style layer types that read no `source-layer`: rasters, data rasters (D-104) and backgrounds. */
+const WITHOUT_SOURCE_LAYER = new Set(["raster", "color-relief", "hillshade", "background"]);
+
 /**
  * The `source-layer` a style layer reads, as the server assembles it: none for
- * a raster layer, its own for a remote vector layer, else the layer's slug.
+ * a raster or data raster layer, its own for a remote vector layer, else the layer's slug.
  */
 export function sourceLayerOf(layer: StyleLayer, slug: string): string | undefined {
-  if (layer.type === "raster" || layer.type === "background") return undefined;
+  if (WITHOUT_SOURCE_LAYER.has(layer.type)) return undefined;
   const own = layer["source-layer"];
   return typeof own === "string" && own !== "" ? own : slug;
 }

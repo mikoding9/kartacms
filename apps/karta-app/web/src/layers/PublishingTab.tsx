@@ -150,7 +150,7 @@ export function formatRelative(iso: string, now = Date.now()): string {
   return formatDateTime(iso);
 }
 
-function RelativeTime({ iso }: { iso: string | null }) {
+export function RelativeTime({ iso }: { iso: string | null }) {
   if (!iso) return <span>—</span>;
   return (
     <time dateTime={iso} title={formatDateTime(iso)}>
@@ -851,7 +851,7 @@ function PublishSection({
   );
 }
 
-function HistorySection({ data }: { data: LayerBuilds }) {
+export function HistorySection({ data }: { data: LayerBuilds }) {
   const TH = "px-3 py-2";
   return (
     <Card title="Build history" className="lg:col-span-2">
@@ -889,7 +889,11 @@ function HistorySection({ data }: { data: LayerBuilds }) {
                     <RelativeTime iso={build.createdAt} />
                   )}
                 </td>
-                <td className="px-3 py-2 text-gray-700">{formatBytes(build.size)}</td>
+                <td className="px-3 py-2 text-gray-700">
+                  {build.tilesSize != null
+                    ? `COG ${formatBytes(build.size)}, tiles ${formatBytes(build.tilesSize)}`
+                    : formatBytes(build.size)}
+                </td>
                 <td className="px-3 py-2 text-gray-700">
                   {zoomRange(build.minZoom, build.maxZoom)}
                 </td>
