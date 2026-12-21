@@ -81,16 +81,20 @@ The maximum age bounds how long an edit made outside kartaCMS can stay hidden wh
 Through `karta-app`:
 
 1. The tile engine takes the layer's current build from the catalog cache.
-2. It finds the tile's byte range in the PMTiles directory, which it holds in memory.
+2. It finds the tile's byte range in the PMTiles directory, which it holds in memory (an LRU per build, bounded by `KARTA_PMTILES_CACHE_BYTES`).
 3. It does a range read of just that tile from object storage.
-4. The client gets the tile with an ETag derived from the build.
+4. The client gets the tile with a weak ETag derived from the build and the tile, and `no-cache`, so a republish reaches it at the next revalidation. Tiles are sent gzip-compressed as built, and decompressed only for clients that do not accept gzip (D-079).
+
+Above the build's maximum zoom the route answers 404; TileJSON and styles give the build's zoom range, so clients overzoom. Styles keep `/ogc` tile URLs for published layers, as for the other modes.
+
+Version 1 publishes vector layers as PMTiles. COG comes with raster layers (D-077). A layer becomes published only when a build succeeds, and stays a snapshot until it is rebuilt (D-078).
 
 After a publish, a replica may serve the previous build until its catalog cache is invalidated. Cleanup deletes a superseded build only after a grace period, 24 hours by default and never shorter than the catalog-cache TTL or the signed-URL lifetime (D-052).
 
-Shortcut: the browser's `pmtiles://` or `cog://` protocol sends range requests straight to storage or a CDN, and `karta-app` is not involved. COG is always read this way.
+Shortcut: a client's `pmtiles://` or `cog://` protocol sends range requests straight to storage or a CDN, and `karta-app` is not involved. COG will always be read this way.
 
-- **Public files** are read directly.
-- **Private files**: the style holds a stable `karta-app` address for the file, on `/pub`. On each request `karta-app` checks permission, creates a short-lived S3 pre-signed URL, and answers with a redirect to it. The style never holds a URL that goes stale, and the app handles no file bytes.
+- Every file, public or private, is reached through a stable `karta-app` address on `/pub`: `GET /pub/layers/:slug/build.pmtiles`. On each request `karta-app` checks permission (none for a public layer), creates a short-lived S3 pre-signed URL (`KARTA_SIGNED_URL_TTL_SECONDS`), and answers with a redirect to it. The address never goes stale, and the app handles no file bytes (D-080).
+- Files are not read straight from the bucket, even for public layers: that would need a bucket policy (rule 6).
 
 Requirements for signed URLs:
 

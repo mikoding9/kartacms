@@ -524,3 +524,51 @@ Reason: a cache of requested tiles stays small enough to watch by hand, and evic
 - The Jobs list hides purge runs by default, behind a "Show maintenance jobs" filter.
 
 Reason: purging only reclaims space (rule 4), so it may lag, but it must be visible and must never block tile requests.
+
+## Decisions from the Milestone 7 plan
+
+<a id="d-077"></a>
+**D-077. Published mode starts with vector PMTiles. COG comes with raster layers. Refines [D-013](#d-013).**
+- Milestone 7 publishes vector layers (from tables and uploads) as PMTiles built by tippecanoe.
+- Publishing a COG needs raster layers, which need raster upload and processing first. They form a later milestone together.
+
+Reason: there are no raster layers to publish yet, and vector publishing stands on its own.
+
+<a id="d-078"></a>
+**D-078. A layer is published by a successful build, and stays a snapshot until it is rebuilt. Refines [D-049](#d-049).**
+- **Publish** starts a `vector_tile_build` job. The layer keeps serving as before while it runs. Only a successful build publishes the layer: in the transaction that completes the job, the worker inserts the `builds` row, sets `layers.current_build_id` and `mode = 'published'`, marks the previous build superseded, and notifies the catalog. A failed or cancelled build changes nothing.
+- `PATCH` with `mode: "published"` is refused (`use_publish`). Switching a published layer to live or cached clears the pointer and supersedes the build.
+- A published layer shows its data as of the build. Edits made outside kartaCMS show after a **Rebuild**, which is a new Publish. The refresh action still bumps the revision (rule 4) but changes no published tiles.
+- Each build gets a new key, `builds/<layer id>/<build id>.pmtiles` (rule 7). One build per layer runs at a time; a Publish while one is queued returns that job. The time limit is `KARTA_BUILD_TIMEOUT_SECONDS` (2 hours by default).
+- The build exports the registered attributes only, in EPSG:4326, and runs tippecanoe with one fixed preset: `-l <slug> -Z <min> -z <max> --drop-densest-as-needed --extend-zooms-if-still-dropping`. The admin panel takes no tippecanoe flags.
+- The minimum zoom is the layer's. The maximum zoom is the layer's, capped at 14 by default, and an admin may choose up to 16 for a build. Above it, clients overzoom.
+- If the worker cannot read a registered table, the build fails and says that the database owner must grant SELECT on it to `karta_worker`. kartaCMS never grants it (rule 1).
+
+Reason: a pointer that moves only to a finished build never leaves a layer half-published, and a snapshot is what a published file is.
+
+<a id="d-079"></a>
+**D-079. Published tiles go through `/ogc`, read by range from the build. Refines [D-044](#d-044).**
+- The tile route reads a published layer's tile by a range read of its PMTiles file. The current build comes from the catalog cache, so there is no database round trip per tile. Headers and directories are cached in memory per build, in an LRU bounded by `KARTA_PMTILES_CACHE_BYTES` (64 MiB by default).
+- The ETag is weak and derived from the build and the tile, not hashed per request. Responses stay `no-cache`, so a republish reaches clients at their next revalidation.
+- Tiles are stored gzip-compressed by tippecanoe. They are sent as they are with `Content-Encoding: gzip`, and decompressed only for clients that do not accept gzip.
+- Above the build's maximum zoom, the tile route answers 404. TileJSON and assembled styles give the build's zoom range and bounds, so MapLibre overzooms.
+- Assembled styles and TileJSON keep `/ogc` tile URLs for published layers too, so every client, tokens, keys and `?map=` work as for the other modes.
+
+Reason: one tile URL scheme for all modes keeps clients and permissions simple. Reading the file directly in styles can come later, once its cost is measured.
+
+<a id="d-080"></a>
+**D-080. Every published file is read through a signed-URL redirect, public layers included. Amends the mode 3 notes of `04-tile-request-flow.md`.**
+- `GET /pub/layers/:slug/build.pmtiles` checks access as the tile path does (tokens, keys, `?map=`, public layers), then answers 302 to a fresh pre-signed GET URL for the public storage host.
+- Signed URLs live `KARTA_SIGNED_URL_TTL_SECONDS` (300 by default). The redirect is `Cache-Control: private, max-age=60`.
+- Public layers are not read straight from the bucket: that would need a bucket policy, which rule 6 rules out.
+
+Reason: one way to reach files keeps the bucket private and the storage settings small.
+
+<a id="d-081"></a>
+**D-081. Superseded and orphaned builds are removed by a scheduled cleanup. Extends [D-052](#d-052).**
+- The worker's `cleanup` task runs on `KARTA_CLEANUP_CRON` (hourly by default). It deletes a superseded build's file, then its row, once the build is older than `KARTA_BUILD_GRACE_PERIOD` (24 hours by default).
+- It also deletes files under `builds/` that have no row (a build that failed, was cancelled or crashed, or a deleted layer's builds), once they are older than the grace period.
+- The worker refuses to start if the grace period is shorter than the catalog-cache TTL or the signed-URL lifetime.
+- Each run is a maintenance job, like the tile-cache purge.
+
+Reason: files are deleted only when no replica or signed URL can still point at them.

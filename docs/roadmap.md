@@ -71,9 +71,20 @@ Cache a layer's tiles in PostgreSQL, rebuilt after the layer's maximum age, and 
 5. Admin panel: the Publishing tab, the mode in the Layers list, maintenance jobs hidden in Jobs.
 6. CI and the prod smoke test cover the cache.
 
+## Milestone 7: published mode with PMTiles
+
+Publish a vector layer as a PMTiles build, serve its tiles by range read, hand out signed URLs, and clean up superseded builds after a grace period (D-077 to D-081).
+
+1. The `builds` table, `layers.current_build_id`, grants, and the job schemas.
+2. The worker's `vector_tile_build` (export, tippecanoe, upload, pointer swap) and the scheduled `cleanup`.
+3. The publish API, the PMTiles tile engine with its directory cache, and the signed-URL redirect.
+4. Admin panel: Publish and Rebuild, the build history, the "Published" badge.
+5. CI and the prod smoke test cover publishing, republishing and cleanup.
+
 ## Then, in rough order
 
-- Published mode: PMTiles builds, COG, signed URLs, cleanup with its grace period (D-052). Dropping row rules on the switch to cached or published, failing closed (D-043, D-055).
+- Raster layers: raster upload and processing, COG, published COG (D-077).
+- Roles and permissions, with row rules. Dropping row rules on the switch to cached or published, failing closed (D-043, D-055).
 - Remote layers and the optional proxy.
 - Exports.
 - OGC API Features, with its conformance suite in CI.

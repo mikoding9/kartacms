@@ -32,7 +32,7 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 | Table | Key columns |
 |---|---|
 | `layers` | id, slug, kind (vector, raster), source type (PostGIS table, upload, remote), source (schema, table, geometry column, geometry type, SRID, primary key), attributes (the columns put in tiles, captured at registration), mode (live, cached, published; new layers start live), revision, cache_max_age (cached mode), visibility (public, private; private by default), metadata (title, description, attribution, licence, extent, zoom range), current_build_id → builds (nullable), default_style_id → styles (nullable) |
-| `builds` | id, layer_id → layers, format (pmtiles, cog), storage_key (never reused), status, size, created_at, superseded_at (deleted after the grace period of D-052) |
+| `builds` | id, layer_id → layers, format (pmtiles, cog), storage_key (never reused: `builds/<layer id>/<build id>.pmtiles`), size, min_zoom, max_zoom, bounds, the job that made it, created_at, superseded_at (deleted after the grace period of D-052, D-081). The worker inserts a row only for a finished build (D-078) |
 | `styles` | id, layer_id → layers, name, spec (JSONB, MapLibre style rules for this layer) |
 | `remote_sources` | layer_id → layers, protocol, url_template, proxy (off by default), rewrite rules (headers, path, query string), secret (encrypted) |
 

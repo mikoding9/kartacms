@@ -63,12 +63,12 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Task | Tool | Reads | Writes | Trigger |
 |---|---|---|---|---|
 | Vector ingest | GDAL `ogr2ogr` | Upload in storage | New table in `karta_data`, registered as a layer | `karta-app` |
-| Vector tile build | tippecanoe | PostGIS layer | PMTiles in storage | `karta-app` |
+| Vector tile build | `ogr2ogr`, tippecanoe | PostGIS layer | PMTiles in storage, a `builds` row, the layer's pointer and mode (D-078) | `karta-app` (Publish) |
 | Raster processing | GDAL | Uploaded raster | Web Mercator COG, optionally raster PMTiles | `karta-app` |
 | Export | GDAL `ogr2ogr` | PostGIS layer | Download file in storage | `karta-app` |
 | Tile-cache purge | | Tile cache table | Deletes tiles of old layer revisions and tiles past their layer's maximum age | `karta-app` after a revision bump, and a Hatchet schedule |
 | Drop uploaded table | | Layer being deleted | Drops its table in `karta_data` (the worker owns it) | `karta-app`, when a layer made from an upload is deleted |
-| Cleanup | | PostgreSQL, to find old files | Deletes superseded builds and expired exports | Hatchet schedule |
+| Cleanup | | PostgreSQL and storage, to find old files | Deletes superseded builds and files with no build row after the grace period, and expired exports (D-081) | Hatchet schedule (`KARTA_CLEANUP_CRON`) |
 | Sprite build | spreet | Uploaded SVG icons | Sprite sheets in storage | `karta-app` |
 | Glyph build | build_pbf_glyphs | Uploaded font | Glyph files in storage | `karta-app` |
 
