@@ -64,7 +64,7 @@ The worker writes the catalog rows for what it produces, in the same transaction
 |---|---|---|---|---|
 | Vector ingest | GDAL `ogr2ogr` | Upload in storage | New table in `karta_data`, registered as a layer | `karta-app` |
 | Vector tile build | `ogr2ogr`, tippecanoe | PostGIS layer | PMTiles in storage, a `builds` row, the layer's pointer and mode (D-078) | `karta-app` (Publish) |
-| Raster processing | GDAL | Uploaded raster | Web Mercator COG, optionally raster PMTiles | `karta-app` |
+| Raster processing | GDAL, `pmtiles` | Uploaded raster | Web Mercator COG and raster PMTiles, a `builds` row, the layer (D-102) | `karta-app` (upload, Reprocess) |
 | Export | GDAL `ogr2ogr` | PostGIS layer | Download file in storage | `karta-app` |
 | Tile-cache purge | | Tile cache table | Deletes tiles of old layer revisions and tiles past their layer's maximum age | `karta-app` after a revision bump, and a Hatchet schedule |
 | Drop uploaded table | | Layer being deleted | Drops its table in `karta_data` (the worker owns it) | `karta-app`, when a layer made from an upload is deleted |
@@ -100,9 +100,18 @@ Notes:
   - `ogr2ogr` writes GeoPackage (with the layer's title and description), GeoJSON (RFC 7946), CSV (`X`,`Y` for points, else WKT), FlatGeobuf, KML, or Shapefile, split per geometry type when the column allows several and zipped. Rows without geometry are kept. A file over `KARTA_EXPORT_MAX_BYTES` fails the job.
   - The file goes to `exports/<export id>/<filename>`; the completing transaction sets its size and feature count. A failure or cancel deletes what was uploaded.
   - Cleanup deletes expired exports (deleting one in the API expires it), exports whose layer or requester is gone, and files under `exports/` with no row after the grace period; never an export whose job is still queued or running.
+- How raster processing is built (Milestone 12, `tasks/raster_build.py`, `karta_worker/raster.py`, D-102 to D-106):
+  - Hatchet task `raster_build`, concurrency key `input.upload_id`, no retries, time limit `KARTA_BUILD_TIMEOUT_SECONDS`. It first checks that free temp space is at least 3 × the upload.
+  - Opening: GTiff, COG, JP2OpenJPEG, HFA and AAIGrid only, checked after opening; anything with subdatasets is refused, and so is a VRT, even renamed. A zip must hold exactly one raster; its sidecars (`.prj`, `.aux.xml`) are read. GDAL may read only the one upload object.
+  - Inspection (`gdalinfo -json -stats`) and a proposal: RGB(A) Byte or a palette → imagery; one numeric band → data (elevation when the band or file name says so); otherwise multiband (bands 1–3, percent stretch). Refused above `KARTA_RASTER_MAX_PIXELS`, without georeferencing, or when the system cannot be transformed to Web Mercator.
+  - The COG: the COG driver with `TILING_SCHEME=GoogleMapsCompatible`, 256-pixel blocks, overviews, at most `KARTA_RASTER_MAX_ZOOM`. This file is canonical: download and redirect.
+  - Data rasters are encoded into 24-bit RGB by `dem_encode.py`, which runs under the image's own Python (GDAL bindings and numpy) in 2048-pixel windows, never the whole raster. Code 0 is nodata, and a gap of 0.1 % of the range separates it from the minimum (D-103).
+  - Tiles: GDAL's MBTiles driver, then `gdaladdo` (average for imagery, nearest for palettes and data), then the `pmtiles` package. Imagery is WebP at quality 90; data and palette tiles are PNG, because the MBTiles driver has no lossless WebP. The format is recorded in `layers.raster.tileFormat`.
+  - Both files get new keys, `builds/<layer id>/<build id>.tif` and `.pmtiles`. A new upload's completing transaction creates the layer (published, private), its starting style with the colour stops mapped to the band's values, and the build. A reprocess swaps the build and bumps the revision; it replaces the default style only when the tiles change between pictures and values. Result `{layer_ids, layer_id, build_id, kind}`.
+  - A failure or cancel deletes both files and changes nothing.
 - How the cleanup is built (Milestone 7, `tasks/cleanup.py`, D-081):
   - Hatchet task `cleanup` on the cron in `KARTA_CLEANUP_CRON` (default `0 * * * *`, `off` for none, same rules as the sweep's). One run at a time; a run due while one is going is dropped. It inserts its own job row (type `cleanup`, payload `{job_id}`, no layer) and is not retried from the API.
-  - First, superseded builds older than `KARTA_BUILD_GRACE_PERIOD` that no layer points at: the file is deleted, then the row, each in a short step. Then orphaned files: objects under `builds/` named `<layer id>/<build id>.pmtiles` with no `builds` row, whose last-modified time is older than the grace period. Keys of any other shape are logged and kept.
+  - First, superseded builds older than `KARTA_BUILD_GRACE_PERIOD` that no layer points at: the file is deleted, then the row, each in a short step. Then orphaned files: objects under `builds/` named `<layer id>/<build id>.pmtiles` (or `.tif`, Milestone 12) with no `builds` row, whose last-modified time is older than the grace period. Keys of any other shape are logged and kept.
   - The job row is checked before each item, so a cancel stops the run. Result `{deleted_builds, deleted_orphans, bytes}`, bytes being the sizes of the deleted files.
   - `KARTA_BUILD_GRACE_PERIOD` takes `<n>s`, `<n>m`, `<n>h`, `<n>d` or plain seconds (default `24h`). The worker refuses to start when it is shorter than `KARTA_CATALOG_TTL_SECONDS` (default 60) or `KARTA_SIGNED_URL_TTL_SECONDS` (default 300, 60 to 3600); Compose passes both to the worker.
 - Vector ingest never creates tables in the user's schemas or in `karta` (D-048).

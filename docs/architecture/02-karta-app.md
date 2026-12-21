@@ -119,6 +119,18 @@ A layer is published by a successful `vector_tile_build` job: the worker builds 
 - Settings: `KARTA_SIGNED_URL_TTL_SECONDS` and `KARTA_PMTILES_CACHE_BYTES` (64 MiB by default, at least 1 MiB).
 - Jobs: `vector_tile_build` is a normal job (listed, retried and cancelled like an ingest). `cleanup` is a maintenance job, hidden by default like the purge; retrying it answers 409 `not_retryable`.
 
+## Raster layers (D-102 to D-106)
+
+An uploaded raster is always published: the worker's `raster_build` makes a Web Mercator COG and raster PMTiles, and its completing transaction creates the layer or swaps the build.
+
+- **Uploads**: `.tif`, `.tiff`, `.jp2`, `.img` and `.asc` are rasters. A `.zip` is vector unless `POST /api/uploads/:id/complete` says `{kind: "raster"}`; a kind that does not fit the file is `400 invalid_kind`. `GET /api/uploads/settings` lists `vectorExtensions` and `rasterExtensions`.
+- **Tiles**, by range from the build's `tilesKey`, as published layers (weak ETag, `no-cache`, 404 outside the zooms):
+  - imagery as OGC map tiles, `/ogc/collections/{slug}/map/tiles/WebMercatorQuad/{z}/{y}/{x}`, listed in `/ogc/collections` with `dataType: "map"`;
+  - data rasters on `/pub/layers/{slug}/tiles/{z}/{x}/{y}` (the route also serves proxied remote layers), with TileJSON at `/pub/layers/{slug}/tilejson.json` carrying `karta:encoding`. They are not OGC collections.
+  - The tile format (WebP, or PNG for data and palettes) comes from `layers.raster.tileFormat` in the catalog.
+- **Styles**: imagery gets a `raster` source; data a `raster-dem` source with `encoding: "custom"` and factors from the build. Data layers take `color-relief` (an `interpolate` over `["elevation"]`; MapLibre draws nothing with `step`) and `hillshade`. Map opacity scales `raster-opacity` and `color-relief-opacity`, not hillshade.
+- **API**: the layer JSON adds `raster` and `build {tileEncoding, encoding, sizes}`. `POST /api/layers/:id/reprocess {settings}` (admins) checks the settings against the inspection and records a `raster_build`. `GET /api/layers/:id/cog/download` redirects exporters to the COG, named `<slug>.tif`. Exports answer `409 use_cog_download`; mode changes, publish and emptying a cache answer `409 raster_always_published`.
+
 ## Uploads and jobs
 
 Routes under `/api` (`src/routes/uploads.ts`, `src/routes/jobs.ts`). Reads need a signed-in user; every change needs an admin.

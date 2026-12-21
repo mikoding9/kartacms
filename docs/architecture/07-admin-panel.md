@@ -200,3 +200,11 @@ Milestone 9 adds the data table (D-090) and the feature settings (D-089, D-088).
 - **Layer detail › Data** (everyone who can read the layer; vector layers from a table or upload): a preview above a paged table of the registered attributes, 50 rows a page, with the feature id first and the geometry type with a zoom-to button. A filter row under the headers (contains or equals for text; equality for numbers, dates, timestamps and uuids; true or false for booleans) applies after typing stops, shown as removable chips, with the server's message inline when a value is refused. "About N rows" is PostgreSQL's estimate; **Count rows** runs an exact count and shows its time. Clicking a row outlines its bounding box on the preview and zooms to it. Under a row rule the tab says "Showing only the rows your role can read." Without a feature id it says single features cannot be linked, and points admins to the setting. **Features URL** gives `<origin>/ogc/collections/<slug>/items` to copy for QGIS and other clients.
 - **Layer overview › Features** (admins): the feature id column (the primary key by default, or a unique column the server offers) and the optional time attribute, each with the reason when there is no choice.
 
+### Milestone 12
+
+Milestone 12 adds raster layers (D-102 to D-106).
+
+- **Upload**: raster files are accepted; a zip asks "Vector data or a raster?". The job page shows the processing steps and links the layer.
+- **Raster layer page**: tabs Overview, Styles and Permissions, with badges Raster and Imagery, Data or Multiband. The overview shows the raster (size, bands, system, resolution, extent, zooms) and, for admins, Processing: the settings, the proposal, file sizes, **Reprocess**, the build history, **Download COG** (anyone who can export) and the original (admins).
+- **Styles of a data raster**: a colour-relief editor (six ramp presets, value and colour rows, Continuous or Classes, nodata transparent, a legend) and a hillshade toggle. The preview shows "≈ value" under the cursor, decoded from the tile.
+- **Export** of a raster offers only the COG. Data rasters can be added to maps.

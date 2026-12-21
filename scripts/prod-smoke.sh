@@ -65,6 +65,11 @@
 #                         download each file through its signed URL and check its first
 #                         bytes, and check that another user can't fetch it; the roles
 #                         check then exports as a user under a row rule (M11).
+#   SMOKE_RASTERS         `true` (default) or `false`: upload three generated rasters
+#                         (RGB imagery, a palette, an elevation grid in a zip), wait for
+#                         processing, read imagery tiles on /ogc and data tiles on /pub,
+#                         check the styles, the COG download, a reprocess and the export
+#                         refusal, then delete them (M12). Needs Hatchet and a worker.
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -98,6 +103,8 @@ smoke_publish="${SMOKE_PUBLISH:-true}"
 smoke_roles="${SMOKE_ROLES:-true}"
 smoke_features="${SMOKE_FEATURES:-true}"
 smoke_exports="${SMOKE_EXPORTS:-true}"
+smoke_rasters="${SMOKE_RASTERS:-true}"
+case "$smoke_rasters" in true | false) ;; *) die "SMOKE_RASTERS must be true or false" ;; esac
 case "$smoke_exports" in true | false) ;; *) die "SMOKE_EXPORTS must be true or false" ;; esac
 case "$smoke_features" in true | false) ;; *) die "SMOKE_FEATURES must be true or false" ;; esac
 case "$smoke_roles" in true | false) ;; *) die "SMOKE_ROLES must be true or false" ;; esac
@@ -187,6 +194,7 @@ sprite_set_slug=""
 upload_layers=() # layers made by the upload checks, deleted at the end if still there
 role_id=""        # the role made by the roles check
 export_ids=()     # exports made by the export check
+raster_layers=()  # layers made by the raster check
 remote_layers=()  # layers made by the remote check
 stub_pid=""       # the stub tile server of the remote check
 user_id=""        # the user made by the roles check
@@ -214,6 +222,12 @@ cleanup() {
       "$app/api/sprite-sets/$sprite_set_id" || true
     echo "info  cleanup: attempted to delete the smoke-test sprite set"
   fi
+  for id in "${raster_layers[@]+"${raster_layers[@]}"}"; do
+    [[ -n "$id" ]] || continue
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/layers/$id" || true
+    echo "info  cleanup: attempted to delete raster layer $id"
+  done
   for id in "${export_ids[@]+"${export_ids[@]}"}"; do
     [[ -n "$id" ]] || continue
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
@@ -700,6 +714,171 @@ PY
   else
     fail "delete ($mode): drop_uploaded_table job ${drop_job:-missing} did not succeed"
   fi
+}
+
+# --- Raster layers (M12) ----------------------------------------------------------------
+# raster_upload FILE KIND: uploads a raster (single PUT), completes it (KIND "raster" or
+# "" for none) and waits for its job; prints the new layer's id, or nothing.
+raster_upload() {
+  local file="$1" kind="$2" name size code upload_id url job_id status
+  name="smoke_raster_$(python3 -I -c 'import secrets; print(secrets.token_hex(3))')_$(basename "$file")"
+  size="$(wc -c <"$file" | tr -d ' ')"
+  code="$(req POST "$app/api/uploads" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"filename\":\"$name\",\"size\":$size,\"contentType\":\"application/octet-stream\"}")"
+  upload_id="$(json 'd["upload"]["id"]' || true)"
+  url="$(json 'd["url"]' || true)"
+  if [[ "$code" != 201 || -z "$url" ]]; then
+    echo "upload: $(why "$code")" >&2
+    return
+  fi
+  code="$(req PUT "$url" -H 'Content-Type: application/octet-stream' --data-binary @"$file" --max-time 120)"
+  [[ "$code" == 200 ]] || { echo "PUT: $(why "$code")" >&2; return; }
+  local complete='{}'
+  [[ -n "$kind" ]] && complete="{\"kind\":\"$kind\"}"
+  code="$(req POST "$app/api/uploads/$upload_id/complete" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d "$complete")"
+  job_id="$(json 'd["job"]["id"]' || true)"
+  if [[ "$code" != 200 || "$(json 'd["job"]["type"]' || true)" != raster_build ]]; then
+    echo "complete: $(why "$code")" >&2
+    return
+  fi
+  status="$(wait_job "$job_id")"
+  if [[ "$status" != succeeded ]]; then
+    echo "job $status: $(json 'd["job"]["error"]' || true)" >&2
+    return
+  fi
+  json 'd["job"]["result"]["layer_ids"][0]' || true
+}
+
+# tile_at Z: the x and y of the tile holding the rasters' centre (106.75, -6.25).
+tile_at() {
+  python3 -I -c 'import math,sys
+z=int(sys.argv[1]); lon,lat=106.75,-6.25; n=2**z
+x=int((lon+180)/360*n); y=int((1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2*n)
+print(x, y)' "$1"
+}
+
+raster_check() {
+  local dir="$tmp/rasters" code token rgb elevation landcover slug z x y before after
+  python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/smoke/make-rasters.py" "$dir"
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+
+  # Imagery: RGB GeoTIFF.
+  rgb="$(raster_upload "$dir/rgb.tif" "")"
+  if [[ -z "$rgb" ]]; then
+    fail "rasters: RGB GeoTIFF upload and processing"
+  else
+    raster_layers+=("$rgb")
+    code="$(req GET "$app/api/layers/$rgb" -b "$jar")"
+    slug="$(json 'd["layer"]["slug"]' || true)"
+    z="$(json 'd["layer"]["maxZoom"]' || true)"
+    if [[ "$code" == 200 && "$(json 'd["layer"]["kind"] == "raster" and d["layer"]["mode"] == "published" and d["layer"]["raster"]["settings"]["kind"] == "imagery"' || true)" == true ]]; then
+      ok "rasters: RGB GeoTIFF processed into a published imagery layer (max zoom $z)"
+    else
+      fail "rasters: RGB layer JSON ($(why "$code"))"
+    fi
+    read -r x y <<<"$(tile_at "${z:-0}")"
+    code="$(req GET "$app/ogc/collections/$slug/map/tiles/WebMercatorQuad/$z/$y/$x" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 && "$(header content-type)" == image/webp* && "$(head -c 4 "$body")" == RIFF ]]; then
+      ok "rasters: an imagery tile is WebP on the /ogc map tiles address"
+    else
+      fail "rasters: imagery tile $z/$y/$x ($(why "$code"))"
+    fi
+    code="$(req GET "$app/ogc/collections/$slug/map/tiles/WebMercatorQuad/$z/$y/$x")"
+    [[ "$code" == 404 ]] && ok "rasters: anonymous tile of the private raster refused (404)" \
+      || fail "rasters: anonymous imagery tile answered HTTP $code"
+    code="$(req GET "$app/ogc/collections" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 && "$(json 'any(c["id"] == a[0] and any("/map/tiles" in l["href"] for l in c["links"]) for c in d["collections"])' "$slug" || true)" == true ]]; then
+      ok "rasters: /ogc/collections lists the imagery layer with a map tileset"
+    else
+      fail "rasters: imagery collection ($(why "$code"))"
+    fi
+    code="$(req GET "$app/api/layers/$rgb/cog/download" -b "$jar")"
+    local location
+    location="$(header location)"
+    if [[ "$code" == 302 && -n "$location" ]]; then
+      code="$(curl -sS -o "$tmp/cog-head" -w '%{http_code}' -H 'Range: bytes=0-4095' --max-time 30 "$location" 2>/dev/null || echo 000)"
+      if [[ ("$code" == 206 || "$code" == 200) && "$(head -c 2 "$tmp/cog-head")" == II ]] && grep -aq "LAYOUT=COG" "$tmp/cog-head"; then
+        ok "rasters: the COG downloads through a signed URL and is a Cloud-Optimized GeoTIFF"
+      else
+        fail "rasters: COG range read HTTP $code"
+      fi
+    else
+      fail "rasters: COG download ($(why "$code"))"
+    fi
+    code="$(req POST "$app/api/layers/$rgb/exports" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{"format":"gpkg"}')"
+    [[ "$code" == 409 && "$(json 'd["error"]' || true)" == use_cog_download ]] \
+      && ok "rasters: a vector export of a raster is refused, pointing at the COG" \
+      || fail "rasters: export of a raster answered HTTP $code"
+  fi
+
+  # Imagery from a palette.
+  landcover="$(raster_upload "$dir/landcover.tif" "")"
+  if [[ -n "$landcover" ]]; then
+    raster_layers+=("$landcover")
+    code="$(req GET "$app/api/layers/$landcover" -b "$jar")"
+    if [[ "$(json 'd["layer"]["raster"]["settings"]["kind"] == "imagery" and d["layer"]["raster"]["inspection"]["bands"][0]["hasColorTable"]' || true)" == true ]]; then
+      ok "rasters: a paletted GeoTIFF becomes imagery with its colours"
+    else
+      fail "rasters: palette layer JSON ($(why "$code"))"
+    fi
+  else
+    fail "rasters: paletted GeoTIFF upload and processing"
+  fi
+
+  # Data: an elevation grid in a zip.
+  elevation="$(raster_upload "$dir/elevation.zip" raster)"
+  if [[ -z "$elevation" ]]; then
+    fail "rasters: zipped ASCII grid upload and processing"
+  else
+    raster_layers+=("$elevation")
+    code="$(req GET "$app/api/layers/$elevation" -b "$jar")"
+    slug="$(json 'd["layer"]["slug"]' || true)"
+    z="$(json 'd["layer"]["maxZoom"]' || true)"
+    before="$(json 'd["layer"]["currentBuildId"]' || true)"
+    if [[ "$(json 'd["layer"]["raster"]["settings"]["kind"] == "data" and d["layer"]["build"]["encoding"]["offset"] < 1000 and abs(d["layer"]["build"]["encoding"]["offset"] + d["layer"]["build"]["encoding"]["scale"] * (2**24 - 1) - 2000) < 0.01' || true)" == true ]]; then
+      ok "rasters: the grid is a data raster, encoded from just below 1000 (nodata) up to 2000"
+    else
+      fail "rasters: data layer JSON ($(head -c 300 "$body"))"
+    fi
+    read -r x y <<<"$(tile_at "${z:-0}")"
+    code="$(req GET "$app/pub/layers/$slug/tiles/$z/$x/$y" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 && "$(header content-type)" == image/* ]]; then
+      ok "rasters: a data tile is served on /pub ($(header content-type))"
+    else
+      fail "rasters: data tile $z/$x/$y ($(why "$code"))"
+    fi
+    code="$(req GET "$app/pub/layers/$slug/style.json" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 && "$(json 'any(s["type"] == "raster-dem" and s.get("encoding") == "custom" for s in d["sources"].values()) and any(l["type"] == "color-relief" for l in d["layers"])' || true)" == true ]]; then
+      ok "rasters: the style has a custom raster-dem source and a colour-relief layer"
+    else
+      fail "rasters: data style ($(why "$code"))"
+    fi
+    code="$(req GET "$app/ogc/collections" -H "Authorization: Bearer $token")"
+    [[ "$code" == 200 && "$(json 'a[0] not in [c["id"] for c in d["collections"]]' "$slug" || true)" == true ]] \
+      && ok "rasters: the data raster is not an OGC collection" \
+      || fail "rasters: /ogc/collections lists the data raster"
+    code="$(req POST "$app/api/layers/$elevation/reprocess" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+      -d '{"settings":{"kind":"data","elevation":false}}')"
+    local job_id status
+    job_id="$(json 'd["job"]["id"]' || true)"
+    status="$(wait_job "${job_id:-none}")"
+    code="$(req GET "$app/api/layers/$elevation" -b "$jar")"
+    after="$(json 'd["layer"]["currentBuildId"]' || true)"
+    if [[ "$status" == succeeded && -n "$after" && "$after" != "$before" && "$(json 'd["layer"]["raster"]["settings"]["elevation"] is False' || true)" == true ]]; then
+      ok "rasters: reprocess made a new build and swapped it in"
+    else
+      fail "rasters: reprocess (job $status, build $before -> $after)"
+    fi
+  fi
+
+  for id in "${raster_layers[@]+"${raster_layers[@]}"}"; do
+    code="$(req DELETE "$app/api/layers/$id" -b "$jar" -H "Origin: $app")"
+    [[ "$code" == 204 ]] || fail "rasters: delete layer $id ($(why "$code"))"
+  done
+  raster_layers=()
+  ok "rasters: smoke-test raster layers deleted"
 }
 
 # --- Remote layers and the proxy (M10) --------------------------------------------------
@@ -1796,6 +1975,14 @@ elif [[ "$signed_in" != true ]]; then
   fail "assets: not signed in, glyph, sprite and style checks skipped"
 else
   assets_check
+fi
+
+if [[ "$smoke_rasters" != true ]]; then
+  info "rasters: SMOKE_RASTERS=false, raster checks skipped"
+elif [[ "$signed_in" != true ]]; then
+  fail "rasters: not signed in, raster checks skipped"
+else
+  raster_check
 fi
 
 if [[ -z "${SMOKE_REMOTE_HOST:-}" ]]; then
