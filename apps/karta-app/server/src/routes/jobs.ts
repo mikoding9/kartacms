@@ -7,6 +7,11 @@ import { JOB_STATUSES, type JobService, jobToJson } from "../jobs/service.js";
 const ListQuery = z.strictObject({
   status: z.enum(JOB_STATUSES).optional(),
   type: z.string().min(1).max(100).optional(),
+  // Maintenance jobs (the tile-cache purge) are hidden unless asked for (D-076).
+  maintenance: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
 });
 

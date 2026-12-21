@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse } from "../errors.js";
+import { jobToJson } from "../jobs/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
 
 const RegisterBody = z.strictObject({
@@ -28,6 +29,9 @@ const UpdateBody = z.strictObject({
   visibility: z.enum(["public", "private"]).optional(),
   minZoom: z.number().int().optional(),
   maxZoom: z.number().int().optional(),
+  mode: z.enum(["live", "cached", "published"]).optional(),
+  // Range and whole seconds are the registry's check (invalid_cache_max_age).
+  cacheMaxAgeSeconds: z.number().optional(),
 });
 
 /**
@@ -59,7 +63,7 @@ export function layerRoutes(registry: LayerRegistry): Hono<AuthEnv> {
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    return c.json({ layer: await registry.update(c.req.param("id"), body.data) });
+    return c.json({ layer: await registry.update(c.req.param("id"), body.data, c.var.user.id) });
   });
 
   routes.delete("/layers/:id", async (c) => {
@@ -69,8 +73,26 @@ export function layerRoutes(registry: LayerRegistry): Hono<AuthEnv> {
 
   // The refresh action (D-051): bumps the revision so clients and caches refetch.
   routes.post("/layers/:id/refresh", async (c) =>
-    c.json({ layer: await registry.refresh(c.req.param("id")) }),
+    c.json({ layer: await registry.refresh(c.req.param("id"), c.var.user.id) }),
   );
+
+  // The tile cache (D-075, D-076). Admins only, reads included: the guard
+  // lets any signed-in user read, so the statistics check it here.
+  routes.get("/layers/:id/cache", async (c) => {
+    if (!c.var.user.isAdmin) {
+      return c.json(
+        { error: "admin_required", message: "Only admins can see the tile cache." },
+        403,
+      );
+    }
+    return c.json({ cache: await registry.cacheStats(c.req.param("id")) });
+  });
+
+  // Emptying the cache only frees space: tiles are drawn again on request.
+  routes.delete("/layers/:id/cache", async (c) => {
+    const job = await registry.emptyCache(c.req.param("id"), c.var.user.id);
+    return c.json({ job: jobToJson(job) }, 202);
+  });
 
   return routes;
 }

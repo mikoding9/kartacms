@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { CachedApiKey, CachedLayer, CachedMap } from "../catalog/cache.js";
 import { generateKey } from "../keys/key.js";
 import { noBundledGlyphs, snapshotOf } from "../testing/catalog.js";
+import { liveTileService } from "../tiles/cached.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { ogcRoutes } from "./ogc.js";
 import { pubRoutes } from "./pub.js";
@@ -109,7 +110,7 @@ app.route(
       layerBySlug: async (s) => snapshot.layersBySlug.get(s),
       current: async () => snapshot,
     },
-    tiles: { render: async () => TILE },
+    tiles: liveTileService({ render: async () => TILE }),
     tokens,
     baseUrl: OGC,
     pubBaseUrl: PUB,

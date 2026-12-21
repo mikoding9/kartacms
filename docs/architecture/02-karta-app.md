@@ -78,6 +78,22 @@ Registering a PostGIS table (`POST /api/layers`) reads only the system catalogs 
 - The layer, its starting style and the default-style pointer are written in one transaction, with the catalog NOTIFY.
 - Deleting a registered table's layer removes kartaCMS's rows only; the table is never touched. Deleting an upload layer removes the layer and its styles with the NOTIFY, and records a `drop_uploaded_table` job in the same transaction. The worker drops the table, and only inside the data schema (D-049).
 
+## Layer modes and the tile cache (D-074 to D-076)
+
+Milestone 6 offers two modes: `live` and `cached`. `published` exists in the enum but is refused for now.
+
+- `PATCH /api/layers/:id` also takes `mode` (`live`, `cached`, `published`) and `cacheMaxAgeSeconds`, admin only like every layer change. The layer JSON carries both.
+  - `published` answers `mode_not_available` (400). `cached` on a layer that is not a vector layer from a table or an upload answers `mode_not_supported` (400).
+  - The maximum age is whole seconds from 60 to 2,592,000 (30 days), else `invalid_cache_max_age` (400). Switching to cached keeps the stored maximum age, or sets 1 hour. A maximum age may be set while live; it is kept for later.
+  - Neither the mode nor the maximum age bumps the revision: tile contents do not change. A zoom change still does.
+- `GET /api/layers/:id/cache` (admins only, reads included) answers `{ cache: { tiles, bytes, currentTiles, oldest, newest, lastPurge } }`. It is counted from `karta.tile_cache` when asked, under `statement_timeout`; nothing is counted per tile request. `tiles`, `bytes`, `oldest` and `newest` cover every row of the layer; `currentTiles` counts the fresh rows at the current revision (0 when not cached). `lastPurge` is the newest `tile_cache_purge` job of the layer, or null.
+- `DELETE /api/layers/:id/cache` empties the layer's cache in any mode: it answers 202 with `{ job }`, a purge with scope `all`, or the one already queued.
+- **Purges** are recorded in the transaction of the change and enqueued after it commits, with scope `stale`: when a cached layer's revision is bumped (a zoom change or the refresh action), and when a layer leaves cached mode. None is recorded when a queued purge of the same layer already covers it (a queued `all` covers `stale`), nor when a layer is deleted: the worker's sweep removes those tiles.
+- **The tile path** (`src/tiles/cached.ts`) chooses by the mode in the catalog cache. A cached tile costs one statement that reads the layer's mode, revision and maximum age with the tile stored at that revision (rule 2). A fresh tile is a **hit**: its stored bytes and ETag, or 304 for a matching `If-None-Match` without reading the bytes. No tile (**miss**) or one older than the maximum age (**stale**): it is rendered and stored in one more statement, which reads the revision again. Empty tiles are stored as zero bytes. The stored ETag is the same hash of the bytes a live tile gets.
+  - If the database says the layer is no longer cached (the catalog lagged), the tile is rendered live and not stored. If the layer is gone, the answer is 404.
+  - If only storing fails (a role without the grant, say), the tile is rendered alone and served, and the failure is logged once. Render errors are not hidden.
+  - Responses for cached layers carry `X-Karta-Cache: hit | miss | stale` on 200, 204 and 304; live tiles carry none. `/ogc` exposes the header through CORS. `Cache-Control` stays `no-cache`.
+
 ## Uploads and jobs
 
 Routes under `/api` (`src/routes/uploads.ts`, `src/routes/jobs.ts`). Reads need a signed-in user; every change needs an admin.
@@ -96,10 +112,10 @@ Routes under `/api` (`src/routes/uploads.ts`, `src/routes/jobs.ts`). Reads need 
 
 Jobs (`src/jobs/`):
 
-- Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
+- Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
 - A job is inserted as `queued` with its own id in the payload, committed, then enqueued. The Hatchet run id is stored afterwards. If enqueueing fails or takes more than 15 s, the job is marked failed with `Could not enqueue the job: <reason>`.
-- `GET /api/jobs?status=&type=&limit=` (newest first, 50 by default, at most 200) and `GET /api/jobs/:id`.
-- `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`.
+- `GET /api/jobs?status=&type=&maintenance=&limit=` (newest first, 50 by default, at most 200) and `GET /api/jobs/:id`. Maintenance jobs (`tile_cache_purge`) are left out unless `maintenance=true`, or `type` names them (D-076).
+- `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`. A sweep run (a `tile_cache_purge` without `layer_id`) answers `not_retryable` (409): the next sweep runs on schedule.
 - `POST /api/jobs/:id/cancel`: only a queued or running job (`job_not_cancellable`, 409, otherwise). It marks the job cancelled, then asks Hatchet to cancel the run; a failure there is only logged. The worker stands down through its guarded updates.
 - Retry and cancel are single guarded `UPDATE ... WHERE status IN (...)` statements, so two at once cannot both succeed.
 

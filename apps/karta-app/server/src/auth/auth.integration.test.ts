@@ -7,6 +7,7 @@ import { createLayerRegistry } from "../registry/layers.js";
 import { noBundledGlyphs, snapshotOf, unusedService } from "../testing/catalog.js";
 import { fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { liveTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createUploadService } from "../uploads/service.js";
@@ -53,7 +54,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
           layerBySlug: async () => undefined,
           current: async () => snapshotOf(),
         },
-        tiles: createLiveTileEngine(db),
+        tiles: liveTileService(createLiveTileEngine(db)),
         tokens,
         baseUrl: `${APP_URL}/ogc`,
         pubBaseUrl: `${APP_URL}/pub`,

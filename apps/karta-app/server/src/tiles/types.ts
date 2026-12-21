@@ -1,7 +1,8 @@
 /**
  * Contracts of the tile path (D-044). Shared by the token service
  * (src/tiles/token.ts), the access check (src/tiles/access.ts), the live tile
- * engine (src/tiles/live.ts) and the OGC routes (src/routes/ogc.ts).
+ * engine (src/tiles/live.ts), the tile cache (src/tiles/cached.ts) and the OGC
+ * routes (src/routes/ogc.ts).
  */
 import type { CachedApiKey, CachedLayer, CachedMap } from "../catalog/cache.js";
 
@@ -59,6 +60,39 @@ export interface TileTokenService {
 /** Renders one Web Mercator tile. Empty tiles come back as a zero-length array. */
 export interface TileEngine {
   render(layer: CachedLayer, z: number, x: number, y: number): Promise<Uint8Array>;
+}
+
+/** Where a cached layer's tile came from (D-074); live tiles have none. */
+export type TileCacheStatus = "hit" | "miss" | "stale";
+
+/** One tile as the `/ogc` tile route answers it. */
+export interface TileResult {
+  /** Strong ETag, a hash of the tile bytes (D-042). */
+  etag: string;
+  /** The request's If-None-Match matched: answer 304. `bytes` is then empty. */
+  notModified: boolean;
+  /** The MVT bytes; empty for an empty tile (204). */
+  bytes: Uint8Array;
+  /** Cached layers only: hit, miss or stale (`X-Karta-Cache`). */
+  cache?: TileCacheStatus | undefined;
+}
+
+/**
+ * The tile path behind `/ogc` (src/tiles/cached.ts): renders live or serves
+ * from the tile cache, by the layer's mode.
+ */
+export interface TileService {
+  /**
+   * The tile, or undefined when the layer no longer exists (the catalog
+   * lagged behind a delete). `ifNoneMatch` is the request's header as sent.
+   */
+  tile(
+    layer: CachedLayer,
+    z: number,
+    x: number,
+    y: number,
+    ifNoneMatch?: string | undefined,
+  ): Promise<TileResult | undefined>;
 }
 
 /** What the OGC routes need from the catalog cache. */

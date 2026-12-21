@@ -14,6 +14,7 @@ import { createLayerRegistry, type Layer } from "../registry/layers.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { liveTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { hashKey, KEY_PATTERN } from "./key.js";
@@ -100,7 +101,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
       },
       ogc: {
         catalog: cache,
-        tiles: createLiveTileEngine(db),
+        tiles: liveTileService(createLiveTileEngine(db)),
         tokens,
         baseUrl: `${APP}/ogc`,
         pubBaseUrl: `${APP}/pub`,

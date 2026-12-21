@@ -21,6 +21,7 @@ import { createLayerRegistry } from "./registry/layers.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createStyleService } from "./styles/service.js";
+import { createTileService } from "./tiles/cached.js";
 import { createLiveTileEngine } from "./tiles/live.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
@@ -130,7 +131,8 @@ async function main(): Promise<void> {
     },
     ogc: {
       catalog,
-      tiles: createLiveTileEngine(db),
+      // Live or from the tile cache, by each layer's mode (D-074).
+      tiles: createTileService(db, createLiveTileEngine(db), { log }),
       tokens,
       baseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,

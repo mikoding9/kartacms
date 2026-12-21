@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { basePath } from "hono/route";
@@ -19,7 +18,7 @@ import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
 import { canReadLayer, isPublicRead, mapFromQuery, tileCacheControl } from "../tiles/access.js";
 import { credentialQuery } from "../tiles/query.js";
-import type { TileCaller, TileCatalog, TileEngine, TileTokenService } from "../tiles/types.js";
+import type { TileCaller, TileCatalog, TileService, TileTokenService } from "../tiles/types.js";
 
 /** The catalog parts the styles need beside the tile path's. */
 export interface OgcCatalog {
@@ -34,7 +33,8 @@ export interface OgcCatalog {
 
 export interface OgcDeps {
   catalog: OgcCatalog;
-  tiles: TileEngine;
+  /** Live or cached by the layer's mode (src/tiles/cached.ts). */
+  tiles: TileService;
   tokens: TileTokenService;
   /** Public URL of /ogc, e.g. http://localhost:5173/ogc, no trailing slash. */
   baseUrl: string;
@@ -52,18 +52,6 @@ function exception(c: Context, status: 400 | 401 | 404 | 500, code: string, desc
 function notFound(c: Context) {
   // Unknown and unreadable layers get the same answer, so private slugs do not leak.
   return exception(c, 404, "NotFound", "The requested resource does not exist.");
-}
-
-/** Strong ETag from the tile bytes, never the revision (D-042). */
-export function tileEtag(bytes: Uint8Array): string {
-  return `"${createHash("sha256").update(bytes).digest("base64url")}"`;
-}
-
-/** RFC 9110 §13.1.2: If-None-Match uses the weak comparison. */
-function ifNoneMatch(header: string | undefined, etag: string): boolean {
-  if (!header) return false;
-  const strip = (t: string) => t.trim().replace(/^W\//, "");
-  return header.split(",").some((t) => t.trim() === "*" || strip(t) === etag);
 }
 
 /** The q-value the Accept header gives a media type, by its most specific match. */
@@ -111,7 +99,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       origin: "*",
       allowMethods: ["GET", "HEAD", "OPTIONS"],
       allowHeaders: ["Authorization", "If-None-Match", "Accept"],
-      exposeHeaders: ["ETag", "WWW-Authenticate"],
+      exposeHeaders: ["ETag", "WWW-Authenticate", "X-Karta-Cache"],
       maxAge: 86400,
     }),
   );
@@ -338,14 +326,19 @@ export function ogcRoutes(deps: OgcDeps): Hono {
         );
       }
 
-      const bytes = await deps.tiles.render(layer, z, x, y);
-      const etag = tileEtag(bytes);
+      const tile = await deps.tiles.tile(layer, z, x, y, c.req.header("If-None-Match"));
+      // Deleted since the catalog last loaded: as unknown as any other layer.
+      if (!tile) return notFound(c);
+      const { bytes } = tile;
       const headers: Record<string, string> = {
-        ETag: etag,
+        ETag: tile.etag,
+        // Cached tiles revalidate too, so a refresh is never hidden (D-074).
         "Cache-Control": tileCacheControl(layer, via),
       };
       if (!isPublicRead(layer, via)) headers.Vary = "Authorization";
-      if (ifNoneMatch(c.req.header("If-None-Match"), etag)) return c.body(null, 304, headers);
+      if (tile.cache) headers["X-Karta-Cache"] = tile.cache;
+      // RFC 9110 §13.1.2: If-None-Match uses the weak comparison.
+      if (tile.notModified) return c.body(null, 304, headers);
       // 20-057 /req/core/tc-error B: a tile with no content inside the limits
       // may be answered with 204 (empty tile) or 200 with a blank body.
       if (bytes.byteLength === 0) return c.body(null, 204, headers);

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { CachedLayer } from "../catalog/cache.js";
 import { CONFORMS_TO } from "../ogc/landing.js";
 import { snapshotOf } from "../testing/catalog.js";
+import { liveTileService } from "../tiles/cached.js";
 import type { TileAuthResult, TileEngine, TileTokenService } from "../tiles/types.js";
 import { type OgcCatalog, ogcRoutes } from "./ogc.js";
 
@@ -108,7 +109,7 @@ function setup(snapshotParts: Partial<ReturnType<typeof snapshotOf>> = {}) {
     "/ogc",
     ogcRoutes({
       catalog,
-      tiles,
+      tiles: liveTileService(tiles),
       tokens,
       baseUrl: BASE,
       pubBaseUrl: PUB,
@@ -652,7 +653,14 @@ describe("tiles", () => {
     const tiles: TileEngine = { render: () => Promise.reject(new Error("boom")) };
     app.route(
       "/ogc",
-      ogcRoutes({ catalog, tiles, tokens, baseUrl: BASE, pubBaseUrl: PUB, bundledFonts: [] }),
+      ogcRoutes({
+        catalog,
+        tiles: liveTileService(tiles),
+        tokens,
+        baseUrl: BASE,
+        pubBaseUrl: PUB,
+        bundledFonts: [],
+      }),
     );
     const original = console.error;
     console.error = () => {};
@@ -684,12 +692,15 @@ describe("CORS", () => {
     expect(res.headers.get("access-control-allow-methods")).toContain("GET");
   });
 
-  it("sets Access-Control-Allow-Origin and exposes ETag on responses", async () => {
+  it("sets Access-Control-Allow-Origin and exposes ETag and X-Karta-Cache on responses", async () => {
     const res = await setup().get("/collections/roads/tiles/WebMercatorQuad/2/1/3", {
       Origin: "https://viewer.example.org",
     });
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
     expect(res.headers.get("access-control-expose-headers")).toContain("ETag");
+    expect(res.headers.get("access-control-expose-headers")).toContain("X-Karta-Cache");
+    // Live tiles say nothing about the cache (D-074).
+    expect(res.headers.get("x-karta-cache")).toBeNull();
   });
 
   it("applies to 401 and 404 answers too", async () => {

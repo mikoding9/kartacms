@@ -4,9 +4,10 @@ import type {
   GlyphBuildJob,
   NoopJob,
   SpriteBuildJob,
+  TileCachePurgeJob,
   VectorIngestJob,
 } from "@karta/job-types";
-import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
@@ -19,6 +20,7 @@ export interface JobPayloads {
   drop_uploaded_table: DropUploadedTableJob;
   sprite_build: SpriteBuildJob;
   glyph_build: GlyphBuildJob;
+  tile_cache_purge: TileCachePurgeJob;
 }
 export type JobType = keyof JobPayloads;
 export const JOB_TYPES = [
@@ -27,7 +29,10 @@ export const JOB_TYPES = [
   "drop_uploaded_table",
   "sprite_build",
   "glyph_build",
+  "tile_cache_purge",
 ] as const;
+/** Housekeeping the system starts on its own; the jobs list hides them by default (D-076). */
+export const MAINTENANCE_JOB_TYPES: readonly JobType[] = ["tile_cache_purge"];
 export const JOB_STATUSES = schema.jobStatus.enumValues;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
@@ -48,6 +53,8 @@ export interface NewJob<T extends JobType = JobType> {
 export interface JobFilter {
   status?: JobStatus | undefined;
   type?: string | undefined;
+  /** Include maintenance jobs (D-076). An explicit `type` returns its jobs regardless. */
+  maintenance?: boolean | undefined;
   /** 1 to 200; 50 by default. */
   limit?: number | undefined;
 }
@@ -187,6 +194,9 @@ export function createJobService(
       const where: SQL[] = [];
       if (filter.status) where.push(eq(schema.jobs.status, filter.status));
       if (filter.type) where.push(eq(schema.jobs.type, filter.type));
+      else if (!filter.maintenance) {
+        where.push(notInArray(schema.jobs.type, [...MAINTENANCE_JOB_TYPES]));
+      }
       return db
         .select()
         .from(schema.jobs)
@@ -198,7 +208,14 @@ export function createJobService(
     get,
 
     async retry(id) {
-      await get(id);
+      const current = await get(id);
+      // A sweep run has no layer: the next scheduled sweep does its work (D-076).
+      if (
+        current.type === "tile_cache_purge" &&
+        !(current.payload as { layer_id?: unknown } | null)?.layer_id
+      ) {
+        throw new ApiError(409, "not_retryable", "The next sweep runs on schedule.");
+      }
       const reset = await db.transaction(async (tx) => {
         // Guarded: two retries at once start one run, not two.
         const [job] = await tx

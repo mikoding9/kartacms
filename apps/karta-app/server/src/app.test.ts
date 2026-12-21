@@ -40,7 +40,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
         layerBySlug: async () => undefined,
         current: async () => snapshotOf(),
       },
-      tiles: { render: unused },
+      tiles: { tile: unused },
       tokens,
       baseUrl: "http://localhost:5173/ogc",
       pubBaseUrl: "http://localhost:5173/pub",
@@ -55,6 +55,8 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
         update: unused,
         remove: unused,
         refresh: unused,
+        cacheStats: unused,
+        emptyCache: unused,
       },
       uploads: {
         settings: () => {
