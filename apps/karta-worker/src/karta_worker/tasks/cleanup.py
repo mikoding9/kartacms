@@ -1,0 +1,377 @@
+"""cleanup: delete superseded and orphaned build files (D-052, D-081).
+
+Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
+for none) and records its own job row of type ``cleanup`` with no layer.
+
+1. **Superseded builds**: a build whose ``superseded_at`` is older than the
+   grace period and that no layer points at. Its file is deleted first, then
+   its row, each in a short step of its own; a file already gone is fine. A
+   deleted layer's builds are among these: karta-app supersedes them at the
+   deletion and their ``layer_id`` becomes null (D-081).
+2. **Orphaned files**: objects under ``builds/`` named
+   ``<layer id>/<build id>.pmtiles`` with no ``builds`` row (a build that
+   failed, was cancelled or crashed), once
+   their last-modified time is older than the grace period. Keys that do not
+   parse are logged and left alone.
+
+The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
+at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
+no signed URL can still point at a file when it goes. The worker refuses to
+start otherwise (:func:`check_settings`).
+
+The job row is checked between items, so a cancel stops the run.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import uuid
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
+from hatchet_sdk.runnables.workflow import BaseWorkflow
+
+from karta_worker.db import Database
+from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.schedule import crons_from_env
+from karta_worker.storage import Storage
+
+log = logging.getLogger(__name__)
+
+TASK_NAME = "cleanup"
+JOB_TYPE = "cleanup"
+EXECUTION_TIMEOUT = timedelta(minutes=30)
+BUILDS_PREFIX = "builds/"
+
+CRON_ENV = "KARTA_CLEANUP_CRON"
+DEFAULT_CRON = "0 * * * *"
+GRACE_ENV = "KARTA_BUILD_GRACE_PERIOD"
+DEFAULT_GRACE = "24h"
+CATALOG_TTL_ENV = "KARTA_CATALOG_TTL_SECONDS"
+DEFAULT_CATALOG_TTL = 60
+SIGNED_URL_TTL_ENV = "KARTA_SIGNED_URL_TTL_SECONDS"
+DEFAULT_SIGNED_URL_TTL = 300
+
+_DURATION = re.compile(r"^(\d+)\s*([smhd]?)$")
+_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_BUILD_KEY = re.compile(rf"^{re.escape(BUILDS_PREFIX)}({_UUID})/({_UUID})\.pmtiles$")
+
+INSERT_JOB_SQL = """
+INSERT INTO karta.jobs (id, type, status, payload, hatchet_run_id, started_at)
+VALUES (%s, %s, 'running', %s::jsonb, %s, now())
+"""
+SUPERSEDED_SQL = """
+SELECT b.id, b.storage_key FROM karta.builds b
+WHERE b.superseded_at IS NOT NULL
+  AND b.superseded_at <= now() - make_interval(secs => %(grace)s)
+  AND NOT EXISTS (SELECT 1 FROM karta.layers l WHERE l.current_build_id = b.id)
+  AND (%(layers)s::uuid[] IS NULL OR b.layer_id = ANY(%(layers)s::uuid[]))
+ORDER BY b.superseded_at
+"""
+# Builds whose layer was deleted without kartaCMS superseding them (by SQL
+# outside kartaCMS, say): their grace period starts when cleanup first sees them.
+SUPERSEDE_DETACHED_SQL = """
+UPDATE karta.builds SET superseded_at = now()
+WHERE layer_id IS NULL AND superseded_at IS NULL
+"""
+DELETE_BUILD_SQL = """
+DELETE FROM karta.builds b
+WHERE b.id = %s AND b.superseded_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM karta.layers l WHERE l.current_build_id = b.id)
+"""
+KNOWN_BUILDS_SQL = "SELECT id FROM karta.builds WHERE id = ANY(%s::uuid[])"
+
+
+class CleanupError(Exception):
+    """A failure with a message for people."""
+
+
+class SettingsError(ValueError):
+    """A setting the cleanup depends on is invalid."""
+
+
+# --- Settings ------------------------------------------------------------------------
+
+
+def parse_duration(text: str) -> timedelta:
+    """``30s``, ``15m``, ``24h``, ``7d`` or plain seconds (``86400``)."""
+    match = _DURATION.match(text.strip().lower())
+    if not match:
+        raise SettingsError(f'expected "<n>s", "<n>m", "<n>h", "<n>d" or seconds, got {text!r}')
+    return timedelta(seconds=int(match.group(1)) * _UNITS[match.group(2)])
+
+
+def _seconds(env: Mapping[str, str], name: str, default: int, low: int, high: int) -> int:
+    value = env.get(name, "").strip()
+    if not value:
+        return default
+    try:
+        seconds = int(value)
+    except ValueError as e:
+        raise SettingsError(f"{name} must be a whole number of seconds, got {value!r}") from e
+    if not low <= seconds <= high:
+        raise SettingsError(f"{name} must be between {low} and {high}, got {seconds}")
+    return seconds
+
+
+@dataclass(frozen=True, slots=True)
+class CleanupSettings:
+    grace: timedelta
+    catalog_ttl: int
+    signed_url_ttl: int
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> CleanupSettings:
+        """Read and check the settings; raises :class:`SettingsError` with a clear message."""
+        env = os.environ if env is None else env
+        raw = env.get(GRACE_ENV, "").strip() or DEFAULT_GRACE
+        try:
+            grace = parse_duration(raw)
+        except SettingsError as e:
+            raise SettingsError(f"{GRACE_ENV}: {e}") from e
+        catalog_ttl = _seconds(env, CATALOG_TTL_ENV, DEFAULT_CATALOG_TTL, 1, 86400)
+        signed_url_ttl = _seconds(env, SIGNED_URL_TTL_ENV, DEFAULT_SIGNED_URL_TTL, 60, 3600)
+        floor = max(catalog_ttl, signed_url_ttl)
+        if grace.total_seconds() < floor:
+            raise SettingsError(
+                f"{GRACE_ENV} ({raw}) is shorter than the catalog-cache TTL "
+                f"({CATALOG_TTL_ENV}={catalog_ttl}s) or the signed-URL lifetime "
+                f"({SIGNED_URL_TTL_ENV}={signed_url_ttl}s). A replaced build's file must "
+                f"outlive both: set it to at least {floor}s (D-052)."
+            )
+        return cls(grace=grace, catalog_ttl=catalog_ttl, signed_url_ttl=signed_url_ttl)
+
+
+def check_settings(env: Mapping[str, str] | None = None) -> CleanupSettings:
+    """The start-up check (D-081): settings and cron are valid, or a SettingsError."""
+    settings = CleanupSettings.from_env(env)
+    try:
+        cleanup_crons(env)
+    except ValueError as e:
+        raise SettingsError(str(e)) from e
+    return settings
+
+
+def cleanup_crons(env: Mapping[str, str] | None = None) -> list[str]:
+    """The cleanup's cron from ``KARTA_CLEANUP_CRON``: ``[]`` for ``off``."""
+    return crons_from_env(CRON_ENV, DEFAULT_CRON, env)
+
+
+def parse_build_key(key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """``builds/<layer id>/<build id>.pmtiles`` -> (layer id, build id), else None."""
+    match = _BUILD_KEY.match(key)
+    if not match:
+        return None
+    return uuid.UUID(match.group(1)), uuid.UUID(match.group(2))
+
+
+# --- The cleanup ---------------------------------------------------------------------
+
+
+def _object_size(storage: Storage, key: str) -> int:
+    try:
+        return int(storage.head(key)["size"])
+    except FileNotFoundError:
+        return 0
+
+
+def supersede_detached(conn: Any) -> int:
+    """Marks builds with no layer and no ``superseded_at`` as superseded now."""
+    return conn.execute(SUPERSEDE_DETACHED_SQL).rowcount
+
+
+def cleanup(
+    db: Database,
+    storage: Storage,
+    *,
+    grace: timedelta,
+    keep_going: Callable[[], bool] = lambda: True,
+    only_layers: Sequence[uuid.UUID | str] | None = None,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> dict[str, Any]:
+    """Delete superseded builds and orphaned files; returns the counts.
+
+    ``only_layers`` limits both steps to some layers (tests use it so they never
+    touch files they did not make). ``keep_going`` is asked before each item;
+    when it says no, the run stops with ``complete: False``.
+    """
+    layers = [str(i) for i in only_layers] if only_layers is not None else None
+    counts = {"deleted_builds": 0, "deleted_orphans": 0, "bytes": 0}
+
+    # 0. Builds left by a layer deleted outside kartaCMS start their grace now
+    #    (karta-app supersedes them itself when it deletes a layer, D-081).
+    if layers is None:
+        with db.connect() as conn:
+            supersede_detached(conn)
+
+    # 1. Superseded builds past the grace period.
+    with db.connect() as conn:
+        rows = conn.execute(
+            SUPERSEDED_SQL, {"grace": grace.total_seconds(), "layers": layers}
+        ).fetchall()
+    for row in rows:
+        if not keep_going():
+            return {**counts, "complete": False}
+        key = str(row["storage_key"])
+        size = _object_size(storage, key)
+        storage.delete(key)
+        with db.connect() as conn:
+            deleted = conn.execute(DELETE_BUILD_SQL, (str(row["id"]),)).rowcount
+        if deleted:
+            counts["deleted_builds"] += 1
+            counts["bytes"] += size
+            log.info("cleanup: deleted superseded build %s (%s)", row["id"], key)
+
+    # 2. Orphaned files past the grace period.
+    prefixes = [f"{BUILDS_PREFIX}{i}/" for i in layers] if layers is not None else [BUILDS_PREFIX]
+    cutoff = now() - grace
+    for prefix in prefixes:
+        if not keep_going():
+            return {**counts, "complete": False}
+        for batch in _batches(storage.list(prefix), 500):
+            candidates: dict[str, Any] = {}
+            for obj in batch:
+                parsed = parse_build_key(obj.key)
+                if parsed is None:
+                    log.warning("cleanup: ignoring %s, not a build file name", obj.key)
+                    continue
+                if obj.last_modified <= cutoff:
+                    candidates[str(parsed[1])] = obj
+            if not candidates:
+                continue
+            with db.connect() as conn:
+                known = {
+                    str(r["id"])
+                    for r in conn.execute(KNOWN_BUILDS_SQL, (list(candidates),)).fetchall()
+                }
+            for build_id, obj in candidates.items():
+                if build_id in known:
+                    continue
+                if not keep_going():
+                    return {**counts, "complete": False}
+                # Checked again just before: a row is never inserted for a file this
+                # old (a build inserts its row right after its upload), but be sure.
+                with db.connect() as conn:
+                    if conn.execute(KNOWN_BUILDS_SQL, ([build_id],)).fetchone() is not None:
+                        continue
+                storage.delete(obj.key)
+                counts["deleted_orphans"] += 1
+                counts["bytes"] += obj.size
+                log.info("cleanup: deleted orphaned file %s", obj.key)
+    return {**counts, "complete": True}
+
+
+def _batches[T](items: Iterable[T], size: int) -> Iterable[list[T]]:
+    batch: list[T] = []
+    for item in items:
+        batch.append(item)
+        if len(batch) >= size:
+            yield batch
+            batch = []
+    if batch:
+        yield batch
+
+
+def run(
+    *,
+    hatchet_run_id: str | None = None,
+    db: Database | None = None,
+    storage: Storage | None = None,
+    settings: CleanupSettings | None = None,
+    grace: timedelta | None = None,
+    stop: Callable[[], bool] = lambda: False,
+    only_layers: Sequence[uuid.UUID | str] | None = None,
+) -> dict[str, Any]:
+    """The ``cleanup`` task: records its own job row, then cleans up.
+
+    ``grace`` overrides the setting (tests use it, with ``only_layers``).
+    """
+    db = db or Database.from_env()
+    storage = storage or Storage.from_env()
+    if grace is None:
+        grace = (settings or CleanupSettings.from_env()).grace
+    job_id = uuid.uuid4()
+    with db.connect() as conn:
+        conn.execute(
+            INSERT_JOB_SQL,
+            (str(job_id), JOB_TYPE, json.dumps({"job_id": str(job_id)}), hatchet_run_id),
+        )
+    job = JobRecord(job_id, lambda: db.connect())
+    if job.start() is None:  # counts the attempt and starts the throttling clocks
+        return {"status": "skipped"}
+    try:
+        outcome = cleanup(
+            db,
+            storage,
+            grace=grace,
+            keep_going=lambda: not stop() and job.heartbeat(),
+            only_layers=only_layers,
+        )
+        result = {k: outcome[k] for k in ("deleted_builds", "deleted_orphans", "bytes")}
+        if not outcome["complete"]:
+            log.info("cleanup job %s stopped: %s", job_id, result)
+            if not job.cancelled:  # Hatchet stopped the run; the row still says running
+                job.fail("The cleanup was stopped before it finished.")
+            return {"job_id": str(job_id), "status": "cancelled", **result}
+        with db.transaction() as conn:
+            job.complete(conn, result)
+    except JobNotRunning:
+        log.info("cleanup job %s was cancelled; what was deleted stays deleted", job_id)
+        return {"job_id": str(job_id), "status": "cancelled"}
+    except Exception as e:
+        log.exception("cleanup %s failed", job_id)
+        job.fail("The cleanup failed; see the worker log.")
+        raise CleanupError("internal error") from e
+    log.info(
+        "cleanup job %s: deleted %d builds and %d orphaned files (%d bytes)",
+        job_id,
+        result["deleted_builds"],
+        result["deleted_orphans"],
+        result["bytes"],
+    )
+    return {"job_id": str(job_id), **result}
+
+
+def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:
+    settings = CleanupSettings.from_env(env)
+
+    @hatchet.task(
+        name=TASK_NAME,
+        on_crons=cleanup_crons(env),
+        execution_timeout=EXECUTION_TIMEOUT,
+        retries=0,  # the next cleanup runs on schedule
+        # One cleanup at a time: a run that is still going makes the next one drop.
+        concurrency=ConcurrencyStrategy(
+            expression="'cleanup'", max_runs=1, strategy="CANCEL_NEWEST"
+        ),
+    )
+    def cleanup_task(_input: Any, ctx: Context) -> dict[str, Any]:
+        return run(
+            hatchet_run_id=ctx.workflow_run_id,
+            settings=settings,
+            stop=lambda: ctx.is_cancelled,
+        )
+
+    return [cleanup_task]
+
+
+__all__ = [
+    "TASK_NAME",
+    "CleanupError",
+    "CleanupSettings",
+    "SettingsError",
+    "check_settings",
+    "cleanup",
+    "cleanup_crons",
+    "parse_build_key",
+    "parse_duration",
+    "register",
+    "run",
+]

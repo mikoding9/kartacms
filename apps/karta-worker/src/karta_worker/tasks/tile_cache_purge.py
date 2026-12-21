@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import timedelta
@@ -41,6 +40,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from karta_job_types import TileCachePurgeJob
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
+from karta_worker.schedule import crons_from_env
 
 log = logging.getLogger(__name__)
 
@@ -250,16 +250,7 @@ def run_sweep(
 
 def sweep_crons(env: Mapping[str, str] | None = None) -> list[str]:
     """The sweep's cron from ``KARTA_TILE_CACHE_SWEEP_CRON``: ``[]`` for ``off``."""
-    env = os.environ if env is None else env
-    value = " ".join(env.get(SWEEP_CRON_ENV, "").split()) or DEFAULT_SWEEP_CRON
-    if value.lower() == "off":
-        return []
-    if len(value.split(" ")) != 5:
-        raise ValueError(
-            f'{SWEEP_CRON_ENV} must be a five-field cron expression such as "{DEFAULT_SWEEP_CRON}"'
-            f', or "off"; got {value!r}'
-        )
-    return [value]
+    return crons_from_env(SWEEP_CRON_ENV, DEFAULT_SWEEP_CRON, env)
 
 
 def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:

@@ -31,6 +31,15 @@ x-karta-worker: &karta-worker
     KARTA_INGEST_TIMEOUT_SECONDS: ${KARTA_INGEST_TIMEOUT_SECONDS:-7200}
     # The tile-cache sweep's Hatchet cron (D-076); "off" registers none.
     KARTA_TILE_CACHE_SWEEP_CRON: ${KARTA_TILE_CACHE_SWEEP_CRON:-*/15 * * * *}
+    # Published builds (D-078, D-081): the time limit of one build, how long a
+    # replaced build's file is kept, and when the cleanup runs ("off" for never).
+    KARTA_BUILD_TIMEOUT_SECONDS: ${KARTA_BUILD_TIMEOUT_SECONDS:-7200}
+    KARTA_BUILD_GRACE_PERIOD: ${KARTA_BUILD_GRACE_PERIOD:-24h}
+    KARTA_CLEANUP_CRON: ${KARTA_CLEANUP_CRON:-0 * * * *}
+    # karta-app's settings, for the worker's start-up check: the grace period
+    # must outlive the catalog cache and every signed URL.
+    KARTA_CATALOG_TTL_SECONDS: ${KARTA_CATALOG_TTL_SECONDS:-60}
+    KARTA_SIGNED_URL_TTL_SECONDS: ${KARTA_SIGNED_URL_TTL_SECONDS:-300}
     KARTA_STORAGE_ENDPOINT: http://rustfs:9000
     KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
     KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}
@@ -193,6 +202,8 @@ services:
       KARTA_AUTH_SECRET: ${KARTA_AUTH_SECRET}
       KARTA_TILE_TOKEN_SECRET: ${KARTA_TILE_TOKEN_SECRET}
       KARTA_TILE_TOKEN_TTL_SECONDS: ${KARTA_TILE_TOKEN_TTL_SECONDS:-300}
+      KARTA_SIGNED_URL_TTL_SECONDS: ${KARTA_SIGNED_URL_TTL_SECONDS:-300}
+      KARTA_PMTILES_CACHE_BYTES: ${KARTA_PMTILES_CACHE_BYTES:-67108864}
       HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
       HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
       HATCHET_CLIENT_TLS_STRATEGY: none

@@ -61,4 +61,10 @@ head -c 1024 ../two_layers.gpkg > ../corrupt.gpkg
 python3 -c "
 import random; random.seed(7)
 open('../corrupt.gpkg','ab').write(bytes(random.randrange(256) for _ in range(2048)))"
+# A tiny PMTiles archive (zooms 1-5) for the header parser; needs tippecanoe.
+printf '%s\n' \
+  '{"type":"Feature","properties":{"__karta_fid":7,"name":"a"},"geometry":{"type":"Point","coordinates":[10,20]}}' \
+  '{"type":"Feature","properties":{"__karta_fid":8,"name":"b"},"geometry":{"type":"Point","coordinates":[11,21]}}' \
+  > tiny.geojsonl
+tippecanoe -q -o ../tiny.pmtiles -l tiny -Z 1 -z 5 --force --use-attribute-for-id=__karta_fid tiny.geojsonl
 cd .. && rm -rf work && ls -l "$OUT"

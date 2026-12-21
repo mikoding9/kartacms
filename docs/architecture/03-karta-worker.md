@@ -52,7 +52,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 The worker writes the catalog rows for what it produces, in the same transaction that completes the job, and sends the NOTIFY on the `karta_catalog` channel that invalidates `karta-app`'s catalog cache (D-049).
 
 - **Ingest**: inserts the layer (private, live mode) and its starting style through the shared SQL function `karta.register_layer(...)` (D-058), and marks the upload done. A re-ingest bumps the layer's revision instead; it comes in a later milestone (D-061).
-- **Build**: inserts the `builds` row and swaps `layers.current_build_id`.
+- **Build**: inserts the `builds` row, marks the previous build superseded, and sets `layers.current_build_id` and `mode = 'published'`, without bumping the revision. NOTIFY `{"entity": "layer", "id": ..., "action": "update"}` (D-078).
 - **Sprite build**: sets the sprite set's `storage_prefix` and bumps its `revision`. NOTIFY `{"entity": "sprite_set", "id": ..., "action": "update"}`.
 - **Glyph build**: sets the font's `name`, `status = 'ready'` and `storage_prefix`. NOTIFY `{"entity": "font", "id": ..., "action": "update"}`.
 - The starting styles, one per geometry type, are JSON files in the shared schemas package, the same files `karta-app` reads.
@@ -84,6 +84,20 @@ Notes:
   - Each batch is one statement in its own transaction: it picks at most 5,000 matching rows by `ctid`, deletes them and counts them per layer. The loop ends with the first batch that deletes fewer. A tile stored again meanwhile has a new `ctid`, so it is skipped.
   - Between batches the job row is checked, so a cancel stops the run; tiles already deleted stay deleted. The result is `{deleted, layers}`, the number of tiles and of layers that lost tiles.
   - `scope: "all"` without a layer fails the job. `karta_worker` has only `SELECT` and `DELETE` on `tile_cache`.
+- How the vector tile build is built (Milestone 7, `tasks/vector_tile_build.py`):
+  - Hatchet task `vector_tile_build`, concurrency key `input.layer_id` (one build per layer, round robin), no retries. Its time limit is `KARTA_BUILD_TIMEOUT_SECONDS` (default 2 hours, at least 60), also Hatchet's execution timeout; the tools stop a minute earlier so the task can record the failure.
+  - It checks the layer (a vector layer from a table or an upload) and the zoom range: `min_zoom` is the layer's, and the payload's `max_zoom` must lie between it and `min(layer max zoom, 16)`.
+  - Export: one `SELECT` composed with `psycopg.sql` (quoted identifiers only, rule 14), run first with `LIMIT 0` as the worker's role, so a missing grant fails at once with "The worker cannot read <schema>.<table>. The database owner must grant SELECT on it to karta_worker." Then `ogr2ogr -if PostgreSQL -f GeoJSONSeq` writes it to a temp dir, with `PGOPTIONS` adding `TimeZone=UTC` and `-lco AUTODETECT_JSON_STRINGS=NO`. Rows without geometry, or with an empty one, are left out.
+  - What goes in matches live tiles: the registered attributes by name; an integer primary key as the feature id (exported as `__karta_fid` and given to tippecanoe with `--use-attribute-for-id`), not repeated as a property; smallint, integer, bigint, real, double precision, boolean and text-like columns with their own type; every other type through its text output (`::text`: numeric `12.50`, dates, uuid, arrays), json and jsonb as their JSON text, timestamps in UTC. The geometry is `ST_Force2D(ST_Transform(geom, 4326))`.
+  - tippecanoe: `--layer=<slug> --minimum-zoom=<min> --maximum-zoom=<max> --drop-densest-as-needed --extend-zooms-if-still-dropping --force`, reading in parallel, with `--json-progress` on stderr. Progress: export up to 30 %, tippecanoe up to 90 %, then the upload.
+  - The PMTiles v3 header (`karta_worker/pmtiles.py`) gives the zoom range and bounds stored in the `builds` row. With `--extend-zooms-if-still-dropping` the file's maximum zoom can be above the requested one; the row records the file's.
+  - The file goes to `builds/<layer id>/<build id>.pmtiles` (a new uuid, rule 7) with multipart upload. The completing transaction locks the layer row, inserts the build, supersedes the previous one, points the layer at the new one with `mode = 'published'`, notifies and completes the job. Result `{build_id, size, min_zoom, max_zoom, features}`.
+  - A failure or cancel deletes the uploaded file (best effort) and changes nothing in the catalog; temp files are always removed.
+- How the cleanup is built (Milestone 7, `tasks/cleanup.py`, D-081):
+  - Hatchet task `cleanup` on the cron in `KARTA_CLEANUP_CRON` (default `0 * * * *`, `off` for none, same rules as the sweep's). One run at a time; a run due while one is going is dropped. It inserts its own job row (type `cleanup`, payload `{job_id}`, no layer) and is not retried from the API.
+  - First, superseded builds older than `KARTA_BUILD_GRACE_PERIOD` that no layer points at: the file is deleted, then the row, each in a short step. Then orphaned files: objects under `builds/` named `<layer id>/<build id>.pmtiles` with no `builds` row, whose last-modified time is older than the grace period. Keys of any other shape are logged and kept.
+  - The job row is checked before each item, so a cancel stops the run. Result `{deleted_builds, deleted_orphans, bytes}`, bytes being the sizes of the deleted files.
+  - `KARTA_BUILD_GRACE_PERIOD` takes `<n>s`, `<n>m`, `<n>h`, `<n>d` or plain seconds (default `24h`). The worker refuses to start when it is shorter than `KARTA_CATALOG_TTL_SECONDS` (default 60) or `KARTA_SIGNED_URL_TTL_SECONDS` (default 300, 60 to 3600); Compose passes both to the worker.
 - Vector ingest never creates tables in the user's schemas or in `karta` (D-048).
 - Vector ingest (D-059):
   - It accepts GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile. Only those GDAL drivers may open an upload; VRT and other drivers that reference other files or URLs are refused, network access is off, and each run has a timeout.
@@ -172,4 +186,5 @@ flowchart TB
   ```
 
 - The fixtures in `tests/fixtures` are a few KB each; `tests/fixtures/make_fixtures.sh` rebuilds them.
+- The build tests (`test_build_integration.py`) use the same flags and need tippecanoe; they make their own schema and table, grant them to `karta_worker` as a database owner would, and drop them again. The cleanup tests (`test_cleanup_integration.py`) need only PostgreSQL and storage (`KARTA_TEST_ADMIN_DATABASE_URL`, `KARTA_TEST_STORAGE=true`), so they also run on the host.
 - The sprite and glyph integration tests (`test_assets_integration.py`) use the same flag and need spreet and build_pbf_glyphs. Their fixtures are two small SVG icons and three tiny TrueType fonts written by `tests/fixtures/make_test_fonts.py`: "Karta Test Regular", one named "Noto Sans Regular" for the clash, and a corrupt one.

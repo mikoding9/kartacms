@@ -34,6 +34,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal, Protocol
 
 from karta_worker.storage import Storage
 
@@ -42,6 +43,7 @@ log = logging.getLogger(__name__)
 __all__ = [
     "CREDENTIAL_OPTIONS",
     "ProgressParser",
+    "ProgressReader",
     "ToolCancelled",
     "ToolFailed",
     "ToolResult",
@@ -115,6 +117,14 @@ def tool_environment(
             env[name] = value
     env.update(extra or {})
     return env
+
+
+class ProgressReader(Protocol):
+    """Reads a tool's output as it comes; ``value`` is the latest progress (0..1) or None."""
+
+    value: float | None
+
+    def feed(self, text: str) -> float | None: ...
 
 
 class ProgressParser:
@@ -191,16 +201,19 @@ def run_tool(
     should_stop: Callable[[], bool] | None = None,
     poll: float = 0.5,
     check: bool = True,
+    parser: ProgressReader | None = None,
+    progress_stream: Literal["stdout", "stderr"] = "stdout",
 ) -> ToolResult:
-    """Run a tool, stream its stdout for progress, and enforce the timeout.
+    """Run a tool, stream its output for progress, and enforce the timeout.
 
     ``should_stop`` is called about every ``poll`` seconds; when it returns True
     the tool is killed and :class:`ToolCancelled` raised. ``on_progress`` gets
-    the latest ``-progress`` value. With ``check``, a non-zero exit raises
-    :class:`ToolFailed`.
+    the latest progress value: GDAL's ``-progress`` on stdout by default, or
+    what ``parser`` reads from ``progress_stream``. With ``check``, a non-zero
+    exit raises :class:`ToolFailed`.
     """
     tool = os.path.basename(args[0])
-    parser = ProgressParser()
+    parser = parser if parser is not None else ProgressParser()
     out: list[str] = []
     err: list[str] = []
     err_size = 0
@@ -209,11 +222,14 @@ def run_tool(
     def on_out(text: str) -> None:
         with lock:
             out.append(text)
-            parser.feed(text)
+            if progress_stream == "stdout":
+                parser.feed(text)
 
     def on_err(text: str) -> None:
         nonlocal err_size
         with lock:
+            if progress_stream == "stderr":
+                parser.feed(text)
             if err_size < STDERR_LIMIT:
                 err.append(text[: STDERR_LIMIT - err_size])
                 err_size += len(text)

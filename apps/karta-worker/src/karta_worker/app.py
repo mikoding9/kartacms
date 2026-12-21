@@ -8,12 +8,14 @@ from hatchet_sdk import Hatchet
 
 from karta_worker import tools
 from karta_worker.tasks import (
+    cleanup,
     drop_uploaded_table,
     glyph_build,
     noop,
     sprite_build,
     tile_cache_purge,
     vector_ingest,
+    vector_tile_build,
 )
 
 
@@ -23,6 +25,14 @@ def main(argv: list[str] | None = None) -> None:
 
     if args == ["--check-tools"]:
         sys.exit(0 if tools.check() else 1)
+
+    # Refuse to start with a grace period that a cached catalog or a signed URL
+    # could outlive (D-052, D-081), or with a schedule Hatchet would reject.
+    try:
+        cleanup.check_settings()
+        vector_tile_build.build_timeout_seconds()
+    except ValueError as e:
+        sys.exit(f"karta-worker cannot start: {e}")
 
     if not os.environ.get("HATCHET_CLIENT_TOKEN"):
         sys.exit(
@@ -38,6 +48,8 @@ def main(argv: list[str] | None = None) -> None:
         *sprite_build.register(hatchet),
         *glyph_build.register(hatchet),
         *tile_cache_purge.register(hatchet),
+        *vector_tile_build.register(hatchet),
+        *cleanup.register(hatchet),
     ]
     worker = hatchet.worker("karta-worker", workflows=workflows)
     worker.start()

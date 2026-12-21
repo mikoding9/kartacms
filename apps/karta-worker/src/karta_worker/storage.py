@@ -14,9 +14,9 @@ settings.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import urlsplit
@@ -35,6 +35,7 @@ __all__ = [
     "StorageConfigError",
     "StorageKeyError",
     "StorageSettings",
+    "StoredObject",
 ]
 
 # S3 requires every part of a multipart upload except the last to be at least 5 MiB.
@@ -126,6 +127,16 @@ class StorageSettings:
                 "KARTA_PUBLIC_STORAGE_URL", required("KARTA_PUBLIC_STORAGE_URL"), allow_path=True
             ),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class StoredObject:
+    """One object from :meth:`Storage.list`."""
+
+    key: str
+    """Relative to the storage prefix."""
+    size: int
+    last_modified: datetime
 
 
 def _check_key(key: str) -> str:
@@ -241,6 +252,25 @@ class Storage:
     def delete(self, key: str) -> None:
         """Delete ``key``. Deleting a missing key is not an error."""
         obstore.delete(self._store, self.full_key(key))
+
+    def list(self, prefix: str) -> Iterator[StoredObject]:
+        """The objects whose key starts with ``prefix`` (relative to the storage prefix).
+
+        ``prefix`` names a "directory" and ends with ``/``, e.g. ``builds/``.
+        Keys come back relative to the storage prefix, like every key here.
+        """
+        if not prefix.endswith("/"):
+            raise StorageKeyError(f'list prefix must end with "/": {prefix!r}')
+        full = self.full_key(prefix[:-1]) + "/"
+        strip = len(self.settings.prefix)
+        for chunk in obstore.list(self._store, prefix=full, chunk_size=1000):
+            for meta in chunk:
+                path = str(meta["path"])
+                if not path.startswith(full):  # pragma: no cover (the store filtered)
+                    continue
+                yield StoredObject(
+                    key=path[strip:], size=int(meta["size"]), last_modified=meta["last_modified"]
+                )
 
     # --- Pre-signed URLs ------------------------------------------------------
 
