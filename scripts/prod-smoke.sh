@@ -21,6 +21,11 @@
 #                         dropped (M2). `multipart` uploads a file just over the
 #                         multipart threshold (about 70 MiB).
 #   SMOKE_JOB_TIMEOUT     Seconds to wait for each job (default 180).
+#   SMOKE_MAPS            `true` (default) or `false`: with an upload check, make a
+#                         map of the uploaded layer, save it with an opacity and a
+#                         view, fetch its assembled style, check a stale save is
+#                         refused, and delete the map (M4). Also checks a raster
+#                         basemap URL without {z}/{x}/{y} is refused.
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -47,6 +52,8 @@ smoke_table="${SMOKE_TABLE:-}"
 smoke_upload="${SMOKE_UPLOAD:-single}"
 job_timeout="${SMOKE_JOB_TIMEOUT:-180}"
 smoke_assets="${SMOKE_ASSETS:-true}"
+smoke_maps="${SMOKE_MAPS:-true}"
+case "$smoke_maps" in true | false) ;; *) die "SMOKE_MAPS must be true or false" ;; esac
 case "$smoke_assets" in true | false) ;; *) die "SMOKE_ASSETS must be true or false" ;; esac
 case "$smoke_upload" in single | multipart | both | none) ;; *) die "SMOKE_UPLOAD must be single, multipart, both or none" ;; esac
 ready_timeout="${SMOKE_READY_TIMEOUT:-60}"
@@ -123,6 +130,7 @@ why() {
 
 layer_id=""
 layer_deleted=false
+map_id="" # the map made by the map check
 sprite_set_id="" # the sprite set made by the asset checks
 sprite_set_slug=""
 upload_layers=() # layers made by the upload checks, deleted at the end if still there
@@ -140,6 +148,11 @@ cleanup() {
       "$app/api/layers/$id" || true
     echo "info  cleanup: attempted to delete upload layer $id"
   done
+  if [[ -n "$map_id" ]]; then
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/maps/$map_id" || true
+    echo "info  cleanup: attempted to delete the smoke-test map"
+  fi
   if [[ -n "$sprite_set_id" ]]; then
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
       "$app/api/sprite-sets/$sprite_set_id" || true
@@ -585,6 +598,7 @@ PY
   fi
 
   [[ "$mode" == single && "$smoke_assets" == true ]] && style_check "$layer" "$slug"
+  [[ "$mode" == single && "$smoke_maps" == true ]] && map_check "$layer" "$slug"
 
   code="$(req DELETE "$app/api/layers/$layer" -b "$jar" -H "Origin: $app")"
   if [[ "$code" != 204 ]]; then
@@ -741,6 +755,76 @@ style_check() {
     ok "style: deleted"
   else
     fail "style: delete ($(why "$code"))"
+  fi
+}
+
+# --- 9. Maps (M4) ---------------------------------------------------------------------
+# map_check LAYER_ID SLUG: a map of the layer, saved, assembled and deleted.
+map_check() {
+  local layer="$1" slug="$2" code map_slug revision token body_put
+  code="$(req POST "$app/api/basemaps" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d '{"name":"smoke-bad","type":"raster_tiles","url":"https://tiles.invalid/tile.png"}')"
+  if [[ "$code" == 400 || "$code" == 422 ]]; then
+    ok "maps: a raster basemap URL without {z}/{x}/{y} is refused ($code)"
+  else
+    fail "maps: a raster basemap URL without placeholders answered ($(why "$code"))"
+    [[ "$code" == 201 ]] && req DELETE "$app/api/basemaps/$(json 'd["basemap"]["id"]')" -b "$jar" -H "Origin: $app" >/dev/null
+  fi
+
+  code="$(req POST "$app/api/maps" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"title\":\"Smoke map $(date +%s)\",\"layerIds\":[\"$layer\"]}")"
+  map_id="$(json 'd["map"]["id"]' || true)"
+  map_slug="$(json 'd["map"]["slug"]' || true)"
+  revision="$(json 'd["map"]["revision"]' || true)"
+  if [[ "$code" == 201 && -n "$map_id" && "$(json 'len(d["map"]["layers"]) == 1' || true)" == true ]]; then
+    ok "maps: map $map_slug created with the layer"
+  else
+    fail "maps: POST /api/maps ($(why "$code"))"
+    return
+  fi
+
+  body_put="{\"revision\":$revision,\"slug\":\"$map_slug\",\"title\":\"Smoke map\",\"description\":null,\"basemapId\":null,\"noBasemap\":true,\"view\":{\"center\":[106.8,-6.2],\"zoom\":9,\"bearing\":0,\"pitch\":0},\"layers\":[{\"layerId\":\"$layer\",\"styleId\":null,\"visible\":true,\"opacity\":0.5}]}"
+  code="$(req PUT "$app/api/maps/$map_id" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d "$body_put")"
+  if [[ "$code" == 200 && "$(json 'd["map"]["revision"] > int(a[0])' "$revision" || true)" == true ]]; then
+    ok "maps: saved with an opacity and a view, revision bumped"
+  else
+    fail "maps: PUT /api/maps/$map_id ($(why "$code"))"
+  fi
+  code="$(req PUT "$app/api/maps/$map_id" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d "$body_put")"
+  if [[ "$code" == 409 && "$(json 'd["error"]' || true)" == map_changed ]]; then
+    ok "maps: a save from a stale revision is refused (409 map_changed)"
+  else
+    fail "maps: a stale save answered ($(why "$code"))"
+  fi
+
+  code="$(req GET "$app/pub/maps/$map_slug/style.json")"
+  if [[ "$code" == 401 || "$code" == 404 ]]; then
+    ok "maps: anonymous map style of the private map refused ($code)"
+  else
+    fail "maps: anonymous map style answered HTTP $code"
+  fi
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  code="$(req GET "$app/pub/maps/$map_slug/style.json" -H "Authorization: Bearer $token")"
+  unset token
+  if [[ "$code" == 200 && "$(json '(
+  d["name"] == "Smoke map"
+  and d["zoom"] == 9 and d["center"] == [106.8, -6.2]
+  and d["metadata"]["karta:basemapStatus"] == "none"
+  and [l["slug"] for l in d["metadata"]["karta:layers"]] == [a[0]]
+  and all(0 < l["paint"].get(l["type"] + "-opacity", 1) <= 0.5 for l in d["layers"]
+          if l["id"].startswith("karta:") and l["type"] in ("circle", "fill", "line")))' "$slug" || true)" == true ]]; then
+    ok "maps: the assembled map style has the layer at the map opacity, the view and no basemap"
+  else
+    fail "maps: /pub/maps/$map_slug/style.json (HTTP $code; $(json '[(l["id"], l.get("paint")) for l in d.get("layers", [])][:3]' || echo 'not JSON'))"
+  fi
+
+  code="$(req DELETE "$app/api/maps/$map_id" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" == 204 ]]; then
+    map_id=""
+    ok "maps: deleted"
+  else
+    fail "maps: delete ($(why "$code"))"
   fi
 }
 
