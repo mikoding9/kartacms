@@ -95,8 +95,9 @@ jobs:
         run: pnpm codegen:check
 
   ogc-conformance:
-    name: OGC API - Tiles conformance (official test suite)
+    name: OGC API - Tiles and Features conformance (official test suites)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       KARTA_POSTGRES_SUPERUSER_PASSWORD: ci-superuser
       KARTA_OWNER_DB_PASSWORD: ci-owner
@@ -119,6 +120,11 @@ jobs:
       KARTA_TILE_TOKEN_SECRET: ci-tile-token-secret-for-conformance-0000
       KARTA_ADMIN_EMAIL: admin@example.com
       KARTA_ADMIN_PASSWORD: ci-admin-password
+      # The all role needs Hatchet settings to start, but no job is enqueued here:
+      # an unsigned placeholder token (tenant, addresses) and a closed port.
+      HATCHET_CLIENT_TOKEN: eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDAiLCJzZXJ2ZXJfdXJsIjoiaHR0cDovLzEyNy4wLjAuMToxIiwiZ3JwY19icm9hZGNhc3RfYWRkcmVzcyI6IjEyNy4wLjAuMToxIn0.x
+      HATCHET_CLIENT_HOST_PORT: 127.0.0.1:1
+      HATCHET_CLIENT_TLS_STRATEGY: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -137,15 +143,8 @@ jobs:
             -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" karta-postgres
           for _ in $(seq 1 60); do docker exec pg pg_isready -U postgres -d karta && break; sleep 1; done
       - run: pnpm --filter @karta/server db:migrate
-      - name: A user table to publish (created by the database owner)
-        run: |
-          docker exec -i pg psql -v ON_ERROR_STOP=1 -U postgres -d karta <<'SQL'
-          CREATE TABLE public.ci_points (id integer PRIMARY KEY, name text, geom geometry(Point, 4326) NOT NULL);
-          INSERT INTO public.ci_points VALUES (1, 'a', 'SRID=4326;POINT(10 50)'), (2, 'b', 'SRID=4326;POINT(-70 -20)');
-          ANALYZE public.ci_points;
-          GRANT USAGE ON SCHEMA public TO karta_app;
-          GRANT SELECT ON public.ci_points TO karta_app;
-          SQL
+      - name: User tables to publish (created by the database owner)
+        run: docker exec -i pg psql -v ON_ERROR_STOP=1 -U postgres -d karta < scripts/ogc-conformance-fixture.sql
       - name: Start karta-app
         run: |
           echo "127.0.0.1 host.docker.internal" | sudo tee -a /etc/hosts
@@ -153,21 +152,33 @@ jobs:
           nohup node apps/karta-app/server/dist/main.js > karta-app.log 2>&1 &
           for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8787/ogc/ >/dev/null && break; sleep 1; done
           curl -sf http://127.0.0.1:8787/ogc/ >/dev/null
-      - name: Register the table as a public layer
+      - name: Register the tables as public layers, with their time attributes
+        id: register
         run: |
           api=http://host.docker.internal:8787/api
           curl -sf -c jar -H "Origin: $KARTA_PUBLIC_APP_URL" -H 'Content-Type: application/json' \
             -d "{\"email\":\"$KARTA_ADMIN_EMAIL\",\"password\":\"$KARTA_ADMIN_PASSWORD\"}" "$api/auth/sign-in/email" >/dev/null
-          layer=$(curl -sf -b jar -H "Origin: $KARTA_PUBLIC_APP_URL" -H 'Content-Type: application/json' \
-            -d '{"schema":"public","table":"ci_points"}' "$api/layers")
-          id=$(jq -r .layer.id <<<"$layer"); slug=$(jq -r .layer.slug <<<"$layer")
-          curl -sf -b jar -H "Origin: $KARTA_PUBLIC_APP_URL" -H 'Content-Type: application/json' \
-            -X PATCH -d '{"visibility":"public"}' "$api/layers/$id" >/dev/null
-          echo "OGC_SLUG=$slug" >> "$GITHUB_ENV"
+          for spec in "conf_places observed" "conf_areas updated"; do
+            read -r table time <<<"$spec"
+            layer=$(curl -sf -b jar -H "Origin: $KARTA_PUBLIC_APP_URL" -H 'Content-Type: application/json' \
+              -d "{\"schema\":\"public\",\"table\":\"$table\"}" "$api/layers")
+            id=$(jq -r .layer.id <<<"$layer")
+            curl -sf -b jar -H "Origin: $KARTA_PUBLIC_APP_URL" -H 'Content-Type: application/json' \
+              -X PATCH -d "{\"visibility\":\"public\",\"timeAttribute\":\"$time\"}" "$api/layers/$id" >/dev/null
+            if [[ "$table" == conf_places ]]; then
+              echo "OGC_SLUG=$(jq -r .layer.slug <<<"$layer")" >> "$GITHUB_ENV"
+            fi
+          done
       - name: Run the OGC API - Tiles conformance suite
         run: |
           OGC_TILE_URL_TEMPLATE="http://host.docker.internal:8787/ogc/collections/$OGC_SLUG/tiles/WebMercatorQuad/{tileMatrix}/{tileRow}/{tileCol}" \
-            scripts/ogc-conformance.sh http://host.docker.internal:8787/ogc ogc-conformance-results
+            scripts/ogc-conformance.sh http://host.docker.internal:8787/ogc ogc-conformance-results/tiles
+      # Runs even when the Tiles suite failed, so one run reports both.
+      - name: Run the OGC API - Features conformance suite
+        if: ${{ !cancelled() && steps.register.outcome == 'success' }}
+        run: |
+          OGC_ETS_SUITE=features \
+            scripts/ogc-conformance.sh http://host.docker.internal:8787/ogc ogc-conformance-results/features
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
