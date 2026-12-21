@@ -74,8 +74,10 @@ The worker writes the catalog rows for what it produces, in the same transaction
 
 Notes:
 
-- The purge should collapse bursts of edits into one run per layer (a per-layer concurrency or de-duplication key).
-- The scheduled sweep is the safety net for purges that were dropped or never enqueued.
+- Tile-cache purge (D-076):
+  - Each run is a job of type `tile_cache_purge`. `karta-app` enqueues one per layer after a cached layer's revision is bumped, when the layer leaves cached mode, and when an admin empties its cache; it skips the enqueue when that layer already has a queued purge. Hatchet runs one purge per layer at a time.
+  - A purge deletes tiles of old revisions, tiles past their layer's maximum age, and all tiles of layers that are no longer cached or no longer exist. Emptying a cache deletes all of a layer's tiles. Deletes run in batches of 5,000 rows.
+  - The sweep covers all layers on the schedule in `KARTA_TILE_CACHE_SWEEP_CRON` (every 15 minutes by default), writing its own job row. It is the safety net for purges that were never enqueued, and it removes the tiles of deleted layers.
 - Vector ingest never creates tables in the user's schemas or in `karta` (D-048).
 - Vector ingest (D-059):
   - It accepts GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile. Only those GDAL drivers may open an upload; VRT and other drivers that reference other files or URLs are refused, network access is off, and each run has a timeout.

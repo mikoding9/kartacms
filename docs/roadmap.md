@@ -60,9 +60,19 @@ Share a map publicly or by key, open it in a viewer page, and read tiles with AP
 5. Admin panel: the Share dialog, badges on the Maps home, Access › API keys.
 6. CI and the prod smoke test cover sharing.
 
+## Milestone 6: cached mode and the tile-cache purge
+
+Cache a layer's tiles in PostgreSQL, rebuilt after the layer's maximum age, and purge old tiles in the worker (D-074 to D-076).
+
+1. The unlogged tile cache table and its grants.
+2. The cached tile engine: lookup and store in the same statement as the revision; 304 from the stored ETag.
+3. The layer API: mode and maximum age, cache statistics, emptying the cache, purges enqueued after changes.
+4. The worker's purge task and its scheduled sweep.
+5. Admin panel: the Publishing tab, the mode in the Layers list, maintenance jobs hidden in Jobs.
+6. CI and the prod smoke test cover the cache.
+
 ## Then, in rough order
 
-- The cached mode with its maximum age, and the purge task.
 - Published mode: PMTiles builds, COG, signed URLs, cleanup with its grace period (D-052). Dropping row rules on the switch to cached or published, failing closed (D-043, D-055).
 - Remote layers and the optional proxy.
 - Exports.

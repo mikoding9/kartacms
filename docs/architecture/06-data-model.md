@@ -85,9 +85,9 @@ The layer preview uses the same assembly with the default basemap and one layer.
 | `jobs` | id, type, status (queued, running, succeeded, failed, cancelled), progress, layer_id → layers (optional), upload_id → uploads (optional), payload and result (JSONB), error, attempts, hatchet_run_id, created_by → users, created, started and finished times. The row is inserted before the job is enqueued (D-061) |
 | `uploads` | id, storage_key, filename, size, content type, status (pending, uploaded, processing, done, failed, aborted), multipart upload id, uploaded_by → users, created time. The original file is kept after ingest (D-060) |
 | `exports` | id, layer_id → layers, format, storage_key, expires_at |
-| `tile_cache` (unlogged) | layer_id → layers, revision, z, y, x (together the key), tile (bytes), etag (hash of the bytes), created_at |
+| `tile_cache` (unlogged) | layer_id, revision, z, x, y (together the key), tile (bytes), etag (hash of the bytes), created_at. No foreign key to `layers` (D-075): the purge removes a deleted layer's tiles |
 
-The tile cache is unlogged because tiles can always be regenerated. It is emptied after a crash, which is acceptable for a cache. drizzle-kit cannot declare an unlogged table, so it is created in a hand-written SQL migration. A tile older than its layer's `cache_max_age` is rebuilt on its next request.
+The tile cache is unlogged because tiles can always be regenerated. It is emptied after a crash, which is acceptable for a cache. drizzle-kit cannot declare an unlogged table, so it is created in a hand-written SQL migration. A tile older than its layer's `cache_max_age_seconds` is rebuilt on its next request. A cached layer must have one, from 60 seconds to 30 days (D-074). The table has no size limit (D-075).
 
 ## Diagram: relationships
 

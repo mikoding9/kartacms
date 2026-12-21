@@ -491,3 +491,36 @@ Reason: better-auth's plugin looks keys up and counts usage in the database on e
 - Only the viewer may be framed by other sites; the share dialog offers an `<iframe>` snippet. The admin SPA sends `frame-ancestors 'none'`.
 
 Reason: a viewer for anyone should be light and carry nothing of the admin panel, and a key must not leak through logs.
+
+## Decisions from the Milestone 6 plan
+
+<a id="d-074"></a>
+**D-074. How cached mode behaves. Refines [D-014](#d-014), [D-042](#d-042) and [D-051](#d-051).**
+- Every vector layer from a table or an upload can be cached. Raster and remote layers get their own modes later. Switching mode is an admin action.
+- A cached layer must have a maximum age: 1 hour by default, between 1 minute and 30 days. There is no "forever": D-042 bounds how long an edit made outside kartaCMS can stay hidden. The refresh action still updates at once.
+- Switching mode does not bump the revision, because tile contents do not change. Leaving cached mode enqueues a purge of the layer's tiles. A new maximum age applies at once, since each lookup reads it.
+- When two requests miss the same tile at once, both render it and the last write wins. A lock would add a round trip to every miss.
+- Empty tiles are cached too.
+- Cached tiles keep `no-cache` and the ETag stored with the tile. A matching `If-None-Match` answers 304 from the cache, without rendering. A `max-age` would let browsers and CDNs keep tiles past a refresh.
+- Each tile response says `X-Karta-Cache: hit`, `miss` or `stale` (rebuilt after its maximum age). Live tiles send none.
+
+Reason: the cache must never hide a refresh or outlive the maximum age, and a hit must cost one indexed lookup.
+
+<a id="d-075"></a>
+**D-075. The tile cache table has no foreign key, no size limit and no seeding.**
+- `karta.tile_cache` is unlogged, keyed by layer, revision, z, x and y. It has no foreign key to `layers`, so deleting a layer never waits on a cascade through its tiles; the purge removes them.
+- No global size budget or eviction in version 1. The cache holds only tiles that were requested, and the purge removes old revisions and expired tiles. The admin panel shows the size per layer and can empty a layer's cache.
+- No pre-generation of tiles for a zoom range. Published mode (PMTiles) is the way to build everything ahead of time.
+- Cache statistics are counted from the table when an admin asks, under `statement_timeout`. Nothing is counted per tile request in the database (rule 2).
+
+Reason: a cache of requested tiles stays small enough to watch by hand, and eviction or seeding can come when real installs need them.
+
+<a id="d-076"></a>
+**D-076. The tile-cache purge is a recorded job, per layer and on a schedule.**
+- Each run has a row in `jobs` (rule 8), of type `tile_cache_purge`, with its counts in the result.
+- `karta-app` enqueues a purge for a layer when a cached layer's revision is bumped, when a layer leaves cached mode, and when an admin empties a layer's cache. It does not enqueue one when that layer already has a queued purge. Hatchet runs one purge per layer at a time.
+- The worker also runs a sweep of all layers on a schedule, every 15 minutes by default (`KARTA_TILE_CACHE_SWEEP_CRON`). The sweep writes its own job row. It also removes the tiles of deleted layers.
+- A purge deletes tiles of old revisions, tiles past their layer's maximum age, and all tiles of layers that are no longer cached or no longer exist. Emptying a cache deletes all of the layer's tiles. Deletes run in batches of 5,000 rows, so no long locks are held.
+- The Jobs list hides purge runs by default, behind a "Show maintenance jobs" filter.
+
+Reason: purging only reclaims space (rule 4), so it may lag, but it must be visible and must never block tile requests.

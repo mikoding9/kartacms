@@ -65,14 +65,16 @@ Live is the only mode with row-level rules (D-043).
 ## Mode 2: live with a tile cache
 
 1. The tile engine looks the tile up by layer, z/y/x and the layer's current revision. The revision is read from `karta.layers` in the same statement, so there is no stale-revision window.
-2. **Hit**, and younger than the layer's maximum age: the cached tile goes straight back.
-3. **Miss**, or older than the maximum age: PostGIS runs `ST_AsMVT`, the tile is stored in the cache, then returned.
+2. **Hit**, and younger than the layer's maximum age: the cached tile goes straight back. A request whose `If-None-Match` matches the stored ETag gets a 304 without the bytes.
+3. **Miss**, or older than the maximum age (**stale**): PostGIS runs `ST_AsMVT`, the tile is stored in the cache under the revision read in the same statement, then returned. Empty tiles are stored too.
 
-The ETag is a hash of the tile bytes, stored with the tile.
+The ETag is a hash of the tile bytes, stored with the tile. Responses keep `no-cache`, so clients revalidate every time, and carry `X-Karta-Cache: hit`, `miss` or `stale` (D-074). When two requests miss the same tile at once, both render it and the last write wins.
+
+Every vector layer from a table or an upload can be cached. A cached layer must have a maximum age, from 1 minute to 30 days (1 hour by default). Switching mode does not bump the revision; leaving cached mode enqueues a purge.
 
 The cache is an unlogged table in PostgreSQL. Exactly three things bump the layer revision, in the same transaction as the change: a re-ingest, a change to layer configuration that alters tile contents, and the refresh action (D-051). Old tiles stop being served at once.
 
-The maximum age bounds how long an edit made outside kartaCMS can stay hidden when nobody presses refresh. The purge task only reclaims space. Cached layers have no row rules, so the key is layer + revision + z/y/x.
+The maximum age bounds how long an edit made outside kartaCMS can stay hidden when nobody presses refresh. The purge task only reclaims space (D-076). Cached layers have no row rules, so the key is layer + revision + z/y/x.
 
 ## Mode 3: published PMTiles or COG
 
