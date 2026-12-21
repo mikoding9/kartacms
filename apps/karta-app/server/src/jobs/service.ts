@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { DropUploadedTableJob, NoopJob, VectorIngestJob } from "@karta/job-types";
+import type {
+  DropUploadedTableJob,
+  GlyphBuildJob,
+  NoopJob,
+  SpriteBuildJob,
+  VectorIngestJob,
+} from "@karta/job-types";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -11,9 +17,17 @@ export interface JobPayloads {
   noop: NoopJob;
   vector_ingest: VectorIngestJob;
   drop_uploaded_table: DropUploadedTableJob;
+  sprite_build: SpriteBuildJob;
+  glyph_build: GlyphBuildJob;
 }
 export type JobType = keyof JobPayloads;
-export const JOB_TYPES = ["noop", "vector_ingest", "drop_uploaded_table"] as const;
+export const JOB_TYPES = [
+  "noop",
+  "vector_ingest",
+  "drop_uploaded_table",
+  "sprite_build",
+  "glyph_build",
+] as const;
 export const JOB_STATUSES = schema.jobStatus.enumValues;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 

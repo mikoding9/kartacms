@@ -1,4 +1,4 @@
-import { asc, desc, eq, getTableColumns, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, isNotNull } from "drizzle-orm";
 import pg from "pg";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -13,13 +13,40 @@ import { CATALOG_CHANNEL } from "./notify.js";
  */
 export type CachedLayer = Omit<typeof schema.layers.$inferSelect, "revision">;
 
+/** One stored style of a layer (D-062). */
+export interface CachedStyle {
+  id: string;
+  name: string;
+  spec: LayerStyleSpec;
+}
+
+/** A sprite set with a build (D-063): its sheets are under `storagePrefix`. */
+export interface CachedSpriteSet {
+  id: string;
+  slug: string;
+  revision: number;
+  storagePrefix: string;
+}
+
+/** An uploaded font that is ready (D-064): `<storagePrefix>/<range>.pbf`. */
+export interface CachedFont {
+  name: string;
+  storagePrefix: string;
+}
+
 export interface CatalogSnapshot {
   layersById: ReadonlyMap<string, CachedLayer>;
   layersBySlug: ReadonlyMap<string, CachedLayer>;
   /** Each layer's default style (D-027), by layer id. */
   defaultStyles: ReadonlyMap<string, LayerStyleSpec>;
+  /** All styles of each layer, by layer id: the default first, then by name. */
+  stylesByLayer: ReadonlyMap<string, readonly CachedStyle[]>;
   /** All basemaps, the default first (D-046). */
   basemaps: readonly Basemap[];
+  /** Sprite sets that have a build, by slug. */
+  spriteSets: readonly CachedSpriteSet[];
+  /** Uploaded fonts that are ready, by name. The bundled fonts are on disk. */
+  fonts: readonly CachedFont[];
 }
 
 /** Reads the whole catalog. It is small: one row per layer, role and map. */
@@ -31,16 +58,31 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
     // Only vector layers from tables are served in Milestone 1.
     .where(eq(schema.layers.kind, "vector"));
   const styles = await db
-    .select({ layerId: schema.layers.id, spec: schema.styles.spec })
-    .from(schema.layers)
-    .innerJoin(schema.styles, eq(schema.styles.id, schema.layers.defaultStyleId))
-    .where(isNotNull(schema.layers.defaultStyleId));
+    .select({
+      id: schema.styles.id,
+      layerId: schema.styles.layerId,
+      name: schema.styles.name,
+      spec: schema.styles.spec,
+      defaultStyleId: schema.layers.defaultStyleId,
+    })
+    .from(schema.styles)
+    .innerJoin(schema.layers, eq(schema.layers.id, schema.styles.layerId))
+    .where(eq(schema.layers.kind, "vector"))
+    .orderBy(asc(schema.styles.name), asc(schema.styles.id));
   const defaultStyles = new Map<string, LayerStyleSpec>();
+  const stylesByLayer = new Map<string, CachedStyle[]>();
   for (const s of styles) {
     // A spec that is not a valid layer style is skipped; the style service
     // then falls back to the starting style for the geometry type.
     const parsed = LayerStyleSpec.safeParse(s.spec);
-    if (parsed.success) defaultStyles.set(s.layerId, parsed.data);
+    if (!parsed.success) continue;
+    const isDefault = s.id === s.defaultStyleId;
+    if (isDefault) defaultStyles.set(s.layerId, parsed.data);
+    const list = stylesByLayer.get(s.layerId) ?? [];
+    const entry = { id: s.id, name: s.name, spec: parsed.data };
+    if (isDefault) list.unshift(entry);
+    else list.push(entry);
+    stylesByLayer.set(s.layerId, list);
   }
   const basemaps = await db
     .select({
@@ -53,11 +95,41 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
     })
     .from(schema.basemaps)
     .orderBy(desc(schema.basemaps.isDefault), asc(schema.basemaps.name));
+  const spriteSets = (
+    await db
+      .select({
+        id: schema.spriteSets.id,
+        slug: schema.spriteSets.slug,
+        revision: schema.spriteSets.revision,
+        storagePrefix: schema.spriteSets.storagePrefix,
+      })
+      .from(schema.spriteSets)
+      .where(isNotNull(schema.spriteSets.storagePrefix))
+      .orderBy(asc(schema.spriteSets.slug))
+  ).flatMap((s) => (s.storagePrefix ? [{ ...s, storagePrefix: s.storagePrefix }] : []));
+  const fonts = (
+    await db
+      .select({ name: schema.fonts.name, storagePrefix: schema.fonts.storagePrefix })
+      .from(schema.fonts)
+      .where(
+        and(
+          eq(schema.fonts.status, "ready"),
+          isNotNull(schema.fonts.name),
+          isNotNull(schema.fonts.storagePrefix),
+        ),
+      )
+      .orderBy(asc(schema.fonts.name))
+  ).flatMap((f) =>
+    f.name && f.storagePrefix ? [{ name: f.name, storagePrefix: f.storagePrefix }] : [],
+  );
   return {
     layersById: new Map(rows.map((l) => [l.id, l])),
     layersBySlug: new Map(rows.map((l) => [l.slug, l])),
     defaultStyles,
+    stylesByLayer,
     basemaps,
+    spriteSets,
+    fonts,
   };
 }
 

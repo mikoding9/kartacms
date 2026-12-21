@@ -1,7 +1,7 @@
 /** An error the admin API turns into `{ error, message }` with a 4xx status. */
 export class ApiError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 413 | 415 | 422,
+    readonly status: 400 | 404 | 409 | 413 | 415 | 422 | 503,
     readonly code: string,
     message: string,
   ) {

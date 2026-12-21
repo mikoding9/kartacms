@@ -3,10 +3,12 @@ import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { CachedLayer } from "../catalog/cache.js";
 import { CONFORMS_TO } from "../ogc/landing.js";
-import type { TileAuthResult, TileCatalog, TileEngine, TileTokenService } from "../tiles/types.js";
-import { ogcRoutes } from "./ogc.js";
+import { snapshotOf } from "../testing/catalog.js";
+import type { TileAuthResult, TileEngine, TileTokenService } from "../tiles/types.js";
+import { type OgcCatalog, ogcRoutes } from "./ogc.js";
 
 const BASE = "http://maps.example.test:8080/ogc";
+const PUB = "http://maps.example.test:8080/pub";
 const MVT = "application/vnd.mapbox-vector-tile";
 const OPENAPI = "application/vnd.oai.openapi+json;version=3.0";
 
@@ -87,11 +89,12 @@ const tokens: TileTokenService = {
 };
 
 /** Mounted as src/app.ts does: the route group, then JSON 404s under the prefix. */
-function setup() {
+function setup(snapshotParts: Partial<ReturnType<typeof snapshotOf>> = {}) {
   const layers = new Map([ROADS, SECRET, EMPTY].map((l) => [l.slug, l]));
-  const catalog: TileCatalog = {
-    layerBySlug: async (slug) => layers.get(slug),
-    current: async () => ({ layersBySlug: layers }),
+  const snapshot = snapshotOf({ layersBySlug: layers, ...snapshotParts });
+  const catalog: OgcCatalog = {
+    layerBySlug: async (slug) => snapshot.layersBySlug.get(slug),
+    current: async () => snapshot,
   };
   const renders: [string, number, number, number][] = [];
   const tiles: TileEngine = {
@@ -101,7 +104,17 @@ function setup() {
     },
   };
   const app = new Hono();
-  app.route("/ogc", ogcRoutes({ catalog, tiles, tokens, baseUrl: BASE }));
+  app.route(
+    "/ogc",
+    ogcRoutes({
+      catalog,
+      tiles,
+      tokens,
+      baseUrl: BASE,
+      pubBaseUrl: PUB,
+      bundledFonts: ["Noto Sans Regular"],
+    }),
+  );
   app.all("/ogc", (c) => c.json({ error: "not_found" }, 404));
   app.all("/ogc/*", (c) => c.json({ error: "not_found" }, 404));
   const get = (path: string, headers: Record<string, string> = {}) =>
@@ -632,12 +645,15 @@ describe("tiles", () => {
 
   it("answers a failing render with a JSON 500", async () => {
     const app = new Hono();
-    const catalog: TileCatalog = {
+    const catalog: OgcCatalog = {
       layerBySlug: async () => ROADS,
-      current: async () => ({ layersBySlug: new Map() }),
+      current: async () => snapshotOf(),
     };
     const tiles: TileEngine = { render: () => Promise.reject(new Error("boom")) };
-    app.route("/ogc", ogcRoutes({ catalog, tiles, tokens, baseUrl: BASE }));
+    app.route(
+      "/ogc",
+      ogcRoutes({ catalog, tiles, tokens, baseUrl: BASE, pubBaseUrl: PUB, bundledFonts: [] }),
+    );
     const original = console.error;
     console.error = () => {};
     try {
@@ -687,5 +703,146 @@ describe("CORS", () => {
         "access-control-allow-origin",
       ),
     ).toBe("*");
+  });
+});
+
+describe("OGC API - Styles shape (D-066)", () => {
+  const DEFAULT_ID = "10000000-0000-4000-8000-000000000001";
+  const ALT_ID = "10000000-0000-4000-8000-000000000002";
+  // `default` comes from the layer's pointer, not the order of the list.
+  const ROADS_STYLED = { ...ROADS, defaultStyleId: ALT_ID };
+  const styles = [
+    {
+      id: DEFAULT_ID,
+      name: "Default",
+      spec: { layers: [{ id: "line", type: "line", paint: { "line-color": "#333" } }] },
+    },
+    {
+      id: ALT_ID,
+      name: "Labelled",
+      spec: {
+        layers: [
+          {
+            id: "label",
+            type: "symbol",
+            layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"] },
+          },
+        ],
+      },
+    },
+  ];
+  const styled = () =>
+    setup({
+      layersBySlug: new Map([
+        ["roads", ROADS_STYLED],
+        ["secret", SECRET],
+      ]),
+      stylesByLayer: new Map([
+        [ROADS.id, styles],
+        [SECRET.id, styles],
+      ]),
+      spriteSets: [{ id: "s", slug: "default", revision: 2, storagePrefix: "sprites/s/b" }],
+    });
+
+  it("lists a collection's styles with stylesheet links and the default", async () => {
+    const res = await styled().get("/collections/roads/styles");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      styles: [
+        {
+          id: DEFAULT_ID,
+          title: "Default",
+          links: [
+            {
+              href: `${BASE}/collections/roads/styles/${DEFAULT_ID}?f=mapbox`,
+              rel: "stylesheet",
+              type: "application/vnd.mapbox.style+json",
+              title: "Default",
+            },
+          ],
+        },
+        {
+          id: ALT_ID,
+          title: "Labelled",
+          links: [
+            {
+              href: `${BASE}/collections/roads/styles/${ALT_ID}?f=mapbox`,
+              rel: "stylesheet",
+              type: "application/vnd.mapbox.style+json",
+              title: "Labelled",
+            },
+          ],
+        },
+      ],
+      default: ALT_ID,
+      links: [
+        {
+          href: `${BASE}/collections/roads/styles`,
+          rel: "self",
+          type: "application/json",
+          title: "Styles",
+        },
+      ],
+    });
+  });
+
+  it("returns one style as a MapLibre style with no basemap, our sprite and glyphs", async () => {
+    for (const query of ["?f=mapbox", ""]) {
+      const res = await styled().get(`/collections/roads/styles/${ALT_ID}${query}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/vnd.mapbox.style+json");
+      const style = (await res.json()) as Record<string, unknown> & {
+        layers: { id: string }[];
+        sources: Record<string, { tiles: string[] }>;
+      };
+      expect(style.layers.map((l) => l.id)).toEqual(["karta:roads:label"]);
+      expect(style.sources["karta:roads"]?.tiles).toEqual([
+        `${BASE}/collections/roads/tiles/WebMercatorQuad/{z}/{y}/{x}`,
+      ]);
+      expect(style.sprite).toEqual([
+        { id: "karta-default", url: `${PUB}/sprites/default/2/sprite` },
+      ]);
+      expect(style.glyphs).toBe(`${PUB}/fonts/{fontstack}/{range}.pbf`);
+      expect(style.metadata).toMatchObject({
+        "karta:basemap": null,
+        "karta:fonts": ["Noto Sans Regular"],
+      });
+    }
+  });
+
+  it("echoes a query token into the tile URL", async () => {
+    const res = await styled().get(`/collections/secret/styles/${DEFAULT_ID}?token=admin`);
+    const style = (await res.json()) as { sources: Record<string, { tiles: string[] }> };
+    expect(style.sources["karta:secret"]?.tiles[0]).toBe(
+      `${BASE}/collections/secret/tiles/WebMercatorQuad/{z}/{y}/{x}?token=admin`,
+    );
+    expect(res.headers.get("cache-control")).toBe("private, no-cache");
+  });
+
+  it("refuses other encodings, unknown styles and unreadable layers", async () => {
+    const { get } = styled();
+    expect((await get(`/collections/roads/styles/${ALT_ID}?f=sld10`)).status).toBe(400);
+    expect((await get("/collections/roads/styles/nope")).status).toBe(404);
+    expect((await get("/collections/secret/styles")).status).toBe(404);
+    expect((await get(`/collections/secret/styles/${DEFAULT_ID}`)).status).toBe(404);
+    expect((await get("/collections/secret/styles", bearer("bad"))).status).toBe(401);
+    expect((await get("/collections/secret/styles", bearer("admin"))).status).toBe(200);
+  });
+
+  it("links each collection to its styles, and declares the Styles classes", async () => {
+    const body = (await (await styled().get("/collections/roads")).json()) as { links: Link[] };
+    expect(rel(body.links, "http://www.opengis.net/def/rel/ogc/1.0/styles")).toEqual([
+      {
+        href: `${BASE}/collections/roads/styles`,
+        rel: "http://www.opengis.net/def/rel/ogc/1.0/styles",
+        type: "application/json",
+        title: "Styles",
+      },
+    ]);
+    const conf = (await (await styled().get("/conformance")).json()) as { conformsTo: string[] };
+    expect(conf.conformsTo).toContain("http://www.opengis.net/spec/ogcapi-styles-1/0.0/conf/core");
+    expect(conf.conformsTo).toContain(
+      "http://www.opengis.net/spec/ogcapi-styles-1/0.0/conf/mapbox-styles",
+    );
   });
 });

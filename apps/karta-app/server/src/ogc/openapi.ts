@@ -40,6 +40,7 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
       { name: "Tile matrix sets", description: "The tiling schemes the API supports." },
       { name: "Collections", description: "The layers available from this API." },
       { name: "Vector tiles", description: "Tilesets and tiles of each collection." },
+      { name: "Styles", description: "The styles of each collection (read-only)." },
     ],
     paths: {
       "/": {
@@ -238,6 +239,49 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
           },
         },
       },
+      "/collections/{collectionId}/styles": {
+        get: {
+          tags: ["Styles"],
+          summary: "Styles of a collection",
+          description:
+            "The layer's styles, shaped like the OGC API - Styles draft, with the default.",
+          operationId: "collection.getStyles",
+          security: optionalAuth,
+          parameters: [ref("parameters", "collectionId"), ref("parameters", "token")],
+          responses: {
+            "200": {
+              description: "The styles.",
+              content: { "application/json": { schema: { type: "object" } } },
+            },
+            "401": ref("responses", "Unauthorized"),
+            "404": ref("responses", "NotFound"),
+          },
+        },
+      },
+      "/collections/{collectionId}/styles/{styleId}": {
+        get: {
+          tags: ["Styles"],
+          summary: "A style of a collection",
+          description: "The layer drawn with this style, as a MapLibre style with no basemap.",
+          operationId: "collection.getStyle",
+          security: optionalAuth,
+          parameters: [
+            ref("parameters", "collectionId"),
+            ref("parameters", "styleId"),
+            ref("parameters", "f-style"),
+            ref("parameters", "token"),
+          ],
+          responses: {
+            "200": {
+              description: "The style.",
+              content: { "application/vnd.mapbox.style+json": { schema: { type: "object" } } },
+            },
+            "400": ref("responses", "BadRequest"),
+            "401": ref("responses", "Unauthorized"),
+            "404": ref("responses", "NotFound"),
+          },
+        },
+      },
     },
     components: {
       securitySchemes: {
@@ -261,6 +305,20 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
           required: true,
           description: "The collection (layer) identifier.",
           schema: { type: "string" },
+        },
+        styleId: {
+          name: "styleId",
+          in: "path",
+          required: true,
+          description: "The style identifier.",
+          schema: { type: "string" },
+        },
+        "f-style": {
+          name: "f",
+          in: "query",
+          required: false,
+          description: "The style encoding. Only `mapbox` (a MapLibre style) is offered.",
+          schema: { type: "string", enum: ["mapbox"] },
         },
         tileMatrixSetId: {
           name: "tileMatrixSetId",

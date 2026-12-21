@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type AppOptions, createApp } from "./app.js";
 import type { CurrentUser } from "./auth/guard.js";
+import { noBundledGlyphs, snapshotOf, unusedService } from "./testing/catalog.js";
 import { createTileTokenService } from "./tiles/token.js";
 
 const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
@@ -25,25 +26,25 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
     pub: {
       catalog: {
         listening: true,
-        current: async () => ({
-          layersById: new Map(),
-          layersBySlug: new Map(),
-          defaultStyles: new Map(),
-          basemaps: [],
-        }),
+        current: async () => snapshotOf(),
       },
       tokens,
       basemapStyles: { get: async () => undefined },
       ogcBaseUrl: "http://localhost:5173/ogc",
+      pubBaseUrl: "http://localhost:5173/pub",
+      glyphs: noBundledGlyphs,
+      storage: { get: unused },
     },
     ogc: {
       catalog: {
         layerBySlug: async () => undefined,
-        current: async () => ({ layersBySlug: new Map() }),
+        current: async () => snapshotOf(),
       },
       tiles: { render: unused },
       tokens,
       baseUrl: "http://localhost:5173/ogc",
+      pubBaseUrl: "http://localhost:5173/pub",
+      bundledFonts: [],
     },
     api: {
       registry: {
@@ -85,6 +86,9 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
       },
       publicAppUrl: "http://localhost:5173",
       tokens,
+      styles: unusedService(),
+      spriteSets: unusedService(),
+      fonts: unusedService(),
     },
   });
 }

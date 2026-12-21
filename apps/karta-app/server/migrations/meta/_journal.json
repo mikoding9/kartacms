@@ -57,6 +57,13 @@
       "when": 1797830408469,
       "tag": "0007_map_assets_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797831778602,
+      "tag": "0008_style_name_unique",
+      "breakpoints": true
     }
   ]
 }

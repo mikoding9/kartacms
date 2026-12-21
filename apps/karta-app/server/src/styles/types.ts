@@ -32,11 +32,29 @@ export type BaseStyle =
   /** No basemap, or it could not be fetched. */
   | { kind: "none"; reason?: "not_requested" | "unavailable" };
 
+/** A MapLibre multi-sprite entry. */
+export interface SpriteEntry {
+  id: string;
+  url: string;
+}
+
+/** kartaCMS's own sprites and glyphs, added to every assembled style (D-063, D-064). */
+export interface StyleAssets {
+  /** One entry per built sprite set: `karta-<slug>`. */
+  sprites: SpriteEntry[];
+  /** kartaCMS's glyph URL template, used when the base has no glyphs. */
+  glyphs: string;
+  /** Font-stack names kartaCMS serves: the bundled fonts and the ready uploaded ones. */
+  fonts: readonly string[];
+}
+
 export interface AssembleInput {
   name: string;
   base: BaseStyle;
   /** Drawn in this order, above the basemap. */
   layers: StyledLayer[];
+  /** Sprites, glyphs and fonts; omitted, the style gets none of kartaCMS's own. */
+  assets?: StyleAssets | undefined;
 }
 
 /** Remote basemap styles, cached in memory. */

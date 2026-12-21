@@ -16,5 +16,10 @@ export function createDb(url: string, statementTimeout: string): Db {
     options: `-c statement_timeout=${statementTimeout} -c TimeZone=UTC`,
     application_name: "karta-app",
   });
+  // An idle connection the server ends (a restart, a failover) is reported here;
+  // without a listener it would crash the process. The pool replaces it on the next query.
+  pool.on("error", (err) => {
+    console.warn(`database: idle connection closed: ${err.message}`);
+  });
   return drizzle(pool, { schema, casing: "snake_case" });
 }

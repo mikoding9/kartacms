@@ -19,6 +19,8 @@ const PATHS = [
   "/collections/{collectionId}",
   "/collections/{collectionId}/tiles",
   "/collections/{collectionId}/tiles/{tileMatrixSetId}",
+  "/collections/{collectionId}/styles",
+  "/collections/{collectionId}/styles/{styleId}",
   "/collections/{collectionId}/tiles/{tileMatrixSetId}/{tileMatrix}/{tileRow}/{tileCol}",
 ];
 

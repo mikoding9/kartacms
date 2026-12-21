@@ -1,5 +1,8 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
+import { createFontService } from "./assets/fonts.js";
+import { loadBundledGlyphs } from "./assets/glyphs.js";
+import { createSpriteSetService } from "./assets/sprites.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
@@ -14,6 +17,7 @@ import { createSafeFetcher } from "./net/safe-fetch.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
+import { createStyleService } from "./styles/service.js";
 import { createLiveTileEngine } from "./tiles/live.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
@@ -66,6 +70,9 @@ async function main(): Promise<void> {
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
+  // Bundled fonts (D-064): read once; a missing dir only means no bundled fonts.
+  const glyphs = loadBundledGlyphs(config.glyphsDir, log);
+  const pubBaseUrl = `${config.publicAppUrl}/pub`;
 
   const app = createApp({
     serverRole: config.serverRole,
@@ -78,6 +85,9 @@ async function main(): Promise<void> {
       uploads: createUploadService(db, storage, jobs, { maxBytes: config.uploadMaxBytes, log }),
       jobs,
       tokens,
+      styles: createStyleService(db, { pubBaseUrl }),
+      spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
+      fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
     },
     pub: {
       catalog,
@@ -94,12 +104,17 @@ async function main(): Promise<void> {
         { ttlMs: 10 * 60_000, staleTtlMs: 24 * 60 * 60_000, log },
       ),
       ogcBaseUrl: `${config.publicAppUrl}/ogc`,
+      pubBaseUrl,
+      glyphs,
+      storage,
     },
     ogc: {
       catalog,
       tiles: createLiveTileEngine(db),
       tokens,
       baseUrl: `${config.publicAppUrl}/ogc`,
+      pubBaseUrl,
+      bundledFonts: glyphs.fonts,
     },
   });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {

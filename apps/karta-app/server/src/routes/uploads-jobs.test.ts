@@ -4,6 +4,7 @@ import type { CurrentUser } from "../auth/guard.js";
 import { ApiError } from "../errors.js";
 import { type JobFilter, type JobRow, type JobService, jobToJson } from "../jobs/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
+import { unusedService } from "../testing/catalog.js";
 import { createTileTokenService } from "../tiles/token.js";
 import type { UploadJson, UploadService } from "../uploads/service.js";
 import { apiRoutes } from "./api.js";
@@ -112,6 +113,9 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
       uploads,
       jobs,
       tokens: createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 }),
+      styles: unusedService(),
+      spriteSets: unusedService(),
+      fonts: unusedService(),
     }),
   );
   return app;

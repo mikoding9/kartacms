@@ -4,6 +4,7 @@ import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
+import { noBundledGlyphs, snapshotOf, unusedService } from "../testing/catalog.js";
 import { fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -38,25 +39,25 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
       pub: {
         catalog: {
           listening: true,
-          current: async () => ({
-            layersById: new Map(),
-            layersBySlug: new Map(),
-            defaultStyles: new Map(),
-            basemaps: [],
-          }),
+          current: async () => snapshotOf(),
         },
         tokens,
         basemapStyles: { get: async () => undefined },
         ogcBaseUrl: `${APP_URL}/ogc`,
+        pubBaseUrl: `${APP_URL}/pub`,
+        glyphs: noBundledGlyphs,
+        storage: fakeStorage(),
       },
       ogc: {
         catalog: {
           layerBySlug: async () => undefined,
-          current: async () => ({ layersBySlug: new Map() }),
+          current: async () => snapshotOf(),
         },
         tiles: createLiveTileEngine(db),
         tokens,
         baseUrl: `${APP_URL}/ogc`,
+        pubBaseUrl: `${APP_URL}/pub`,
+        bundledFonts: [],
       },
       api: {
         authHandler: auth.handler,
@@ -66,6 +67,9 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
         uploads: createUploadService(db, fakeStorage(), jobs, { maxBytes: 1024 }),
         jobs,
         tokens,
+        styles: unusedService(),
+        spriteSets: unusedService(),
+        fonts: unusedService(),
       },
     });
   });

@@ -1,6 +1,6 @@
 /** In-memory stand-ins for Hatchet and object storage, for tests. */
 import type { JobQueue } from "../jobs/queue.js";
-import type { HeadResult, Storage, UploadedPart } from "../storage/types.js";
+import type { GetResult, HeadResult, Storage, UploadedPart } from "../storage/types.js";
 
 export interface FakeQueue extends JobQueue {
   enqueued: { task: string; input: Record<string, unknown>; runId: string }[];
@@ -35,6 +35,8 @@ export function fakeQueue(): FakeQueue {
 export interface FakeStorage extends Storage {
   /** Stored objects: key → size. A test "uploads" by setting an entry. */
   objects: Map<string, number>;
+  /** Bytes written with put, by key. */
+  bodies: Map<string, Uint8Array>;
   /** Open multipart uploads: upload id → key. */
   multipart: Map<string, string>;
   aborted: string[];
@@ -50,13 +52,36 @@ export function fakeStorage(): FakeStorage {
   let n = 0;
   const s: FakeStorage = {
     objects: new Map(),
+    bodies: new Map(),
     multipart: new Map(),
     aborted: [],
     completed: [],
     completedSize: undefined,
     presigned: [],
-    put: notUsed,
-    get: notUsed,
+    async put(key, body) {
+      const bytes =
+        typeof body === "string"
+          ? new TextEncoder().encode(body)
+          : body instanceof Blob
+            ? new Uint8Array(await body.arrayBuffer())
+            : body;
+      s.bodies.set(key, bytes);
+      s.objects.set(key, bytes.byteLength);
+      return { etag: `etag-${s.bodies.size}` };
+    },
+    async get(key): Promise<GetResult | null> {
+      const bytes = s.bodies.get(key);
+      if (!bytes) return null;
+      return {
+        status: 200,
+        etag: "etag",
+        contentLength: bytes.byteLength,
+        contentRange: undefined,
+        contentType: undefined,
+        body: new Response(bytes as Uint8Array<ArrayBuffer>).body as ReadableStream<Uint8Array>,
+        bytes: async () => bytes,
+      };
+    },
     multipartUpload: notUsed,
     async head(key): Promise<HeadResult | null> {
       const size = s.objects.get(key);
@@ -64,6 +89,7 @@ export function fakeStorage(): FakeStorage {
     },
     async delete(key) {
       s.objects.delete(key);
+      s.bodies.delete(key);
     },
     async presignGet(key, options) {
       s.presigned.push({ kind: "get", key, options });

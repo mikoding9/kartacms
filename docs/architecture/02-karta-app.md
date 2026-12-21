@@ -45,7 +45,8 @@ The tile path reads layer configuration and mode, role permissions and row filte
 - Where correctness depends on the layer revision, it is not taken from the cache: live and cached modes resolve it in the same SQL statement that reads the tile.
 - `karta-app` and `karta-worker` both send the NOTIFY in the same transaction as any catalog write (D-049).
 - Revocation is therefore bounded, not instant: within the token lifetime (about 5 minutes) at worst, usually seconds.
-- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`) for debugging; the cache reloads its whole snapshot, which is small.
+- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`, entity one of `layer`, `style`, `basemap`, `sprite_set`, `font`, ...) for debugging; the cache reloads its whole snapshot on any of them, which is small.
+- The snapshot holds the layers, every layer's styles, the basemaps, the sprite sets that have a build, and the uploaded fonts that are ready.
 - Readers wait for a reload only when the snapshot is invalidated or past its TTL. A notification that arrives during a reload triggers another one, so a write that lands mid-load is never lost.
 - If the LISTEN connection drops, the cache reconnects with backoff and reloads, since notifications sent meanwhile are lost. The TTL bounds staleness until then. `/pub/health` reports `"catalog": "listening"` or `"reconnecting"`.
 - Settings: `KARTA_CATALOG_TTL_SECONDS` (default 60), and `KARTA_LISTEN_DATABASE_URL` when the main database URL goes through a pooler. Replicas with the `api` role keep no catalog cache.
@@ -81,7 +82,7 @@ Routes under `/api` (`src/routes/uploads.ts`, `src/routes/jobs.ts`). Reads need 
 
 Jobs (`src/jobs/`):
 
-- Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
+- Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
 - A job is inserted as `queued` with its own id in the payload, committed, then enqueued. The Hatchet run id is stored afterwards. If enqueueing fails or takes more than 15 s, the job is marked failed with `Could not enqueue the job: <reason>`.
 - `GET /api/jobs?status=&type=&limit=` (newest first, 50 by default, at most 200) and `GET /api/jobs/:id`.
 - `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`.
@@ -90,14 +91,56 @@ Jobs (`src/jobs/`):
 
 ## Style service
 
-`GET /pub/layers/{slug}/style.json` returns a complete MapLibre style: the layer's default style over a basemap (D-027, D-028). It answers from the catalog cache, which also holds each layer's default style and the basemaps, so a style request makes no database query.
+### Stored styles (D-062)
 
-- Credentials and status codes are the same as for tiles (an unreadable layer is a 404, a bad token a 401). A token given as `?token=` is written into the tile URL in the style; a header token is not.
+Routes under `/api` (`src/routes/styles.ts`, `src/styles/service.ts`). Reads need a signed-in user; every change needs an admin.
+
+- `GET /api/layers/:id/styles` lists a layer's styles, the default first, then by name.
+- `POST /api/layers/:id/styles` with `{ name, spec? , copyFrom? }` creates one: from the given spec, as a copy of another style of the layer, or from the starting style for the geometry type.
+- `GET`, `PATCH` (`{ name?, spec? }`) and `DELETE` on `/api/layers/:id/styles/:styleId`. The default style cannot be deleted (`style_is_default`, 409).
+- `POST /api/layers/:id/styles/:styleId/default` makes it the default and answers with the layer.
+- A style is `{ "layers": [...], "metadata"?: {...} }`. Its layers have no `source` or `source-layer`. `metadata["karta:editor"]` holds the visual editor's settings, at most 64 KB, stored as given.
+- Names have 1 to 100 characters and are unique per layer, ignoring case (`style_name_taken`, 409). Writes lock the layer row, so two writes cannot race past the check.
+- Validation wraps the style in the full style it would be assembled into (the source `karta:<slug>`, the sprites and the glyph URL) and runs the MapLibre style spec validator. Problems answer `invalid_style` (422), with at most 10 lines like `layers[2].paint.fill-color: ...`.
+- Every write is one transaction with the catalog NOTIFY (`entity: "style"`). The layer revision is not bumped: tiles do not change. The style document's ETag changes instead.
+- `GET /api/layers/:id/attributes/:name/stats?classes=5` gives the editor the count, the nulls, the 50 most common values and, for numeric types, min, max and class breaks (equal interval and quantile; `classes - 1` edges, `classes` from 2 to 10). It runs in SQL on the source table, with quoted identifiers and the connection's `statement_timeout`. NaN and infinities are left out of the numbers. A timeout answers `stats_timeout` (503); an unknown attribute `attribute_not_found` (404).
+- `numeric` columns reach tiles as text (`ST_AsMVT`), so a style comparing them as numbers needs `["to-number", ...]`.
+
+### Assembled styles
+
+`GET /pub/layers/{slug}/style.json` returns a complete MapLibre style: the layer's default style, or `?style=<id>`, over a basemap (D-027, D-028). It answers from the catalog cache, which holds every style of every layer, the basemaps, the built sprite sets and the ready uploaded fonts, so a style request makes no database query.
+
+- Credentials and status codes are the same as for tiles (an unreadable layer is a 404, a bad token a 401). A token given as `?token=` is written into the tile URL in the style; a header token is not. An unknown `?style=` is a 404.
 - `?basemap=<id>` picks a basemap, `?basemap=none` leaves it out; otherwise the default basemap.
 - A vector basemap's style is fetched and used as the base document: its sprite, glyphs and sources, with relative URLs made absolute. kartaCMS sources and layers are added on top, namespaced `karta:<slug>` and `karta:<slug>:<id>`. A raster basemap becomes a raster layer at the bottom.
+- `sprite` is always the multi-sprite array: the basemap's own sprite becomes the entry `default` (an array keeps its entries), then one entry `karta-<set slug>` per built sprite set. With none of either, there is no `sprite`.
+- `glyphs`: a vector basemap keeps its own; otherwise kartaCMS's, `/pub/fonts/{fontstack}/{range}.pbf`.
+- `metadata["karta:fonts"]` lists the fonts a label can use: with a vector basemap, the fonts its layers use; otherwise the bundled and the ready uploaded fonts.
+- The document has a strong ETag (a hash of its bytes) and answers `If-None-Match` with 304.
 - Fetched basemap styles are cached in memory for 10 minutes. If a fetch fails, the last good copy is served for up to 24 hours. Failures are remembered for 30 seconds, so a dead basemap does not slow every request. A style that MapLibre would reject is not used.
 - When the basemap cannot be had, the style is served without it, and `metadata["karta:basemapStatus"]` says `unavailable`.
 - The map is centred on the layer's extent.
+
+### Sprites (D-063)
+
+- `GET /api/sprite-sets`, `POST` (`{ name }`), `PATCH /:id` (rename; the slug stays) and `DELETE /:id` (not the seeded `default`). The slug comes from `karta.slugify(name)`; a taken name or slug is `sprite_set_name_taken` (409).
+- `POST /api/sprite-sets/:id/icons` takes `multipart/form-data` with one or more `file` fields (`.svg`, at most 256 KB, at most 100 per request) and an optional `name` for a single file. Otherwise the name comes from the file name: `[a-z0-9_-]`, 1 to 64 characters.
+- Every SVG is checked before anything is stored (`src/assets/svg.ts`). It is parsed with a strict XML parser (saxes). The root must be `<svg>` in the SVG namespace. Refused: a DOCTYPE (and so any entity), processing instructions, `script`, `foreignObject`, `image`, embedded documents and media, HTML elements, `on*` attributes, `href` or `xlink:href` that is not a local `#fragment`, `xml:base`, animations of a link, `url(...)` that is not local in any attribute or style, `@import`, `image()` and CSS escapes in styles. Errors: `invalid_svg` (422), `icon_too_large` (413), `icon_name_taken` (409).
+- The bytes that pass are stored unchanged at `sprites/<set id>/icons/<icon id>.svg`. The raw SVG is never served publicly.
+- Adding, renaming or deleting an icon records a `sprite_build` job in the same transaction and enqueues it after commit. The worker builds the sheets under a new key and bumps the set's revision.
+- `GET /pub/sprites/:slug/:revision/sprite{,@2x}.{json,png}` streams the current build from storage. The current revision is cached as immutable; a stale one gets the current build with `no-cache`. An unknown set or one with no build is a 404.
+
+### Glyphs (D-064)
+
+- Bundled fonts (Noto Sans Regular, Bold and Italic) are read from `KARTA_GLYPHS_DIR`, by default `apps/karta-app/server/glyphs` (resolved from `src/` and `dist/` alike): one folder per font, one `<start>-<end>.pbf` per range. A missing folder logs a warning at start; labels then need an uploaded font or a vector basemap.
+- `GET /api/fonts` lists the bundled fonts, then the uploaded ones. `POST /api/fonts` takes one `.ttf` or `.otf` file (at most 20 MB; the magic bytes are checked: `00 01 00 00`, `OTTO` or `true`), stores it at `fonts/<font id>/source.<ext>` and starts a `glyph_build` job. The name comes from the file once the job has run. Errors: `font_too_large` (413), `unsupported_font` (415). `DELETE /api/fonts/:id` deletes an uploaded font; its files are left for cleanup.
+- `GET /pub/fonts/:fontstack/:range.pbf` serves the first font of the stack that exists, bundled from disk or uploaded and ready from storage. Stacks are not merged. The range must be one of the 256 standard ones (400 otherwise). Cached for a day.
+
+### OGC API Styles shape (D-066)
+
+- `GET /ogc/collections/:id/styles` lists the layer's styles, each with a `stylesheet` link, and the default.
+- `GET /ogc/collections/:id/styles/:styleId?f=mapbox` (also without `f`) returns the layer drawn with that style as a MapLibre style, with no basemap, `application/vnd.mapbox.style+json`.
+- Collections link to their styles. The conformance declaration adds the Styles `core` and `mapbox-styles` classes. Same credentials as the tiles; read-only.
 
 ### Outbound requests
 
@@ -128,7 +171,7 @@ The CMS item API and OGC Features are two URL shapes over the same data service.
 - All services use **PostgreSQL**, through Drizzle (D-039). Tile SQL is hand-written and runs through Drizzle's raw SQL.
 - `karta-app` connects as the `karta_app` role (D-047), which has no DDL. `statement_timeout` is set on each connection from configuration (D-050). Migrations run as `karta_owner`, under a PostgreSQL advisory lock.
 - The catalog cache holds one extra direct connection for LISTEN.
-- The tile engine and style service read **object storage** through one storage module built on s3mini (D-056), `src/storage/`. Nothing else imports s3mini. Pre-signed URLs are signed for the public storage URL; signing is local and makes no request.
+- The tile engine and style service read **object storage** (sprite sheets and uploaded glyphs are streamed through `/pub`, D-065) through one storage module built on s3mini (D-056), `src/storage/`. Nothing else imports s3mini. Pre-signed URLs are signed for the public storage URL; signing is local and makes no request.
   - The module holds two s3mini clients: one on the storage endpoint sends the app's requests, the other is configured with the public storage URL and only signs. The host is part of the signature, and the storage checks it.
   - It covers rule 6's feature set: put, get with a byte range (an inclusive `{start, end}`), head, delete, multipart upload (parts of at least 5 MiB, aborted on failure), and pre-signed GET and PUT.
   - For browser uploads (D-060) it also starts a multipart upload, signs a PUT URL for each part, and completes or aborts the upload. The browser reads each part's ETag from the response, which bucket CORS exposes. Keys are relative to the prefix, and the module refuses keys that start with `/` or contain `.` or `..` segments.

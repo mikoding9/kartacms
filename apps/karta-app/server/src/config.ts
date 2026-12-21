@@ -28,6 +28,8 @@ export interface Config {
   };
   /** JSON file with the basemaps seeded into an empty table (D-046). */
   basemapSeedFile: string | undefined;
+  /** Bundled glyph PBFs, <dir>/<font name>/<range>.pbf (D-064); undefined: the default. */
+  glyphsDir: string | undefined;
   /** Built admin SPA; when absent the SPA fallback answers 404. */
   webDist: string | undefined;
   /** Run migrations and seeding at start (under an advisory lock). */
@@ -104,6 +106,7 @@ const EnvSchema = z
     KARTA_STORAGE_ACCESS_KEY: z.string().min(1),
     KARTA_STORAGE_SECRET_KEY: z.string().min(1),
     KARTA_BASEMAP_SEED_FILE: z.string().min(1).optional(),
+    KARTA_GLYPHS_DIR: z.string().min(1).optional(),
     KARTA_WEB_DIST: z.string().min(1).optional(),
     KARTA_MIGRATE_ON_START: bool.default(true),
     KARTA_AUTH_SECRET: z
@@ -175,6 +178,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       secretKey: e.KARTA_STORAGE_SECRET_KEY,
     },
     basemapSeedFile: e.KARTA_BASEMAP_SEED_FILE,
+    glyphsDir: e.KARTA_GLYPHS_DIR,
     webDist: e.KARTA_WEB_DIST,
     migrateOnStart: e.KARTA_MIGRATE_ON_START,
     listenDatabaseUrl: e.KARTA_LISTEN_DATABASE_URL ?? e.KARTA_DATABASE_URL,

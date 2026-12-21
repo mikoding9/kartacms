@@ -132,7 +132,11 @@ export const styles = karta.table(
     spec: jsonb("spec").notNull(),
     ...timestamps,
   },
-  (t) => [index("styles_layer_id_idx").on(t.layerId)],
+  (t) => [
+    index("styles_layer_id_idx").on(t.layerId),
+    // Names are unique per layer, ignoring case (D-062).
+    uniqueIndex("styles_layer_name_key").on(t.layerId, sql`lower(${t.name})`),
+  ],
 );
 
 export const basemaps = karta.table(

@@ -9,7 +9,11 @@ const STYLES_DIR = fileURLToPath(
 
 export type StyleFamily = "point" | "line" | "polygon" | "geometry";
 
-/** A layer's style: MapLibre style layers without source or source-layer. */
+/**
+ * A layer's style: MapLibre style layers without source or source-layer, and
+ * optional metadata (the visual editor keeps its settings in
+ * `metadata["karta:editor"]`, D-062).
+ */
 export const LayerStyleSpec = z.object({
   layers: z
     .array(
@@ -21,6 +25,7 @@ export const LayerStyleSpec = z.object({
         }),
     )
     .min(1),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 export type LayerStyleSpec = z.infer<typeof LayerStyleSpec>;
 

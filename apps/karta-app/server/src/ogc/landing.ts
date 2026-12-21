@@ -29,6 +29,9 @@ export const CONFORMS_TO = [
   "http://www.opengis.net/spec/tms/2.0/conf/json-tilesetmetadata",
   "http://www.opengis.net/spec/tms/2.0/conf/tilematrixsetlimits",
   "http://www.opengis.net/spec/tms/2.0/conf/json-tilematrixsetlimits",
+  // OGC API - Styles (draft), read-only, per collection (D-066).
+  "http://www.opengis.net/spec/ogcapi-styles-1/0.0/conf/core",
+  "http://www.opengis.net/spec/ogcapi-styles-1/0.0/conf/mapbox-styles",
 ];
 
 export function landingPage(baseUrl: string): Record<string, unknown> {

@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import type { FontService } from "../assets/fonts.js";
+import type { SpriteSetService } from "../assets/sprites.js";
 import {
   type AuthEnv,
   type ResolveUser,
@@ -7,10 +9,13 @@ import {
 } from "../auth/guard.js";
 import type { JobService } from "../jobs/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
+import type { StyleService } from "../styles/service.js";
 import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
+import { assetRoutes } from "./assets.js";
 import { jobRoutes } from "./jobs.js";
 import { layerRoutes } from "./layers.js";
+import { styleRoutes } from "./styles.js";
 import { tileTokenRoutes } from "./tile-tokens.js";
 import { uploadRoutes } from "./uploads.js";
 
@@ -23,6 +28,9 @@ export interface ApiDeps {
   uploads: UploadService;
   jobs: JobService;
   tokens: TileTokenService;
+  styles: StyleService;
+  spriteSets: SpriteSetService;
+  fonts: FontService;
 }
 
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
@@ -39,6 +47,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
 
   api.get("/me", (c) => c.json({ user: c.var.user }));
   api.route("/", layerRoutes(deps.registry));
+  api.route("/", styleRoutes(deps.styles));
+  api.route("/", assetRoutes(deps.spriteSets, deps.fonts));
   api.route("/", uploadRoutes(deps.uploads));
   api.route("/", jobRoutes(deps.jobs));
   // Exchange a session for a short-lived tile token (D-044); open to any signed-in user.

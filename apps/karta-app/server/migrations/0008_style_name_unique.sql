@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "styles_layer_name_key" ON "karta"."styles" USING btree ("layer_id",lower("name"));

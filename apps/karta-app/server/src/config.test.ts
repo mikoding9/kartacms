@@ -24,6 +24,9 @@ describe("loadConfig", () => {
     expect(config.dataSchema).toBe("karta_data");
     expect(config.migrateOnStart).toBe(true);
     expect(config.storage.prefix).toBe("");
+    // Unset: the glyphs module resolves the default dir (D-064).
+    expect(config.glyphsDir).toBeUndefined();
+    expect(loadConfig({ ...base, KARTA_GLYPHS_DIR: "/srv/glyphs" }).glyphsDir).toBe("/srv/glyphs");
   });
 
   it("defaults the migration URL to the runtime URL (D-047)", () => {

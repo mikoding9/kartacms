@@ -2,21 +2,42 @@ import { createHash } from "node:crypto";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { basePath } from "hono/route";
-import type { CachedLayer } from "../catalog/cache.js";
+import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { conformance, landingPage, tileMatrixSets } from "../ogc/landing.js";
 import { MEDIA } from "../ogc/links.js";
 import { openApiDocument } from "../ogc/openapi.js";
-import { collection, tileJson, tileset, tilesetsList, zoomRange } from "../ogc/tileset.js";
+import {
+  collection,
+  stylesList,
+  tileJson,
+  tileset,
+  tilesetsList,
+  zoomRange,
+} from "../ogc/tileset.js";
 import { MAX_TILE_MATRIX, WEB_MERCATOR_QUAD_ID, webMercatorQuad } from "../ogc/tms.js";
+import { assembleStyle } from "../styles/assemble.js";
+import { styleAssets } from "../styles/assets.js";
 import { canReadLayer, tileCacheControl } from "../tiles/access.js";
 import type { TileCaller, TileCatalog, TileEngine, TileTokenService } from "../tiles/types.js";
 
+/** The catalog parts the styles need beside the tile path's. */
+export interface OgcCatalog {
+  layerBySlug: TileCatalog["layerBySlug"];
+  current(): Promise<
+    Pick<CatalogSnapshot, "layersBySlug" | "stylesByLayer" | "spriteSets" | "fonts">
+  >;
+}
+
 export interface OgcDeps {
-  catalog: TileCatalog;
+  catalog: OgcCatalog;
   tiles: TileEngine;
   tokens: TileTokenService;
   /** Public URL of /ogc, e.g. http://localhost:5173/ogc, no trailing slash. */
   baseUrl: string;
+  /** Public URL of /pub, for the sprites and glyphs in styles (D-066). */
+  pubBaseUrl: string;
+  /** Names of the bundled fonts (D-064). */
+  bundledFonts: readonly string[];
 }
 
 /** OGC-style exception report (OGC API Common Part 1, /req/core/http-status-codes). */
@@ -204,6 +225,50 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     return c.json(tileJson(base, layer, token || undefined), 200, {
       "Content-Type": MEDIA.tilejson,
     });
+  });
+
+  // OGC API - Styles shape, read-only (D-066).
+  ogc.get("/collections/:collectionId/styles", async (c) => {
+    const layer = await readableLayer(c);
+    if (layer instanceof Response) return layer;
+    const { stylesByLayer } = await deps.catalog.current();
+    layerHeaders(c, layer);
+    return c.json(stylesList(base, layer, stylesByLayer.get(layer.id) ?? []));
+  });
+
+  ogc.get("/collections/:collectionId/styles/:styleId", async (c) => {
+    const layer = await readableLayer(c);
+    if (layer instanceof Response) return layer;
+    const f = c.req.query("f");
+    if (f !== undefined && f !== "mapbox") {
+      return exception(
+        c,
+        400,
+        "InvalidParameterValue",
+        `Unsupported f=${f}; styles are offered as mapbox only.`,
+      );
+    }
+    const snapshot = await deps.catalog.current();
+    const style = snapshot.stylesByLayer
+      .get(layer.id)
+      ?.find((s) => s.id === c.req.param("styleId"));
+    if (!style) return notFound(c);
+    // Only a query token is echoed into the tile URL, as in TileJSON.
+    const token = new URL(c.req.url).searchParams.get("token");
+    const tilesUrl =
+      `${base}/collections/${encodeURIComponent(layer.slug)}/tiles/${WEB_MERCATOR_QUAD_ID}/{z}/{y}/{x}` +
+      (token ? `?token=${encodeURIComponent(token)}` : "");
+    const document = assembleStyle({
+      name: `${layer.title}: ${style.name}`,
+      base: { kind: "none", reason: "not_requested" },
+      layers: [{ layer, spec: style.spec, tilesUrl }],
+      assets: styleAssets(snapshot, {
+        pubBaseUrl: deps.pubBaseUrl,
+        bundledFonts: deps.bundledFonts,
+      }),
+    });
+    layerHeaders(c, layer);
+    return c.json(document, 200, { "Content-Type": MEDIA.mapboxStyle });
   });
 
   ogc.get(

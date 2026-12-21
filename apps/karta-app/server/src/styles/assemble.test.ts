@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { CachedLayer } from "../catalog/cache.js";
 import { type LayerStyleSpec, startingStyle } from "../registry/starting-styles.js";
 import { absoluteUrl, assembleStyle, fitExtent } from "./assemble.js";
-import type { Basemap, BaseStyle, StyledLayer } from "./types.js";
+import { styleAssets } from "./assets.js";
+import type { Basemap, BaseStyle, StyleAssets, StyledLayer } from "./types.js";
 
 function layer(over: Partial<CachedLayer>): CachedLayer {
   return {
@@ -218,7 +219,10 @@ describe("assembleStyle", () => {
 
   it("vector base: resolves relative URLs and keeps the rest", () => {
     const style = assembleStyle({ name: "Preview", base: vectorBase(), layers: [styled({})] });
-    expect(style.sprite).toBe("https://basemaps.example.test/styles/sprites/streets");
+    // A single sprite URL becomes the multi-sprite entry "default" (D-063).
+    expect(style.sprite).toEqual([
+      { id: "default", url: "https://basemaps.example.test/styles/sprites/streets" },
+    ]);
     expect(style.glyphs).toBe("https://basemaps.example.test/fonts/{fontstack}/{range}.pbf");
     expect(style.sources.openmaptiles).toEqual({
       type: "vector",
@@ -241,6 +245,8 @@ describe("assembleStyle", () => {
       "maputnik:renderer": "mlgljs",
       "karta:basemap": "bm-1",
       "karta:basemapStatus": "ok",
+      // The fonts the basemap's own layers use: its glyph server has them.
+      "karta:fonts": ["Noto Sans Regular"],
     });
     // No extent: the basemap's view is kept.
     expect(style.center).toEqual([0, 0]);
@@ -319,7 +325,11 @@ describe("assembleStyle", () => {
     });
     expect(style.layers[0]).toEqual({ id: "basemap", type: "raster", source: "basemap" });
     expect(style.layers).toHaveLength(3);
-    expect(style.metadata).toEqual({ "karta:basemap": "bm-2", "karta:basemapStatus": "ok" });
+    expect(style.metadata).toEqual({
+      "karta:basemap": "bm-2",
+      "karta:basemapStatus": "ok",
+      "karta:fonts": [],
+    });
   });
 
   it("none base: only ours, with the status", () => {
@@ -332,6 +342,7 @@ describe("assembleStyle", () => {
     expect(unavailable.metadata).toEqual({
       "karta:basemap": null,
       "karta:basemapStatus": "unavailable",
+      "karta:fonts": [],
     });
     const none = assembleStyle({ name: "x", base: { kind: "none" }, layers: [] });
     expect(none).toEqual({
@@ -339,7 +350,7 @@ describe("assembleStyle", () => {
       name: "x",
       sources: {},
       layers: [],
-      metadata: { "karta:basemap": null, "karta:basemapStatus": "none" },
+      metadata: { "karta:basemap": null, "karta:basemapStatus": "none", "karta:fonts": [] },
     });
   });
 
@@ -412,5 +423,166 @@ describe("absoluteUrl", () => {
       "https://h.example.test/f/{fontstack}/{range}.pbf",
     );
     expect(absoluteUrl("//cdn.example.test/s", base)).toBe("https://cdn.example.test/s");
+  });
+});
+
+describe("assembleStyle: sprites, glyphs and fonts (D-063, D-064)", () => {
+  const PUB = "https://app.example.test/pub";
+  const assets: StyleAssets = styleAssets(
+    {
+      spriteSets: [
+        { id: "s1", slug: "default", revision: 3, storagePrefix: "sprites/s1/builds/a" },
+        { id: "s2", slug: "parks", revision: 1, storagePrefix: "sprites/s2/builds/b/" },
+      ],
+      fonts: [
+        { name: "Open Sans Semibold", storagePrefix: "fonts/f1/builds/x" },
+        // An uploaded font cannot shadow a bundled one; it is listed once.
+        { name: "Noto Sans Regular", storagePrefix: "fonts/f2/builds/y" },
+      ],
+    },
+    { pubBaseUrl: `${PUB}/`, bundledFonts: ["Noto Sans Bold", "Noto Sans Regular"] },
+  );
+  const ours = [
+    { id: "karta-default", url: `${PUB}/sprites/default/3/sprite` },
+    { id: "karta-parks", url: `${PUB}/sprites/parks/1/sprite` },
+  ];
+  const labelled = (): StyledLayer => ({
+    ...styled({}, "Point"),
+    spec: {
+      layers: [
+        {
+          id: "label",
+          type: "symbol",
+          layout: {
+            "text-field": ["get", "name"],
+            "text-font": ["Noto Sans Bold"],
+            "icon-image": "karta-parks:bench",
+          },
+        },
+      ],
+    },
+  });
+
+  it("builds the assets from the snapshot: one sprite per built set, the glyph template, fonts", () => {
+    expect(assets).toEqual({
+      sprites: ours,
+      glyphs: `${PUB}/fonts/{fontstack}/{range}.pbf`,
+      fonts: ["Noto Sans Bold", "Noto Sans Regular", "Open Sans Semibold"],
+    });
+  });
+
+  it("no basemap: our sprites and glyphs, and the fonts kartaCMS serves", () => {
+    const style = assembleStyle({
+      name: "x",
+      base: { kind: "none" },
+      layers: [labelled()],
+      assets,
+    });
+    expect(style.sprite).toEqual(ours);
+    expect(style.glyphs).toBe(`${PUB}/fonts/{fontstack}/{range}.pbf`);
+    expect(style.metadata?.["karta:fonts" as keyof typeof style.metadata]).toEqual(assets.fonts);
+    expect(validateStyleMin(style)).toEqual([]);
+  });
+
+  it("raster basemap: our glyphs too", () => {
+    const style = assembleStyle({
+      name: "x",
+      base: { kind: "raster", basemap: rasterBasemap },
+      layers: [labelled()],
+      assets,
+    });
+    expect(style.glyphs).toBe(`${PUB}/fonts/{fontstack}/{range}.pbf`);
+    expect(style.sprite).toEqual(ours);
+    expect(validateStyleMin(style)).toEqual([]);
+  });
+
+  it("vector basemap with a sprite string: it becomes the entry default, ours follow", () => {
+    const style = assembleStyle({ name: "x", base: vectorBase(), layers: [labelled()], assets });
+    expect(style.sprite).toEqual([
+      { id: "default", url: "https://basemaps.example.test/styles/sprites/streets" },
+      ...ours,
+    ]);
+    // The basemap keeps its glyphs (D-028), and its fonts are the usable ones.
+    expect(style.glyphs).toBe("https://basemaps.example.test/fonts/{fontstack}/{range}.pbf");
+    expect(style.metadata).toMatchObject({ "karta:fonts": ["Noto Sans Regular"] });
+    expect(validateStyleMin(style)).toEqual([]);
+  });
+
+  it("vector basemap with a sprite array: its entries stay; one with our id gives way", () => {
+    const remote = remoteStyle();
+    remote.sprite = [
+      { id: "default", url: "https://b.example.test/a" },
+      { id: "karta-parks", url: "https://b.example.test/clash" },
+      { id: "extra", url: "https://b.example.test/b" },
+    ];
+    const style = assembleStyle({ name: "x", base: vectorBase(remote), layers: [], assets });
+    expect(style.sprite).toEqual([
+      { id: "default", url: "https://b.example.test/a" },
+      { id: "extra", url: "https://b.example.test/b" },
+      ...ours,
+    ]);
+  });
+
+  it("no sprite at all: no sprite key", () => {
+    const none = { ...assets, sprites: [] };
+    const style = assembleStyle({ name: "x", base: { kind: "none" }, layers: [], assets: none });
+    expect(style).not.toHaveProperty("sprite");
+    const remote = remoteStyle();
+    delete remote.sprite;
+    const vector = assembleStyle({ name: "x", base: vectorBase(remote), layers: [], assets: none });
+    expect(vector).not.toHaveProperty("sprite");
+  });
+
+  it("collects the basemap's fonts from lists, literals, stops and expressions", () => {
+    const remote = remoteStyle();
+    const symbol = (id: string, font: unknown) =>
+      ({
+        id,
+        type: "symbol",
+        source: "openmaptiles",
+        "source-layer": "place",
+        layout: { "text-field": "x", "text-font": font },
+      }) as StyleSpecification["layers"][number];
+    remote.layers.push(
+      symbol("a", ["literal", ["Open Sans Bold", "Arial Unicode MS Bold"]]),
+      symbol("b", {
+        stops: [
+          [5, ["Open Sans Italic"]],
+          [10, ["Open Sans Regular"]],
+        ],
+      }),
+      symbol("c", [
+        "case",
+        ["==", ["get", "class"], "city"],
+        ["literal", ["Metropolis Black"]],
+        ["literal", ["Noto Sans Regular"]],
+      ]),
+      symbol("d", ["step", ["zoom"], ["literal", ["Z Low"]], 8, ["literal", ["Z High"]]]),
+    );
+    const style = assembleStyle({ name: "x", base: vectorBase(remote), layers: [], assets });
+    expect(style.metadata).toMatchObject({
+      "karta:fonts": [
+        "Arial Unicode MS Bold",
+        "Metropolis Black",
+        "Noto Sans Regular",
+        "Open Sans Bold",
+        "Open Sans Italic",
+        "Open Sans Regular",
+        "Z High",
+        "Z Low",
+      ],
+    });
+  });
+
+  it("never copies the stored style's metadata (karta:editor) into the document", () => {
+    const layerStyle = labelled();
+    layerStyle.spec = { ...layerStyle.spec, metadata: { "karta:editor": { kind: "simple" } } };
+    const style = assembleStyle({
+      name: "x",
+      base: { kind: "none" },
+      layers: [layerStyle],
+      assets,
+    });
+    expect(JSON.stringify(style)).not.toContain("karta:editor");
   });
 });

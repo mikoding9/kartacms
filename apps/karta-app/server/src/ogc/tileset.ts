@@ -153,7 +153,44 @@ export function collection(baseUrl: string, layer: CachedLayer): Record<string, 
         type: MEDIA.json,
         title: "Vector tilesets",
       },
+      {
+        href: stylesUrl(baseUrl, layer),
+        rel: REL.styles,
+        type: MEDIA.json,
+        title: "Styles",
+      },
     ] satisfies Link[],
+  };
+}
+
+/** The collection's styles (OGC API - Styles shape, D-066). */
+export function stylesUrl(baseUrl: string, layer: CachedLayer): string {
+  return `${collectionUrl(baseUrl, layer)}/styles`;
+}
+
+/** The `.../styles` list: each style with a MapLibre stylesheet link, and the default. */
+export function stylesList(
+  baseUrl: string,
+  layer: CachedLayer,
+  styles: readonly { id: string; name: string }[],
+): Record<string, unknown> {
+  const list = stylesUrl(baseUrl, layer);
+  const defaultStyle = styles.find((s) => s.id === layer.defaultStyleId) ?? styles[0];
+  return {
+    styles: styles.map((s) => ({
+      id: s.id,
+      title: s.name,
+      links: [
+        {
+          href: `${list}/${encodeURIComponent(s.id)}?f=mapbox`,
+          rel: "stylesheet",
+          type: MEDIA.mapboxStyle,
+          title: s.name,
+        },
+      ] satisfies Link[],
+    })),
+    ...(defaultStyle ? { default: defaultStyle.id } : {}),
+    links: [{ href: list, rel: "self", type: MEDIA.json, title: "Styles" }] satisfies Link[],
   };
 }
 

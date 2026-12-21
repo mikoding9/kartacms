@@ -14,7 +14,7 @@ import type {
   StyleSpecification,
   VectorSourceSpecification,
 } from "@maplibre/maplibre-gl-style-spec";
-import type { AssembleInput, BaseStyle, StyledLayer } from "./types.js";
+import type { AssembleInput, BaseStyle, SpriteEntry, StyleAssets, StyledLayer } from "./types.js";
 
 export const KARTA_PREFIX = "karta:";
 
@@ -33,9 +33,13 @@ export function assembleStyle(input: AssembleInput): StyleSpecification {
   Object.assign(style.sources, ours.sources);
   style.layers.push(...ours.layers);
 
-  // When our layers include a `symbol` layer and the base has no `glyphs`, we
-  // leave it: kartaCMS's own glyphs arrive with the "glyphs" step later, and
-  // inventing a URL here would only produce failing requests.
+  // Sprites: the basemap's, then one entry per built sprite set (D-063).
+  const sprite = mergeSprites(style.sprite, input.assets?.sprites ?? []);
+  if (sprite.length > 0) style.sprite = sprite;
+  else delete style.sprite;
+
+  // Glyphs: a vector basemap keeps its own (D-028); otherwise kartaCMS's (D-064).
+  if (typeof style.glyphs !== "string" && input.assets) style.glyphs = input.assets.glyphs;
 
   // The preview is about the layer: when the layers' extent is known, the
   // view fits it, overriding any center/zoom the basemap style carries.
@@ -50,8 +54,99 @@ export function assembleStyle(input: AssembleInput): StyleSpecification {
     ...(isPlainObject(style.metadata) ? style.metadata : {}),
     "karta:basemap": input.base.kind === "none" ? null : input.base.basemap.id,
     "karta:basemapStatus": basemapStatus(input.base),
+    "karta:fonts": usableFonts(input.base, style, input.assets),
   };
   return style;
+}
+
+/**
+ * The basemap's sprite as multi-sprite entries (a single URL becomes the
+ * entry `default`, whose images MapLibre names without a prefix), then ours.
+ * A basemap entry whose id we use gives way.
+ */
+export function mergeSprites(
+  base: SpriteSpecification | undefined,
+  ours: readonly SpriteEntry[],
+): SpriteEntry[] {
+  const taken = new Set(ours.map((s) => s.id));
+  const entries: SpriteEntry[] = [];
+  if (typeof base === "string") entries.push({ id: "default", url: base });
+  if (Array.isArray(base)) {
+    for (const e of base) {
+      if (isPlainObject(e) && typeof e.id === "string" && typeof e.url === "string") {
+        if (!taken.has(e.id)) entries.push({ id: e.id, url: e.url });
+      }
+    }
+  }
+  return [...entries, ...ours.map((s) => ({ ...s }))];
+}
+
+/**
+ * Font-stack names a style can use in `text-font` (read by the editor): with a
+ * vector basemap, the fonts its layers use, since its glyph server is the one
+ * asked; otherwise the fonts kartaCMS serves.
+ */
+function usableFonts(
+  base: BaseStyle,
+  style: StyleSpecification,
+  assets: StyleAssets | undefined,
+): string[] {
+  if (base.kind !== "vector") return [...(assets?.fonts ?? [])];
+  const fonts = new Set<string>();
+  for (const layer of style.layers) {
+    if (layer.id.startsWith(KARTA_PREFIX)) continue;
+    const layout = (layer as { layout?: Record<string, unknown> }).layout;
+    if (isPlainObject(layout)) collectFonts(layout["text-font"], fonts);
+  }
+  return [...fonts].sort((a, b) => a.localeCompare(b));
+}
+
+/** Expression operators that can hold a font list somewhere inside them. */
+const OPERATORS = new Set([
+  "literal",
+  "get",
+  "has",
+  "step",
+  "match",
+  "case",
+  "coalesce",
+  "interpolate",
+  "let",
+  "var",
+  "concat",
+  "at",
+  "format",
+  "zoom",
+  "to-string",
+]);
+
+/** Font names in a `text-font` value: a list, ["literal", list], stops, or an expression. */
+function collectFonts(value: unknown, into: Set<string>): void {
+  if (Array.isArray(value)) {
+    const [head] = value;
+    if (head === "literal") {
+      collectFonts(value[1], into);
+      return;
+    }
+    if (typeof head === "string" && OPERATORS.has(head)) {
+      // An expression: font lists sit in its literal arguments.
+      for (const arg of value.slice(1)) {
+        if (Array.isArray(arg)) collectFonts(arg, into);
+      }
+      return;
+    }
+    if (value.every((v) => typeof v === "string")) {
+      for (const v of value) into.add(v);
+      return;
+    }
+    for (const v of value) collectFonts(v, into);
+    return;
+  }
+  if (isPlainObject(value) && Array.isArray(value.stops)) {
+    for (const stop of value.stops) {
+      if (Array.isArray(stop)) collectFonts(stop[1], into);
+    }
+  }
 }
 
 function basemapStatus(base: BaseStyle): "ok" | "unavailable" | "none" {

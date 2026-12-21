@@ -70,7 +70,7 @@ export function nextFreeSlug(base: string, taken: Iterable<string>): string {
 }
 
 /** The driver's error, through drizzle's wrapper (it keeps it as `cause`). */
-function pgError(e: unknown): DatabaseError | undefined {
+export function pgError(e: unknown): DatabaseError | undefined {
   for (let cur: unknown = e; cur; cur = cur instanceof Error ? cur.cause : undefined) {
     if (cur instanceof DatabaseError) return cur;
   }

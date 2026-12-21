@@ -1,0 +1,179 @@
+import { Hono } from "hono";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { FontService } from "../assets/fonts.js";
+import type { SpriteSetService } from "../assets/sprites.js";
+import type { CurrentUser } from "../auth/guard.js";
+import type { StyleService } from "../styles/service.js";
+import { unusedService } from "../testing/catalog.js";
+import { createTileTokenService } from "../tiles/token.js";
+import { apiRoutes } from "./api.js";
+
+const ADMIN: CurrentUser = {
+  id: "11111111-1111-4111-8111-111111111111",
+  email: "a@example.test",
+  name: "A",
+  roleId: "r1",
+  roleName: "Admin",
+  isAdmin: true,
+};
+
+const calls: { name: string; args: unknown[] }[] = [];
+const record =
+  <T>(name: string, value: T) =>
+  async (...args: unknown[]) => {
+    calls.push({ name, args });
+    return value;
+  };
+
+function make() {
+  const styles: StyleService = {
+    list: record("list", []),
+    get: record("get", { id: "s" }) as StyleService["get"],
+    create: record("create", { id: "s" }) as StyleService["create"],
+    update: record("update", { id: "s" }) as StyleService["update"],
+    remove: record("remove", undefined),
+    setDefault: record("setDefault", { id: "l" }) as StyleService["setDefault"],
+    attributeStats: record("stats", { count: 0 }) as StyleService["attributeStats"],
+  };
+  const spriteSets = {
+    ...unusedService<SpriteSetService>(),
+    addIcons: record("addIcons", { icons: [], job: { id: "j" } }),
+  } as unknown as SpriteSetService;
+  const fonts = {
+    ...unusedService<FontService>(),
+    upload: record("upload", { font: { id: "f" }, job: { id: "j" } }),
+  } as unknown as FontService;
+  const app = new Hono();
+  app.route(
+    "/api",
+    apiRoutes({
+      authHandler: async () => new Response(null),
+      resolveUser: async (h) => {
+        const who = h.get("x-test-user");
+        if (who === "admin") return ADMIN;
+        if (who === "editor") return { ...ADMIN, roleName: "Editor", isAdmin: false };
+        return null;
+      },
+      publicAppUrl: "http://localhost:5173",
+      registry: unusedService(),
+      uploads: unusedService(),
+      jobs: unusedService(),
+      tokens: createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 }),
+      styles,
+      spriteSets,
+      fonts,
+    }),
+  );
+  return app;
+}
+
+const send = (path: string, init: RequestInit & { who?: string } = {}) =>
+  make().request(path, {
+    ...init,
+    headers: { "x-test-user": init.who ?? "admin", ...(init.headers ?? {}) },
+  });
+const jsonBody = (method: string, body: unknown, who?: string) => ({
+  method,
+  body: JSON.stringify(body),
+  headers: { "content-type": "application/json" },
+  ...(who ? { who } : {}),
+});
+
+beforeEach(() => {
+  calls.length = 0;
+});
+
+describe("style routes", () => {
+  it("parses bodies and passes them on", async () => {
+    const res = await send("/api/layers/L/styles", jsonBody("POST", { name: "A", copyFrom: "S" }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ style: { id: "s" } });
+    expect(calls).toEqual([{ name: "create", args: ["L", { name: "A", copyFrom: "S" }] }]);
+    expect(
+      (await send("/api/layers/L/styles/S", jsonBody("PATCH", { spec: { layers: [] } }))).status,
+    ).toBe(200);
+    expect((await send("/api/layers/L/styles/S", { method: "DELETE" })).status).toBe(204);
+    expect((await send("/api/layers/L/styles/S/default", { method: "POST" })).status).toBe(200);
+  });
+
+  it("refuses bad bodies and non-admins", async () => {
+    expect((await send("/api/layers/L/styles", jsonBody("POST", { name: "" }))).status).toBe(400);
+    expect((await send("/api/layers/L/styles", jsonBody("POST", { name: "A", x: 1 }))).status).toBe(
+      400,
+    );
+    expect(
+      (await send("/api/layers/L/styles", jsonBody("POST", { name: "A" }, "editor"))).status,
+    ).toBe(403);
+    expect((await send("/api/layers/L/styles", { who: "editor" })).status).toBe(200);
+    const huge = await send(
+      "/api/layers/L/styles/S",
+      jsonBody("PATCH", { spec: { layers: [{ id: "x".repeat(3 * 1024 * 1024) }] } }),
+    );
+    expect(huge.status).toBe(413);
+    expect(calls.map((c) => c.name)).toEqual(["list"]);
+  });
+
+  it("reads classes for the stats: 2 to 10, 5 by default", async () => {
+    await send("/api/layers/L/attributes/area/stats");
+    await send("/api/layers/L/attributes/area/stats?classes=7");
+    expect(calls.map((c) => c.args)).toEqual([
+      ["L", "area", 5],
+      ["L", "area", 7],
+    ]);
+    for (const bad of ["1", "11", "x", "2.5"]) {
+      const res = await send(`/api/layers/L/attributes/area/stats?classes=${bad}`);
+      expect(res.status, bad).toBe(400);
+    }
+  });
+});
+
+describe("asset routes: multipart", () => {
+  const form = (files: [string, string][], name?: string) => {
+    const f = new FormData();
+    for (const [filename, text] of files) f.append("file", new File([text], filename));
+    if (name !== undefined) f.append("name", name);
+    return f;
+  };
+
+  it("hands every file and the name to the service", async () => {
+    const res = await send("/api/sprite-sets/S/icons", {
+      method: "POST",
+      body: form([["a.svg", "<svg/>"]], " bench "),
+    });
+    expect(res.status).toBe(201);
+    const args = calls[0]?.args ?? [];
+    expect(args[0]).toBe("S");
+    expect((args[1] as { filename: string }[]).map((f) => f.filename)).toEqual(["a.svg"]);
+    expect(args[2]).toBe("bench");
+    expect(args[3]).toBe(ADMIN.id);
+  });
+
+  it("refuses JSON instead of a form, and more than one font", async () => {
+    expect((await send("/api/sprite-sets/S/icons", jsonBody("POST", { file: "x" }))).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await send("/api/fonts", {
+          method: "POST",
+          body: form([
+            ["a.ttf", "x"],
+            ["b.ttf", "y"],
+          ]),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await send("/api/fonts", { method: "POST", body: form([["a.ttf", "x"]]) })).status,
+    ).toBe(201);
+  });
+
+  it("refuses an oversized font before reading it", async () => {
+    const res = await send("/api/fonts", {
+      method: "POST",
+      body: form([["big.ttf", "x".repeat(21 * 1024 * 1024)]]),
+    });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toMatchObject({ error: "font_too_large" });
+  });
+});

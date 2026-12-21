@@ -7,7 +7,10 @@ function snapshotWith(...slugs: string[]): CatalogSnapshot {
     layersById: new Map(layers.map((l) => [l.id, l])),
     layersBySlug: new Map(layers.map((l) => [l.slug, l])),
     defaultStyles: new Map(),
+    stylesByLayer: new Map(),
     basemaps: [],
+    spriteSets: [],
+    fonts: [],
   };
 }
 

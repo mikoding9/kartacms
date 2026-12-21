@@ -1,12 +1,17 @@
 import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
+import { loadBundledGlyphs } from "../assets/glyphs.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import type { Basemap } from "../styles/types.js";
+import { snapshotOf } from "../testing/catalog.js";
+import { type FakeObjects, glyphsDir, objectStore } from "../testing/pub.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { pubRoutes } from "./pub.js";
 
 const OGC = "http://maps.example/ogc";
+const PUB = "http://maps.example/pub";
 const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
+const glyphs = loadBundledGlyphs(glyphsDir(["Noto Sans Regular", "Noto Sans Bold"]));
 
 const layer = (slug: string, visibility: "public" | "private"): CachedLayer =>
   ({
@@ -45,16 +50,37 @@ const remoteStyle = {
   layers: [{ id: "background", type: "background", paint: { "background-color": "#fff" } }],
 } as StyleSpecification;
 
-function app(options: { basemapUp?: boolean } = {}) {
+const DOT = { layers: [{ id: "dot", type: "circle", paint: { "circle-color": "#f00" } }] };
+const LABELS = {
+  layers: [
+    {
+      id: "label",
+      type: "symbol",
+      layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"] },
+    },
+  ],
+};
+
+function app(
+  options: { basemapUp?: boolean; snapshot?: Partial<CatalogSnapshot>; storage?: FakeObjects } = {},
+) {
   const layers = [layer("parks", "public"), layer("secret", "private")];
-  const snapshot: CatalogSnapshot = {
+  const snapshot: CatalogSnapshot = snapshotOf({
     layersById: new Map(layers.map((l) => [l.id, l])),
     layersBySlug: new Map(layers.map((l) => [l.slug, l])),
-    defaultStyles: new Map([
-      ["id-parks", { layers: [{ id: "dot", type: "circle", paint: { "circle-color": "#f00" } }] }],
+    defaultStyles: new Map([["id-parks", DOT]]),
+    stylesByLayer: new Map([
+      [
+        "id-parks",
+        [
+          { id: "s-dot", name: "Dots", spec: DOT },
+          { id: "s-label", name: "Labels", spec: LABELS },
+        ],
+      ],
     ]),
     basemaps: [liberty, osm],
-  };
+    ...options.snapshot,
+  });
   const fetched: string[] = [];
   const routes = pubRoutes({
     catalog: { listening: true, current: async () => snapshot },
@@ -68,6 +94,9 @@ function app(options: { basemapUp?: boolean } = {}) {
       },
     },
     ogcBaseUrl: OGC,
+    pubBaseUrl: PUB,
+    glyphs,
+    storage: objectStore(options.storage ?? new Map()),
   });
   return { routes, fetched };
 }
@@ -145,5 +174,167 @@ describe("/pub/layers/:slug/style.json", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(JSON.stringify(viaHeader.style)).not.toContain(token);
+  });
+});
+
+describe("/pub/layers/:slug/style.json: styles, sprites and glyphs (M3)", () => {
+  const sets = {
+    spriteSets: [
+      { id: "set-1", slug: "default", revision: 4, storagePrefix: "sprites/set-1/builds/b4/" },
+    ],
+    fonts: [{ name: "Open Sans Semibold", storagePrefix: "fonts/f1/builds/x" }],
+  };
+
+  it("picks a style with ?style=, and 404s for one the layer does not have", async () => {
+    const { routes } = app();
+    const { style } = await getStyle(routes, "/layers/parks/style.json?style=s-label&basemap=none");
+    expect(style?.layers.map((l) => l.id)).toEqual(["karta:parks:label"]);
+    const unknown = await routes.request("/layers/parks/style.json?style=nope");
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: "style_not_found" });
+  });
+
+  it("adds our sprites and glyphs, and lists the fonts kartaCMS serves", async () => {
+    const { routes } = app({ snapshot: sets });
+    const { style } = await getStyle(routes, "/layers/parks/style.json?basemap=none");
+    expect(style?.sprite).toEqual([
+      { id: "karta-default", url: `${PUB}/sprites/default/4/sprite` },
+    ]);
+    expect(style?.glyphs).toBe(`${PUB}/fonts/{fontstack}/{range}.pbf`);
+    expect(style?.metadata).toMatchObject({
+      "karta:fonts": ["Noto Sans Bold", "Noto Sans Regular", "Open Sans Semibold"],
+    });
+    // A vector basemap keeps its glyphs (D-028).
+    const vector = await getStyle(routes, "/layers/parks/style.json");
+    expect(vector.style?.glyphs).toBe(remoteStyle.glyphs);
+  });
+
+  it("answers with an ETag, and 304 when it still matches", async () => {
+    const { routes } = app();
+    const first = await routes.request("/layers/parks/style.json?basemap=none");
+    const etag = first.headers.get("etag");
+    expect(etag).toMatch(/^"[\w-]+"$/);
+    const again = await routes.request("/layers/parks/style.json?basemap=none", {
+      headers: { "If-None-Match": etag ?? "" },
+    });
+    expect(again.status).toBe(304);
+    const other = await routes.request("/layers/parks/style.json?basemap=none&style=s-label");
+    expect(other.headers.get("etag")).not.toBe(etag);
+  });
+});
+
+describe("/pub/sprites (D-063, D-065)", () => {
+  const snapshot = {
+    spriteSets: [
+      { id: "set-1", slug: "default", revision: 4, storagePrefix: "sprites/set-1/builds/b4/" },
+      { id: "set-2", slug: "parks", revision: 1, storagePrefix: "sprites/set-2/builds/b1" },
+    ],
+  };
+  const storage = new Map([
+    ["sprites/set-1/builds/b4/sprite.json", '{"bench":{}}'],
+    ["sprites/set-1/builds/b4/sprite@2x.png", "PNG2x"],
+    ["sprites/set-2/builds/b1/sprite.png", "PNG"],
+  ]);
+
+  it("streams the current build as immutable", async () => {
+    const { routes } = app({ snapshot, storage });
+    const res = await routes.request("/sprites/default/4/sprite.json");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('{"bench":{}}');
+    expect(res.headers.get("content-type")).toBe("application/json");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(res.headers.get("etag")).toBe('"etag-sprites/set-1/builds/b4/sprite.json"');
+    const png = await routes.request("/sprites/default/4/sprite@2x.png");
+    expect(png.headers.get("content-type")).toBe("image/png");
+    expect(await png.text()).toBe("PNG2x");
+    // A stored prefix without a trailing slash works the same.
+    expect(await (await routes.request("/sprites/parks/1/sprite.png")).text()).toBe("PNG");
+  });
+
+  it("serves the current build for a stale revision, revalidated", async () => {
+    const { routes } = app({ snapshot, storage });
+    const res = await routes.request("/sprites/default/2/sprite.json");
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('{"bench":{}}');
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+  });
+
+  it("404s for an unknown set, a set with no build, other files and bad revisions", async () => {
+    const { routes } = app({ snapshot, storage });
+    for (const path of [
+      "/sprites/nope/1/sprite.json",
+      "/sprites/default/4/sprite.svg",
+      "/sprites/default/4/../sprite.json",
+      "/sprites/default/x/sprite.json",
+      "/sprites/default/4/sprite.png", // missing in storage
+    ]) {
+      expect((await routes.request(path)).status, path).toBe(404);
+    }
+  });
+
+  it("answers 304 to a matching If-None-Match", async () => {
+    const { routes } = app({ snapshot, storage });
+    const res = await routes.request("/sprites/default/4/sprite.json", {
+      headers: { "If-None-Match": '"etag-sprites/set-1/builds/b4/sprite.json"' },
+    });
+    expect(res.status).toBe(304);
+  });
+});
+
+describe("/pub/fonts (D-064, D-065)", () => {
+  const snapshot = { fonts: [{ name: "Open Sans Semibold", storagePrefix: "fonts/f1/builds/x/" }] };
+  const storage = new Map([["fonts/f1/builds/x/0-255.pbf", "uploaded/0-255"]]);
+  const get = async (path: string) => {
+    const { routes } = app({ snapshot, storage });
+    const res = await routes.request(path);
+    return { res, text: res.status === 200 ? await res.text() : undefined };
+  };
+
+  it("serves a bundled font from disk, cached for a day", async () => {
+    const { res, text } = await get("/fonts/Noto%20Sans%20Regular/0-255.pbf");
+    expect(res.status).toBe(200);
+    expect(text).toBe("Noto Sans Regular/0-255");
+    expect(res.headers.get("content-type")).toBe("application/x-protobuf");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+  });
+
+  it("uses the first font of the stack that exists, without merging", async () => {
+    expect(
+      (await get("/fonts/Arial%20Unicode%20MS%20Regular,Noto%20Sans%20Bold/256-511.pbf")).text,
+    ).toBe("Noto Sans Bold/256-511");
+    expect((await get("/fonts/Noto%20Sans%20Bold,Noto%20Sans%20Regular/0-255.pbf")).text).toBe(
+      "Noto Sans Bold/0-255",
+    );
+    // A font that lacks the range gives way to the next one.
+    expect(
+      (await get("/fonts/Noto%20Sans%20Bold,Open%20Sans%20Semibold/512-767.pbf")).res.status,
+    ).toBe(404);
+  });
+
+  it("streams an uploaded font from storage", async () => {
+    const { res, text } = await get("/fonts/Nope,Open%20Sans%20Semibold/0-255.pbf");
+    expect(res.status).toBe(200);
+    expect(text).toBe("uploaded/0-255");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+  });
+
+  it("refuses ranges that are not one of the 256 standard ones", async () => {
+    for (const range of ["0-256", "1-255", "abc", "0-255.0", "65536-65791", "-0-255"]) {
+      const { res } = await get(`/fonts/Noto%20Sans%20Regular/${range}.pbf`);
+      expect(res.status, range).toBe(400);
+    }
+    expect((await get("/fonts/Noto%20Sans%20Regular/0-255.json")).res.status).toBe(400);
+    expect((await get("/fonts/Noto%20Sans%20Regular/65280-65535.pbf")).res.status).toBe(404);
+  });
+
+  it("404s when no font of the stack is known", async () => {
+    expect((await get("/fonts/Comic%20Sans%20MS/0-255.pbf")).res.status).toBe(404);
+    expect((await get("/fonts/%2C%20/0-255.pbf")).res.status).toBe(404);
+  });
+
+  it("never reads outside the glyphs dir", async () => {
+    expect((await get("/fonts/..%2F..%2Fetc/0-255.pbf")).res.status).toBe(404);
   });
 });
