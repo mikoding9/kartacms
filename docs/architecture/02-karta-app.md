@@ -58,6 +58,7 @@ Registering a PostGIS table (`POST /api/layers`) reads only the system catalogs 
 - The geometry column needs an SRID in its type. A table needs a single-column primary key. A view or other relation without one is accepted when the admin names a column with unique values; kartaCMS does not check that it is unique.
 - Registration captures the feature properties: every column except spatial and binary ones, with their types. The tile path uses this list and never introspects the table. A column added to the table later does not appear in tiles on its own.
 - The extent is stored in WGS84: from the planner's statistics when they exist, otherwise by scanning the geometry column, bounded by `statement_timeout` (on timeout the extent is left empty).
+- Building the layer row is one SQL function created by a migration, `karta.register_layer(...)` (D-058). `karta-app` calls it when an admin registers a table, and the worker calls it when an ingest completes, so both produce the same rows.
 - The slug comes from the title or the table name, with `-2`, `-3` added when taken. One table is registered at most once.
 - The layer, its starting style and the default-style pointer are written in one transaction, with the catalog NOTIFY.
 
@@ -103,9 +104,11 @@ The CMS item API and OGC Features are two URL shapes over the same data service.
 - The catalog cache holds one extra direct connection for LISTEN.
 - The tile engine and style service read **object storage** through one storage module built on s3mini (D-056), `src/storage/`. Nothing else imports s3mini. Pre-signed URLs are signed for the public storage URL; signing is local and makes no request.
   - The module holds two s3mini clients: one on the storage endpoint sends the app's requests, the other is configured with the public storage URL and only signs. The host is part of the signature, and the storage checks it.
-  - It covers rule 6's feature set: put, get with a byte range (an inclusive `{start, end}`), head, delete, multipart upload (parts of at least 5 MiB, aborted on failure), and pre-signed GET and PUT. Keys are relative to the prefix, and the module refuses keys that start with `/` or contain `.` or `..` segments.
+  - It covers rule 6's feature set: put, get with a byte range (an inclusive `{start, end}`), head, delete, multipart upload (parts of at least 5 MiB, aborted on failure), and pre-signed GET and PUT.
+  - For browser uploads (D-060) it also starts a multipart upload, signs a PUT URL for each part, and completes or aborts the upload. The browser reads each part's ETag from the response, which bucket CORS exposes. Keys are relative to the prefix, and the module refuses keys that start with `/` or contain `.` or `..` segments.
   - ETags come back without quotes.
-- Only the job service talks to **Hatchet**.
+- Only the job service talks to **Hatchet**, through one module that imports the Hatchet SDK. It inserts the `jobs` row and commits before it enqueues; if enqueueing fails, the job is marked failed and can be retried (D-061). Payloads carry ids only.
+- **Uploads** (D-060): an admin asks for an upload with the file's name, size and type. The app checks the size limit (`KARTA_UPLOAD_MAX_BYTES`, 2 GiB by default) and the allowed extensions, records the upload, and answers with one pre-signed PUT URL, or a multipart upload (16 MiB parts above 64 MiB) whose part URLs it signs in batches. Completing the upload checks the object's size and starts the ingest job. Cancelling or a failure aborts it. The key is `uploads/<upload id>/<cleaned file name>`.
 - Signing an upload URL is a local computation; it does not call storage.
 - Table, schema and column names from introspection are always quoted as identifiers.
 

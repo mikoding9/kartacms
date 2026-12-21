@@ -36,7 +36,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 
 The worker writes the catalog rows for what it produces, in the same transaction that completes the job, and sends the NOTIFY on the `karta_catalog` channel that invalidates `karta-app`'s catalog cache (D-049).
 
-- **Ingest**: inserts the layer (private, live mode) and its starting style, and marks the upload done. A re-ingest bumps the layer's revision instead.
+- **Ingest**: inserts the layer (private, live mode) and its starting style through the shared SQL function `karta.register_layer(...)` (D-058), and marks the upload done. A re-ingest bumps the layer's revision instead; it comes in a later milestone (D-061).
 - **Build**: inserts the `builds` row and swaps `layers.current_build_id`.
 - The starting styles, one per geometry type, are JSON files in the shared schemas package, the same files `karta-app` reads.
 - After creating a table in `karta_data`, the worker grants SELECT on it to `karta_app` if that role exists (D-050).
@@ -60,6 +60,11 @@ Notes:
 - The purge should collapse bursts of edits into one run per layer (a per-layer concurrency or de-duplication key).
 - The scheduled sweep is the safety net for purges that were dropped or never enqueued.
 - Vector ingest never creates tables in the user's schemas or in `karta` (D-048).
+- Vector ingest (D-059):
+  - It accepts GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile. Only those GDAL drivers may open an upload; VRT and other drivers that reference other files or URLs are refused, network access is off, and each run has a timeout.
+  - Each vector table in the file becomes its own layer, from one job.
+  - The source SRID is kept. A table without a CRS fails the job, except GeoJSON, which is WGS84.
+  - Tables are named from the cleaned file or table name plus a short suffix, such as `rivers_3f9a`. A retry first drops what an earlier attempt of the same job left behind, and a failure drops the partial tables.
 - Cleanup deletes a superseded build only after a grace period: 24 hours by default, configurable, and never shorter than the catalog-cache TTL or the signed-URL lifetime (D-052). A `karta-app` replica may still point at the old build until its cache is invalidated, and a signed URL stays valid for its lifetime.
 - There are nine tasks in version 1: the eight of D-022 and dropping an uploaded table (D-049).
 - Raster processing keeps the original upload for download, and writes a Web Mercator-aligned COG for display.

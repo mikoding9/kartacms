@@ -338,3 +338,42 @@ Reason: both are small and fast, and kartaCMS uses only a small S3 feature set (
 - The repository starts on a personal GitHub account; it can move to an organisation later.
 
 Reason: keep the start simple and leave open the choice of where, and in which country, a company might later hold the rights and sell commercial licences.
+
+## Decisions from the Milestone 2 plan
+
+<a id="d-058"></a>
+**D-058. Building a layer row from a table is one SQL function, created by a migration and used by both `karta-app` and `karta-worker`. Extends [D-049](#d-049).**
+- The function reads only the system catalogs and the table's extent. It captures the attributes, the geometry type and the extent, and picks a free slug. It inserts the layer (private, live) and its starting style, and sends the catalog NOTIFY.
+- The starting styles stay JSON files in the schemas package ([D-049](#d-049)). The caller passes the one for the layer's geometry type.
+- Registering a PostGIS table in `karta-app` and completing an ingest in the worker both call it, so the worker can do it inside the transaction that completes the job.
+
+Reason: the logic existed only in TypeScript. Reimplementing it in Python would let the two drift; a SQL function is one implementation, tested once, and runs in whichever transaction calls it.
+
+<a id="d-059"></a>
+**D-059. Vector ingest accepts an allow-list of formats and treats every upload as untrusted input to GDAL.**
+- Accepted in Milestone 2: GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile. KML and CSV with coordinates may follow.
+- Only the allowed GDAL drivers may open an upload. VRT and other drivers that can reference other files or URLs are refused, network access is off for these runs, and each run has a timeout.
+- A file with several vector tables becomes one layer per table, from one job.
+- The source SRID is kept; the tile engine transforms the tile envelope. A table without a CRS fails the job with a clear error, except GeoJSON, which is WGS84 by definition.
+- Tables in `karta_data` are named from the cleaned file or table name plus a short suffix, for example `rivers_3f9a`.
+
+Reason: GDAL opens almost anything, including formats that read other local files or fetch URLs. Users who query the database directly should still recognise the tables.
+
+<a id="d-060"></a>
+**D-060. Browsers upload straight to storage through pre-signed URLs, with a size limit, and kartaCMS keeps the original file.**
+- The default limit is 2 GiB, configurable. Files above 64 MiB use a multipart upload with 16 MiB parts, each part through its own pre-signed URL; smaller files use one pre-signed PUT.
+- The original upload is kept after ingest, for exports and a later re-ingest.
+- An upload that is cancelled or fails is aborted, so its parts are removed. Sweeping uploads that were simply abandoned belongs to the cleanup task in a later milestone, because bucket lifecycle rules are out (rule 6).
+- Uploading is an admin action, like every change ([D-045](#d-045)).
+- *Checked in Milestone 2 step 1: against RustFS, s3mini signs part URLs for the public storage URL, parts may arrive in any order, CORS exposes each part's ETag to the browser, a part URL is bound to its key, upload and part number, and an aborted upload's URLs stop working.*
+
+Reason: file bytes never pass through `karta-app`, and the limits keep one upload from filling the storage by accident.
+
+<a id="d-061"></a>
+**D-061. A job is recorded before it is enqueued, and the admin panel polls for progress.**
+- `karta-app` inserts the `jobs` row and commits, then enqueues on Hatchet. If enqueueing fails, the job is marked failed with that reason and can be retried.
+- Payloads carry ids only; the worker reads everything else from the database, so a payload cannot disagree with the record.
+- The admin panel polls job status while a job is active. Server-sent events may replace this later.
+- Re-ingest (replacing a layer's data from a new file) is left for a later milestone. The ingest payload can already carry a target layer.
+
+Reason: the `jobs` table is the source of truth (rule 8), so it must exist before any work starts. An outbox with a sweeper is more robust, but enqueueing right after commit is enough at this scale.

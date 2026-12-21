@@ -14,7 +14,17 @@ Prove introspection, the tile path, auth and the development setup before adding
 
 ## Milestone 2: uploads and the worker
 
-Signed uploads, the job record, Hatchet, and the vector ingest task into `karta_data` (D-048), so a file becomes a layer.
+Signed uploads, the job record, Hatchet, and the vector ingest task into `karta_data` (D-048), so a file becomes a layer (D-058 to D-061).
+
+1. Pre-signed part uploads checked against RustFS, as for D-056.
+2. The `uploads` and `jobs` tables, and the job payload schemas.
+3. The job service in `karta-app`: record, enqueue on Hatchet, list, retry, cancel.
+4. The upload API: pre-signed single and multipart uploads straight to storage, with a size limit.
+5. The worker's database access and the shared job-record code.
+6. Vector ingest: GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile into `karta_data`, registered as private live layers in the transaction that completes the job, through the shared registration function (D-058).
+7. Dropping an uploaded layer's table through the worker.
+8. Admin panel: upload a file, and Activity › Jobs and Uploads.
+9. Ingest tests inside the worker image in CI; the prod smoke test covers an upload.
 
 ## Then, in rough order
 
