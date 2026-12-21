@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
-import { RegistryError } from "../registry/errors.js";
+import { apiErrorResponse } from "../errors.js";
 import type { LayerRegistry } from "../registry/layers.js";
 
 const RegisterBody = z.strictObject({
@@ -37,12 +37,7 @@ const UpdateBody = z.strictObject({
 export function layerRoutes(registry: LayerRegistry): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
 
-  routes.onError((error, c) => {
-    if (error instanceof RegistryError) {
-      return c.json({ error: error.code, message: error.message }, error.status);
-    }
-    throw error;
-  });
+  routes.onError(apiErrorResponse);
 
   // PostGIS tables the app's role can read, with what registration needs to know.
   routes.get("/sources/postgis", async (c) => c.json({ tables: await registry.listSources() }));
@@ -71,7 +66,7 @@ export function layerRoutes(registry: LayerRegistry): Hono<AuthEnv> {
   });
 
   routes.delete("/layers/:id", async (c) => {
-    await registry.remove(c.req.param("id"));
+    await registry.remove(c.req.param("id"), c.var.user.id);
     return c.body(null, 204);
   });
 

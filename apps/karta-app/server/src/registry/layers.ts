@@ -3,7 +3,8 @@ import { DatabaseError } from "pg";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { RegistryError } from "./errors.js";
+import type { JobService } from "../jobs/service.js";
+import { RegistryError, type RegistryStatus } from "./errors.js";
 import { listSourceTables, type SourceTable } from "./introspect.js";
 import { allStartingStyles } from "./starting-styles.js";
 
@@ -40,7 +41,8 @@ export interface LayerRegistry {
   list(): Promise<Layer[]>;
   get(id: string): Promise<Layer>;
   update(id: string, changes: LayerUpdate): Promise<Layer>;
-  remove(id: string): Promise<void>;
+  /** userId: who asked, recorded on the drop job of an upload layer. */
+  remove(id: string, userId?: string | null): Promise<void>;
   refresh(id: string): Promise<Layer>;
 }
 
@@ -77,7 +79,7 @@ function pgError(e: unknown): DatabaseError | undefined {
 
 /** SQLSTATE of the errors karta.register_layer raises; DETAIL holds the code. */
 const REGISTRY_SQLSTATE = "KA001";
-const REGISTRY_STATUS: Record<string, RegistryError["status"]> = {
+const REGISTRY_STATUS: Record<string, RegistryStatus> = {
   table_not_found: 404,
   geometry_column_required: 400,
   geometry_column_not_found: 400,
@@ -91,7 +93,14 @@ const REGISTRY_STATUS: Record<string, RegistryError["status"]> = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function createLayerRegistry(db: Db, options: { dataSchema: string }): LayerRegistry {
+export function createLayerRegistry(
+  db: Db,
+  options: {
+    dataSchema: string;
+    /** Starts the job that drops an upload layer's table (D-049). */
+    jobs: Pick<JobService, "record" | "enqueue">;
+  },
+): LayerRegistry {
   async function get(id: string): Promise<Layer> {
     const [layer] = UUID.test(id)
       ? await db.select().from(schema.layers).where(eq(schema.layers.id, id))
@@ -188,17 +197,37 @@ export function createLayerRegistry(db: Db, options: { dataSchema: string }): La
       });
     },
 
-    async remove(id) {
+    async remove(id, userId = null) {
       const layer = await get(id);
-      if (layer.sourceType === "upload") {
-        // Its table is dropped by a worker task (D-049), which arrives with uploads.
-        throw new RegistryError(409, "not_supported_yet", "Upload layers cannot be deleted yet.");
+      // Only a table in the data schema is ever dropped; anything else keeps its table.
+      const ownsTable =
+        layer.sourceType === "upload" &&
+        layer.sourceSchema === options.dataSchema &&
+        layer.sourceTable !== null;
+      if (!ownsTable || layer.sourceTable === null) {
+        // Removes kartaCMS's records only; the source table is never touched (rule 1).
+        await db.transaction(async (tx) => {
+          await tx.delete(schema.layers).where(eq(schema.layers.id, id));
+          await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
+        });
+        return;
       }
-      // Removes kartaCMS's records only; the source table is never touched (rule 1).
-      await db.transaction(async (tx) => {
+      // An upload layer owns its table in the data schema. The row and its styles
+      // go now; the worker drops the table (D-049). Recording the job in the same
+      // transaction means the table is never orphaned without a job saying so.
+      const table = layer.sourceTable;
+      const job = await db.transaction(async (tx) => {
         await tx.delete(schema.layers).where(eq(schema.layers.id, id));
         await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
+        return options.jobs.record(tx, {
+          type: "drop_uploaded_table",
+          payload: { table },
+          uploadId: layer.uploadId,
+          createdBy: userId,
+        });
       });
+      // After commit (D-061). A failure is recorded on the job, which can be retried.
+      await options.jobs.enqueue(job);
     },
 
     async refresh(id) {

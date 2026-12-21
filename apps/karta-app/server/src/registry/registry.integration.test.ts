@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CatalogCache, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
+import { createJobService } from "../jobs/service.js";
+import { fakeQueue } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { RegistryError } from "./errors.js";
 import { createLayerRegistry, type LayerRegistry, slugify } from "./layers.js";
@@ -50,7 +52,10 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     await testDb.query("superuser", USER_TABLES);
     snapshotBefore = await schemaSnapshot();
     db = createDb(testDb.urlFor("karta_app"), "5s");
-    registry = createLayerRegistry(db, { dataSchema: "karta_data" });
+    registry = createLayerRegistry(db, {
+      dataSchema: "karta_data",
+      jobs: createJobService(db, fakeQueue()),
+    });
     // A long TTL, so only NOTIFY can explain a quick update.
     cache = new CatalogCache({
       load: () => loadCatalog(db),

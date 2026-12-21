@@ -56,6 +56,26 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
         remove: unused,
         refresh: unused,
       },
+      uploads: {
+        settings: () => {
+          throw new Error("not used in these tests");
+        },
+        create: unused,
+        signParts: unused,
+        complete: unused,
+        abort: unused,
+        list: unused,
+        get: unused,
+      },
+      jobs: {
+        record: unused,
+        enqueue: unused,
+        start: unused,
+        list: unused,
+        get: unused,
+        retry: unused,
+        cancel: unused,
+      },
       authHandler: async () => new Response("auth", { status: 200 }),
       resolveUser: async (h) => {
         const who = h.get("x-test-user");

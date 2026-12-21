@@ -1,0 +1,281 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createDb, type Db } from "../db/client.js";
+import { setupDatabase } from "../db/setup.js";
+import { ApiError } from "../errors.js";
+import { createJobService, type JobService } from "../jobs/service.js";
+import { createLayerRegistry, type LayerRegistry } from "../registry/layers.js";
+import { allStartingStyles } from "../registry/starting-styles.js";
+import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { createUploadService, type UploadService } from "./service.js";
+
+const MiB = 1024 * 1024;
+
+async function apiError(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (e) {
+    if (e instanceof ApiError) return `${e.status} ${e.code}`;
+    throw e;
+  }
+  return "no error";
+}
+
+describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () => {
+  let testDb: TestDatabase;
+  let db: Db;
+  let queue: FakeQueue;
+  let storage: FakeStorage;
+  let jobs: JobService;
+  let uploads: UploadService;
+  let registry: LayerRegistry;
+
+  const row = async (id: string) =>
+    (await testDb.query("karta_app", "select * from karta.uploads where id = $1", [id])).rows[0];
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    await setupDatabase({
+      migrationDatabaseUrl: testDb.urlFor("karta_owner"),
+      dataSchema: "karta_data",
+    });
+    db = createDb(testDb.urlFor("karta_app"), "5s");
+  });
+
+  afterAll(async () => {
+    await db?.$client.end();
+    await testDb?.drop();
+  });
+
+  beforeEach(() => {
+    queue = fakeQueue();
+    storage = fakeStorage();
+    jobs = createJobService(db, queue);
+    uploads = createUploadService(db, storage, jobs, { maxBytes: 2 * 1024 * MiB });
+    registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
+  });
+
+  it("signs one PUT for a small file, then completes it and starts the ingest", async () => {
+    const created = await uploads.create(
+      { filename: "My Rivers (final).GPKG", size: 1234, contentType: "" },
+      null,
+    );
+    if (created.method !== "single") throw new Error("expected a single PUT");
+    const { upload } = created;
+    expect(upload).toMatchObject({
+      filename: "My Rivers (final).GPKG",
+      size: 1234,
+      contentType: "application/octet-stream",
+      status: "pending",
+      uploadedBy: null,
+    });
+    expect(upload).not.toHaveProperty("storageKey");
+    expect(created.headers).toEqual({ "Content-Type": "application/octet-stream" });
+    const key = `uploads/${upload.id}/My_Rivers_final_.GPKG`;
+    expect((await row(upload.id)).storage_key).toBe(key);
+    expect(storage.presigned).toEqual([
+      {
+        kind: "put",
+        key,
+        options: { expiresIn: 3600, contentType: "application/octet-stream" },
+      },
+    ]);
+
+    // Nothing stored yet, then the wrong size: the upload stays pending.
+    expect(await apiError(uploads.complete(upload.id, undefined, null))).toBe(
+      "409 upload_incomplete",
+    );
+    storage.objects.set(key, 1000);
+    expect(await apiError(uploads.complete(upload.id, undefined, null))).toBe(
+      "409 upload_incomplete",
+    );
+    expect((await row(upload.id)).status).toBe("pending");
+
+    storage.objects.set(key, 1234);
+    const done = await uploads.complete(upload.id, undefined, null);
+    expect(done.upload.status).toBe("uploaded");
+    expect(done.job).toMatchObject({
+      type: "vector_ingest",
+      status: "queued",
+      uploadId: upload.id,
+    });
+    expect(queue.enqueued).toEqual([
+      {
+        task: "vector_ingest",
+        input: { job_id: done.job.id, upload_id: upload.id },
+        runId: "run-1",
+      },
+    ]);
+    expect(await apiError(uploads.complete(upload.id, undefined, null))).toBe(
+      "409 upload_not_pending",
+    );
+    expect(await apiError(uploads.abort(upload.id))).toBe("409 upload_not_pending");
+
+    const detail = await uploads.get(upload.id);
+    expect(detail.jobs.map((j) => j.id)).toEqual([done.job.id]);
+    expect(detail.layers).toEqual([]);
+    expect((await uploads.list())[0]?.id).toBe(upload.id);
+  });
+
+  it("uses multipart above 64 MiB: signs parts, checks them, completes", async () => {
+    const size = 100 * MiB;
+    const created = await uploads.create(
+      { filename: "big.fgb", size, contentType: "application/octet-stream" },
+      null,
+    );
+    if (created.method !== "multipart") throw new Error("expected multipart");
+    expect(created).toMatchObject({ partSize: 16 * MiB, partCount: 7 });
+    const id = created.upload.id;
+    const mpId = (await row(id)).multipart_upload_id;
+    expect(storage.multipart.get(mpId)).toBe(`uploads/${id}/big.fgb`);
+
+    const parts = await uploads.signParts(id, [1, 2, 2]);
+    expect(parts.map((p) => p.partNumber)).toEqual([1, 2]);
+    expect(
+      storage.presigned.every((p) => (p.options as { expiresIn: number }).expiresIn === 3600),
+    ).toBe(true);
+    expect(await apiError(uploads.signParts(id, [8]))).toBe("400 invalid_part_number");
+
+    const all = Array.from({ length: 7 }, (_, i) => ({ partNumber: i + 1, etag: `"e${i}"` }));
+    expect(await apiError(uploads.complete(id, undefined, null))).toBe("409 upload_incomplete");
+    expect(await apiError(uploads.complete(id, all.slice(1), null))).toBe("409 upload_incomplete");
+    expect(await apiError(uploads.complete(id, [...all, { partNumber: 8, etag: "x" }], null))).toBe(
+      "409 upload_incomplete",
+    );
+    expect(
+      await apiError(uploads.complete(id, [{ partNumber: 1, etag: "bad" }, ...all.slice(1)], null)),
+    ).toBe("409 upload_incomplete");
+    expect((await row(id)).status).toBe("pending");
+
+    storage.completedSize = size;
+    const done = await uploads.complete(id, all, null);
+    expect(done.upload.status).toBe("uploaded");
+    expect((await row(id)).multipart_upload_id).toBeNull();
+    expect(storage.completed[0]?.parts).toHaveLength(7);
+  });
+
+  it("fails a multipart upload whose completed size differs from the declared one", async () => {
+    const created = await uploads.create(
+      { filename: "big.zip", size: 70 * MiB, contentType: "application/zip" },
+      null,
+    );
+    const id = created.upload.id;
+    storage.completedSize = 1;
+    const parts = Array.from({ length: 5 }, (_, i) => ({ partNumber: i + 1, etag: "e" }));
+    expect(await apiError(uploads.complete(id, parts, null))).toBe("409 upload_incomplete");
+    expect(await row(id)).toMatchObject({ status: "failed", multipart_upload_id: null });
+    expect(storage.objects.size).toBe(0);
+    expect(queue.enqueued).toEqual([]);
+  });
+
+  it("aborts single and multipart uploads", async () => {
+    const single = await uploads.create({ filename: "a.json", size: 5, contentType: "" }, null);
+    const key = (await row(single.upload.id)).storage_key;
+    storage.objects.set(key, 5);
+    expect(await apiError(uploads.signParts(single.upload.id, [1]))).toBe(
+      "409 upload_not_multipart",
+    );
+    expect((await uploads.abort(single.upload.id)).status).toBe("aborted");
+    expect(storage.objects.has(key)).toBe(false);
+    expect(await apiError(uploads.abort(single.upload.id))).toBe("409 upload_not_pending");
+    expect(await apiError(uploads.signParts(single.upload.id, [1]))).toBe("409 upload_not_pending");
+
+    const multi = await uploads.create(
+      { filename: "b.gpkg", size: 65 * MiB, contentType: "" },
+      null,
+    );
+    const mpId = (await row(multi.upload.id)).multipart_upload_id;
+    expect((await uploads.abort(multi.upload.id)).status).toBe("aborted");
+    expect(storage.aborted).toEqual([mpId]);
+    expect(await row(multi.upload.id)).toMatchObject({ multipart_upload_id: null });
+  });
+
+  it("refuses files over the limit or of the wrong kind before anything is stored", async () => {
+    const small = createUploadService(db, storage, jobs, { maxBytes: 100 });
+    expect(
+      await apiError(small.create({ filename: "a.gpkg", size: 101, contentType: "" }, null)),
+    ).toBe("413 file_too_large");
+    expect(
+      await apiError(small.create({ filename: "a.vrt", size: 1, contentType: "" }, null)),
+    ).toBe("415 unsupported_format");
+    expect(
+      await apiError(small.create({ filename: "a.gpkg", size: 0, contentType: "" }, null)),
+    ).toBe("400 empty_file");
+    expect(storage.multipart.size).toBe(0);
+    expect(await apiError(uploads.get("nope"))).toBe("404 upload_not_found");
+  });
+
+  it("records a failed ingest job when Hatchet is down; the upload is still uploaded", async () => {
+    const created = await uploads.create({ filename: "a.geojson", size: 3, contentType: "" }, null);
+    storage.objects.set((await row(created.upload.id)).storage_key, 3);
+    queue.failWith = new Error("UNAVAILABLE: No connection established");
+    const done = await uploads.complete(created.upload.id, undefined, null);
+    expect(done.upload.status).toBe("uploaded");
+    expect(done.job.status).toBe("failed");
+    expect(done.job.error).toMatch(/^Could not enqueue the job: UNAVAILABLE/);
+  });
+
+  it("deletes an upload layer and starts the job that drops its table; registered tables stay", async () => {
+    const [upload] = (
+      await testDb.query(
+        "karta_app",
+        `insert into karta.uploads (storage_key, filename, size, content_type, status)
+         values ('uploads/l/rivers.gpkg', 'rivers.gpkg', 10, 'application/octet-stream', 'done')
+         returning id`,
+      )
+    ).rows;
+    // What the worker does at the end of an ingest (D-049, D-058).
+    await testDb.query(
+      "karta_worker",
+      `create table karta_data.rivers_ab12 (karta_fid bigint primary key,
+         geom geometry(MultiLineString, 4326));
+       grant select on karta_data.rivers_ab12 to karta_app`,
+    );
+    const [{ id: layerId }] = (
+      await testDb.query(
+        "karta_worker",
+        `select karta.register_layer('upload', 'karta_data', 'rivers_ab12', 'geom', null,
+           'Rivers', $1::jsonb, $2) as id`,
+        [JSON.stringify(allStartingStyles()), upload.id],
+      )
+    ).rows;
+    const layer = await registry.get(layerId);
+    expect(layer).toMatchObject({ sourceType: "upload", uploadId: upload.id });
+
+    await registry.remove(layerId, null);
+    expect(await apiError(registry.get(layerId))).toBe("404 layer_not_found");
+    const styles = await testDb.query(
+      "karta_app",
+      "select count(*)::int as n from karta.styles where layer_id = $1",
+      [layerId],
+    );
+    expect(styles.rows[0].n).toBe(0);
+    const [job] = await jobs.list({ type: "drop_uploaded_table" });
+    expect(job).toMatchObject({ status: "queued", uploadId: upload.id, hatchetRunId: "run-1" });
+    expect(queue.enqueued).toEqual([
+      {
+        task: "drop_uploaded_table",
+        input: { job_id: job?.id, table: "rivers_ab12" },
+        runId: "run-1",
+      },
+    ]);
+    // karta-app never drops it: the worker does.
+    const table = await testDb.query(
+      "superuser",
+      "select to_regclass('karta_data.rivers_ab12') as t",
+    );
+    expect(table.rows[0].t).not.toBeNull();
+
+    // A registered user table: the layer goes, no job, the table is untouched (rule 1).
+    await testDb.query(
+      "superuser",
+      `create table public.mine (id int primary key, geom geometry(Point, 4326));
+       grant select on public.mine to karta_app`,
+    );
+    const mine = await registry.registerTable({ schema: "public", table: "mine" });
+    await registry.remove(mine.id, null);
+    expect(queue.enqueued).toHaveLength(1);
+    const still = await testDb.query("superuser", "select to_regclass('public.mine') as t");
+    expect(still.rows[0].t).not.toBeNull();
+  });
+});

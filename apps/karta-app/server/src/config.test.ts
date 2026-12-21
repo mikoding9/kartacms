@@ -11,6 +11,8 @@ const base = {
   KARTA_STORAGE_SECRET_KEY: "secret",
   KARTA_AUTH_SECRET: "a-test-secret-that-is-long-enough-1234",
   KARTA_TILE_TOKEN_SECRET: "a-tile-token-secret-that-is-long-enough",
+  HATCHET_CLIENT_TOKEN: "a.hatchet.token",
+  HATCHET_CLIENT_HOST_PORT: "localhost:7077",
 };
 
 describe("loadConfig", () => {
@@ -76,5 +78,33 @@ describe("loadConfig", () => {
   it("refuses a missing public storage URL", () => {
     const { KARTA_PUBLIC_STORAGE_URL: _, ...rest } = base;
     expect(() => loadConfig(rest)).toThrow(/KARTA_PUBLIC_STORAGE_URL/);
+  });
+
+  it("reads the Hatchet settings and the upload limit (D-060, D-061)", () => {
+    const config = loadConfig({ ...base, HATCHET_CLIENT_TLS_STRATEGY: "none" });
+    expect(config.hatchet).toEqual({
+      token: "a.hatchet.token",
+      hostPort: "localhost:7077",
+      tlsStrategy: "none",
+      apiUrl: undefined,
+    });
+    expect(config.uploadMaxBytes).toBe(2 * 1024 ** 3);
+    expect(loadConfig({ ...base, KARTA_UPLOAD_MAX_BYTES: "1048576" }).uploadMaxBytes).toBe(1048576);
+    expect(() => loadConfig({ ...base, KARTA_UPLOAD_MAX_BYTES: "0" })).toThrow(
+      /KARTA_UPLOAD_MAX_BYTES/,
+    );
+  });
+
+  it("needs Hatchet for the api and all roles, but not for tiles", () => {
+    const { HATCHET_CLIENT_TOKEN: _t, HATCHET_CLIENT_HOST_PORT: _h, ...noHatchet } = base;
+    expect(() => loadConfig(noHatchet)).toThrow(/HATCHET_CLIENT_TOKEN/);
+    expect(() => loadConfig({ ...noHatchet, KARTA_SERVER_ROLE: "api" })).toThrow(
+      /HATCHET_CLIENT_HOST_PORT/,
+    );
+    // Compose passes an empty token when none is set.
+    expect(() => loadConfig({ ...base, HATCHET_CLIENT_TOKEN: "" })).toThrow(/HATCHET_CLIENT_TOKEN/);
+    const tiles = loadConfig({ ...noHatchet, KARTA_SERVER_ROLE: "tiles" });
+    expect(tiles.hatchet).toBeUndefined();
+    expect(loadConfig({ ...base, KARTA_SERVER_ROLE: "tiles" }).hatchet).toBeUndefined();
   });
 });

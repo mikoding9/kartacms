@@ -1,0 +1,211 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createDb, type Db } from "../db/client.js";
+import { setupDatabase } from "../db/setup.js";
+import { ApiError } from "../errors.js";
+import { type FakeQueue, fakeQueue } from "../testing/fakes.js";
+import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { createJobService, type JobService } from "./service.js";
+
+/** The worker's first update of a run (contract): claims the job unless it was cancelled. */
+const WORKER_CLAIM = `
+  update karta.jobs set status = 'running', attempts = attempts + 1, started_at = now(),
+    progress = 0, error = null
+  where id = $1 and status in ('queued', 'running') returning id`;
+
+async function apiError(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (e) {
+    if (e instanceof ApiError) return `${e.status} ${e.code}`;
+    throw e;
+  }
+  return "no error";
+}
+
+describe.skipIf(!adminUrl)("job service (integration)", () => {
+  let testDb: TestDatabase;
+  let db: Db;
+  let queue: FakeQueue;
+  let jobs: JobService;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase({ postgis: true });
+    await setupDatabase({
+      migrationDatabaseUrl: testDb.urlFor("karta_owner"),
+      dataSchema: "karta_data",
+    });
+    db = createDb(testDb.urlFor("karta_app"), "5s");
+  });
+
+  afterAll(async () => {
+    await db?.$client.end();
+    await testDb?.drop();
+  });
+
+  beforeEach(() => {
+    queue = fakeQueue();
+    jobs = createJobService(db, queue);
+  });
+
+  it("records the job, then enqueues its payload with its own id and stores the run id", async () => {
+    const job = await jobs.start({ type: "noop", payload: { message: "hi" } });
+    expect(job).toMatchObject({ type: "noop", status: "queued", hatchetRunId: "run-1" });
+    expect(job.payload).toEqual({ job_id: job.id, message: "hi" });
+    expect(queue.enqueued).toEqual([
+      { task: "noop", input: { job_id: job.id, message: "hi" }, runId: "run-1" },
+    ]);
+  });
+
+  it("marks the job failed when enqueueing fails, and a retry enqueues it again", async () => {
+    queue.failWith = new Error("connect ECONNREFUSED 127.0.0.1:7077\n  at somewhere");
+    const failed = await jobs.start({ type: "noop", payload: {} });
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toBe(
+      "Could not enqueue the job: connect ECONNREFUSED 127.0.0.1:7077 at somewhere",
+    );
+    expect(failed.finishedAt).toBeInstanceOf(Date);
+
+    queue.failWith = undefined;
+    const retried = await jobs.retry(failed.id);
+    expect(retried).toMatchObject({
+      status: "queued",
+      error: null,
+      finishedAt: null,
+      hatchetRunId: "run-1",
+    });
+  });
+
+  it("retries only failed or cancelled jobs, resetting what the last run wrote", async () => {
+    const job = await jobs.start({ type: "noop", payload: {} });
+    expect(await apiError(jobs.retry(job.id))).toBe("409 job_not_retryable");
+
+    await testDb.query("karta_worker", WORKER_CLAIM, [job.id]);
+    await testDb.query(
+      "karta_worker",
+      `update karta.jobs set status = 'failed', progress = 0.4, error = 'bad file',
+         result = '{"x":1}', finished_at = now() where id = $1 and status = 'running'`,
+      [job.id],
+    );
+    const retried = await jobs.retry(job.id);
+    expect(retried).toMatchObject({
+      status: "queued",
+      progress: 0,
+      error: null,
+      result: null,
+      startedAt: null,
+      finishedAt: null,
+      attempts: 1,
+      hatchetRunId: "run-2",
+    });
+
+    await testDb.query(
+      "karta_worker",
+      "update karta.jobs set status = 'succeeded', finished_at = now() where id = $1",
+      [job.id],
+    );
+    expect(await apiError(jobs.retry(job.id))).toBe("409 job_not_retryable");
+  });
+
+  it("cancels queued and running jobs, asks Hatchet to cancel, and the worker then stands down", async () => {
+    const job = await jobs.start({ type: "noop", payload: {} });
+    const cancelled = await jobs.cancel(job.id);
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.finishedAt).toBeInstanceOf(Date);
+    expect(queue.cancelled).toEqual(["run-1"]);
+    expect(await apiError(jobs.cancel(job.id))).toBe("409 job_not_cancellable");
+    // The worker's guarded claim finds nothing to do.
+    expect((await testDb.query("karta_worker", WORKER_CLAIM, [job.id])).rowCount).toBe(0);
+
+    const running = await jobs.start({ type: "noop", payload: {} });
+    await testDb.query("karta_worker", WORKER_CLAIM, [running.id]);
+    // Hatchet refusing the cancel does not undo it: the job row is the truth.
+    queue.failCancelWith = new Error("unavailable");
+    expect((await jobs.cancel(running.id)).status).toBe("cancelled");
+  });
+
+  it("lets only one of two concurrent retries or cancels through", async () => {
+    queue.failWith = new Error("down");
+    const job = await jobs.start({ type: "noop", payload: {} });
+    queue.failWith = undefined;
+    const retries = await Promise.allSettled([jobs.retry(job.id), jobs.retry(job.id)]);
+    expect(retries.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(queue.enqueued).toHaveLength(1);
+
+    const cancels = await Promise.allSettled([jobs.cancel(job.id), jobs.cancel(job.id)]);
+    expect(cancels.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = cancels.find((r) => r.status === "rejected");
+    expect((rejected as PromiseRejectedResult).reason).toMatchObject({
+      code: "job_not_cancellable",
+    });
+  });
+
+  it("puts the upload back to uploaded when an ingest is retried", async () => {
+    const [upload] = (
+      await testDb.query(
+        "karta_app",
+        `insert into karta.uploads (storage_key, filename, size, content_type, status, error)
+         values ('uploads/x/a.gpkg', 'a.gpkg', 10, 'application/octet-stream', 'failed', 'bad')
+         returning id`,
+      )
+    ).rows;
+    queue.failWith = new Error("down");
+    const job = await jobs.start({
+      type: "vector_ingest",
+      payload: { upload_id: upload.id },
+      uploadId: upload.id,
+    });
+    queue.failWith = undefined;
+    await jobs.retry(job.id);
+    const [after] = (
+      await testDb.query("karta_app", "select status, error from karta.uploads where id = $1", [
+        upload.id,
+      ])
+    ).rows;
+    expect(after).toEqual({ status: "uploaded", error: null });
+  });
+
+  it("marks the upload failed when its ingest is cancelled, and a retry puts it back", async () => {
+    const [upload] = (
+      await testDb.query(
+        "karta_app",
+        `insert into karta.uploads (storage_key, filename, size, content_type, status)
+         values ('uploads/y/b.gpkg', 'b.gpkg', 10, 'application/octet-stream', 'processing')
+         returning id`,
+      )
+    ).rows;
+    const job = await jobs.start({
+      type: "vector_ingest",
+      payload: { upload_id: upload.id },
+      uploadId: upload.id,
+    });
+    await jobs.cancel(job.id);
+    const status = async () =>
+      (
+        await testDb.query("karta_app", "select status, error from karta.uploads where id = $1", [
+          upload.id,
+        ])
+      ).rows[0];
+    expect(await status()).toEqual({ status: "failed", error: "Loading was cancelled." });
+    await jobs.retry(job.id);
+    expect(await status()).toEqual({ status: "uploaded", error: null });
+  });
+
+  it("lists newest first with filters and a limit, and answers 404 for unknown ids", async () => {
+    const a = await jobs.start({ type: "noop", payload: {} });
+    const b = await jobs.start({ type: "drop_uploaded_table", payload: { table: "t_0000" } });
+    const all = await jobs.list();
+    expect(all[0]?.id).toBe(b.id);
+    expect(all[1]?.id).toBe(a.id);
+    expect((await jobs.list({ type: "drop_uploaded_table" })).map((j) => j.id)).toEqual([b.id]);
+    const succeeded = await jobs.list({ status: "succeeded" });
+    expect(succeeded.length).toBeGreaterThan(0);
+    expect(succeeded.every((j) => j.status === "succeeded")).toBe(true);
+    expect(await jobs.list({ limit: 1 })).toHaveLength(1);
+    expect((await jobs.get(a.id)).id).toBe(a.id);
+    expect(await apiError(jobs.get("nope"))).toBe("404 job_not_found");
+    expect(await apiError(jobs.get("00000000-0000-4000-8000-000000000000"))).toBe(
+      "404 job_not_found",
+    );
+    expect(await apiError(jobs.cancel("nope"))).toBe("404 job_not_found");
+  });
+});

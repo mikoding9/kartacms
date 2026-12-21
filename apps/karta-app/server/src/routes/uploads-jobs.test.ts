@@ -1,0 +1,364 @@
+import { Hono } from "hono";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { CurrentUser } from "../auth/guard.js";
+import { ApiError } from "../errors.js";
+import { type JobFilter, type JobRow, type JobService, jobToJson } from "../jobs/service.js";
+import type { LayerRegistry } from "../registry/layers.js";
+import { createTileTokenService } from "../tiles/token.js";
+import type { UploadJson, UploadService } from "../uploads/service.js";
+import { apiRoutes } from "./api.js";
+
+const APP_URL = "http://localhost:5173";
+const ADMIN: CurrentUser = {
+  id: "11111111-1111-4111-8111-111111111111",
+  email: "a@example.test",
+  name: "A",
+  roleId: "r1",
+  roleName: "Admin",
+  isAdmin: true,
+};
+
+const UPLOAD: UploadJson = {
+  id: "22222222-2222-4222-8222-222222222222",
+  filename: "rivers.gpkg",
+  size: 10,
+  contentType: "application/octet-stream",
+  status: "pending",
+  error: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  uploadedBy: ADMIN.id,
+};
+
+const JOB: JobRow = {
+  id: "33333333-3333-4333-8333-333333333333",
+  type: "vector_ingest",
+  status: "failed",
+  progress: 0.5,
+  layerId: null,
+  uploadId: UPLOAD.id,
+  payload: { job_id: "33333333-3333-4333-8333-333333333333", upload_id: UPLOAD.id },
+  result: null,
+  error: "boom",
+  attempts: 1,
+  hatchetRunId: "run-secret",
+  createdBy: ADMIN.id,
+  startedAt: null,
+  finishedAt: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+};
+
+const calls: { name: string; args: unknown[] }[] = [];
+const record =
+  <T>(name: string, value: T) =>
+  async (...args: unknown[]) => {
+    calls.push({ name, args });
+    return value;
+  };
+const fail = (status: ApiError["status"], code: string) => async () => {
+  throw new ApiError(status, code, code);
+};
+
+function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobService> } = {}) {
+  const uploads: UploadService = {
+    settings: () => ({
+      maxBytes: 100,
+      multipartThreshold: 64,
+      partSize: 16,
+      extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+    }),
+    create: record("create", {
+      upload: UPLOAD,
+      method: "single" as const,
+      url: "https://storage.test/put",
+      headers: { "Content-Type": "application/octet-stream" },
+    }),
+    signParts: record("signParts", [{ partNumber: 1, url: "https://storage.test/p1" }]),
+    complete: record("complete", {
+      upload: { ...UPLOAD, status: "uploaded" as const },
+      job: jobToJson(JOB),
+    }),
+    abort: record("abort", { ...UPLOAD, status: "aborted" as const }),
+    list: record("list", [UPLOAD]),
+    get: record("get", { upload: UPLOAD, jobs: [], layers: [] }),
+    ...overrides.uploads,
+  };
+  const jobs: JobService = {
+    record: record("record", JOB),
+    enqueue: record("enqueue", JOB),
+    start: record("start", JOB),
+    list: record("listJobs", [JOB]),
+    get: record("getJob", JOB),
+    retry: record("retry", { ...JOB, status: "queued" as const }),
+    cancel: record("cancel", { ...JOB, status: "cancelled" as const }),
+    ...overrides.jobs,
+  };
+  const unused = () => Promise.reject(new Error("not used"));
+  const registry = new Proxy({}, { get: () => unused }) as LayerRegistry;
+  const app = new Hono();
+  app.route(
+    "/api",
+    apiRoutes({
+      authHandler: async () => new Response(null),
+      resolveUser: async (h) => {
+        const who = h.get("x-test-user");
+        if (who === "admin") return ADMIN;
+        if (who === "editor") return { ...ADMIN, roleName: "Editor", isAdmin: false };
+        return null;
+      },
+      publicAppUrl: APP_URL,
+      registry,
+      uploads,
+      jobs,
+      tokens: createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 }),
+    }),
+  );
+  return app;
+}
+
+const req = (
+  app: Hono,
+  method: string,
+  path: string,
+  options: { body?: unknown; who?: string; raw?: string } = {},
+) =>
+  app.request(path, {
+    method,
+    headers: {
+      "x-test-user": options.who ?? "admin",
+      ...(options.body !== undefined || options.raw !== undefined
+        ? { "content-type": "application/json" }
+        : {}),
+    },
+    ...(options.raw !== undefined
+      ? { body: options.raw }
+      : options.body !== undefined
+        ? { body: JSON.stringify(options.body) }
+        : {}),
+  });
+
+// biome-ignore lint/suspicious/noExplicitAny: response bodies are checked field by field.
+const json = async (res: Response): Promise<any> => res.json();
+
+beforeEach(() => {
+  calls.length = 0;
+});
+
+describe("upload routes", () => {
+  it("answers the settings to any signed-in user", async () => {
+    const res = await req(make(), "GET", "/api/uploads/settings", { who: "editor" });
+    expect(res.status).toBe(200);
+    expect(await json(res)).toEqual({
+      maxBytes: 100,
+      multipartThreshold: 64,
+      partSize: 16,
+      extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+    });
+    expect((await req(make(), "GET", "/api/uploads", { who: "none" })).status).toBe(401);
+  });
+
+  it("creates an upload with 201, passing the admin's id", async () => {
+    const res = await req(make(), "POST", "/api/uploads", {
+      body: { filename: "rivers.gpkg", size: 10, contentType: "" },
+    });
+    expect(res.status).toBe(201);
+    const body = await json(res);
+    expect(body).toMatchObject({
+      method: "single",
+      headers: { "Content-Type": expect.any(String) },
+    });
+    expect(body.upload).not.toHaveProperty("storageKey");
+    expect(calls).toEqual([
+      { name: "create", args: [{ filename: "rivers.gpkg", size: 10, contentType: "" }, ADMIN.id] },
+    ]);
+  });
+
+  it("refuses every change from a non-admin, and cross-site requests", async () => {
+    const app = make();
+    const body = { filename: "a.gpkg", size: 1, contentType: "" };
+    for (const [method, path, b] of [
+      ["POST", "/api/uploads", body],
+      ["POST", `/api/uploads/${UPLOAD.id}/parts`, { partNumbers: [1] }],
+      ["POST", `/api/uploads/${UPLOAD.id}/complete`, {}],
+      ["POST", `/api/uploads/${UPLOAD.id}/abort`, undefined],
+      ["POST", `/api/jobs/${JOB.id}/retry`, undefined],
+      ["POST", `/api/jobs/${JOB.id}/cancel`, undefined],
+    ] as const) {
+      const res = await req(app, method, path, { who: "editor", body: b });
+      expect(res.status, path).toBe(403);
+    }
+    const cross = await app.request("/api/uploads", {
+      method: "POST",
+      headers: { "x-test-user": "admin", origin: "https://evil.test" },
+      body: JSON.stringify(body),
+    });
+    expect(cross.status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  it("validates bodies strictly", async () => {
+    const app = make();
+    for (const body of [
+      { filename: "a.gpkg", size: 1 },
+      { filename: "", size: 1, contentType: "" },
+      { filename: "a.gpkg", size: -1, contentType: "" },
+      { filename: "a.gpkg", size: 1.5, contentType: "" },
+      { filename: "a.gpkg", size: 1, contentType: "", extra: true },
+    ]) {
+      const res = await req(app, "POST", "/api/uploads", { body });
+      expect(res.status).toBe(400);
+      expect((await json(res)).error).toBe("invalid_body");
+    }
+    const parts = (partNumbers: unknown) =>
+      req(app, "POST", `/api/uploads/${UPLOAD.id}/parts`, { body: { partNumbers } });
+    expect((await parts([])).status).toBe(400);
+    expect((await parts([0])).status).toBe(400);
+    expect((await parts(Array.from({ length: 101 }, (_, i) => i + 1))).status).toBe(400);
+    expect((await parts(Array.from({ length: 100 }, (_, i) => i + 1))).status).toBe(200);
+    expect(
+      (await req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, { raw: "{not json" })).status,
+    ).toBe(400);
+    expect(
+      (
+        await req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, {
+          body: { parts: [{ partNumber: 1 }] },
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it("completes with or without a body", async () => {
+    const app = make();
+    const empty = await req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`);
+    expect(empty.status).toBe(200);
+    const body = await json(empty);
+    expect(body.upload.status).toBe("uploaded");
+    expect(body.job).not.toHaveProperty("payload");
+    expect(body.job).not.toHaveProperty("hatchetRunId");
+    const parts = [{ partNumber: 1, etag: '"abc"' }];
+    await req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, { body: { parts } });
+    expect(calls.map((c) => c.args)).toEqual([
+      [UPLOAD.id, undefined, ADMIN.id],
+      [UPLOAD.id, parts, ADMIN.id],
+    ]);
+  });
+
+  it("maps service errors to {error, message} and their status", async () => {
+    for (const [status, code] of [
+      [413, "file_too_large"],
+      [415, "unsupported_format"],
+      [400, "empty_file"],
+    ] as const) {
+      const res = await req(
+        make({ uploads: { create: fail(status, code) } }),
+        "POST",
+        "/api/uploads",
+        {
+          body: { filename: "a.kml", size: 1, contentType: "" },
+        },
+      );
+      expect(res.status).toBe(status);
+      expect(await json(res)).toEqual({ error: code, message: code });
+    }
+    const res = await req(
+      make({ uploads: { complete: fail(409, "upload_incomplete") } }),
+      "POST",
+      `/api/uploads/${UPLOAD.id}/complete`,
+    );
+    expect(res.status).toBe(409);
+    expect((await json(res)).error).toBe("upload_incomplete");
+    const notFound = await req(
+      make({ uploads: { get: fail(404, "upload_not_found") } }),
+      "GET",
+      "/api/uploads/x",
+    );
+    expect(notFound.status).toBe(404);
+  });
+
+  it("lists, reads and aborts", async () => {
+    const app = make();
+    expect(await json(await req(app, "GET", "/api/uploads", { who: "editor" }))).toMatchObject({
+      uploads: [{ id: UPLOAD.id }],
+    });
+    expect(
+      await json(await req(app, "GET", `/api/uploads/${UPLOAD.id}`, { who: "editor" })),
+    ).toMatchObject({ upload: { id: UPLOAD.id }, jobs: [], layers: [] });
+    const aborted = await req(app, "POST", `/api/uploads/${UPLOAD.id}/abort`);
+    expect(await json(aborted)).toMatchObject({ upload: { status: "aborted" } });
+  });
+});
+
+describe("job routes", () => {
+  it("lists with filters and a bounded limit, without payload or run id", async () => {
+    const app = make();
+    const res = await req(app, "GET", "/api/jobs?status=failed&type=vector_ingest&limit=10", {
+      who: "editor",
+    });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expect(Object.keys(body.jobs[0]).sort()).toEqual(
+      [
+        "id",
+        "type",
+        "status",
+        "progress",
+        "layerId",
+        "uploadId",
+        "result",
+        "error",
+        "attempts",
+        "createdAt",
+        "startedAt",
+        "finishedAt",
+        "createdBy",
+      ].sort(),
+    );
+    expect(calls[0]?.args[0] as JobFilter).toEqual({
+      status: "failed",
+      type: "vector_ingest",
+      limit: 10,
+    });
+    expect((await req(app, "GET", "/api/jobs?status=", { who: "editor" })).status).toBe(200);
+    expect(calls[1]?.args[0]).toEqual({});
+    for (const q of ["status=done", "limit=0", "limit=201", "limit=x", "page=2"]) {
+      const bad = await req(app, "GET", `/api/jobs?${q}`, { who: "editor" });
+      expect(bad.status, q).toBe(400);
+      expect((await json(bad)).error).toBe("invalid_query");
+    }
+  });
+
+  it("reads one job", async () => {
+    const res = await req(make(), "GET", `/api/jobs/${JOB.id}`, { who: "editor" });
+    expect(await json(res)).toMatchObject({ job: { id: JOB.id, status: "failed" } });
+    const missing = await req(
+      make({ jobs: { get: fail(404, "job_not_found") } }),
+      "GET",
+      "/api/jobs/x",
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  it("retries and cancels, mapping 409s", async () => {
+    expect(await json(await req(make(), "POST", `/api/jobs/${JOB.id}/retry`))).toMatchObject({
+      job: { status: "queued" },
+    });
+    expect(await json(await req(make(), "POST", `/api/jobs/${JOB.id}/cancel`))).toMatchObject({
+      job: { status: "cancelled" },
+    });
+    const r = await req(
+      make({ jobs: { retry: fail(409, "job_not_retryable") } }),
+      "POST",
+      `/api/jobs/${JOB.id}/retry`,
+    );
+    expect(r.status).toBe(409);
+    expect((await json(r)).error).toBe("job_not_retryable");
+    const c = await req(
+      make({ jobs: { cancel: fail(409, "job_not_cancellable") } }),
+      "POST",
+      `/api/jobs/${JOB.id}/cancel`,
+    );
+    expect(c.status).toBe(409);
+    expect((await json(c)).error).toBe("job_not_cancellable");
+  });
+});

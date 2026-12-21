@@ -5,10 +5,14 @@ import {
   requireAdminForChanges,
   requireUser,
 } from "../auth/guard.js";
+import type { JobService } from "../jobs/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { TileTokenService } from "../tiles/types.js";
+import type { UploadService } from "../uploads/service.js";
+import { jobRoutes } from "./jobs.js";
 import { layerRoutes } from "./layers.js";
 import { tileTokenRoutes } from "./tile-tokens.js";
+import { uploadRoutes } from "./uploads.js";
 
 export interface ApiDeps {
   /** better-auth's request handler, mounted on /api/auth/*. */
@@ -16,6 +20,8 @@ export interface ApiDeps {
   resolveUser: ResolveUser;
   publicAppUrl: string;
   registry: LayerRegistry;
+  uploads: UploadService;
+  jobs: JobService;
   tokens: TileTokenService;
 }
 
@@ -33,6 +39,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
 
   api.get("/me", (c) => c.json({ user: c.var.user }));
   api.route("/", layerRoutes(deps.registry));
+  api.route("/", uploadRoutes(deps.uploads));
+  api.route("/", jobRoutes(deps.jobs));
   // Exchange a session for a short-lived tile token (D-044); open to any signed-in user.
   api.route("/", tileTokenRoutes(deps.tokens));
 

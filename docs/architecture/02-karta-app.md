@@ -61,6 +61,32 @@ Registering a PostGIS table (`POST /api/layers`) reads only the system catalogs 
 - Building the layer row is one SQL function created by a migration, `karta.register_layer(...)` (D-058). `karta-app` calls it when an admin registers a table, and the worker calls it when an ingest completes, so both produce the same rows.
 - The slug comes from the title or the table name, with `-2`, `-3` added when taken. One table is registered at most once.
 - The layer, its starting style and the default-style pointer are written in one transaction, with the catalog NOTIFY.
+- Deleting a registered table's layer removes kartaCMS's rows only; the table is never touched. Deleting an upload layer removes the layer and its styles with the NOTIFY, and records a `drop_uploaded_table` job in the same transaction. The worker drops the table, and only inside the data schema (D-049).
+
+## Uploads and jobs
+
+Routes under `/api` (`src/routes/uploads.ts`, `src/routes/jobs.ts`). Reads need a signed-in user; every change needs an admin.
+
+- `GET /api/uploads/settings`: the size limit, the multipart threshold, the part size and the accepted extensions (`.gpkg`, `.geojson`, `.json`, `.fgb`, `.zip`).
+- `POST /api/uploads` with `{ filename, size, contentType }`:
+  - up to 64 MiB: one pre-signed PUT URL and the `Content-Type` header the browser must send (signed into the URL; `application/octet-stream` when the browser gives none);
+  - above 64 MiB: a multipart upload, with the part size and the part count. Parts are 16 MiB, or larger if a file would need more than 10,000.
+  - Errors: `file_too_large` (413), `unsupported_format` (415), `empty_file` and `invalid_body` (400).
+- `POST /api/uploads/:id/parts` signs up to 100 part URLs per call.
+- `POST /api/uploads/:id/complete` completes the multipart upload, checks the object's size with HEAD, marks the upload `uploaded` and records a `vector_ingest` job in one transaction, then enqueues it. A wrong size or missing parts answer `upload_incomplete` (409). A multipart upload whose completed size is wrong is marked failed, because it cannot be resumed.
+- `POST /api/uploads/:id/abort` aborts the multipart upload, or deletes the single object, and marks the upload `aborted`.
+- `GET /api/uploads` (newest 200) and `GET /api/uploads/:id` (with its jobs and layers).
+- Upload URLs live 1 hour. The storage key is `uploads/<upload id>/<cleaned file name>`: `[A-Za-z0-9._-]` only, no leading dot, at most 100 characters, extension kept. The original name is stored as given and never used as a path.
+- The API never returns the storage key, the multipart upload id, a job's payload or its Hatchet run id.
+
+Jobs (`src/jobs/`):
+
+- Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
+- A job is inserted as `queued` with its own id in the payload, committed, then enqueued. The Hatchet run id is stored afterwards. If enqueueing fails or takes more than 15 s, the job is marked failed with `Could not enqueue the job: <reason>`.
+- `GET /api/jobs?status=&type=&limit=` (newest first, 50 by default, at most 200) and `GET /api/jobs/:id`.
+- `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`.
+- `POST /api/jobs/:id/cancel`: only a queued or running job (`job_not_cancellable`, 409, otherwise). It marks the job cancelled, then asks Hatchet to cancel the run; a failure there is only logged. The worker stands down through its guarded updates.
+- Retry and cancel are single guarded `UPDATE ... WHERE status IN (...)` statements, so two at once cannot both succeed.
 
 ## Style service
 
@@ -108,6 +134,8 @@ The CMS item API and OGC Features are two URL shapes over the same data service.
   - For browser uploads (D-060) it also starts a multipart upload, signs a PUT URL for each part, and completes or aborts the upload. The browser reads each part's ETag from the response, which bucket CORS exposes. Keys are relative to the prefix, and the module refuses keys that start with `/` or contain `.` or `..` segments.
   - ETags come back without quotes.
 - Only the job service talks to **Hatchet**, through one module that imports the Hatchet SDK. It inserts the `jobs` row and commits before it enqueues; if enqueueing fails, the job is marked failed and can be retried (D-061). Payloads carry ids only.
+  - The module is `src/jobs/hatchet.ts`, behind a small queue interface; tests use a fake. It uses the Hatchet TypeScript SDK's `runNoWait` to enqueue and its REST runs API to cancel.
+  - Settings: `HATCHET_CLIENT_TOKEN`, `HATCHET_CLIENT_HOST_PORT` (gRPC; `localhost:7077` on the host, `hatchet-lite:7077` in Compose) and `HATCHET_CLIENT_TLS_STRATEGY` (`none` for Hatchet Lite). `HATCHET_CLIENT_API_URL` is optional: the REST address for cancelling, which otherwise comes from the token. The `api` and `all` roles need them; the `tiles` role starts without Hatchet.
 - **Uploads** (D-060): an admin asks for an upload with the file's name, size and type. The app checks the size limit (`KARTA_UPLOAD_MAX_BYTES`, 2 GiB by default) and the allowed extensions, records the upload, and answers with one pre-signed PUT URL, or a multipart upload (16 MiB parts above 64 MiB) whose part URLs it signs in batches. Completing the upload checks the object's size and starts the ingest job. Cancelling or a failure aborts it. The key is `uploads/<upload id>/<cleaned file name>`.
 - Signing an upload URL is a local computation; it does not call storage.
 - Table, schema and column names from introspection are always quoted as identifiers.

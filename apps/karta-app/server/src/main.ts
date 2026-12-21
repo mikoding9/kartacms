@@ -7,11 +7,16 @@ import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
+import { createHatchetQueue } from "./jobs/hatchet.js";
+import { noJobQueue } from "./jobs/queue.js";
+import { createJobService } from "./jobs/service.js";
 import { createSafeFetcher } from "./net/safe-fetch.js";
 import { createLayerRegistry } from "./registry/layers.js";
+import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createLiveTileEngine } from "./tiles/live.js";
 import { createTileTokenService } from "./tiles/token.js";
+import { createUploadService } from "./uploads/service.js";
 
 const log = (message: string) => console.log(`[karta-app] ${message}`);
 
@@ -52,6 +57,16 @@ async function main(): Promise<void> {
 
   const tokens = createTileTokenService(config.tileTokens);
 
+  // Jobs start only from /api; the tiles role runs without Hatchet (D-061).
+  const jobs = createJobService(
+    db,
+    config.hatchet ? createHatchetQueue(config.hatchet) : noJobQueue,
+    { log },
+  );
+  const storage = createStorage(config.storage, config.publicStorageUrl, {
+    requestTimeoutMs: 30_000,
+  });
+
   const app = createApp({
     serverRole: config.serverRole,
     webDist: config.webDist,
@@ -59,7 +74,9 @@ async function main(): Promise<void> {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
-      registry: createLayerRegistry(db, { dataSchema: config.dataSchema }),
+      registry: createLayerRegistry(db, { dataSchema: config.dataSchema, jobs }),
+      uploads: createUploadService(db, storage, jobs, { maxBytes: config.uploadMaxBytes, log }),
+      jobs,
       tokens,
     },
     pub: {

@@ -3,3 +3,4 @@ packages:
   - packages/schemas/typescript
 allowBuilds:
   esbuild: true
+  protobufjs: false

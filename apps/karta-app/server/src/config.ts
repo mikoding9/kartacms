@@ -44,6 +44,19 @@ export interface Config {
   authSecret: string;
   /** First admin, created at start only if no user exists (D-045). */
   firstAdmin: { email: string; password: string } | undefined;
+  /** Hatchet client settings (D-061); undefined for the tiles role, which starts no jobs. */
+  hatchet: HatchetSettings | undefined;
+  /** Largest file a browser may upload, in bytes (D-060). */
+  uploadMaxBytes: number;
+}
+
+export interface HatchetSettings {
+  token: string;
+  /** gRPC address, e.g. localhost:7077 (host dev) or hatchet-lite:7077 (Compose). */
+  hostPort: string;
+  tlsStrategy: "tls" | "mtls" | "none";
+  /** REST address for cancelling runs; defaults to the address in the token. */
+  apiUrl: string | undefined;
 }
 
 const postgresUrl = z.string().refine((v) => /^postgres(ql)?:\/\//.test(v) && URL.canParse(v), {
@@ -104,6 +117,32 @@ const EnvSchema = z
     KARTA_OUTBOUND_ALLOW_PRIVATE: bool.default(false),
     KARTA_ADMIN_EMAIL: z.email().optional(),
     KARTA_ADMIN_PASSWORD: z.string().min(12, "must be at least 12 characters").optional(),
+    // Empty counts as unset: Compose passes `${HATCHET_CLIENT_TOKEN:-}`.
+    HATCHET_CLIENT_TOKEN: z
+      .string()
+      .optional()
+      .transform((v) => v || undefined),
+    HATCHET_CLIENT_HOST_PORT: z
+      .string()
+      .regex(/^[^\s/:]+:\d{1,5}$/, 'must look like "host:port", e.g. "localhost:7077"')
+      .optional(),
+    HATCHET_CLIENT_TLS_STRATEGY: z.enum(["tls", "mtls", "none"]).default("tls"),
+    HATCHET_CLIENT_API_URL: httpUrl.optional(),
+    // 2 GiB by default (D-060).
+    KARTA_UPLOAD_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(5 * 1024 ** 4)
+      .default(2 * 1024 ** 3),
+  })
+  .refine((e) => e.KARTA_SERVER_ROLE === "tiles" || e.HATCHET_CLIENT_TOKEN !== undefined, {
+    message: "is required for the api and all roles (deploy/hatchet/create-token.sh makes one)",
+    path: ["HATCHET_CLIENT_TOKEN"],
+  })
+  .refine((e) => e.KARTA_SERVER_ROLE === "tiles" || e.HATCHET_CLIENT_HOST_PORT !== undefined, {
+    message: 'is required for the api and all roles, e.g. "localhost:7077"',
+    path: ["HATCHET_CLIENT_HOST_PORT"],
   })
   .refine((e) => (e.KARTA_ADMIN_EMAIL === undefined) === (e.KARTA_ADMIN_PASSWORD === undefined), {
     message: "set both KARTA_ADMIN_EMAIL and KARTA_ADMIN_PASSWORD, or neither",
@@ -151,5 +190,15 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD
         ? { email: e.KARTA_ADMIN_EMAIL.toLowerCase(), password: e.KARTA_ADMIN_PASSWORD }
         : undefined,
+    hatchet:
+      e.KARTA_SERVER_ROLE !== "tiles" && e.HATCHET_CLIENT_TOKEN && e.HATCHET_CLIENT_HOST_PORT
+        ? {
+            token: e.HATCHET_CLIENT_TOKEN,
+            hostPort: e.HATCHET_CLIENT_HOST_PORT,
+            tlsStrategy: e.HATCHET_CLIENT_TLS_STRATEGY,
+            apiUrl: e.HATCHET_CLIENT_API_URL,
+          }
+        : undefined,
+    uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
   };
 }

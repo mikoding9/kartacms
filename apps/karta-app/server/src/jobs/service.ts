@@ -1,0 +1,268 @@
+import { randomUUID } from "node:crypto";
+import type { DropUploadedTableJob, NoopJob, VectorIngestJob } from "@karta/job-types";
+import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
+import type { Db } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { ApiError } from "../errors.js";
+import type { JobQueue } from "./queue.js";
+
+/** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
+export interface JobPayloads {
+  noop: NoopJob;
+  vector_ingest: VectorIngestJob;
+  drop_uploaded_table: DropUploadedTableJob;
+}
+export type JobType = keyof JobPayloads;
+export const JOB_TYPES = ["noop", "vector_ingest", "drop_uploaded_table"] as const;
+export const JOB_STATUSES = schema.jobStatus.enumValues;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
+export type JobRow = typeof schema.jobs.$inferSelect;
+
+/** The database or a transaction: a job can be recorded inside the caller's transaction. */
+export type DbOrTx = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+export interface NewJob<T extends JobType = JobType> {
+  type: T;
+  /** The payload without job_id; the service adds the job's own id. */
+  payload: Omit<JobPayloads[T], "job_id">;
+  uploadId?: string | null | undefined;
+  layerId?: string | null | undefined;
+  createdBy?: string | null | undefined;
+}
+
+export interface JobFilter {
+  status?: JobStatus | undefined;
+  type?: string | undefined;
+  /** 1 to 200; 50 by default. */
+  limit?: number | undefined;
+}
+
+/** The job as the API returns it: no payload, no Hatchet run id. */
+export interface JobJson {
+  id: string;
+  type: string;
+  status: JobStatus;
+  progress: number;
+  layerId: string | null;
+  uploadId: string | null;
+  result: unknown;
+  error: string | null;
+  attempts: number;
+  createdAt: Date;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+  createdBy: string | null;
+}
+
+export function jobToJson(job: JobRow): JobJson {
+  return {
+    id: job.id,
+    type: job.type,
+    status: job.status,
+    progress: job.progress,
+    layerId: job.layerId,
+    uploadId: job.uploadId,
+    result: job.result ?? null,
+    error: job.error,
+    attempts: job.attempts,
+    createdAt: job.createdAt,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    createdBy: job.createdBy,
+  };
+}
+
+export interface JobService {
+  /**
+   * Inserts the job row (`queued`) in the caller's transaction. Call enqueue
+   * with the row after that transaction commits (D-061).
+   */
+  record<T extends JobType>(tx: DbOrTx, job: NewJob<T>): Promise<JobRow>;
+  /** Enqueues a committed job and stores the run id; on failure marks it failed. */
+  enqueue(job: JobRow): Promise<JobRow>;
+  /** record + commit + enqueue. */
+  start<T extends JobType>(job: NewJob<T>): Promise<JobRow>;
+  list(filter?: JobFilter): Promise<JobRow[]>;
+  get(id: string): Promise<JobRow>;
+  /** failed/cancelled → queued, then a new run (contract: job_not_retryable otherwise). */
+  retry(id: string): Promise<JobRow>;
+  /** queued/running → cancelled, then asks the queue to cancel the run (best effort). */
+  cancel(id: string): Promise<JobRow>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** One line, no longer than max characters. */
+export function shortReason(error: unknown, max = 300): string {
+  const text = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
+  const reason = text || "unknown error";
+  return reason.length > max ? `${reason.slice(0, max - 1)}…` : reason;
+}
+
+export function createJobService(
+  db: Db,
+  queue: JobQueue,
+  options: { log?: (message: string) => void } = {},
+): JobService {
+  const log = options.log ?? (() => {});
+
+  async function get(id: string): Promise<JobRow> {
+    const [job] = UUID.test(id)
+      ? await db.select().from(schema.jobs).where(eq(schema.jobs.id, id))
+      : [];
+    if (!job) throw new ApiError(404, "job_not_found", `No job with id ${id}.`);
+    return job;
+  }
+
+  async function record<T extends JobType>(tx: DbOrTx, job: NewJob<T>): Promise<JobRow> {
+    const id = randomUUID();
+    const [row] = await tx
+      .insert(schema.jobs)
+      .values({
+        id,
+        type: job.type,
+        status: "queued",
+        // The payload carries its own job id (contract), with ids only (D-061).
+        payload: { job_id: id, ...job.payload },
+        uploadId: job.uploadId ?? null,
+        layerId: job.layerId ?? null,
+        createdBy: job.createdBy ?? null,
+      })
+      .returning();
+    if (!row) throw new Error("Inserting the job returned no row.");
+    return row;
+  }
+
+  async function enqueue(job: JobRow): Promise<JobRow> {
+    let runId: string;
+    try {
+      runId = await queue.enqueue(job.type, job.payload as Record<string, unknown>);
+    } catch (e) {
+      log(`Could not enqueue job ${job.id} (${job.type}): ${shortReason(e, 1000)}`);
+      // Only a job still queued: it may have been cancelled meanwhile.
+      const [failed] = await db
+        .update(schema.jobs)
+        .set({
+          status: "failed",
+          error: `Could not enqueue the job: ${shortReason(e)}`,
+          finishedAt: new Date(),
+        })
+        .where(and(eq(schema.jobs.id, job.id), eq(schema.jobs.status, "queued")))
+        .returning();
+      return failed ?? get(job.id);
+    }
+    // The worker may already have moved the job on; the run id is stored regardless.
+    const [stored] = await db
+      .update(schema.jobs)
+      .set({ hatchetRunId: runId })
+      .where(eq(schema.jobs.id, job.id))
+      .returning();
+    return stored ?? get(job.id);
+  }
+
+  return {
+    record,
+    enqueue,
+
+    async start(job) {
+      return enqueue(await record(db, job));
+    },
+
+    async list(filter = {}) {
+      const where: SQL[] = [];
+      if (filter.status) where.push(eq(schema.jobs.status, filter.status));
+      if (filter.type) where.push(eq(schema.jobs.type, filter.type));
+      return db
+        .select()
+        .from(schema.jobs)
+        .where(where.length ? and(...where) : undefined)
+        .orderBy(desc(schema.jobs.createdAt), desc(schema.jobs.id))
+        .limit(Math.min(Math.max(filter.limit ?? 50, 1), 200));
+    },
+
+    get,
+
+    async retry(id) {
+      await get(id);
+      const reset = await db.transaction(async (tx) => {
+        // Guarded: two retries at once start one run, not two.
+        const [job] = await tx
+          .update(schema.jobs)
+          .set({
+            status: "queued",
+            progress: 0,
+            error: null,
+            result: null,
+            startedAt: null,
+            finishedAt: null,
+            hatchetRunId: null,
+          })
+          .where(and(eq(schema.jobs.id, id), inArray(schema.jobs.status, ["failed", "cancelled"])))
+          .returning();
+        if (!job) return undefined;
+        if (job.type === "vector_ingest" && job.uploadId) {
+          // The upload is loaded again from the start.
+          await tx
+            .update(schema.uploads)
+            .set({ status: "uploaded", error: null })
+            .where(
+              and(
+                eq(schema.uploads.id, job.uploadId),
+                inArray(schema.uploads.status, ["uploaded", "processing", "failed"]),
+              ),
+            );
+        }
+        return job;
+      });
+      if (!reset) {
+        const job = await get(id);
+        throw new ApiError(
+          409,
+          "job_not_retryable",
+          `Only a failed or cancelled job can be retried; this one is ${job.status}.`,
+        );
+      }
+      return enqueue(reset);
+    },
+
+    async cancel(id) {
+      await get(id);
+      const job = await db.transaction(async (tx) => {
+        const [cancelled] = await tx
+          .update(schema.jobs)
+          .set({ status: "cancelled", finishedAt: new Date() })
+          .where(and(eq(schema.jobs.id, id), inArray(schema.jobs.status, ["queued", "running"])))
+          .returning();
+        if (cancelled?.type === "vector_ingest" && cancelled.uploadId) {
+          // The upload is not loaded; a retry of the job puts it back to uploaded.
+          await tx
+            .update(schema.uploads)
+            .set({ status: "failed", error: "Loading was cancelled." })
+            .where(
+              and(
+                eq(schema.uploads.id, cancelled.uploadId),
+                inArray(schema.uploads.status, ["uploaded", "processing"]),
+              ),
+            );
+        }
+        return cancelled;
+      });
+      if (!job) {
+        const current = await get(id);
+        throw new ApiError(
+          409,
+          "job_not_cancellable",
+          `Only a queued or running job can be cancelled; this one is ${current.status}.`,
+        );
+      }
+      // The worker notices through its guarded updates; this only stops the run sooner.
+      if (job.hatchetRunId) {
+        await queue.cancel(job.hatchetRunId).catch((e: unknown) => {
+          log(`Could not cancel Hatchet run ${job.hatchetRunId}: ${shortReason(e, 1000)}`);
+        });
+      }
+      return job;
+    },
+  };
+}

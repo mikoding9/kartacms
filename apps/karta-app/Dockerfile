@@ -32,6 +32,9 @@ COPY tsconfig.base.json ./
 COPY apps/karta-app/server apps/karta-app/server
 COPY apps/karta-app/web apps/karta-app/web
 COPY packages/schemas/styles packages/schemas/styles
+# Job payload types generated from packages/schemas/jobs (rule 9); type-only, so
+# they are needed to compile, not at runtime.
+COPY packages/schemas/typescript/src packages/schemas/typescript/src
 RUN pnpm --filter @karta/server build \
  && pnpm --filter @karta/web build
 

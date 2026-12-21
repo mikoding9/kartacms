@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type CachedLayer, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
+import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
+import { fakeQueue } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createLiveTileEngine, liveTileSql } from "./live.js";
 import type { TileEngine } from "./types.js";
@@ -132,7 +134,10 @@ describe.skipIf(!adminUrl)("live tile engine (integration)", () => {
     });
     await testDb.query("superuser", USER_TABLES);
     db = createDb(testDb.urlFor("karta_app"), "5s");
-    const registry = createLayerRegistry(db, { dataSchema: "karta_data" });
+    const registry = createLayerRegistry(db, {
+      dataSchema: "karta_data",
+      jobs: createJobService(db, fakeQueue()),
+    });
     for (const table of [
       "places",
       "uuid_items",

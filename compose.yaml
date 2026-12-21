@@ -160,6 +160,9 @@ services:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
+      # Jobs are enqueued on Hatchet (D-061); the tiles role does not need it.
+      hatchet-lite:
+        condition: service_started
     # Runs migrations and the seed at start, under an advisory lock (D-047).
     environment:
       KARTA_SERVER_ROLE: ${KARTA_SERVER_ROLE:-all}
@@ -182,11 +185,17 @@ services:
       KARTA_AUTH_SECRET: ${KARTA_AUTH_SECRET}
       KARTA_TILE_TOKEN_SECRET: ${KARTA_TILE_TOKEN_SECRET}
       KARTA_TILE_TOKEN_TTL_SECONDS: ${KARTA_TILE_TOKEN_TTL_SECONDS:-300}
+      HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
+      HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
+      HATCHET_CLIENT_TLS_STRATEGY: none
+      # Cancelling a run uses Hatchet's REST API; the token names localhost.
+      HATCHET_CLIENT_API_URL: http://hatchet-lite:8888
       # Optional: config rejects an empty value, so a name without a value
       # passes the variable only when it is set (in .env or the shell).
       KARTA_TILE_TOKEN_PREVIOUS_SECRET:
       KARTA_ADMIN_EMAIL:
       KARTA_ADMIN_PASSWORD:
+      KARTA_UPLOAD_MAX_BYTES:
     # Health: the image's role-aware HEALTHCHECK (/api/health, or /pub/health
     # when KARTA_SERVER_ROLE=tiles); Caddy waits for it.
     # init: signals reach node, and nothing is left as a zombie.

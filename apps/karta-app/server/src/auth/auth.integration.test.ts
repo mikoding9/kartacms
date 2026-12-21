@@ -2,10 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
+import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
+import { fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createLiveTileEngine } from "../tiles/live.js";
 import { createTileTokenService } from "../tiles/token.js";
+import { createUploadService } from "../uploads/service.js";
 import { type Auth, createAuth } from "./auth.js";
 import { ensureFirstAdmin } from "./bootstrap.js";
 import { sessionResolver } from "./guard.js";
@@ -27,6 +30,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     });
     // The runtime role, as in production.
     db = createDb(testDb.urlFor("karta_app"), "5s");
+    const jobs = createJobService(db, fakeQueue());
     auth = createAuth({ db, secret: "s".repeat(40), publicAppUrl: APP_URL });
     const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
     app = createApp({
@@ -58,7 +62,9 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
         authHandler: auth.handler,
         resolveUser: sessionResolver(auth, db),
         publicAppUrl: APP_URL,
-        registry: createLayerRegistry(db, { dataSchema: "karta_data" }),
+        registry: createLayerRegistry(db, { dataSchema: "karta_data", jobs }),
+        uploads: createUploadService(db, fakeStorage(), jobs, { maxBytes: 1024 }),
+        jobs,
         tokens,
       },
     });
