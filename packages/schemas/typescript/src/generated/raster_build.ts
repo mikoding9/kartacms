@@ -31,6 +31,10 @@ export interface RasterSettings {
    */
   elevation?: boolean;
   /**
+   * data only: the band holds class codes, not measurements, so it is never blended: the warp and the overviews use nearest. Proposed for a single 8-bit band without a colour table. Not with elevation.
+   */
+  categorical?: boolean;
+  /**
    * data only: the band to encode, 1-based. Default 1.
    */
   band?: number;

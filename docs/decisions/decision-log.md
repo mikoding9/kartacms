@@ -821,3 +821,12 @@ Reason: one published-build model for vector and raster; only standard tiles go 
 - COG by URL is deferred again: GDAL's `/vsicurl/` would bypass the outbound guard (rule 13). An import by URL through a guarded download may come later.
 
 Reason: GDAL opens almost anything; only formats that stay inside one upload are safe to open.
+
+<a id="d-107"></a>
+**D-107. Raster tiles reach low zooms; class codes are never blended. Refines [D-103](#d-103) and [D-104](#d-104).**
+- Below the levels GDAL writes, which stop once the raster fits in one tile, the worker cuts the lower levels itself from the MBTiles' lowest level, down to the zoom where the raster is 8 pixels across. Each level is one to four tiles. A small raster no longer disappears when zoomed out.
+- A data raster can be marked **categorical** (class codes such as land cover). Then the warp and the overviews use nearest, so no in-between codes appear at class edges. It is proposed for one 8-bit band without a colour table, and cannot be combined with elevation.
+- Colour relief in the starting styles uses `resampling: "nearest"`: MapLibre's linear sampling blends data into nodata and draws a false rim at the edges. The editor offers Smooth as a choice.
+- Known limit: MapLibre's hillshade has no notion of nodata, so it draws a false cliff along nodata edges.
+
+Reason: found when the raster pages were checked in a browser.

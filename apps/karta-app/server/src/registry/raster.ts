@@ -10,6 +10,8 @@ import { z } from "zod";
 export const RasterSettings = z.strictObject({
   kind: z.enum(["imagery", "data", "multiband"]),
   elevation: z.boolean().optional(),
+  /** data only: class codes, never blended (nearest). Not with elevation. */
+  categorical: z.boolean().optional(),
   band: z.number().int().min(1).optional(),
   bands: z
     .tuple([z.number().int().min(1), z.number().int().min(1), z.number().int().min(1)])
@@ -73,10 +75,16 @@ export function rasterSettingsProblems(settings: RasterSettingsInput, raster: un
   if (kind !== "data") {
     if (settings.band !== undefined) problems.push("band: only a data raster has one band.");
     if (settings.elevation !== undefined) problems.push("elevation: only for a data raster.");
+    if (settings.categorical !== undefined) {
+      problems.push("categorical: only for a data raster.");
+    }
   }
   if (kind !== "multiband") {
     if (settings.bands !== undefined) problems.push("bands: only a multiband raster picks bands.");
     if (settings.stretch !== undefined) problems.push("stretch: only for a multiband raster.");
+  }
+  if (kind === "data" && settings.elevation === true && settings.categorical === true) {
+    problems.push("categorical: a raster cannot be both elevation and categories.");
   }
   if (kind === "data") {
     const band = settings.band ?? 1;

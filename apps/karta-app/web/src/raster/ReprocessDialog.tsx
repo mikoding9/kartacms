@@ -149,9 +149,33 @@ export function ReprocessDialog({
                     type="checkbox"
                     className="accent-blue-600"
                     checked={draft.elevation}
-                    onChange={(event) => update({ elevation: event.target.checked })}
+                    onChange={(event) =>
+                      update({
+                        elevation: event.target.checked,
+                        ...(event.target.checked ? { categorical: false } : {}),
+                      })
+                    }
                   />
                   Elevation (adds a hillshade to new styles)
+                </label>
+                <label className="flex items-start gap-2 text-sm text-gray-800">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 accent-blue-600"
+                    checked={draft.categorical}
+                    onChange={(event) =>
+                      update({
+                        categorical: event.target.checked,
+                        ...(event.target.checked ? { elevation: false } : {}),
+                      })
+                    }
+                  />
+                  <span>
+                    Categories (class codes, such as land cover)
+                    <span className="block text-xs text-gray-500">
+                      Values are never blended, so no in-between codes appear at class edges.
+                    </span>
+                  </span>
                 </label>
               </div>
             )}

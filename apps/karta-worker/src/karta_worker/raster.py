@@ -352,13 +352,22 @@ def looks_like_elevation(band: Mapping[str, Any], filename: str) -> bool:
     return any(t in _ELEVATION_NAMES for t in re.split(r"[^a-z0-9]+", stem))
 
 
+def looks_categorical(band: Mapping[str, Any]) -> bool:
+    """One 8-bit band without a colour table: most likely class codes (land cover)."""
+    return band.get("type") == "Byte" and not band.get("hasColorTable")
+
+
 def propose(inspection: Mapping[str, Any], filename: str) -> dict[str, Any]:
     """The proposed settings (contract): imagery, data or multiband."""
     bands = inspection["bands"]
     if _is_rgb(bands) or _is_palette(bands):
         return {"kind": "imagery"}
     if len(bands) < 3:
-        return {"kind": "data", "band": 1, "elevation": looks_like_elevation(bands[0], filename)}
+        elevation = looks_like_elevation(bands[0], filename)
+        proposal: dict[str, Any] = {"kind": "data", "band": 1, "elevation": elevation}
+        if looks_categorical(bands[0]) and not elevation:
+            proposal["categorical"] = True
+        return proposal
     return {"kind": "multiband", "bands": [1, 2, 3], "stretch": "percent"}
 
 
@@ -388,6 +397,10 @@ def resolve_settings(
             if elevation is None
             else bool(elevation)
         )
+        if settings.get("categorical"):
+            if out["elevation"]:
+                raise RasterError("A raster cannot be both elevation and categories.")
+            out["categorical"] = True
     elif kind == "multiband":
         chosen = [int(b) for b in settings.get("bands") or [1, 2, 3]]
         if len(chosen) != 3:
@@ -475,6 +488,110 @@ def min_zoom_for(extent4326: Sequence[float], max_zoom: int) -> int:
     return 0
 
 
+# Below the levels GDAL writes: GDAL stops where the raster fits in one tile,
+# so the worker cuts the lower levels itself, down to the zoom where the raster
+# is still LOW_ZOOM_PIXELS across. Each level is one to four tiles.
+LOW_ZOOM_PIXELS = 8
+MERCATOR_HALF = EARTH_CIRCUMFERENCE / 2
+
+
+def _mercator_y(lat: float) -> float:
+    lat = max(-MERCATOR_MAX_LAT, min(MERCATOR_MAX_LAT, lat))
+    return math.asinh(math.tan(math.radians(lat))) * 6378137.0
+
+
+def low_zoom_floor(extent4326: Sequence[float]) -> int:
+    """The lowest zoom at which the raster's larger side is ``LOW_ZOOM_PIXELS`` or more."""
+    w, s, e, n = extent4326
+    size = max(_mercator_x(e) - _mercator_x(w), _mercator_y(n) - _mercator_y(s))
+    if size <= 0:
+        return 0
+    return max(0, math.ceil(math.log2(LOW_ZOOM_PIXELS * ZOOM0_RESOLUTION / size)))
+
+
+def extent_tile_list(extent4326: Sequence[float], z: int) -> list[tuple[int, int]]:
+    """The (x, y) of the zoom ``z`` tiles the extent touches, XYZ rows."""
+    w, s, e, n = extent4326
+    eps = 1e-9
+    return [
+        (x, y)
+        for x in range(_tile_x(w + eps, z), _tile_x(e - eps, z) + 1)
+        for y in range(_tile_y(n - eps, z), _tile_y(s + eps, z) + 1)
+    ]
+
+
+def tile_bounds_3857(z: int, x: int, y: int) -> tuple[float, float, float, float]:
+    """A tile's upper left x, upper left y, lower right x, lower right y in EPSG:3857."""
+    size = 2 * MERCATOR_HALF / (1 << z)
+    return (
+        -MERCATOR_HALF + x * size,
+        MERCATOR_HALF - y * size,
+        -MERCATOR_HALF + (x + 1) * size,
+        MERCATOR_HALF - (y + 1) * size,
+    )
+
+
+def low_tile_args(
+    mbtiles: Path,
+    out: Path,
+    *,
+    z: int,
+    x: int,
+    y: int,
+    tile_format: str,
+    dem: bool,
+    resampling: str,
+) -> list[str]:
+    """One tile below GDAL's levels, read from the MBTiles' own lowest level.
+
+    Outside the raster the MBTiles reads as 0 with alpha 0: transparent for
+    imagery, and code 0 (nodata) for dem, which keeps red, green and blue only.
+    """
+    args = ["gdal_translate", *gdal.config_args(LOCAL_CONFIG), "-of", tile_format.upper()]
+    if dem:
+        args += ["-b", "1", "-b", "2", "-b", "3"]
+    if tile_format == "webp":
+        args += ["-co", "QUALITY=90"]
+    args += [
+        "-r",
+        resampling,
+        "-projwin",
+        *(repr(v) for v in tile_bounds_3857(z, x, y)),
+        "-outsize",
+        "256",
+        "256",
+        str(mbtiles),
+        str(out),
+    ]
+    return args
+
+
+def mbtiles_lowest_zoom(mbtiles: Path) -> int | None:
+    conn = sqlite3.connect(f"file:{mbtiles}?mode=ro", uri=True)
+    try:
+        row = conn.execute("SELECT min(zoom_level) FROM tiles").fetchone()
+    finally:
+        conn.close()
+    return None if row is None or row[0] is None else int(row[0])
+
+
+def mbtiles_add_tiles(mbtiles: Path, tiles: Sequence[tuple[int, int, int, Path]]) -> None:
+    """Inserts (z, x, y, file) tiles, y in XYZ, into the MBTiles (TMS rows)."""
+    conn = sqlite3.connect(str(mbtiles))
+    try:
+        with conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO tiles (zoom_level, tile_column, tile_row, tile_data) "
+                "VALUES (?, ?, ?, ?)",
+                [(z, x, (1 << z) - 1 - y, path.read_bytes()) for z, x, y, path in tiles],
+            )
+            if tiles:
+                low = min(t[0] for t in tiles)
+                conn.execute("UPDATE metadata SET value = ? WHERE name = 'minzoom'", (str(low),))
+    finally:
+        conn.close()
+
+
 # --- GDAL commands ------------------------------------------------------------------------
 
 
@@ -538,6 +655,9 @@ def cog_args(
         args += ["-ot", "Byte", "-a_nodata", "none", "-colorinterp", "red,green,blue,alpha"]
     elif mode == "data":
         args += ["-b", str(settings["band"])]
+        if settings.get("categorical"):
+            # Class codes: never blend two codes into a third (D-103).
+            warp, overview = "nearest", "NEAREST"
         if float_data:
             compress = ["-co", "COMPRESS=DEFLATE", "-co", "PREDICTOR=3"]
     args += [

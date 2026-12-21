@@ -35,6 +35,10 @@ class Settings(BaseModel):
         None,
         description="data only: the band is elevation, so the starting style adds a hillshade.",
     )
+    categorical: bool | None = Field(
+        None,
+        description="data only: the band holds class codes, not measurements, so it is never blended: the warp and the overviews use nearest. Proposed for a single 8-bit band without a colour table. Not with elevation.",
+    )
     band: int | None = Field(
         None, description="data only: the band to encode, 1-based. Default 1.", ge=1
     )

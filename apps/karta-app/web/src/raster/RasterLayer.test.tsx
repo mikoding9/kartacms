@@ -260,6 +260,25 @@ describe("Reprocess", () => {
     );
   });
 
+  it("reprocesses as categories, which clears elevation", async () => {
+    const { calls } = renderLayer(dem, {
+      [`POST ${PATH}/reprocess`]: { status: 202, body: { job: { id: "j4" } } },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Reprocess" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const elevation = dialog.getByRole("checkbox", { name: /^Elevation/ });
+    const categories = dialog.getByRole("checkbox", { name: /^Categories/ });
+    expect(elevation).toBeChecked();
+    await userEvent.click(categories);
+    expect(categories).toBeChecked();
+    expect(elevation).not.toBeChecked();
+    await userEvent.click(dialog.getByRole("button", { name: "Reprocess" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "POST")).toBe(true));
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+      settings: { kind: "data", band: 1, elevation: false, categorical: true },
+    });
+  });
+
   it("says when processing is already running", async () => {
     renderLayer(dem, {
       [`POST ${PATH}/reprocess`]: {

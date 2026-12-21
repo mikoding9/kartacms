@@ -117,6 +117,8 @@ export interface ReprocessDraft {
   /** data: the band, 1-based, as text. */
   band: string;
   elevation: boolean;
+  /** data: class codes, never blended (D-103). Not with elevation. */
+  categorical: boolean;
   /** multiband: red, green and blue bands, 1-based, as text. */
   bands: [string, string, string];
   stretch: "minmax" | "percent";
@@ -130,6 +132,7 @@ export function draftFrom(settings: RasterSettings | null | undefined): Reproces
     kind: settings?.kind ?? "imagery",
     band: String(settings?.band ?? 1),
     elevation: settings?.elevation ?? false,
+    categorical: settings?.categorical ?? false,
     bands: [String(bands[0] ?? 1), String(bands[1] ?? 2), String(bands[2] ?? 3)],
     stretch: settings?.stretch ?? "percent",
     nodata: settings?.nodata == null ? "" : String(settings.nodata),
@@ -170,7 +173,8 @@ export function reprocessSettings(
       errors.band = "This band does not hold plain numbers.";
     } else {
       settings.band = band;
-      settings.elevation = draft.elevation;
+      settings.elevation = draft.elevation && !draft.categorical;
+      if (draft.categorical) settings.categorical = true;
     }
   } else {
     const chosen = draft.bands.map(bandNumber);
@@ -195,6 +199,7 @@ export function describeSettings(settings: RasterSettings | null | undefined): s
   if (settings.kind === "data") {
     parts.push(`band ${settings.band ?? 1}`);
     if (settings.elevation) parts.push("elevation");
+    if (settings.categorical) parts.push("categories");
   } else if (settings.kind === "multiband") {
     parts.push(`bands ${(settings.bands ?? [1, 2, 3]).join(", ")}`);
     parts.push(settings.stretch === "minmax" ? "min/max stretch" : "2–98 % stretch");

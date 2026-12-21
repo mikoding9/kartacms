@@ -183,6 +183,18 @@ describe("rasterSettingsProblems (D-103)", () => {
       rasterSettingsProblems({ kind: "multiband", bands: [4, 2, 1], stretch: "percent" }, raster),
     ).toEqual([]);
     expect(rasterSettingsProblems({ kind: "imagery", nodata: 0 }, raster)).toEqual([]);
+    expect(rasterSettingsProblems({ kind: "data", band: 1, categorical: true }, raster)).toEqual(
+      [],
+    );
+  });
+
+  it("keeps categories to data rasters that are not elevation", () => {
+    expect(
+      rasterSettingsProblems({ kind: "data", elevation: true, categorical: true }, raster)[0],
+    ).toMatch(/both elevation and categories/);
+    expect(rasterSettingsProblems({ kind: "imagery", categorical: true }, raster)[0]).toMatch(
+      /^categorical:/,
+    );
   });
 
   it("refuses bands out of range, a non-numeric data band and options of another kind", () => {

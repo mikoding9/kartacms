@@ -123,6 +123,14 @@ describe("reprocessSettings", () => {
         four,
       ),
     ).toEqual({ settings: { kind: "data", band: 2, elevation: true, nodata: -9999 } });
+    // Categories send categorical and never elevation with it.
+    expect(
+      reprocessSettings(
+        { ...draftFrom(null), kind: "data", band: "1", elevation: true, categorical: true },
+        four,
+      ),
+    ).toEqual({ settings: { kind: "data", band: 1, elevation: false, categorical: true } });
+    expect(draftFrom({ kind: "data", band: 1, categorical: true }).categorical).toBe(true);
     expect(
       reprocessSettings(
         { ...draftFrom(null), kind: "multiband", bands: ["4", "3", "2"], stretch: "minmax" },
@@ -180,6 +188,9 @@ describe("reprocessSettings", () => {
     expect(describeSettings(settings)).toBe("Multiband, bands 4, 3, 2, min/max stretch, nodata 0");
     expect(describeSettings({ kind: "data", band: 1, elevation: true })).toBe(
       "Data, band 1, elevation",
+    );
+    expect(describeSettings({ kind: "data", band: 1, categorical: true })).toBe(
+      "Data, band 1, categories",
     );
   });
 });

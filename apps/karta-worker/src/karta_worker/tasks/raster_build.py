@@ -534,15 +534,49 @@ class _Build:
             end=middle,
         )
         levels = max_zoom - min_zoom
+        resampling = "average" if mode in ("rgb", "rgba", "multiband") else "nearest"
         if levels > 0:
-            resampling = "average" if mode in ("rgb", "rgba", "multiband") else "nearest"
             self.tool(
                 raster.add_overviews_args(out, resampling=resampling, levels=levels),
                 env=env,
                 what="Making the lower zooms",
                 start=middle,
-                end=TILES_DONE - 0.02,
+                end=TILES_DONE - 0.03,
             )
+        self._low_zooms(out, mode, extent, resampling, env)
+
+    def _low_zooms(
+        self, out: Path, mode: str, extent: list[float], resampling: str, env: dict[str, str]
+    ) -> None:
+        """The levels below GDAL's, so a small raster stays on the map when zoomed out."""
+        lowest = raster.mbtiles_lowest_zoom(out)
+        if lowest is None:
+            return
+        floor = min(lowest, raster.low_zoom_floor(extent))
+        work = out.parent / "low-zooms"
+        work.mkdir(exist_ok=True)
+        fmt = tile_format(mode)
+        tiles: list[tuple[int, int, int, Path]] = []
+        for z in range(lowest - 1, floor - 1, -1):
+            for x, y in raster.extent_tile_list(extent, z):
+                path = work / f"{z}-{x}-{y}.{fmt}"
+                self.tool(
+                    raster.low_tile_args(
+                        out,
+                        path,
+                        z=z,
+                        x=x,
+                        y=y,
+                        tile_format=fmt,
+                        dem=mode == "data",
+                        resampling=resampling,
+                    ),
+                    env=env,
+                    what="Making the lowest zooms",
+                )
+                tiles.append((z, x, y, path))
+            self.check_stop()
+        raster.mbtiles_add_tiles(out, tiles)
 
     def _style(
         self,

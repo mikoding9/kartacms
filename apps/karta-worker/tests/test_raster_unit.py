@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import sqlite3
 import uuid
 from pathlib import Path
 from typing import Any
@@ -133,7 +134,15 @@ def test_proposal() -> None:
         "band": 1,
         "elevation": False,
     }
-    assert raster.propose(inspected([band(1)]), "x.tif")["kind"] == "data"
+    # One 8-bit band without a colour table: class codes.
+    assert raster.propose(inspected([band(1)]), "x.tif") == {
+        "kind": "data",
+        "band": 1,
+        "elevation": False,
+        "categorical": True,
+    }
+    assert "categorical" not in raster.propose(inspected([band(1, "Int16")]), "x.tif")
+    assert "categorical" not in raster.propose(inspected([band(1)]), "dem.tif")
     four = [band(i, "UInt16", "Undefined") for i in range(1, 5)]
     assert raster.propose(inspected(four), "x.tif") == {
         "kind": "multiband",
@@ -180,6 +189,22 @@ def test_resolve_settings() -> None:
         "stretch": "percent",
         "nodata": 0.0,
     }
+
+
+def test_categorical_settings() -> None:
+    i = inspected([band(1, "Int16")])
+    assert raster.resolve_settings({"kind": "data", "categorical": True}, i, "x.tif") == {
+        "kind": "data",
+        "band": 1,
+        "elevation": False,
+        "categorical": True,
+    }
+    # False is the default and is not recorded.
+    assert "categorical" not in raster.resolve_settings(
+        {"kind": "data", "categorical": False}, i, "x.tif"
+    )
+    with pytest.raises(RasterError, match="both elevation and categories"):
+        raster.resolve_settings({"kind": "data", "elevation": True, "categorical": True}, i, "x")
 
 
 def test_image_modes() -> None:
@@ -310,6 +335,85 @@ def test_cog_args_per_mode(tmp_path: Any) -> None:
     assert "mask,4" in multi
     i = multi.index("-scale_2")
     assert multi[i + 1 : i + 5] == ["5.0", "6.0", "0", "255"]  # a flat band gets a range of 1
+
+
+def test_categorical_cog_uses_nearest(tmp_path: Any) -> None:
+    common = {"source": "/vsis3/b/k", "driver": "GTiff", "config": {}, "out": tmp_path / "c.tif"}
+    plain = raster.cog_args(
+        **common, mode="data", settings={"band": 1}, nodata=True, zoom_level=None
+    )
+    assert "WARP_RESAMPLING=bilinear" in plain and "OVERVIEW_RESAMPLING=AVERAGE" in plain
+    codes = raster.cog_args(
+        **common,
+        mode="data",
+        settings={"band": 1, "categorical": True},
+        nodata=True,
+        zoom_level=None,
+    )
+    assert "WARP_RESAMPLING=nearest" in codes and "OVERVIEW_RESAMPLING=NEAREST" in codes
+
+
+def test_low_zooms() -> None:
+    # The smoke test's grid, 0.1 degree or about 11 km, is 8 pixels or more from
+    # zoom 7 (1,223 m a pixel).
+    grid = [106.7, -6.3, 106.8, -6.2]
+    z = raster.low_zoom_floor(grid)
+    assert z == 7
+    size = raster._mercator_x(106.8) - raster._mercator_x(106.7)
+    assert size / (raster.ZOOM0_RESOLUTION / 2**z) >= raster.LOW_ZOOM_PIXELS
+    assert size / (raster.ZOOM0_RESOLUTION / 2 ** (z - 1)) < raster.LOW_ZOOM_PIXELS
+    assert raster.low_zoom_floor([-180.0, -85.0, 180.0, 85.0]) == 0
+    # One tile, or the tiles across a boundary.
+    assert raster.extent_tile_list(grid, 7) == [(101, 66)]
+    assert len(raster.extent_tile_list([-1.0, -1.0, 1.0, 1.0], 3)) == 4
+    ulx, uly, lrx, lry = raster.tile_bounds_3857(0, 0, 0)
+    assert (ulx, uly) == pytest.approx((-20037508.34, 20037508.34))
+    assert (lrx, lry) == pytest.approx((20037508.34, -20037508.34))
+    args = raster.low_tile_args(
+        Path("t.mbtiles"),
+        Path("o.png"),
+        z=1,
+        x=1,
+        y=0,
+        tile_format="png",
+        dem=True,
+        resampling="nearest",
+    )
+    assert args[args.index("-b") + 1] == "1" and args.count("-b") == 3
+    assert args[args.index("-projwin") + 1 : args.index("-projwin") + 5] == [
+        "0.0",
+        repr(20037508.342789244),
+        repr(20037508.342789244),
+        "0.0",
+    ]
+
+
+def test_mbtiles_add_tiles(tmp_path: Path) -> None:
+    db = tmp_path / "t.mbtiles"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, "
+        "tile_data BLOB, UNIQUE (zoom_level, tile_column, tile_row))"
+    )
+    conn.execute("CREATE TABLE metadata (name TEXT, value TEXT)")
+    conn.execute("INSERT INTO metadata VALUES ('minzoom', '9')")
+    conn.execute("INSERT INTO tiles VALUES (9, 1, 2, x'00')")
+    conn.commit()
+    conn.close()
+    tile = tmp_path / "a.png"
+    tile.write_bytes(b"png")
+    raster.mbtiles_add_tiles(db, [(3, 6, 4, tile)])
+    assert raster.mbtiles_lowest_zoom(db) == 3
+    conn = sqlite3.connect(db)
+    # XYZ row 4 at zoom 3 is TMS row 3.
+    assert conn.execute(
+        "SELECT tile_row, tile_data FROM tiles WHERE zoom_level = 3"
+    ).fetchone() == (
+        3,
+        b"png",
+    )
+    assert conn.execute("SELECT value FROM metadata WHERE name = 'minzoom'").fetchone() == ("3",)
+    conn.close()
 
 
 def test_overview_args() -> None:

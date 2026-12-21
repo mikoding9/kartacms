@@ -97,6 +97,11 @@ elif kind == "asc":
     mem.GetRasterBand(1).WriteArray(np.arange(2000, dtype=np.float32).reshape(40, 50))
     mem.GetRasterBand(1).SetNoDataValue(-1)
     gdal.Translate(path, mem, format="AAIGrid")
+elif kind == "classes":
+    # Class codes 1, 2, 3 in vertical stripes, 8-bit, no colour table, in UTM 48S.
+    ds = create(path, 300, 200, 1, gdal.GDT_Byte, 32748, [700000, 30, 0, 9320000, 0, -30])
+    a = np.ones((200, 300), np.uint8); a[:, 100:200] = 2; a[:, 200:] = 3
+    b = ds.GetRasterBand(1); b.SetNoDataValue(0); b.WriteArray(a)
 elif kind == "nogeo":
     ds = create(path, 50, 50, 1, gdal.GDT_Byte, None, None)
     ds.GetRasterBand(1).WriteArray(np.ones((50, 50), np.uint8))
@@ -115,6 +120,22 @@ for x, y in zip(args[0::2], args[1::2]):
     out["pixels"].append([int(ds.GetRasterBand(i).ReadAsArray(int(x), int(y), 1, 1)[0][0])
                           for i in range(1, ds.RasterCount + 1)])
 print(json.dumps(out))
+"""
+
+
+# The distinct values of band 1, nodata left out: `values.py <file>` -> JSON list.
+VALUES = r"""
+import json, sys
+import numpy as np
+from osgeo import gdal
+gdal.UseExceptions()
+ds = gdal.Open(sys.argv[1])  # kept: the band dies with its dataset
+b = ds.GetRasterBand(1)
+a = b.ReadAsArray()
+nodata = b.GetNoDataValue()
+if nodata is not None:
+    a = a[a != nodata]
+print(json.dumps(sorted(int(v) for v in np.unique(a))))
 """
 
 
@@ -308,6 +329,11 @@ def assert_built(env: Env, result: dict[str, Any], kind: str) -> tuple[dict, dic
     header = pmtiles.read(pm)
     assert (header.min_zoom, header.max_zoom) == (build["min_zoom"], build["max_zoom"])
     assert layer["raster"]["tileFormat"] == header.tile_type
+    # Below GDAL's levels the worker cuts its own, so a small raster stays visible
+    # when zoomed out: down to where it is LOW_ZOOM_PIXELS across.
+    assert build["min_zoom"] <= raster.low_zoom_floor(layer["extent"])
+    w, s, e, n = layer["extent"]
+    env.tile_pixel(pm, (w + e) / 2, (s + n) / 2, build["min_zoom"])  # the tile exists
     w, _s, _e, n = layer["extent"]
     assert header.bounds[0] == pytest.approx(w, abs=1e-6)
     assert header.bounds[3] == pytest.approx(n, abs=1e-6)
@@ -389,6 +415,28 @@ def test_float_data_values(env: Env) -> None:
     assert stops[0] == pytest.approx(enc["offset"]) and stops[1] == "rgba(0,0,0,0)"
     assert stops[3] == "rgba(0,0,0,0)"
     assert stops[4] == pytest.approx(stats["min"]) and stops[-2] == pytest.approx(stats["max"])
+
+
+def test_categorical_data_keeps_its_codes(env: Env) -> None:
+    upload = env.upload(make("classes", env.tmp / "landuse.tif"))
+    result = env.run(upload)
+    layer, build, pm = assert_built(env, result, "data")
+    # One 8-bit band without a colour table is proposed as categories.
+    assert layer["raster"]["proposed"] == {
+        "kind": "data",
+        "band": 1,
+        "elevation": False,
+        "categorical": True,
+    }
+    assert layer["raster"]["settings"]["categorical"] is True
+    # The warp used nearest: no in-between codes at the stripe edges.
+    cog = env.download(build["storage_key"], f"{build['id']}.tif")
+    assert json.loads(gdal_python(VALUES, str(cog))) == [1, 2, 3]
+    enc = build["encoding"]
+    w, s, e, n = layer["extent"]
+    for z in (build["max_zoom"], build["min_zoom"] + 2):
+        pixel, _ = env.tile_pixel(pm, w + (e - w) * 0.5, (s + n) / 2, z)
+        assert round(raster.decode(*pixel[:3], enc)) == 2, z
 
 
 def test_palette_imagery(env: Env) -> None:
