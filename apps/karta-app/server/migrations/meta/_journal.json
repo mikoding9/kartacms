@@ -43,6 +43,20 @@
       "when": 1797827745160,
       "tag": "0005_register_layer",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797830407941,
+      "tag": "0006_map_assets",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797830408469,
+      "tag": "0007_map_assets_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,6 @@
 # Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.
 from .drop_uploaded_table import *  # noqa: F403
+from .glyph_build import *  # noqa: F403
 from .noop import *  # noqa: F403
+from .sprite_build import *  # noqa: F403
 from .vector_ingest import *  # noqa: F403

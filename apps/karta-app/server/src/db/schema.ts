@@ -52,6 +52,7 @@ export const uploadStatus = karta.enum("upload_status", [
   "failed",
   "aborted",
 ]);
+export const fontStatus = karta.enum("font_status", ["pending", "ready", "failed"]);
 export const jobStatus = karta.enum("job_status", [
   "queued",
   "running",
@@ -150,6 +151,67 @@ export const basemaps = karta.table(
     // At most one default; that one always exists is enforced by the app (D-031).
     uniqueIndex("basemaps_one_default").on(t.isDefault).where(sql`${t.isDefault}`),
   ],
+);
+
+// --- Map assets (D-063, D-064) ------------------------------------------------
+
+/** A set of SVG icons, built into one sprite sheet (1x and 2x) by the worker. */
+export const spriteSets = karta.table(
+  "sprite_sets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    // In URLs and in the sprite id `karta-<slug>`.
+    slug: text("slug").notNull(),
+    // Relative to the storage prefix: <dir>/sprite{,@2x}.{json,png} of the current
+    // build, a new key per build (rule 7). Null until the first build.
+    storagePrefix: text("storage_prefix"),
+    // Bumped by each build; part of the public sprite URL.
+    revision: integer("revision").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("sprite_sets_slug_key").on(t.slug),
+    uniqueIndex("sprite_sets_name_key").on(t.name),
+  ],
+);
+
+export const icons = karta.table(
+  "icons",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    spriteSetId: uuid("sprite_set_id")
+      .notNull()
+      .references(() => spriteSets.id, { onDelete: "cascade" }),
+    // The image name in the sheet: [a-z0-9_-], 1 to 64 characters.
+    name: text("name").notNull(),
+    // The checked SVG; never served publicly (D-063).
+    storageKey: text("storage_key").notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("icons_set_name_key").on(t.spriteSetId, t.name)],
+);
+
+/** Uploaded fonts. The bundled fonts ship with the image and have no row (D-064). */
+export const fonts = karta.table(
+  "fonts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // The font-stack name, e.g. "Open Sans Semibold", read from the file by the worker.
+    name: text("name"),
+    status: fontStatus("status").notNull().default("pending"),
+    error: text("error"),
+    filename: text("filename").notNull(),
+    // The uploaded TTF or OTF.
+    sourceKey: text("source_key").notNull(),
+    // <dir>/<start>-<end>.pbf, a new key per build. Null until built.
+    storagePrefix: text("storage_prefix"),
+    uploadedBy: uuid("uploaded_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("fonts_name_key").on(t.name).where(sql`${t.name} is not null`)],
 );
 
 // --- Uploads and jobs -------------------------------------------------------

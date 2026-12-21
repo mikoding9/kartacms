@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "sprite_build.schema.json",
+  "title": "SpriteBuildJob",
+  "description": "Payload of the sprite build task: build the 1x and 2x sprite sheets of one sprite set from its current icons with spreet, under a new storage key, and record the build on the set (D-063). Carries ids only (D-061).",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "sprite_set_id": {
+      "description": "The id of the row in karta.sprite_sets to build.",
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": ["job_id", "sprite_set_id"],
+  "additionalProperties": false
+}

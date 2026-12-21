@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "glyph_build.schema.json",
+  "title": "GlyphBuildJob",
+  "description": "Payload of the glyph build task: turn one uploaded font into glyph PBFs with build_pbf_glyphs, under a new storage key, and record its name and build on the font (D-064). Carries ids only (D-061).",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "font_id": {
+      "description": "The id of the row in karta.fonts to build.",
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": ["job_id", "font_id"],
+  "additionalProperties": false
+}
