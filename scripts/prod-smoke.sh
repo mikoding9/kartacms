@@ -21,6 +21,11 @@
 #                         dropped (M2). `multipart` uploads a file just over the
 #                         multipart threshold (about 70 MiB).
 #   SMOKE_JOB_TIMEOUT     Seconds to wait for each job (default 180).
+#   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
+#                         make a sprite set with one icon, wait for its build and
+#                         fetch the sheets; with an upload check, also give the
+#                         uploaded layer a style that uses both, and check the
+#                         assembled and OGC styles (M3). Everything is deleted again.
 #
 # Prints one line per check (`ok`, `FAIL`, or `info` for what is only reported).
 # Exit status: 0 when every check passed, 1 otherwise, 2 on a usage error.
@@ -41,6 +46,8 @@ bucket="${KARTA_STORAGE_BUCKET:-karta}"
 smoke_table="${SMOKE_TABLE:-}"
 smoke_upload="${SMOKE_UPLOAD:-single}"
 job_timeout="${SMOKE_JOB_TIMEOUT:-180}"
+smoke_assets="${SMOKE_ASSETS:-true}"
+case "$smoke_assets" in true | false) ;; *) die "SMOKE_ASSETS must be true or false" ;; esac
 case "$smoke_upload" in single | multipart | both | none) ;; *) die "SMOKE_UPLOAD must be single, multipart, both or none" ;; esac
 ready_timeout="${SMOKE_READY_TIMEOUT:-60}"
 if [[ -n "$smoke_table" && "$smoke_table" != *.* ]]; then
@@ -116,6 +123,8 @@ why() {
 
 layer_id=""
 layer_deleted=false
+sprite_set_id="" # the sprite set made by the asset checks
+sprite_set_slug=""
 upload_layers=() # layers made by the upload checks, deleted at the end if still there
 signed_in=false
 cleanup() {
@@ -131,6 +140,11 @@ cleanup() {
       "$app/api/layers/$id" || true
     echo "info  cleanup: attempted to delete upload layer $id"
   done
+  if [[ -n "$sprite_set_id" ]]; then
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/sprite-sets/$sprite_set_id" || true
+    echo "info  cleanup: attempted to delete the smoke-test sprite set"
+  fi
   if [[ "$signed_in" == true ]]; then
     curl -sS -o /dev/null -X POST -b "$jar" -c "$jar" -H "Origin: $app" \
       -H 'Content-Type: application/json' -d '{}' --max-time 20 \
@@ -570,6 +584,8 @@ PY
     fail "tile ($mode): z0 tile with a tile token (HTTP $code, $tsize bytes)"
   fi
 
+  [[ "$mode" == single && "$smoke_assets" == true ]] && style_check "$layer" "$slug"
+
   code="$(req DELETE "$app/api/layers/$layer" -b "$jar" -H "Origin: $app")"
   if [[ "$code" != 204 ]]; then
     fail "delete ($mode): layer ($(why "$code"))"
@@ -586,6 +602,156 @@ PY
   fi
 }
 
+# --- 8. Glyphs and sprites (M3) ---------------------------------------------------------
+assets_check() {
+  local code size name set_json job_id status url
+  # A bundled glyph range: public, from the image (D-064, D-065). The first font
+  # of the stack that does not exist gives way to the next.
+  code="$(req GET "$app/pub/fonts/No%20Such%20Font,Noto%20Sans%20Regular/0-255.pbf")"
+  size="$(wc -c <"$body" | tr -d ' ')"
+  if [[ "$code" == 200 && "$(header content-type)" == application/x-protobuf* && "$size" -gt 0 ]]; then
+    ok "glyphs: bundled Noto Sans Regular 0-255 through a font stack, $size bytes"
+  else
+    fail "glyphs: /pub/fonts/.../0-255.pbf (HTTP $code, $size bytes)"
+  fi
+
+  name="smoke-$(date +%s)"
+  code="$(req POST "$app/api/sprite-sets" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d "{\"name\":\"$name\"}")"
+  sprite_set_id="$(json 'd["spriteSet"]["id"]' || true)"
+  sprite_set_slug="$(json 'd["spriteSet"]["slug"]' || true)"
+  if [[ "$code" == 201 && -n "$sprite_set_id" ]]; then
+    ok "sprites: sprite set $sprite_set_slug created"
+  else
+    fail "sprites: POST /api/sprite-sets ($(why "$code"))"
+    return
+  fi
+
+  printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><title>pin</title><circle cx="8" cy="8" r="6" fill="#c33"/></svg>' >"$tmp/pin.svg"
+  printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><script>alert(1)</script></svg>' >"$tmp/bad.svg"
+  code="$(req POST "$app/api/sprite-sets/$sprite_set_id/icons" -b "$jar" -H "Origin: $app" \
+    -F "file=@$tmp/bad.svg;type=image/svg+xml")"
+  if [[ "$code" == 422 ]]; then
+    ok "sprites: an SVG with a script is refused (422)"
+  else
+    fail "sprites: an SVG with a script answered HTTP $code"
+  fi
+  code="$(req POST "$app/api/sprite-sets/$sprite_set_id/icons" -b "$jar" -H "Origin: $app" \
+    -F "file=@$tmp/pin.svg;type=image/svg+xml")"
+  job_id="$(json 'd["job"]["id"]' || true)"
+  if [[ "$code" == 201 && -n "$job_id" ]]; then
+    ok "sprites: icon uploaded, build job queued"
+  else
+    fail "sprites: icon upload ($(why "$code"))"
+    return
+  fi
+  status="$(wait_job "$job_id")"
+  if [[ "$status" == succeeded ]]; then
+    ok "sprites: sprite_build job succeeded"
+  else
+    fail "sprites: sprite_build job $status ($(json 'd["job"]["error"]' || echo 'no error'))"
+    return
+  fi
+
+  req GET "$app/api/sprite-sets" -b "$jar" >/dev/null
+  url="$(json 'next(s["spriteUrl"] for s in d["spriteSets"] if s["id"] == a[0])' "$sprite_set_id" || true)"
+  if [[ -z "$url" || "$url" == None ]]; then
+    fail "sprites: the set has no spriteUrl after its build"
+    return
+  fi
+  code="$(req GET "$url.json")"
+  if [[ "$code" == 200 && "$(json '"pin" in d and d["pin"]["pixelRatio"] == 1' || true)" == true \
+    && "$(header cache-control)" == *immutable* ]]; then
+    ok "sprites: sprite.json lists the icon, cached as immutable"
+  else
+    fail "sprites: sprite.json (HTTP $code, Cache-Control $(header cache-control))"
+  fi
+  code="$(req GET "$url@2x.json")"
+  if [[ "$code" == 200 && "$(json 'd["pin"]["pixelRatio"] == 2 and d["pin"]["width"] == 32' || true)" == true ]]; then
+    ok "sprites: sprite@2x.json has the icon at twice the size"
+  else
+    fail "sprites: sprite@2x.json (HTTP $code)"
+  fi
+  code="$(req GET "$url@2x.png")"
+  if [[ "$code" == 200 && "$(header content-type)" == image/png* ]]; then
+    ok "sprites: sprite@2x.png"
+  else
+    fail "sprites: sprite@2x.png (HTTP $code, $(header content-type))"
+  fi
+}
+
+# style_check LAYER_ID SLUG: a style that uses the smoke icon and a bundled font,
+# then the assembled and OGC styles, then the style is deleted again.
+style_check() {
+  local layer="$1" slug="$2" code style_id token spec
+  if [[ -z "$sprite_set_slug" ]]; then
+    fail "style: no sprite set from the asset checks"
+    return
+  fi
+  code="$(req POST "$app/api/layers/$layer/styles" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' \
+    -d '{"name":"smoke","spec":{"layers":[{"id":"x","type":"circle","paint":{"circle-color":42}}]}}')"
+  if [[ "$code" == 422 && "$(json 'd["error"]' || true)" == invalid_style ]]; then
+    ok "style: an invalid style is refused (422 invalid_style)"
+  else
+    fail "style: an invalid style answered ($(why "$code"))"
+  fi
+  spec="{\"name\":\"smoke\",\"spec\":{\"layers\":[{\"id\":\"pins\",\"type\":\"symbol\",\"layout\":{\"icon-image\":\"karta-$sprite_set_slug:pin\",\"text-field\":[\"to-string\",[\"get\",\"n\"]],\"text-font\":[\"Noto Sans Regular\"],\"text-offset\":[0,1.2]}}]}}"
+  code="$(req POST "$app/api/layers/$layer/styles" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d "$spec")"
+  style_id="$(json 'd["style"]["id"]' || true)"
+  if [[ "$code" == 201 && -n "$style_id" ]]; then
+    ok "style: a style with an icon and a label created"
+  else
+    fail "style: POST /api/layers/$layer/styles ($(why "$code"))"
+    return
+  fi
+
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  code="$(req GET "$app/pub/layers/$slug/style.json?style=$style_id&basemap=none" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json '(
+  any(s["id"] == "karta-" + a[0] for s in d["sprite"])
+  and d["glyphs"].endswith("/pub/fonts/{fontstack}/{range}.pbf")
+  and any(l["id"] == "karta:" + a[1] + ":pins" for l in d["layers"])
+  and "Noto Sans Regular" in d["metadata"]["karta:fonts"])' "$sprite_set_slug" "$slug" || true)" == true ]]; then
+    ok "style: the assembled style has the sprite set, kartaCMS glyphs and the style's layer"
+  else
+    fail "style: /pub/layers/$slug/style.json?style= (HTTP $code; $(json '
+"sprite=%s glyphs=%s layers=%s fonts=%s" % (
+  [s.get("id") for s in d.get("sprite", [])] if isinstance(d.get("sprite"), list) else d.get("sprite"),
+  d.get("glyphs"), [l["id"] for l in d.get("layers", [])][-3:], d.get("metadata", {}).get("karta:fonts"))' || echo 'not JSON'))"
+  fi
+  code="$(req GET "$app/ogc/collections/$slug/styles" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json 'any(s["id"] == a[0] for s in d["styles"])' "$style_id" || true)" == true ]]; then
+    ok "style: listed by OGC API Styles"
+  else
+    fail "style: /ogc/collections/$slug/styles (HTTP $code)"
+  fi
+  code="$(req GET "$app/ogc/collections/$slug/styles/$style_id?f=mapbox" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json 'd["version"] == 8' || true)" == true ]]; then
+    ok "style: fetched as a MapLibre style through /ogc"
+  else
+    fail "style: /ogc/collections/$slug/styles/{id}?f=mapbox (HTTP $code)"
+  fi
+  unset token
+
+  code="$(req DELETE "$app/api/layers/$layer/styles/$style_id" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" == 204 ]]; then
+    ok "style: deleted"
+  else
+    fail "style: delete ($(why "$code"))"
+  fi
+}
+
+if [[ "$smoke_assets" != true ]]; then
+  info "assets: SMOKE_ASSETS=false, glyph, sprite and style checks skipped"
+elif [[ "$signed_in" != true ]]; then
+  fail "assets: not signed in, glyph, sprite and style checks skipped"
+else
+  assets_check
+fi
+
 if [[ "$smoke_upload" == none ]]; then
   info "upload: SMOKE_UPLOAD=none, upload checks skipped"
 elif [[ "$signed_in" != true ]]; then
@@ -596,6 +762,15 @@ else
 fi
 
 # --- Done ---------------------------------------------------------------------------
+if [[ -n "$sprite_set_id" ]]; then
+  code="$(req DELETE "$app/api/sprite-sets/$sprite_set_id" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" == 204 ]]; then
+    sprite_set_id=""
+    ok "sprites: smoke-test sprite set deleted"
+  else
+    fail "sprites: delete the sprite set ($(why "$code"))"
+  fi
+fi
 if [[ "$signed_in" == true ]]; then
   code="$(req POST "$app/api/auth/sign-out" -b "$jar" -c "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{}')"
