@@ -10,6 +10,7 @@ from karta_worker import tools
 from karta_worker.tasks import (
     cleanup,
     drop_uploaded_table,
+    export,
     glyph_build,
     noop,
     sprite_build,
@@ -31,6 +32,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         cleanup.check_settings()
         vector_tile_build.build_timeout_seconds()
+        export.ExportSettings.from_env()
     except ValueError as e:
         sys.exit(f"karta-worker cannot start: {e}")
 
@@ -49,6 +51,7 @@ def main(argv: list[str] | None = None) -> None:
         *glyph_build.register(hatchet),
         *tile_cache_purge.register(hatchet),
         *vector_tile_build.register(hatchet),
+        *export.register(hatchet),
         *cleanup.register(hatchet),
     ]
     worker = hatchet.worker("karta-worker", workflows=workflows)

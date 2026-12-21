@@ -38,7 +38,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import shutil
 import tempfile
 import time
@@ -55,7 +54,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorTileBuildJob
-from karta_worker import gdal, pmtiles
+from karta_worker import gdal, layer_sql, pmtiles
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.storage import Storage
@@ -77,12 +76,6 @@ CONTENT_TYPE = "application/vnd.pmtiles"
 # the geometry. Registered columns are never renamed.
 FID = "__karta_fid"
 GEOM = "__karta_geom"
-
-INTEGER_TYPES = frozenset({"smallint", "integer", "bigint"})
-# Written by ST_AsMVT with their own MVT value type; everything else goes
-# through its text output, which this export reproduces with ::text.
-NATIVE_TYPES = INTEGER_TYPES | {"real", "double precision", "boolean", "text"}
-_TEXT_LIKE = re.compile(r"^(character varying|character|varchar|char|name)(\(\d+\))?$")
 
 # Progress: export, then tippecanoe, then the upload.
 EXPORT_DONE = 0.3
@@ -130,37 +123,27 @@ def feature_id_column(layer: Mapping[str, Any]) -> str | None:
         return None
     for attr in layer.get("attributes") or []:
         if attr.get("name") == pk:
-            return pk if attr.get("type") in INTEGER_TYPES else None
+            return pk if attr.get("type") in layer_sql.INTEGER_TYPES else None
     return None
 
 
-def _native(pg_type: str) -> bool:
-    return pg_type in NATIVE_TYPES or bool(_TEXT_LIKE.match(pg_type))
-
-
 def export_sql(layer: Mapping[str, Any]) -> sql.Composed:
-    """The statement ``ogr2ogr`` runs: registered attributes, id, geometry in EPSG:4326."""
-    schema, table, geom = layer["source_schema"], layer["source_table"], layer["geometry_column"]
-    if not schema or not table or not geom:
-        raise BuildError("The layer has no source table to build from.")
+    """The statement ``ogr2ogr`` runs: registered attributes, id, geometry in EPSG:4326.
+
+    The SQL itself is shared with exports (:mod:`karta_worker.layer_sql`).
+    """
     id_column = feature_id_column(layer)
-    columns: list[sql.Composable] = []
-    for attr in layer.get("attributes") or []:
-        name, pg_type = str(attr["name"]), str(attr.get("type") or "")
-        column = sql.SQL("t.{}").format(sql.Identifier(name))
-        if name == id_column:
-            columns.append(sql.SQL("{} AS {}").format(column, sql.Identifier(FID)))
-        elif _native(pg_type):
-            columns.append(column)
-        else:
-            columns.append(sql.SQL("{}::text AS {}").format(column, sql.Identifier(name)))
-    geometry = sql.SQL("t.{}").format(sql.Identifier(geom))
-    columns.append(
-        sql.SQL("ST_Force2D(ST_Transform({}, 4326)) AS {}").format(geometry, sql.Identifier(GEOM))
-    )
-    return sql.SQL("SELECT {} FROM {} t WHERE {} IS NOT NULL AND NOT ST_IsEmpty({})").format(
-        sql.SQL(", ").join(columns), sql.Identifier(schema, table), geometry, geometry
-    )
+    try:
+        return layer_sql.select_sql(
+            layer,
+            srid=4326,
+            id_column=id_column,
+            id_alias=FID if id_column else None,
+            geometry_alias=GEOM,
+            skip_empty_geometry=True,
+        )
+    except layer_sql.LayerSqlError as e:
+        raise BuildError("The layer has no source table to build from.") from e
 
 
 # --- Tool arguments ------------------------------------------------------------------
@@ -428,7 +411,7 @@ class _Build:
     def _export(self, layer: dict[str, Any], out: Path) -> None:
         conninfo, pg_env = self.db.libpq_for_tools()
         # Timestamps as text in UTC, as karta-app's sessions render them.
-        pg_env = {**pg_env, "PGOPTIONS": f"{pg_env.get('PGOPTIONS', '')} -c TimeZone=UTC".strip()}
+        pg_env = layer_sql.utc_pgoptions(pg_env)
         env = gdal.tool_environment(None, pg_env, base=self.deps.environ)
         statement = export_sql(layer).as_string()
         try:

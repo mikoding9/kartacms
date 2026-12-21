@@ -1,4 +1,4 @@
-"""cleanup: delete superseded and orphaned build files (D-052, D-081).
+"""cleanup: delete superseded builds, expired exports and orphaned files (D-052, D-081, D-100).
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -13,6 +13,13 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    failed, was cancelled or crashed), once
    their last-modified time is older than the grace period. Keys that do not
    parse are logged and left alone.
+3. **Exports** (D-100): an export whose ``expires_at`` has passed (deleting
+   one through the API sets it to now), or whose layer or requester is gone
+   (``layer_id`` or ``requested_by`` null), at once. Never one whose job is
+   still queued or running. Its file is deleted first, then its row.
+4. **Orphaned export files**: objects under ``exports/`` named
+   ``<export id>/<filename>`` with no ``exports`` row, once older than the
+   grace period.
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
@@ -48,6 +55,7 @@ TASK_NAME = "cleanup"
 JOB_TYPE = "cleanup"
 EXECUTION_TIMEOUT = timedelta(minutes=30)
 BUILDS_PREFIX = "builds/"
+EXPORTS_PREFIX = "exports/"
 
 CRON_ENV = "KARTA_CLEANUP_CRON"
 DEFAULT_CRON = "0 * * * *"
@@ -62,6 +70,7 @@ _DURATION = re.compile(r"^(\d+)\s*([smhd]?)$")
 _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _BUILD_KEY = re.compile(rf"^{re.escape(BUILDS_PREFIX)}({_UUID})/({_UUID})\.pmtiles$")
+_EXPORT_KEY = re.compile(rf"^{re.escape(EXPORTS_PREFIX)}({_UUID})/[^/]+$")
 
 INSERT_JOB_SQL = """
 INSERT INTO karta.jobs (id, type, status, payload, hatchet_run_id, started_at)
@@ -87,6 +96,22 @@ WHERE b.id = %s AND b.superseded_at IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM karta.layers l WHERE l.current_build_id = b.id)
 """
 KNOWN_BUILDS_SQL = "SELECT id FROM karta.builds WHERE id = ANY(%s::uuid[])"
+# Expired, deleted (expires_at = now()) or orphaned by its layer or user (D-100);
+# never while its job may still write the file.
+_EXPORT_GONE = """
+(e.expires_at <= now() OR e.layer_id IS NULL OR e.requested_by IS NULL)
+AND NOT EXISTS (
+  SELECT 1 FROM karta.jobs j WHERE j.id = e.job_id AND j.status IN ('queued', 'running')
+)
+"""
+EXPORTS_SQL = f"""
+SELECT e.id, e.storage_key FROM karta.exports e
+WHERE {_EXPORT_GONE}
+  AND (%(exports)s::uuid[] IS NULL OR e.id = ANY(%(exports)s::uuid[]))
+ORDER BY e.expires_at
+"""  # noqa: S608 (fixed text, no input)
+DELETE_EXPORT_SQL = f"DELETE FROM karta.exports e WHERE e.id = %s AND {_EXPORT_GONE}"  # noqa: S608
+KNOWN_EXPORTS_SQL = "SELECT id FROM karta.exports WHERE id = ANY(%s::uuid[])"
 
 
 class CleanupError(Exception):
@@ -164,6 +189,12 @@ def cleanup_crons(env: Mapping[str, str] | None = None) -> list[str]:
     return crons_from_env(CRON_ENV, DEFAULT_CRON, env)
 
 
+def parse_export_key(key: str) -> uuid.UUID | None:
+    """``exports/<export id>/<filename>`` -> the export id, else None."""
+    match = _EXPORT_KEY.match(key)
+    return uuid.UUID(match.group(1)) if match else None
+
+
 def parse_build_key(key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
     """``builds/<layer id>/<build id>.pmtiles`` -> (layer id, build id), else None."""
     match = _BUILD_KEY.match(key)
@@ -194,16 +225,27 @@ def cleanup(
     grace: timedelta,
     keep_going: Callable[[], bool] = lambda: True,
     only_layers: Sequence[uuid.UUID | str] | None = None,
+    only_exports: Sequence[uuid.UUID | str] | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, Any]:
-    """Delete superseded builds and orphaned files; returns the counts.
+    """Delete superseded builds, expired exports and orphaned files; returns the counts.
 
-    ``only_layers`` limits both steps to some layers (tests use it so they never
-    touch files they did not make). ``keep_going`` is asked before each item;
-    when it says no, the run stops with ``complete: False``.
+    ``only_layers`` limits the build steps to some layers and ``only_exports``
+    the export steps to some exports; given either, the other kind is limited
+    to what it names (nothing when absent). Tests use them so they never touch
+    files they did not make. ``keep_going`` is asked before each item; when it
+    says no, the run stops with ``complete: False``.
     """
-    layers = [str(i) for i in only_layers] if only_layers is not None else None
-    counts = {"deleted_builds": 0, "deleted_orphans": 0, "bytes": 0}
+    scoped = only_layers is not None or only_exports is not None
+    layers = [str(i) for i in only_layers or []] if scoped else None
+    exports = [str(i) for i in only_exports or []] if scoped else None
+    counts = {
+        "deleted_builds": 0,
+        "deleted_orphans": 0,
+        "deleted_exports": 0,
+        "deleted_export_orphans": 0,
+        "bytes": 0,
+    }
 
     # 0. Builds left by a layer deleted outside kartaCMS start their grace now
     #    (karta-app supersedes them itself when it deletes a layer, D-081).
@@ -265,7 +307,74 @@ def cleanup(
                 counts["deleted_orphans"] += 1
                 counts["bytes"] += obj.size
                 log.info("cleanup: deleted orphaned file %s", obj.key)
+
+    if not _cleanup_exports(db, storage, counts, exports, keep_going, now() - grace):
+        return {**counts, "complete": False}
     return {**counts, "complete": True}
+
+
+def _cleanup_exports(
+    db: Database,
+    storage: Storage,
+    counts: dict[str, int],
+    exports: list[str] | None,
+    keep_going: Callable[[], bool],
+    cutoff: datetime,
+) -> bool:
+    """Steps 3 and 4: expired and orphaned exports. False when stopped."""
+    if exports == []:
+        return True
+    # 3. Expired, deleted or orphaned exports: the file first, then the row.
+    with db.connect() as conn:
+        rows = conn.execute(EXPORTS_SQL, {"exports": exports}).fetchall()
+    for row in rows:
+        if not keep_going():
+            return False
+        key = str(row["storage_key"])
+        size = _object_size(storage, key)
+        storage.delete(key)
+        with db.connect() as conn:
+            deleted = conn.execute(DELETE_EXPORT_SQL, (str(row["id"]),)).rowcount
+        if deleted:
+            counts["deleted_exports"] += 1
+            counts["bytes"] += size
+            log.info("cleanup: deleted export %s (%s)", row["id"], key)
+
+    # 4. Export files with no row, past the grace period.
+    if exports is None:
+        prefixes = [EXPORTS_PREFIX]
+    else:
+        prefixes = [f"{EXPORTS_PREFIX}{i}/" for i in exports]
+    for prefix in prefixes:
+        if not keep_going():
+            return False
+        for batch in _batches(storage.list(prefix), 500):
+            candidates: dict[str, list[Any]] = {}
+            for obj in batch:
+                export_id = parse_export_key(obj.key)
+                if export_id is None:
+                    log.warning("cleanup: ignoring %s, not an export file name", obj.key)
+                    continue
+                if obj.last_modified <= cutoff:
+                    candidates.setdefault(str(export_id), []).append(obj)
+            if not candidates:
+                continue
+            with db.connect() as conn:
+                known = {
+                    str(r["id"])
+                    for r in conn.execute(KNOWN_EXPORTS_SQL, (list(candidates),)).fetchall()
+                }
+            for export_id, objects in candidates.items():
+                if export_id in known:
+                    continue
+                for obj in objects:
+                    if not keep_going():
+                        return False
+                    storage.delete(obj.key)
+                    counts["deleted_export_orphans"] += 1
+                    counts["bytes"] += obj.size
+                    log.info("cleanup: deleted orphaned export file %s", obj.key)
+    return True
 
 
 def _batches[T](items: Iterable[T], size: int) -> Iterable[list[T]]:
@@ -288,10 +397,12 @@ def run(
     grace: timedelta | None = None,
     stop: Callable[[], bool] = lambda: False,
     only_layers: Sequence[uuid.UUID | str] | None = None,
+    only_exports: Sequence[uuid.UUID | str] | None = None,
 ) -> dict[str, Any]:
     """The ``cleanup`` task: records its own job row, then cleans up.
 
-    ``grace`` overrides the setting (tests use it, with ``only_layers``).
+    ``grace`` overrides the setting (tests use it, with ``only_layers`` and
+    ``only_exports``).
     """
     db = db or Database.from_env()
     storage = storage or Storage.from_env()
@@ -313,8 +424,9 @@ def run(
             grace=grace,
             keep_going=lambda: not stop() and job.heartbeat(),
             only_layers=only_layers,
+            only_exports=only_exports,
         )
-        result = {k: outcome[k] for k in ("deleted_builds", "deleted_orphans", "bytes")}
+        result = {k: v for k, v in outcome.items() if k != "complete"}
         if not outcome["complete"]:
             log.info("cleanup job %s stopped: %s", job_id, result)
             if not job.cancelled:  # Hatchet stopped the run; the row still says running
@@ -330,10 +442,13 @@ def run(
         job.fail("The cleanup failed; see the worker log.")
         raise CleanupError("internal error") from e
     log.info(
-        "cleanup job %s: deleted %d builds and %d orphaned files (%d bytes)",
+        "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports and "
+        "%d orphaned export files (%d bytes)",
         job_id,
         result["deleted_builds"],
         result["deleted_orphans"],
+        result["deleted_exports"],
+        result["deleted_export_orphans"],
         result["bytes"],
     )
     return {"job_id": str(job_id), **result}
@@ -372,6 +487,7 @@ __all__ = [
     "cleanup_crons",
     "parse_build_key",
     "parse_duration",
+    "parse_export_key",
     "register",
     "run",
 ]

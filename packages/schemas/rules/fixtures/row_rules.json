@@ -1,0 +1,1315 @@
+{
+  "$comment": "Shared row-rule fixtures (D-098). Both compilers, compile.ts and karta_worker/rules.py, run every case against PostgreSQL: create a temporary table with `table.columns` and a geometry(Geometry, 4326) column named `table.geometry`, insert `table.rows` (each value cast from its JSON form to the column type; geometry from WKT with SRID 4326; null stays null), compile `rule` on alias t, and select the ids that match, which must equal `matches` (sorted). Every rule in `invalid` must be refused by both validators. Timestamps always carry an offset, so the session time zone does not matter.",
+  "table": {
+    "columns": [
+      {
+        "name": "id",
+        "type": "integer"
+      },
+      {
+        "name": "big",
+        "type": "bigint"
+      },
+      {
+        "name": "amount",
+        "type": "numeric"
+      },
+      {
+        "name": "ratio",
+        "type": "double precision"
+      },
+      {
+        "name": "name",
+        "type": "text"
+      },
+      {
+        "name": "active",
+        "type": "boolean"
+      },
+      {
+        "name": "day",
+        "type": "date"
+      },
+      {
+        "name": "seen",
+        "type": "timestamp with time zone"
+      },
+      {
+        "name": "ref",
+        "type": "uuid"
+      },
+      {
+        "name": "Mixed Case",
+        "type": "text"
+      },
+      {
+        "name": "with space",
+        "type": "integer"
+      }
+    ],
+    "geometry": "geom",
+    "rows": [
+      {
+        "id": 1,
+        "big": 9000000000,
+        "amount": 10.5,
+        "ratio": 0.25,
+        "name": "Alpha",
+        "active": true,
+        "day": "2024-01-15",
+        "seen": "2024-01-15T08:00:00Z",
+        "ref": "00000000-0000-4000-8000-000000000001",
+        "Mixed Case": "North",
+        "with space": 5,
+        "geom": "POINT(10 50)"
+      },
+      {
+        "id": 2,
+        "big": 1,
+        "amount": 20,
+        "ratio": 0.5,
+        "name": "beta",
+        "active": false,
+        "day": "2024-02-29",
+        "seen": "2024-02-29T23:30:00Z",
+        "ref": "00000000-0000-4000-8000-000000000002",
+        "Mixed Case": "South",
+        "with space": 10,
+        "geom": "POINT(11 51)"
+      },
+      {
+        "id": 3,
+        "big": -5,
+        "amount": 30.75,
+        "ratio": 1.5,
+        "name": "100% pure",
+        "active": true,
+        "day": "2024-06-01",
+        "seen": "2024-06-01T00:00:00Z",
+        "ref": "00000000-0000-4000-8000-000000000003",
+        "Mixed Case": "North",
+        "with space": null,
+        "geom": "LINESTRING(0 0, 1 1)"
+      },
+      {
+        "id": 4,
+        "big": null,
+        "amount": null,
+        "ratio": null,
+        "name": "under_score",
+        "active": null,
+        "day": null,
+        "seen": null,
+        "ref": null,
+        "Mixed Case": null,
+        "with space": 15,
+        "geom": "POLYGON((20 40, 21 40, 21 41, 20 41, 20 40))"
+      },
+      {
+        "id": 5,
+        "big": 42,
+        "amount": -1,
+        "ratio": 2,
+        "name": "back\\slash",
+        "active": false,
+        "day": "2023-12-31",
+        "seen": "2023-12-31T23:59:59Z",
+        "ref": "00000000-0000-4000-8000-000000000005",
+        "Mixed Case": "East",
+        "with space": 0,
+        "geom": "POINT(-73.98 40.75)"
+      },
+      {
+        "id": 6,
+        "big": 9000000000,
+        "amount": 0,
+        "ratio": -0.5,
+        "name": null,
+        "active": true,
+        "day": "2025-01-01",
+        "seen": "2025-01-01T00:00:00+02:00",
+        "ref": "00000000-0000-4000-8000-000000000006",
+        "Mixed Case": "West",
+        "with space": 20,
+        "geom": null
+      },
+      {
+        "id": 7,
+        "big": 7,
+        "amount": 0.1,
+        "ratio": 0.1,
+        "name": "underXscore",
+        "active": false,
+        "day": "2024-01-15",
+        "seen": "2024-01-15T08:00:00Z",
+        "ref": "00000000-0000-4000-8000-000000000007",
+        "Mixed Case": "south",
+        "with space": 5,
+        "geom": "POINT(10.5 50.5)"
+      },
+      {
+        "id": 8,
+        "big": 8,
+        "amount": 100,
+        "ratio": 100,
+        "name": "100X pure",
+        "active": true,
+        "day": "2024-03-01",
+        "seen": "2024-03-01T12:00:00Z",
+        "ref": "00000000-0000-4000-8000-000000000008",
+        "Mixed Case": "North",
+        "with space": 10,
+        "geom": "POINT(0 0)"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "eq integer",
+      "rule": {
+        "attr": "id",
+        "op": "eq",
+        "value": 3
+      },
+      "matches": [3]
+    },
+    {
+      "name": "ne integer",
+      "rule": {
+        "attr": "id",
+        "op": "ne",
+        "value": 3
+      },
+      "matches": [1, 2, 4, 5, 6, 7, 8]
+    },
+    {
+      "name": "lt integer",
+      "rule": {
+        "attr": "id",
+        "op": "lt",
+        "value": 3
+      },
+      "matches": [1, 2]
+    },
+    {
+      "name": "le integer",
+      "rule": {
+        "attr": "id",
+        "op": "le",
+        "value": 3
+      },
+      "matches": [1, 2, 3]
+    },
+    {
+      "name": "gt integer",
+      "rule": {
+        "attr": "id",
+        "op": "gt",
+        "value": 6
+      },
+      "matches": [7, 8]
+    },
+    {
+      "name": "ge integer",
+      "rule": {
+        "attr": "id",
+        "op": "ge",
+        "value": 6
+      },
+      "matches": [6, 7, 8]
+    },
+    {
+      "name": "lt integer column, fractional value",
+      "rule": {
+        "attr": "id",
+        "op": "lt",
+        "value": 2.5
+      },
+      "matches": [1, 2]
+    },
+    {
+      "name": "eq integer column, fractional value",
+      "rule": {
+        "attr": "id",
+        "op": "eq",
+        "value": 2.5
+      },
+      "matches": []
+    },
+    {
+      "name": "in integers",
+      "rule": {
+        "attr": "id",
+        "op": "in",
+        "values": [2, 4, 99]
+      },
+      "matches": [2, 4]
+    },
+    {
+      "name": "not_in integers",
+      "rule": {
+        "attr": "id",
+        "op": "not_in",
+        "values": [1, 2, 3]
+      },
+      "matches": [4, 5, 6, 7, 8]
+    },
+    {
+      "name": "in integer column, mixed values",
+      "rule": {
+        "attr": "id",
+        "op": "in",
+        "values": [1, 2.5]
+      },
+      "matches": [1]
+    },
+    {
+      "name": "is_null integer",
+      "rule": {
+        "attr": "id",
+        "op": "is_null"
+      },
+      "matches": []
+    },
+    {
+      "name": "not_null integer",
+      "rule": {
+        "attr": "id",
+        "op": "not_null"
+      },
+      "matches": [1, 2, 3, 4, 5, 6, 7, 8]
+    },
+    {
+      "name": "eq column with a space",
+      "rule": {
+        "attr": "with space",
+        "op": "eq",
+        "value": 10
+      },
+      "matches": [2, 8]
+    },
+    {
+      "name": "not_in leaves null out",
+      "rule": {
+        "attr": "with space",
+        "op": "not_in",
+        "values": [5, 10]
+      },
+      "matches": [4, 5, 6]
+    },
+    {
+      "name": "is_null column with a space",
+      "rule": {
+        "attr": "with space",
+        "op": "is_null"
+      },
+      "matches": [3]
+    },
+    {
+      "name": "eq bigint beyond int4",
+      "rule": {
+        "attr": "big",
+        "op": "eq",
+        "value": 9000000000
+      },
+      "matches": [1, 6]
+    },
+    {
+      "name": "in bigint",
+      "rule": {
+        "attr": "big",
+        "op": "in",
+        "values": [1, -5, 42]
+      },
+      "matches": [2, 3, 5]
+    },
+    {
+      "name": "gt bigint",
+      "rule": {
+        "attr": "big",
+        "op": "gt",
+        "value": 7
+      },
+      "matches": [1, 5, 6, 8]
+    },
+    {
+      "name": "ne bigint leaves null out",
+      "rule": {
+        "attr": "big",
+        "op": "ne",
+        "value": 9000000000
+      },
+      "matches": [2, 3, 5, 7, 8]
+    },
+    {
+      "name": "eq numeric fractional",
+      "rule": {
+        "attr": "amount",
+        "op": "eq",
+        "value": 10.5
+      },
+      "matches": [1]
+    },
+    {
+      "name": "eq numeric 0.1",
+      "rule": {
+        "attr": "amount",
+        "op": "eq",
+        "value": 0.1
+      },
+      "matches": [7]
+    },
+    {
+      "name": "ge numeric",
+      "rule": {
+        "attr": "amount",
+        "op": "ge",
+        "value": 20
+      },
+      "matches": [2, 3, 8]
+    },
+    {
+      "name": "lt numeric",
+      "rule": {
+        "attr": "amount",
+        "op": "lt",
+        "value": 0
+      },
+      "matches": [5]
+    },
+    {
+      "name": "le numeric",
+      "rule": {
+        "attr": "amount",
+        "op": "le",
+        "value": 0
+      },
+      "matches": [5, 6]
+    },
+    {
+      "name": "in numeric",
+      "rule": {
+        "attr": "amount",
+        "op": "in",
+        "values": [20, 30.75]
+      },
+      "matches": [2, 3]
+    },
+    {
+      "name": "not_in numeric",
+      "rule": {
+        "attr": "amount",
+        "op": "not_in",
+        "values": [0, 100]
+      },
+      "matches": [1, 2, 3, 5, 7]
+    },
+    {
+      "name": "is_null numeric",
+      "rule": {
+        "attr": "amount",
+        "op": "is_null"
+      },
+      "matches": [4]
+    },
+    {
+      "name": "gt double",
+      "rule": {
+        "attr": "ratio",
+        "op": "gt",
+        "value": 0.3
+      },
+      "matches": [2, 3, 5, 8]
+    },
+    {
+      "name": "le double",
+      "rule": {
+        "attr": "ratio",
+        "op": "le",
+        "value": 0.25
+      },
+      "matches": [1, 6, 7]
+    },
+    {
+      "name": "eq double 0.1",
+      "rule": {
+        "attr": "ratio",
+        "op": "eq",
+        "value": 0.1
+      },
+      "matches": [7]
+    },
+    {
+      "name": "eq double",
+      "rule": {
+        "attr": "ratio",
+        "op": "eq",
+        "value": 1.5
+      },
+      "matches": [3]
+    },
+    {
+      "name": "in double",
+      "rule": {
+        "attr": "ratio",
+        "op": "in",
+        "values": [0.5, 2]
+      },
+      "matches": [2, 5]
+    },
+    {
+      "name": "ne double",
+      "rule": {
+        "attr": "ratio",
+        "op": "ne",
+        "value": 0.5
+      },
+      "matches": [1, 3, 5, 6, 7, 8]
+    },
+    {
+      "name": "eq text",
+      "rule": {
+        "attr": "name",
+        "op": "eq",
+        "value": "beta"
+      },
+      "matches": [2]
+    },
+    {
+      "name": "eq text is case-sensitive",
+      "rule": {
+        "attr": "name",
+        "op": "eq",
+        "value": "alpha"
+      },
+      "matches": []
+    },
+    {
+      "name": "ne text",
+      "rule": {
+        "attr": "name",
+        "op": "ne",
+        "value": "beta"
+      },
+      "matches": [1, 3, 4, 5, 7, 8]
+    },
+    {
+      "name": "in text",
+      "rule": {
+        "attr": "name",
+        "op": "in",
+        "values": ["Alpha", "beta", "nope"]
+      },
+      "matches": [1, 2]
+    },
+    {
+      "name": "not_in text",
+      "rule": {
+        "attr": "name",
+        "op": "not_in",
+        "values": ["Alpha"]
+      },
+      "matches": [2, 3, 4, 5, 7, 8]
+    },
+    {
+      "name": "contains ignores case",
+      "rule": {
+        "attr": "name",
+        "op": "contains",
+        "value": "ALPHA"
+      },
+      "matches": [1]
+    },
+    {
+      "name": "contains percent literally",
+      "rule": {
+        "attr": "name",
+        "op": "contains",
+        "value": "%"
+      },
+      "matches": [3]
+    },
+    {
+      "name": "contains percent after text literally",
+      "rule": {
+        "attr": "name",
+        "op": "contains",
+        "value": "100%"
+      },
+      "matches": [3]
+    },
+    {
+      "name": "contains underscore literally",
+      "rule": {
+        "attr": "name",
+        "op": "contains",
+        "value": "_"
+      },
+      "matches": [4]
+    },
+    {
+      "name": "contains underscore after text literally",
+      "rule": {
+        "attr": "name",
+        "op": "contains",
+        "value": "under_"
+      },
+      "matches": [4]
+    },
+    {
+      "name": "contains backslash literally",
+      "rule": {
+        "attr": "name",
+        "op": "contains",
+        "value": "\\"
+      },
+      "matches": [5]
+    },
+    {
+      "name": "contains a word",
+      "rule": {
+        "attr": "name",
+        "op": "contains",
+        "value": "pure"
+      },
+      "matches": [3, 8]
+    },
+    {
+      "name": "is_null text",
+      "rule": {
+        "attr": "name",
+        "op": "is_null"
+      },
+      "matches": [6]
+    },
+    {
+      "name": "not_null text",
+      "rule": {
+        "attr": "name",
+        "op": "not_null"
+      },
+      "matches": [1, 2, 3, 4, 5, 7, 8]
+    },
+    {
+      "name": "eq mixed-case column",
+      "rule": {
+        "attr": "Mixed Case",
+        "op": "eq",
+        "value": "North"
+      },
+      "matches": [1, 3, 8]
+    },
+    {
+      "name": "contains on mixed-case column",
+      "rule": {
+        "attr": "Mixed Case",
+        "op": "contains",
+        "value": "SOUTH"
+      },
+      "matches": [2, 7]
+    },
+    {
+      "name": "in mixed-case column",
+      "rule": {
+        "attr": "Mixed Case",
+        "op": "in",
+        "values": ["East", "West"]
+      },
+      "matches": [5, 6]
+    },
+    {
+      "name": "eq true",
+      "rule": {
+        "attr": "active",
+        "op": "eq",
+        "value": true
+      },
+      "matches": [1, 3, 6, 8]
+    },
+    {
+      "name": "eq false",
+      "rule": {
+        "attr": "active",
+        "op": "eq",
+        "value": false
+      },
+      "matches": [2, 5, 7]
+    },
+    {
+      "name": "ne true leaves null out",
+      "rule": {
+        "attr": "active",
+        "op": "ne",
+        "value": true
+      },
+      "matches": [2, 5, 7]
+    },
+    {
+      "name": "is_null boolean",
+      "rule": {
+        "attr": "active",
+        "op": "is_null"
+      },
+      "matches": [4]
+    },
+    {
+      "name": "eq date",
+      "rule": {
+        "attr": "day",
+        "op": "eq",
+        "value": "2024-01-15"
+      },
+      "matches": [1, 7]
+    },
+    {
+      "name": "ne date",
+      "rule": {
+        "attr": "day",
+        "op": "ne",
+        "value": "2024-01-15"
+      },
+      "matches": [2, 3, 5, 6, 8]
+    },
+    {
+      "name": "lt date",
+      "rule": {
+        "attr": "day",
+        "op": "lt",
+        "value": "2024-02-29"
+      },
+      "matches": [1, 5, 7]
+    },
+    {
+      "name": "le date",
+      "rule": {
+        "attr": "day",
+        "op": "le",
+        "value": "2024-02-29"
+      },
+      "matches": [1, 2, 5, 7]
+    },
+    {
+      "name": "gt date",
+      "rule": {
+        "attr": "day",
+        "op": "gt",
+        "value": "2024-03-01"
+      },
+      "matches": [3, 6]
+    },
+    {
+      "name": "ge date",
+      "rule": {
+        "attr": "day",
+        "op": "ge",
+        "value": "2024-03-01"
+      },
+      "matches": [3, 6, 8]
+    },
+    {
+      "name": "eq timestamptz",
+      "rule": {
+        "attr": "seen",
+        "op": "eq",
+        "value": "2024-12-31T22:00:00Z"
+      },
+      "matches": [6]
+    },
+    {
+      "name": "eq timestamptz, another offset",
+      "rule": {
+        "attr": "seen",
+        "op": "eq",
+        "value": "2024-01-15T09:00:00+01:00"
+      },
+      "matches": [1, 7]
+    },
+    {
+      "name": "lt timestamptz",
+      "rule": {
+        "attr": "seen",
+        "op": "lt",
+        "value": "2024-01-15T08:00:00Z"
+      },
+      "matches": [5]
+    },
+    {
+      "name": "le timestamptz",
+      "rule": {
+        "attr": "seen",
+        "op": "le",
+        "value": "2024-01-15T08:00:00Z"
+      },
+      "matches": [1, 5, 7]
+    },
+    {
+      "name": "gt timestamptz",
+      "rule": {
+        "attr": "seen",
+        "op": "gt",
+        "value": "2024-02-29T23:00:00Z"
+      },
+      "matches": [2, 3, 6, 8]
+    },
+    {
+      "name": "ge timestamptz",
+      "rule": {
+        "attr": "seen",
+        "op": "ge",
+        "value": "2024-06-01T00:00:00Z"
+      },
+      "matches": [3, 6]
+    },
+    {
+      "name": "ne timestamptz",
+      "rule": {
+        "attr": "seen",
+        "op": "ne",
+        "value": "2024-01-15T08:00:00Z"
+      },
+      "matches": [2, 3, 5, 6, 8]
+    },
+    {
+      "name": "eq uuid",
+      "rule": {
+        "attr": "ref",
+        "op": "eq",
+        "value": "00000000-0000-4000-8000-000000000002"
+      },
+      "matches": [2]
+    },
+    {
+      "name": "ne uuid",
+      "rule": {
+        "attr": "ref",
+        "op": "ne",
+        "value": "00000000-0000-4000-8000-000000000002"
+      },
+      "matches": [1, 3, 5, 6, 7, 8]
+    },
+    {
+      "name": "in uuid",
+      "rule": {
+        "attr": "ref",
+        "op": "in",
+        "values": ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000005"]
+      },
+      "matches": [1, 5]
+    },
+    {
+      "name": "not_in uuid",
+      "rule": {
+        "attr": "ref",
+        "op": "not_in",
+        "values": ["00000000-0000-4000-8000-000000000001"]
+      },
+      "matches": [2, 3, 5, 6, 7, 8]
+    },
+    {
+      "name": "all",
+      "rule": {
+        "all": [
+          {
+            "attr": "active",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "attr": "amount",
+            "op": "ge",
+            "value": 10
+          }
+        ]
+      },
+      "matches": [1, 3, 8]
+    },
+    {
+      "name": "any",
+      "rule": {
+        "any": [
+          {
+            "attr": "name",
+            "op": "eq",
+            "value": "beta"
+          },
+          {
+            "attr": "id",
+            "op": "eq",
+            "value": 5
+          }
+        ]
+      },
+      "matches": [2, 5]
+    },
+    {
+      "name": "all of one",
+      "rule": {
+        "all": [
+          {
+            "attr": "id",
+            "op": "eq",
+            "value": 1
+          }
+        ]
+      },
+      "matches": [1]
+    },
+    {
+      "name": "all that nothing matches",
+      "rule": {
+        "all": [
+          {
+            "attr": "id",
+            "op": "eq",
+            "value": 1
+          },
+          {
+            "attr": "id",
+            "op": "eq",
+            "value": 2
+          }
+        ]
+      },
+      "matches": []
+    },
+    {
+      "name": "not eq leaves null out",
+      "rule": {
+        "not": {
+          "attr": "name",
+          "op": "eq",
+          "value": "beta"
+        }
+      },
+      "matches": [1, 3, 4, 5, 7, 8]
+    },
+    {
+      "name": "not is_null",
+      "rule": {
+        "not": {
+          "attr": "name",
+          "op": "is_null"
+        }
+      },
+      "matches": [1, 2, 3, 4, 5, 7, 8]
+    },
+    {
+      "name": "not in",
+      "rule": {
+        "not": {
+          "attr": "id",
+          "op": "in",
+          "values": [1, 2]
+        }
+      },
+      "matches": [3, 4, 5, 6, 7, 8]
+    },
+    {
+      "name": "any with nulls",
+      "rule": {
+        "any": [
+          {
+            "attr": "with space",
+            "op": "eq",
+            "value": 15
+          },
+          {
+            "attr": "big",
+            "op": "is_null"
+          }
+        ]
+      },
+      "matches": [4]
+    },
+    {
+      "name": "nested groups",
+      "rule": {
+        "any": [
+          {
+            "all": [
+              {
+                "attr": "active",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "attr": "Mixed Case",
+                "op": "eq",
+                "value": "North"
+              }
+            ]
+          },
+          {
+            "all": [
+              {
+                "not": {
+                  "attr": "active",
+                  "op": "eq",
+                  "value": true
+                }
+              },
+              {
+                "attr": "amount",
+                "op": "lt",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "matches": [1, 3, 5, 7, 8]
+    },
+    {
+      "name": "double not around groups",
+      "rule": {
+        "not": {
+          "not": {
+            "any": [
+              {
+                "all": [
+                  {
+                    "attr": "id",
+                    "op": "ge",
+                    "value": 2
+                  },
+                  {
+                    "attr": "id",
+                    "op": "le",
+                    "value": 4
+                  }
+                ]
+              },
+              {
+                "attr": "id",
+                "op": "eq",
+                "value": 8
+              }
+            ]
+          }
+        }
+      },
+      "matches": [2, 3, 4, 8]
+    },
+    {
+      "name": "intersects points",
+      "rule": {
+        "op": "intersects",
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [[[9.5, 49.5], [11.5, 49.5], [11.5, 51.5], [9.5, 51.5], [9.5, 49.5]]]
+        }
+      },
+      "matches": [1, 2, 7]
+    },
+    {
+      "name": "intersects a line",
+      "rule": {
+        "op": "intersects",
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [[[0.5, 0.5], [2, 0.5], [2, 2], [0.5, 2], [0.5, 0.5]]]
+        }
+      },
+      "matches": [3]
+    },
+    {
+      "name": "intersects inside a polygon",
+      "rule": {
+        "op": "intersects",
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [[[20.2, 40.2], [20.8, 40.2], [20.8, 40.8], [20.2, 40.8], [20.2, 40.2]]]
+        }
+      },
+      "matches": [4]
+    },
+    {
+      "name": "intersects a multipolygon",
+      "rule": {
+        "op": "intersects",
+        "geometry": {
+          "type": "MultiPolygon",
+          "coordinates": [
+            [[[9.5, 49.5], [11.5, 49.5], [11.5, 51.5], [9.5, 51.5], [9.5, 49.5]]],
+            [[[0.5, 0.5], [2, 0.5], [2, 2], [0.5, 2], [0.5, 0.5]]]
+          ]
+        }
+      },
+      "matches": [1, 2, 3, 7]
+    },
+    {
+      "name": "intersects a polygon with a hole",
+      "rule": {
+        "op": "intersects",
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [
+            [[9, 49], [12, 49], [12, 52], [9, 52], [9, 49]],
+            [[10.25, 50.25], [10.75, 50.25], [10.75, 50.75], [10.25, 50.75], [10.25, 50.25]]
+          ]
+        }
+      },
+      "matches": [1, 2]
+    },
+    {
+      "name": "not intersects leaves null geometry out",
+      "rule": {
+        "not": {
+          "op": "intersects",
+          "geometry": {
+            "type": "Polygon",
+            "coordinates": [[[9.5, 49.5], [11.5, 49.5], [11.5, 51.5], [9.5, 51.5], [9.5, 49.5]]]
+          }
+        }
+      },
+      "matches": [3, 4, 5, 8]
+    },
+    {
+      "name": "intersects and an attribute",
+      "rule": {
+        "all": [
+          {
+            "op": "intersects",
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [[[9.5, 49.5], [11.5, 49.5], [11.5, 51.5], [9.5, 51.5], [9.5, 49.5]]]
+            }
+          },
+          {
+            "attr": "active",
+            "op": "eq",
+            "value": false
+          }
+        ]
+      },
+      "matches": [2, 7]
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown attribute",
+      "rule": {
+        "attr": "nope",
+        "op": "eq",
+        "value": 1
+      }
+    },
+    {
+      "name": "unknown operator",
+      "rule": {
+        "attr": "id",
+        "op": "like",
+        "value": 1
+      }
+    },
+    {
+      "name": "contains on a number",
+      "rule": {
+        "attr": "id",
+        "op": "contains",
+        "value": "1"
+      }
+    },
+    {
+      "name": "lt on a boolean",
+      "rule": {
+        "attr": "active",
+        "op": "lt",
+        "value": true
+      }
+    },
+    {
+      "name": "in on a date",
+      "rule": {
+        "attr": "day",
+        "op": "in",
+        "values": ["2024-01-15"]
+      }
+    },
+    {
+      "name": "text for a number",
+      "rule": {
+        "attr": "id",
+        "op": "eq",
+        "value": "3"
+      }
+    },
+    {
+      "name": "boolean for a number",
+      "rule": {
+        "attr": "id",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "name": "number for text",
+      "rule": {
+        "attr": "name",
+        "op": "eq",
+        "value": 3
+      }
+    },
+    {
+      "name": "text for a boolean",
+      "rule": {
+        "attr": "active",
+        "op": "eq",
+        "value": "true"
+      }
+    },
+    {
+      "name": "impossible date",
+      "rule": {
+        "attr": "day",
+        "op": "eq",
+        "value": "2024-02-30"
+      }
+    },
+    {
+      "name": "date and time for a date",
+      "rule": {
+        "attr": "day",
+        "op": "eq",
+        "value": "2024-01-15T00:00:00Z"
+      }
+    },
+    {
+      "name": "malformed timestamp",
+      "rule": {
+        "attr": "seen",
+        "op": "eq",
+        "value": "yesterday"
+      }
+    },
+    {
+      "name": "malformed uuid",
+      "rule": {
+        "attr": "ref",
+        "op": "eq",
+        "value": "not-a-uuid"
+      }
+    },
+    {
+      "name": "missing value",
+      "rule": {
+        "attr": "id",
+        "op": "eq"
+      }
+    },
+    {
+      "name": "empty in",
+      "rule": {
+        "attr": "id",
+        "op": "in",
+        "values": []
+      }
+    },
+    {
+      "name": "empty contains",
+      "rule": {
+        "attr": "name",
+        "op": "contains",
+        "value": ""
+      }
+    },
+    {
+      "name": "extra key on a condition",
+      "rule": {
+        "attr": "id",
+        "op": "eq",
+        "value": 1,
+        "x": 1
+      }
+    },
+    {
+      "name": "extra key on a group",
+      "rule": {
+        "all": [
+          {
+            "attr": "id",
+            "op": "eq",
+            "value": 1
+          }
+        ],
+        "any": [
+          {
+            "attr": "id",
+            "op": "eq",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty all",
+      "rule": {
+        "all": []
+      }
+    },
+    {
+      "name": "not a rule",
+      "rule": [
+        {
+          "attr": "id",
+          "op": "eq",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "name": "nested too deep",
+      "rule": {
+        "not": {
+          "not": {
+            "not": {
+              "not": {
+                "not": {
+                  "not": {
+                    "not": {
+                      "not": {
+                        "attr": "id",
+                        "op": "eq",
+                        "value": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "open ring",
+      "rule": {
+        "op": "intersects",
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1]]]
+        }
+      }
+    },
+    {
+      "name": "ring outside WGS84",
+      "rule": {
+        "op": "intersects",
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [[[170, 0], [190, 0], [190, 10], [170, 10], [170, 0]]]
+        }
+      }
+    },
+    {
+      "name": "not a polygon",
+      "rule": {
+        "op": "intersects",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [0, 0]
+        }
+      }
+    }
+  ]
+}

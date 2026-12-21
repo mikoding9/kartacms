@@ -154,7 +154,13 @@ def test_cleanup_deletes_old_superseded_builds_and_orphans(env: Env) -> None:
     assert job["status"] == "succeeded"
     assert job["layer_id"] is None
     assert job["payload"] == {"job_id": result["job_id"]}
-    assert job["result"] == {"deleted_builds": 1, "deleted_orphans": 0, "bytes": 120}
+    assert job["result"] == {
+        "deleted_builds": 1,
+        "deleted_orphans": 0,
+        "deleted_exports": 0,
+        "deleted_export_orphans": 0,
+        "bytes": 120,
+    }
 
     # No grace: the young superseded build and the orphan go too; the current
     # build and the file that is not a build stay.
@@ -208,3 +214,151 @@ def test_detached_builds_start_their_grace_when_first_seen(env: Env) -> None:
         assert row["just_now"] is True
     finally:
         env.q("DELETE FROM karta.builds WHERE id = %s", build_id)
+
+
+# --- Exports (D-100) -------------------------------------------------------------------
+
+
+class Exports:
+    """Export rows and files for one test, with a user that owns them."""
+
+    def __init__(self, env: Env) -> None:
+        self.env = env
+        self.role_id = str(uuid.uuid4())
+        self.user_id = str(uuid.uuid4())
+        env.q(
+            "INSERT INTO karta.roles (id, name) VALUES (%s, %s)",
+            self.role_id,
+            f"karta-test-cleanup-{self.role_id[:8]}",
+        )
+        env.q(
+            "INSERT INTO karta.users (id, name, email, role_id) VALUES (%s, 'Test', %s, %s)",
+            self.user_id,
+            f"cleanup-{self.user_id[:8]}@example.test",
+            self.role_id,
+        )
+        self.ids: list[str] = []
+
+    def add(
+        self,
+        *,
+        expires_in: timedelta,
+        job_status: str = "succeeded",
+        layer: bool = True,
+        user: bool = True,
+        size: int = 50,
+    ) -> tuple[str, str]:
+        env = self.env
+        export_id, job_id = str(uuid.uuid4()), str(uuid.uuid4())
+        key = f"exports/{export_id}/test-{export_id[:8]}.gpkg"
+        env.storage.put(key, b"e" * size, "application/geopackage+sqlite3")
+        env.keys.append(key)
+        env.q(
+            "INSERT INTO karta.jobs (id, type, status, payload, layer_id) "
+            "VALUES (%s, 'export', %s, '{}'::jsonb, %s)",
+            job_id,
+            job_status,
+            env.layer_id,
+        )
+        env.jobs.append(job_id)
+        env.q(
+            "INSERT INTO karta.exports (id, layer_id, job_id, requested_by, format, crs, "
+            "layer_revision, storage_key, filename, expires_at) VALUES "
+            "(%s, %s, %s, %s, 'gpkg', 'EPSG:4326', 1, %s, %s, "
+            "now() + make_interval(secs => %s::float8))",
+            export_id,
+            env.layer_id if layer else None,
+            job_id,
+            self.user_id if user else None,
+            key,
+            key.rsplit("/", 1)[1],
+            expires_in.total_seconds(),
+        )
+        self.ids.append(export_id)
+        return export_id, key
+
+    def has_row(self, export_id: str) -> bool:
+        return bool(self.env.q("SELECT 1 FROM karta.exports WHERE id = %s", export_id))
+
+    def run(self, grace: timedelta, extra: list[str] | None = None) -> dict[str, Any]:
+        result = cleanup.run(
+            db=self.env.db,
+            storage=self.env.storage,
+            grace=grace,
+            only_exports=[*self.ids, *(extra or [])],
+        )
+        self.env.jobs.append(result["job_id"])
+        return result
+
+    def close(self) -> None:
+        self.env.q("DELETE FROM karta.exports WHERE id = ANY(%s::uuid[])", self.ids)
+        self.env.q("DELETE FROM karta.users WHERE id = %s", self.user_id)
+        self.env.q("DELETE FROM karta.roles WHERE id = %s", self.role_id)
+
+
+@pytest.fixture
+def exports(env: Env) -> Iterator[Exports]:
+    e = Exports(env)
+    try:
+        yield e
+    finally:
+        e.close()
+
+
+def test_cleanup_deletes_expired_and_orphaned_exports(env: Env, exports: Exports) -> None:
+    expired, expired_key = exports.add(expires_in=timedelta(hours=-1), size=10)
+    deleted, deleted_key = exports.add(expires_in=timedelta(0), size=20)  # DELETE sets now()
+    no_layer, no_layer_key = exports.add(expires_in=timedelta(days=7), layer=False, size=30)
+    no_user, no_user_key = exports.add(expires_in=timedelta(days=7), user=False, size=40)
+    fresh, fresh_key = exports.add(expires_in=timedelta(days=7))
+    running, running_key = exports.add(expires_in=timedelta(hours=-1), job_status="running")
+    queued, queued_key = exports.add(expires_in=timedelta(hours=-1), job_status="queued")
+    failed, failed_key = exports.add(expires_in=timedelta(hours=-1), job_status="failed", size=5)
+
+    # A file whose row is gone, and one with a row (the fresh export's).
+    orphan_id = str(uuid.uuid4())
+    orphan_key = f"exports/{orphan_id}/lost-20260101.csv"
+    env.storage.put(orphan_key, b"o" * 7)
+    env.keys.append(orphan_key)
+
+    # A one-hour grace: the orphan file was written just now, so it stays.
+    result = exports.run(timedelta(hours=1), [orphan_id])
+    assert result["deleted_exports"] == 5
+    assert result["deleted_export_orphans"] == 0
+    assert result["bytes"] == 10 + 20 + 30 + 40 + 5
+    for export_id, key in (
+        (expired, expired_key),
+        (deleted, deleted_key),
+        (no_layer, no_layer_key),
+        (no_user, no_user_key),
+        (failed, failed_key),
+    ):
+        assert not exports.has_row(export_id) and not env.storage.exists(key)
+    for export_id, key in ((fresh, fresh_key), (running, running_key), (queued, queued_key)):
+        assert exports.has_row(export_id) and env.storage.exists(key)
+    assert env.storage.exists(orphan_key)
+    [job] = env.q("SELECT result FROM karta.jobs WHERE id = %s", result["job_id"])
+    assert job["result"]["deleted_exports"] == 5
+
+    # No grace: the orphan file goes; files with a row stay.
+    result = exports.run(timedelta(0), [orphan_id])
+    assert (result["deleted_exports"], result["deleted_export_orphans"]) == (0, 1)
+    assert not env.storage.exists(orphan_key)
+    assert env.storage.exists(fresh_key) and env.storage.exists(running_key)
+
+    # Once its job has finished, an expired export goes too.
+    env.q(
+        "UPDATE karta.jobs SET status = 'cancelled' WHERE id = "
+        "(SELECT job_id FROM karta.exports WHERE id = %s)",
+        running,
+    )
+    result = exports.run(timedelta(hours=1))
+    assert result["deleted_exports"] == 1
+    assert not exports.has_row(running) and not env.storage.exists(running_key)
+
+
+def test_build_scoped_cleanup_leaves_exports_alone(env: Env, exports: Exports) -> None:
+    expired, key = exports.add(expires_in=timedelta(hours=-1))
+    result = env.run(timedelta(0))
+    assert result["deleted_exports"] == 0
+    assert exports.has_row(expired) and env.storage.exists(key)

@@ -15,8 +15,9 @@ TOOLS: dict[str, list[str]] = {
     "build_pbf_glyphs": ["--version"],
 }
 
-# Vector drivers ingest needs (D-059): the four input formats and the output.
-VECTOR_DRIVERS = ("GPKG", "GeoJSON", "FlatGeobuf", "ESRI Shapefile", "PostgreSQL")
+# Vector drivers ingest needs (D-059): the four input formats and the output;
+# exports (D-097) also write CSV and KML.
+VECTOR_DRIVERS = ("GPKG", "GeoJSON", "FlatGeobuf", "ESRI Shapefile", "PostgreSQL", "CSV", "KML")
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
