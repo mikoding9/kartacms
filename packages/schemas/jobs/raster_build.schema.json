@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "raster_build.schema.json",
+  "title": "RasterBuildJob",
+  "description": "Payload of the task that processes an uploaded raster (D-102 to D-106). The worker opens the upload with the raster driver allowlist, inspects it, takes the given settings or proposes them, writes a Web Mercator COG and a raster PMTiles file of display tiles under new keys, and in the transaction that completes the job inserts the build and, for a new layer, the layer (published) with its starting style; for a reprocess it swaps the layer's build and supersedes the old one.",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "upload_id": {
+      "description": "The id of the row in karta.uploads holding the raster.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "layer_id": {
+      "description": "For a reprocess: the raster layer to rebuild from its upload. Absent for a new upload.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "settings": {
+      "$ref": "#/$defs/settings"
+    }
+  },
+  "required": ["job_id", "upload_id"],
+  "additionalProperties": false,
+  "$defs": {
+    "settings": {
+      "title": "RasterSettings",
+      "description": "How the raster is treated (D-103). Absent: the worker proposes settings from the inspection and records them on the layer.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "imagery: RGB(A) Byte, or a palette expanded to RGBA; data: one numeric band encoded for colour relief; multiband: three chosen bands stretched to RGB.",
+          "type": "string",
+          "enum": ["imagery", "data", "multiband"]
+        },
+        "elevation": {
+          "description": "data only: the band is elevation, so the starting style adds a hillshade.",
+          "type": "boolean"
+        },
+        "band": {
+          "description": "data only: the band to encode, 1-based. Default 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "bands": {
+          "description": "multiband only: the bands for red, green and blue, 1-based.",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "stretch": {
+          "description": "multiband only: minmax uses each band's minimum and maximum; percent uses the 2nd and 98th percentiles.",
+          "type": "string",
+          "enum": ["minmax", "percent"]
+        },
+        "nodata": {
+          "description": "Overrides the file's nodata value; null keeps the file's.",
+          "type": ["number", "null"]
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    }
+  }
+}

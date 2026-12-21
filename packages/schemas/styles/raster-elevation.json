@@ -1,0 +1,35 @@
+{
+  "layers": [
+    {
+      "id": "relief",
+      "type": "color-relief",
+      "paint": {
+        "color-relief-color": [
+          "interpolate",
+          ["linear"],
+          ["elevation"],
+          0,
+          "#2e6b3a",
+          0.2,
+          "#7aa95c",
+          0.4,
+          "#d9c77c",
+          0.6,
+          "#b98a52",
+          0.8,
+          "#8c6d5a",
+          1,
+          "#f5f5f5"
+        ],
+        "color-relief-opacity": 1
+      }
+    },
+    {
+      "id": "hillshade",
+      "type": "hillshade",
+      "paint": {
+        "hillshade-exaggeration": 0.5
+      }
+    }
+  ]
+}

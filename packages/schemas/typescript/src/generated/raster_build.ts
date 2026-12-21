@@ -1,0 +1,52 @@
+// Generated from packages/schemas. Do not edit; run `pnpm codegen`.
+
+/**
+ * Payload of the task that processes an uploaded raster (D-102 to D-106). The worker opens the upload with the raster driver allowlist, inspects it, takes the given settings or proposes them, writes a Web Mercator COG and a raster PMTiles file of display tiles under new keys, and in the transaction that completes the job inserts the build and, for a new layer, the layer (published) with its starting style; for a reprocess it swaps the layer's build and supersedes the old one.
+ */
+export interface RasterBuildJob {
+  /**
+   * The id of the row in karta.jobs that records this run.
+   */
+  job_id: string;
+  /**
+   * The id of the row in karta.uploads holding the raster.
+   */
+  upload_id: string;
+  /**
+   * For a reprocess: the raster layer to rebuild from its upload. Absent for a new upload.
+   */
+  layer_id?: string;
+  settings?: RasterSettings;
+}
+/**
+ * How the raster is treated (D-103). Absent: the worker proposes settings from the inspection and records them on the layer.
+ */
+export interface RasterSettings {
+  /**
+   * imagery: RGB(A) Byte, or a palette expanded to RGBA; data: one numeric band encoded for colour relief; multiband: three chosen bands stretched to RGB.
+   */
+  kind: "imagery" | "data" | "multiband";
+  /**
+   * data only: the band is elevation, so the starting style adds a hillshade.
+   */
+  elevation?: boolean;
+  /**
+   * data only: the band to encode, 1-based. Default 1.
+   */
+  band?: number;
+  /**
+   * multiband only: the bands for red, green and blue, 1-based.
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  bands?: [number, number, number];
+  /**
+   * multiband only: minmax uses each band's minimum and maximum; percent uses the 2nd and 98th percentiles.
+   */
+  stretch?: "minmax" | "percent";
+  /**
+   * Overrides the file's nodata value; null keeps the file's.
+   */
+  nodata?: number | null;
+}

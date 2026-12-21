@@ -58,6 +58,14 @@ export const uploadStatus = karta.enum("upload_status", [
 export const apiKeyKind = karta.enum("api_key_kind", ["map", "personal"]);
 export const fontStatus = karta.enum("font_status", ["pending", "ready", "failed"]);
 export const buildFormat = karta.enum("build_format", ["pmtiles", "cog"]);
+// How a raster build's display tiles hold their pixels (D-103).
+export const tileEncoding = karta.enum("tile_encoding", ["image", "dem"]);
+
+/** A data raster's value encoding: value = code * scale + offset, code 0 is nodata (D-103). */
+export interface DemEncoding {
+  scale: number;
+  offset: number;
+}
 // export arrives with exports; write is reserved for after version 1 (D-051, D-083).
 // export needs read and uses the read row rule (D-099).
 export const permissionAction = karta.enum("permission_action", ["read", "export"]);
@@ -107,6 +115,10 @@ export const layers = karta.table(
     featureIdColumn: text("feature_id_column"),
     // Optional date or timestamp attribute that `datetime` filters on (D-088).
     timeAttribute: text("time_attribute"),
+    // Raster layers (D-103): what inspection found (size, bands, types, nodata,
+    // system, resolution, extent, statistics, colour table) and the settings
+    // the current build used. Written by the worker.
+    raster: jsonb("raster").$type<Record<string, unknown>>(),
     // For upload layers: the upload the table was loaded from. One upload can
     // give several layers, one per table in the file (D-059).
     uploadId: uuid("upload_id").references((): AnyPgColumn => uploads.id, { onDelete: "set null" }),
@@ -182,12 +194,29 @@ export const builds = karta.table(
     // [west, south, east, north] in WGS84, from the file's header.
     bounds: doublePrecision("bounds").array(4),
     jobId: uuid("job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    // A raster build (format cog, D-102): storage_key is the COG, tiles_key the
+    // PMTiles of display tiles. Null for vector builds.
+    tilesKey: text("tiles_key"),
+    tilesSize: bigint("tiles_size", { mode: "number" }),
+    tileEncoding: tileEncoding("tile_encoding"),
+    // dem only: the value encoding.
+    encoding: jsonb("encoding").$type<DemEncoding>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     // Set when another build replaces it or the layer leaves published mode.
     supersededAt: timestamp("superseded_at", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("builds_storage_key_key").on(t.storageKey),
+    uniqueIndex("builds_tiles_key_key").on(t.tilesKey).where(sql`${t.tilesKey} is not null`),
+    // A COG build has its display tiles; a PMTiles build has none (D-102).
+    check(
+      "builds_raster_has_tiles",
+      sql`(${t.format} = 'cog') = (${t.tilesKey} is not null and ${t.tileEncoding} is not null)`,
+    ),
+    check(
+      "builds_dem_has_encoding",
+      sql`(${t.tileEncoding} = 'dem') = (${t.encoding} is not null)`,
+    ),
     index("builds_layer_created_idx").on(t.layerId, t.createdAt),
     index("builds_superseded_idx").on(t.supersededAt).where(sql`${t.supersededAt} is not null`),
     check("builds_zoom_range", sql`${t.minZoom} >= 0 and ${t.minZoom} <= ${t.maxZoom}`),
