@@ -26,6 +26,10 @@
 #                         view, fetch its assembled style, check a stale save is
 #                         refused, and delete the map (M4). Also checks a raster
 #                         basemap URL without {z}/{x}/{y} is refused.
+#   SMOKE_SHARE           `true` (default) or `false`: with the map check, make the
+#                         map public and read the private layer's tile through it
+#                         anonymously, issue a map key and read through it, then
+#                         revoke the key and check it is refused (M5).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -53,6 +57,8 @@ smoke_upload="${SMOKE_UPLOAD:-single}"
 job_timeout="${SMOKE_JOB_TIMEOUT:-180}"
 smoke_assets="${SMOKE_ASSETS:-true}"
 smoke_maps="${SMOKE_MAPS:-true}"
+smoke_share="${SMOKE_SHARE:-true}"
+case "$smoke_share" in true | false) ;; *) die "SMOKE_SHARE must be true or false" ;; esac
 case "$smoke_maps" in true | false) ;; *) die "SMOKE_MAPS must be true or false" ;; esac
 case "$smoke_assets" in true | false) ;; *) die "SMOKE_ASSETS must be true or false" ;; esac
 case "$smoke_upload" in single | multipart | both | none) ;; *) die "SMOKE_UPLOAD must be single, multipart, both or none" ;; esac
@@ -758,6 +764,108 @@ style_check() {
   fi
 }
 
+# --- 10. Sharing (M5) ------------------------------------------------------------------
+# share_check MAP_ID MAP_SLUG LAYER_SLUG: public map, map key, revocation.
+share_check() {
+  local map="$1" mslug="$2" lslug="$3" code tile key key_id token
+  # The layer's own z0 tile, without and with the map it is read through (D-071).
+  local direct="$app/ogc/collections/$lslug/tiles/WebMercatorQuad/0/0/0"
+
+  code="$(req POST "$app/api/maps/$map/visibility" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"visibility":"public"}')"
+  if [[ "$code" == 200 && "$(json 'd["map"]["visibility"]' || true)" == public ]]; then
+    ok "share: map made public"
+  else
+    fail "share: POST /api/maps/$map/visibility ($(why "$code"))"
+    return
+  fi
+  code="$(req GET "$app/pub/maps/$mslug/style.json")"
+  tile="$(json 'next(s["tiles"][0] for k, s in d["sources"].items() if k == "karta:" + a[0])' "$lslug" || true)"
+  if [[ "$code" == 200 && "$tile" == *"map=$mslug"* ]]; then
+    ok "share: anonymous map style of the public map, tile URLs carry ?map="
+  else
+    fail "share: anonymous /pub/maps/$mslug/style.json (HTTP $code, tile URL ${tile:-missing})"
+    tile=""
+  fi
+  if [[ -n "$tile" ]]; then
+    tile="${tile//\{z\}/0}"; tile="${tile//\{x\}/0}"; tile="${tile//\{y\}/0}"
+    code="$(req GET "$tile")"
+    if [[ "$code" == 200 && "$(header cache-control)" == public* ]]; then
+      ok "share: anonymous tile of the private layer through the public map ($(header cache-control))"
+    else
+      fail "share: anonymous tile through the public map (HTTP $code, Cache-Control $(header cache-control))"
+    fi
+  fi
+  code="$(req GET "$direct")"
+  if [[ "$code" == 401 || "$code" == 404 ]]; then
+    ok "share: the same tile without ?map= is still refused ($code)"
+  else
+    fail "share: the private layer's tile without ?map= answered HTTP $code"
+  fi
+  code="$(req GET "$app/m/$mslug")"
+  if [[ "$code" == 200 && "$(header content-type)" == text/html* ]]; then
+    ok "share: viewer page /m/$mslug"
+    [[ -n "$(header content-security-policy)" ]] && info "share: viewer CSP: $(header content-security-policy)"
+  else
+    fail "share: viewer page /m/$mslug (HTTP $code)"
+  fi
+  code="$(req POST "$app/api/maps/$map/visibility" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"visibility":"private"}')"
+  code="$(req GET "$app/pub/maps/$mslug/style.json")"
+  if [[ "$code" == 401 || "$code" == 404 ]]; then
+    ok "share: private again, anonymous map style refused ($code)"
+  else
+    fail "share: map style after making it private answered HTTP $code"
+  fi
+
+  code="$(req POST "$app/api/maps/$map/keys" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"name":"smoke"}')"
+  key="$(json 'd["secret"]' || true)"
+  key_id="$(json 'd["key"]["id"]' || true)"
+  if [[ "$code" == 201 && "$key" == karta_* ]]; then
+    ok "share: map key issued"
+  else
+    fail "share: POST /api/maps/$map/keys ($(why "$code"))"
+    return
+  fi
+  # The exchange takes the key alone: no session cookie.
+  code="$(req POST "$app/api/tile-tokens" -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  if [[ "$code" == 200 && -n "$token" ]]; then
+    code="$(req GET "$app/pub/maps/$mslug/style.json" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 ]]; then
+      ok "share: the key exchanged for a map token without a session; the map style reads with it"
+    else
+      fail "share: map style with the map token (HTTP $code)"
+    fi
+  else
+    fail "share: exchange with the map key (HTTP $code)"
+  fi
+  unset token
+  code="$(req GET "$direct" -H "Authorization: Bearer $key")"
+  if [[ "$code" == 200 && "$(header cache-control)" == private* ]]; then
+    ok "share: the map key reads its layer's tile directly on /ogc (private cache)"
+  else
+    fail "share: tile with the map key (HTTP $code, Cache-Control $(header cache-control))"
+  fi
+
+  code="$(req POST "$app/api/api-keys/$key_id/revoke" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" == 200 && "$(json 'd["key"]["status"]' || true)" == revoked ]]; then
+    ok "share: key revoked"
+  else
+    fail "share: revoke ($(why "$code"))"
+  fi
+  code="$(req POST "$app/api/tile-tokens" -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{}')"
+  local code2
+  code2="$(req GET "$direct" -H "Authorization: Bearer $key")"
+  unset key
+  if [[ "$code" == 401 && "$code2" == 401 ]]; then
+    ok "share: the revoked key is refused by the exchange and on /ogc (401)"
+  else
+    fail "share: revoked key answered exchange $code, tile $code2"
+  fi
+}
+
 # --- 9. Maps (M4) ---------------------------------------------------------------------
 # map_check LAYER_ID SLUG: a map of the layer, saved, assembled and deleted.
 map_check() {
@@ -818,6 +926,8 @@ map_check() {
   else
     fail "maps: /pub/maps/$map_slug/style.json (HTTP $code; $(json '[(l["id"], l.get("paint")) for l in d.get("layers", [])][:3]' || echo 'not JSON'))"
   fi
+
+  [[ "$smoke_share" == true ]] && share_check "$map_id" "$map_slug" "$slug"
 
   code="$(req DELETE "$app/api/maps/$map_id" -b "$jar" -H "Origin: $app")"
   if [[ "$code" == 204 ]]; then
