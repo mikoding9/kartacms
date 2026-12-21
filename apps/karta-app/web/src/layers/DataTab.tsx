@@ -10,16 +10,17 @@ import { LuChevronLeft, LuChevronRight, LuHash, LuX, LuZoomIn } from "react-icon
 import useSWR from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { ItemCount, ItemPage, ItemRow, Layer, LayerAttribute } from "../api/types.ts";
+import type { ItemCount, ItemPage, ItemRow, Layer } from "../api/types.ts";
+import { ExportButton } from "../exports/ExportButton.tsx";
+import { layerExportable } from "../exports/formats.ts";
 import type { BBox } from "../map/highlight.ts";
 import { Alert, Button, CopyField, Spinner } from "../ui/index.tsx";
+import { FilterControl } from "./FilterControl.tsx";
 import {
   activeFilters,
   type ColumnFilter,
   countUrl,
-  type FilterInput,
   type Filters,
-  filterInput,
   filterLabel,
   formatCell,
   formatElapsed,
@@ -121,7 +122,14 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
       <Card
         title="Rows"
         description={<RowEstimate page={data} filtered={filtered} />}
-        actions={<CountRows layerId={layer.id} filters={applied} />}
+        actions={
+          <>
+            <CountRows layerId={layer.id} filters={applied} />
+            {layerExportable(layer, isAdmin) && (
+              <ExportButton layer={layer} filters={applied} label="Export these rows" />
+            )}
+          </>
+        }
       >
         {chips.length > 0 && (
           <ul aria-label="Filters" className="mb-3 flex flex-wrap gap-2">
@@ -343,76 +351,5 @@ function Cell({ value }: { value: unknown }) {
     >
       {cell.text}
     </td>
-  );
-}
-
-const INPUT =
-  "w-full min-w-24 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900 " +
-  "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30";
-
-const PLACEHOLDER: Record<FilterInput, string> = {
-  text: "",
-  number: "=",
-  boolean: "",
-  date: "",
-  timestamp: "e.g. 2026-01-31T12:00:00Z",
-  uuid: "=",
-};
-
-/** One column's filter: equality, or for text contains or equals. */
-function FilterControl({
-  attribute,
-  filter,
-  onChange,
-}: {
-  attribute: LayerAttribute;
-  filter: ColumnFilter | undefined;
-  onChange: (filter: ColumnFilter) => void;
-}) {
-  const input = filterInput(attribute);
-  if (!input) return null;
-  const label = `Filter ${attribute.name}`;
-  const op = filter?.op ?? (input === "text" ? "contains" : "eq");
-  const value = filter?.value ?? "";
-
-  if (input === "boolean") {
-    return (
-      <select
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange({ op: "eq", value: event.target.value })}
-        className={INPUT}
-      >
-        <option value="">Any</option>
-        <option value="true">true</option>
-        <option value="false">false</option>
-      </select>
-    );
-  }
-  return (
-    <div className="flex gap-1">
-      {input === "text" && (
-        <select
-          aria-label={`${label}: match`}
-          value={op}
-          onChange={(event) =>
-            onChange({ op: event.target.value === "eq" ? "eq" : "contains", value })
-          }
-          className={cx(INPUT, "w-auto min-w-0")}
-        >
-          <option value="contains">contains</option>
-          <option value="eq">equals</option>
-        </select>
-      )}
-      <input
-        aria-label={label}
-        type={input === "date" ? "date" : "text"}
-        inputMode={input === "number" ? "decimal" : undefined}
-        placeholder={PLACEHOLDER[input]}
-        value={value}
-        onChange={(event) => onChange({ op, value: event.target.value })}
-        className={INPUT}
-      />
-    </div>
   );
 }

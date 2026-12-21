@@ -123,6 +123,9 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                 <th scope="col" className="py-2 pr-3 font-medium">
                   Access
                 </th>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Export
+                </th>
                 <th scope="col" className="py-2 font-medium">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -134,6 +137,9 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                   <td className="py-2 pr-3 font-medium text-gray-900">{role.name}</td>
                   <td className="py-2 pr-3 text-gray-700">
                     <AccessText permission={byRole.get(role.id)} />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <ExportToggle layer={layer} role={role} permission={byRole.get(role.id)} />
                   </td>
                   <td className="py-2 text-right">
                     <Button
@@ -150,6 +156,12 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
             </tbody>
           </table>
         )}
+        {others.length > 0 && (
+          <p className="mt-3 text-xs text-gray-500">
+            Export needs read. Exports use the role's row rule.
+            {layer.visibility === "public" && " Any signed-in user may export a public layer."}
+          </p>
+        )}
       </Card>
       {editingRole && (
         <AccessEditor
@@ -162,6 +174,61 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
         />
       )}
       {others.length > 0 && <ViewAs layer={layer} roles={others} />}
+    </div>
+  );
+}
+
+/** The role's export permission (D-099): only with read, saved at once. */
+function ExportToggle({
+  layer,
+  role,
+  permission,
+}: {
+  layer: Layer;
+  role: RoleJson;
+  permission: PermissionJson | undefined;
+}) {
+  const { mutate } = useSWRConfig();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const checked = permission?.export === true;
+
+  async function toggle(next: boolean) {
+    if (!permission) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api<{ permission: PermissionJson }>(
+        `/api/layers/${encodeURIComponent(layer.id)}/permissions/${encodeURIComponent(role.id)}`,
+        { method: "PUT", body: { rowFilter: permission.rowFilter, export: next } },
+      );
+      await Promise.all([
+        mutate(layerPermissionsKey(layer.id)),
+        mutate(rolePermissionsKey(role.id)),
+      ]);
+    } catch (caught) {
+      setError(accessMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <input
+        type="checkbox"
+        aria-label={`${role.name} may export`}
+        title={permission ? undefined : "Give the role read access first."}
+        checked={checked}
+        disabled={!permission || busy}
+        onChange={(event) => void toggle(event.target.checked)}
+        className="size-4 accent-blue-600"
+      />
+      {error && (
+        <span role="alert" className="text-xs text-red-700">
+          {error}
+        </span>
+      )}
     </div>
   );
 }
@@ -217,7 +284,11 @@ function AccessEditor({
       } else {
         await api<{ permission: PermissionJson }>(url, {
           method: "PUT",
-          body: { rowFilter: sent ? (sent.rule as RowRule) : null },
+          // Export is kept as it was; it needs read, so "none" removes it too (D-099).
+          body: {
+            rowFilter: sent ? (sent.rule as RowRule) : null,
+            export: permission?.export === true,
+          },
         });
       }
       await Promise.all([

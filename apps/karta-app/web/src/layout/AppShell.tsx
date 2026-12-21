@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import type { IconType } from "react-icons";
 import {
+  LuDownload,
   LuFileUp,
   LuGlobe,
   LuKeyRound,
@@ -19,6 +20,7 @@ import { Link, useLocation } from "wouter";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { Badge, Button } from "../ui/index.tsx";
+import { Toaster } from "../ui/toast.tsx";
 
 interface NavItem {
   label: string;
@@ -40,7 +42,8 @@ const under = (prefix: string) => (path: string) =>
 
 /**
  * Sidebar items in the order of docs/architecture/07-admin-panel.md; only screens
- * that exist. Non-admins get Maps, Layers, Access › API keys and Account (D-085).
+ * that exist. Non-admins get Maps, Layers, My exports, Access › API keys and Account
+ * (D-085, D-100).
  */
 const NAV: NavSection[] = [
   {
@@ -52,6 +55,7 @@ const NAV: NavSection[] = [
         isActive: (path) => path === "/" || under("/maps")(path),
       },
       { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
+      { label: "My exports", href: "/exports", icon: LuDownload, isActive: under("/exports") },
     ],
   },
   {
@@ -223,6 +227,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="p-6 md:p-8">{children}</div>
         </main>
       )}
+      <Toaster />
     </div>
   );
 }

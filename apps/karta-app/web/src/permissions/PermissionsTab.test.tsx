@@ -188,6 +188,7 @@ describe("Permissions tab", () => {
           { attr: "population", op: "ge", value: 1000 },
         ],
       },
+      export: false,
     });
   });
 
@@ -265,6 +266,74 @@ describe("Permissions tab", () => {
     expect(editor.getByRole("radio", { name: /Whole layer/ })).toBeEnabled();
   });
 
+  it("has an Export checkbox per role, only with read, saved with the role's rule", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({
+              rowFilter: { attr: "region", op: "eq", value: "West" },
+              rowFilterText: "region is “West”",
+            }),
+            permission({ id: "p2", roleId: "r-staff", roleName: "Staff", export: true }),
+          ],
+        },
+      },
+      [`PUT ${PATH}/permissions/r-viewer`]: ({ body }) => ({
+        body: { permission: permission(body as never) },
+      }),
+    });
+    const table = await roles();
+    const viewer = within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
+      name: "Viewer may export",
+    });
+    expect(viewer).not.toBeChecked();
+    expect(viewer).toBeEnabled();
+    expect(
+      within(table.getByRole("row", { name: "Staff" })).getByRole("checkbox", {
+        name: "Staff may export",
+      }),
+    ).toBeChecked();
+    expect(
+      within(table.getByRole("row", { name: "Guests" })).getByRole("checkbox", {
+        name: "Guests may export",
+      }),
+    ).toBeDisabled();
+    expect(table.getByText(/Exports use the role's row rule/)).toBeInTheDocument();
+
+    await userEvent.click(viewer);
+    await vi.waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+        rowFilter: { attr: "region", op: "eq", value: "West" },
+        export: true,
+      }),
+    );
+  });
+
+  it("keeps the export permission when the access is edited", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({ id: "p2", roleId: "r-staff", roleName: "Staff", export: true }),
+          ],
+        },
+      },
+      [`PUT ${PATH}/permissions/r-staff`]: { body: { permission: permission({ id: "p2" }) } },
+    });
+    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Staff" }));
+    const editor = within(await screen.findByRole("region", { name: "Access of Staff" }));
+    await userEvent.click(editor.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+        rowFilter: null,
+        export: true,
+      }),
+    );
+  });
+
   it("gives whole-layer read and removes access", async () => {
     const { calls } = renderTab({
       [`PUT ${PATH}/permissions/r-guest`]: { body: { permission: permission({ id: "p4" }) } },
@@ -275,7 +344,10 @@ describe("Permissions tab", () => {
     await userEvent.click(editor.getByRole("radio", { name: /Whole layer/ }));
     await userEvent.click(editor.getByRole("button", { name: "Save" }));
     await vi.waitFor(() =>
-      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ rowFilter: null }),
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+        rowFilter: null,
+        export: false,
+      }),
     );
 
     await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Staff" }));

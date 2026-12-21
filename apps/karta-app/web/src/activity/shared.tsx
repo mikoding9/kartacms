@@ -15,6 +15,7 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   tile_cache_purge: "Tile-cache purge",
   vector_tile_build: "Vector tile build",
   cleanup: "Cleanup",
+  export: "Export",
 };
 
 export function jobTypeLabel(type: string): string {

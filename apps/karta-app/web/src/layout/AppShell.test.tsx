@@ -71,7 +71,7 @@ describe("AppShell", () => {
     );
   });
 
-  it("shows other users Maps, Layers, API keys and Account only (D-085)", async () => {
+  it("shows other users Maps, Layers, My exports, API keys and Account only (D-085)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: EDITOR } } });
     renderAt("/", app);
     const nav = await screen.findByRole("navigation", { name: "Main" });
@@ -79,7 +79,7 @@ describe("AppShell", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Maps", "Layers", "API keys", "Account"]);
+    ).toEqual(["Maps", "Layers", "My exports", "API keys", "Account"]);
     expect(within(nav).getByRole("list", { name: "Access" })).toBeInTheDocument();
   });
 

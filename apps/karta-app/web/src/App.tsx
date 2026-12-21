@@ -14,6 +14,7 @@ import { IconsPage } from "./assets/IconsPage.tsx";
 import { InvitePage } from "./auth/InvitePage.tsx";
 import { LoginPage } from "./auth/LoginPage.tsx";
 import { RequireSession } from "./auth/RequireSession.tsx";
+import { MyExportsPage } from "./exports/MyExportsPage.tsx";
 import { AddLayerPage } from "./layers/AddLayerPage.tsx";
 import { LayerDetailPage } from "./layers/LayerDetailPage.tsx";
 import { LayersPage } from "./layers/LayersPage.tsx";
@@ -120,6 +121,7 @@ export function App() {
                     </AdminOnly>
                   )}
                 </Route>
+                <Route path="/exports" component={MyExportsPage} />
                 <Route path="/access/api-keys" component={ApiKeysPage} />
                 <Route path="/account" component={AccountPage} />
                 <Route path="/settings/basemaps">

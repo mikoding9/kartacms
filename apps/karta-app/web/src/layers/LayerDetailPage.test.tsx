@@ -345,6 +345,61 @@ describe("LayerDetailPage", () => {
     expect(dialog).not.toHaveTextContent("itself is not touched");
   });
 
+  it("offers admins the original file of an uploaded layer, and nobody else (D-101)", async () => {
+    const uploaded = makeLayer({
+      sourceType: "upload",
+      sourceSchema: "karta_data",
+      sourceTable: "roads_ab12",
+      uploadId: "up1",
+    });
+    const routes = {
+      [`GET ${PATH}`]: { body: { layer: uploaded } },
+      "GET /api/uploads/up1": { status: 404, body: { error: "not_found" } },
+    };
+    renderDetail(routes);
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(
+      within(section("Source")).getByRole("link", { name: "Download original file" }),
+    ).toHaveAttribute("href", `${PATH}/upload/download`);
+  });
+
+  it("has no original-file link for non-admins or registered tables (D-101)", async () => {
+    user.isAdmin = false;
+    const uploaded = makeLayer({ sourceType: "upload", uploadId: "up1" });
+    renderDetail({
+      [`GET ${PATH}`]: { body: { layer: uploaded } },
+      "GET /api/uploads/up1": { status: 403, body: { error: "admin_required" } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("link", { name: "Download original file" })).not.toBeInTheDocument();
+  });
+
+  it("has no original-file link for a registered table", async () => {
+    renderDetail();
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("link", { name: "Download original file" })).not.toBeInTheDocument();
+  });
+
+  it("shows Export to those who may export (D-099)", async () => {
+    renderDetail();
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+  });
+
+  it("hides Export from a role without the export permission", async () => {
+    user.isAdmin = false;
+    renderDetail({ [`GET ${PATH}`]: { body: { layer: { ...layer, canExport: false } } } });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
+  });
+
+  it("shows Export to a role with the export permission", async () => {
+    user.isAdmin = false;
+    renderDetail({ [`GET ${PATH}`]: { body: { layer: { ...layer, canExport: true } } } });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+  });
+
   it("shows a not-found message with a way back", async () => {
     stubFetch({
       [`GET ${PATH}`]: { status: 404, body: { error: "layer_not_found", message: "No layer." } },

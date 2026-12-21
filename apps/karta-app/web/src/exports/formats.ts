@@ -1,0 +1,171 @@
+/**
+ * What the Export dialog and My exports share (D-097 to D-100): the formats,
+ * the coordinate systems, who may export, and the request body.
+ */
+
+import { POLL_MS } from "../activity/shared.tsx";
+import type {
+  ExportFormat,
+  ExportJson,
+  ExportRequest,
+  Layer,
+  LayerAttribute,
+} from "../api/types.ts";
+import { activeFilters, type Filters } from "../layers/items.ts";
+
+export const FORMATS: { value: ExportFormat; label: string; help: string }[] = [
+  { value: "gpkg", label: "GeoPackage", help: "One file for QGIS and most GIS tools." },
+  { value: "geojson", label: "GeoJSON", help: "For web maps and scripts. Always WGS84." },
+  { value: "csv", label: "CSV", help: "For spreadsheets. Points as x and y, other shapes as WKT." },
+  { value: "shapefile", label: "Shapefile", help: "For older GIS tools. A zip file." },
+  { value: "flatgeobuf", label: "FlatGeobuf", help: "Fast to read and stream, for large data." },
+  { value: "kml", label: "KML", help: "For Google Earth. Always WGS84." },
+];
+
+export const formatLabel = (format: string) =>
+  FORMATS.find((item) => item.value === format)?.label ?? format;
+
+/** GeoJSON and KML are always WGS84 (D-097). */
+export const fixedWgs84 = (format: ExportFormat) => format === "geojson" || format === "kml";
+
+export const WGS84 = "EPSG:4326";
+export const WEB_MERCATOR = "EPSG:3857";
+
+/** "Other EPSG code…" in the system list. */
+export const OTHER_CRS = "other";
+
+/** WGS84, Web Mercator, the layer's own system and the configured extras, without duplicates. */
+export function crsOptions(
+  layer: Pick<Layer, "srid">,
+  extra: readonly string[] = [],
+): { value: string; label: string }[] {
+  const options = [
+    { value: WGS84, label: "WGS84 (EPSG:4326)" },
+    { value: WEB_MERCATOR, label: "Web Mercator (EPSG:3857)" },
+  ];
+  const own = layer.srid ? `EPSG:${layer.srid}` : null;
+  if (own && own !== WGS84 && own !== WEB_MERCATOR) {
+    options.push({ value: own, label: `The layer's own (${own})` });
+  }
+  for (const code of extra) {
+    if (!options.some((o) => o.value === code)) options.push({ value: code, label: code });
+  }
+  return options;
+}
+
+export function crsLabel(crs: string): string {
+  if (crs === WGS84) return "WGS84";
+  if (crs === WEB_MERCATOR) return "Web Mercator";
+  return crs;
+}
+
+/** An EPSG code as typed: digits, with or without `EPSG:`. Returns `EPSG:<code>` or null. */
+export function parseEpsg(text: string): string | null {
+  const match = /^(?:epsg:)?\s*(\d{1,9})$/i.exec(text.trim());
+  const code = match?.[1] ? Number(match[1]) : 0;
+  return code > 0 ? `EPSG:${code}` : null;
+}
+
+/**
+ * Whether the caller may export the layer (D-099): the server's `canExport`
+ * when it sends one; else admins and public layers. Remote and raster layers
+ * never (D-097).
+ */
+export function layerExportable(layer: Layer, isAdmin: boolean): boolean {
+  if (layer.sourceType === "remote" || layer.kind !== "vector" || !layer.sourceTable) return false;
+  if (typeof layer.canExport === "boolean") return layer.canExport;
+  return isAdmin || layer.visibility === "public";
+}
+
+/** The layer's attributes an export can choose from (the geometry is always written). */
+export function exportAttributes(layer: Layer): LayerAttribute[] {
+  return layer.attributes.filter((attribute) => attribute.name !== layer.geometryColumn);
+}
+
+/** The feature id, always kept (D-097). */
+export const featureIdOf = (layer: Layer) => layer.effectiveFeatureId ?? layer.primaryKey ?? null;
+
+/** Shapefile field names are cut to 10 characters. */
+export const SHAPEFILE_NAME_LIMIT = 10;
+
+export function longShapefileNames(names: string[]): string[] {
+  return names.filter((name) => name.length > SHAPEFILE_NAME_LIMIT);
+}
+
+export type BBox = [number, number, number, number];
+
+/** A problem with a [west, south, east, north] box in WGS84, or null when it is fine. */
+export function bboxProblem(box: (number | null)[]): string | null {
+  if (box.length !== 4 || box.some((value) => value === null || !Number.isFinite(value))) {
+    return "Enter all four edges as numbers.";
+  }
+  const [west, south, east, north] = box as BBox;
+  if ([west, east].some((x) => x < -180 || x > 180)) return "West and east are -180 to 180.";
+  if ([south, north].some((y) => y < -90 || y > 90)) return "South and north are -90 to 90.";
+  if (west >= east) return "West must be less than east.";
+  if (south >= north) return "South must be less than north.";
+  return null;
+}
+
+export interface ExportDraft {
+  format: ExportFormat;
+  /** A value of `crsOptions`, or OTHER_CRS. */
+  crs: string;
+  otherCrs: string;
+  area: "all" | "box";
+  box: (number | null)[];
+  filters: Filters;
+  /** The chosen attributes; all of them by default. */
+  attributes: string[];
+}
+
+/**
+ * The request body, or a reason it cannot be sent. Leaves out what is the
+ * default: the system for GeoJSON and KML, the whole area, no filters, every attribute.
+ */
+export function exportRequest(
+  draft: ExportDraft,
+  all: string[],
+): { request: ExportRequest } | { problem: string } {
+  const request: ExportRequest = { format: draft.format };
+  if (!fixedWgs84(draft.format)) {
+    if (draft.crs === OTHER_CRS) {
+      const crs = parseEpsg(draft.otherCrs);
+      if (!crs) return { problem: "Enter an EPSG code, e.g. 25832." };
+      request.crs = crs;
+    } else {
+      request.crs = draft.crs;
+    }
+  }
+  if (draft.area === "box") {
+    const problem = bboxProblem(draft.box);
+    if (problem) return { problem };
+    request.area = { bbox: draft.box as BBox };
+  }
+  const filters = Object.entries(activeFilters(draft.filters)).map(([attribute, filter]) => ({
+    attribute,
+    op: filter.op,
+    value: filter.value,
+  }));
+  if (filters.length > 0) request.filters = filters;
+  if (draft.attributes.length < all.length) {
+    request.attributes = all.filter((name) => draft.attributes.includes(name));
+  }
+  return { request };
+}
+
+/** The part of a request the feature count depends on. */
+export function estimateBody(request: ExportRequest): ExportRequest {
+  const { format, area, filters } = request;
+  return { format, ...(area ? { area } : {}), ...(filters ? { filters } : {}) };
+}
+
+export const isExportActive = (item: Pick<ExportJson, "status">) =>
+  item.status === "queued" || item.status === "running";
+
+/** Poll every 2 s while an export is unfinished (as the Jobs page does). */
+export function exportsRefreshInterval(data: { exports: ExportJson[] } | undefined): number {
+  return data?.exports.some(isExportActive) ? POLL_MS : 0;
+}
+
+export const exportsKey = (all: boolean) => (all ? "/api/exports?all=true" : "/api/exports");

@@ -1,5 +1,13 @@
 import { type FormEvent, lazy, type ReactNode, Suspense, useState } from "react";
-import { LuCheck, LuCopy, LuHammer, LuMap, LuRefreshCw, LuTrash2 } from "react-icons/lu";
+import {
+  LuCheck,
+  LuCopy,
+  LuDownload,
+  LuHammer,
+  LuMap,
+  LuRefreshCw,
+  LuTrash2,
+} from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -14,6 +22,8 @@ import type {
   UploadDetail,
 } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { ExportButton } from "../exports/ExportButton.tsx";
+import { layerExportable } from "../exports/formats.ts";
 import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { StylesTab } from "../styles/StylesTab.tsx";
@@ -238,7 +248,7 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
               {isAdmin && <ProxySection layer={layer} />}
             </>
           ) : (
-            <SourceSection layer={layer} />
+            <SourceSection layer={layer} isAdmin={isAdmin} />
           )}
           <LinksSection layer={layer} />
         </div>
@@ -257,6 +267,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const remote = isRemote(layer);
   // Maps take vector and remote layers (D-095).
   const mappable = layer.kind === "vector" || remote;
+  const exportable = layerExportable(layer, isAdmin);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -381,6 +392,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         actions={
           isAdmin ? (
             <>
+              {exportable && <ExportButton layer={layer} />}
               {mappable && (
                 <Button onClick={newMap} busy={creatingMap}>
                   {!creatingMap && <LuMap className="size-4" aria-hidden />}
@@ -419,11 +431,16 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                 Delete
               </Button>
             </>
-          ) : mappable ? (
-            <Button onClick={newMap} busy={creatingMap}>
-              {!creatingMap && <LuMap className="size-4" aria-hidden />}
-              New map with this layer
-            </Button>
+          ) : mappable || exportable ? (
+            <>
+              {exportable && <ExportButton layer={layer} />}
+              {mappable && (
+                <Button onClick={newMap} busy={creatingMap}>
+                  {!creatingMap && <LuMap className="size-4" aria-hidden />}
+                  New map with this layer
+                </Button>
+              )}
+            </>
           ) : undefined
         }
       />
@@ -829,7 +846,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function SourceSection({ layer }: { layer: Layer }) {
+function SourceSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const extent = layer.extent?.map((value) => value.toFixed(5)).join(", ");
   return (
     <Card title="Source">
@@ -837,6 +854,18 @@ function SourceSection({ layer }: { layer: Layer }) {
         {layer.sourceType === "upload" && (
           <Row label="Source">
             <UploadedFrom uploadId={layer.uploadId} />
+          </Row>
+        )}
+        {/* D-101: the stored original, for admins only (it may hold unregistered attributes). */}
+        {isAdmin && layer.sourceType === "upload" && layer.uploadId && (
+          <Row label="Original file">
+            <a
+              href={`/api/layers/${encodeURIComponent(layer.id)}/upload/download`}
+              className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+            >
+              <LuDownload className="size-4" aria-hidden />
+              Download original file
+            </a>
           </Row>
         )}
         <Row label="Table">

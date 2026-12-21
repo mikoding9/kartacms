@@ -52,6 +52,11 @@ export interface Layer {
    * row rule (D-083). Null or absent for admins, who read everything.
    */
   access?: "whole" | "rows" | null;
+  /**
+   * Whether the caller may export the layer (D-099). Absent from older servers:
+   * the panel then works it out from the role and the layer (exports/formats.ts).
+   */
+  canExport?: boolean;
   /** The admin's choice of feature id for OGC API Features; null: the primary key (D-089). */
   featureIdColumn?: string | null;
   /** The attribute `datetime` filters on; null: none (D-088). */
@@ -377,7 +382,8 @@ export type JobType =
   | "glyph_build"
   | "tile_cache_purge"
   | "vector_tile_build"
-  | "cleanup";
+  | "cleanup"
+  | "export";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {
@@ -693,6 +699,8 @@ export interface PermissionJson {
   layerSlug: string;
   layerTitle: string;
   action: "read";
+  /** The role may also export the layer (D-099); it needs read, and uses the read row rule. */
+  export?: boolean;
   rowFilter: RowRule | null;
   /** The rule in words (describeRowRule); null without a rule. */
   rowFilterText: string | null;
@@ -707,4 +715,65 @@ export type RowRulesReason = "not_live" | "public" | "build_active" | "not_vecto
 export interface LayerPermissions {
   permissions: PermissionJson[];
   rowRules: { allowed: boolean; reason: RowRulesReason | null };
+}
+
+/** Export file formats (D-097). */
+export type ExportFormat = "gpkg" | "geojson" | "csv" | "shapefile" | "flatgeobuf" | "kml";
+
+/** One of the Data tab's filters, as an export sends it. */
+export interface ExportFilter {
+  attribute: string;
+  op: "eq" | "contains";
+  value: string;
+}
+
+/** POST /api/layers/:id/exports (and /estimate). Absent fields: the whole layer, every attribute. */
+export interface ExportRequest {
+  format: ExportFormat;
+  /** `EPSG:<code>`; ignored for GeoJSON and KML, which are always WGS84. */
+  crs?: string;
+  /** [west, south, east, north] in WGS84. */
+  area?: { bbox: [number, number, number, number] };
+  filters?: ExportFilter[];
+  attributes?: string[];
+}
+
+/** POST /api/layers/:id/exports/estimate */
+export interface ExportEstimate {
+  /** PostgreSQL's estimate; null when the table was never analysed. */
+  estimated: number | null;
+  /** With `?exact=true` only. */
+  exact?: number;
+  /** KARTA_EXPORT_MAX_FEATURES. */
+  limit: number;
+  /** The configured extra systems, as `EPSG:<code>`; offered in the system list. */
+  extraCrs?: string[];
+}
+
+/** One export (D-100), from GET /api/exports. Status, progress and error come from its job. */
+export interface ExportJson {
+  id: string;
+  /** Null once the layer was deleted. */
+  layer: { id: string; slug: string; title: string } | null;
+  format: ExportFormat;
+  crs: string;
+  filters: RowRule | null;
+  /** The filters in words; null without filters. */
+  filtersText: string | null;
+  /** Null: every attribute. */
+  attributes: string[] | null;
+  filename: string;
+  sizeBytes: number | null;
+  featureCount: number | null;
+  status: JobStatus;
+  /** 0 to 1. */
+  progress: number;
+  error: string | null;
+  createdAt: string;
+  expiresAt: string;
+  /** The layer's revision moved on since the export ran. */
+  stale: boolean;
+  downloadable: boolean;
+  /** Who asked for it; in the admin list (`?all=true`). */
+  requestedBy?: { id: string; name: string } | null;
 }

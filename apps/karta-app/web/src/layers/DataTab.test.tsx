@@ -183,6 +183,36 @@ describe("DataTab", () => {
     expect(params(count).get("contains.name")).toBe("P");
   });
 
+  it("exports the rows with the current filters (D-097)", async () => {
+    const { calls } = renderTab(() => ({ body: page() }), {
+      routes: {
+        [`POST /api/layers/${layer.id}/exports/estimate`]: {
+          body: { estimated: 10, limit: 1000 },
+        },
+      },
+    });
+    await screen.findByText("Place 1");
+    await userEvent.type(screen.getByLabelText("Filter name"), "Pla");
+    await screen.findByText("name contains “Pla”");
+    await userEvent.click(screen.getByRole("button", { name: "Export these rows" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByLabelText("Filter name")).toHaveValue("Pla");
+    await waitFor(() =>
+      expect(calls.find((call) => call.path.endsWith("/exports/estimate"))?.body).toMatchObject({
+        filters: [{ attribute: "name", op: "contains", value: "Pla" }],
+      }),
+    );
+  });
+
+  it("has no export for a role that may not export", async () => {
+    renderTab(() => ({ body: page() }), {
+      layer: { ...layer, canExport: false },
+      isAdmin: false,
+    });
+    await screen.findByText("Place 1");
+    expect(screen.queryByRole("button", { name: "Export these rows" })).not.toBeInTheDocument();
+  });
+
   it("highlights a row and zooms the preview to it", async () => {
     renderTab(() => ({ body: page() }));
     await screen.findByText("Place 1");
