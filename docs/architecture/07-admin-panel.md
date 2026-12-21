@@ -208,3 +208,14 @@ Milestone 12 adds raster layers (D-102 to D-106).
 - **Raster layer page**: tabs Overview, Styles and Permissions, with badges Raster and Imagery, Data or Multiband. The overview shows the raster (size, bands, system, resolution, extent, zooms) and, for admins, Processing: the settings, the proposal, file sizes, **Reprocess**, the build history, **Download COG** (anyone who can export) and the original (admins).
 - **Styles of a data raster**: a colour-relief editor (six ramp presets, value and colour rows, Continuous or Classes, nodata transparent, a legend) and a hillshade toggle. The preview shows "≈ value" under the cursor, decoded from the tile.
 - **Export** of a raster offers only the COG. Data rasters can be added to maps.
+
+### Milestone 13
+
+Milestone 13 adds the API reference (D-108 to D-110).
+
+- **`/docs/api`**, readable without signing in, outside the panel's layout. It shows the three OpenAPI documents with Scalar (`@scalar/api-reference-react`): Admin API, OGC API and Public delivery, switchable, with the choice kept in the URL.
+- **Nothing external**: Scalar's hosted proxy, CDN fonts and telemetry are off. The page is a lazily loaded chunk, so the panel's own bundle does not grow.
+- **Try it**: calls to `/api` use the session. For `/ogc` and `/pub`, a signed-in user can fetch a tile token with one button; signed out, public data needs no token.
+- **Theme**: the panel's light colours and fonts; no dark mode yet, as in the panel.
+- The sidebar links to it as **API reference**.
+

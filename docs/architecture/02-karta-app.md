@@ -296,6 +296,27 @@ Routes under `/api` (`src/routes/basemaps.ts`, `src/basemaps/`). Any signed-in u
 - Every write sends NOTIFY `basemap`. The basemap style cache is keyed by URL, so a new URL is fetched afresh; a changed document at the same URL is seen within its 10-minute TTL.
 - A key in a basemap URL is stored as given. It reaches every map viewer's browser.
 
+## API documents (D-108 to D-110)
+
+Three OpenAPI documents describe what clients can call. All are public:
+
+| Document | Where | How it is made |
+|---|---|---|
+| Admin API (`/api`) | `/api/openapi.json`, OpenAPI 3.1 | Generated from the route descriptions |
+| Public delivery (`/pub`) | `/pub/openapi.json`, OpenAPI 3.1 | Generated from the route descriptions |
+| OGC API (`/ogc`) | `/ogc/api`, OpenAPI 3.0 | Hand-written (`src/ogc/openapi.ts`), checked by the OGC test suites |
+
+- **Route descriptions** (`src/openapi/`). Each route file exports a `…Docs` list next to its handlers: method, path, tag, summary, who may call it, the query and body as the **same zod schemas the handler parses**, the responses, and the route's own error codes. zod 4 turns the schemas into JSON Schema; schemas given an id with `named` become shared components.
+- **Errors** are described once: `400 invalid_body` or `invalid_query`, `401 unauthenticated`, `403 admin_required` and `cross_origin_request_refused` follow from the route's auth. Each route adds its own codes, which are part of the contract. better-auth's routes answer `{code, message}` instead.
+- **Routes only the panel needs** are tagged *Internal: may change without notice*, not hidden.
+- **They cannot drift** (D-109):
+  - `src/openapi/coverage.test.ts` fails when a mounted route has no description, or a description has no route;
+  - `valid.test.ts` validates both documents as OpenAPI 3.1;
+  - response schemas are strict objects, and integration tests check real responses against them with `expectDocumented(operationId, status, body)`;
+  - `openapi/admin.json` and `openapi/pub.json` are committed copies (with a relative server URL); a test fails when they differ from the code, so every API change shows in review. `pnpm openapi` rewrites them.
+- **Version** (D-110): the root `package.json` `version` (`src/version.ts`). It is `info.version` of the documents, and `GET /api/health` reports it. The API is not stable before 1.0.0.
+- **The reference page** is `/docs/api` in the SPA (see `07-admin-panel.md`).
+
 ## Route groups and the service behind each
 
 | Routes | Service | What the service does |

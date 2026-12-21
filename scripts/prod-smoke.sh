@@ -317,10 +317,36 @@ fi
 
 # --- 2. Health and the public URL -----------------------------------------------
 code="$(req GET "$app/api/health")"
-if [[ "$code" == 200 ]]; then
-  ok "health: /api/health 200"
+version="$(json 'd.get("version")' || true)"
+if [[ "$code" == 200 && -n "$version" && "$version" != None ]]; then
+  ok "health: /api/health 200, version $version"
 else
-  fail "health: /api/health ($(why "$code"))"
+  fail "health: /api/health (HTTP $code, version=${version:-?})"
+fi
+
+# --- 2b. The API reference (D-108 to D-110) ---------------------------------------
+# Both generated documents are public, OpenAPI 3.1, carry the release version and
+# the public URL; the reference page is the SPA.
+for doc in api pub; do
+  code="$(req GET "$app/$doc/openapi.json")"
+  shape="$(json "d.get('openapi')=='3.1.0' and d['info']['version']==a[0] and d['servers'][0]['url']==a[1] and len(d['paths'])>3" "$version" "$app/$doc" || true)"
+  if [[ "$code" == 200 && "$shape" == true ]]; then
+    ok "openapi: /$doc/openapi.json without a session, 3.1, version $version, server $app/$doc"
+  else
+    fail "openapi: /$doc/openapi.json (HTTP $code, shape=${shape:-?})"
+  fi
+done
+code="$(req GET "$app/ogc/api")"
+if [[ "$code" == 200 ]] && [[ "$(json "d.get('openapi','').startswith('3.0')" || true)" == true ]]; then
+  ok "openapi: /ogc/api is the OGC OpenAPI 3.0 document"
+else
+  fail "openapi: /ogc/api ($(why "$code"))"
+fi
+code="$(req GET "$app/docs/api")"
+if [[ "$code" == 200 ]] && grep -q 'id="root"' "$body"; then
+  ok "openapi: /docs/api serves the SPA"
+else
+  fail "openapi: /docs/api ($(why "$code"))"
 fi
 
 code="$(req GET "$app/pub/health")"

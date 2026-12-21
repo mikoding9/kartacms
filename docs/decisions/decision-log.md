@@ -856,7 +856,7 @@ Reason: hand-written specs go stale; a reference that is wrong is worse than non
 
 <a id="d-110"></a>
 **D-110. One release version.**
-- The root `package.json` `version` is the release version, starting at `0.1.0`. The `karta-app` image takes it as a build argument.
+- The root `package.json` `version` is the release version, starting at `0.1.0`. The server reads it at start; the `karta-app` image copies that file, so there is one place to change it.
 - The OpenAPI documents' `info.version` and `GET /api/health` report it.
 - The API is not stable before `1.0.0`.
 - Client SDKs are not part of version 1; the committed specs make them easy to generate later.
