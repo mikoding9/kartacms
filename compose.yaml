@@ -29,6 +29,8 @@ x-karta-worker: &karta-worker
     # Loading data (ogr2ogr, ANALYZE) and the whole ingest run may take longer.
     KARTA_DB_LOAD_STATEMENT_TIMEOUT: ${KARTA_DB_LOAD_STATEMENT_TIMEOUT:-1h}
     KARTA_INGEST_TIMEOUT_SECONDS: ${KARTA_INGEST_TIMEOUT_SECONDS:-7200}
+    # The tile-cache sweep's Hatchet cron (D-076); "off" registers none.
+    KARTA_TILE_CACHE_SWEEP_CRON: ${KARTA_TILE_CACHE_SWEEP_CRON:-*/15 * * * *}
     KARTA_STORAGE_ENDPOINT: http://rustfs:9000
     KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
     KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}

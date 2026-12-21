@@ -78,6 +78,12 @@ Notes:
   - Each run is a job of type `tile_cache_purge`. `karta-app` enqueues one per layer after a cached layer's revision is bumped, when the layer leaves cached mode, and when an admin empties its cache; it skips the enqueue when that layer already has a queued purge. Hatchet runs one purge per layer at a time.
   - A purge deletes tiles of old revisions, tiles past their layer's maximum age, and all tiles of layers that are no longer cached or no longer exist. Emptying a cache deletes all of a layer's tiles. Deletes run in batches of 5,000 rows.
   - The sweep covers all layers on the schedule in `KARTA_TILE_CACHE_SWEEP_CRON` (every 15 minutes by default), writing its own job row. It is the safety net for purges that were never enqueued, and it removes the tiles of deleted layers.
+- How the tile-cache purge is built (Milestone 6):
+  - Two Hatchet tasks in `tasks/tile_cache_purge.py`. `tile_cache_purge` runs one layer's purge from the job `karta-app` recorded; its concurrency key is `input.layer_id`, one run at a time per layer. `tile_cache_sweep` has no input and runs on the cron in `KARTA_TILE_CACHE_SWEEP_CRON` (`on_crons`; `off` registers no cron, and any other value must have five fields). One sweep runs at a time; a sweep due while one is still running is dropped.
+  - The sweep inserts its own `jobs` row (type `tile_cache_purge`, payload `{job_id, scope: "stale"}`, no layer, its Hatchet run id), then runs the same purge over every layer. A sweep is not retried from the API; the next one runs on schedule.
+  - Each batch is one statement in its own transaction: it picks at most 5,000 matching rows by `ctid`, deletes them and counts them per layer. The loop ends with the first batch that deletes fewer. A tile stored again meanwhile has a new `ctid`, so it is skipped.
+  - Between batches the job row is checked, so a cancel stops the run; tiles already deleted stay deleted. The result is `{deleted, layers}`, the number of tiles and of layers that lost tiles.
+  - `scope: "all"` without a layer fails the job. `karta_worker` has only `SELECT` and `DELETE` on `tile_cache`.
 - Vector ingest never creates tables in the user's schemas or in `karta` (D-048).
 - Vector ingest (D-059):
   - It accepts GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile. Only those GDAL drivers may open an upload; VRT and other drivers that reference other files or URLs are refused, network access is off, and each run has a timeout.

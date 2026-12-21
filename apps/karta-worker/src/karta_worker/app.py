@@ -12,6 +12,7 @@ from karta_worker.tasks import (
     glyph_build,
     noop,
     sprite_build,
+    tile_cache_purge,
     vector_ingest,
 )
 
@@ -36,6 +37,7 @@ def main(argv: list[str] | None = None) -> None:
         *drop_uploaded_table.register(hatchet),
         *sprite_build.register(hatchet),
         *glyph_build.register(hatchet),
+        *tile_cache_purge.register(hatchet),
     ]
     worker = hatchet.worker("karta-worker", workflows=workflows)
     worker.start()
