@@ -20,12 +20,13 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 |---|---|
 | `users`, `sessions`, `accounts`, `verifications` | Managed by better-auth (D-045); the exact table set follows its schema and plugins. `users` adds kartaCMS's own columns: role_id → roles, status |
 | `roles` | id, name, is_admin |
-| `permissions` | id, role_id → roles, layer_id → layers, action (read, export; write is reserved for after version 1, D-051), row_filter (JSONB, live mode only) |
+| `permissions` | id, role_id → roles (non-admin roles), layer_id → layers, action (read; export arrives with exports, write is reserved, D-051, D-083), row_filter (JSONB in the row-rule language of D-084, live mode only, never on a public layer); one per role, layer and action |
+| `invitations` | id, user_id → users, kind (invite, reset), token_hash (SHA-256), expires_at, used_at, created_by → users. One-time links an admin hands over (D-082) |
 | `api_keys` | id, name, kind (map, personal), map_id → maps (map keys), user_id → users (who made it; a personal key reads as this user), prefix, key_hash (SHA-256 of the whole key), expires_at, revoked_at. kartaCMS's own table, resolved from the catalog cache (D-072) |
 
 - One role per user, as in Directus. Roles are the application-level groups; there are no separate teams in version 1.
 - The first admin is created at first start from env variables, only if no user exists.
-- `row_filter` can be set only while the layer is in live mode. Switching the layer to cached or published fails closed (D-055): each permission with a row filter is deleted, so the role loses access to the layer, unless the admin explicitly grants that role whole-layer read in the same step (the row filter is then cleared instead).
+- `row_filter` can be set only while the layer is in live mode and no build of it is queued or running. Switching the layer to cached, or publishing it, fails closed (D-055, D-086): each permission with a row filter is deleted, so the role loses access to the layer, unless the admin explicitly grants that role whole-layer read in the same step (the row filter is then cleared instead).
 
 ## Catalog
 

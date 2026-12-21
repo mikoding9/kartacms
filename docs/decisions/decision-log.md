@@ -573,3 +573,57 @@ Reason: one way to reach files keeps the bucket private and the storage settings
 - Each run is a maintenance job, like the tile-cache purge.
 
 Reason: files are deleted only when no replica or signed URL can still point at them.
+
+## Decisions from the Milestone 8 plan
+
+<a id="d-082"></a>
+**D-082. Users join through invite links an admin hands over. Extends [D-045](#d-045).**
+- An admin creates a user with a name, email and role. kartaCMS answers with a one-time **invite link**, valid 7 days, that the admin copies and sends. The user sets their own password on it. A **password-reset link** works the same way and is valid 24 hours. Only the hash of a link's token is stored.
+- kartaCMS sends no email in version 1. Admins never set or see passwords, and sign-up stays closed.
+- Admins can change a user's role, disable or enable them, and delete them. Disabling ends the user's sessions; their personal keys stop reading. Deleting keeps their maps, without an owner, for admins to edit.
+- The last active user with an admin role can never be disabled, demoted or deleted.
+- Everyone can change their own name and password.
+
+Reason: invite links need no mail server, and nobody but the user ever knows their password.
+
+<a id="d-083"></a>
+**D-083. Roles grant read on layers, one permission per role and layer. Refines [D-032](#d-032) and [D-044](#d-044).**
+- An admin role sees and does everything; permissions are set on non-admin roles only. Roles can be created, renamed, and deleted when no user has them. The admin flag is fixed at creation.
+- Version 1 starts with one action, `read`, for the whole layer or limited by a row rule. `export` arrives with exports; `write` stays reserved ([D-051](#d-051)).
+- There is at most one permission per role, layer and action. Several conditions go into one rule with `any`.
+- A public layer is read whole by everyone, so it cannot carry a row rule. To narrow it, make it private first.
+- The seeded "Editor" role is renamed "Viewer": in version 1 only admins change anything shared.
+- A role change applies to the panel at once, since sessions read the role per request. A tile token keeps the role it was issued with until it expires (about 5 minutes, D-044 item 7).
+
+Reason: one permission per role and layer keeps the rules easy to read and to compile.
+
+<a id="d-084"></a>
+**D-084. Row rules are a small JSON language, compiled into the tile SQL. Refines [D-043](#d-043) and rule 3.**
+- A rule tests the layer's registered attributes: `=`, `≠`, `<`, `≤`, `>`, `≥`, in, not in, is null, is not null, and contains (text, case-insensitive). It can also test whether the geometry intersects a polygon given in WGS84 GeoJSON. Conditions combine with all, any and not.
+- Values are constants. Rules that refer to the user need user attributes, which can come later. A rule has at most 50 conditions and 1,000 polygon vertices.
+- A rule is defined once as a JSON Schema in the schemas package. It is checked against the attribute types when saved, and compiled into parameterised SQL: identifiers quoted, values bound, never interpolated.
+- In version 1 rules apply to tiles in live mode. The data service and OGC API Features will use the same compiler.
+- Tiles narrowed by a rule are `private, no-cache` and never stored in the tile cache. Their ETag is a hash of the bytes, as for every live tile.
+- Admins can preview a layer "as <role>" with a tile token for that role, limited to that layer.
+
+Reason: a closed language that is checked when saved and compiled with bound values cannot be used to inject SQL, and it can be shown back to people in plain words.
+
+<a id="d-085"></a>
+**D-085. Non-admin users read what their role allows and make their own private maps. Refines [D-067](#d-067) and [D-071](#d-071).**
+- A non-admin user sees the layers their role can read, and public layers, read-only. They also see the maps they own and public maps.
+- They can create, edit and delete their own private maps, from layers they can read.
+- Making a map public and issuing map keys stay admin-only, because both give whole-layer read beyond the role's permissions, row rules included. The other changes to shared things (layers, styles, uploads, assets, basemaps, jobs, users, roles) stay admin-only as well.
+- Admins see and edit every map.
+- Every user can make personal API keys. A key reads as its user's role, with that role's row rules.
+- A public map or a map key reads its layers whole, as D-071 says. The Make public confirmation also lists the row rules it bypasses.
+
+Reason: sharing widens access, so only admins do it; reading and composing within one's own rights is safe.
+
+<a id="d-086"></a>
+**D-086. How row rules fail closed. Refines [D-043](#d-043) and [D-055](#d-055).**
+- Two actions need the confirmation: switching a layer with row rules to cached, and publishing one. Both list the affected roles. The API refuses unless the request says `dropRowRules: true`, and it takes `wholeLayerRead`, the list of role ids that get whole-layer read instead.
+- The rules are removed in the same transaction as the switch, or when the publish request is accepted. A build that later fails leaves the layer live without the rules: access stays narrower, never wider.
+- A row rule cannot be added while the layer is cached or published, or while a build of it is queued or running. If a rule exists anyway when a build completes, the worker fails the build.
+- Switching back to live restores nothing.
+
+Reason: the safe direction for an interrupted change is less access.

@@ -81,10 +81,20 @@ Publish a vector layer as a PMTiles build, serve its tiles by range read, hand o
 4. Admin panel: Publish and Rebuild, the build history, the "Published" badge.
 5. CI and the prod smoke test cover publishing, republishing and cleanup.
 
+## Milestone 8: users, roles and permissions, with row rules
+
+Admins invite users and grant roles read on layers, whole or by a row rule compiled into the tile SQL; non-admin users read what they may and make their own maps (D-082 to D-086).
+
+1. Users with invite and reset links; roles; the last-admin guard; account settings.
+2. Layer read permissions in the catalog and on the tile path; non-admin access across the admin API.
+3. Row rules: the JSON language, its validator and SQL compiler, live tiles narrowed by role, preview as a role.
+4. Failing closed on the switch to cached and on publish (D-086).
+5. Admin panel: Access › Users and Roles, Layer detail › Permissions, the confirmation dialogs, Account, and the non-admin views.
+6. CI and the prod smoke test cover a non-admin user and a row rule.
+
 ## Then, in rough order
 
 - Raster layers: raster upload and processing, COG, published COG (D-077).
-- Roles and permissions, with row rules. Dropping row rules on the switch to cached or published, failing closed (D-043, D-055).
 - Remote layers and the optional proxy.
 - Exports.
 - OGC API Features, with its conformance suite in CI.
