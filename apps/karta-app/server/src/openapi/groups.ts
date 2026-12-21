@@ -1,0 +1,187 @@
+/**
+ * The two generated documents (D-108): every route file's descriptions,
+ * gathered by group. A new route file adds its `…Docs` here; the coverage test
+ * fails until it does.
+ */
+import { z } from "zod";
+import { apiKeyDocs } from "../routes/api-keys.js";
+import { assetDocs } from "../routes/assets.js";
+import { basemapDocs } from "../routes/basemaps.js";
+import { exportDocs } from "../routes/exports.js";
+import { itemDocs } from "../routes/items.js";
+import { jobDocs } from "../routes/jobs.js";
+import { layerDocs } from "../routes/layers.js";
+import { mapDocs } from "../routes/maps.js";
+import { pubDocs } from "../routes/pub.js";
+import { remoteDocs } from "../routes/remote.js";
+import { roleDocs } from "../routes/roles.js";
+import { styleDocs } from "../routes/styles.js";
+import { tileTokenDocs } from "../routes/tile-tokens.js";
+import { uploadDocs } from "../routes/uploads.js";
+import { userDocs } from "../routes/users.js";
+import { VERSION } from "../version.js";
+import { authDocs } from "./auth-docs.js";
+import { buildDocument } from "./document.js";
+import type { DocGroup, RouteDoc } from "./types.js";
+
+/** `GET /api/health` and `GET /pub/health`. */
+const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
+  method: "get",
+  path: "/health",
+  operationId: prefix === "/api" ? "apiHealth" : "pubHealth",
+  tag: "Service",
+  summary: "Health check",
+  description:
+    prefix === "/api"
+      ? "Answers while the server runs. `version` is the release version (D-110)."
+      : "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.",
+  auth: "public",
+  responses: {
+    200: {
+      description: "The server is up.",
+      schema:
+        prefix === "/api"
+          ? z.object({ status: z.literal("ok"), version: z.string() })
+          : z.object({ status: z.literal("ok"), catalog: z.enum(["listening", "reconnecting"]) }),
+    },
+  },
+});
+
+/** `GET /api/openapi.json` and `GET /pub/openapi.json`. */
+const documentDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
+  method: "get",
+  path: "/openapi.json",
+  operationId: prefix === "/api" ? "apiOpenApi" : "pubOpenApi",
+  tag: "Service",
+  summary: "This document",
+  description: "The OpenAPI 3.1 document of these routes, generated from the code (D-109).",
+  auth: "public",
+  responses: {
+    200: { description: "An OpenAPI 3.1 document.", schema: z.record(z.string(), z.unknown()) },
+  },
+});
+
+export const API_GROUP: DocGroup = {
+  prefix: "/api",
+  title: "kartaCMS admin API",
+  description: [
+    "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, roles, API keys and exports.",
+    "",
+    "- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.",
+    "- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.",
+    "- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.",
+    "- Routes marked **Internal** serve the admin panel and may change without notice.",
+    "",
+    "The API is not stable before version 1.0.0.",
+  ].join("\n"),
+  tags: [
+    { name: "Service", description: "Health and this document." },
+    {
+      name: "Authentication",
+      description: "Signing in and out. There is no sign-up: admins invite users.",
+    },
+    {
+      name: "Account",
+      description: "The signed-in user, and the invitation and password-reset links.",
+    },
+    {
+      name: "Layers",
+      description:
+        "Layers: registering PostGIS tables, settings, serving modes, builds and permissions.",
+    },
+    {
+      name: "Items",
+      description: "A layer's features as JSON, with the caller's row rules applied.",
+    },
+    {
+      name: "Remote sources",
+      description:
+        "Layers served from elsewhere: XYZ, TileJSON, PMTiles, WMS and more, optionally through the proxy.",
+    },
+    { name: "Styles", description: "A layer's styles: MapLibre style layers, with one default." },
+    {
+      name: "Maps",
+      description: "Maps: layers in order, with their styles, visibility and the basemap.",
+    },
+    { name: "Basemaps", description: "Background maps a map can sit on." },
+    { name: "Sprites and fonts", description: "Icon sets and fonts for styles." },
+    {
+      name: "Uploads",
+      description: "Uploading files in parts, straight to storage, then loading them as layers.",
+    },
+    {
+      name: "Jobs",
+      description:
+        "Background work: loading uploads, builds, exports. The job record is the source of truth.",
+    },
+    { name: "Exports", description: "Downloading a layer as a file." },
+    { name: "API keys", description: "Keys for scripts and sites, exchanged for tile tokens." },
+    {
+      name: "Tile tokens",
+      description: "Short-lived tokens for /ogc and /pub, from a session or an API key.",
+    },
+    { name: "Users", description: "Users, invitations and password resets. Admins only." },
+    { name: "Roles", description: "Roles, which layer permissions and row rules are given to." },
+  ],
+  // A getter: routes/pub.ts imports this module, so the lists are read on first use.
+  get routes(): RouteDoc[] {
+    return [
+      healthDoc("/api"),
+      documentDoc("/api"),
+      ...authDocs,
+      ...userDocs,
+      ...layerDocs,
+      ...itemDocs,
+      ...remoteDocs,
+      ...styleDocs,
+      ...mapDocs,
+      ...basemapDocs,
+      ...assetDocs,
+      ...uploadDocs,
+      ...jobDocs,
+      ...exportDocs,
+      ...apiKeyDocs,
+      ...tileTokenDocs,
+      ...roleDocs,
+    ];
+  },
+};
+
+export const PUB_GROUP: DocGroup = {
+  prefix: "/pub",
+  title: "kartaCMS public delivery",
+  description: [
+    "kartaCMS's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects and the remote-layer proxy.",
+    "",
+    "Public layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
+  ].join("\n"),
+  tags: [
+    { name: "Service", description: "Health and this document." },
+    { name: "Styles", description: "Assembled MapLibre styles of maps and layers, ready to load." },
+    {
+      name: "Sprites and glyphs",
+      description: "The icon sprites and font glyphs those styles name.",
+    },
+    {
+      name: "Raster data",
+      description: "Tiles of data rasters, with their values encoded in RGB.",
+    },
+    { name: "Files", description: "Published files: a redirect to a signed storage URL." },
+  ],
+  get routes(): RouteDoc[] {
+    return [healthDoc("/pub"), documentDoc("/pub"), ...pubDocs];
+  },
+};
+
+const cache = new Map<string, Record<string, unknown>>();
+
+/** The group's document for this deployment's public URL, built once. */
+export function groupDocument(group: DocGroup, publicAppUrl: string): Record<string, unknown> {
+  const key = `${group.prefix} ${publicAppUrl}`;
+  let doc = cache.get(key);
+  if (!doc) {
+    doc = buildDocument(group, { version: VERSION, publicAppUrl });
+    cache.set(key, doc);
+  }
+  return doc;
+}

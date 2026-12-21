@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { KEY_MARKER } from "../keys/key.js";
 import type { ApiKeyService } from "../keys/service.js";
+import type { RouteDoc } from "../openapi/types.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { IssueOptions, TileTokenClaims, TileTokenService } from "../tiles/types.js";
 
@@ -159,3 +160,6 @@ export function tileTokenRoutes(
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const tileTokenDocs: RouteDoc[] = [];

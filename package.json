@@ -1,5 +1,6 @@
 {
   "name": "kartacms",
+  "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@11.20.0",
@@ -13,6 +14,7 @@
     "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "openapi": "pnpm --filter @karta/server openapi",
     "codegen": "pnpm --filter @karta/job-types codegen && uv run --group dev python packages/schemas/python/scripts/generate.py",
     "codegen:check": "pnpm codegen && git add --intent-to-add packages/schemas/typescript/src/generated packages/schemas/python/src/karta_job_types/generated && git diff --exit-code -- packages/schemas/typescript/src/generated packages/schemas/python/src/karta_job_types/generated"
   },

@@ -1,0 +1,63 @@
+/**
+ * Shared pieces of the /api and /pub documents (D-109): the registry of named
+ * schemas (components.schemas), the error body, and the security schemes.
+ */
+import { z } from "zod";
+
+/**
+ * zod's global registry: `.meta({ description })` on any field lands in the
+ * documents, and a schema given an `id` (through `named`) becomes
+ * `components.schemas.<id>`, referenced wherever it appears.
+ */
+export const components = z.globalRegistry;
+
+/**
+ * A named component: use the returned schema, not the one passed in (`.meta`
+ * returns a copy). Name response objects that appear in more than one place
+ * (Layer, Map, Job, …); ids are unique across both documents.
+ */
+export function named<T extends z.ZodType>(id: string, description: string, schema: T): T {
+  return schema.meta({ id, description }) as T;
+}
+
+/** A timestamp as the API writes it: ISO 8601 in UTC, e.g. "2026-12-21T10:00:00.000Z". */
+export const Timestamp = z.iso.datetime();
+
+/** A UUID. */
+export const Uuid = z.uuid();
+
+/** Every 4xx and 5xx answer of /api and /pub: a code, usually a message, sometimes details. */
+export const ErrorBody = named(
+  "Error",
+  "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned.",
+  z
+    .object({
+      error: z.string().meta({ description: "A stable code, e.g. `invalid_body`." }),
+      message: z.string().optional().meta({ description: "A plain sentence for people." }),
+    })
+    .catchall(z.unknown()),
+);
+
+/** The security schemes of both documents (D-108). */
+export const SECURITY_SCHEMES = {
+  sessionCookie: {
+    type: "apiKey",
+    in: "cookie",
+    name: "better-auth.session_token",
+    description:
+      "The session of a signed-in user, set by `POST /api/auth/sign-in/email`. Over HTTPS the cookie is named `__Secure-better-auth.session_token`. In the browser it is sent by itself. Changes from another origin are refused.",
+  },
+  tileToken: {
+    type: "http",
+    scheme: "bearer",
+    bearerFormat: "JWT",
+    description:
+      "A short-lived tile token from `POST /api/tile-tokens`, exchanged for a session or an API key (`Authorization: Bearer karta_…`). Public layers and maps need none.",
+  },
+  tileTokenQuery: {
+    type: "apiKey",
+    in: "query",
+    name: "token",
+    description: "The tile token as `?token=`, for clients that cannot send headers.",
+  },
+} as const;

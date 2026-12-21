@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse } from "../errors.js";
 import { JOB_STATUSES, type JobService, jobToJson } from "../jobs/service.js";
+import type { RouteDoc } from "../openapi/types.js";
 
 const ListQuery = z.strictObject({
   status: z.enum(JOB_STATUSES).optional(),
@@ -45,3 +46,6 @@ export function jobRoutes(jobs: JobService): Hono<AuthEnv> {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const jobDocs: RouteDoc[] = [];

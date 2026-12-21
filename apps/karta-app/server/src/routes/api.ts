@@ -10,6 +10,7 @@ import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
 import { unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
+import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { RemoteService } from "../remote/service.js";
@@ -18,6 +19,7 @@ import type { StyleService } from "../styles/service.js";
 import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
 import type { UserService } from "../users/service.js";
+import { VERSION } from "../version.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { basemapRoutes } from "./basemaps.js";
@@ -81,7 +83,9 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   const api = new Hono<AuthEnv>();
 
   // Open routes, registered before the guards.
-  api.get("/health", (c) => c.json({ status: "ok" }));
+  api.get("/health", (c) => c.json({ status: "ok", version: VERSION }));
+  // The admin API's OpenAPI document is public (D-108).
+  api.get("/openapi.json", (c) => c.json(groupDocument(API_GROUP, deps.publicAppUrl)));
   api.on(["GET", "POST"], "/auth/*", (c) => deps.authHandler(c.req.raw));
   // The tile-token exchange with an API key needs no session: with
   // `Authorization: Bearer karta_…` the key decides; without one, the request

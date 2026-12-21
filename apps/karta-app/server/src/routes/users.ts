@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MIN_PASSWORD_LENGTH } from "../auth/auth.js";
 import { type AuthEnv, adminOnly } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import type { RouteDoc } from "../openapi/types.js";
 import type { UserService } from "../users/service.js";
 
 export const MAX_USER_NAME = 100;
@@ -102,3 +103,6 @@ export function invitationRoutes(users: UserService): Hono {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const userDocs: RouteDoc[] = [];

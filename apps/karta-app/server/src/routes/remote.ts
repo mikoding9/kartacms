@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse } from "../errors.js";
+import type { RouteDoc } from "../openapi/types.js";
 import { REMOTE_PROTOCOLS, RemoteOptions, RemoteRuleSchema } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
 import { layerJson } from "./layers.js";
@@ -106,3 +107,6 @@ export function remoteRoutes(service: RemoteService): Hono<AuthEnv> {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const remoteDocs: RouteDoc[] = [];

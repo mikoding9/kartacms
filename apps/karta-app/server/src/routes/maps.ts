@@ -15,6 +15,7 @@ import {
   type MapService,
   type MapVisibility,
 } from "../maps/service.js";
+import type { RouteDoc } from "../openapi/types.js";
 
 /** Web Mercator's latitude limit, as the contract rounds it. */
 const MAX_LAT = 85.06;
@@ -189,3 +190,6 @@ export function mapRoutes(
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const mapDocs: RouteDoc[] = [];

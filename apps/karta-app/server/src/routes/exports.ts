@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { EXPORT_FORMATS, type ExportService } from "../exports/service.js";
+import type { RouteDoc } from "../openapi/types.js";
 
 const finite = z.number().refine(Number.isFinite, "must be a finite number");
 
@@ -113,3 +114,6 @@ export function exportRoutes(exports: ExportService): Hono<AuthEnv> {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const exportDocs: RouteDoc[] = [];

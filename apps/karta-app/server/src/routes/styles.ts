@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse } from "../errors.js";
+import type { RouteDoc } from "../openapi/types.js";
 import { MAX_STYLE_NAME, type StyleService } from "../styles/service.js";
 
 /** A style document is small; 2 MB leaves room for big rule sets. */
@@ -90,3 +91,6 @@ export function styleRoutes(styles: StyleService): Hono<AuthEnv> {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const styleDocs: RouteDoc[] = [];

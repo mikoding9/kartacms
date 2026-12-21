@@ -8,6 +8,7 @@ import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { isExportable } from "../exports/access.js";
 import { jobToJson } from "../jobs/service.js";
+import type { RouteDoc } from "../openapi/types.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
@@ -408,3 +409,6 @@ export function layerRoutes(
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const layerDocs: RouteDoc[] = [];

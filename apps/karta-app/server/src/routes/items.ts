@@ -8,6 +8,7 @@ import { containsRule, equalityRule, ParamError } from "../data/params.js";
 import { type FeatureQuery, featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import { isFeatureCollection } from "../ogc/features.js";
+import type { RouteDoc } from "../openapi/types.js";
 import { layerAccess } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
 
@@ -172,3 +173,6 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const itemDocs: RouteDoc[] = [];

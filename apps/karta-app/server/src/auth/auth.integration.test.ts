@@ -6,6 +6,7 @@ import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { noBundledGlyphs, snapshotOf, unusedService } from "../testing/catalog.js";
 import { fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { liveTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -119,7 +120,9 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
   });
 
   it("refuses a wrong password and has no sign-up", async () => {
-    expect((await signIn(ADMIN.email, "wrong password here")).status).toBe(401);
+    const wrong = await signIn(ADMIN.email, "wrong password here");
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toMatchObject({ code: "INVALID_EMAIL_OR_PASSWORD" });
     const signUp = await app.request("/api/auth/sign-up/email", {
       method: "POST",
       headers: { "content-type": "application/json", origin: APP_URL },
@@ -134,8 +137,13 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     expect((await app.request("/api/me")).status).toBe(401);
     const res = await signIn(ADMIN.email, ADMIN.password);
     expect(res.status).toBe(200);
+    expectDocumented("signIn", 200, await res.clone().json());
     const cookie = cookieOf(res);
     expect(cookie).toMatch(/session_token=/);
+    const session = await app.request("/api/auth/get-session", { headers: { cookie } });
+    expectDocumented("getSession", 200, await session.json());
+    const none = await app.request("/api/auth/get-session");
+    expect(await none.json()).toBeNull();
     const me = await app.request("/api/me", { headers: { cookie } });
     expect(me.status).toBe(200);
     expect(((await me.json()) as { user: unknown }).user).toMatchObject({
@@ -185,5 +193,6 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     expect((await app.request("/api/me", { headers: { cookie: editor } })).status).toBe(401);
     const refused = await signIn("ed@example.test", "editor password 1");
     expect(refused.status).toBe(401);
+    expect(await refused.json()).toMatchObject({ code: "FAILED_TO_CREATE_SESSION" });
   });
 });

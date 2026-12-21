@@ -7,6 +7,7 @@ import { type IconFile, MAX_ICONS_PER_REQUEST, type SpriteSetService } from "../
 import { MAX_SVG_BYTES } from "../assets/svg.js";
 import type { AuthEnv } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import type { RouteDoc } from "../openapi/types.js";
 
 const NameBody = z.strictObject({ name: z.string().trim().min(1).max(100) });
 const IconNameBody = z.strictObject({ name: z.string().trim().min(1).max(64) });
@@ -154,3 +155,6 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const assetDocs: RouteDoc[] = [];

@@ -4,6 +4,8 @@ import { cors } from "hono/cors";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { rasterTileJson } from "../ogc/tileset.js";
+import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
+import type { RouteDoc } from "../openapi/types.js";
 import { type LayerStyleSpec, startingStyleFor } from "../registry/starting-styles.js";
 import type { RemoteProxy } from "../remote/proxy.js";
 import { parseTile } from "../remote/upstream.js";
@@ -173,6 +175,10 @@ export function pubRoutes(deps: PubDeps): Hono {
   // is not a failure: the catalog's TTL still bounds staleness meanwhile.
   pub.get("/health", (c) =>
     c.json({ status: "ok", catalog: deps.catalog.listening ? "listening" : "reconnecting" }),
+  );
+  // The OpenAPI document of /pub (D-108); pubBaseUrl is the app URL plus /pub.
+  pub.get("/openapi.json", (c) =>
+    c.json(groupDocument(PUB_GROUP, deps.pubBaseUrl.replace(/\/pub\/?$/, ""))),
   );
 
   /**
@@ -490,3 +496,6 @@ export function pubRoutes(deps: PubDeps): Hono {
 
   return pub;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const pubDocs: RouteDoc[] = [];

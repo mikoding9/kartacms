@@ -1,0 +1,112 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "kartaCMS public delivery",
+    "version": "0.1.0",
+    "description": "kartaCMS's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects and the remote-layer proxy.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
+    "license": {
+      "name": "AGPL-3.0-only",
+      "identifier": "AGPL-3.0-only"
+    }
+  },
+  "servers": [
+    {
+      "url": "/pub"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Service",
+      "description": "Health and this document."
+    },
+    {
+      "name": "Styles",
+      "description": "Assembled MapLibre styles of maps and layers, ready to load."
+    },
+    {
+      "name": "Sprites and glyphs",
+      "description": "The icon sprites and font glyphs those styles name."
+    },
+    {
+      "name": "Raster data",
+      "description": "Tiles of data rasters, with their values encoded in RGB."
+    },
+    {
+      "name": "Files",
+      "description": "Published files: a redirect to a signed storage URL."
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "pubHealth",
+        "tags": [
+          "Service"
+        ],
+        "summary": "Health check",
+        "description": "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.",
+        "responses": {
+          "200": {
+            "description": "The server is up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ok"
+                    },
+                    "catalog": {
+                      "type": "string",
+                      "enum": [
+                        "listening",
+                        "reconnecting"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "catalog"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "pubOpenApi",
+        "tags": [
+          "Service"
+        ],
+        "summary": "This document",
+        "description": "The OpenAPI 3.1 document of these routes, generated from the code (D-109).",
+        "responses": {
+          "200": {
+            "description": "An OpenAPI 3.1 document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    }
+  },
+  "components": {
+    "schemas": {},
+    "securitySchemes": {}
+  }
+}

@@ -13,6 +13,7 @@ import { createMapService, type MapJson, type MapService } from "../maps/service
 import { createLayerRegistry, type Layer } from "../registry/layers.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { liveTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -163,7 +164,9 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
     const map = await newMap("Keys map");
     const created = await api(`/maps/${map.id}/keys`, "POST", { name: "Partner" });
     expect(created.status).toBe(201);
-    const { key, secret } = (await created.json()) as { key: ApiKeyJson; secret: string };
+    const createdBody = await created.json();
+    expectDocumented("createMapApiKey", 201, createdBody);
+    const { key, secret } = createdBody as { key: ApiKeyJson; secret: string };
     expect(secret).toMatch(KEY_PATTERN);
     expect(secret.startsWith(`karta_${key.prefix}_`)).toBe(true);
     expect(key).toMatchObject({
@@ -188,24 +191,29 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
     });
     expect(personal.status).toBe(201);
-    const mine = ((await personal.json()) as { key: ApiKeyJson }).key;
+    const personalBody = await personal.json();
+    expectDocumented("createPersonalApiKey", 201, personalBody);
+    const mine = (personalBody as { key: ApiKeyJson }).key;
     expect(mine).toMatchObject({ kind: "personal", map: null, user: { id: admin.id } });
 
     const got = ((await (await api(`/maps/${map.id}`)).json()) as { map: MapJson }).map;
     expect(got).toMatchObject({ visibility: "private", activeKeyCount: 1 });
     expect(got.layers[0]?.layer.visibility).toBe("private");
 
-    const list = async (query: string) =>
-      ((await (await api(`/api-keys${query}`)).json()) as { keys: ApiKeyJson[] }).keys.map(
-        (k) => k.id,
-      );
+    const list = async (query: string) => {
+      const body = await (await api(`/api-keys${query}`)).json();
+      expectDocumented("listApiKeys", 200, body);
+      return (body as { keys: ApiKeyJson[] }).keys.map((k) => k.id);
+    };
     expect(await list(`?mapId=${map.id}`)).toEqual([key.id]);
     expect(await list("?kind=personal")).toContain(mine.id);
     expect(await list("?kind=personal")).not.toContain(key.id);
 
     const revoked = await api(`/api-keys/${key.id}/revoke`, "POST");
     expect(revoked.status).toBe(200);
-    const first = ((await revoked.json()) as { key: ApiKeyJson }).key;
+    const revokedBody = await revoked.json();
+    expectDocumented("revokeApiKey", 200, revokedBody);
+    const first = (revokedBody as { key: ApiKeyJson }).key;
     expect(first.status).toBe("revoked");
     const again = (
       (await (await api(`/api-keys/${key.id}/revoke`, "POST")).json()) as {

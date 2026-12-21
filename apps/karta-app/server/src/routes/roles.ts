@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { type AuthEnv, adminOnly } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import type { RouteDoc } from "../openapi/types.js";
 import { MAX_ROLE_NAME, type RoleService } from "../roles/service.js";
 
 const name = z.string().trim().min(1).max(MAX_ROLE_NAME);
@@ -47,3 +48,6 @@ export function roleRoutes(roles: RoleService): Hono<AuthEnv> {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const roleDocs: RouteDoc[] = [];

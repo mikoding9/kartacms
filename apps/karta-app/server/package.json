@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
+    "openapi": "tsx src/cli/openapi.ts",
     "db:migrate": "tsx --env-file-if-exists=../../../.env src/cli/migrate.ts"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
   },
   "devDependencies": {
     "@mapbox/vector-tile": "^3.0.0",
+    "@scalar/openapi-parser": "^0.29.38",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",

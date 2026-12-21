@@ -90,6 +90,8 @@ WORKDIR /app/apps/karta-app/server
 COPY --from=prod-deps /app/node_modules /app/node_modules
 COPY --from=prod-deps /app/apps/karta-app/server/node_modules node_modules
 COPY --from=build /app/apps/karta-app/server/package.json ./
+# The release version is read from the root package.json (D-110).
+COPY --from=build /app/package.json /app/package.json
 COPY --from=build /app/apps/karta-app/server/dist dist
 COPY --from=build /app/apps/karta-app/server/migrations migrations
 COPY --from=build /app/apps/karta-app/server/seed seed

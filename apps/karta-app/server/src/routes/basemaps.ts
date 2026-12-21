@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import type { BasemapService } from "../basemaps/service.js";
 import { apiErrorResponse } from "../errors.js";
+import type { RouteDoc } from "../openapi/types.js";
 
 const name = z.string().trim().min(1).max(100);
 const type = z.enum(["vector_style", "raster_tiles"]);
@@ -88,3 +89,6 @@ export function basemapRoutes(basemaps: BasemapService): Hono<AuthEnv> {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const basemapDocs: RouteDoc[] = [];

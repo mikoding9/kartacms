@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse } from "../errors.js";
+import type { RouteDoc } from "../openapi/types.js";
 import { MAX_PARTS_PER_CALL, type UploadService } from "../uploads/service.js";
 
 const CreateBody = z.strictObject({
@@ -81,3 +82,6 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
 
   return routes;
 }
+
+/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+export const uploadDocs: RouteDoc[] = [];
