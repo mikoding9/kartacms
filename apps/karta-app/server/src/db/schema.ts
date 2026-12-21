@@ -54,6 +54,7 @@ export const uploadStatus = karta.enum("upload_status", [
   "failed",
   "aborted",
 ]);
+export const apiKeyKind = karta.enum("api_key_kind", ["map", "personal"]);
 export const fontStatus = karta.enum("font_status", ["pending", "ready", "failed"]);
 export const jobStatus = karta.enum("job_status", [
   "queued",
@@ -429,4 +430,39 @@ export const verifications = karta.table(
     ...timestamps,
   },
   (t) => [index("verifications_identifier_idx").on(t.identifier)],
+);
+
+// --- API keys (D-072) ----------------------------------------------------------
+
+/**
+ * Read-only keys for the tile path: a map key reads one map's layers, a
+ * personal key reads what its user's role can read. Resolved from the catalog
+ * cache by hash (D-044); only the SHA-256 of the whole key is stored.
+ */
+export const apiKeys = karta.table(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    kind: apiKeyKind("kind").notNull(),
+    // Map keys only.
+    mapId: uuid("map_id").references(() => maps.id, { onDelete: "cascade" }),
+    // Who made it; a personal key reads as this user. Null once the user is
+    // deleted: map keys keep working, a personal key without a user reads nothing.
+    userId: uuid("user_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    // The visible part of `karta_<prefix>_<secret>`, for lists and logs.
+    prefix: text("prefix").notNull(),
+    // Hex SHA-256 of the whole key.
+    keyHash: text("key_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("api_keys_key_hash_key").on(t.keyHash),
+    uniqueIndex("api_keys_prefix_key").on(t.prefix),
+    index("api_keys_map_id_idx").on(t.mapId),
+    index("api_keys_user_id_idx").on(t.userId),
+    check("api_keys_kind_map", sql`(${t.kind} = 'map') = (${t.mapId} is not null)`),
+  ],
 );
