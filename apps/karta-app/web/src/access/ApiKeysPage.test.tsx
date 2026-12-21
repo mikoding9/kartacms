@@ -169,10 +169,14 @@ describe("ApiKeysPage", () => {
     expect(calls.some((call) => call.path === "/api/api-keys/k2/revoke")).toBe(true);
   });
 
-  it("is for administrators only", () => {
+  it("shows non-admins their own personal keys only", async () => {
     user.isAdmin = false;
-    const { fetchMock } = renderPage();
-    expect(screen.getByText("Only administrators manage API keys.")).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
+    const { calls } = renderPage({ "GET /api/api-keys": { body: { keys: [PERSONAL] } } });
+    expect(await screen.findByRole("row", { name: "QGIS laptop" })).toBeInTheDocument();
+    expect(calls[0]?.url).toBe("/api/api-keys?kind=personal&status=active");
+    expect(screen.queryByLabelText("Kind")).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Map or owner" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New personal key" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Revoke QGIS laptop" })).toBeInTheDocument();
   });
 });

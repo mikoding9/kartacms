@@ -1,8 +1,9 @@
 /**
  * Access › API keys (D-072): every key, map keys and personal keys, newest
- * first, with filters (active keys by default). Admins make personal keys for
- * themselves, for QGIS and scripts, and revoke any key. The secret is shown
- * once, when a key is made; lists show only its prefix.
+ * first, with filters (active keys by default). Everyone makes personal keys
+ * for themselves, for QGIS and scripts; a key reads as its user's role (D-085).
+ * Admins see and revoke every key; others only their own personal keys. The
+ * secret is shown once, when a key is made; lists show only its prefix.
  */
 import { Dialog } from "@base-ui/react/dialog";
 import { type FormEvent, useState } from "react";
@@ -44,21 +45,9 @@ const KIND_LABEL: Record<ApiKeyKind, string> = { map: "Map", personal: "Personal
 
 export function ApiKeysPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
-  if (!isAdmin) {
-    return (
-      <div>
-        <PageHeader title="API keys" />
-        <Alert tone="info">Only administrators manage API keys.</Alert>
-      </div>
-    );
-  }
-  return <AdminApiKeys />;
-}
-
-function AdminApiKeys() {
   const [kind, setKind] = useState<KindFilter>("");
   const [status, setStatus] = useState<StatusFilter>("active");
-  const url = keysUrl(kind, status);
+  const url = keysUrl(isAdmin ? kind : "personal", status);
   const { data, error, isLoading, mutate } = useSWR<{ keys: ApiKey[] }, ApiError>(url);
   const [creating, setCreating] = useState(false);
   const [toRevoke, setToRevoke] = useState<ApiKey | null>(null);
@@ -78,7 +67,9 @@ function AdminApiKeys() {
   } else if (data.keys.length === 0) {
     content = (
       <EmptyState title="No keys match">
-        Map keys are made in a map's Share dialog. Personal keys are made here.
+        {isAdmin
+          ? "Map keys are made in a map's Share dialog. Personal keys are made here."
+          : "Make a personal key to read your layers from QGIS or a script."}
       </EmptyState>
     );
   } else {
@@ -89,13 +80,14 @@ function AdminApiKeys() {
             <caption className="sr-only">API keys</caption>
             <thead className="text-xs text-gray-500 uppercase">
               <tr>
-                {["Name", "Kind", "Map or owner", "Key", "Status", "Created", "Expires"].map(
-                  (heading) => (
-                    <th key={heading} scope="col" className="py-2 pr-3 font-medium">
-                      {heading}
-                    </th>
-                  ),
-                )}
+                {(isAdmin
+                  ? ["Name", "Kind", "Map or owner", "Key", "Status", "Created", "Expires"]
+                  : ["Name", "Key", "Status", "Created", "Expires"]
+                ).map((heading) => (
+                  <th key={heading} scope="col" className="py-2 pr-3 font-medium">
+                    {heading}
+                  </th>
+                ))}
                 <th scope="col" className="py-2 font-medium">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -105,10 +97,14 @@ function AdminApiKeys() {
               {data.keys.map((key) => (
                 <tr key={key.id} aria-label={key.name} className="align-middle">
                   <td className="py-2 pr-3 font-medium text-gray-900">{key.name}</td>
-                  <td className="py-2 pr-3 text-gray-700">{KIND_LABEL[key.kind]}</td>
-                  <td className="py-2 pr-3 text-gray-700">
-                    <KeyScope apiKey={key} />
-                  </td>
+                  {isAdmin && (
+                    <>
+                      <td className="py-2 pr-3 text-gray-700">{KIND_LABEL[key.kind]}</td>
+                      <td className="py-2 pr-3 text-gray-700">
+                        <KeyScope apiKey={key} />
+                      </td>
+                    </>
+                  )}
                   <td className="py-2 pr-3 font-mono text-xs text-gray-700">{keyHint(key)}</td>
                   <td className="py-2 pr-3">
                     <KeyStatusBadge status={key.status} />
@@ -144,7 +140,11 @@ function AdminApiKeys() {
     <div>
       <PageHeader
         title="API keys"
-        description="Keys let other clients read maps and layers without signing in. Map keys come from a map's Share dialog; personal keys read what you can read, for QGIS and scripts."
+        description={
+          isAdmin
+            ? "Keys let other clients read maps and layers without signing in. Map keys come from a map's Share dialog; personal keys read what their user's role reads, for QGIS and scripts."
+            : "Personal keys let QGIS and scripts read what your role reads, without signing in."
+        }
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
             <LuPlus className="size-4" aria-hidden />
@@ -158,17 +158,19 @@ function AdminApiKeys() {
         </div>
       )}
       <div className="mb-4 flex flex-wrap gap-4">
-        <SelectField
-          label="Kind"
-          className="w-44"
-          value={kind}
-          options={[
-            { value: "", label: "All kinds" },
-            { value: "map", label: "Map keys" },
-            { value: "personal", label: "Personal keys" },
-          ]}
-          onChange={(event) => setKind(event.target.value as KindFilter)}
-        />
+        {isAdmin && (
+          <SelectField
+            label="Kind"
+            className="w-44"
+            value={kind}
+            options={[
+              { value: "", label: "All kinds" },
+              { value: "map", label: "Map keys" },
+              { value: "personal", label: "Personal keys" },
+            ]}
+            onChange={(event) => setKind(event.target.value as KindFilter)}
+          />
+        )}
         <SelectField
           label="Status"
           className="w-44"
@@ -223,10 +225,10 @@ function KeyScope({ apiKey }: { apiKey: ApiKey }) {
   }
   return (
     <span title={apiKey.user.email}>
-      {apiKey.user.name || apiKey.user.email}
+      {apiKey.userName || apiKey.user.name || apiKey.user.email}
       {apiKey.status === "active" && (
         <span className="block text-xs text-gray-500">
-          Reads only while the owner is an active admin.
+          Reads what the owner's role reads, while the owner is active.
         </span>
       )}
     </span>
@@ -294,7 +296,7 @@ function NewPersonalKeyDialog({
             New personal key
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-gray-600">
-            A personal key reads what you can read, for QGIS and scripts. It is read-only.
+            A personal key reads what your role reads, for QGIS and scripts. It is read-only.
           </Dialog.Description>
           {created ? (
             <div className="mt-4">

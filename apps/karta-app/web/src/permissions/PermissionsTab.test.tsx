@@ -1,0 +1,308 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LayerPermissions, PermissionJson, RoleJson } from "../api/types.ts";
+import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
+import type { TileTokenSource } from "../map/tileToken.ts";
+import { makeLayer, renderAt, type StubRoutes, stubFetch, tokenRoute } from "../test/utils.tsx";
+
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "a@example.org",
+    name: "A",
+    roleId: "r-admin",
+    roleName: "Admin",
+    isAdmin: true,
+  }),
+}));
+vi.mock("../map/LayerMap.tsx", () => ({
+  LayerMap: ({
+    slug,
+    tokenSource,
+    notVisibleTitle,
+  }: {
+    slug: string;
+    tokenSource?: TileTokenSource;
+    notVisibleTitle?: string;
+  }) => {
+    useEffect(() => {
+      void tokenSource?.get();
+    }, [tokenSource]);
+    return (
+      <div data-testid="layer-map">
+        map {slug} {tokenSource ? `as role (${notVisibleTitle})` : ""}
+      </div>
+    );
+  },
+}));
+vi.mock("./AreaMap.tsx", () => ({
+  AreaMap: () => <div data-testid="area-map" />,
+}));
+
+afterEach(() => vi.unstubAllGlobals());
+
+const layer = makeLayer({
+  attributes: [
+    { name: "region", type: "text" },
+    { name: "population", type: "integer" },
+  ],
+});
+const PATH = `/api/layers/${layer.id}`;
+
+const ROLES: RoleJson[] = [
+  { id: "r-admin", name: "Admin", isAdmin: true, userCount: 1, permissionCount: 0, createdAt: "" },
+  {
+    id: "r-viewer",
+    name: "Viewer",
+    isAdmin: false,
+    userCount: 2,
+    permissionCount: 1,
+    createdAt: "",
+  },
+  { id: "r-staff", name: "Staff", isAdmin: false, userCount: 1, permissionCount: 1, createdAt: "" },
+  {
+    id: "r-guest",
+    name: "Guests",
+    isAdmin: false,
+    userCount: 0,
+    permissionCount: 0,
+    createdAt: "",
+  },
+];
+
+function permission(overrides: Partial<PermissionJson>): PermissionJson {
+  return {
+    id: "p1",
+    roleId: "r-viewer",
+    roleName: "Viewer",
+    layerId: layer.id,
+    layerSlug: layer.slug,
+    layerTitle: layer.title,
+    action: "read",
+    rowFilter: null,
+    rowFilterText: null,
+    createdAt: "",
+    updatedAt: "",
+    ...overrides,
+  };
+}
+
+const PERMISSIONS: LayerPermissions = {
+  permissions: [
+    permission({
+      rowFilter: { attr: "region", op: "eq", value: "West" },
+      rowFilterText: "region is “West”",
+    }),
+    permission({ id: "p2", roleId: "r-staff", roleName: "Staff" }),
+  ],
+  rowRules: { allowed: true, reason: null },
+};
+
+function renderTab(routes: StubRoutes = {}) {
+  const stub = stubFetch({
+    [`GET ${PATH}`]: { body: { layer } },
+    "GET /api/roles": { body: { roles: ROLES } },
+    [`GET ${PATH}/permissions`]: { body: PERMISSIONS },
+    ...routes,
+  });
+  const rendered = renderAt(
+    `/layers/${layer.id}/permissions`,
+    <LayerDetailPage id={layer.id} tab="permissions" />,
+  );
+  return { ...stub, ...rendered };
+}
+
+const roles = async () => within(await screen.findByRole("region", { name: "Roles" }));
+
+describe("Permissions tab", () => {
+  it("lists every non-admin role with its access, the rule in words", async () => {
+    renderTab();
+    const table = await roles();
+    expect(
+      within(table.getByRole("row", { name: "Viewer" })).getByText(/where region is “West”/),
+    ).toBeInTheDocument();
+    expect(
+      within(table.getByRole("row", { name: "Staff" })).getByText("Whole layer"),
+    ).toBeInTheDocument();
+    expect(
+      within(table.getByRole("row", { name: "Guests" })).getByText("No access"),
+    ).toBeInTheDocument();
+    expect(table.queryByRole("row", { name: "Admin" })).not.toBeInTheDocument();
+  });
+
+  it("builds a rule, checks it as you type, says it in words and saves it", async () => {
+    const { calls } = renderTab({
+      [`PUT ${PATH}/permissions/r-guest`]: ({ body }) => ({
+        body: { permission: permission({ id: "p3", roleId: "r-guest", rowFilter: body as never }) },
+      }),
+    });
+    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Guests" }));
+    const editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
+    await userEvent.click(editor.getByRole("radio", { name: /Rows matching a rule/ }));
+
+    // The first condition starts on the first attribute.
+    expect(editor.getByLabelText("Attribute")).toHaveValue("region");
+    await userEvent.type(editor.getByLabelText("Value"), "West");
+    expect(editor.getByTestId("rule-words")).toHaveTextContent(
+      "Guests reads only rows where region is “West”.",
+    );
+
+    await userEvent.click(editor.getByRole("button", { name: "Add condition" }));
+    const attributes = editor.getAllByLabelText("Attribute");
+    await userEvent.selectOptions(attributes[1] as HTMLElement, "population");
+    const operators = editor.getAllByLabelText("Operator");
+    // Text operators like "contains" are not offered on a number.
+    expect(
+      within(operators[1] as HTMLElement).queryByRole("option", { name: "contains" }),
+    ).not.toBeInTheDocument();
+    await userEvent.selectOptions(operators[1] as HTMLElement, "ge");
+    await userEvent.type(editor.getAllByLabelText("Value")[1] as HTMLElement, "lots");
+    expect(editor.getByText("Value must be a number")).toBeInTheDocument();
+    expect(editor.getByTestId("rule-words")).toHaveTextContent("Fix the problems above");
+    expect(editor.getByRole("button", { name: "Save" })).toBeDisabled();
+
+    const value = editor.getAllByLabelText("Value")[1] as HTMLElement;
+    await userEvent.clear(value);
+    await userEvent.type(value, "1000");
+    expect(editor.queryByText("Value must be a number")).not.toBeInTheDocument();
+    expect(editor.getByTestId("rule-words")).toHaveTextContent(
+      "Guests reads only rows where region is “West” and population ≥ 1000.",
+    );
+
+    await userEvent.selectOptions(editor.getByLabelText("Rows match"), "any");
+    expect(editor.getByTestId("rule-words")).toHaveTextContent(
+      "region is “West” or population ≥ 1000",
+    );
+
+    await userEvent.click(editor.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Access of Guests" })).not.toBeInTheDocument(),
+    );
+    const put = calls.find((call) => call.method === "PUT");
+    expect(put?.body).toEqual({
+      rowFilter: {
+        any: [
+          { attr: "region", op: "eq", value: "West" },
+          { attr: "population", op: "ge", value: 1000 },
+        ],
+      },
+    });
+  });
+
+  it("shows an area on a map and checks the pasted GeoJSON", async () => {
+    renderTab();
+    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Guests" }));
+    const editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
+    await userEvent.click(editor.getByRole("radio", { name: /Rows matching a rule/ }));
+    await userEvent.click(editor.getByRole("button", { name: "Remove condition" }));
+    await userEvent.click(editor.getByRole("button", { name: "Add area" }));
+    const area = editor.getByLabelText(/The geometry intersects this area/);
+    await userEvent.click(area);
+    await userEvent.paste("not json");
+    expect(editor.getByText("This is not valid JSON.")).toBeInTheDocument();
+    await userEvent.clear(area);
+    await userEvent.click(area);
+    await userEvent.paste(
+      JSON.stringify({
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+              [0, 0],
+            ],
+          ],
+        },
+      }),
+    );
+    expect(await screen.findByTestId("area-map")).toBeInTheDocument();
+    expect(editor.getByTestId("rule-words")).toHaveTextContent(
+      "Guests reads only rows where the geometry intersects the given area.",
+    );
+  });
+
+  it("puts the server's invalid_row_rule errors next to their conditions", async () => {
+    renderTab({
+      [`PUT ${PATH}/permissions/r-viewer`]: {
+        status: 400,
+        body: {
+          error: "invalid_row_rule",
+          message: "The rule is not valid.",
+          errors: [{ path: "all[0].attr", message: "“region” is not an attribute of this layer" }],
+        },
+      },
+    });
+    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Viewer" }));
+    const editor = within(await screen.findByRole("region", { name: "Access of Viewer" }));
+    expect(editor.getByRole("radio", { name: /Rows matching a rule/ })).toBeChecked();
+    expect(editor.getByLabelText("Value")).toHaveValue("West");
+    await userEvent.click(editor.getByRole("button", { name: "Save" }));
+    expect(
+      await editor.findByText("Attribute “region” is not an attribute of this layer"),
+    ).toBeInTheDocument();
+    expect(editor.getByRole("alert")).toHaveTextContent("The server refused the rule.");
+  });
+
+  it("disables rules with the reason when the layer is not live", async () => {
+    renderTab({
+      [`GET ${PATH}/permissions`]: {
+        body: { ...PERMISSIONS, rowRules: { allowed: false, reason: "not_live" } },
+      },
+    });
+    const table = await roles();
+    expect(table.getByText(/Row rules apply in live mode only/)).toBeInTheDocument();
+    await userEvent.click(table.getByRole("button", { name: "Edit access of Guests" }));
+    const editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
+    const rule = editor.getByRole("radio", { name: /Rows matching a rule/ });
+    expect(rule).toBeDisabled();
+    expect(rule.closest("label")).toHaveTextContent("Row rules apply in live mode only.");
+    expect(editor.getByRole("radio", { name: /Whole layer/ })).toBeEnabled();
+  });
+
+  it("gives whole-layer read and removes access", async () => {
+    const { calls } = renderTab({
+      [`PUT ${PATH}/permissions/r-guest`]: { body: { permission: permission({ id: "p4" }) } },
+      [`DELETE ${PATH}/permissions/r-staff`]: { status: 204 },
+    });
+    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Guests" }));
+    let editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
+    await userEvent.click(editor.getByRole("radio", { name: /Whole layer/ }));
+    await userEvent.click(editor.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({ rowFilter: null }),
+    );
+
+    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Staff" }));
+    editor = within(await screen.findByRole("region", { name: "Access of Staff" }));
+    await userEvent.click(editor.getByRole("radio", { name: /No access/ }));
+    await userEvent.click(editor.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(
+        calls.some(
+          (call) => call.method === "DELETE" && call.path === `${PATH}/permissions/r-staff`,
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("previews the layer as a role with a token for that role and layer", async () => {
+    const { calls } = renderTab({ "POST /api/tile-tokens": tokenRoute() });
+    const viewAs = within(await screen.findByRole("region", { name: "View as a role" }));
+    await userEvent.selectOptions(viewAs.getByLabelText("Role"), "r-viewer");
+    expect(await viewAs.findByTestId("layer-map")).toHaveTextContent(
+      "as role (Viewer cannot read this layer)",
+    );
+    await vi.waitFor(() =>
+      expect(calls.find((call) => call.path === "/api/tile-tokens")?.body).toEqual({
+        asRole: "r-viewer",
+        layers: [layer.id],
+      }),
+    );
+  });
+});

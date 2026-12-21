@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basemap, KartaMap, MapSaveBody, Style } from "../api/types.ts";
@@ -416,11 +416,25 @@ describe("MapEditorPage", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Town");
   });
 
-  it("is for administrators only", () => {
+  it("lets non-admins edit their own map, without Share (D-085)", async () => {
     user.isAdmin = false;
-    const { fetchMock } = renderEditor();
-    expect(screen.getByText("Maps are for administrators for now")).toBeInTheDocument();
-    act(() => {});
-    expect(fetchMock).not.toHaveBeenCalled();
+    renderEditor({}, makeMap({ owner: { id: "u1", name: "A" }, canEdit: true }));
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("City");
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Title" })).toBeEnabled();
+  });
+
+  it("opens someone else's public map read-only", async () => {
+    user.isAdmin = false;
+    renderEditor(
+      {},
+      makeMap({ visibility: "public", owner: { id: "u9", name: "Ada" }, canEdit: false }),
+    );
+    expect(await screen.findByText(/Ada's map\. You can look, but not change it\./)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Title" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Use current view" })).toBeDisabled();
   });
 });

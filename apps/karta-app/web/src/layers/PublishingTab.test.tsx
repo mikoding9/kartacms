@@ -182,7 +182,12 @@ describe("Publishing tab", () => {
     renderTab(makeLayer());
     const nav = await screen.findByRole("navigation", { name: "Layer sections" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual(["Overview", "Styles", "Publishing"]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Overview",
+      "Styles",
+      "Publishing",
+      "Permissions",
+    ]);
     expect(within(nav).getByRole("link", { name: "Publishing" })).toHaveAttribute(
       "aria-current",
       "page",
@@ -406,17 +411,18 @@ describe("Publishing tab", () => {
     expect(cache.queryByText(/Removing tiles/)).not.toBeInTheDocument();
   });
 
-  it("is read-only for non-admins and does not ask for cache statistics", async () => {
+  it("is not shown to non-admins, who get the overview instead (D-085)", async () => {
     user.isAdmin = false;
     const { calls } = renderTab(makeLayer({ mode: "cached", cacheMaxAgeSeconds: 86400 }));
     await screen.findByRole("heading", { name: "Country borders" });
-    const mode = modeSection();
-    expect(mode.getByRole("radio", { name: /Cached/ })).toBeChecked();
-    expect(mode.getByRole("radio", { name: /Live/ })).toBeDisabled();
-    expect(mode.getByLabelText("Maximum age")).toBeDisabled();
-    expect(mode.getByLabelText("Maximum age")).toHaveValue("86400");
-    expect(mode.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Cache" })).not.toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Layer sections" });
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Overview", "Styles"]);
+    expect(screen.queryByRole("region", { name: "Mode" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Details" })).toBeInTheDocument();
     expect(calls.some((c) => c.path === CACHE)).toBe(false);
     expect(calls.some((c) => c.path === BUILDS)).toBe(false);
   });

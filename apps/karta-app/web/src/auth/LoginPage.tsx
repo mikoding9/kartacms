@@ -25,7 +25,10 @@ export function signInErrorMessage(error: unknown): string {
 
 export function LoginPage() {
   const { user, isLoading, signIn } = useSession();
-  const next = safeNextPath(new URLSearchParams(useSearch()).get("next"));
+  const params = new URLSearchParams(useSearch());
+  const next = safeNextPath(params.get("next"));
+  // Set by the invite and reset pages after a password was set (D-082).
+  const passwordSet = params.get("notice") === "password-set";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,6 +63,9 @@ export function LoginPage() {
             </div>
           ) : (
             <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+              {passwordSet && !error && (
+                <Alert tone="success">Your password is set. Sign in with it.</Alert>
+              )}
               {error && <Alert>{error}</Alert>}
               <TextField
                 label="Email"
@@ -91,7 +97,7 @@ export function LoginPage() {
           )}
         </div>
         <p className="mt-4 text-center text-xs text-gray-500">
-          Accounts are created by an administrator.
+          Accounts are created by an admin. Forgot your password? Ask an admin for a reset link.
         </p>
       </div>
     </main>

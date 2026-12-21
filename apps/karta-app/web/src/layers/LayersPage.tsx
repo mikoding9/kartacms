@@ -5,7 +5,14 @@ import type { ApiError } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Alert, Button, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
-import { formatDate, formatGeometry, ModeBadge, sourceName, VisibilityBadge } from "./shared.tsx";
+import {
+  formatDate,
+  formatGeometry,
+  ModeBadge,
+  RowsLimitedBadge,
+  sourceName,
+  VisibilityBadge,
+} from "./shared.tsx";
 
 /** The layers list (docs/architecture/07-admin-panel.md, "Layers"). */
 export function LayersPage() {
@@ -37,7 +44,7 @@ export function LayersPage() {
         <EmptyState title="No layers yet" action={addButton}>
           {isAdmin
             ? "Add a layer from a PostGIS table or an uploaded file to publish it as tiles and features."
-            : "An administrator has not added any layers yet."}
+            : "No layers are shared with your role yet. Ask an admin."}
         </EmptyState>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
@@ -74,6 +81,7 @@ export function LayersPage() {
                       </Link>
                       {/* Live is the usual mode: only the others are marked. */}
                       {layer.mode !== "live" && <ModeBadge mode={layer.mode} />}
+                      {layer.access === "rows" && <RowsLimitedBadge />}
                     </span>
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-gray-700">

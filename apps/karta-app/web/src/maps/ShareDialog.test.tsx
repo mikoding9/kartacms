@@ -149,6 +149,36 @@ describe("ShareDialog", () => {
     expect(screen.queryByRole("dialog", { name: "Make this map public?" })).not.toBeInTheDocument();
   });
 
+  it("lists the row rules a public map bypasses (D-085)", async () => {
+    renderDialog({
+      "GET /api/layers/l-roads/permissions": {
+        body: {
+          permissions: [
+            {
+              id: "p1",
+              roleId: "r-viewer",
+              roleName: "Viewer",
+              layerId: "l-roads",
+              layerSlug: "roads",
+              layerTitle: "Roads",
+              action: "read",
+              rowFilter: { attr: "name", op: "eq", value: "West" },
+              rowFilterText: "name is “West”",
+              createdAt: "",
+              updatedAt: "",
+            },
+          ],
+          rowRules: { allowed: true, reason: null },
+        },
+      },
+    });
+    await userEvent.click(within(dialog()).getByRole("radio", { name: /Public/ }));
+    const confirm = await screen.findByRole("dialog", { name: "Make this map public?" });
+    const rules = await within(confirm).findByRole("list", { name: "Row rules bypassed" });
+    expect(rules).toHaveTextContent("Viewer reads only rows where name is “West”");
+    expect(confirm).toHaveTextContent(/Row rules do not apply through a public map/);
+  });
+
   it("makes a public map private without asking", async () => {
     const { calls } = renderDialog(
       { "POST /api/maps/m1/visibility": { body: { map: makeMap() } } },

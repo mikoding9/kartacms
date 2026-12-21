@@ -226,20 +226,21 @@ describe("LayerDetailPage", () => {
     );
   });
 
-  it("shows no change actions to non-admins", async () => {
+  it("is read-only for non-admins: overview and styles, no change actions (D-085)", async () => {
     user.isAdmin = false;
-    renderDetail();
+    renderDetail({ [`GET ${PATH}`]: { body: { layer: { ...layer, access: "rows" } } } });
     await screen.findByRole("heading", { name: "Country borders" });
-    expect(screen.getByText(/Only administrators can change layers/)).toBeInTheDocument();
-    for (const name of [
-      "Refresh",
-      "Delete",
-      "Save",
-      "Save zoom range",
-      "New map with this layer",
-    ]) {
+    expect(screen.getByText(/Only admins can change layers/)).toBeInTheDocument();
+    expect(screen.getByText("Rows limited")).toBeInTheDocument();
+    expect(await screen.findByTestId("layer-map")).toBeInTheDocument();
+    for (const name of ["Refresh", "Rebuild", "Delete", "Save", "Save zoom range"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
+    // Non-admins make their own maps from layers they can read.
+    expect(screen.getByRole("button", { name: "New map with this layer" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Layer sections" });
+    expect(within(nav).queryByRole("link", { name: "Publishing" })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Permissions" })).not.toBeInTheDocument();
     expect(within(section("Details")).getByLabelText("Title")).toBeDisabled();
     expect(within(section("Visibility")).getByRole("radio", { name: /Public/ })).toBeDisabled();
   });

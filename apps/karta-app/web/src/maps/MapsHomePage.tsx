@@ -1,7 +1,8 @@
 /**
- * Home screen: the maps, most recently updated first (D-067: admins only in
- * this version). New map asks for a title and opens the editor; each card can
- * be duplicated, renamed and deleted.
+ * Home screen: the maps, most recently updated first. Admins see every map;
+ * others their own maps and public maps (D-085). New map asks for a title and
+ * opens the editor; a card the user may edit can be renamed and deleted, and
+ * admins can duplicate any map.
  */
 import { useState } from "react";
 import { LuCopy, LuLayers, LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
@@ -22,6 +23,7 @@ import {
   Spinner,
   TextField,
 } from "../ui/index.tsx";
+import { canEditMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
 const LIST = "/api/maps";
 
@@ -49,23 +51,7 @@ export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCoun
 
 export function MapsHomePage() {
   const user = useCurrentUser();
-  if (!user.isAdmin) {
-    return (
-      <div className="mx-auto max-w-5xl">
-        <PageHeader title="Maps" />
-        <EmptyState title="Maps are for administrators for now">
-          <p>
-            Maps arrange layers for sharing. In this version only administrators create, see and
-            share them.
-          </p>
-        </EmptyState>
-      </div>
-    );
-  }
-  return <AdminMapsHome />;
-}
-
-function AdminMapsHome() {
+  const isAdmin = user.isAdmin;
   const [, navigate] = useLocation();
   const { data, error, isLoading, mutate } = useSWR<{ maps: MapSummary[] }, ApiError>(LIST);
   const empty = data !== undefined && data.maps.length === 0;
@@ -121,17 +107,23 @@ function AdminMapsHome() {
           <Spinner label="Loading layers" />
         </div>
       ) : layersData.layers.length === 0 ? (
-        <EmptyState
-          title="No maps yet"
-          action={
-            <Link href="/layers/new" className={LINK_BUTTON}>
-              <LuPlus className="size-4" aria-hidden />
-              Add a layer
-            </Link>
-          }
-        >
-          <p>Maps arrange your layers for sharing. Start by adding a layer, then make a map.</p>
-        </EmptyState>
+        isAdmin ? (
+          <EmptyState
+            title="No maps yet"
+            action={
+              <Link href="/layers/new" className={LINK_BUTTON}>
+                <LuPlus className="size-4" aria-hidden />
+                Add a layer
+              </Link>
+            }
+          >
+            <p>Maps arrange your layers for sharing. Start by adding a layer, then make a map.</p>
+          </EmptyState>
+        ) : (
+          <EmptyState title="No maps yet">
+            <p>No layers are shared with your role yet. Ask an admin.</p>
+          </EmptyState>
+        )
       ) : (
         <EmptyState title="No maps yet" action={newButton}>
           <p>Make a map to arrange your layers over a basemap.</p>
@@ -140,73 +132,91 @@ function AdminMapsHome() {
   } else {
     content = (
       <ul aria-label="Maps" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {data.maps.map((map) => (
-          <li
-            key={map.id}
-            aria-label={map.title}
-            className="flex flex-col rounded-lg border border-gray-200 bg-white p-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <Link
-                href={`/maps/${map.id}`}
-                className="min-w-0 text-base font-semibold text-gray-900 hover:text-blue-700 hover:underline"
-              >
-                {map.title}
-              </Link>
-              <SharingBadge map={map} />
-            </div>
-            {map.description && (
-              <p className="mt-1 line-clamp-2 text-sm text-gray-600">{map.description}</p>
-            )}
-            <dl className="mt-3 space-y-1 text-sm text-gray-600">
-              <div className="flex items-center gap-1.5">
-                <dt className="sr-only">Layers</dt>
-                <LuLayers className="size-4 text-gray-400" aria-hidden />
-                <dd>{map.layerCount === 1 ? "1 layer" : `${map.layerCount} layers`}</dd>
+        {data.maps.map((map) => {
+          const editable = canEditMap(map, user);
+          const owner = mapOwnerId(map) === user.id ? null : mapOwnerName(map);
+          return (
+            <li
+              key={map.id}
+              aria-label={map.title}
+              className="flex flex-col rounded-lg border border-gray-200 bg-white p-4"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <Link
+                  href={`/maps/${map.id}`}
+                  className="min-w-0 text-base font-semibold text-gray-900 hover:text-blue-700 hover:underline"
+                >
+                  {map.title}
+                </Link>
+                <SharingBadge map={map} />
               </div>
-              <div>
-                <dt className="sr-only">Basemap</dt>
-                <dd>{basemapLabel(map)}</dd>
-              </div>
-              <div>
-                <dt className="sr-only">Last change</dt>
-                <dd>
-                  Updated <time dateTime={map.updatedAt}>{formatDate(map.updatedAt)}</time>
-                </dd>
-              </div>
-            </dl>
-            <div className="mt-4 flex gap-1 border-t border-gray-100 pt-3">
-              <Button
-                variant="ghost"
-                aria-label={`Duplicate ${map.title}`}
-                title="Duplicate"
-                onClick={() => setTitleAction({ kind: "duplicate", map })}
-              >
-                <LuCopy className="size-4" aria-hidden />
-              </Button>
-              <Button
-                variant="ghost"
-                aria-label={`Rename ${map.title}`}
-                title="Rename"
-                onClick={() => setTitleAction({ kind: "rename", map })}
-              >
-                <LuPencil className="size-4" aria-hidden />
-              </Button>
-              <Button
-                variant="ghost"
-                aria-label={`Delete ${map.title}`}
-                title="Delete"
-                className="ml-auto"
-                onClick={() => {
-                  setDeleteError(null);
-                  setToDelete(map);
-                }}
-              >
-                <LuTrash2 className="size-4" aria-hidden />
-              </Button>
-            </div>
-          </li>
-        ))}
+              {map.description && (
+                <p className="mt-1 line-clamp-2 text-sm text-gray-600">{map.description}</p>
+              )}
+              <dl className="mt-3 space-y-1 text-sm text-gray-600">
+                <div className="flex items-center gap-1.5">
+                  <dt className="sr-only">Layers</dt>
+                  <LuLayers className="size-4 text-gray-400" aria-hidden />
+                  <dd>{map.layerCount === 1 ? "1 layer" : `${map.layerCount} layers`}</dd>
+                </div>
+                <div>
+                  <dt className="sr-only">Basemap</dt>
+                  <dd>{basemapLabel(map)}</dd>
+                </div>
+                <div>
+                  <dt className="sr-only">Last change</dt>
+                  <dd>
+                    Updated <time dateTime={map.updatedAt}>{formatDate(map.updatedAt)}</time>
+                  </dd>
+                </div>
+                {owner && (
+                  <div>
+                    <dt className="sr-only">Owner</dt>
+                    <dd>By {owner}</dd>
+                  </div>
+                )}
+              </dl>
+              {(isAdmin || editable) && (
+                <div className="mt-4 flex gap-1 border-t border-gray-100 pt-3">
+                  {isAdmin && (
+                    <Button
+                      variant="ghost"
+                      aria-label={`Duplicate ${map.title}`}
+                      title="Duplicate"
+                      onClick={() => setTitleAction({ kind: "duplicate", map })}
+                    >
+                      <LuCopy className="size-4" aria-hidden />
+                    </Button>
+                  )}
+                  {editable && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        aria-label={`Rename ${map.title}`}
+                        title="Rename"
+                        onClick={() => setTitleAction({ kind: "rename", map })}
+                      >
+                        <LuPencil className="size-4" aria-hidden />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        aria-label={`Delete ${map.title}`}
+                        title="Delete"
+                        className="ml-auto"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setToDelete(map);
+                        }}
+                      >
+                        <LuTrash2 className="size-4" aria-hidden />
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     );
   }
@@ -215,7 +225,11 @@ function AdminMapsHome() {
     <div className="mx-auto max-w-5xl">
       <PageHeader
         title="Maps"
-        description="Maps arrange your layers over a basemap. Share one from its editor: make it public, or give out keys."
+        description={
+          isAdmin
+            ? "Maps arrange your layers over a basemap. Share one from its editor: make it public, or give out keys."
+            : "Your maps, and public maps. Your maps are private; only admins share maps."
+        }
         actions={data && data.maps.length > 0 ? newButton : undefined}
       />
       {notice && (

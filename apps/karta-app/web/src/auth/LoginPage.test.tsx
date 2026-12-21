@@ -96,7 +96,7 @@ describe("LoginPage", () => {
   it("has no sign-up link", async () => {
     stubFetch({ "GET /api/me": { status: 401, body: {} } });
     renderAt("/login", app);
-    expect(await screen.findByText("Accounts are created by an administrator.")).toBeVisible();
+    expect(await screen.findByText(/Accounts are created by an admin\./)).toBeVisible();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 });

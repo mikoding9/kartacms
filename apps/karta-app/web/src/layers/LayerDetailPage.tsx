@@ -10,9 +10,12 @@ import type {
   LayerBuilds,
   LayerUpdate,
   MapRef,
+  RowRuleDrop,
   UploadDetail,
 } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
+import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { StylesTab } from "../styles/StylesTab.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 
@@ -37,6 +40,7 @@ import {
   cx,
   formatGeometry,
   ModeBadge,
+  RowsLimitedBadge,
   sourceName,
   useStoreLayer,
   VisibilityBadge,
@@ -45,12 +49,14 @@ import {
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
-export type LayerTab = "overview" | "styles" | "publishing";
+export type LayerTab = "overview" | "styles" | "publishing" | "permissions";
 
 /**
  * One layer, in tabs: Overview (preview, metadata, visibility, zoom range,
  * source and links) at /layers/:id, Styles at /layers/:id/styles[/:styleId]
- * (vector layers), and Publishing (mode, maximum age, cache, builds) at /layers/:id/publishing.
+ * (vector layers), Publishing (mode, maximum age, cache, builds) at
+ * /layers/:id/publishing and Permissions (roles and row rules) at
+ * /layers/:id/permissions. Non-admins see the overview and styles, read-only (D-085).
  */
 export function LayerDetailPage({
   id,
@@ -112,14 +118,19 @@ function LayerDetail({
       <LayerHeader layer={layer} isAdmin={isAdmin} />
       {!isAdmin && (
         <div className="mb-4">
-          <Alert tone="info">Only administrators can change layers. You can view everything.</Alert>
+          <Alert tone="info">
+            Only admins can change layers.
+            {layer.access === "rows" && " Your role reads only some rows of this layer."}
+          </Alert>
         </div>
       )}
-      <LayerTabs layer={layer} tab={tab} />
+      <LayerTabs layer={layer} tab={tab} isAdmin={isAdmin} />
       {tab === "styles" && hasStyles ? (
         <StylesTab layer={layer} isAdmin={isAdmin} styleId={styleId} />
-      ) : tab === "publishing" ? (
+      ) : tab === "publishing" && isAdmin ? (
         <PublishingTab layer={layer} isAdmin={isAdmin} />
+      ) : tab === "permissions" && isAdmin ? (
+        <PermissionsTab layer={layer} />
       ) : (
         <LayerOverview layer={layer} isAdmin={isAdmin} />
       )}
@@ -127,14 +138,28 @@ function LayerDetail({
   );
 }
 
-function LayerTabs({ layer, tab }: { layer: Layer; tab: LayerTab }) {
+function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdmin: boolean }) {
   const tabs: { value: LayerTab; label: string; href: string }[] = [
     { value: "overview", label: "Overview", href: `/layers/${layer.id}` },
     ...(layer.kind === "vector"
       ? [{ value: "styles" as const, label: "Styles", href: `/layers/${layer.id}/styles` }]
       : []),
-    { value: "publishing", label: "Publishing", href: `/layers/${layer.id}/publishing` },
+    ...(isAdmin
+      ? [
+          {
+            value: "publishing" as const,
+            label: "Publishing",
+            href: `/layers/${layer.id}/publishing`,
+          },
+          {
+            value: "permissions" as const,
+            label: "Permissions",
+            href: `/layers/${layer.id}/permissions`,
+          },
+        ]
+      : []),
   ];
+  const current = tabs.some((item) => item.value === tab) ? tab : "overview";
   return (
     <nav aria-label="Layer sections" className="mb-6 border-b border-gray-200">
       <ul className="-mb-px flex gap-4">
@@ -142,11 +167,11 @@ function LayerTabs({ layer, tab }: { layer: Layer; tab: LayerTab }) {
           <li key={item.value}>
             <Link
               href={item.href}
-              aria-current={item.value === tab ? "page" : undefined}
+              aria-current={item.value === current ? "page" : undefined}
               className={cx(
                 "inline-block border-b-2 px-1 pb-2 text-sm font-medium",
                 "focus-visible:outline-2 focus-visible:outline-blue-600",
-                item.value === tab
+                item.value === current
                   ? "border-blue-600 text-blue-700"
                   : "border-transparent text-gray-600 hover:border-gray-300 hover:text-gray-900",
               )}
@@ -200,6 +225,8 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [creatingMap, setCreatingMap] = useState(false);
+  // Publishing again removes row rules (D-086); a published layer has none, but ask if it does.
+  const rowRules = useRowRulesConfirm(layer.id, "publish");
   // The maps the layer is on, named in the delete dialog (D-068).
   const { data: mapsData, error: mapsError } = useSWR<{ maps: MapRef[] }, ApiError>(
     confirmDelete ? `/api/layers/${layer.id}/maps` : null,
@@ -246,7 +273,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   }
 
   /** A published layer's Refresh: publish again with the current build's maximum zoom (D-078). */
-  async function rebuild() {
+  async function rebuild(drop: RowRuleDrop = {}) {
     setRefreshing(true);
     setNotice(null);
     try {
@@ -254,7 +281,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       const current = builds.builds.find((build) => build.id === builds.currentBuildId);
       const result = await api<{ job: Job }>(`/api/layers/${layer.id}/publish`, {
         method: "POST",
-        body: current ? { maxZoom: current.maxZoom } : {},
+        body: current ? { maxZoom: current.maxZoom, ...drop } : { ...drop },
       });
       // The Publishing tab shows the build and polls it.
       void mutate(buildsKey(layer.id), { ...builds, activeJob: result.job }, { revalidate: false });
@@ -270,6 +297,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         ),
       });
     } catch (error) {
+      if (rowRules.intercept(error, rebuild)) return;
       setNotice({ tone: "error", text: toMessage(error) });
     } finally {
       setRefreshing(false);
@@ -308,6 +336,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <span className="flex flex-wrap items-center gap-2">
             <VisibilityBadge visibility={layer.visibility} />
             <ModeBadge mode={layer.mode} />
+            {layer.access === "rows" && <RowsLimitedBadge />}
             <Badge>rev {layer.revision}</Badge>
             <span className="font-mono text-xs text-gray-500">{layer.slug}</span>
           </span>
@@ -323,7 +352,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
               )}
               {published ? (
                 <Button
-                  onClick={rebuild}
+                  onClick={() => void rebuild()}
                   busy={refreshing}
                   title="Builds the published file again from the data."
                   aria-describedby="layer-refresh-help"
@@ -353,6 +382,11 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                 Delete
               </Button>
             </>
+          ) : layer.kind === "vector" ? (
+            <Button onClick={newMap} busy={creatingMap}>
+              {!creatingMap && <LuMap className="size-4" aria-hidden />}
+              New map with this layer
+            </Button>
           ) : undefined
         }
       />
@@ -402,6 +436,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           </div>
         )}
       </ConfirmDialog>
+      {rowRules.dialog}
     </>
   );
 }
@@ -569,18 +604,26 @@ function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean 
   const patch = usePatchLayer(layer);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A public layer is read whole by everyone, so its row rules go (D-083, D-086): ask first.
+  const rowRules = useRowRulesConfirm(layer.id, "public");
 
   async function change(visibility: Layer["visibility"]) {
-    if (visibility === layer.visibility) return;
-    setBusy(true);
+    if (visibility === layer.visibility || busy) return;
     setError(null);
-    try {
-      await patch({ visibility });
-    } catch (caught) {
-      setError(toMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    const send = async (drop: RowRuleDrop = {}) => {
+      setBusy(true);
+      setError(null);
+      try {
+        await patch({ visibility, ...drop });
+      } catch (caught) {
+        if (rowRules.intercept(caught, send)) return;
+        setError(toMessage(caught));
+      } finally {
+        setBusy(false);
+      }
+    };
+    if (visibility === "public" && (await rowRules.ask(send))) return;
+    await send();
   }
 
   const options: { value: Layer["visibility"]; label: string; help: string }[] = [
@@ -617,7 +660,7 @@ function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean 
                 name={`visibility-${layer.id}`}
                 value={option.value}
                 checked={layer.visibility === option.value}
-                onChange={() => change(option.value)}
+                onChange={() => void change(option.value)}
                 className="mt-0.5 accent-blue-600"
               />
               <span>
@@ -638,6 +681,7 @@ function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean 
           <Alert>{error}</Alert>
         </div>
       )}
+      {rowRules.dialog}
     </Card>
   );
 }

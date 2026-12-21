@@ -1,4 +1,5 @@
 /** Shapes of the /api responses the admin panel uses (see apps/karta-app/server/src). */
+import type { RowRule } from "@karta/job-types/row-rule";
 
 export interface CurrentUser {
   id: string;
@@ -46,6 +47,11 @@ export interface Layer {
   defaultStyleId: string | null;
   /** The upload the layer's data was loaded from; null for registered tables. */
   uploadId: string | null;
+  /**
+   * For non-admins, how their role reads the layer: whole, or only rows matching a
+   * row rule (D-083). Null or absent for admins, who read everything.
+   */
+  access?: "whole" | "rows" | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -93,7 +99,7 @@ export interface RegisterLayerInput {
   title?: string;
 }
 
-export interface LayerUpdate {
+export type LayerUpdate = {
   title?: string;
   description?: string | null;
   attribution?: string | null;
@@ -104,6 +110,17 @@ export interface LayerUpdate {
   /** Admin only. `published` is refused (`use_publish`): publishing is `POST /api/layers/:id/publish` (D-078). */
   mode?: LayerMode;
   cacheMaxAgeSeconds?: number;
+} & RowRuleDrop;
+
+/**
+ * Sent with a change that removes row rules (D-086): switching to cached, publishing,
+ * or making the layer public. Without `dropRowRules`, such a change answers 409
+ * `row_rules_present` with the affected `roles`.
+ */
+export interface RowRuleDrop {
+  dropRowRules?: boolean;
+  /** Role ids that get whole-layer read instead of losing access (not for public). */
+  wholeLayerRead?: string[];
 }
 
 /** GET /api/layers/:id/cache: counted from the tile cache when asked (D-075). */
@@ -147,9 +164,9 @@ export interface LayerBuilds {
 }
 
 /** POST /api/layers/:id/publish */
-export interface PublishInput {
+export type PublishInput = {
   maxZoom?: number;
-}
+} & RowRuleDrop;
 
 export interface TileToken {
   token: string;
@@ -388,6 +405,11 @@ export interface KartaMap {
   view: MapView | null;
   revision: number;
   owner: { id: string; name: string } | null;
+  /** The owner's id and name (M8); null once the owner was deleted. */
+  ownerId?: string | null;
+  ownerName?: string | null;
+  /** Whether the caller may edit the map (D-085): admins always, others their own maps. */
+  canEdit?: boolean;
   layers: MapLayer[];
   createdAt: string;
   updatedAt: string;
@@ -429,6 +451,8 @@ export interface ApiKey {
   map: { id: string; slug: string; title: string } | null;
   /** The owner of a personal key (or who made a map key); null when that user was deleted. */
   user: { id: string; name: string; email: string } | null;
+  /** The owner's name (M8). */
+  userName?: string | null;
   /** The part of the key after `karta_`, safe to show and log. */
   prefix: string;
   status: ApiKeyStatus;
@@ -447,4 +471,70 @@ export interface CreatedApiKey {
 export interface ApiKeyInput {
   name: string;
   expiresAt?: string | null;
+}
+
+/** A user, as admins see them (D-082). */
+export interface UserJson {
+  id: string;
+  name: string;
+  email: string;
+  roleId: string;
+  roleName: string;
+  isAdmin: boolean;
+  status: "active" | "disabled";
+  /** The user has set a password. */
+  hasPassword: boolean;
+  /** An unused, unexpired invite link exists. */
+  invitePending: boolean;
+  createdAt: string;
+}
+
+/** A one-time link an admin hands over (D-082): invite (7 days) or password reset (24 hours). */
+export interface InviteLink {
+  kind: "invite" | "reset";
+  url: string;
+  expiresAt: string;
+}
+
+/** GET /api/invitations/:token */
+export interface InvitationInfo {
+  kind: "invite" | "reset";
+  name: string;
+  email: string;
+  expiresAt: string;
+}
+
+/** A role (D-083). The admin flag is fixed when the role is created. */
+export interface RoleJson {
+  id: string;
+  name: string;
+  isAdmin: boolean;
+  userCount: number;
+  permissionCount: number;
+  createdAt: string;
+}
+
+/** A role's read permission on a layer: whole, or rows matching a rule (D-083, D-084). */
+export interface PermissionJson {
+  id: string;
+  roleId: string;
+  roleName: string;
+  layerId: string;
+  layerSlug: string;
+  layerTitle: string;
+  action: "read";
+  rowFilter: RowRule | null;
+  /** The rule in words (describeRowRule); null without a rule. */
+  rowFilterText: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Why a layer cannot take row rules now (D-086). */
+export type RowRulesReason = "not_live" | "public" | "build_active" | "not_vector";
+
+/** GET /api/layers/:id/permissions */
+export interface LayerPermissions {
+  permissions: PermissionJson[];
+  rowRules: { allowed: boolean; reason: RowRulesReason | null };
 }

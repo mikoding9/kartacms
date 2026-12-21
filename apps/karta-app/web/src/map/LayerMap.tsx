@@ -42,13 +42,13 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuMaximize } from "react-icons/lu";
 import useSWR from "swr";
-import { fetcher } from "../api/client.ts";
+import { ApiError, fetcher } from "../api/client.ts";
 import type { Basemap, StyleLayer } from "../api/types.ts";
 import { applyPreview } from "../styles/preview.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import { featurePopupContent } from "./featurePopup.ts";
-import { clearTileToken, currentTileToken, getTileToken, useTileToken } from "./tileToken.ts";
+import { sharedTileTokenSource, type TileTokenSource, useTileToken } from "./tileToken.ts";
 import { createTransformRequest } from "./transformRequest.ts";
 
 setWorkerUrl(maplibreWorkerUrl);
@@ -90,6 +90,8 @@ export function LayerMap({
   styleId,
   previewLayers,
   onStyleLoad,
+  tokenSource,
+  notVisibleTitle = "Layer not found or not visible to you",
 }: {
   slug: string;
   className?: string;
@@ -99,8 +101,40 @@ export function LayerMap({
   previewLayers?: StyleLayer[] | null | undefined;
   /** Called with the assembled style after each load, e.g. to read `metadata["karta:fonts"]`. */
   onStyleLoad?: ((style: StyleSpecification) => void) | undefined;
+  /** Another tile token than the SPA's shared one, e.g. for "View as <role>". Fixed per mount. */
+  tokenSource?: TileTokenSource | undefined;
+  /** The message when the style answers 404. */
+  notVisibleTitle?: string;
 }) {
-  const { token, error: tokenError } = useTileToken();
+  const shared = useTileToken(tokenSource === undefined);
+  const [own, setOwn] = useState<{ token: string | undefined; error: ApiError | null }>({
+    token: undefined,
+    error: null,
+  });
+  useEffect(() => {
+    if (!tokenSource) return;
+    let live = true;
+    tokenSource.get().then(
+      (token) => live && setOwn({ token, error: null }),
+      (error: unknown) =>
+        live &&
+        setOwn({
+          token: undefined,
+          error:
+            error instanceof ApiError
+              ? error
+              : new ApiError(0, "unknown", "Map access could not be obtained."),
+        }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [tokenSource]);
+  const { token, error: tokenError } = tokenSource ? own : shared;
+  const sourceRef = useRef<TileTokenSource>(tokenSource ?? sharedTileTokenSource);
+  sourceRef.current = tokenSource ?? sharedTileTokenSource;
+  const notVisibleRef = useRef(notVisibleTitle);
+  notVisibleRef.current = notVisibleTitle;
   const [started, setStarted] = useState(false);
   useEffect(() => {
     if (token) setStarted(true);
@@ -146,7 +180,7 @@ export function LayerMap({
       map = new MapLibreMap({
         container,
         style: state.url,
-        transformRequest: createTransformRequest(currentTileToken),
+        transformRequest: createTransformRequest(() => sourceRef.current.current()),
         attributionControl: false,
       });
     } catch {
@@ -207,9 +241,9 @@ export function LayerMap({
 
     const retryStyle = async () => {
       state.styleRetried = true;
-      clearTileToken();
+      sourceRef.current.clear();
       try {
-        await getTileToken();
+        await sourceRef.current.get();
       } catch (error) {
         if (disposed) return;
         setStatus({
@@ -227,9 +261,9 @@ export function LayerMap({
       if (state.tileRefreshing || now - state.lastTileRefresh < TILE_REFRESH_INTERVAL_MS) return;
       state.tileRefreshing = true;
       state.lastTileRefresh = now;
-      clearTileToken();
+      sourceRef.current.clear();
       try {
-        await getTileToken();
+        await sourceRef.current.get();
       } catch {
         return;
       } finally {
@@ -276,7 +310,7 @@ export function LayerMap({
       if (error.status === 401 && !state.styleRetried) {
         void retryStyle();
       } else if (error.status === 404) {
-        setStatus({ kind: "error", title: "Layer not found or not visible to you" });
+        setStatus({ kind: "error", title: notVisibleRef.current });
       } else if (error.status === 401) {
         setStatus({ kind: "error", title: "Map access was refused", message: error.message });
       } else {

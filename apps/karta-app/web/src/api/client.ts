@@ -9,6 +9,8 @@ export class ApiError extends Error {
     /** The server's error code, e.g. "primary_key_missing"; "network" when unreachable. */
     readonly code: string,
     message: string,
+    /** The rest of the error body, e.g. `roles` of `row_rules_present` or `errors` of `invalid_row_rule`. */
+    readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -79,7 +81,11 @@ export async function api<T>(path: string, request: ApiRequest = {}): Promise<T>
     if (response.status === 401 && !path.startsWith("/api/auth/")) {
       for (const listener of unauthorizedListeners) listener();
     }
-    throw new ApiError(response.status, code, message);
+    const details =
+      typeof data === "object" && data !== null && !Array.isArray(data)
+        ? (data as Record<string, unknown>)
+        : {};
+    throw new ApiError(response.status, code, message, details);
   }
   return data as T;
 }

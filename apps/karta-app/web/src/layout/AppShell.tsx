@@ -10,7 +10,10 @@ import {
   LuLogOut,
   LuMap,
   LuShapes,
+  LuShieldCheck,
   LuType,
+  LuUserRound,
+  LuUsers,
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
@@ -22,6 +25,7 @@ interface NavItem {
   href: string;
   icon: IconType;
   isActive: (path: string) => boolean;
+  adminOnly?: boolean;
 }
 
 interface NavSection {
@@ -34,7 +38,10 @@ interface NavSection {
 const under = (prefix: string) => (path: string) =>
   path === prefix || path.startsWith(`${prefix}/`);
 
-/** Sidebar items in the order of docs/architecture/07-admin-panel.md; only screens that exist. */
+/**
+ * Sidebar items in the order of docs/architecture/07-admin-panel.md; only screens
+ * that exist. Non-admins get Maps, Layers, Access › API keys and Account (D-085).
+ */
 const NAV: NavSection[] = [
   {
     items: [
@@ -49,6 +56,7 @@ const NAV: NavSection[] = [
   },
   {
     label: "Assets",
+    adminOnly: true,
     items: [
       { label: "Icons", href: "/assets/icons", icon: LuShapes, isActive: under("/assets/icons") },
       { label: "Fonts", href: "/assets/fonts", icon: LuType, isActive: under("/assets/fonts") },
@@ -56,6 +64,7 @@ const NAV: NavSection[] = [
   },
   {
     label: "Activity",
+    adminOnly: true,
     items: [
       {
         label: "Jobs",
@@ -73,8 +82,21 @@ const NAV: NavSection[] = [
   },
   {
     label: "Access",
-    adminOnly: true,
     items: [
+      {
+        label: "Users",
+        href: "/access/users",
+        icon: LuUsers,
+        isActive: under("/access/users"),
+        adminOnly: true,
+      },
+      {
+        label: "Roles",
+        href: "/access/roles",
+        icon: LuShieldCheck,
+        isActive: under("/access/roles"),
+        adminOnly: true,
+      },
       {
         label: "API keys",
         href: "/access/api-keys",
@@ -94,6 +116,9 @@ const NAV: NavSection[] = [
         isActive: under("/settings/basemaps"),
       },
     ],
+  },
+  {
+    items: [{ label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") }],
   },
 ];
 
@@ -130,8 +155,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Link>
         <nav aria-label="Main" className="flex-1 md:px-3">
           <ul className="flex flex-row gap-1 md:flex-col">
-            {NAV.filter((section) => !section.adminOnly || user.isAdmin).map((section) => (
-              <li key={section.label ?? "main"} className="contents md:block">
+            {NAV.filter((section) => !section.adminOnly || user.isAdmin).map((section, index) => (
+              <li
+                key={section.label ?? `section-${index}`}
+                className={`contents md:block ${!section.label && index > 0 ? "md:pt-4" : ""}`}
+              >
                 {section.label && (
                   <p
                     id={`nav-${section.label}`}
@@ -144,9 +172,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className="contents md:flex md:flex-col md:gap-1"
                   aria-labelledby={section.label ? `nav-${section.label}` : undefined}
                 >
-                  {section.items.map((item) => (
-                    <NavLink key={item.href} item={item} active={item.isActive(location)} />
-                  ))}
+                  {section.items
+                    .filter((item) => !item.adminOnly || user.isAdmin)
+                    .map((item) => (
+                      <NavLink key={item.href} item={item} active={item.isActive(location)} />
+                    ))}
                 </ul>
               </li>
             ))}

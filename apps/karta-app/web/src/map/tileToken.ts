@@ -131,8 +131,11 @@ function schedule(): void {
  * returns the current token (undefined until the first exchange completes) and
  * the last exchange error.
  */
-export function useTileToken(): { token: string | undefined; error: ApiError | null } {
-  useEffect(() => retainTileToken(), []);
+export function useTileToken(enabled = true): {
+  token: string | undefined;
+  error: ApiError | null;
+} {
+  useEffect(() => (enabled ? retainTileToken() : undefined), [enabled]);
   const token = useTileTokenStore((state) => state.token);
   const error = useTileTokenStore((state) => state.error);
   return { token: token ?? undefined, error };
@@ -142,4 +145,63 @@ export function useTileToken(): { token: string | undefined; error: ApiError | n
 export function resetTileTokenForTests(): void {
   retainers = 0;
   clearTileToken();
+}
+
+/** Where a map gets its tile token: the SPA's shared one, or another (e.g. "View as <role>"). */
+export interface TileTokenSource {
+  /** A valid token, exchanged when there is none or it is due. Rejects with ApiError. */
+  get: () => Promise<string>;
+  /** The current token, for MapLibre's synchronous transformRequest. */
+  current: () => string | undefined;
+  /** Forget the token, after a 401. */
+  clear: () => void;
+}
+
+/** The SPA's shared token (the functions above). */
+export const sharedTileTokenSource: TileTokenSource = {
+  get: getTileToken,
+  current: currentTileToken,
+  clear: clearTileToken,
+};
+
+/**
+ * A separate token from POST /api/tile-tokens with `body`, e.g. `{asRole, layers: [id]}`
+ * for an admin's preview of a layer as a role (D-084). `current()` starts a refresh
+ * in the background once the token is due, and keeps answering the old one meanwhile.
+ */
+export function createTileTokenSource(body: Record<string, unknown>): TileTokenSource {
+  let token: string | undefined;
+  let refreshAt = 0;
+  let pending: Promise<string> | null = null;
+
+  const exchange = (): Promise<string> => {
+    if (pending) return pending;
+    const promise = api<TileToken>("/api/tile-tokens", { method: "POST", body })
+      .then((result) => {
+        const lifetime = Math.max(0, result.expiresIn) * 1000;
+        token = result.token;
+        refreshAt = Date.now() + Math.max(lifetime - REFRESH_MARGIN_MS, lifetime / 2);
+        return result.token;
+      })
+      .catch((error: unknown) => {
+        throw toApiError(error);
+      })
+      .finally(() => {
+        if (pending === promise) pending = null;
+      });
+    pending = promise;
+    return promise;
+  };
+
+  return {
+    get: () => (token && Date.now() < refreshAt ? Promise.resolve(token) : exchange()),
+    current: () => {
+      if (token && Date.now() >= refreshAt) exchange().catch(() => undefined);
+      return token;
+    },
+    clear: () => {
+      token = undefined;
+      refreshAt = 0;
+    },
+  };
 }

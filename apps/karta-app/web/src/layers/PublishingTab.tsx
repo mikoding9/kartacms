@@ -27,7 +27,9 @@ import type {
   LayerCacheStats,
   LayerMode,
   LayerUpdate,
+  RowRuleDrop,
 } from "../api/types.ts";
+import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import {
   Alert,
   Badge,
@@ -247,6 +249,8 @@ function ModeSection({
   const [ageError, setAgeError] = useState<string | undefined>();
   const [saved, setSaved] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  // Switching to cached removes row rules (D-086): ask first.
+  const rowRules = useRowRulesConfirm(layer.id, "cached");
 
   const available = isCacheable(layer);
   const parsed = ageSeconds(age);
@@ -280,9 +284,9 @@ function ModeSection({
     next();
   }
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!dirty) return;
+    if (!dirty || busy) return;
     if (mode === "cached" && seconds === null) {
       setAgeError("error" in parsed ? parsed.error : AGE_RANGE_ERROR);
       return;
@@ -293,11 +297,15 @@ function ModeSection({
       setConfirmLeave(true);
       return;
     }
-    void save();
+    if (modeChanged && mode === "cached") {
+      setError(null);
+      if (await rowRules.ask(save)) return;
+    }
+    await save();
   }
 
-  async function save() {
-    const update: LayerUpdate = {};
+  async function save(drop: RowRuleDrop = {}) {
+    const update: LayerUpdate = { ...drop };
     if (modeChanged) update.mode = mode;
     if (mode === "cached") {
       if (seconds === null) {
@@ -325,6 +333,7 @@ function ModeSection({
       void mutate(buildsKey(layer.id));
     } catch (caught) {
       setConfirmLeave(false);
+      if (rowRules.intercept(caught, save)) return;
       if (caught instanceof ApiError && caught.code === "invalid_cache_max_age") {
         setAgeError(AGE_RANGE_ERROR);
       } else if (caught instanceof ApiError && caught.code === "mode_not_supported") {
@@ -343,7 +352,7 @@ function ModeSection({
 
   return (
     <Card title="Mode" description="How tiles of this layer are made.">
-      <form className="space-y-4" onSubmit={submit} noValidate>
+      <form className="space-y-4" onSubmit={(event) => void submit(event)} noValidate>
         <fieldset disabled={!isAdmin || busy} aria-busy={busy || undefined}>
           <legend className="sr-only">Mode</legend>
           <div className="space-y-2">
@@ -425,6 +434,7 @@ function ModeSection({
           The layer stops serving the published file. The file is deleted after the grace period.
         </p>
       </ConfirmDialog>
+      {rowRules.dialog}
     </Card>
   );
 }
@@ -655,6 +665,8 @@ function PublishSection({
   const job = data?.activeJob ?? null;
   const building = job !== null && isJobActive(job);
   const zoomRangeError = `Choose a maximum zoom from ${layer.minZoom} to ${cap}.`;
+  // Publishing removes row rules (D-086): ask first.
+  const rowRules = useRowRulesConfirm(layer.id, "publish");
 
   const storeJob = (next: Job) =>
     mutate(
@@ -667,18 +679,26 @@ function PublishSection({
       { revalidate: false },
     );
 
-  async function publish() {
+  async function startPublish() {
+    setPublishError(null);
+    setZoomError(undefined);
+    if (await rowRules.ask(publish)) return;
+    await publish();
+  }
+
+  async function publish(drop: RowRuleDrop = {}) {
     setBusy(true);
     setPublishError(null);
     setZoomError(undefined);
     try {
       const result = await api<{ job: Job }>(`/api/layers/${layer.id}/publish`, {
         method: "POST",
-        body: { maxZoom: Number(chosen) },
+        body: { maxZoom: Number(chosen), ...drop },
       });
       // The queued job starts the 2 s polling until it is done.
       await storeJob(result.job);
     } catch (caught) {
+      if (rowRules.intercept(caught, publish)) return;
       if (caught instanceof ApiError && caught.code === "invalid_max_zoom") {
         setZoomError(zoomRangeError);
       } else if (caught instanceof ApiError && caught.code === "mode_not_supported") {
@@ -739,7 +759,12 @@ function PublishSection({
             />
             {publishError && <Alert>{publishError}</Alert>}
             <div className="flex justify-end">
-              <Button variant="primary" busy={busy} disabled={building} onClick={publish}>
+              <Button
+                variant="primary"
+                busy={busy}
+                disabled={building}
+                onClick={() => void startPublish()}
+              >
                 {!busy && <LuHammer className="size-4" aria-hidden />}
                 {current ? "Rebuild" : "Publish"}
               </Button>
@@ -821,6 +846,7 @@ function PublishSection({
           </div>
         )}
       </ConfirmDialog>
+      {rowRules.dialog}
     </Card>
   );
 }

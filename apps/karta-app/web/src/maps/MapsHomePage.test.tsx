@@ -189,11 +189,34 @@ describe("MapsHomePage", () => {
     );
   });
 
-  it("tells other users that maps are for administrators", async () => {
+  it("shows non-admins their maps and public maps, editing only their own (D-085)", async () => {
     user.isAdmin = false;
-    const { fetchMock } = renderAtHome({});
-    expect(screen.getByText("Maps are for administrators for now")).toBeInTheDocument();
-    expect(fetchMock).not.toHaveBeenCalled();
+    renderAtHome({
+      "GET /api/maps": {
+        body: {
+          maps: [
+            summary({ canEdit: true }),
+            summary({
+              id: "m9",
+              title: "Shared rivers",
+              visibility: "public",
+              owner: { id: "u9", name: "Ada" },
+              canEdit: false,
+            }),
+          ],
+        },
+      },
+    });
+    const mine = await screen.findByRole("listitem", { name: "City parks" });
+    expect(within(mine).getByRole("button", { name: "Rename City parks" })).toBeInTheDocument();
+    expect(within(mine).getByRole("button", { name: "Delete City parks" })).toBeInTheDocument();
+    expect(
+      within(mine).queryByRole("button", { name: "Duplicate City parks" }),
+    ).not.toBeInTheDocument();
+    const theirs = screen.getByRole("listitem", { name: "Shared rivers" });
+    expect(within(theirs).getByText("By Ada")).toBeInTheDocument();
+    expect(within(theirs).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New map" })).toBeInTheDocument();
   });
 });
 

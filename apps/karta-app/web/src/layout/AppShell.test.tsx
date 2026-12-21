@@ -71,12 +71,33 @@ describe("AppShell", () => {
     );
   });
 
-  it("hides Settings and Access from other users", async () => {
+  it("shows other users Maps, Layers, API keys and Account only (D-085)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: EDITOR } } });
     renderAt("/", app);
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).queryByRole("link", { name: "Basemaps" })).not.toBeInTheDocument();
-    expect(within(nav).queryByRole("link", { name: "API keys" })).not.toBeInTheDocument();
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Maps", "Layers", "API keys", "Account"]);
+    expect(within(nav).getByRole("list", { name: "Access" })).toBeInTheDocument();
+  });
+
+  it("gives admins Users, Roles and Account", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/access/users", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const access = within(nav).getByRole("list", { name: "Access" });
+    expect(
+      within(access)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Users", "Roles", "API keys"]);
+    expect(within(access).getByRole("link", { name: "Users" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(nav).getByRole("link", { name: "Account" })).toHaveAttribute("href", "/account");
   });
 
   it("has an Access section with API keys for admins", async () => {

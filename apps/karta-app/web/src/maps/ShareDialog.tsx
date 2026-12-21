@@ -20,6 +20,7 @@ import {
   SecretOnce,
   toMessage,
 } from "../access/keys.tsx";
+import { useLayerPermissions } from "../api/access.ts";
 import { type ApiError, api } from "../api/client.ts";
 import type { ApiKey, CreatedApiKey, KartaMap, MapVisibility } from "../api/types.ts";
 import { cx } from "../layers/shared.tsx";
@@ -209,10 +210,16 @@ function VisibilitySection({
             </p>
             <ul aria-label="Private layers" className="mt-1 list-disc pl-5 text-gray-800">
               {privateLayers.map((item) => (
-                <li key={item.layerId}>{item.layer.title}</li>
+                <li key={item.layerId}>
+                  {item.layer.title}
+                  {confirmPublic && <LayerRowRules layerId={item.layerId} />}
+                </li>
               ))}
             </ul>
-            <p className="mt-2">They stay private everywhere else.</p>
+            <p className="mt-2">
+              They stay private everywhere else. Row rules do not apply through a public map: it
+              reads its layers whole.
+            </p>
           </>
         ) : (
           <p className="mt-2">All its layers are public already.</p>
@@ -220,6 +227,22 @@ function VisibilitySection({
         <p className="mt-2">Layers added to the map later become readable through it too.</p>
       </ConfirmDialog>
     </Section>
+  );
+}
+
+/** The row rules a public map bypasses on one private layer (D-085). */
+function LayerRowRules({ layerId }: { layerId: string }) {
+  const { data } = useLayerPermissions(layerId);
+  const rules = data?.permissions.filter((permission) => permission.rowFilter !== null) ?? [];
+  if (rules.length === 0) return null;
+  return (
+    <ul aria-label="Row rules bypassed" className="list-[circle] pl-5 text-xs text-gray-600">
+      {rules.map((permission) => (
+        <li key={permission.id}>
+          {permission.roleName} reads only rows where {permission.rowFilterText}
+        </li>
+      ))}
+    </ul>
   );
 }
 

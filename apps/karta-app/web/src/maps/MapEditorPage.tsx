@@ -1,7 +1,9 @@
 /**
  * The map editor (/maps/:id): the map canvas and a side panel with the layers,
  * basemap, initial view and details. Changes stay in a draft until Save, which
- * sends the whole draft with the revision it started from (D-069).
+ * sends the whole draft with the revision it started from (D-069). Non-admins
+ * edit their own maps without Share, and open other people's public maps
+ * read-only (D-085).
  */
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { LuCrosshair, LuMaximize, LuSave, LuShare2, LuUndo2 } from "react-icons/lu";
@@ -38,6 +40,7 @@ import {
 import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
 import type { OverlayLayerInput } from "./overlay.ts";
+import { canEditMap, mapOwnerName } from "./ownership.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
@@ -52,22 +55,14 @@ const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
 export function MapEditorPage({ id }: { id: string }) {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const user = useCurrentUser();
   const key = `/api/maps/${encodeURIComponent(id)}`;
-  const { data, error, isLoading, mutate } = useSWR<{ map: KartaMap }, ApiError>(
-    isAdmin ? key : null,
-  );
+  const { data, error, isLoading, mutate } = useSWR<{ map: KartaMap }, ApiError>(key);
   // Bumped by "Reload" after a conflict, to start a fresh editor on the latest map.
   const [generation, setGeneration] = useState(0);
 
   let content: React.ReactNode;
-  if (!isAdmin) {
-    content = (
-      <EmptyState title="Maps are for administrators for now">
-        In this version only administrators create and edit maps.
-      </EmptyState>
-    );
-  } else if (isLoading) {
+  if (isLoading) {
     content = (
       <div className="flex justify-center py-12">
         <Spinner label="Loading map" />
@@ -95,6 +90,8 @@ export function MapEditorPage({ id }: { id: string }) {
       <MapEditor
         key={`${data.map.id}:${generation}`}
         initial={data.map}
+        isAdmin={user.isAdmin}
+        readOnly={!canEditMap(data.map, user)}
         onSaved={(map) => mutate({ map }, { revalidate: false })}
         onReload={async () => {
           await mutate();
@@ -108,10 +105,16 @@ export function MapEditorPage({ id }: { id: string }) {
 
 function MapEditor({
   initial,
+  isAdmin,
+  readOnly,
   onSaved,
   onReload,
 }: {
   initial: KartaMap;
+  /** Only admins share maps (D-085). */
+  isAdmin: boolean;
+  /** Someone else's public map: the panel shows it, nothing can change. */
+  readOnly: boolean;
   onSaved: (map: KartaMap) => void;
   onReload: () => Promise<void>;
 }) {
@@ -126,7 +129,7 @@ function MapEditor({
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState<MapDraft>(() => draftFromMap(initial));
   const savedDraft = useMemo(() => draftFromMap(saved), [saved]);
-  const dirty = !sameDraft(draft, savedDraft);
+  const dirty = !readOnly && !sameDraft(draft, savedDraft);
   const errors = validateDraft(draft);
   const valid = Object.keys(errors).length === 0;
 
@@ -276,27 +279,36 @@ function MapEditor({
               {dirty && <Badge tone="amber">Unsaved changes</Badge>}
             </div>
           </div>
-          <div className="mt-3 flex gap-2">
-            <Button variant="primary" busy={saving} disabled={!dirty || !valid} onClick={save}>
-              {!saving && <LuSave className="size-4" aria-hidden />}
-              Save
-            </Button>
-            <Button
-              disabled={!dirty || saving}
-              onClick={() => {
-                setDraft(savedDraft);
-                setSaveError(null);
-                setSlugTaken(null);
-              }}
-            >
-              <LuUndo2 className="size-4" aria-hidden />
-              Discard
-            </Button>
-            <Button className="ml-auto" onClick={() => setSharing(true)}>
-              <LuShare2 className="size-4" aria-hidden />
-              Share
-            </Button>
-          </div>
+          {readOnly ? (
+            <p className="mt-2 text-sm text-gray-600">
+              {mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You
+              can look, but not change it.
+            </p>
+          ) : (
+            <div className="mt-3 flex gap-2">
+              <Button variant="primary" busy={saving} disabled={!dirty || !valid} onClick={save}>
+                {!saving && <LuSave className="size-4" aria-hidden />}
+                Save
+              </Button>
+              <Button
+                disabled={!dirty || saving}
+                onClick={() => {
+                  setDraft(savedDraft);
+                  setSaveError(null);
+                  setSlugTaken(null);
+                }}
+              >
+                <LuUndo2 className="size-4" aria-hidden />
+                Discard
+              </Button>
+              {isAdmin && (
+                <Button className="ml-auto" onClick={() => setSharing(true)}>
+                  <LuShare2 className="size-4" aria-hidden />
+                  Share
+                </Button>
+              )}
+            </div>
+          )}
           {!valid && dirty && (
             <p className="mt-2 text-xs text-red-600">Fix the details below to save.</p>
           )}
@@ -311,7 +323,12 @@ function MapEditor({
             </div>
           )}
         </header>
-        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
+        {/* A disabled fieldset turns every control of a read-only map off at once. */}
+        <fieldset
+          disabled={readOnly}
+          aria-label={readOnly ? "Map settings (read-only)" : undefined}
+          className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto p-4"
+        >
           <MapLayersPanel
             layers={draft.layers}
             infoById={infoById}
@@ -404,7 +421,7 @@ function MapEditor({
               onChange={(event) => update({ description: event.target.value })}
             />
           </section>
-        </div>
+        </fieldset>
       </aside>
 
       <ConfirmDialog
@@ -442,19 +459,25 @@ function MapEditor({
           </p>
         )}
       </ConfirmDialog>
-      <ShareDialog
-        open={sharing}
-        onOpenChange={setSharing}
-        map={saved}
-        draftSlug={draft.slug}
-        onMapChange={(map) => {
-          // Visibility is not in the draft or the revision. Take only it from the
-          // answer: anything else someone changed meanwhile must still conflict on Save.
-          const next = { ...saved, visibility: map.visibility, activeKeyCount: map.activeKeyCount };
-          setSaved(next);
-          onSaved(next);
-        }}
-      />
+      {isAdmin && (
+        <ShareDialog
+          open={sharing}
+          onOpenChange={setSharing}
+          map={saved}
+          draftSlug={draft.slug}
+          onMapChange={(map) => {
+            // Visibility is not in the draft or the revision. Take only it from the
+            // answer: anything else someone changed meanwhile must still conflict on Save.
+            const next = {
+              ...saved,
+              visibility: map.visibility,
+              activeKeyCount: map.activeKeyCount,
+            };
+            setSaved(next);
+            onSaved(next);
+          }}
+        />
+      )}
       {guardDialog}
     </div>
   );
