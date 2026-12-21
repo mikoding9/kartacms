@@ -668,3 +668,63 @@ Reason: offset paging degrades with depth, and an id that can change between req
 - Non-admins see the Data tab on the layers they can read, with their row rules applied, and a note that says so.
 
 Reason: the panel needs to show the data behind a layer, and must not offer views that fall over on large tables.
+
+## Decisions from the Milestone 10 plan
+
+<a id="d-091"></a>
+**D-091. Remote layers: which sources, and how they are registered. Refines [D-029](#d-029).**
+- A remote layer has one `remote_sources` row: the protocol, the address as entered, the URL template kartaCMS derives from it, the options (tile size, WMS layers and styles, source layers), and the proxy settings.
+- Version 1 reads raster XYZ tiles (`{z}`, `{x}`, `{y}`, or `{-y}` for TMS), WMS 1.3.0 and 1.1.1, vector tiles by URL template or TileJSON, and PMTiles files by URL, raster or vector.
+  - For WMS, kartaCMS reads GetCapabilities and the admin picks layers. kartaCMS builds a GetMap template for EPSG:3857 (PNG, transparent).
+  - TileJSON and PMTiles give the zoom range, bounds, attribution and vector layers. With a bare vector template, the admin names the source layers.
+- COG by URL comes with uploaded rasters ([D-077](#d-077)). WMTS is not read.
+- Test connection fetches a tile, the capabilities, the TileJSON or the PMTiles header through the outbound guard. With the proxy off a failure only warns: the server may be reachable from users' browsers but not from kartaCMS. With the proxy on it must pass before the layer is saved.
+- Remote layers are not OGC collections: `/ogc` neither lists nor serves them.
+- Only admins create and edit remote layers.
+
+Reason: these are the sources people already put in web maps; COG needs the raster decisions first.
+
+<a id="d-092"></a>
+**D-092. The remote-layer proxy builds every upstream request itself. Refines [D-030](#d-030).**
+- Proxied tiles are served at `/pub/layers/:slug/tiles/{z}/{x}/{y}` and checked like other tiles: tile token, API key, `?map=`, `layerAccess`.
+- The client sends only the tile coordinates. kartaCMS builds the upstream URL from the stored template (for WMS, the bounding box), then applies the admin's header and query rules. No client path, query string or header reaches the upstream, so the proxy cannot be steered elsewhere.
+- Proxied PMTiles are read by range on the server with the same reader as published builds, and served as tiles at the same address. The browser never sends byte ranges upstream.
+- Responses are checked by content type and size. The upstream ETag and `Cache-Control` are passed through: capped at one day, `private` for a private layer, and `no-cache` when the upstream sends none.
+- Upstream failures answer 502, or 504 on a timeout, without the upstream address or the secret.
+- Limits, all configurable (`KARTA_PROXY_*`): 10 s per request, 8 MB per tile, and 16 requests in flight per upstream host, then a short queue, then 503.
+- Proxy connections are pooled per upstream origin. The guard's lookup still checks every new connection; basemap fetches keep fresh sockets.
+- There is no server-side cache of proxied tiles in version 1 ([D-074](#d-074)).
+
+Reason: a proxy that forwards what the client asks for is an open relay; one that only fills in coordinates is not.
+
+<a id="d-093"></a>
+**D-093. Proxy secrets are encrypted, write-only, and used only through rules.**
+- One optional secret per proxied layer. It is encrypted with AES-256-GCM under `KARTA_SECRETS_KEY` (32 bytes, base64), with a key id. `KARTA_SECRETS_PREVIOUS_KEY` decrypts only, so the key can be rotated.
+- The API, the catalog and every style show only whether a secret is set, and when it last changed. Admins can replace or remove it, never read it.
+- The secret is used only through the `{secret}` placeholder in header and query rules, never in the stored URL template. A layer without the proxy has no secret, and its URL may not carry one.
+
+Reason: a key in a URL reaches every browser ([D-070](#d-070)); a key kartaCMS adds on the server reaches none.
+
+<a id="d-094"></a>
+**D-094. The operator may allow named internal hosts for the proxy. Refines rule 13.**
+- The guard still refuses internal, private, loopback and link-local addresses by default.
+- `KARTA_PROXY_ALLOW_PRIVATE` lists host names and CIDR ranges that the remote-layer proxy and the remote-layer probes may reach anyway, for example a GeoServer on the same network. It is set in the environment only, never from the admin panel.
+- Cloud metadata addresses are refused even when listed.
+
+Reason: proxying an internal map server is a main use of the proxy, but only whoever runs the deployment should be able to open that door.
+
+<a id="d-095"></a>
+**D-095. Raster layers in styles and maps arrive with remote layers.**
+- A raster layer gets a starting style with one `raster` layer, from `packages/schemas/styles/raster.json`. The style editor offers opacity, brightness, contrast, saturation, hue and resampling.
+- Assembled styles include raster and remote sources with the right type, tile size, bounds and attribution. Proxied layers point at `/pub`; others point at the remote URL.
+- Remote PMTiles without the proxy use `pmtiles://` in styles. The admin SPA and the viewer register the PMTiles protocol; clients that cannot read PMTiles use the proxied form.
+- Uploaded rasters will reuse all of this.
+
+Reason: remote layers are the first rasters, and maps need them now.
+
+<a id="d-096"></a>
+**D-096. Permissions on remote layers.**
+- Visibility, role read permissions and map sharing work as for other layers. Row rules do not apply.
+- Without the proxy, kartaCMS controls only where the layer is listed: in which styles and maps it appears. Anyone with the remote URL can still read the remote server. The permission screens say so for unproxied layers.
+
+Reason: kartaCMS can only guard what passes through it.

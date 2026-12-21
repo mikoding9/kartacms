@@ -102,10 +102,19 @@ A read-only data service behind OGC API Features on `/ogc` and the item API on `
 4. The item API and the Data tab on Layer detail.
 5. CI and the prod smoke test cover features.
 
+## Milestone 10: remote layers and the optional proxy
+
+Register raster XYZ, WMS, vector tile, TileJSON and PMTiles sources as layers; style them and use them in maps; optionally proxy them with an encrypted secret and kartaCMS permissions (D-091 to D-096).
+
+1. `remote_sources`, the raster starting style, and encrypted secrets.
+2. The outbound guard for the proxy: pooled connections, streaming, ranges, the operator's private allowlist.
+3. Probes and Test connection; the remote layer API; the proxy on `/pub`; raster and remote sources in assembled styles.
+4. Admin panel: Add layer › Remote, the proxy settings, the raster style editor, raster and remote layers in maps and the viewer.
+5. CI and the prod smoke test cover remote layers and the proxy against a stub upstream.
+
 ## Then, in rough order
 
 - Raster layers: raster upload and processing, COG, published COG (D-077).
-- Remote layers and the optional proxy.
 - Exports.
 
 ## After version 1

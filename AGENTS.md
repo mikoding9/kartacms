@@ -67,7 +67,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
     - Switching a layer that has row rules to cached or published removes the rules, and it **fails closed**: each affected role loses access to the layer unless the admin explicitly grants it whole-layer read in the same step (D-055). Only admins can do it, and the API refuses unless the request explicitly allows dropping the rules.
     - Switching back to live does not restore them.
     - A row rule cannot be added while a layer is cached or published.
-13. **The proxy for remote layers must refuse internal and private addresses**, limit redirects, and enforce timeouts and size limits. Secrets are stored encrypted and never returned by the API. Only admins can create or edit a proxied remote layer.
+13. **The proxy for remote layers must refuse internal and private addresses**, limit redirects, and enforce timeouts and size limits. Only the operator can allow named internal hosts, through `KARTA_PROXY_ALLOW_PRIVATE`; cloud metadata addresses stay refused (D-094). The proxy builds every upstream request itself from the tile coordinates (D-092). Secrets are stored encrypted and never returned by the API. Only admins can create or edit a proxied remote layer.
 14. **kartaCMS never needs superuser at runtime** (D-047).
     - It connects as separate non-superuser roles where the deployment provides them: `karta_owner` for migrations, `karta_app`, `karta_worker`.
     - Only the worker may create tables, and only in `karta_data`. It also writes the catalog rows for what it produces (layers, starting styles, uploads, builds), in the same transaction that completes the job (D-049).
