@@ -1,11 +1,11 @@
-import { desc, eq, like, or, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { DatabaseError } from "pg";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { RegistryError } from "./errors.js";
 import { listSourceTables, type SourceTable } from "./introspect.js";
-import { startingStyle } from "./starting-styles.js";
+import { allStartingStyles } from "./starting-styles.js";
 
 export type Layer = typeof schema.layers.$inferSelect;
 
@@ -67,12 +67,6 @@ export function nextFreeSlug(base: string, taken: Iterable<string>): string {
   }
 }
 
-/** "country_borders" → "Country borders". */
-function titleFromTable(table: string): string {
-  const words = table.replace(/[_-]+/g, " ").trim();
-  return words ? words[0]?.toUpperCase() + words.slice(1) : table;
-}
-
 /** The driver's error, through drizzle's wrapper (it keeps it as `cause`). */
 function pgError(e: unknown): DatabaseError | undefined {
   for (let cur: unknown = e; cur; cur = cur instanceof Error ? cur.cause : undefined) {
@@ -80,68 +74,30 @@ function pgError(e: unknown): DatabaseError | undefined {
   }
   return undefined;
 }
-const isUniqueViolation = (e: unknown, constraint: string) =>
-  pgError(e)?.code === "23505" && pgError(e)?.constraint === constraint;
-const isQueryCanceled = (e: unknown) => pgError(e)?.code === "57014"; // statement_timeout
+
+/** SQLSTATE of the errors karta.register_layer raises; DETAIL holds the code. */
+const REGISTRY_SQLSTATE = "KA001";
+const REGISTRY_STATUS: Record<string, RegistryError["status"]> = {
+  table_not_found: 404,
+  geometry_column_required: 400,
+  geometry_column_not_found: 400,
+  primary_key_mismatch: 400,
+  primary_key_required: 400,
+  srid_unknown: 422,
+  composite_primary_key: 422,
+  primary_key_missing: 422,
+  already_registered: 409,
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function createLayerRegistry(
-  db: Db,
-  options: { dataSchema: string; log?: (message: string) => void },
-): LayerRegistry {
-  const log = options.log ?? (() => {});
-
+export function createLayerRegistry(db: Db, options: { dataSchema: string }): LayerRegistry {
   async function get(id: string): Promise<Layer> {
     const [layer] = UUID.test(id)
       ? await db.select().from(schema.layers).where(eq(schema.layers.id, id))
       : [];
     if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
     return layer;
-  }
-
-  /**
-   * The table's extent in WGS84, from the planner's statistics when they exist,
-   * else by scanning the geometry column (bounded by statement_timeout).
-   */
-  async function extentOf(source: SourceTable, column: string, srid: number) {
-    const ident = sql.join(
-      [sql.identifier(source.schema), sql.identifier(source.table)],
-      sql.raw("."),
-    );
-    let box: string | null = null;
-    if (source.kind !== "view") {
-      try {
-        const r = await db.execute<{ box: string | null }>(
-          sql`select ST_EstimatedExtent(${source.schema}, ${source.table}, ${column})::text as box`,
-        );
-        box = r.rows[0]?.box ?? null;
-      } catch {
-        box = null; // No statistics yet, or a relation kind it does not support.
-      }
-    }
-    try {
-      // Densify the box before reprojecting it, so curved edges are covered.
-      const r = await db.execute<{ w: number; s: number; e: number; n: number }>(sql`
-        with b as (
-          select ST_SetSRID(coalesce(${box}::box2d, (
-            select ST_Extent(${sql.identifier(column)})::box2d from ${ident}
-          ))::geometry, ${srid}::int) as g
-        ), t as (
-          select ST_Transform(ST_Segmentize(g, greatest(ST_XMax(g) - ST_XMin(g), ST_YMax(g) - ST_YMin(g), 1e-9) / 32), 4326) as g
-          from b where g is not null
-        )
-        select greatest(ST_XMin(g), -180) as w, greatest(ST_YMin(g), -90) as s,
-               least(ST_XMax(g), 180) as e, least(ST_YMax(g), 90) as n
-        from t
-      `);
-      const row = r.rows[0];
-      return row ? [row.w, row.s, row.e, row.n].map(Number) : null;
-    } catch (e) {
-      if (!isQueryCanceled(e)) throw e;
-      log(`Extent of ${source.schema}.${source.table} took too long; left empty.`);
-      return null;
-    }
   }
 
   return {
@@ -168,121 +124,25 @@ export function createLayerRegistry(
         );
       }
 
-      const geometry = input.geometryColumn
-        ? source.geometryColumns.find((g) => g.name === input.geometryColumn)
-        : source.geometryColumns.length === 1
-          ? source.geometryColumns[0]
-          : undefined;
-      if (!geometry) {
-        const names = source.geometryColumns.map((g) => g.name).join(", ");
-        throw new RegistryError(
-          400,
-          input.geometryColumn ? "geometry_column_not_found" : "geometry_column_required",
-          `Choose the geometry column: ${names}.`,
-        );
-      }
-      if (geometry.srid === 0) {
-        throw new RegistryError(
-          422,
-          "srid_unknown",
-          `Column ${geometry.name} has no SRID in its type. kartaCMS never alters your tables: ` +
-            "the owner can set one, e.g. ALTER TABLE ... ALTER COLUMN ... TYPE geometry(<type>, <srid>).",
-        );
-      }
-
-      let primaryKey: string;
-      const isTable = source.kind === "table" || source.kind === "partitioned_table";
-      if (source.primaryKey.length === 1 && source.primaryKey[0]) {
-        primaryKey = source.primaryKey[0];
-        if (input.primaryKey && input.primaryKey !== primaryKey) {
-          throw new RegistryError(400, "primary_key_mismatch", `The primary key is ${primaryKey}.`);
+      // Everything else is the shared SQL function (D-058), so a layer the
+      // worker registers after an ingest is built the same way.
+      try {
+        const r = await db.execute<{ id: string }>(sql`
+          select karta.register_layer(
+            'postgis_table', ${source.schema}, ${source.table},
+            ${input.geometryColumn ?? null}, ${input.primaryKey ?? null}, ${input.title ?? null},
+            ${JSON.stringify(allStartingStyles())}::jsonb
+          ) as id
+        `);
+        const id = r.rows[0]?.id;
+        if (!id) throw new Error("karta.register_layer returned no id.");
+        return await get(id);
+      } catch (e) {
+        const err = pgError(e);
+        if (err?.code === REGISTRY_SQLSTATE && err.detail) {
+          throw new RegistryError(REGISTRY_STATUS[err.detail] ?? 400, err.detail, err.message);
         }
-      } else if (source.primaryKey.length > 1) {
-        throw new RegistryError(
-          422,
-          "composite_primary_key",
-          `The primary key of ${source.schema}.${source.table} has several columns; kartaCMS needs one.`,
-        );
-      } else if (isTable) {
-        throw new RegistryError(
-          422,
-          "primary_key_missing",
-          `${source.schema}.${source.table} has no primary key. kartaCMS never alters your tables: ` +
-            "ask the owner to add one.",
-        );
-      } else {
-        // Views and the like have no primary key: the admin names a unique column.
-        if (!input.primaryKey || !source.attributes.some((a) => a.name === input.primaryKey)) {
-          throw new RegistryError(
-            400,
-            "primary_key_required",
-            `${source.schema}.${source.table} is a ${source.kind.replace("_", " ")}: ` +
-              "name a column with unique values as primaryKey.",
-          );
-        }
-        primaryKey = input.primaryKey;
-      }
-
-      const extent = await extentOf(source, geometry.name, geometry.srid);
-      const title = input.title?.trim() || titleFromTable(source.table);
-      const style = startingStyle(geometry.type);
-
-      for (let attempt = 0; ; attempt++) {
-        const base = slugify(input.title?.trim() || source.table);
-        const taken = await db
-          .select({ slug: schema.layers.slug })
-          .from(schema.layers)
-          .where(or(eq(schema.layers.slug, base), like(schema.layers.slug, `${base}-%`)));
-        const slug = nextFreeSlug(
-          base,
-          taken.map((t) => t.slug),
-        );
-        try {
-          // Layer, starting style and the default pointer in one transaction, with the NOTIFY.
-          return await db.transaction(async (tx) => {
-            const [layer] = await tx
-              .insert(schema.layers)
-              .values({
-                slug,
-                kind: "vector",
-                sourceType: "postgis_table",
-                sourceSchema: source.schema,
-                sourceTable: source.table,
-                geometryColumn: geometry.name,
-                geometryType: geometry.type,
-                srid: geometry.srid,
-                primaryKey,
-                attributes: source.attributes.filter((a) => a.name !== geometry.name),
-                title,
-                extent,
-              })
-              .returning();
-            if (!layer) throw new Error("Inserting the layer returned no row.");
-            const [defaultStyle] = await tx
-              .insert(schema.styles)
-              .values({ layerId: layer.id, name: "Default", spec: style })
-              .returning({ id: schema.styles.id });
-            if (!defaultStyle) throw new Error("Inserting the style returned no row.");
-            const [updated] = await tx
-              .update(schema.layers)
-              .set({ defaultStyleId: defaultStyle.id })
-              .where(eq(schema.layers.id, layer.id))
-              .returning();
-            await notifyCatalog(tx, { entity: "layer", id: layer.id, action: "insert" });
-            return updated ?? layer;
-          });
-        } catch (e) {
-          if (isUniqueViolation(e, "layers_source_table_key")) {
-            throw new RegistryError(
-              409,
-              "already_registered",
-              `${source.schema}.${source.table} is already registered as a layer.`,
-            );
-          }
-          // Someone took the slug between our check and the insert: try the next one.
-          if (isUniqueViolation(e, "layers_slug_key") && attempt < 3) continue;
-          throw e;
-        }
+        throw e;
       }
     },
 

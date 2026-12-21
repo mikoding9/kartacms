@@ -59,7 +59,7 @@ async function main(): Promise<void> {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
-      registry: createLayerRegistry(db, { dataSchema: config.dataSchema, log }),
+      registry: createLayerRegistry(db, { dataSchema: config.dataSchema }),
       tokens,
     },
     pub: {

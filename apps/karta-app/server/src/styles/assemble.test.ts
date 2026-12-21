@@ -17,6 +17,7 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     geometryType: "MultiPolygon",
     srid: 4326,
     primaryKey: "id",
+    uploadId: null,
     attributes: [],
     mode: "live",
     cacheMaxAgeSeconds: null,

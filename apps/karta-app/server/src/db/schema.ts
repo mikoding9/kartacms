@@ -44,6 +44,21 @@ export const layerMode = karta.enum("layer_mode", ["live", "cached", "published"
 export const visibility = karta.enum("visibility", ["public", "private"]);
 export const basemapType = karta.enum("basemap_type", ["vector_style", "raster_tiles"]);
 export const userStatus = karta.enum("user_status", ["active", "disabled"]);
+export const uploadStatus = karta.enum("upload_status", [
+  "pending",
+  "uploaded",
+  "processing",
+  "done",
+  "failed",
+  "aborted",
+]);
+export const jobStatus = karta.enum("job_status", [
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "cancelled",
+]);
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -68,6 +83,9 @@ export const layers = karta.table(
     geometryType: text("geometry_type"),
     srid: integer("srid"),
     primaryKey: text("primary_key"),
+    // For upload layers: the upload the table was loaded from. One upload can
+    // give several layers, one per table in the file (D-059).
+    uploadId: uuid("upload_id").references((): AnyPgColumn => uploads.id, { onDelete: "set null" }),
     // Columns put in tiles as feature properties, captured at registration, so
     // the tile path never introspects the source table (D-044).
     attributes: jsonb("attributes").$type<LayerAttribute[]>().notNull().default([]),
@@ -131,6 +149,73 @@ export const basemaps = karta.table(
     uniqueIndex("basemaps_name_key").on(t.name),
     // At most one default; that one always exists is enforced by the app (D-031).
     uniqueIndex("basemaps_one_default").on(t.isDefault).where(sql`${t.isDefault}`),
+  ],
+);
+
+// --- Uploads and jobs -------------------------------------------------------
+
+/** A file a browser uploads straight to storage (D-060). The original is kept. */
+export const uploads = karta.table(
+  "uploads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Relative to the storage prefix (rule 5): uploads/<id>/<cleaned file name>.
+    storageKey: text("storage_key").notNull(),
+    // As the user gave it; shown, never used as a path.
+    filename: text("filename").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    contentType: text("content_type").notNull(),
+    status: uploadStatus("status").notNull().default("pending"),
+    // Set while a multipart upload is open; cleared when it completes or is aborted.
+    multipartUploadId: text("multipart_upload_id"),
+    partSize: integer("part_size"),
+    error: text("error"),
+    uploadedBy: uuid("uploaded_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("uploads_storage_key_key").on(t.storageKey),
+    index("uploads_created_at_idx").on(t.createdAt),
+  ],
+);
+
+/**
+ * The source of truth for every job (rule 8). Inserted before the job is
+ * enqueued on Hatchet (D-061); the worker writes status, progress and result.
+ */
+export const jobs = karta.table(
+  "jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // The task name, e.g. vector-ingest; its payload schema is packages/schemas/jobs/<type>.
+    type: text("type").notNull(),
+    status: jobStatus("status").notNull().default("queued"),
+    // 0 to 1.
+    progress: doublePrecision("progress").notNull().default(0),
+    layerId: uuid("layer_id").references((): AnyPgColumn => layers.id, { onDelete: "set null" }),
+    uploadId: uuid("upload_id").references((): AnyPgColumn => uploads.id, {
+      onDelete: "set null",
+    }),
+    // Ids only (D-061); validated against the job's JSON Schema.
+    payload: jsonb("payload").notNull(),
+    result: jsonb("result"),
+    // A short message for people; never a stack trace or a secret.
+    error: text("error"),
+    attempts: integer("attempts").notNull().default(0),
+    hatchetRunId: text("hatchet_run_id"),
+    createdBy: uuid("created_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("jobs_created_at_idx").on(t.createdAt),
+    index("jobs_status_idx").on(t.status),
+    index("jobs_upload_id_idx").on(t.uploadId),
   ],
 );
 

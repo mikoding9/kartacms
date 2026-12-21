@@ -4,7 +4,8 @@ import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { RegistryError } from "./errors.js";
-import { createLayerRegistry, type LayerRegistry } from "./layers.js";
+import { createLayerRegistry, type LayerRegistry, slugify } from "./layers.js";
+import { styleFamily } from "./starting-styles.js";
 
 /** The user's own data, created by the database owner, as in a real install. */
 const USER_TABLES = `
@@ -317,6 +318,40 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     );
     expect(layer?.title).toBe("Green spaces");
     expect(cache.listening).toBe(true);
+  });
+
+  it("slugs and style families in SQL follow the TypeScript rules (D-058)", async () => {
+    const texts = [
+      "Country_Borders",
+      "Jalan Raya — Jakarta",
+      "Ñandú café",
+      "___",
+      "a".repeat(80),
+      "Ünïcödé 2024!",
+    ];
+    const { rows } = await testDb.query(
+      "karta_app",
+      "select t, karta.slugify(t) as slug from unnest($1::text[]) as t",
+      [texts],
+    );
+    for (const row of rows) expect(row.slug).toBe(slugify(row.t));
+    const types = [
+      "Point",
+      "MultiPointZ",
+      "LineStringM",
+      "MultiLineString",
+      "CompoundCurve",
+      "MultiPolygonZM",
+      "CurvePolygon",
+      "Geometry",
+      "GeometryCollection",
+    ];
+    const families = await testDb.query(
+      "karta_app",
+      "select t, karta.style_family(t) as family from unnest($1::text[]) as t",
+      [types],
+    );
+    for (const row of families.rows) expect(row.family).toBe(styleFamily(row.t));
   });
 
   it("never altered the user's tables (rule 1)", async () => {

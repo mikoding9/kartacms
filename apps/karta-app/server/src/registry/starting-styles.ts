@@ -53,3 +53,13 @@ export function startingStyle(geometryType: string, dir = STYLES_DIR): LayerStyl
   }
   return structuredClone(spec);
 }
+
+/** All four starting styles by family, as karta.register_layer takes them (D-058). */
+export function allStartingStyles(dir = STYLES_DIR): Record<StyleFamily, LayerStyleSpec> {
+  return {
+    point: startingStyle("Point", dir),
+    line: startingStyle("LineString", dir),
+    polygon: startingStyle("Polygon", dir),
+    geometry: startingStyle("Geometry", dir),
+  };
+}

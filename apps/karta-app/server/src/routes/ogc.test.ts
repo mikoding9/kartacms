@@ -22,6 +22,7 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     geometryType: "MultiLineString",
     srid: 4326,
     primaryKey: "id",
+    uploadId: null,
     attributes: [
       { name: "id", type: "integer" },
       { name: "name", type: "text" },

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vector_ingest.schema.json",
+  "title": "VectorIngestJob",
+  "description": "Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059). Carries ids only; the worker reads the upload's key, name and type from the database (D-061).",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "upload_id": {
+      "description": "The id of the row in karta.uploads to load.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "layer_id": {
+      "description": "Reserved for re-ingest (a later milestone): the layer whose data the upload replaces. Absent for a new upload.",
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "required": ["job_id", "upload_id"],
+  "additionalProperties": false
+}

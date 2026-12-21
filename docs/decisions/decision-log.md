@@ -344,7 +344,7 @@ Reason: keep the start simple and leave open the choice of where, and in which c
 <a id="d-058"></a>
 **D-058. Building a layer row from a table is one SQL function, created by a migration and used by both `karta-app` and `karta-worker`. Extends [D-049](#d-049).**
 - The function reads only the system catalogs and the table's extent. It captures the attributes, the geometry type and the extent, and picks a free slug. It inserts the layer (private, live) and its starting style, and sends the catalog NOTIFY.
-- The starting styles stay JSON files in the schemas package ([D-049](#d-049)). The caller passes the one for the layer's geometry type.
+- The starting styles stay JSON files in the schemas package ([D-049](#d-049)). The caller passes all four, by family, and the function picks the one for the layer's geometry type.
 - Registering a PostGIS table in `karta-app` and completing an ingest in the worker both call it, so the worker can do it inside the transaction that completes the job.
 
 Reason: the logic existed only in TypeScript. Reimplementing it in Python would let the two drift; a SQL function is one implementation, tested once, and runs in whichever transaction calls it.
