@@ -31,7 +31,7 @@ import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createStyleService } from "./styles/service.js";
 import { createTileService } from "./tiles/cached.js";
 import { createLiveTileEngine } from "./tiles/live.js";
-import { createPmtilesReader } from "./tiles/pmtiles.js";
+import { createPmtilesReader, rasterTiles } from "./tiles/pmtiles.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
 import { createUserService } from "./users/service.js";
@@ -111,6 +111,8 @@ async function main(): Promise<void> {
   const proxyFetcher = createProxyFetcher(config.proxy);
   // One PMTiles cache for published builds and proxied remote files (D-079).
   const pmtiles = createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes });
+  // Uploaded rasters' display tiles, from the same reader and cache (D-102).
+  const rasters = rasterTiles(pmtiles);
   const permissions = createPermissionService(db);
 
   const app = createApp({
@@ -184,6 +186,7 @@ async function main(): Promise<void> {
         maxBytes: config.proxy.maxBytes,
         log,
       }),
+      rasterTiles: rasters,
     },
     ogc: {
       catalog,
@@ -192,6 +195,7 @@ async function main(): Promise<void> {
         log,
         pmtiles,
       }),
+      rasterTiles: rasters,
       tokens,
       baseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,

@@ -19,7 +19,7 @@ export type ExportLayer = Pick<
   | "sourceTable"
   | "geometryColumn"
   | "srid"
->;
+> & { currentBuildId?: string | null | undefined };
 
 /** What the check reads of the caller. */
 export interface ExportUser {
@@ -30,8 +30,13 @@ export interface ExportUser {
 export type ExportAccess =
   { ok: true; rule: RowRule | null } | { ok: false; reason: "not_exportable" | "not_allowed" };
 
-/** Whether the layer can be written to a file at all: a vector layer with a source table (D-097). */
+/**
+ * Whether the layer can be written to a file at all: a vector layer with a
+ * source table (D-097), or an uploaded raster with a build, whose COG is
+ * downloaded as it is (D-105).
+ */
 export function isExportable(layer: ExportLayer): boolean {
+  if (isRasterExport(layer)) return true;
   return (
     layer.kind === "vector" &&
     layer.sourceType !== "remote" &&
@@ -39,6 +44,17 @@ export function isExportable(layer: ExportLayer): boolean {
     layer.sourceTable !== null &&
     layer.geometryColumn !== null &&
     layer.srid !== null
+  );
+}
+
+/** An uploaded raster: exported as its build's COG only, with no job (D-105). */
+export function isRasterExport(
+  layer: Pick<ExportLayer, "kind" | "sourceType" | "currentBuildId">,
+): boolean {
+  return (
+    layer.kind === "raster" &&
+    layer.sourceType === "upload" &&
+    (layer.currentBuildId ?? null) !== null
   );
 }
 

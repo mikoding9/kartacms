@@ -80,6 +80,13 @@ export function exportRoutes(exports: ExportService): Hono<AuthEnv> {
     return c.redirect(url, 302);
   });
 
+  // A raster layer's COG (D-105): rights checked on each request, never stored.
+  routes.get("/layers/:id/cog/download", async (c) => {
+    const url = await exports.cogDownloadUrl(c.var.user, c.req.param("id"));
+    c.header("Cache-Control", "private, no-store");
+    return c.redirect(url, 302);
+  });
+
   routes.get("/exports", async (c) =>
     c.json({ exports: await exports.list(c.var.user, { all: c.req.query("all") === "true" }) }),
   );

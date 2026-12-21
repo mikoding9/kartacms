@@ -3,12 +3,14 @@ import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import { rasterTileJson } from "../ogc/tileset.js";
 import { type LayerStyleSpec, startingStyleFor } from "../registry/starting-styles.js";
 import type { RemoteProxy } from "../remote/proxy.js";
 import { parseTile } from "../remote/upstream.js";
 import type { Storage } from "../storage/types.js";
 import { assembleStyle, ourLayerId } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
+import { rasterSource, rasterTilesUrl } from "../styles/raster.js";
 import { isRemote, proxyTilesUrl, remoteSource } from "../styles/remote.js";
 import type { Basemap, BasemapStyleCache, BaseStyle, StyledLayer } from "../styles/types.js";
 import {
@@ -19,7 +21,9 @@ import {
   mapFromQuery,
   tileCacheControl,
 } from "../tiles/access.js";
+import type { RasterTileReader } from "../tiles/pmtiles.js";
 import { credentialQuery } from "../tiles/query.js";
+import { rasterServe, rasterTileAnswer } from "../tiles/raster.js";
 import type { TileAuthResult, TileCaller, TileTokenService } from "../tiles/types.js";
 
 export interface PubDeps {
@@ -41,6 +45,8 @@ export interface PubDeps {
   signedUrlTtlSeconds?: number | undefined;
   /** The remote-layer proxy (D-092); without it, proxied tiles are 404. */
   remoteProxy?: RemoteProxy | undefined;
+  /** Data rasters' tiles, from the build's display tiles (D-105); without it, they are 404. */
+  rasterTiles?: RasterTileReader | undefined;
 }
 
 /** The files of one sprite build (D-063). */
@@ -126,13 +132,17 @@ export function pubRoutes(deps: PubDeps): Hono {
   }
 
   /**
-   * A layer to draw: kartaCMS's tiles on /ogc, or a remote layer's source,
+   * A layer to draw: kartaCMS's tiles on /ogc, an uploaded raster's tiles
+   * (imagery on /ogc, data on /pub, D-105), or a remote layer's source,
    * proxied through /pub or the remote address itself (D-095).
    */
   function styled(
     layer: CachedLayer,
     query: string,
   ): Pick<StyledLayer, "layer" | "tilesUrl" | "source"> {
+    const raster = rasterTilesUrl(layer, { ogcBaseUrl: deps.ogcBaseUrl, pubBaseUrl }, query);
+    const source = raster ? rasterSource(layer, raster) : undefined;
+    if (raster && source) return { layer, tilesUrl: raster, source };
     const url = tilesUrl(layer, query);
     if (!isRemote(layer)) return { layer, tilesUrl: url };
     return {
@@ -293,9 +303,29 @@ export function pubRoutes(deps: PubDeps): Hono {
   });
 
   /**
-   * A proxied remote layer's tile (D-092). Access is checked as for other
-   * tiles (tokens, keys, `?map=`, public layers); unknown, unreadable, not
-   * proxied and out of range all look the same. Only the validated z/x/y
+   * A data raster's TileJSON (D-105): its /pub tiles, zooms and bounds, and
+   * the encoding as kartaCMS extras. Other layers have none here.
+   */
+  pub.get("/layers/:slug/tilejson.json", async (c) => {
+    const who = await caller(c);
+    if (who instanceof Response) return who;
+    const snapshot = await deps.catalog.current();
+    const layer = snapshot.layersBySlug.get(c.req.param("slug"));
+    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    if (!layer || rasterServe(layer) !== "dem" || !canReadLayer(who, layer, via, snapshot)) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const query = credentialQuery(new URL(c.req.url), via?.slug);
+    c.header("Cache-Control", tileCacheControl(layer, via));
+    if (!isPublicRead(layer, via)) c.header("Vary", "Authorization");
+    return c.json(rasterTileJson(layer, proxyTilesUrl(pubBaseUrl, layer.slug, query)));
+  });
+
+  /**
+   * A data raster's tile (D-105), or a proxied remote layer's tile (D-092),
+   * by the layer. Access is checked as for other tiles (tokens, keys,
+   * `?map=`, public layers); unknown, unreadable, not served here and out of
+   * range all look the same. For a remote layer only the validated z/x/y
    * reach the proxy: no path, query string or header of this request goes
    * upstream.
    */
@@ -306,6 +336,25 @@ export function pubRoutes(deps: PubDeps): Hono {
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
     const tile = parseTile(c.req.param("z"), c.req.param("x"), c.req.param("y"));
+    if (layer && rasterServe(layer) === "dem") {
+      // Layer-level access only: row rules never apply to rasters (D-105).
+      const access = layerAccess(who, layer, via, snapshot);
+      if (!tile || !access.read || access.rowFilter !== null || !deps.rasterTiles) {
+        return c.json({ error: "not_found" }, 404);
+      }
+      const found = await deps.rasterTiles(
+        layer,
+        tile.z,
+        tile.x,
+        tile.y,
+        c.req.header("If-None-Match"),
+      );
+      // Above the build's maximum zoom, or a tile it does not hold (D-079).
+      if (!found) return c.json({ error: "not_found" }, 404);
+      const answer = rasterTileAnswer(found, layer, via);
+      if (answer.body === null) return c.body(null, 304, answer.headers);
+      return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, answer.headers);
+    }
     const remote = layer?.sourceType === "remote" ? layer.remote : undefined;
     // Row rules do not apply to remote layers (D-096): one would deny.
     const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;

@@ -19,6 +19,8 @@ export const REL = {
   tilingSchemes: `${OGC_REL}/tiling-schemes`,
   tilingScheme: `${OGC_REL}/tiling-scheme`,
   tilesetsVector: `${OGC_REL}/tilesets-vector`,
+  /** Map tilesets of a collection: imagery rasters (D-105). */
+  tilesetsMap: `${OGC_REL}/tilesets-map`,
   /** OGC API - Styles: a collection's styles (D-066). */
   styles: `${OGC_REL}/styles`,
   /** OGC API - Features Part 3: a collection's queryables (D-088). */

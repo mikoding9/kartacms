@@ -49,7 +49,7 @@ export function landingPage(baseUrl: string): Record<string, unknown> {
   return {
     title: "kartaCMS",
     description:
-      "Vector tiles and features of the layers published by this kartaCMS instance (OGC API - Tiles and Features).",
+      "Vector tiles, map tiles of imagery rasters, and features of the layers published by this kartaCMS instance (OGC API - Tiles and Features).",
     links: [
       { href: root, rel: "self", type: MEDIA.json, title: "This document" },
       {

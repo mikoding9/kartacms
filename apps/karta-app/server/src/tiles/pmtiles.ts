@@ -442,8 +442,17 @@ export function storageSource(storage: Pick<Storage, "get">): RangeSource {
   };
 }
 
-/** A build's archive: its storage key, and its id as the cache identity (rule 7). */
-export function buildArchiveRef(build: Pick<CachedBuild, "id" | "storageKey">): ArchiveRef {
+/**
+ * A build's archive: its storage key, and its id as the cache identity (rule 7).
+ * A raster build's archive is its display tiles, not the COG (D-102).
+ */
+export function buildArchiveRef(
+  build: Pick<CachedBuild, "id" | "storageKey" | "format" | "tilesKey">,
+): ArchiveRef {
+  if (build.format === "cog") {
+    if (!build.tilesKey) throw new Error(`Raster build ${build.id} has no display tiles`);
+    return { key: build.tilesKey, etagKey: build.id };
+  }
   return { key: build.storageKey, etagKey: build.id };
 }
 
@@ -521,3 +530,46 @@ export function publishedTiles(reader: PmtilesReader) {
     return { etag, bytes, notModified: false, build: build.id };
   };
 }
+
+/** Media types of PMTiles raster tile types (spec: 2 png, 3 jpeg, 4 webp, 5 avif). */
+export const RASTER_TILE_TYPES: Readonly<Record<number, string>> = {
+  2: "image/png",
+  3: "image/jpeg",
+  4: "image/webp",
+  5: "image/avif",
+};
+
+/**
+ * Raster tiles of an uploaded raster layer, read by range from its build's
+ * display tiles (D-079, D-102). Undefined: no raster build, a zoom outside
+ * it, or no such tile, which the routes answer with 404. A match on
+ * If-None-Match is answered without reading anything. The content type comes
+ * from the archive's header.
+ */
+export function rasterTiles(reader: PmtilesReader) {
+  return async (
+    layer: CachedLayer,
+    z: number,
+    x: number,
+    y: number,
+    ifNoneMatch?: string | undefined,
+  ): Promise<TileResult | undefined> => {
+    const build = layer.build;
+    if (layer.kind !== "raster" || build?.format !== "cog" || !build.tilesKey) return undefined;
+    if (z < build.minZoom || z > build.maxZoom) return undefined;
+    const tileId = zxyToTileId(z, x, y);
+    const etag = publishedEtag(build.id, tileId);
+    if (matchesIfNoneMatch(ifNoneMatchTags(ifNoneMatch), etag.slice(2))) {
+      return { etag, bytes: new Uint8Array(0), notModified: true, build: build.id };
+    }
+    const header = await reader.header(build);
+    const contentType = RASTER_TILE_TYPES[header.tileType] ?? "application/octet-stream";
+    const tile = await reader.tile(build, z, x, y);
+    if (!tile || tile.bytes.byteLength === 0) return undefined;
+    const bytes = await decompress(tile.bytes, tile.compression);
+    return { etag, bytes, notModified: false, build: build.id, contentType };
+  };
+}
+
+/** Reads a raster layer's tile; see rasterTiles. */
+export type RasterTileReader = ReturnType<typeof rasterTiles>;

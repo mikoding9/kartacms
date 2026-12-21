@@ -6,6 +6,7 @@
 
 import type { CachedLayer } from "../catalog/cache.js";
 import { featureIdColumn } from "../tiles/live.js";
+import { demFactors, RASTER_TILE_FORMATS, rasterServe, rasterTileFormat } from "../tiles/raster.js";
 import { href, type Link, MEDIA, REL } from "./links.js";
 import {
   CRS84,
@@ -144,24 +145,46 @@ function tilingSchemeLink(baseUrl: string): Link {
   };
 }
 
+/** An imagery raster's map tilesets (D-105). */
+export function mapTilesetsUrl(baseUrl: string, layer: CachedLayer): string {
+  return `${collectionUrl(baseUrl, layer)}/map/tiles`;
+}
+
+export function mapTilesetUrl(baseUrl: string, layer: CachedLayer): string {
+  return `${mapTilesetsUrl(baseUrl, layer)}/${WEB_MERCATOR_QUAD_ID}`;
+}
+
+/** Whether the layer is an imagery raster: a map collection on /ogc (D-105). */
+export function isMapCollection(layer: CachedLayer): boolean {
+  return rasterServe(layer) === "imagery";
+}
+
 /** One collection (OGC API Common Part 2), as listed in /collections. */
 export function collection(baseUrl: string, layer: CachedLayer): Record<string, unknown> {
   const extent = validExtent(layer.extent);
+  const map = isMapCollection(layer);
   return {
     id: layer.slug,
     title: layer.title,
     ...optional("description", layer.description),
     ...optional("attribution", layer.attribution),
     ...(extent ? { extent: { spatial: { bbox: [extent], crs: CRS84 } } } : {}),
-    dataType: "vector",
+    dataType: map ? "map" : "vector",
     links: [
       { href: collectionUrl(baseUrl, layer), rel: "self", type: MEDIA.json, title: layer.title },
-      {
-        href: tilesetsUrl(baseUrl, layer),
-        rel: REL.tilesetsVector,
-        type: MEDIA.json,
-        title: "Vector tilesets",
-      },
+      map
+        ? {
+            href: mapTilesetsUrl(baseUrl, layer),
+            rel: REL.tilesetsMap,
+            type: MEDIA.json,
+            title: "Map tilesets",
+          }
+        : {
+            href: tilesetsUrl(baseUrl, layer),
+            rel: REL.tilesetsVector,
+            type: MEDIA.json,
+            title: "Vector tilesets",
+          },
       {
         href: stylesUrl(baseUrl, layer),
         rel: REL.styles,
@@ -327,5 +350,112 @@ export function tileJson(baseUrl: string, layer: CachedLayer, query = ""): Recor
         maxzoom: max,
       },
     ],
+  };
+}
+
+/** The `.../map/tiles` list of an imagery raster (D-105). */
+export function mapTilesetsList(baseUrl: string, layer: CachedLayer): Record<string, unknown> {
+  return {
+    links: [
+      { href: mapTilesetsUrl(baseUrl, layer), rel: "self", type: MEDIA.json },
+      {
+        href: collectionUrl(baseUrl, layer),
+        rel: REL.geodata,
+        type: MEDIA.json,
+        title: layer.title,
+      },
+    ] satisfies Link[],
+    tilesets: [
+      {
+        title: `${layer.title} (WebMercatorQuad)`,
+        dataType: "map",
+        crs: EPSG_3857,
+        tileMatrixSetURI: WEB_MERCATOR_QUAD_URI,
+        links: [
+          {
+            href: mapTilesetUrl(baseUrl, layer),
+            rel: "self",
+            type: MEDIA.json,
+            title: "Tileset metadata",
+          },
+          tilingSchemeLink(baseUrl),
+        ] satisfies Link[],
+      },
+    ],
+  };
+}
+
+/**
+ * Map tileset metadata of an imagery raster (TMS 2.0 JSON). The tiles are
+ * WebP (D-102); each tile answer carries the type its build holds.
+ */
+export function mapTileset(baseUrl: string, layer: CachedLayer): Record<string, unknown> {
+  const { min, max } = zoomRange(layer);
+  const [w, s, e, n] = bounds(layer);
+  const box = { lowerLeft: [w, s], upperRight: [e, n], crs: CRS84 };
+  const self = mapTilesetUrl(baseUrl, layer);
+  return {
+    title: layer.title,
+    ...optional("description", layer.description),
+    ...optional("attribution", layer.attribution),
+    ...optional("license", layer.licence),
+    dataType: "map",
+    crs: EPSG_3857,
+    tileMatrixSetURI: WEB_MERCATOR_QUAD_URI,
+    mediaTypes: [RASTER_TILE_FORMATS[rasterTileFormat(layer)]],
+    tileMatrixSetLimits: tileMatrixSetLimits(servedExtent(layer), min, max),
+    boundingBox: box,
+    centerPoint: { coordinates: center(layer), crs: CRS84, tileMatrix: String(min) },
+    links: [
+      { href: self, rel: "self", type: MEDIA.json, title: "Tileset metadata" },
+      { href: `${self}?f=tilejson`, rel: "alternate", type: MEDIA.tilejson, title: "TileJSON" },
+      tilingSchemeLink(baseUrl),
+      {
+        href: collectionUrl(baseUrl, layer),
+        rel: REL.geodata,
+        type: MEDIA.json,
+        title: layer.title,
+      },
+      {
+        href: `${self}/{tileMatrix}/{tileRow}/{tileCol}`,
+        rel: "item",
+        type: RASTER_TILE_FORMATS[rasterTileFormat(layer)],
+        templated: true,
+        title: "Map tiles",
+      },
+    ] satisfies Link[],
+  };
+}
+
+/**
+ * TileJSON 3.0.0 of a raster layer: imagery's map tiles on /ogc, or a data
+ * raster's encoded tiles on /pub with the encoding as kartaCMS extras
+ * (`karta:encoding`, D-103). `tiles` is the URL template, credentials included.
+ */
+export function rasterTileJson(layer: CachedLayer, tiles: string): Record<string, unknown> {
+  const { min, max } = zoomRange(layer);
+  const encoding = rasterServe(layer) === "dem" ? layer.build?.encoding : undefined;
+  return {
+    tilejson: "3.0.0",
+    name: layer.title,
+    ...optional("description", layer.description),
+    ...optional("attribution", layer.attribution),
+    scheme: "xyz",
+    tiles: [tiles],
+    minzoom: min,
+    maxzoom: max,
+    bounds: bounds(layer),
+    center: [...center(layer), min],
+    format: rasterTileFormat(layer),
+    ...(encoding
+      ? {
+          "karta:tileEncoding": "dem",
+          "karta:encoding": {
+            scale: encoding.scale,
+            offset: encoding.offset,
+            ...demFactors(encoding),
+          },
+        }
+      : {}),
   };
 }

@@ -9,7 +9,8 @@ import { ApiError, apiErrorResponse } from "../errors.js";
 import { isExportable } from "../exports/access.js";
 import { jobToJson } from "../jobs/service.js";
 import type { PermissionService } from "../permissions/service.js";
-import type { Layer, LayerRegistry } from "../registry/layers.js";
+import type { Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
+import { RasterSettings } from "../registry/raster.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
 
 const RegisterBody = z.strictObject({
@@ -53,6 +54,9 @@ const PublishBody = z.strictObject({
   dropRowRules: z.boolean().optional(),
   wholeLayerRead: z.array(z.uuid()).max(1000).optional(),
 });
+
+/** Reprocess of a raster layer (D-103): the settings, checked against its inspection. */
+const ReprocessBody = z.strictObject({ settings: RasterSettings });
 
 const PermissionBody = z.strictObject({
   // Checked against the layer's attributes by validateRowRule (invalid_row_rule).
@@ -154,16 +158,28 @@ export function layerRoutes(
   /**
    * Layer JSON with `remote` for remote layers (D-091): the source for admins,
    * only the protocol and the proxy flag for others. Never the secret (D-093).
+   * An uploaded raster has `build`: its current build's tile encoding, value
+   * encoding and file sizes (D-102, D-103); `raster` is the row's own column.
    */
   async function withRemote<T extends Layer>(
     layers: T[],
     admin: boolean,
-  ): Promise<(ReturnType<typeof layerJson<T>> & { remote?: ReturnType<typeof remoteJson> })[]> {
+  ): Promise<
+    (ReturnType<typeof layerJson<T>> & {
+      remote?: ReturnType<typeof remoteJson>;
+      build?: RasterBuildJson | null;
+    })[]
+  > {
     const ids = layers.filter((l) => l.sourceType === "remote").map((l) => l.id);
     const rows = remote && ids.length > 0 ? await remote.forLayers(ids) : new Map();
+    const rasters = layers.some((l) => l.kind === "raster" && l.sourceType === "upload")
+      ? await registry.rasterBuilds(layers)
+      : new Map<string, RasterBuildJson>();
     return layers.map((l) => {
       const row = rows.get(l.id);
-      return row ? { ...layerJson(l), remote: remoteJson(row, admin) } : layerJson(l);
+      const json = row ? { ...layerJson(l), remote: remoteJson(row, admin) } : layerJson(l);
+      if (l.kind !== "raster" || l.sourceType !== "upload") return json;
+      return { ...json, build: rasters.get(l.id) ?? null };
     });
   }
   const one = async <T extends Layer>(layer: T, admin: boolean) => {
@@ -369,6 +385,17 @@ export function layerRoutes(
     if (!c.var.user.isAdmin) return c.json(adminRequired("change permissions"), 403);
     await permissions.remove(c.req.param("id"), c.req.param("roleId"));
     return c.body(null, 204);
+  });
+
+  // Reprocess an uploaded raster with new settings (D-103), admins only.
+  routes.post("/layers/:id/reprocess", async (c) => {
+    if (!c.var.user.isAdmin) return c.json(adminRequired("reprocess rasters"), 403);
+    const body = ReprocessBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) {
+      return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
+    }
+    const job = await registry.reprocess(c.req.param("id"), body.data.settings, c.var.user.id);
+    return c.json({ job: jobToJson(job) }, 202);
   });
 
   // The layer's builds and the build job to show. Admins only, like the cache.

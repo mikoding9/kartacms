@@ -3,6 +3,7 @@ import { DatabaseError } from "pg";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { ApiError } from "../errors.js";
 import {
   type DbOrTx,
   type JobJson,
@@ -13,6 +14,7 @@ import {
 import { dropRowRules, type RowRuleDrop } from "../permissions/drop.js";
 import { RegistryError, type RegistryStatus } from "./errors.js";
 import { listSourceTables, type SourceTable } from "./introspect.js";
+import { jobSettings, type RasterSettingsInput, rasterSettingsProblems } from "./raster.js";
 import { allStartingStyles } from "./starting-styles.js";
 
 export type Layer = typeof schema.layers.$inferSelect;
@@ -76,7 +78,13 @@ export interface LayerCacheStats {
 export interface BuildJson {
   id: string;
   format: "pmtiles" | "cog";
+  /** The PMTiles file, or a raster build's COG (D-102). */
   size: number;
+  /** A raster build's display tiles (D-102); null for vector builds. */
+  tilesSize: number | null;
+  tileEncoding: "image" | "dem" | null;
+  /** dem only (D-103). */
+  encoding: schema.DemEncoding | null;
   minZoom: number;
   maxZoom: number;
   bounds: number[] | null;
@@ -90,10 +98,22 @@ export interface LayerBuilds {
   builds: BuildJson[];
   currentBuildId: string | null;
   /**
-   * The newest vector_tile_build of the layer that is queued or running; else
-   * the newest one if it failed or was cancelled after the newest build; else null.
+   * The newest build job of the layer (vector_tile_build, or raster_build for
+   * a raster) that is queued or running; else the newest one if it failed or
+   * was cancelled after the newest build; else null.
    */
   activeJob: JobJson | null;
+}
+
+/** A raster layer's current build, for the layer JSON (D-102, D-103). */
+export interface RasterBuildJson {
+  id: string;
+  tileEncoding: "image" | "dem";
+  encoding: schema.DemEncoding | null;
+  minZoom: number;
+  maxZoom: number;
+  /** Bytes of the COG and of the display tiles. */
+  sizes: { cog: number; tiles: number | null };
 }
 
 /** The build list's length. */
@@ -115,6 +135,18 @@ export function buildZoomLimits(layer: Pick<Layer, "minZoom" | "maxZoom">): {
     default: Math.max(layer.minZoom, Math.min(layer.maxZoom, DEFAULT_BUILD_MAX_ZOOM)),
   };
 }
+
+/** An uploaded raster: always published, served by kind (D-105). */
+export const isUploadedRaster = (layer: Pick<Layer, "kind" | "sourceType">): boolean =>
+  layer.kind === "raster" && layer.sourceType === "upload";
+
+/** The 409 of a mode change or action a raster layer does not have (D-105). */
+const rasterAlwaysPublished = () =>
+  new RegistryError(
+    409,
+    "raster_always_published",
+    "A raster layer is always published: it has no live or cached mode. Use Reprocess to rebuild it.",
+  );
 
 /** Vector layers from a table or an upload can be published, like cached (D-077). */
 export const isPublishable = (layer: Pick<Layer, "kind" | "sourceType">): boolean =>
@@ -157,6 +189,13 @@ export interface LayerRegistry {
     userId?: string | null,
   ): Promise<JobRow>;
   builds(id: string): Promise<LayerBuilds>;
+  /** Current builds of uploaded raster layers, by layer id, for the layer JSON. */
+  rasterBuilds(layers: readonly Layer[]): Promise<Map<string, RasterBuildJson>>;
+  /**
+   * Records a raster_build of an uploaded raster layer with new settings
+   * (D-103), checked against its inspection. 409 while one is unfinished.
+   */
+  reprocess(id: string, settings: RasterSettingsInput, userId?: string | null): Promise<JobRow>;
 }
 
 /** Makes a URL-safe slug: lower case ASCII letters, digits and dashes. */
@@ -317,6 +356,13 @@ export function createLayerRegistry(
       const title = changes.title?.trim();
       if (changes.title !== undefined && !title) {
         throw new RegistryError(400, "invalid_title", "The title cannot be empty.");
+      }
+      if (
+        isUploadedRaster(current) &&
+        changes.mode !== undefined &&
+        changes.mode !== current.mode
+      ) {
+        throw rasterAlwaysPublished();
       }
       if (changes.mode === "published" && current.mode !== "published") {
         throw new RegistryError(
@@ -517,13 +563,15 @@ export function createLayerRegistry(
     },
 
     async emptyCache(id, userId = null) {
-      await get(id);
+      // A raster's tiles are in its build, never in the tile cache (D-105).
+      if (isUploadedRaster(await get(id))) throw rasterAlwaysPublished();
       const { job, created } = await db.transaction((tx) => recordPurge(tx, id, "all", userId));
       return created ? options.jobs.enqueue(job) : job;
     },
 
     async publish(id, publishOptions = {}, userId = null) {
       const layer = await get(id);
+      if (isUploadedRaster(layer)) throw rasterAlwaysPublished();
       if (!isPublishable(layer)) {
         throw new RegistryError(
           400,
@@ -589,7 +637,8 @@ export function createLayerRegistry(
         .where(eq(schema.builds.layerId, id))
         .orderBy(desc(schema.builds.createdAt), desc(schema.builds.id))
         .limit(BUILD_LIST_LIMIT);
-      const buildJobs = and(eq(schema.jobs.type, "vector_tile_build"), eq(schema.jobs.layerId, id));
+      const jobType = isUploadedRaster(layer) ? "raster_build" : "vector_tile_build";
+      const buildJobs = and(eq(schema.jobs.type, jobType), eq(schema.jobs.layerId, id));
       const [running] = await db
         .select()
         .from(schema.jobs)
@@ -620,6 +669,9 @@ export function createLayerRegistry(
           id: b.id,
           format: b.format,
           size: b.size,
+          tilesSize: b.tilesSize,
+          tileEncoding: b.tileEncoding,
+          encoding: b.encoding,
           minZoom: b.minZoom,
           maxZoom: b.maxZoom,
           bounds: b.bounds,
@@ -630,6 +682,102 @@ export function createLayerRegistry(
         currentBuildId: layer.currentBuildId,
         activeJob: activeJob ? jobToJson(activeJob) : null,
       };
+    },
+
+    async rasterBuilds(layers) {
+      const ids = layers.flatMap((l) =>
+        isUploadedRaster(l) && l.currentBuildId ? [l.currentBuildId] : [],
+      );
+      if (ids.length === 0) return new Map();
+      const rows = await db
+        .select({
+          id: schema.builds.id,
+          layerId: schema.builds.layerId,
+          size: schema.builds.size,
+          tilesSize: schema.builds.tilesSize,
+          tileEncoding: schema.builds.tileEncoding,
+          encoding: schema.builds.encoding,
+          minZoom: schema.builds.minZoom,
+          maxZoom: schema.builds.maxZoom,
+        })
+        .from(schema.builds)
+        .where(inArray(schema.builds.id, ids));
+      const result = new Map<string, RasterBuildJson>();
+      for (const b of rows) {
+        if (!b.layerId || !b.tileEncoding) continue;
+        result.set(b.layerId, {
+          id: b.id,
+          tileEncoding: b.tileEncoding,
+          encoding: b.encoding ?? null,
+          minZoom: b.minZoom,
+          maxZoom: b.maxZoom,
+          sizes: { cog: b.size, tiles: b.tilesSize ?? null },
+        });
+      }
+      return result;
+    },
+
+    async reprocess(id, settings, userId = null) {
+      const layer = await get(id);
+      if (!isUploadedRaster(layer)) {
+        throw new RegistryError(
+          409,
+          "not_raster",
+          "Only an uploaded raster layer can be reprocessed.",
+        );
+      }
+      const problems = rasterSettingsProblems(settings, layer.raster);
+      if (problems.length > 0) {
+        throw new ApiError(
+          400,
+          "invalid_settings",
+          `The settings do not fit this raster:\n${problems.map((p) => `- ${p}`).join("\n")}`,
+          { problems },
+        );
+      }
+      const job = await db.transaction(async (tx) => {
+        // Serialises reprocesses of the layer, so two at once record one job.
+        const [locked] = await tx
+          .select({ uploadId: schema.layers.uploadId })
+          .from(schema.layers)
+          .where(eq(schema.layers.id, id))
+          .for("update");
+        if (!locked) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        if (!locked.uploadId) {
+          throw new RegistryError(
+            409,
+            "no_upload",
+            "The raster's upload is gone, so it cannot be processed again.",
+          );
+        }
+        const [unfinished] = await tx
+          .select({ id: schema.jobs.id })
+          .from(schema.jobs)
+          .where(
+            and(
+              eq(schema.jobs.type, "raster_build"),
+              eq(schema.jobs.layerId, id),
+              inArray(schema.jobs.status, ["queued", "running"]),
+            ),
+          )
+          .limit(1);
+        if (unfinished) {
+          throw new RegistryError(
+            409,
+            "build_active",
+            "A build of this raster is queued or running. Wait until it ends.",
+          );
+        }
+        return options.jobs.record(tx, {
+          type: "raster_build",
+          payload: { upload_id: locked.uploadId, layer_id: id, settings: jobSettings(settings) },
+          layerId: id,
+          uploadId: locked.uploadId,
+          createdBy: userId,
+        });
+      });
+      // After commit (D-061). A failure is recorded on the job, which can be retried.
+      return options.jobs.enqueue(job);
     },
   };
 }

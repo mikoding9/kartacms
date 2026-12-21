@@ -24,6 +24,12 @@ export interface ValidationContext {
   /** Raster layers take raster style layers only (D-095). Default vector. */
   kind?: "vector" | "raster" | undefined;
   /**
+   * An uploaded raster's tiles (D-103): `dem` takes `color-relief` and
+   * `hillshade` layers on a raster-dem source (D-104); `image` (the default
+   * for rasters) takes `raster` layers.
+   */
+  tileEncoding?: "image" | "dem" | null | undefined;
+  /**
    * A vector remote layer's source layers (D-091): each style layer names one
    * of them as `source-layer`. Absent for kartaCMS's own layers, which may not.
    */
@@ -40,7 +46,6 @@ export type StyleValidation =
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Checks a style an admin sent; the problems read like `layers[2].paint.fill-color: ...`. */
 /** The paint properties a raster style layer may set (D-095). */
 export const RASTER_PAINT = new Set([
   "raster-opacity",
@@ -52,6 +57,23 @@ export const RASTER_PAINT = new Set([
   "raster-resampling",
 ]);
 
+/** The paint properties of a data raster's style layers (D-104). */
+export const DEM_PAINT: Readonly<Record<string, ReadonlySet<string>>> = {
+  "color-relief": new Set(["color-relief-color", "color-relief-opacity", "resampling"]),
+  hillshade: new Set([
+    "hillshade-illumination-direction",
+    "hillshade-illumination-altitude",
+    "hillshade-illumination-anchor",
+    "hillshade-exaggeration",
+    "hillshade-shadow-color",
+    "hillshade-highlight-color",
+    "hillshade-accent-color",
+    "hillshade-method",
+    "resampling",
+  ]),
+};
+
+/** Checks a style an admin sent; the problems read like `layers[2].paint.fill-color: ...`. */
 export function validateLayerStyle(spec: unknown, ctx: ValidationContext): StyleValidation {
   const problems = shapeProblems(spec, ctx);
   if (problems.length > 0) return { ok: false, problems: problems.slice(0, MAX_PROBLEMS) };
@@ -60,12 +82,24 @@ export function validateLayerStyle(spec: unknown, ctx: ValidationContext): Style
   const sourceId = `${KARTA_PREFIX}${ctx.slug}`;
   const prefix = `${sourceId}:`;
   const raster = ctx.kind === "raster";
+  const tiles = ["https://karta.invalid/{z}/{x}/{y}"];
   const wrapped: StyleSpecification = {
     version: 8,
     sources: {
-      [sourceId]: raster
-        ? { type: "raster", tiles: ["https://karta.invalid/{z}/{x}/{y}"], tileSize: 256 }
-        : { type: "vector", tiles: ["https://karta.invalid/{z}/{x}/{y}"] },
+      [sourceId]: !raster
+        ? { type: "vector", tiles }
+        : ctx.tileEncoding === "dem"
+          ? {
+              type: "raster-dem",
+              tiles,
+              tileSize: 256,
+              encoding: "custom",
+              redFactor: 65536,
+              greenFactor: 256,
+              blueFactor: 1,
+              baseShift: 0,
+            }
+          : { type: "raster", tiles, tileSize: 256 },
     },
     ...(ctx.sprites.length > 0 ? { sprite: ctx.sprites } : {}),
     glyphs: ctx.glyphs,
@@ -139,7 +173,9 @@ function shapeProblems(spec: unknown, ctx: ValidationContext): string[] {
     if ("source" in layer) {
       problems.push(`layers[${i}].source: not allowed; kartaCMS adds the layer's own source.`);
     }
-    if (ctx.kind === "raster") problems.push(...rasterProblems(layer, i));
+    if (ctx.kind === "raster" && ctx.tileEncoding === "dem") {
+      problems.push(...demProblems(layer, i));
+    } else if (ctx.kind === "raster") problems.push(...rasterProblems(layer, i));
     else if (ctx.sourceLayers && layer.type !== "background") {
       const sl = layer["source-layer"];
       if (typeof sl !== "string" || !ctx.sourceLayers.includes(sl)) {
@@ -168,6 +204,53 @@ function rasterProblems(layer: Record<string, unknown>, i: number): string[] {
   if (layer.paint !== undefined && isObject(layer.paint)) {
     for (const key of Object.keys(layer.paint)) {
       if (!RASTER_PAINT.has(key)) problems.push(`layers[${i}].paint.${key}: not allowed here.`);
+    }
+  }
+  if (layer.layout !== undefined && isObject(layer.layout)) {
+    for (const key of Object.keys(layer.layout)) {
+      if (key !== "visibility") problems.push(`layers[${i}].layout.${key}: not allowed here.`);
+    }
+  }
+  return problems;
+}
+
+/** Whether a value holds the `["elevation"]` expression somewhere. */
+function usesElevation(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  if (value.length === 1 && value[0] === "elevation") return true;
+  return value.some(usesElevation);
+}
+
+/**
+ * A data raster's style layers (D-104): `color-relief` and `hillshade` with
+ * their paint properties, and visibility. A colour ramp reads `["elevation"]`,
+ * the decoded value.
+ */
+function demProblems(layer: Record<string, unknown>, i: number): string[] {
+  const problems: string[] = [];
+  const allowed = typeof layer.type === "string" ? DEM_PAINT[layer.type] : undefined;
+  if (!allowed) {
+    problems.push(
+      `layers[${i}].type: a data raster's style has only "color-relief" and "hillshade" layers.`,
+    );
+  }
+  if ("source-layer" in layer) {
+    problems.push(`layers[${i}].source-layer: not allowed on a raster layer.`);
+  }
+  if (allowed && layer.paint !== undefined && isObject(layer.paint)) {
+    for (const key of Object.keys(layer.paint)) {
+      if (!allowed.has(key)) problems.push(`layers[${i}].paint.${key}: not allowed here.`);
+    }
+    const color = layer.paint["color-relief-color"];
+    if (Array.isArray(color) && color[0] === "step") {
+      // MapLibre draws colour relief only from an interpolation over the value.
+      problems.push(
+        `layers[${i}].paint.color-relief-color: use "interpolate" over ["elevation"]; MapLibre draws nothing with "step".`,
+      );
+    } else if (Array.isArray(color) && !usesElevation(color)) {
+      problems.push(
+        `layers[${i}].paint.color-relief-color: a colour ramp must read ["elevation"], the raster's value.`,
+      );
     }
   }
   if (layer.layout !== undefined && isObject(layer.layout)) {

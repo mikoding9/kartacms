@@ -29,6 +29,11 @@ import { MEDIA } from "../ogc/links.js";
 import { openApiDocument } from "../ogc/openapi.js";
 import {
   collection,
+  isMapCollection,
+  mapTileset,
+  mapTilesetsList,
+  mapTilesetUrl,
+  rasterTileJson,
   stylesList,
   tileJson,
   tileset,
@@ -38,6 +43,7 @@ import {
 import { MAX_TILE_MATRIX, WEB_MERCATOR_QUAD_ID, webMercatorQuad } from "../ogc/tms.js";
 import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
+import { mapTilesUrl, rasterSource } from "../styles/raster.js";
 import {
   canReadLayer,
   isPublicRead,
@@ -45,7 +51,9 @@ import {
   mapFromQuery,
   tileCacheControl,
 } from "../tiles/access.js";
+import type { RasterTileReader } from "../tiles/pmtiles.js";
 import { credentialQuery } from "../tiles/query.js";
+import { rasterServe, rasterTileAnswer, rasterTileFormat } from "../tiles/raster.js";
 import type { TileCaller, TileCatalog, TileService, TileTokenService } from "../tiles/types.js";
 
 /** The catalog parts the styles need beside the tile path's. */
@@ -69,6 +77,11 @@ export interface OgcDeps {
   catalog: OgcCatalog;
   /** Live or cached by the layer's mode (src/tiles/cached.ts). */
   tiles: TileService;
+  /**
+   * Imagery rasters' map tiles, from the build's display tiles (D-102, D-105).
+   * Without it, map tiles answer 404.
+   */
+  rasterTiles?: RasterTileReader | undefined;
   tokens: TileTokenService;
   /** Public URL of /ogc, e.g. http://localhost:5173/ogc, no trailing slash. */
   baseUrl: string;
@@ -214,16 +227,23 @@ export function ogcRoutes(deps: OgcDeps): Hono {
 
   /**
    * The layer named in the path, if the caller may read it, directly or
-   * through the map named by `?map=`; else a 401 or 404 response.
+   * through the map named by `?map=`; else a 401 or 404 response. `as`
+   * narrows it to vector collections or to map (imagery) collections: a
+   * raster at a vector address, and the other way round, is not found.
    */
-  async function readableLayer(c: Context): Promise<Readable | Response> {
+  async function readableLayer(
+    c: Context,
+    as: "any" | "vector" | "map" = "any",
+  ): Promise<Readable | Response> {
     const who = await caller(c);
     if (who instanceof Response) return who;
     const layer = await deps.catalog.layerBySlug(c.req.param("collectionId") ?? "");
     const snapshot = await deps.catalog.current();
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
     // Remote layers are not OGC collections: /ogc neither lists nor serves them (D-091).
-    if (!layer || layer.sourceType === "remote") return notFound(c);
+    if (!layer || !isOgcCollection(layer)) return notFound(c);
+    if (as === "vector" && layer.kind !== "vector") return notFound(c);
+    if (as === "map" && !isMapCollection(layer)) return notFound(c);
     const access = layerAccess(who, layer, via, snapshot);
     if (!access.read) return notFound(c);
     return { layer, via, rowFilter: access.rowFilter };
@@ -273,7 +293,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     // A map token or key also sees its map's layers; ?map= is not applied here (D-071).
     // Remote layers are not OGC collections (D-091).
     const layers = [...snapshot.layersBySlug.values()]
-      .filter((l) => l.sourceType !== "remote" && canReadLayer(who, l, undefined, snapshot))
+      .filter((l) => isOgcCollection(l) && canReadLayer(who, l, undefined, snapshot))
       .sort((a, b) => a.slug.localeCompare(b.slug));
     // The list depends on who asks.
     c.header("Cache-Control", "private, no-cache");
@@ -402,32 +422,30 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   });
 
   ogc.get("/collections/:collectionId/tiles", async (c) => {
-    const read = await readableLayer(c);
+    const read = await readableLayer(c, "vector");
     if (read instanceof Response) return read;
     layerHeaders(c, read);
     return c.json(tilesetsList(base, read.layer));
   });
 
+  /** Whether the tileset is asked for as TileJSON (`f=tilejson` or Accept), or a 400. */
+  function wantsTileJson(c: Context): boolean | Response {
+    const f = c.req.query("f");
+    if (f === undefined) {
+      const accept = c.req.header("Accept");
+      return acceptQ(accept, MEDIA.tilejson) > acceptQ(accept, MEDIA.json);
+    }
+    if (f === "json" || f === "tilejson") return f === "tilejson";
+    return exception(c, 400, "InvalidParameterValue", `Unsupported f=${f}; use json or tilejson.`);
+  }
+
   ogc.get("/collections/:collectionId/tiles/:tileMatrixSetId", async (c) => {
-    const read = await readableLayer(c);
+    const read = await readableLayer(c, "vector");
     if (read instanceof Response) return read;
     const { layer, via } = read;
     if (c.req.param("tileMatrixSetId") !== WEB_MERCATOR_QUAD_ID) return notFound(c);
-    const f = c.req.query("f");
-    let asTileJson: boolean;
-    if (f === undefined) {
-      const accept = c.req.header("Accept");
-      asTileJson = acceptQ(accept, MEDIA.tilejson) > acceptQ(accept, MEDIA.json);
-    } else if (f === "json" || f === "tilejson") {
-      asTileJson = f === "tilejson";
-    } else {
-      return exception(
-        c,
-        400,
-        "InvalidParameterValue",
-        `Unsupported f=${f}; use json or tilejson.`,
-      );
-    }
+    const asTileJson = wantsTileJson(c);
+    if (asTileJson instanceof Response) return asTileJson;
     layerHeaders(c, read);
     c.header("Vary", "Accept", { append: true });
     if (!asTileJson) return c.json(tileset(base, layer));
@@ -465,13 +483,16 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       ?.find((s) => s.id === c.req.param("styleId"));
     if (!style) return notFound(c);
     // Only query credentials are echoed into the tile URL, as in TileJSON.
-    const tilesUrl =
-      `${base}/collections/${encodeURIComponent(layer.slug)}/tiles/${WEB_MERCATOR_QUAD_ID}/{z}/{y}/{x}` +
-      echo(c, via);
+    const query = echo(c, via);
+    const map = isMapCollection(layer);
+    const tilesUrl = map
+      ? mapTilesUrl(base, layer.slug, query)
+      : `${base}/collections/${encodeURIComponent(layer.slug)}/tiles/${WEB_MERCATOR_QUAD_ID}/{z}/{y}/{x}${query}`;
+    const source = map ? rasterSource(layer, tilesUrl) : undefined;
     const document = assembleStyle({
       name: `${layer.title}: ${style.name}`,
       base: { kind: "none", reason: "not_requested" },
-      layers: [{ layer, spec: style.spec, tilesUrl }],
+      layers: [{ layer, spec: style.spec, tilesUrl, ...(source ? { source } : {}) }],
       assets: styleAssets(snapshot, {
         pubBaseUrl: deps.pubBaseUrl,
         bundledFonts: deps.bundledFonts,
@@ -484,7 +505,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   ogc.get(
     "/collections/:collectionId/tiles/:tileMatrixSetId/:tileMatrix/:tileRow/:tileCol",
     async (c) => {
-      const read = await readableLayer(c);
+      const read = await readableLayer(c, "vector");
       if (read instanceof Response) return read;
       const { layer, via, rowFilter } = read;
       if (c.req.param("tileMatrixSetId") !== WEB_MERCATOR_QUAD_ID) return notFound(c);
@@ -563,5 +584,87 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     },
   );
 
+  // Map tiles of imagery rasters (OGC API Tiles, D-105): the tileset list,
+  // the tileset metadata (or TileJSON) and the tiles, read by range from the
+  // build's display tiles (D-079, D-102).
+  ogc.get("/collections/:collectionId/map/tiles", async (c) => {
+    const read = await readableLayer(c, "map");
+    if (read instanceof Response) return read;
+    layerHeaders(c, read);
+    return c.json(mapTilesetsList(base, read.layer));
+  });
+
+  ogc.get("/collections/:collectionId/map/tiles/:tileMatrixSetId", async (c) => {
+    const read = await readableLayer(c, "map");
+    if (read instanceof Response) return read;
+    const { layer, via } = read;
+    if (c.req.param("tileMatrixSetId") !== WEB_MERCATOR_QUAD_ID) return notFound(c);
+    const asTileJson = wantsTileJson(c);
+    if (asTileJson instanceof Response) return asTileJson;
+    layerHeaders(c, read);
+    c.header("Vary", "Accept", { append: true });
+    if (!asTileJson) return c.json(mapTileset(base, layer));
+    const tiles = `${mapTilesetUrl(base, layer)}/{z}/{y}/{x}${echo(c, via)}`;
+    return c.json(rasterTileJson(layer, tiles), 200, { "Content-Type": MEDIA.tilejson });
+  });
+
+  ogc.get(
+    "/collections/:collectionId/map/tiles/:tileMatrixSetId/:tileMatrix/:tileRow/:tileCol",
+    async (c) => {
+      const read = await readableLayer(c, "map");
+      if (read instanceof Response) return read;
+      const { layer, via } = read;
+      if (c.req.param("tileMatrixSetId") !== WEB_MERCATOR_QUAD_ID) return notFound(c);
+      const f = c.req.query("f");
+      const format = rasterTileFormat(layer);
+      if (f !== undefined && f !== format) {
+        return exception(
+          c,
+          400,
+          "InvalidParameterValue",
+          `Unsupported f=${f}; this layer's map tiles are ${format}.`,
+        );
+      }
+      const z = pathInteger(c.req.param("tileMatrix"));
+      const y = pathInteger(c.req.param("tileRow"));
+      const x = pathInteger(c.req.param("tileCol"));
+      if (z === undefined || y === undefined || x === undefined) {
+        return exception(
+          c,
+          400,
+          "InvalidParameterValue",
+          "tileMatrix, tileRow and tileCol must be non-negative integers.",
+        );
+      }
+      const zooms = zoomRange(layer);
+      const n = 2 ** Math.min(z, MAX_TILE_MATRIX);
+      if (z > MAX_TILE_MATRIX || z < zooms.min || z > zooms.max || y >= n || x >= n) {
+        return exception(
+          c,
+          404,
+          "NotFound",
+          "The tile is outside the tileset's tile matrix set limits.",
+        );
+      }
+      const tile = await deps.rasterTiles?.(layer, z, x, y, c.req.header("If-None-Match"));
+      // A tile the build does not hold is 404 (D-079).
+      if (!tile) return exception(c, 404, "NotFound", "The tileset has no such tile.");
+      const answer = rasterTileAnswer(tile, layer, via);
+      if (answer.body === null) return c.body(null, 304, answer.headers);
+      return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, answer.headers);
+    },
+  );
+
   return ogc;
+}
+
+/**
+ * Whether the layer is an OGC collection: vector layers and imagery rasters.
+ * Remote layers are not (D-091), nor data rasters, whose tiles hold encoded
+ * values, not a standard map (D-105).
+ */
+export function isOgcCollection(layer: CachedLayer): boolean {
+  if (layer.sourceType === "remote") return false;
+  if (layer.kind === "raster") return rasterServe(layer) === "imagery";
+  return true;
 }

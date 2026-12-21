@@ -11,7 +11,43 @@ export type UploadRow = typeof schema.uploads.$inferSelect;
 type Layer = typeof schema.layers.$inferSelect;
 
 /** Formats vector ingest accepts (D-059). The worker checks the real format. */
-export const UPLOAD_EXTENSIONS = [".gpkg", ".geojson", ".json", ".fgb", ".zip"] as const;
+export const VECTOR_EXTENSIONS = [".gpkg", ".geojson", ".json", ".fgb", ".zip"] as const;
+/**
+ * Rasters (D-106): GeoTIFF (COG and BigTIFF included), JPEG 2000, ERDAS
+ * Imagine and ASCII Grid. A zip is vector unless completed as a raster. The
+ * worker checks the real driver.
+ */
+export const RASTER_EXTENSIONS = [".tif", ".tiff", ".jp2", ".img", ".asc"] as const;
+/** Every extension an upload may have. */
+export const UPLOAD_EXTENSIONS = [...VECTOR_EXTENSIONS, ...RASTER_EXTENSIONS] as const;
+
+/** What an upload is processed as: vector ingest, or a raster build (D-106). */
+export type UploadKind = "vector" | "raster";
+
+/**
+ * The kind of an upload, from its extension and the kind the panel asked
+ * for. A raster extension is always raster; a zip is raster only when asked;
+ * anything else is vector. A kind that does not fit the file is refused.
+ */
+export function uploadKind(filename: string, asked?: UploadKind | undefined): UploadKind {
+  const ext = extensionOf(filename);
+  const raster = (RASTER_EXTENSIONS as readonly string[]).includes(ext);
+  if (raster) {
+    if (asked === "vector") {
+      throw new ApiError(400, "invalid_kind", `A ${ext} file is a raster, not vector data.`);
+    }
+    return "raster";
+  }
+  if (ext === ".zip") return asked ?? "vector";
+  if (asked === "raster") {
+    throw new ApiError(
+      400,
+      "invalid_kind",
+      `A ${ext || "file without an extension"} is not a raster.`,
+    );
+  }
+  return "vector";
+}
 /** Files above this use a multipart upload (D-060). */
 export const MULTIPART_THRESHOLD = 64 * 1024 * 1024;
 /** Default part size (D-060); larger only when a file would need more than MAX_PARTS. */
@@ -26,7 +62,12 @@ export interface UploadSettings {
   maxBytes: number;
   multipartThreshold: number;
   partSize: number;
+  /** Every accepted extension: the vector ones, then the raster ones. */
   extensions: string[];
+  /** Vector data (D-059); `.zip` is here, and is a raster only when completed as one. */
+  vectorExtensions: string[];
+  /** Rasters (D-106). */
+  rasterExtensions: string[];
 }
 
 /** The upload as the API returns it: no storage key, no multipart id. */
@@ -153,13 +194,18 @@ export type CreatedUpload =
   | { upload: UploadJson; method: "multipart"; partSize: number; partCount: number };
 
 export interface UploadService {
-  settings(): UploadSettings & { extensions: string[] };
+  settings(): UploadSettings;
   create(input: NewUpload, userId: string | null): Promise<CreatedUpload>;
   signParts(id: string, partNumbers: number[]): Promise<{ partNumber: number; url: string }[]>;
+  /**
+   * Completes the upload and records its job: `vector_ingest`, or
+   * `raster_build` for a raster (by extension, or a zip with kind raster).
+   */
   complete(
     id: string,
     parts: { partNumber: number; etag: string }[] | undefined,
     userId: string | null,
+    kind?: UploadKind | undefined,
   ): Promise<{ upload: UploadJson; job: JobJson }>;
   abort(id: string): Promise<UploadJson>;
   list(): Promise<UploadJson[]>;
@@ -187,6 +233,8 @@ export function createUploadService(
     multipartThreshold: MULTIPART_THRESHOLD,
     partSize: PART_SIZE,
     extensions: [...UPLOAD_EXTENSIONS],
+    vectorExtensions: [...VECTOR_EXTENSIONS],
+    rasterExtensions: [...RASTER_EXTENSIONS],
   };
   const log = options.log ?? (() => {});
 
@@ -203,7 +251,12 @@ export function createUploadService(
   }
 
   return {
-    settings: () => ({ ...settings, extensions: [...settings.extensions] }),
+    settings: () => ({
+      ...settings,
+      extensions: [...settings.extensions],
+      vectorExtensions: [...settings.vectorExtensions],
+      rasterExtensions: [...settings.rasterExtensions],
+    }),
 
     async create(input, userId) {
       const plan = planUpload(input, settings);
@@ -278,9 +331,11 @@ export function createUploadService(
       );
     },
 
-    async complete(id, parts, userId) {
+    async complete(id, parts, userId, askedKind) {
       const upload = await load(id);
       if (upload.status !== "pending") throw notPending(upload);
+      // Checked before storage is touched: a wrong kind changes nothing.
+      const kind = uploadKind(upload.filename, askedKind);
 
       if (upload.multipartUploadId) {
         const count = partCountOf(upload);
@@ -343,12 +398,22 @@ export function createUploadService(
           .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
           .returning();
         if (!done) return undefined;
-        const job = await jobs.record(tx, {
-          type: "vector_ingest",
-          payload: { upload_id: id },
-          uploadId: id,
-          createdBy: userId,
-        });
+        // A raster is inspected and processed by one job; the worker creates
+        // the layer, published, when it completes (D-103, D-105).
+        const job =
+          kind === "raster"
+            ? await jobs.record(tx, {
+                type: "raster_build",
+                payload: { upload_id: id },
+                uploadId: id,
+                createdBy: userId,
+              })
+            : await jobs.record(tx, {
+                type: "vector_ingest",
+                payload: { upload_id: id },
+                uploadId: id,
+                createdBy: userId,
+              });
         return { done, job };
       });
       if (!recorded) throw notPending(await load(id));

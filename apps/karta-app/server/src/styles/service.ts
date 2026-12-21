@@ -187,6 +187,23 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     return options.success ? (options.data.sourceLayers ?? []) : [];
   }
 
+  /** An uploaded raster's current build: how its tiles hold pixels (D-103). */
+  async function rasterBuildOf(
+    tx: Db | Tx,
+    layer: Layer,
+  ): Promise<
+    { tileEncoding: "image" | "dem" | null; encoding: { offset: number } | null } | undefined
+  > {
+    if (layer.kind !== "raster" || layer.sourceType === "remote" || !layer.currentBuildId) {
+      return undefined;
+    }
+    const [build] = await tx
+      .select({ tileEncoding: schema.builds.tileEncoding, encoding: schema.builds.encoding })
+      .from(schema.builds)
+      .where(eq(schema.builds.id, layer.currentBuildId));
+    return build;
+  }
+
   /** Validates a spec against the style the layer would be assembled into. */
   async function checkSpec(layer: Layer, spec: unknown): Promise<unknown> {
     const sets = await db
@@ -197,6 +214,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     const result = validateLayerStyle(spec, {
       slug: layer.slug,
       kind: layer.kind,
+      tileEncoding: (await rasterBuildOf(db, layer))?.tileEncoding,
       sourceLayers: await sourceLayersOf(db, layer),
       sprites: sets.map((s) => ({ id: spriteId(s.slug), url: spriteUrl(pubBaseUrl, s) })),
       glyphs: glyphsUrl(pubBaseUrl),
@@ -245,6 +263,8 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
             : startingStyleFor({
                 kind: locked.kind,
                 geometryType: locked.geometryType,
+                build: await rasterBuildOf(tx, locked),
+                raster: locked.raster,
                 remote:
                   locked.sourceType === "remote"
                     ? { options: { sourceLayers: await sourceLayersOf(tx, locked) } }

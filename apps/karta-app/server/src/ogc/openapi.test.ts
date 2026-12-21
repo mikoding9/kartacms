@@ -25,6 +25,9 @@ const PATHS = [
   "/collections/{collectionId}/items/{featureId}",
   "/collections/{collectionId}/queryables",
   "/collections/{collectionId}/tiles/{tileMatrixSetId}/{tileMatrix}/{tileRow}/{tileCol}",
+  "/collections/{collectionId}/map/tiles",
+  "/collections/{collectionId}/map/tiles/{tileMatrixSetId}",
+  "/collections/{collectionId}/map/tiles/{tileMatrixSetId}/{tileMatrix}/{tileRow}/{tileCol}",
 ];
 
 describe("openApiDocument", () => {

@@ -24,6 +24,8 @@ const CompleteBody = z.strictObject({
     )
     .max(10_000)
     .optional(),
+  // D-106: a zip is vector unless the panel says raster; raster extensions are raster.
+  kind: z.enum(["vector", "raster"]).optional(),
 });
 
 const invalidBody = (error: z.ZodError) => ({
@@ -68,7 +70,9 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
     }
     const body = CompleteBody.safeParse(json);
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json(await uploads.complete(c.req.param("id"), body.data.parts, c.var.user.id));
+    return c.json(
+      await uploads.complete(c.req.param("id"), body.data.parts, c.var.user.id, body.data.kind),
+    );
   });
 
   routes.post("/uploads/:id/abort", async (c) =>

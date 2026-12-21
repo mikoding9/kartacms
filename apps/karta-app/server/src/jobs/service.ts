@@ -5,6 +5,7 @@ import type {
   ExportJob,
   GlyphBuildJob,
   NoopJob,
+  RasterBuildJob,
   SpriteBuildJob,
   TileCachePurgeJob,
   VectorIngestJob,
@@ -27,6 +28,7 @@ export interface JobPayloads {
   vector_tile_build: VectorTileBuildJob;
   cleanup: CleanupJob;
   export: ExportJob;
+  raster_build: RasterBuildJob;
 }
 export type JobType = keyof JobPayloads;
 export const JOB_TYPES = [
@@ -39,6 +41,7 @@ export const JOB_TYPES = [
   "vector_tile_build",
   "cleanup",
   "export",
+  "raster_build",
 ] as const;
 /** Housekeeping the system starts on its own; the jobs list hides them by default (D-076, D-081). */
 export const MAINTENANCE_JOB_TYPES: readonly JobType[] = ["tile_cache_purge", "cleanup"];

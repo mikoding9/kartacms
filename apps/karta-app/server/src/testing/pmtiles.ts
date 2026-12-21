@@ -50,6 +50,8 @@ export interface ArchiveOptions {
   internalCompression?: number;
   /** Entries per leaf directory; leaves are used when there are more tiles than this. */
   leafSize?: number;
+  /** The header's tile type: 1 MVT (the default), 2 png, 3 jpeg, 4 webp. */
+  tileType?: number;
 }
 
 /** Writes a PMTiles v3 archive: header, root, metadata, leaves, tile data. */
@@ -115,7 +117,7 @@ export function buildArchive(options: ArchiveOptions): Uint8Array {
   view.setUint8(96, 1);
   view.setUint8(97, internal);
   view.setUint8(98, options.tileCompression ?? Compression.none);
-  view.setUint8(99, 1);
+  view.setUint8(99, options.tileType ?? 1);
   view.setUint8(100, options.minZoom);
   view.setUint8(101, options.maxZoom);
   view.setInt32(102, -180e7, true);

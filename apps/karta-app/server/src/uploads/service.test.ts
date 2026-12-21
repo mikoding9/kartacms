@@ -7,8 +7,11 @@ import {
   PART_SIZE,
   partSizeFor,
   planUpload,
+  RASTER_EXTENSIONS,
   UPLOAD_EXTENSIONS,
   type UploadSettings,
+  uploadKind,
+  VECTOR_EXTENSIONS,
 } from "./service.js";
 
 const MiB = 1024 * 1024;
@@ -17,6 +20,8 @@ const settings: UploadSettings = {
   multipartThreshold: MULTIPART_THRESHOLD,
   partSize: PART_SIZE,
   extensions: [...UPLOAD_EXTENSIONS],
+  vectorExtensions: [...VECTOR_EXTENSIONS],
+  rasterExtensions: [...RASTER_EXTENSIONS],
 };
 
 function codeOf(run: () => unknown): string | undefined {
@@ -68,6 +73,30 @@ describe("extensionOf", () => {
     expect(extensionOf("A.GPKG")).toBe(".gpkg");
     expect(extensionOf("a.tar.zip")).toBe(".zip");
     expect(extensionOf("noext")).toBe("");
+  });
+});
+
+describe("uploadKind (D-106)", () => {
+  it("is raster by extension, and for a zip only when asked", () => {
+    for (const name of ["a.tif", "b.TIFF", "c.jp2", "d.img", "e.asc"]) {
+      expect(uploadKind(name)).toBe("raster");
+      expect(uploadKind(name, "raster")).toBe("raster");
+    }
+    expect(uploadKind("f.zip")).toBe("vector");
+    expect(uploadKind("f.zip", "vector")).toBe("vector");
+    expect(uploadKind("f.zip", "raster")).toBe("raster");
+    expect(uploadKind("g.gpkg")).toBe("vector");
+  });
+
+  it("refuses a kind that does not fit the file", () => {
+    expect(codeOf(() => uploadKind("a.tif", "vector"))).toBe("400 invalid_kind");
+    expect(codeOf(() => uploadKind("g.gpkg", "raster"))).toBe("400 invalid_kind");
+  });
+
+  it("accepts raster files for upload", () => {
+    const plan = planUpload({ filename: "dem.tif", size: 10, contentType: "image/tiff" }, settings);
+    expect(plan.storageName).toBe("dem.tif");
+    expect(settings.extensions).toEqual([...VECTOR_EXTENSIONS, ...RASTER_EXTENSIONS]);
   });
 });
 

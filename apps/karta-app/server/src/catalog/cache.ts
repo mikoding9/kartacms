@@ -43,13 +43,22 @@ export interface CachedRemote {
 /** The build a published layer serves (D-079). */
 export interface CachedBuild {
   id: string;
-  /** Relative to the storage prefix: builds/<layer id>/<build id>.pmtiles. */
+  /**
+   * Relative to the storage prefix: builds/<layer id>/<build id>.pmtiles, or
+   * for a raster build the COG, builds/<layer id>/<build id>.tif (D-102).
+   */
   storageKey: string;
   format: "pmtiles" | "cog";
   minZoom: number;
   maxZoom: number;
   /** [west, south, east, north] in WGS84, from the file's header; null if unknown. */
   bounds: [number, number, number, number] | null;
+  /** A raster build's display tiles, builds/<layer id>/<build id>.pmtiles (D-102). */
+  tilesKey?: string | null | undefined;
+  /** A raster build's tiles: imagery, or values encoded as raster-dem (D-103). */
+  tileEncoding?: "image" | "dem" | null | undefined;
+  /** dem only: value = code * scale + offset, code 0 is nodata (D-103). */
+  encoding?: schema.DemEncoding | null | undefined;
 }
 
 /** One stored style of a layer (D-062). */
@@ -190,7 +199,7 @@ export function permissionsByRole(
   for (const p of rows) {
     if (p.action === "export") continue;
     const layer = layersById.get(p.layerId);
-    if (!layer) continue; // Not served by the tile path (raster).
+    if (!layer) continue; // Not served by the tile path.
     let rowFilter: CachedPermission["rowFilter"] = null;
     if (p.rowFilter !== null && p.rowFilter !== undefined) {
       const check = validateRowRule(p.rowFilter, layer.attributes);
@@ -220,11 +229,16 @@ export async function loadCatalog(
   log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
 ): Promise<CatalogSnapshot> {
   const { revision: _, ...columns } = getTableColumns(schema.layers);
-  // Vector layers, and remote layers of either kind (D-091). Other rasters
-  // (uploaded ones) do not exist yet.
-  const served = or(eq(schema.layers.kind, "vector"), eq(schema.layers.sourceType, "remote"));
+  // Vector layers, remote layers of either kind (D-091) and uploaded rasters
+  // (D-105). Raster layers from a table do not exist.
+  const served = or(
+    eq(schema.layers.kind, "vector"),
+    eq(schema.layers.sourceType, "remote"),
+    eq(schema.layers.sourceType, "upload"),
+  );
   const layerRows = await db.select(columns).from(schema.layers).where(served);
-  // Each published layer's current build, joined through its pointer (D-079).
+  // Each published layer's current build, joined through its pointer (D-079):
+  // a vector PMTiles, or a raster COG with its display tiles (D-102).
   const buildRows = await db
     .select({
       id: schema.builds.id,
@@ -233,12 +247,22 @@ export async function loadCatalog(
       minZoom: schema.builds.minZoom,
       maxZoom: schema.builds.maxZoom,
       bounds: schema.builds.bounds,
+      tilesKey: schema.builds.tilesKey,
+      tileEncoding: schema.builds.tileEncoding,
+      encoding: schema.builds.encoding,
     })
     .from(schema.builds)
-    .innerJoin(schema.layers, eq(schema.layers.currentBuildId, schema.builds.id))
-    .where(eq(schema.layers.kind, "vector"));
+    .innerJoin(schema.layers, eq(schema.layers.currentBuildId, schema.builds.id));
   const buildsById = new Map<string, CachedBuild>(
-    buildRows.map((b) => [b.id, { ...b, bounds: buildBounds(b.bounds) }]),
+    buildRows.map(({ tilesKey, tileEncoding, encoding, ...b }) => [
+      b.id,
+      {
+        ...b,
+        bounds: buildBounds(b.bounds),
+        // Raster builds only (D-102); vector builds carry none of it.
+        ...(b.format === "cog" ? { tilesKey, tileEncoding, encoding } : {}),
+      },
+    ]),
   );
   const remoteRows = await db.select().from(schema.remoteSources);
   const remotes = new Map(remoteRows.map((r) => [r.layerId, r]));
@@ -266,6 +290,11 @@ export async function loadCatalog(
       return [{ ...l, remote }];
     }
     const build = l.currentBuildId ? buildsById.get(l.currentBuildId) : undefined;
+    // Fail closed: a raster is served only from its build's display tiles (D-102).
+    if (l.kind === "raster" && (build?.format !== "cog" || !build.tilesKey)) {
+      log(`Raster layer ${l.id} has no usable build; it is not served.`);
+      return [];
+    }
     return [build ? { ...l, build } : l];
   });
   const servedIds = new Set(rows.map((l) => l.id));

@@ -92,6 +92,8 @@ export interface TileResult {
   build?: string | undefined;
   /** `bytes` are gzip-compressed as stored in the build (D-079). */
   contentEncoding?: "gzip" | undefined;
+  /** Raster tiles only: the media type from the build's header (D-102); MVT otherwise. */
+  contentType?: string | undefined;
 }
 
 /**

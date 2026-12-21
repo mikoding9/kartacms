@@ -43,7 +43,7 @@ export function openApiDocument(
       title: "kartaCMS OGC API",
       version: "1.0.0",
       description:
-        "OGC API - Tiles 1.0 (vector tiles in WebMercatorQuad) and OGC API - Features 1.0 for the layers published by this kartaCMS instance. Private layers need a tile token or an API key, sent as `Authorization: Bearer <token>` or as the `token` or `api_key` query parameter.",
+        "OGC API - Tiles 1.0 (vector tiles, and map tiles of imagery rasters, in WebMercatorQuad) and OGC API - Features 1.0 for the layers published by this kartaCMS instance. Private layers need a tile token or an API key, sent as `Authorization: Bearer <token>` or as the `token` or `api_key` query parameter.",
       license: { name: "AGPL-3.0", url: "https://www.gnu.org/licenses/agpl-3.0.html" },
     },
     servers: [{ url: ogcBaseUrl }],
@@ -52,6 +52,10 @@ export function openApiDocument(
       { name: "Tile matrix sets", description: "The tiling schemes the API supports." },
       { name: "Collections", description: "The layers available from this API." },
       { name: "Vector tiles", description: "Tilesets and tiles of each collection." },
+      {
+        name: "Map tiles",
+        description: "Map tilesets and WebP tiles of each imagery raster collection.",
+      },
       { name: "Styles", description: "The styles of each collection (read-only)." },
       {
         name: "Features",
@@ -249,6 +253,96 @@ export function openApiDocument(
               content: { [MVT]: { schema: { type: "string", format: "binary" } } },
             },
             "204": { description: "The tile is within the limits but has no features." },
+            "304": { description: "The tile has not changed since the ETag in `If-None-Match`." },
+            "400": ref("responses", "BadRequest"),
+            "401": ref("responses", "Unauthorized"),
+            "404": ref("responses", "NotFound"),
+          },
+        },
+      },
+      "/collections/{collectionId}/map/tiles": {
+        get: {
+          tags: ["Map tiles"],
+          summary: "Map tilesets of an imagery collection",
+          operationId: "collection.map.getTileSetsList",
+          security: optionalAuth,
+          parameters: [
+            ref("parameters", "collectionId"),
+            ref("parameters", "f-metadata"),
+            ref("parameters", "token"),
+          ],
+          responses: {
+            "200": {
+              description: "The map tilesets of the collection.",
+              content: json("tileSetsList"),
+            },
+            "400": ref("responses", "BadRequest"),
+            "401": ref("responses", "Unauthorized"),
+            "404": ref("responses", "NotFound"),
+          },
+        },
+      },
+      "/collections/{collectionId}/map/tiles/{tileMatrixSetId}": {
+        get: {
+          tags: ["Map tiles"],
+          summary: "Map tileset of an imagery collection",
+          description:
+            "The tileset metadata (OGC 2D Tile Matrix Set and Tileset Metadata), or TileJSON 3.0.0 with `f=tilejson`.",
+          operationId: "collection.map.getTileSet",
+          security: optionalAuth,
+          parameters: [
+            ref("parameters", "collectionId"),
+            ref("parameters", "tileMatrixSetId"),
+            ref("parameters", "f-tileset"),
+            ref("parameters", "token"),
+          ],
+          responses: {
+            "200": {
+              description: "The tileset.",
+              content: {
+                "application/json": {
+                  schema: { oneOf: [ref("schemas", "tileSet"), ref("schemas", "tileJson")] },
+                },
+              },
+            },
+            "400": ref("responses", "BadRequest"),
+            "401": ref("responses", "Unauthorized"),
+            "404": ref("responses", "NotFound"),
+          },
+        },
+      },
+      "/collections/{collectionId}/map/tiles/{tileMatrixSetId}/{tileMatrix}/{tileRow}/{tileCol}": {
+        get: {
+          tags: ["Map tiles"],
+          summary: "Map tile",
+          description:
+            "One WebP map tile, read from the raster's build. A tile the build does not hold, or one outside the limits, is a 404.",
+          operationId: "collection.map.getTile",
+          security: optionalAuth,
+          parameters: [
+            ref("parameters", "collectionId"),
+            ref("parameters", "tileMatrixSetId"),
+            ref("parameters", "tileMatrix"),
+            ref("parameters", "tileRow"),
+            ref("parameters", "tileCol"),
+            ref("parameters", "token"),
+          ],
+          responses: {
+            "200": {
+              description: "The tile.",
+              headers: {
+                ETag: {
+                  description: "A weak tag of the build and the tile.",
+                  schema: { type: "string" },
+                },
+                "Cache-Control": { schema: { type: "string" } },
+              },
+              // WebP for photographic imagery, PNG for palette imagery (D-102).
+              content: {
+                "image/webp": { schema: { type: "string", format: "binary" } },
+                "image/png": { schema: { type: "string", format: "binary" } },
+              },
+            },
             "304": { description: "The tile has not changed since the ETag in `If-None-Match`." },
             "400": ref("responses", "BadRequest"),
             "401": ref("responses", "Unauthorized"),
@@ -774,7 +868,7 @@ export function openApiDocument(
             title: { type: "string" },
             description: { type: "string" },
             extent: ref("schemas", "extent"),
-            dataType: { type: "string", enum: ["vector"] },
+            dataType: { type: "string", enum: ["vector", "map"] },
             itemType: { type: "string", enum: ["feature"] },
             crs: { type: "array", items: { type: "string" } },
             storageCrs: { type: "string" },
@@ -805,7 +899,7 @@ export function openApiDocument(
           required: ["dataType", "links", "crs"],
           properties: {
             title: { type: "string" },
-            dataType: { type: "string", enum: ["vector"] },
+            dataType: { type: "string", enum: ["vector", "map"] },
             crs: { type: "string" },
             tileMatrixSetURI: { type: "string" },
             links: ref("schemas", "links"),
@@ -825,7 +919,7 @@ export function openApiDocument(
           properties: {
             title: { type: "string" },
             description: { type: "string" },
-            dataType: { type: "string", enum: ["vector"] },
+            dataType: { type: "string", enum: ["vector", "map"] },
             crs: { type: "string" },
             tileMatrixSetId: { type: "string" },
             tileMatrixSetURI: { type: "string" },

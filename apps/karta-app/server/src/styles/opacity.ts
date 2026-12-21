@@ -13,6 +13,9 @@
  *   an identity function becomes an expression;
  * - absent: o (every one of these properties defaults to 1).
  *
+ * Hillshade has no opacity property (D-104): a map layer's opacity leaves it
+ * unchanged, as the panel's preview does.
+ *
  * The SPA's map editor keeps a copy of this logic for its live preview.
  */
 
@@ -25,6 +28,9 @@ export const OPACITY_PROPERTIES: Readonly<Record<string, readonly string[]>> = {
   symbol: ["icon-opacity", "text-opacity"],
   heatmap: ["heatmap-opacity"],
   raster: ["raster-opacity"],
+  // A data raster's colour ramp (D-104).
+  "color-relief": ["color-relief-opacity"],
+  // Hillshade has no opacity property: it is left as it is, as the panel does.
 };
 
 const INTERPOLATE = new Set(["interpolate", "interpolate-hcl", "interpolate-lab"]);

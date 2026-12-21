@@ -405,6 +405,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       expect(Object.keys(body.builds[0]).sort()).toEqual([
         "bounds",
         "createdAt",
+        "encoding",
         "format",
         "id",
         "jobId",
@@ -412,7 +413,10 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         "minZoom",
         "size",
         "supersededAt",
+        "tileEncoding",
+        "tilesSize",
       ]);
+      expect(body.builds[0]).toMatchObject({ tilesSize: null, tileEncoding: null, encoding: null });
 
       // A rebuild that fails after the newest build: shown, with its error.
       const failed = await json(await call("POST", `/layers/${id("plain")}/publish`, {}));

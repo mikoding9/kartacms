@@ -68,6 +68,8 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
       multipartThreshold: 64,
       partSize: 16,
       extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+      vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+      rasterExtensions: [".tif", ".tiff", ".jp2", ".img", ".asc"],
     }),
     create: record("create", {
       upload: UPLOAD,
@@ -163,6 +165,8 @@ describe("upload routes", () => {
       multipartThreshold: 64,
       partSize: 16,
       extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+      vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+      rasterExtensions: [".tif", ".tiff", ".jp2", ".img", ".asc"],
     });
     expect((await req(make(), "GET", "/api/uploads", { who: "none" })).status).toBe(401);
   });
@@ -247,9 +251,16 @@ describe("upload routes", () => {
     expect(body.job).not.toHaveProperty("hatchetRunId");
     const parts = [{ partNumber: 1, etag: '"abc"' }];
     await req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, { body: { parts } });
+    // A zip completed as a raster (D-106).
+    await req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, { body: { kind: "raster" } });
+    expect(
+      (await req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, { body: { kind: "image" } }))
+        .status,
+    ).toBe(400);
     expect(calls.map((c) => c.args)).toEqual([
-      [UPLOAD.id, undefined, ADMIN.id],
-      [UPLOAD.id, parts, ADMIN.id],
+      [UPLOAD.id, undefined, ADMIN.id, undefined],
+      [UPLOAD.id, parts, ADMIN.id, undefined],
+      [UPLOAD.id, undefined, ADMIN.id, "raster"],
     ]);
   });
 

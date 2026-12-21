@@ -25,7 +25,7 @@ import type { PermissionService } from "../permissions/service.js";
 import { pgError } from "../registry/layers.js";
 import type { Storage } from "../storage/types.js";
 import { layerAccess } from "../tiles/access.js";
-import { canExport } from "./access.js";
+import { canExport, isRasterExport } from "./access.js";
 import { ExportFilterError, type ExportFilterInput, exportFilterRule } from "./filters.js";
 
 export type ExportFormat = (typeof schema.exportFormat.enumValues)[number];
@@ -111,6 +111,11 @@ export interface ExportService {
   downloadUrl(user: User, id: string): Promise<string>;
   /** The original file of an uploaded layer, for admins (D-101). */
   originalUploadUrl(user: User, layerId: string): Promise<string>;
+  /**
+   * A raster layer's COG, for anyone who may export it (D-105): a signed URL
+   * that names the file `<slug>.tif`.
+   */
+  cogDownloadUrl(user: User, layerId: string): Promise<string>;
 }
 
 export interface ExportServiceDeps {
@@ -139,6 +144,11 @@ const layerNotFound = (id: string) => new ApiError(404, "not_found", `No layer w
 const exportNotFound = (id: string) => new ApiError(404, "not_found", `No export with id ${id}.`);
 const notAllowed = () =>
   new ApiError(403, "export_not_allowed", "Your role may read this layer but not export it.");
+
+/** Where a raster layer's COG is downloaded, under /api (D-105). */
+export function cogDownloadPath(layerId: string): string {
+  return `/api/layers/${encodeURIComponent(layerId)}/cog/download`;
+}
 
 /** `<layer slug>-<YYYYMMDD>.<ext>`, the date in UTC. */
 export function exportFilename(slug: string, format: ExportFormat, at: Date): string {
@@ -190,6 +200,15 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
     const { layer, read, access } = await resolve(user, layerId);
     // A layer the caller cannot read looks like no layer (D-085).
     if (!layer || !read || !access) throw layerNotFound(layerId);
+    // A raster is exported as its COG, with no job (D-105).
+    if (isRasterExport(layer)) {
+      throw new ApiError(
+        409,
+        "use_cog_download",
+        "A raster layer is exported as its Cloud-Optimized GeoTIFF: download it from the address given.",
+        { address: cogDownloadPath(layer.id) },
+      );
+    }
     if (!access.ok) {
       if (access.reason === "not_exportable") {
         throw new ApiError(
@@ -507,6 +526,21 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       return deps.storage.presignGet(row.storageKey, {
         expiresIn: deps.settings.signedUrlTtlSeconds,
         filename: row.filename,
+      });
+    },
+
+    async cogDownloadUrl(user, layerId) {
+      const { layer, read, access } = await resolve(user, layerId);
+      // A layer the caller cannot read looks like no layer (D-085).
+      if (!layer || !read || !access) throw layerNotFound(layerId);
+      const build = layer.build;
+      if (!isRasterExport(layer) || build?.format !== "cog") {
+        throw new ApiError(404, "no_cog", "Only a raster layer has a Cloud-Optimized GeoTIFF.");
+      }
+      if (!access.ok) throw notAllowed();
+      return deps.storage.presignGet(build.storageKey, {
+        expiresIn: deps.settings.signedUrlTtlSeconds,
+        filename: `${layer.slug}.tif`,
       });
     },
 

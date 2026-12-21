@@ -112,15 +112,85 @@ export function remoteVectorStartingStyle(
   };
 }
 
+/** The value range of a data raster's band (`layers.raster.statistics`, D-103). */
+export interface BandRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * The starting style of a data raster (D-104): `raster-data.json`, or
+ * `raster-elevation.json` for elevation. Their colour-relief stops are
+ * fractions of the band's range; with the range they become values
+ * (`min + f·(max − min)`), with a first stop at `offset` (just below min,
+ * where nodata decodes) that is transparent. Without a range the fractions
+ * are kept. The worker writes the same default style when it creates the layer.
+ */
+export function demStartingStyle(
+  options: { elevation: boolean; range?: BandRange | undefined; offset?: number | undefined },
+  dir = STYLES_DIR,
+): LayerStyleSpec {
+  const spec = readSpec(`${dir}${options.elevation ? "raster-elevation" : "raster-data"}.json`);
+  const range = options.range;
+  if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) return spec;
+  const min = range.min;
+  const span = range.max > min ? range.max - min : 1;
+  for (const layer of spec.layers) {
+    const paint = layer.paint as Record<string, unknown> | undefined;
+    const color = paint?.["color-relief-color"];
+    if (!paint || !Array.isArray(color) || color[0] !== "interpolate") continue;
+    const head = color.slice(0, 3);
+    const stops: unknown[] = [];
+    for (let i = 3; i + 1 < color.length; i += 2) {
+      const f = color[i];
+      stops.push(typeof f === "number" ? min + f * span : f, color[i + 1]);
+    }
+    const offset = options.offset;
+    const nodata =
+      offset !== undefined && Number.isFinite(offset) && offset < min
+        ? [offset, "rgba(0,0,0,0)"]
+        : [];
+    paint["color-relief-color"] = [...head, ...nodata, ...stops];
+  }
+  return spec;
+}
+
 /** What the starting style of a layer depends on. */
 export interface StartingStyleLayer {
   kind: "vector" | "raster";
   geometryType: string | null;
   remote?: { options: { sourceLayers?: readonly string[] | undefined } } | undefined;
+  /** An uploaded raster's build: a dem build gets the data style (D-104). */
+  build?:
+    | {
+        tileEncoding?: "image" | "dem" | null | undefined;
+        encoding?: { offset: number } | null | undefined;
+      }
+    | undefined;
+  /** `layers.raster`: its settings and statistics. */
+  raster?: Record<string, unknown> | null | undefined;
+}
+
+/** A data raster's elevation flag and band range from `layers.raster` (D-103). */
+function rasterFacts(raster: Record<string, unknown> | null | undefined): {
+  elevation: boolean;
+  range: BandRange | undefined;
+} {
+  const settings = raster?.settings as { elevation?: unknown } | undefined;
+  const stats = raster?.statistics as { min?: unknown; max?: unknown } | undefined;
+  const range =
+    typeof stats?.min === "number" && typeof stats.max === "number"
+      ? { min: stats.min, max: stats.max }
+      : undefined;
+  return { elevation: settings?.elevation === true, range };
 }
 
 /** The starting style that fits a layer: raster, remote vector, or by geometry type. */
 export function startingStyleFor(layer: StartingStyleLayer, dir = STYLES_DIR): LayerStyleSpec {
+  if (layer.kind === "raster" && layer.build?.tileEncoding === "dem") {
+    const facts = rasterFacts(layer.raster);
+    return demStartingStyle({ ...facts, offset: layer.build.encoding?.offset }, dir);
+  }
   if (layer.kind === "raster") return rasterStartingStyle(dir);
   if (layer.remote) return remoteVectorStartingStyle(layer.remote.options.sourceLayers ?? [], dir);
   return startingStyle(layer.geometryType ?? "Geometry", dir);
