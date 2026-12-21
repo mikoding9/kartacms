@@ -6,9 +6,11 @@ Status of every entry: **accepted**, December 2026, unless the entry says it is 
 
 ## Product and licence
 
+<a id="d-001"></a>
 **D-001. kartaCMS is an open-source geospatial CMS; version 1 is about publishing spatial data.**
 Reason: a narrow first version that does one job well. Editing and analysis come later.
 
+<a id="d-002"></a>
 **D-002. The server is AGPL-3.0. Client SDKs and JSON Schemas are MIT.**
 Reason: AGPL keeps the project open source while requiring anyone who hosts a modified version to publish their changes, which protects a future hosted service. Geospatial users are used to copyleft. MIT on SDKs and schemas means integrating never raises a licence question.
 
@@ -19,9 +21,11 @@ Reason: a CLA keeps open the option of selling a commercial licence to organisat
 
 ## System shape
 
+<a id="d-004"></a>
 **D-004. Two deployables in one monorepo: `karta-app` (Hono backend that also serves the React + Vite admin SPA) and `karta-worker` (Python).**
 Reason: the fewest moving parts that still keep heavy geospatial processing out of the request path.
 
+<a id="d-005"></a>
 **D-005. PostgreSQL + PostGIS is a hard dependency.**
 
 <a id="d-006"></a>
@@ -29,12 +33,15 @@ Reason: the fewest moving parts that still keep heavy geospatial processing out 
 Reason: RustFS is Apache-2.0 and reached general availability in September 2026. kartaCMS depends only on a small S3 feature set (range GET, multipart upload, pre-signed URLs, CORS, ETags), so the default stays cheap to change. Test against more than one store.
 *See also [D-056](#d-056): the S3 client libraries.*
 
+<a id="d-007"></a>
 **D-007. Hatchet is a hard dependency, with Hatchet Lite as the default. There is no orchestrator abstraction.**
 Reason: it suits a TypeScript API handing jobs to Python workers and can run on Postgres alone. An abstraction layer brought no real benefit. Temporal was rejected as too heavy a model for this kind of job.
 
+<a id="d-008"></a>
 **D-008. kartaCMS keeps its own `jobs` table as the record of what happened; Hatchet runs the work.**
 Reason: the admin panel needs job history tied to layers, users and permissions, and Hatchet's own run history is retention-limited.
 
+<a id="d-009"></a>
 **D-009. The tile path is built into `karta-app`, not delegated to a separate tile server.**
 Reason: injecting per-role and per-row permissions into the tile query is the CMS's real value. Benchmark against Martin as a baseline.
 
@@ -48,10 +55,12 @@ Reason: it is the one place the two languages meet, and hand-written copies drif
 
 ## Data and serving
 
+<a id="d-012"></a>
 **D-012. Introspection from day one. kartaCMS registers existing PostGIS tables and never alters them; its own data lives in the `karta` schema.**
 Reason: teams that already have data in PostGIS are the strongest draw. A registered table needs a primary key and a geometry column with a known SRID; views are read-only.
 *See also [D-048](#d-048): datasets loaded from uploads live in a separate `karta_data` schema.*
 
+<a id="d-013"></a>
 **D-013. Three layer modes, chosen per layer: live (`ST_AsMVT`), cached, and published (PMTiles or COG). A new layer starts in live mode.**
 Reason: most datasets are edited for a while and then go quiet. Live needs no build, so a new layer is visible at once.
 
@@ -65,9 +74,11 @@ Reason: no extra cache service. Stale tiles become unreachable immediately, so p
 **D-015. Tile-cache purge is a worker task with two triggers: `karta-app` after a write, and a Hatchet schedule as a sweep. Cleanup of old builds and expired exports runs on the same schedule and finds files by query.**
 *Partly superseded by [D-051](#d-051): the purge follows a revision bump, not a write. See [D-052](#d-052) for the grace period before superseded builds are deleted.*
 
+<a id="d-016"></a>
 **D-016. Published builds get a storage key that is never reused; publishing swaps a pointer in Postgres.**
 Reason: no dependence on bucket versioning, and safe caching.
 
+<a id="d-017"></a>
 **D-017. Rasters are COG, read directly by the browser through a MapLibre COG protocol. The worker writes a Web Mercator COG and keeps the original upload. Raster PMTiles are optional.**
 Reason: no server-side raster tiling is needed.
 *Partly superseded by [D-102](#d-102): browsers read display tiles made from the COG, served through the tile routes, not the COG through a COG protocol. The Web Mercator COG and the kept original stand.*
@@ -77,6 +88,7 @@ Reason: no server-side raster tiling is needed.
 Reason: signed URLs keep the app out of the data path. A signed URL grants the whole file, so row rules can only apply to the live modes. The redirect means a long-lived style never contains an expired URL, and it works in third-party clients, which cannot refresh a URL themselves. Test early that the PMTiles and COG protocols keep their `Range` header across the redirect.
 *Partly superseded by [D-043](#d-043): the last sentence of the decision, and "the live modes" in the reason, no longer hold. Row rules apply in live mode only, and a layer with row rules can be published: the switch removes its rules. The rest of D-018 stands.*
 
+<a id="d-019"></a>
 **D-019. Projections: any coordinate system in; Web Mercator tiles out; features in WGS84 by default with others on request; exports in a system the user picks.**
 
 <a id="d-020"></a>
@@ -86,6 +98,7 @@ Reason: tile requests must be verifiable without a database lookup.
 
 ## Worker
 
+<a id="d-021"></a>
 **D-021. The worker image is based on the GDAL image, with tippecanoe, spreet and build_pbf_glyphs added.**
 Reason: per-format Python libraries wrap GDAL anyway and conflict with each other; a CMS cannot choose its input formats. Tippecanoe generalises vector tiles better at low zooms.
 
@@ -99,6 +112,7 @@ Reason: per-format Python libraries wrap GDAL anyway and conflict with each othe
 **D-023. The MapLibre style specification is the native styling format, stored as JSONB and edited in the admin panel. SLD import and export come later.**
 Reason: it is what vector tile clients consume. The OGC styling standards that would replace SLD are still drafts.
 
+<a id="d-024"></a>
 **D-024. Sprites are built with spreet from SVG icons uploaded in the admin panel, and stored in object storage.**
 
 <a id="d-025"></a>
@@ -106,20 +120,26 @@ Reason: it is what vector tile clients consume. The OGC styling standards that w
 Reason: a fresh install renders labels with no third-party key.
 *Reason partly superseded by [D-046](#d-046): labels need no third-party key only for maps with a raster basemap or none. A vector basemap brings its provider's glyphs. The decision itself stands.*
 
+<a id="d-026"></a>
 **D-026. A map is a first-class entity with an owner, and is the unit of sharing. Permission follows the map: sharing a map grants read access to its layers, for requests made through that map only.**
 Reason: owners manage permissions in one place.
 
+<a id="d-027"></a>
 **D-027. A style belongs to a layer; each layer has a default; `map_layers` picks which style a map uses. A new layer gets a starting style automatically.**
 Reason: follows GeoServer and GeoNode. The default serves the layer preview and single-layer clients; two maps can reuse one style.
 
+<a id="d-028"></a>
 **D-028. Basemaps have their own table. A vector basemap is a remote style used as the base of the map's style document, so its fonts are used; a raster basemap is a tile URL at the bottom. Uploaded fonts cannot be combined with a vector basemap yet.**
 Reason: this matches how people already use free basemaps. A MapLibre style has one glyph address, so fonts follow the basemap.
 
+<a id="d-029"></a>
 **D-029. Remote layers are described in `remote_sources`. Version 1 accepts raster XYZ tiles, WMS, vector tiles by URL or TileJSON, and PMTiles or COG by URL.**
 
+<a id="d-030"></a>
 **D-030. Proxying remote layers through `karta-app` is off by default and switched on per layer. The proxy can rewrite headers, the URL path or the query string, fills in an encrypted secret, applies kartaCMS permissions, and refuses internal addresses. Only admins can create or edit a proxied remote layer.**
 Reason: it hides keys, removes cross-origin problems and puts remote layers under kartaCMS permissions, at the cost of bandwidth and a server-side request forgery risk that must be guarded.
 
+<a id="d-031"></a>
 **D-031. The layer preview draws the layer over the default basemap; it needs a basemap but not a saved map. A default basemap must always exist.**
 
 <a id="d-032"></a>
@@ -127,14 +147,17 @@ Reason: it hides keys, removes cross-origin problems and puts remote layers unde
 
 ## Scope
 
+<a id="d-033"></a>
 **D-033. Out of version 1: geometry editing in the browser, serving WMS and WMTS, server-rendered map images, tiles in grids other than Web Mercator.**
 Reason: all of the WMS and WMTS work hinges on a server-side renderer, which is a large addition. Clients that need WMS can run GeoServer or QGIS Server on the same database. A renderer is far-future work and is not planned.
 
+<a id="d-034"></a>
 **D-034. Single-tenant: one install per organisation and database. A hosted service starts as one install per customer.**
 Reason: kartaCMS registers tables the user already owns, so a tenant is naturally a database, not a column.
 
 ## Deployment
 
+<a id="d-035"></a>
 **D-035. Version 1 ships one Compose file with profiles, and no Helm chart. Production uses Caddy for TLS with two hostnames, one for the app and one for storage.**
 Reason: early adopters will find their own way onto other platforms; a Helm chart is a maintenance commitment.
 
@@ -145,9 +168,11 @@ Reason: running a stale `karta-app` container beside the dev server puts two ver
 
 ## Tooling
 
+<a id="d-037"></a>
 **D-037. The monorepo uses pnpm workspaces for TypeScript and uv for Python.**
 Reason: both are fast and need little configuration; a heavier monorepo tool is not needed yet.
 
+<a id="d-038"></a>
 **D-038. Graphify is used from day one to give coding agents a knowledge graph of the repository.**
 Reason: an agent that can query how files, schemas and documents connect spends less effort searching. The design documents are part of the graph's input.
 

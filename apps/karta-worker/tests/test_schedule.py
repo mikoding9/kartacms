@@ -13,9 +13,7 @@ NOW = datetime(2026, 12, 21, 12, 0, tzinfo=UTC)
 
 class FakeHatchet:
     def __init__(self, crons: list[tuple[str, str, str]], workflows: dict[str, str]) -> None:
-        self._crons = [
-            NS(id=cid, workflow_name=wf, expression=expr) for cid, wf, expr in crons
-        ]
+        self._crons = [NS(id=cid, workflow_name=wf, expression=expr) for cid, wf, expr in crons]
         self._workflows = workflows
         self.deleted: list[str] = []
         self.cancelled: list[Any] = []
