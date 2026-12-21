@@ -34,6 +34,10 @@
 #                         the uploaded layer to cached mode, see a tile miss, a hit
 #                         and a 304, a miss again after refresh, empty the cache with
 #                         a purge job, and switch back to live (M6).
+#   SMOKE_PUBLISH         `true` (default) or `false`: with an upload check, publish
+#                         the uploaded layer as PMTiles, read a tile and a 304 from
+#                         the build, check TileJSON zooms and the signed-URL redirect
+#                         with a range read, rebuild, and switch back to live (M7).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -63,6 +67,8 @@ smoke_assets="${SMOKE_ASSETS:-true}"
 smoke_maps="${SMOKE_MAPS:-true}"
 smoke_share="${SMOKE_SHARE:-true}"
 smoke_cache="${SMOKE_CACHE:-true}"
+smoke_publish="${SMOKE_PUBLISH:-true}"
+case "$smoke_publish" in true | false) ;; *) die "SMOKE_PUBLISH must be true or false" ;; esac
 case "$smoke_cache" in true | false) ;; *) die "SMOKE_CACHE must be true or false" ;; esac
 case "$smoke_share" in true | false) ;; *) die "SMOKE_SHARE must be true or false" ;; esac
 case "$smoke_maps" in true | false) ;; *) die "SMOKE_MAPS must be true or false" ;; esac
@@ -612,6 +618,7 @@ PY
   [[ "$mode" == single && "$smoke_assets" == true ]] && style_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_maps" == true ]] && map_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_cache" == true ]] && cache_check "$layer" "$slug"
+  [[ "$mode" == single && "$smoke_publish" == true ]] && publish_check "$layer" "$slug"
 
   code="$(req DELETE "$app/api/layers/$layer" -b "$jar" -H "Origin: $app")"
   if [[ "$code" != 204 ]]; then
@@ -973,6 +980,108 @@ cache_check() {
     fi
   else
     fail "cache: PATCH mode live ($(why "$code"))"
+  fi
+  unset token
+}
+
+# publish_build LAYER_ID: starts a build and waits; prints the new build id, or nothing.
+publish_build() {
+  local layer="$1" code job status
+  code="$(req POST "$app/api/layers/$layer/publish" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{}')"
+  job="$(json 'd["job"]["id"]' || true)"
+  [[ "$code" == 202 && -n "$job" ]] || return 0
+  status="$(wait_job "$job")"
+  [[ "$status" == succeeded ]] && json 'd["job"]["result"]["build_id"]' || true
+}
+
+# publish_check LAYER_ID SLUG: published mode, PMTiles tiles and the redirect (M7).
+publish_check() {
+  local layer="$1" slug="$2" code token build build2 etag location
+  local tile="$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0"
+
+  build="$(publish_build "$layer")"
+  if [[ -n "$build" ]]; then
+    ok "publish: build job succeeded"
+  else
+    fail "publish: build ($(json 'd["job"]["error"] if "job" in d else d' || echo 'no job'))"
+    return
+  fi
+  code="$(req GET "$app/api/layers/$layer" -b "$jar")"
+  if [[ "$(json '(d["layer"]["mode"], d["layer"]["currentBuildId"]) == ("published", a[0])' "$build" || true)" == true ]]; then
+    ok "publish: layer is published and points at the new build"
+  else
+    fail "publish: layer after the build (HTTP $code)"
+  fi
+
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  code="$(req GET "$tile" -H "Authorization: Bearer $token" -H 'Accept-Encoding: gzip')"
+  etag="$(header etag)"
+  if [[ "$code" == 200 && "$(header x-karta-build)" == "$build" && "$(header content-encoding)" == gzip && -n "$etag" ]]; then
+    ok "publish: z0 tile from the build, gzip as stored"
+  else
+    fail "publish: tile (HTTP $code, X-Karta-Build $(header x-karta-build), Content-Encoding $(header content-encoding))"
+  fi
+  code="$(req GET "$tile" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && -z "$(header content-encoding)" && "$(wc -c <"$body" | tr -d ' ')" -gt 0 ]]; then
+    ok "publish: the same tile unzipped for a client without gzip"
+  else
+    fail "publish: tile without gzip (HTTP $code, Content-Encoding $(header content-encoding))"
+  fi
+  code="$(req GET "$tile" -H "Authorization: Bearer $token" -H "If-None-Match: $etag")"
+  if [[ "$code" == 304 ]]; then
+    ok "publish: If-None-Match answers 304"
+  else
+    fail "publish: conditional request answered HTTP $code"
+  fi
+  code="$(req GET "$app/ogc/collections/$slug/tiles/WebMercatorQuad?f=tilejson" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json 'd["maxzoom"] <= 14' || true)" == true ]]; then
+    ok "publish: TileJSON gives the build's maxzoom ($(json 'd["maxzoom"]'))"
+  else
+    fail "publish: TileJSON (HTTP $code, maxzoom $(json 'd.get("maxzoom")' || echo '?'))"
+  fi
+
+  code="$(req GET "$app/pub/layers/$slug/build.pmtiles")"
+  if [[ "$code" == 401 || "$code" == 404 ]]; then
+    ok "publish: anonymous file redirect of the private layer refused ($code)"
+  else
+    fail "publish: anonymous file redirect answered HTTP $code"
+  fi
+  code="$(req GET "$app/pub/layers/$slug/build.pmtiles" -H "Authorization: Bearer $token")"
+  location="$(header location)"
+  if [[ "$code" == 302 && "$location" == "$storage"* ]]; then
+    ok "publish: file redirect to a signed URL on the public storage host"
+    code="$(req GET "$location" -H 'Range: bytes=0-126')"
+    if [[ "$code" == 206 && "$(head -c 7 "$body")" == PMTiles ]]; then
+      ok "publish: range read of the PMTiles header through the signed URL"
+    else
+      fail "publish: range read on the signed URL (HTTP $code)"
+    fi
+  else
+    fail "publish: file redirect (HTTP $code, Location ${location%%\?*})"
+  fi
+
+  build2="$(publish_build "$layer")"
+  code="$(req GET "$tile" -H "Authorization: Bearer $token")"
+  if [[ -n "$build2" && "$build2" != "$build" && "$(header x-karta-build)" == "$build2" ]]; then
+    ok "publish: rebuild swapped the layer to a new build"
+  else
+    fail "publish: rebuild (new build ${build2:-none}, served $(header x-karta-build))"
+  fi
+  code="$(req GET "$app/api/layers/$layer/builds" -b "$jar")"
+  if [[ "$code" == 200 && "$(json '[b["id"] for b in d["builds"]][:2] == [a[0], a[1]] and d["builds"][1]["supersededAt"] is not None' "$build2" "$build" || true)" == true ]]; then
+    ok "publish: build history lists both, the first superseded"
+  else
+    fail "publish: GET /api/layers/$layer/builds ($(why "$code"))"
+  fi
+
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"mode":"live"}')"
+  if [[ "$code" == 200 && "$(json '(d["layer"]["mode"], d["layer"]["currentBuildId"]) == ("live", None)' || true)" == true ]]; then
+    ok "publish: back to live, the build pointer cleared"
+  else
+    fail "publish: PATCH mode live ($(why "$code"))"
   fi
   unset token
 }
