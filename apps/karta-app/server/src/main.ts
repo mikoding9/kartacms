@@ -6,6 +6,7 @@ import { createSpriteSetService } from "./assets/sprites.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
+import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { loadConfig } from "./config.js";
 import { createDb } from "./db/client.js";
@@ -13,6 +14,7 @@ import { setupDatabase } from "./db/setup.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
+import { createMapService } from "./maps/service.js";
 import { createSafeFetcher } from "./net/safe-fetch.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createStorage } from "./storage/storage.js";
@@ -73,6 +75,15 @@ async function main(): Promise<void> {
   // Bundled fonts (D-064): read once; a missing dir only means no bundled fonts.
   const glyphs = loadBundledGlyphs(config.glyphsDir, log);
   const pubBaseUrl = `${config.publicAppUrl}/pub`;
+  // Outbound requests to URLs an admin typed go through the guard (rule 13).
+  const outbound = (accept: string, maxBytes: number) =>
+    createSafeFetcher({
+      timeoutMs: 5_000,
+      maxBytes,
+      maxRedirects: 3,
+      allowPrivate: config.outboundAllowPrivate,
+      accept,
+    });
 
   const app = createApp({
     serverRole: config.serverRole,
@@ -88,21 +99,24 @@ async function main(): Promise<void> {
       styles: createStyleService(db, { pubBaseUrl }),
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
+      maps: createMapService(db),
+      // Replicas without /pub and /ogc keep no catalog (see above).
+      onChange: config.serverRole !== "api" ? () => catalog.invalidate() : undefined,
+      // The check fetches a style or tile 0/0/0 before a basemap is saved (D-070).
+      basemaps: createBasemapService(db, {
+        style: outbound("application/json", 5 * 1024 * 1024),
+        tile: outbound("image/*", 5 * 1024 * 1024),
+      }),
     },
     pub: {
       catalog,
       tokens,
       // Remote basemap styles, fetched through the outbound guard (rule 13).
-      basemapStyles: createBasemapStyleCache(
-        createSafeFetcher({
-          timeoutMs: 5_000,
-          maxBytes: 5 * 1024 * 1024,
-          maxRedirects: 3,
-          allowPrivate: config.outboundAllowPrivate,
-          accept: "application/json",
-        }),
-        { ttlMs: 10 * 60_000, staleTtlMs: 24 * 60 * 60_000, log },
-      ),
+      basemapStyles: createBasemapStyleCache(outbound("application/json", 5 * 1024 * 1024), {
+        ttlMs: 10 * 60_000,
+        staleTtlMs: 24 * 60 * 60_000,
+        log,
+      }),
       ogcBaseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,
       glyphs,

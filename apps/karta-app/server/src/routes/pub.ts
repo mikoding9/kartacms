@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
-import type { CatalogSnapshot } from "../catalog/cache.js";
-import { startingStyle } from "../registry/starting-styles.js";
+import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import { type LayerStyleSpec, startingStyle } from "../registry/starting-styles.js";
 import type { Storage } from "../storage/types.js";
-import { assembleStyle } from "../styles/assemble.js";
+import { assembleStyle, ourLayerId } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
-import type { BasemapStyleCache, BaseStyle } from "../styles/types.js";
-import { canReadLayer, tileCacheControl } from "../tiles/access.js";
+import type { Basemap, BasemapStyleCache, BaseStyle, StyledLayer } from "../styles/types.js";
+import { canReadLayer, canReadMap, tileCacheControl } from "../tiles/access.js";
 import type { TileTokenService } from "../tiles/types.js";
 
 export interface PubDeps {
@@ -42,6 +42,27 @@ function under(prefix: string, file: string): string {
   return `${prefix.replace(/\/+$/, "")}/${file}`;
 }
 
+/**
+ * A map layer's style: the chosen one, else the layer's default, else the
+ * starting style for its geometry type (a style missing from the cache, as
+ * the layer preview does).
+ */
+function layerSpec(
+  snapshot: CatalogSnapshot,
+  layer: CachedLayer,
+  styleId: string | null,
+): LayerStyleSpec {
+  const chosen =
+    styleId !== null
+      ? snapshot.stylesByLayer.get(layer.id)?.find((s) => s.id === styleId)?.spec
+      : undefined;
+  return (
+    chosen ??
+    snapshot.defaultStyles.get(layer.id) ??
+    startingStyle(layer.geometryType ?? "Geometry")
+  );
+}
+
 /** RFC 9110 §13.1.2: If-None-Match uses the weak comparison. */
 function matches(header: string | undefined, etag: string): boolean {
   if (!header) return false;
@@ -67,6 +88,38 @@ export function pubRoutes(deps: PubDeps): Hono {
       exposeHeaders: ["WWW-Authenticate", "ETag"],
     }),
   );
+
+  /** The base document for a basemap; one that cannot be fetched is left out. */
+  async function baseStyle(basemap: Basemap | undefined): Promise<BaseStyle> {
+    if (basemap?.type === "raster_tiles") return { kind: "raster", basemap };
+    if (basemap?.type === "vector_style") {
+      const remote = await deps.basemapStyles.get(basemap.url);
+      return remote
+        ? { kind: "vector", basemap, style: remote.style, styleUrl: remote.styleUrl }
+        : { kind: "none", reason: "unavailable" };
+    }
+    return { kind: "none", reason: "not_requested" };
+  }
+
+  /**
+   * A layer's tile URL. A token that came in the query string goes into it, so
+   * the map client keeps sending it; a header token is the client's to add (D-044).
+   */
+  function tilesUrl(layer: CachedLayer, token: string | undefined): string {
+    return (
+      `${deps.ogcBaseUrl}/collections/${encodeURIComponent(layer.slug)}/tiles/WebMercatorQuad/{z}/{y}/{x}` +
+      (token ? `?token=${encodeURIComponent(token)}` : "")
+    );
+  }
+
+  /** The style document with a strong ETag, or 304 when the client has it. */
+  function styleResponse(c: Context, style: unknown): Response {
+    const body = JSON.stringify(style);
+    const etag = `"${createHash("sha256").update(body).digest("base64url")}"`;
+    c.header("ETag", etag);
+    if (matches(c.req.header("If-None-Match"), etag)) return c.body(null, 304);
+    return c.body(body, 200, { "Content-Type": "application/json" });
+  }
 
   // Health check for tiles-only replicas, which do not serve /api. "reconnecting"
   // is not a failure: the catalog's TTL still bounds staleness meanwhile.
@@ -110,37 +163,88 @@ export function pubRoutes(deps: PubDeps): Hono {
       return c.json({ error: "unknown_basemap" }, 400);
     }
 
-    let base: BaseStyle = { kind: "none", reason: "not_requested" };
-    if (basemap?.type === "raster_tiles") base = { kind: "raster", basemap };
-    if (basemap?.type === "vector_style") {
-      const remote = await deps.basemapStyles.get(basemap.url);
-      base = remote
-        ? { kind: "vector", basemap, style: remote.style, styleUrl: remote.styleUrl }
-        : { kind: "none", reason: "unavailable" };
-    }
-
-    // A token that came in the query string goes into the tile URL, so the map
-    // client keeps sending it; a header token is the client's to add (D-044).
-    const token = c.req.query("token");
-    const tilesUrl =
-      `${deps.ogcBaseUrl}/collections/${encodeURIComponent(layer.slug)}/tiles/WebMercatorQuad/{z}/{y}/{x}` +
-      (token ? `?token=${encodeURIComponent(token)}` : "");
-
     const style = assembleStyle({
       name: layer.title,
-      base,
-      layers: [{ layer, spec, tilesUrl }],
+      base: await baseStyle(basemap),
+      layers: [{ layer, spec, tilesUrl: tilesUrl(layer, c.req.query("token")) }],
       assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
     });
-    const body = JSON.stringify(style);
     // A style edit changes the document, not the layer revision (D-062): clients
     // revalidate, and the ETag keeps that cheap.
-    const etag = `"${createHash("sha256").update(body).digest("base64url")}"`;
     c.header("Cache-Control", tileCacheControl(layer));
-    c.header("ETag", etag);
     if (layer.visibility !== "public") c.header("Vary", "Authorization");
-    if (matches(c.req.header("If-None-Match"), etag)) return c.body(null, 304);
-    return c.body(body, 200, { "Content-Type": "application/json" });
+    return styleResponse(c, style);
+  });
+
+  /**
+   * The assembled style of a saved map (D-068): its basemap, then its layers
+   * in order with their chosen styles, visibility and opacity, and its saved
+   * view (or a fit to the layers). Same credentials as the layer style; maps
+   * are private in Milestone 4, so only an admin token reads one (D-067).
+   * `?basemap=<id>|none` overrides the map's basemap, for the editor.
+   */
+  pub.get("/maps/:slug/style.json", async (c) => {
+    const auth = await deps.tokens.authenticate(c.req.raw);
+    if (!auth.ok) {
+      c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
+      return c.json({ error: auth.error }, 401);
+    }
+    const snapshot = await deps.catalog.current();
+    const map = snapshot.mapsBySlug.get(c.req.param("slug"));
+    // Unknown and unreadable look the same, so private maps do not leak.
+    if (!map || !canReadMap(auth.caller, map)) return c.json({ error: "not_found" }, 404);
+
+    const requested = c.req.query("basemap");
+    const instanceDefault = snapshot.basemaps.find((b) => b.isDefault);
+    let basemap: Basemap | undefined;
+    if (requested === "none") basemap = undefined;
+    else if (requested) {
+      basemap = snapshot.basemaps.find((b) => b.id === requested);
+      if (!basemap) return c.json({ error: "unknown_basemap" }, 400);
+    } else if (!map.noBasemap) {
+      // A chosen basemap deleted since the snapshot falls back as the FK will.
+      basemap =
+        (map.basemapId ? snapshot.basemaps.find((b) => b.id === map.basemapId) : undefined) ??
+        instanceDefault;
+    }
+
+    const token = c.req.query("token");
+    const layers: StyledLayer[] = [];
+    for (const ml of map.layers) {
+      const layer = snapshot.layersById.get(ml.layerId);
+      // Not served (raster, gone) or not readable by this caller: left out.
+      if (layer?.kind !== "vector" || !canReadLayer(auth.caller, layer)) continue;
+      layers.push({
+        layer,
+        spec: layerSpec(snapshot, layer, ml.styleId),
+        tilesUrl: tilesUrl(layer, token),
+        visible: ml.visible,
+        opacity: ml.opacity,
+      });
+    }
+
+    const style = assembleStyle({
+      name: map.title,
+      base: await baseStyle(basemap),
+      layers,
+      assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
+      view: map.view,
+      metadata: {
+        "karta:map": map.id,
+        // For a viewer's layer switcher: which style layers make up each map layer.
+        "karta:layers": layers.map(({ layer, spec, visible, opacity }) => ({
+          layerId: layer.id,
+          slug: layer.slug,
+          title: layer.title,
+          styleLayerIds: spec.layers.map((l) => ourLayerId(layer.slug, l.id)),
+          visible,
+          opacity,
+        })),
+      },
+    });
+    c.header("Cache-Control", "private, no-cache");
+    c.header("Vary", "Authorization");
+    return styleResponse(c, style);
   });
 
   /**

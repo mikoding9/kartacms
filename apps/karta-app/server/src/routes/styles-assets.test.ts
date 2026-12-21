@@ -62,6 +62,8 @@ function make() {
       styles,
       spriteSets,
       fonts,
+      maps: unusedService(),
+      basemaps: unusedService(),
     }),
   );
   return app;

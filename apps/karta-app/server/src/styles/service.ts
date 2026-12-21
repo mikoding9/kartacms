@@ -24,6 +24,8 @@ export interface StyleJson {
   name: string;
   spec: unknown;
   isDefault: boolean;
+  /** How many maps chose this style; they fall back to the default if it is deleted. */
+  usedBy: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -85,13 +87,14 @@ export function equalIntervalBreaks(min: number, max: number, classes: number): 
   return Array.from({ length: classes - 1 }, (_, i) => min + width * (i + 1));
 }
 
-function styleToJson(row: StyleRow, defaultStyleId: string | null): StyleJson {
+function styleToJson(row: StyleRow, defaultStyleId: string | null, usedBy: number): StyleJson {
   return {
     id: row.id,
     layerId: row.layerId,
     name: row.name,
     spec: row.spec,
     isDefault: row.id === defaultStyleId,
+    usedBy,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -130,6 +133,25 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       .where(and(eq(schema.styles.id, styleId), eq(schema.styles.layerId, layerId)));
     if (!row) throw styleNotFound(styleId);
     return row;
+  }
+
+  /** Maps that chose each of a layer's styles, by style id. */
+  async function usage(
+    tx: Db | Tx,
+    layerId: string,
+    styleId?: string,
+  ): Promise<Map<string, number>> {
+    const rows = await tx
+      .select({ styleId: schema.mapLayers.styleId, n: sql<number>`count(*)::int` })
+      .from(schema.mapLayers)
+      .where(
+        and(
+          eq(schema.mapLayers.layerId, layerId),
+          styleId ? eq(schema.mapLayers.styleId, styleId) : isNotNull(schema.mapLayers.styleId),
+        ),
+      )
+      .groupBy(schema.mapLayers.styleId);
+    return new Map(rows.flatMap((r) => (r.styleId ? [[r.styleId, r.n] as const] : [])));
   }
 
   async function ensureNameFree(tx: Tx, layerId: string, name: string, except?: string) {
@@ -177,13 +199,19 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
         .from(schema.styles)
         .where(eq(schema.styles.layerId, layerId))
         .orderBy(asc(schema.styles.name), asc(schema.styles.id));
-      const styles = rows.map((r) => styleToJson(r, layer.defaultStyleId));
+      const used = await usage(db, layerId);
+      const styles = rows.map((r) => styleToJson(r, layer.defaultStyleId, used.get(r.id) ?? 0));
       return [...styles.filter((s) => s.isDefault), ...styles.filter((s) => !s.isDefault)];
     },
 
     async get(layerId, styleId) {
       const layer = await getLayer(db, layerId);
-      return styleToJson(await getStyle(db, layerId, styleId), layer.defaultStyleId);
+      const used = await usage(db, layerId, styleId);
+      return styleToJson(
+        await getStyle(db, layerId, styleId),
+        layer.defaultStyleId,
+        used.get(styleId) ?? 0,
+      );
     },
 
     async create(layerId, input) {
@@ -207,7 +235,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
           .returning();
         if (!row) throw new Error("Inserting the style returned no row.");
         await notifyCatalog(tx, { entity: "style", id: row.id, action: "insert" });
-        return styleToJson(row, locked.defaultStyleId);
+        return styleToJson(row, locked.defaultStyleId, 0);
       });
     },
 
@@ -230,7 +258,8 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
           .returning();
         if (!row) throw styleNotFound(styleId);
         await notifyCatalog(tx, { entity: "style", id: row.id, action: "update" });
-        return styleToJson(row, locked.defaultStyleId);
+        const used = await usage(tx, layerId, styleId);
+        return styleToJson(row, locked.defaultStyleId, used.get(styleId) ?? 0);
       });
     },
 

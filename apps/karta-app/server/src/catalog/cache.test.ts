@@ -11,6 +11,8 @@ function snapshotWith(...slugs: string[]): CatalogSnapshot {
     basemaps: [],
     spriteSets: [],
     fonts: [],
+    mapsById: new Map(),
+    mapsBySlug: new Map(),
   };
 }
 

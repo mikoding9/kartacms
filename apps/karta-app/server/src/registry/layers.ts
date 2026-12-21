@@ -36,7 +36,6 @@ export const MAX_ZOOM = 24;
 
 export interface LayerRegistry {
   listSources(): Promise<SourceTable[]>;
-  listBasemaps(): Promise<(typeof schema.basemaps.$inferSelect)[]>;
   registerTable(input: RegisterTableInput): Promise<Layer>;
   list(): Promise<Layer[]>;
   get(id: string): Promise<Layer>;
@@ -47,7 +46,7 @@ export interface LayerRegistry {
 }
 
 /** Makes a URL-safe slug: lower case ASCII letters, digits and dashes. */
-export function slugify(text: string): string {
+export function slugify(text: string, fallback = "layer"): string {
   const slug = text
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -56,7 +55,7 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 60)
     .replace(/-+$/, "");
-  return slug || "layer";
+  return slug || fallback;
 }
 
 /** "places" taken → "places-2", and so on. */
@@ -111,12 +110,6 @@ export function createLayerRegistry(
 
   return {
     listSources: () => listSourceTables(db, { dataSchema: options.dataSchema }),
-
-    listBasemaps: () =>
-      db
-        .select()
-        .from(schema.basemaps)
-        .orderBy(desc(schema.basemaps.isDefault), schema.basemaps.name),
 
     async registerTable(input) {
       const [source] = await listSourceTables(db, {

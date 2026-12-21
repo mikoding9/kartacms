@@ -70,6 +70,8 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
         styles: unusedService(),
         spriteSets: unusedService(),
         fonts: unusedService(),
+        maps: unusedService(),
+        basemaps: unusedService(),
       },
     });
   });

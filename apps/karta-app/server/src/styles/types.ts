@@ -23,6 +23,18 @@ export interface StyledLayer {
   spec: LayerStyleSpec;
   /** Tile URL template in MapLibre form, {z}/{x}/{y} placeholders, credentials already added. */
   tilesUrl: string;
+  /** false: every style layer gets `layout.visibility: "none"` (D-068). Default true. */
+  visible?: boolean | undefined;
+  /** 0 to 1, multiplied into the opacity properties (src/styles/opacity.ts). Default 1. */
+  opacity?: number | undefined;
+}
+
+/** A saved initial view (D-068). */
+export interface StyleView {
+  center: [number, number];
+  zoom: number;
+  bearing: number;
+  pitch: number;
 }
 
 export type BaseStyle =
@@ -55,6 +67,13 @@ export interface AssembleInput {
   layers: StyledLayer[];
   /** Sprites, glyphs and fonts; omitted, the style gets none of kartaCMS's own. */
   assets?: StyleAssets | undefined;
+  /**
+   * A saved view sets center, zoom, bearing and pitch. Absent or null: the view
+   * fits the extent of the visible layers (of all of them if none is visible).
+   */
+  view?: StyleView | null | undefined;
+  /** More `karta:*` metadata, added after the basemap, status and fonts. */
+  metadata?: Record<string, unknown> | undefined;
 }
 
 /** Remote basemap styles, cached in memory. */

@@ -1,0 +1,511 @@
+/**
+ * Maps (D-026, D-067 to D-069): an ordered list of layers, each with a style,
+ * visibility and opacity, over a basemap, with an optional saved view.
+ *
+ * - The editor saves the whole map at once with `replace`, checked against
+ *   the revision it started from: the map row is locked, so of two saves from
+ *   the same revision exactly one wins and the other gets 409 map_changed.
+ * - Every write bumps the revision and sends the catalog NOTIFY (entity
+ *   `map`) in its transaction.
+ * - Deleting a layer, style or basemap needs nothing here: the foreign keys
+ *   cascade or set null, and the catalog reloads on any NOTIFY.
+ */
+import { and, asc, desc, eq, inArray, like, ne, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { notifyCatalog } from "../catalog/notify.js";
+import type { Db } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { ApiError } from "../errors.js";
+import { nextFreeSlug, pgError, slugify } from "../registry/layers.js";
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type MapRow = typeof schema.maps.$inferSelect;
+
+export const MAX_MAP_LAYERS = 100;
+export const MAX_MAP_TITLE = 200;
+export const MAX_MAP_DESCRIPTION = 5000;
+export const MAX_MAP_SLUG = 100;
+export const MAP_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export interface MapLayerInput {
+  layerId: string;
+  /** Null: the layer's default style. */
+  styleId: string | null;
+  visible: boolean;
+  opacity: number;
+}
+
+export interface MapLayerJson extends MapLayerInput {
+  layer: {
+    id: string;
+    slug: string;
+    title: string;
+    geometryType: string | null;
+    kind: "vector" | "raster";
+  };
+  /** The chosen style's name, or the default style's. */
+  styleName: string | null;
+}
+
+export interface MapSummaryJson {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  basemapId: string | null;
+  noBasemap: boolean;
+  visibility: "private";
+  view: schema.MapView | null;
+  revision: number;
+  owner: { id: string; name: string } | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface MapJson extends MapSummaryJson {
+  /** Bottom first. */
+  layers: MapLayerJson[];
+}
+
+export type MapListItem = MapSummaryJson & { layerCount: number; basemapName: string | null };
+
+export interface NewMap {
+  title: string;
+  description?: string | null | undefined;
+  layerIds?: string[] | undefined;
+}
+
+/** The whole map, as the editor saves it (D-069). */
+export interface MapDocument {
+  revision: number;
+  slug: string;
+  title: string;
+  description: string | null;
+  basemapId: string | null;
+  noBasemap: boolean;
+  view: schema.MapView | null;
+  layers: readonly MapLayerInput[];
+}
+
+export interface MapChanges {
+  title?: string | undefined;
+  description?: string | null | undefined;
+  slug?: string | undefined;
+}
+
+export interface MapService {
+  list(): Promise<MapListItem[]>;
+  get(id: string): Promise<MapJson>;
+  create(input: NewMap, ownerId: string | null): Promise<MapJson>;
+  replace(id: string, doc: MapDocument): Promise<MapJson>;
+  update(id: string, changes: MapChanges): Promise<MapJson>;
+  duplicate(id: string, title: string | undefined, ownerId: string | null): Promise<MapJson>;
+  remove(id: string): Promise<void>;
+  /** The maps a layer is in, for the layer's delete dialog. */
+  usingLayer(layerId: string): Promise<{ id: string; slug: string; title: string }[]>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const mapNotFound = (id: string) => new ApiError(404, "map_not_found", `No map with id ${id}.`);
+const slugTaken = (slug: string) =>
+  new ApiError(409, "map_slug_taken", `Another map already uses the slug "${slug}".`);
+
+/** "<title> (copy)", shortened so it stays within the title limit. */
+export function copyTitle(title: string): string {
+  const suffix = " (copy)";
+  return `${title.slice(0, MAX_MAP_TITLE - suffix.length).trimEnd()}${suffix}`;
+}
+
+/** Problems with a layer list that need no database: 400 duplicate_layer. */
+export function checkLayerList(layerIds: readonly string[]): void {
+  if (layerIds.length > MAX_MAP_LAYERS) {
+    throw new ApiError(400, "invalid_body", `A map has at most ${MAX_MAP_LAYERS} layers.`);
+  }
+  const seen = new Set<string>();
+  for (const id of layerIds) {
+    if (seen.has(id)) {
+      throw new ApiError(400, "duplicate_layer", `The layer ${id} is listed twice.`);
+    }
+    seen.add(id);
+  }
+}
+
+/** Foreign key violations, from a write racing a delete, as the API's codes. */
+function foreignKeyError(e: unknown): never {
+  const err = pgError(e);
+  if (err?.code === "23503") {
+    if (err.constraint === "map_layers_layer_id_layers_id_fk") {
+      throw new ApiError(422, "layer_not_found", "A layer of the map no longer exists.");
+    }
+    if (err.constraint === "map_layers_style_id_styles_id_fk") {
+      throw new ApiError(422, "style_not_found", "A style of the map no longer exists.");
+    }
+    if (err.constraint === "maps_basemap_id_basemaps_id_fk") {
+      throw new ApiError(422, "basemap_not_found", "The basemap no longer exists.");
+    }
+  }
+  if (err?.code === "23505" && err.constraint === "maps_slug_key") {
+    throw new ApiError(409, "map_slug_taken", "Another map already uses this slug.");
+  }
+  throw e;
+}
+
+export function createMapService(db: Db): MapService {
+  async function summary(tx: Db | Tx, where: SQL | undefined) {
+    return tx
+      .select({
+        id: schema.maps.id,
+        slug: schema.maps.slug,
+        title: schema.maps.title,
+        description: schema.maps.description,
+        basemapId: schema.maps.basemapId,
+        noBasemap: schema.maps.noBasemap,
+        visibility: sql<"private">`${schema.maps.visibility}`,
+        view: schema.maps.view,
+        revision: schema.maps.revision,
+        ownerId: schema.users.id,
+        ownerName: schema.users.name,
+        createdAt: schema.maps.createdAt,
+        updatedAt: schema.maps.updatedAt,
+      })
+      .from(schema.maps)
+      .leftJoin(schema.users, eq(schema.users.id, schema.maps.ownerId))
+      .where(where)
+      .orderBy(desc(schema.maps.updatedAt), asc(schema.maps.id));
+  }
+
+  function toSummary(r: Awaited<ReturnType<typeof summary>>[number]): MapSummaryJson {
+    const { ownerId, ownerName, ...rest } = r;
+    return {
+      ...rest,
+      owner: ownerId && ownerName !== null ? { id: ownerId, name: ownerName } : null,
+    };
+  }
+
+  async function layersOf(tx: Db | Tx, mapId: string): Promise<MapLayerJson[]> {
+    const chosen = alias(schema.styles, "chosen_style");
+    const fallback = alias(schema.styles, "default_style");
+    const rows = await tx
+      .select({
+        layerId: schema.mapLayers.layerId,
+        styleId: schema.mapLayers.styleId,
+        visible: schema.mapLayers.visible,
+        opacity: schema.mapLayers.opacity,
+        slug: schema.layers.slug,
+        title: schema.layers.title,
+        geometryType: schema.layers.geometryType,
+        kind: schema.layers.kind,
+        styleName: sql<string | null>`coalesce(${chosen.name}, ${fallback.name})`,
+      })
+      .from(schema.mapLayers)
+      .innerJoin(schema.layers, eq(schema.layers.id, schema.mapLayers.layerId))
+      .leftJoin(chosen, eq(chosen.id, schema.mapLayers.styleId))
+      .leftJoin(fallback, eq(fallback.id, schema.layers.defaultStyleId))
+      .where(eq(schema.mapLayers.mapId, mapId))
+      .orderBy(asc(schema.mapLayers.position));
+    return rows.map((r) => ({
+      layerId: r.layerId,
+      styleId: r.styleId,
+      visible: r.visible,
+      opacity: r.opacity,
+      layer: {
+        id: r.layerId,
+        slug: r.slug,
+        title: r.title,
+        geometryType: r.geometryType,
+        kind: r.kind,
+      },
+      styleName: r.styleName,
+    }));
+  }
+
+  async function getIn(tx: Db | Tx, id: string): Promise<MapJson> {
+    if (!UUID.test(id)) throw mapNotFound(id);
+    const [row] = await summary(tx, eq(schema.maps.id, id));
+    if (!row) throw mapNotFound(id);
+    return { ...toSummary(row), layers: await layersOf(tx, id) };
+  }
+
+  async function lockMap(tx: Tx, id: string): Promise<MapRow> {
+    if (!UUID.test(id)) throw mapNotFound(id);
+    const [row] = await tx.select().from(schema.maps).where(eq(schema.maps.id, id)).for("update");
+    if (!row) throw mapNotFound(id);
+    return row;
+  }
+
+  /** A free slug from the title: "parks", then "parks-2", … */
+  async function freeSlug(tx: Tx, title: string): Promise<string> {
+    const base = slugify(title, "map");
+    const taken = await tx
+      .select({ slug: schema.maps.slug })
+      .from(schema.maps)
+      .where(or(eq(schema.maps.slug, base), like(schema.maps.slug, `${base}-%`)));
+    return nextFreeSlug(
+      base,
+      taken.map((t) => t.slug),
+    );
+  }
+
+  async function ensureSlugFree(tx: Tx, slug: string, except: string): Promise<void> {
+    const [other] = await tx
+      .select({ id: schema.maps.id })
+      .from(schema.maps)
+      .where(and(eq(schema.maps.slug, slug), ne(schema.maps.id, except)))
+      .limit(1);
+    if (other) throw slugTaken(slug);
+  }
+
+  /** Every layer exists (422 layer_not_found); every style is of its layer (422 style_not_found). */
+  async function checkLayers(tx: Tx, layers: readonly MapLayerInput[]): Promise<void> {
+    checkLayerList(layers.map((l) => l.layerId));
+    const ids = layers.map((l) => l.layerId);
+    const bad = ids.find((id) => !UUID.test(id));
+    if (bad) throw new ApiError(422, "layer_not_found", `No layer with id ${bad}.`);
+    if (ids.length > 0) {
+      // A layer deleted after this check is caught by the foreign key.
+      const found = await tx
+        .select({ id: schema.layers.id })
+        .from(schema.layers)
+        .where(inArray(schema.layers.id, ids));
+      const known = new Set(found.map((f) => f.id));
+      const missing = ids.find((id) => !known.has(id));
+      if (missing) throw new ApiError(422, "layer_not_found", `No layer with id ${missing}.`);
+    }
+    const withStyle = layers.filter((l) => l.styleId !== null);
+    if (withStyle.length === 0) return;
+    const badStyle = withStyle.find((l) => !UUID.test(l.styleId ?? ""));
+    if (badStyle) {
+      throw new ApiError(422, "style_not_found", `No style with id ${badStyle.styleId}.`);
+    }
+    const styles = await tx
+      .select({ id: schema.styles.id, layerId: schema.styles.layerId })
+      .from(schema.styles)
+      .where(
+        inArray(
+          schema.styles.id,
+          withStyle.map((l) => l.styleId ?? ""),
+        ),
+      );
+    const layerOf = new Map(styles.map((s) => [s.id, s.layerId]));
+    for (const l of withStyle) {
+      if (layerOf.get(l.styleId ?? "") !== l.layerId) {
+        throw new ApiError(
+          422,
+          "style_not_found",
+          `The layer ${l.layerId} has no style with id ${l.styleId}.`,
+        );
+      }
+    }
+  }
+
+  async function checkBasemap(tx: Tx, basemapId: string | null): Promise<void> {
+    if (basemapId === null) return;
+    const [found] = UUID.test(basemapId)
+      ? await tx
+          .select({ id: schema.basemaps.id })
+          .from(schema.basemaps)
+          .where(eq(schema.basemaps.id, basemapId))
+      : [];
+    if (!found) throw new ApiError(422, "basemap_not_found", `No basemap with id ${basemapId}.`);
+  }
+
+  async function writeLayers(tx: Tx, mapId: string, layers: readonly MapLayerInput[]) {
+    await tx.delete(schema.mapLayers).where(eq(schema.mapLayers.mapId, mapId));
+    if (layers.length === 0) return;
+    await tx.insert(schema.mapLayers).values(
+      layers.map((l, position) => ({
+        mapId,
+        layerId: l.layerId,
+        styleId: l.styleId,
+        visible: l.visible,
+        opacity: l.opacity,
+        position,
+      })),
+    );
+  }
+
+  /** Inserts a map with a free slug from its title, retrying if another insert takes it first. */
+  async function insertMap(
+    values: Omit<typeof schema.maps.$inferInsert, "slug"> & { title: string },
+    layers: readonly MapLayerInput[],
+  ): Promise<MapJson> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await db.transaction(async (tx) => {
+          await checkLayers(tx, layers);
+          await checkBasemap(tx, values.basemapId ?? null);
+          const slug = await freeSlug(tx, values.title);
+          const [row] = await tx
+            .insert(schema.maps)
+            .values({ ...values, slug })
+            .returning({ id: schema.maps.id });
+          if (!row) throw new Error("Inserting the map returned no row.");
+          await writeLayers(tx, row.id, layers);
+          await notifyCatalog(tx, { entity: "map", id: row.id, action: "insert" });
+          return getIn(tx, row.id);
+        });
+      } catch (e) {
+        const err = pgError(e);
+        if (err?.code === "23505" && err.constraint === "maps_slug_key" && attempt < 5) continue;
+        foreignKeyError(e);
+      }
+    }
+  }
+
+  return {
+    async list() {
+      const rows = await summary(db, undefined);
+      const counts = await db
+        .select({ mapId: schema.mapLayers.mapId, n: sql<number>`count(*)::int` })
+        .from(schema.mapLayers)
+        .groupBy(schema.mapLayers.mapId);
+      const basemaps = await db
+        .select({
+          id: schema.basemaps.id,
+          name: schema.basemaps.name,
+          isDefault: schema.basemaps.isDefault,
+        })
+        .from(schema.basemaps);
+      const countOf = new Map(counts.map((c) => [c.mapId, c.n]));
+      const nameOf = new Map(basemaps.map((b) => [b.id, b.name]));
+      const defaultName = basemaps.find((b) => b.isDefault)?.name ?? null;
+      return rows.map((r) => ({
+        ...toSummary(r),
+        layerCount: countOf.get(r.id) ?? 0,
+        basemapName: r.noBasemap
+          ? null
+          : r.basemapId
+            ? (nameOf.get(r.basemapId) ?? defaultName)
+            : defaultName,
+      }));
+    },
+
+    get: (id) => getIn(db, id),
+
+    async create(input, ownerId) {
+      const layers = (input.layerIds ?? []).map((layerId) => ({
+        layerId,
+        styleId: null,
+        visible: true,
+        opacity: 1,
+      }));
+      checkLayerList(layers.map((l) => l.layerId));
+      return insertMap(
+        { title: input.title, description: input.description ?? null, ownerId },
+        layers,
+      );
+    },
+
+    async replace(id, doc) {
+      checkLayerList(doc.layers.map((l) => l.layerId));
+      if (doc.noBasemap && doc.basemapId !== null) {
+        throw new ApiError(400, "invalid_body", "noBasemap and a basemapId cannot go together.");
+      }
+      try {
+        return await db.transaction(async (tx) => {
+          const current = await lockMap(tx, id);
+          if (current.revision !== doc.revision) {
+            throw new ApiError(
+              409,
+              "map_changed",
+              "Someone else saved this map since you opened it.",
+            );
+          }
+          await ensureSlugFree(tx, doc.slug, id);
+          await checkBasemap(tx, doc.basemapId);
+          await checkLayers(tx, doc.layers);
+          await tx
+            .update(schema.maps)
+            .set({
+              slug: doc.slug,
+              title: doc.title,
+              description: doc.description,
+              basemapId: doc.basemapId,
+              noBasemap: doc.noBasemap,
+              view: doc.view,
+              revision: sql`${schema.maps.revision} + 1`,
+              updatedAt: new Date(),
+            })
+            .where(eq(schema.maps.id, id));
+          await writeLayers(tx, id, doc.layers);
+          await notifyCatalog(tx, { entity: "map", id, action: "update" });
+          return getIn(tx, id);
+        });
+      } catch (e) {
+        foreignKeyError(e);
+      }
+    },
+
+    async update(id, changes) {
+      try {
+        return await db.transaction(async (tx) => {
+          await lockMap(tx, id);
+          if (changes.slug !== undefined) await ensureSlugFree(tx, changes.slug, id);
+          await tx
+            .update(schema.maps)
+            .set({
+              ...(changes.title !== undefined ? { title: changes.title } : {}),
+              ...(changes.description !== undefined ? { description: changes.description } : {}),
+              ...(changes.slug !== undefined ? { slug: changes.slug } : {}),
+              revision: sql`${schema.maps.revision} + 1`,
+              updatedAt: new Date(),
+            })
+            .where(eq(schema.maps.id, id));
+          await notifyCatalog(tx, { entity: "map", id, action: "update" });
+          return getIn(tx, id);
+        });
+      } catch (e) {
+        foreignKeyError(e);
+      }
+    },
+
+    async duplicate(id, title, ownerId) {
+      const source = await getIn(db, id);
+      return insertMap(
+        {
+          title: title ?? copyTitle(source.title),
+          description: source.description,
+          basemapId: source.basemapId,
+          noBasemap: source.noBasemap,
+          view: source.view,
+          ownerId,
+        },
+        source.layers.map(({ layerId, styleId, visible, opacity }) => ({
+          layerId,
+          styleId,
+          visible,
+          opacity,
+        })),
+      );
+    },
+
+    async remove(id) {
+      if (!UUID.test(id)) throw mapNotFound(id);
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .delete(schema.maps)
+          .where(eq(schema.maps.id, id))
+          .returning({ id: schema.maps.id });
+        if (!row) throw mapNotFound(id);
+        await notifyCatalog(tx, { entity: "map", id, action: "delete" });
+      });
+    },
+
+    async usingLayer(layerId) {
+      const [layer] = UUID.test(layerId)
+        ? await db
+            .select({ id: schema.layers.id })
+            .from(schema.layers)
+            .where(eq(schema.layers.id, layerId))
+        : [];
+      if (!layer) throw new ApiError(404, "layer_not_found", `No layer with id ${layerId}.`);
+      return db
+        .select({ id: schema.maps.id, slug: schema.maps.slug, title: schema.maps.title })
+        .from(schema.maps)
+        .innerJoin(schema.mapLayers, eq(schema.mapLayers.mapId, schema.maps.id))
+        .where(eq(schema.mapLayers.layerId, layerId))
+        .orderBy(asc(schema.maps.title), asc(schema.maps.id));
+    },
+  };
+}

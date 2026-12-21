@@ -12,6 +12,8 @@ export function snapshotOf(parts: Partial<CatalogSnapshot> = {}): CatalogSnapsho
     basemaps: [],
     spriteSets: [],
     fonts: [],
+    mapsById: new Map(),
+    mapsBySlug: new Map(),
     ...parts,
   };
 }

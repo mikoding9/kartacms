@@ -14,6 +14,7 @@ import type {
   StyleSpecification,
   VectorSourceSpecification,
 } from "@maplibre/maplibre-gl-style-spec";
+import { applyOpacity } from "./opacity.js";
 import type { AssembleInput, BaseStyle, SpriteEntry, StyleAssets, StyledLayer } from "./types.js";
 
 export const KARTA_PREFIX = "karta:";
@@ -41,12 +42,20 @@ export function assembleStyle(input: AssembleInput): StyleSpecification {
   // Glyphs: a vector basemap keeps its own (D-028); otherwise kartaCMS's (D-064).
   if (typeof style.glyphs !== "string" && input.assets) style.glyphs = input.assets.glyphs;
 
-  // The preview is about the layer: when the layers' extent is known, the
-  // view fits it, overriding any center/zoom the basemap style carries.
-  const fit = fitExtent(input.layers);
-  if (fit) {
-    style.center = fit.center;
-    style.zoom = fit.zoom;
+  // A saved view wins (D-068). Otherwise, when the layers' extent is known,
+  // the view fits it, overriding any center/zoom the basemap style carries.
+  if (input.view) {
+    style.center = [...input.view.center];
+    style.zoom = input.view.zoom;
+    style.bearing = input.view.bearing;
+    style.pitch = input.view.pitch;
+  } else {
+    const visible = input.layers.filter((l) => l.visible !== false).map((l) => l.layer);
+    const fit = fitExtent(visible) ?? fitExtent(input.layers.map((l) => l.layer));
+    if (fit) {
+      style.center = fit.center;
+      style.zoom = fit.zoom;
+    }
   }
 
   style.name = input.name;
@@ -55,6 +64,7 @@ export function assembleStyle(input: AssembleInput): StyleSpecification {
     "karta:basemap": input.base.kind === "none" ? null : input.base.basemap.id,
     "karta:basemapStatus": basemapStatus(input.base),
     "karta:fonts": usableFonts(input.base, style, input.assets),
+    ...input.metadata,
   };
   return style;
 }
@@ -161,10 +171,13 @@ function baseDocument(base: BaseStyle): StyleSpecification {
     case "vector":
       return vectorBase(base.style, base.styleUrl);
     case "raster": {
+      // `{-y}` (a TMS row, as Leaflet and OpenLayers write it) is MapLibre's scheme "tms".
+      const tms = base.basemap.url.includes("{-y}");
       const source: SourceSpecification = {
         type: "raster",
-        tiles: [base.basemap.url],
+        tiles: [tms ? base.basemap.url.replaceAll("{-y}", "{y}") : base.basemap.url],
         tileSize: 256,
+        ...(tms ? { scheme: "tms" as const } : {}),
         ...(base.basemap.attribution ? { attribution: base.basemap.attribution } : {}),
       };
       return {
@@ -252,9 +265,14 @@ interface Ours {
   layers: LayerSpecification[];
 }
 
+/** The id of one of our style layers in an assembled style. */
+export function ourLayerId(slug: string, localId: string): string {
+  return `${KARTA_PREFIX}${slug}:${localId}`;
+}
+
 function buildOurs(layers: StyledLayer[]): Ours {
   const ours: Ours = { sources: {}, layers: [] };
-  for (const { layer, spec, tilesUrl } of layers) {
+  for (const { layer, spec, tilesUrl, visible = true, opacity = 1 } of layers) {
     const sourceId = `${KARTA_PREFIX}${layer.slug}`;
     const bounds = validExtent(layer.extent);
     const source: VectorSourceSpecification = {
@@ -274,12 +292,18 @@ function buildOurs(layers: StyledLayer[]): Ours {
         "source-layer": _sl,
         ...rest
       } = structuredClone(styleLayer) as Record<string, unknown> & { id: string; type: string };
-      const id = `${sourceId}:${rest.id}`;
+      const id = ourLayerId(layer.slug, rest.id);
       // A background layer has no source; anything else reads our tiles.
-      const assembled =
+      let assembled: Record<string, unknown> & { type: string } =
         rest.type === "background"
           ? { ...rest, id }
           : { ...rest, id, source: sourceId, "source-layer": layer.slug };
+      // A hidden map layer stays in the style, switched off (D-068).
+      if (!visible) {
+        const layout = isPlainObject(assembled.layout) ? assembled.layout : {};
+        assembled = { ...assembled, layout: { ...layout, visibility: "none" } };
+      }
+      assembled = applyOpacity(assembled, opacity);
       ours.layers.push(assembled as unknown as LayerSpecification);
     }
   }
@@ -349,17 +373,23 @@ const mercY = (lat: number) => {
 };
 const invMercY = (y: number) => ((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180) / Math.PI;
 
+/** What the fit needs to know about a layer. */
+export interface FitInput {
+  extent: number[] | null | undefined;
+  maxZoom: number;
+}
+
 /**
  * Center and zoom that fit the union of the layers' extents in a 512 px
  * viewport (MapLibre's 512 px world at zoom 0), with a little padding.
  * Undefined when no layer has a known extent.
  */
 export function fitExtent(
-  layers: StyledLayer[],
+  layers: readonly FitInput[],
 ): { center: [number, number]; zoom: number } | undefined {
   let union: Extent | undefined;
   let maxZoom = 0;
-  for (const { layer } of layers) {
+  for (const layer of layers) {
     const ext = validExtent(layer.extent);
     if (!ext) continue;
     let [w, s, e, n] = clampBounds(ext);

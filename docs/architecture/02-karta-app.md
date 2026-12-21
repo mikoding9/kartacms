@@ -45,8 +45,10 @@ The tile path reads layer configuration and mode, role permissions and row filte
 - Where correctness depends on the layer revision, it is not taken from the cache: live and cached modes resolve it in the same SQL statement that reads the tile.
 - `karta-app` and `karta-worker` both send the NOTIFY in the same transaction as any catalog write (D-049).
 - Revocation is therefore bounded, not instant: within the token lifetime (about 5 minutes) at worst, usually seconds.
-- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`, entity one of `layer`, `style`, `basemap`, `sprite_set`, `font`, ...) for debugging; the cache reloads its whole snapshot on any of them, which is small.
-- The snapshot holds the layers, every layer's styles, the basemaps, the sprite sets that have a build, and the uploaded fonts that are ready.
+- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`, entity one of `layer`, `style`, `basemap`, `map`, `sprite_set`, `font`, ...) for debugging; the cache reloads its whole snapshot on any of them, which is small.
+- After a successful change through `/api`, the replica that made it reloads its own catalog at once, so a client can use a map or style it has just saved. Other replicas learn of it by NOTIFY.
+- The snapshot holds the layers, every layer's styles, the basemaps, the maps with their ordered layers, the sprite sets that have a build, and the uploaded fonts that are ready.
+- Deleting a layer, style or basemap needs no `map` notification of its own. The foreign keys update the maps in the same transaction, and the reload that the delete's own NOTIFY causes picks that up.
 - Readers wait for a reload only when the snapshot is invalidated or past its TTL. A notification that arrives during a reload triggers another one, so a write that lands mid-load is never lost.
 - If the LISTEN connection drops, the cache reconnects with backoff and reloads, since notifications sent meanwhile are lost. The TTL bounds staleness until then. `/pub/health` reports `"catalog": "listening"` or `"reconnecting"`.
 - Settings: `KARTA_CATALOG_TTL_SECONDS` (default 60), and `KARTA_LISTEN_DATABASE_URL` when the main database URL goes through a pooler. Replicas with the `api` role keep no catalog cache.
@@ -142,6 +144,20 @@ Routes under `/api` (`src/routes/styles.ts`, `src/styles/service.ts`). Reads nee
 - `GET /ogc/collections/:id/styles/:styleId?f=mapbox` (also without `f`) returns the layer drawn with that style as a MapLibre style, with no basemap, `application/vnd.mapbox.style+json`.
 - Collections link to their styles. The conformance declaration adds the Styles `core` and `mapbox-styles` classes. Same credentials as the tiles; read-only.
 
+### Assembled map styles (D-068)
+
+`GET /pub/maps/{slug}/style.json` returns the style of a saved map. It uses the same assembly as the layer style and also answers from the catalog cache.
+
+- Credentials are the same as for the layer style. Maps are private in Milestone 4, so only an admin token reads one (D-067). The check is one function, `canReadMap` in `src/tiles/access.ts`, for sharing to extend. An unknown or unreadable map is a 404; a bad token a 401.
+- The basemap: none when the map says so, else the chosen one, else the instance default. `?basemap=<id>|none` overrides it, as on the layer style. A chosen basemap missing from the cache falls back to the default.
+- The layers come in the map's order, above the basemap. Each gets its chosen style, else the layer's default, else the starting style. A layer the caller cannot read, or that is not served, is left out.
+- A hidden layer stays in the style: each of its style layers gets `layout.visibility: "none"`.
+- Opacity other than 1 is multiplied into the opacity paint properties of each style layer (`src/styles/opacity.ts`). A number is multiplied. A zoom `interpolate` or `step` keeps its place and has each output multiplied. Any other expression is wrapped in `["*", expr, opacity]`. A legacy function has its stops multiplied. A missing property is added.
+- The view: the saved centre, zoom, bearing and pitch. With no saved view, the style fits the extent of the visible layers, or of all of them when none is visible.
+- `name` is the map's title. `metadata` adds `karta:map` (the id) and `karta:layers`: for each drawn layer its id, slug, title, style layer ids, visibility and opacity, for a viewer's layer switcher.
+- A strong ETag and 304, as for the layer style; `Cache-Control: private, no-cache`.
+- A raster basemap URL with `{-y}` becomes a TMS source (`scheme: "tms"`), in map and layer styles alike.
+
 ### Outbound requests
 
 Every request to a URL an admin typed goes through one guard, `src/net/safe-fetch.ts` (rule 13). Basemap styles use it now, and the remote-layer proxy will too.
@@ -150,6 +166,34 @@ Every request to a URL an admin typed goes through one guard, `src/net/safe-fetc
 - Every address a name resolves to is checked before connecting, on the connection actually made, so DNS rebinding cannot get past it. Loopback, private, link-local, carrier-grade NAT, documentation, multicast and reserved ranges are refused, including IPv4 written in odd forms and IPv4 embedded in IPv6.
 - `KARTA_OUTBOUND_ALLOW_PRIVATE=true` allows private addresses for local setups. The cloud metadata addresses stay refused even then.
 - Redirects, time (the whole request) and size (after decompression) are limited.
+
+## Maps (D-067 to D-069)
+
+Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). In Milestone 4 every map route needs an admin, reads included.
+
+- `GET /api/maps` lists the maps, most recently changed first, with the layer count and the basemap's name.
+- `POST /api/maps` with `{ title, description?, layerIds? }` creates a map. The slug comes from the title, with `-2`, `-3` added when taken. `layerIds` adds those layers with their default style, visible, at full opacity.
+- `GET /api/maps/:id` gives the map with its layers, bottom first. Each layer carries a short summary of the layer and the name of the style it uses.
+- `PUT /api/maps/:id` is the editor's Save. It replaces the fields and the whole layer list in one transaction. The map row is locked and the request's `revision` compared: a stale one answers `map_changed` (409), so of two saves from the same revision exactly one wins.
+- `PATCH /api/maps/:id` changes the title, description or slug. `POST /api/maps/:id/duplicate` copies a map with its layers, basemap and view, titled "<title> (copy)" by default. `DELETE /api/maps/:id` deletes it.
+- `GET /api/layers/:id/maps` lists the maps a layer is in, for the layer's delete dialog.
+- Every write bumps the revision and sends NOTIFY `map` in its transaction.
+- Errors: `duplicate_layer` (400), `layer_not_found`, `style_not_found` and `basemap_not_found` (422), `map_slug_taken` and `map_changed` (409). A slug is lower-case letters, digits and single dashes, at most 100 characters. A map has at most 100 layers.
+- The foreign keys keep maps consistent. Deleting a layer removes it from its maps. Deleting a style a map uses makes it use the layer's default. Deleting a basemap a map uses makes it use the instance default. `GET /api/layers/:id/styles` reports `usedBy`, the number of maps that chose each style.
+
+## Basemaps (D-046, D-070)
+
+Routes under `/api` (`src/routes/basemaps.ts`, `src/basemaps/`). Any signed-in user can list them; every change needs an admin.
+
+- `GET /api/basemaps` lists them, the default first, each with `usedBy`, the number of maps that chose it.
+- `POST`, `PATCH` and `DELETE` on `/api/basemaps[/:id]`. Names are unique (`basemap_name_taken`, 409). The default cannot be deleted (`basemap_is_default`, 409). The first basemap created becomes the default.
+- `POST /api/basemaps/:id/default` makes it the default. Writes take one advisory lock, so there is always exactly one default.
+- `POST /api/basemaps/check` with `{ type, url }` checks a basemap without saving it. Create, and any update that changes the type or URL, run the same check and refuse with the same errors (422).
+  - A vector style URL is fetched and must pass the same check as the basemap style cache. The answer includes the style's name.
+  - A raster URL needs `{z}`, `{x}` and `{y}` (or `{-y}`). Tile 0/0/0 is fetched and must be an image.
+  - A fetch that fails answers `basemap_unreachable`; a wrong answer `invalid_basemap`. Every fetch goes through the outbound guard.
+- Every write sends NOTIFY `basemap`. The basemap style cache is keyed by URL, so a new URL is fetched afresh; a changed document at the same URL is seen within its 10-minute TTL.
+- A key in a basemap URL is stored as given. It reaches every map viewer's browser.
 
 ## Route groups and the service behind each
 

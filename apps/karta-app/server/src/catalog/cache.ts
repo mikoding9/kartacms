@@ -34,6 +34,29 @@ export interface CachedFont {
   storagePrefix: string;
 }
 
+/** One layer of a map, in drawing order (D-068). */
+export interface CachedMapLayer {
+  layerId: string;
+  /** Null: the layer's default style. */
+  styleId: string | null;
+  visible: boolean;
+  opacity: number;
+}
+
+/** A map and its layers, bottom first (D-026, D-068). */
+export interface CachedMap {
+  id: string;
+  slug: string;
+  title: string;
+  /** Null: the instance default, unless noBasemap. */
+  basemapId: string | null;
+  noBasemap: boolean;
+  visibility: "public" | "private";
+  /** Null: fit to the layers. */
+  view: schema.MapView | null;
+  layers: readonly CachedMapLayer[];
+}
+
 export interface CatalogSnapshot {
   layersById: ReadonlyMap<string, CachedLayer>;
   layersBySlug: ReadonlyMap<string, CachedLayer>;
@@ -47,6 +70,8 @@ export interface CatalogSnapshot {
   spriteSets: readonly CachedSpriteSet[];
   /** Uploaded fonts that are ready, by name. The bundled fonts are on disk. */
   fonts: readonly CachedFont[];
+  mapsById: ReadonlyMap<string, CachedMap>;
+  mapsBySlug: ReadonlyMap<string, CachedMap>;
 }
 
 /** Reads the whole catalog. It is small: one row per layer, role and map. */
@@ -122,7 +147,37 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
   ).flatMap((f) =>
     f.name && f.storagePrefix ? [{ name: f.name, storagePrefix: f.storagePrefix }] : [],
   );
+  const mapRows = await db
+    .select({
+      id: schema.maps.id,
+      slug: schema.maps.slug,
+      title: schema.maps.title,
+      basemapId: schema.maps.basemapId,
+      noBasemap: schema.maps.noBasemap,
+      visibility: schema.maps.visibility,
+      view: schema.maps.view,
+    })
+    .from(schema.maps);
+  const mapLayerRows = await db
+    .select({
+      mapId: schema.mapLayers.mapId,
+      layerId: schema.mapLayers.layerId,
+      styleId: schema.mapLayers.styleId,
+      visible: schema.mapLayers.visible,
+      opacity: schema.mapLayers.opacity,
+    })
+    .from(schema.mapLayers)
+    .orderBy(asc(schema.mapLayers.mapId), asc(schema.mapLayers.position));
+  const layersOfMap = new Map<string, CachedMapLayer[]>();
+  for (const { mapId, ...ml } of mapLayerRows) {
+    const list = layersOfMap.get(mapId) ?? [];
+    list.push(ml);
+    layersOfMap.set(mapId, list);
+  }
+  const maps: CachedMap[] = mapRows.map((m) => ({ ...m, layers: layersOfMap.get(m.id) ?? [] }));
   return {
+    mapsById: new Map(maps.map((m) => [m.id, m])),
+    mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
     layersById: new Map(rows.map((l) => [l.id, l])),
     layersBySlug: new Map(rows.map((l) => [l.slug, l])),
     defaultStyles,

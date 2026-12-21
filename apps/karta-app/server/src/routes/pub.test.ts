@@ -1,7 +1,7 @@
 import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
 import { loadBundledGlyphs } from "../assets/glyphs.js";
-import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
 import type { Basemap } from "../styles/types.js";
 import { snapshotOf } from "../testing/catalog.js";
 import { type FakeObjects, glyphsDir, objectStore } from "../testing/pub.js";
@@ -17,6 +17,7 @@ const layer = (slug: string, visibility: "public" | "private"): CachedLayer =>
   ({
     id: `id-${slug}`,
     slug,
+    kind: "vector",
     title: slug.toUpperCase(),
     visibility,
     geometryType: "Point",
@@ -336,5 +337,158 @@ describe("/pub/fonts (D-064, D-065)", () => {
 
   it("never reads outside the glyphs dir", async () => {
     expect((await get("/fonts/..%2F..%2Fetc/0-255.pbf")).res.status).toBe(404);
+  });
+});
+
+describe("/pub/maps/:slug/style.json (D-068)", () => {
+  const map = (over: Partial<CachedMap> = {}): CachedMap => ({
+    id: "map-1",
+    slug: "city",
+    title: "City",
+    basemapId: null,
+    noBasemap: false,
+    visibility: "private",
+    view: null,
+    layers: [
+      { layerId: "id-secret", styleId: null, visible: true, opacity: 1 },
+      { layerId: "id-parks", styleId: "s-label", visible: false, opacity: 0.5 },
+    ],
+    ...over,
+  });
+  const withMaps = (...maps: CachedMap[]) => ({
+    snapshot: {
+      mapsById: new Map(maps.map((m) => [m.id, m])),
+      mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
+    },
+  });
+  const admin = async () => (await tokens.issue({ sub: "u", role: "r", admin: true })).token;
+
+  it("draws the layers in order over the default basemap, with visibility and opacity", async () => {
+    const { routes, fetched } = app(withMaps(map()));
+    const token = await admin();
+    const { res, style } = await getStyle(routes, `/maps/city/style.json?token=${token}`);
+    expect(res.status).toBe(200);
+    expect(fetched).toEqual([liberty.url]);
+    expect(style?.name).toBe("City");
+    expect(style?.layers.map((l) => l.id)).toEqual([
+      "background",
+      "karta:secret:circle",
+      "karta:parks:label",
+    ]);
+    expect(style?.layers[2]).toMatchObject({
+      layout: { visibility: "none" },
+      paint: { "icon-opacity": 0.5, "text-opacity": 0.5 },
+    });
+    expect(style?.sources["karta:secret"]).toMatchObject({
+      tiles: [`${OGC}/collections/secret/tiles/WebMercatorQuad/{z}/{y}/{x}?token=${token}`],
+    });
+    expect(style?.metadata).toMatchObject({
+      "karta:map": "map-1",
+      "karta:basemap": liberty.id,
+      "karta:basemapStatus": "ok",
+      "karta:layers": [
+        {
+          layerId: "id-secret",
+          slug: "secret",
+          title: "SECRET",
+          styleLayerIds: ["karta:secret:circle"],
+          visible: true,
+          opacity: 1,
+        },
+        {
+          layerId: "id-parks",
+          slug: "parks",
+          title: "PARKS",
+          styleLayerIds: ["karta:parks:label"],
+          visible: false,
+          opacity: 0.5,
+        },
+      ],
+    });
+    // Fitted: both layers share the extent [10, 50, 11, 51].
+    expect(style?.center?.[0]).toBeCloseTo(10.5, 5);
+    expect(res.headers.get("cache-control")).toBe("private, no-cache");
+    expect(res.headers.get("vary")).toBe("Authorization");
+  });
+
+  it("uses the saved view, the chosen basemap, none, or the ?basemap override", async () => {
+    const view = { center: [7, 46] as [number, number], zoom: 8, bearing: 10, pitch: 20 };
+    const { routes, fetched } = app(
+      withMaps(
+        map({ view, basemapId: osm.id }),
+        map({ id: "map-2", slug: "bare", noBasemap: true }),
+        map({ id: "map-3", slug: "gone", basemapId: "deleted-basemap" }),
+      ),
+    );
+    const token = await admin();
+    const chosen = await getStyle(routes, `/maps/city/style.json?token=${token}`);
+    expect(chosen.style).toMatchObject({ center: [7, 46], zoom: 8, bearing: 10, pitch: 20 });
+    expect(chosen.style?.layers[0]).toMatchObject({ type: "raster" });
+    const bare = await getStyle(routes, `/maps/bare/style.json?token=${token}`);
+    expect(bare.style?.layers[0]?.id).toBe("karta:secret:circle");
+    expect(bare.style?.metadata).toMatchObject({ "karta:basemapStatus": "none" });
+    expect(fetched).toEqual([]);
+    // A basemap gone from the catalog falls back to the instance default.
+    const gone = await getStyle(routes, `/maps/gone/style.json?token=${token}`);
+    expect(gone.style?.metadata).toMatchObject({ "karta:basemap": liberty.id });
+    const none = await getStyle(routes, `/maps/city/style.json?basemap=none&token=${token}`);
+    expect(none.style?.layers[0]?.id).toBe("karta:secret:circle");
+    const other = await getStyle(routes, `/maps/bare/style.json?basemap=${osm.id}&token=${token}`);
+    expect(other.style?.layers[0]).toMatchObject({ type: "raster" });
+    const unknown = await routes.request(`/maps/city/style.json?basemap=nope&token=${token}`);
+    expect(unknown.status).toBe(400);
+  });
+
+  it("falls back to the default style, then the starting style, and skips unknown layers", async () => {
+    const { routes } = app(
+      withMaps(
+        map({
+          layers: [
+            { layerId: "id-parks", styleId: "deleted-style", visible: true, opacity: 1 },
+            { layerId: "id-secret", styleId: "deleted-style", visible: true, opacity: 1 },
+            { layerId: "id-raster-or-gone", styleId: null, visible: true, opacity: 1 },
+          ],
+        }),
+      ),
+    );
+    const { style } = await getStyle(routes, `/maps/city/style.json?token=${await admin()}`);
+    expect(style?.layers.map((l) => l.id)).toEqual([
+      "background",
+      "karta:parks:dot",
+      "karta:secret:circle",
+    ]);
+  });
+
+  it("leaves out layers the token is not allowed to read", async () => {
+    const { routes } = app(withMaps(map()));
+    const limited = (await tokens.issue({ sub: "u", role: "r", admin: true, layers: ["id-parks"] }))
+      .token;
+    const { style } = await getStyle(routes, `/maps/city/style.json?token=${limited}`);
+    expect(Object.keys(style?.sources ?? {})).toEqual(["base", "karta:parks"]);
+  });
+
+  it("is private: 401 for a bad token, 404 for anonymous, non-admin and unknown maps", async () => {
+    const { routes } = app(withMaps(map()));
+    expect((await routes.request("/maps/city/style.json")).status).toBe(404);
+    const editor = (await tokens.issue({ sub: "u", role: "r", admin: false })).token;
+    expect((await routes.request(`/maps/city/style.json?token=${editor}`)).status).toBe(404);
+    expect((await routes.request(`/maps/nope/style.json?token=${await admin()}`)).status).toBe(404);
+    const bad = await routes.request("/maps/city/style.json?token=nope");
+    expect(bad.status).toBe(401);
+    expect(bad.headers.get("www-authenticate")).toContain("invalid_token");
+  });
+
+  it("answers with an ETag, and 304 when it still matches", async () => {
+    const { routes } = app(withMaps(map()));
+    const headers = { authorization: `Bearer ${await admin()}` };
+    const first = await routes.request("/maps/city/style.json", { headers });
+    const etag = first.headers.get("etag");
+    expect(etag).toMatch(/^"[\w-]+"$/);
+    const again = await routes.request("/maps/city/style.json", {
+      headers: { ...headers, "If-None-Match": etag ?? "" },
+    });
+    expect(again.status).toBe(304);
+    const other = await routes.request("/maps/city/style.json?basemap=none", { headers });
+    expect(other.headers.get("etag")).not.toBe(etag);
   });
 });

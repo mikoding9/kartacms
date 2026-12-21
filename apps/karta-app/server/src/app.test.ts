@@ -49,7 +49,6 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
     api: {
       registry: {
         listSources: unused,
-        listBasemaps: unused,
         registerTable: unused,
         list: unused,
         get: unused,
@@ -89,6 +88,8 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
       styles: unusedService(),
       spriteSets: unusedService(),
       fonts: unusedService(),
+      maps: unusedService(),
+      basemaps: unusedService(),
     },
   });
 }

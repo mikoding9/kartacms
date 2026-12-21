@@ -7,14 +7,18 @@ import {
   requireAdminForChanges,
   requireUser,
 } from "../auth/guard.js";
+import type { BasemapService } from "../basemaps/service.js";
 import type { JobService } from "../jobs/service.js";
+import type { MapService } from "../maps/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { StyleService } from "../styles/service.js";
 import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
 import { assetRoutes } from "./assets.js";
+import { basemapRoutes } from "./basemaps.js";
 import { jobRoutes } from "./jobs.js";
 import { layerRoutes } from "./layers.js";
+import { mapRoutes } from "./maps.js";
 import { styleRoutes } from "./styles.js";
 import { tileTokenRoutes } from "./tile-tokens.js";
 import { uploadRoutes } from "./uploads.js";
@@ -31,6 +35,14 @@ export interface ApiDeps {
   styles: StyleService;
   spriteSets: SpriteSetService;
   fonts: FontService;
+  maps: MapService;
+  basemaps: BasemapService;
+  /**
+   * Called after a successful change through /api. This replica then reloads its
+   * catalog at once, so a client that has just made a map or style can use it on
+   * /pub and /ogc straight away; other replicas still learn of it by NOTIFY.
+   */
+  onChange?: (() => void) | undefined;
 }
 
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
@@ -44,10 +56,17 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   // Everything below needs a signed-in user; changes need an admin.
   api.use("*", requireUser(deps.resolveUser));
   api.use("*", requireAdminForChanges(deps.publicAppUrl));
+  api.use("*", async (c, next) => {
+    await next();
+    const change = c.req.method !== "GET" && c.req.method !== "HEAD";
+    if (change && c.res.status < 400 && !c.req.path.endsWith("/tile-tokens")) deps.onChange?.();
+  });
 
   api.get("/me", (c) => c.json({ user: c.var.user }));
   api.route("/", layerRoutes(deps.registry));
   api.route("/", styleRoutes(deps.styles));
+  api.route("/", mapRoutes(deps.maps));
+  api.route("/", basemapRoutes(deps.basemaps));
   api.route("/", assetRoutes(deps.spriteSets, deps.fonts));
   api.route("/", uploadRoutes(deps.uploads));
   api.route("/", jobRoutes(deps.jobs));

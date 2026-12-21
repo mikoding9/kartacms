@@ -371,15 +371,15 @@ describe("assembleStyle", () => {
   });
 
   it("caps the zoom for a point extent and handles the antimeridian", () => {
-    expect(fitExtent([styled({ extent: [10, 20, 10, 20], maxZoom: 22 })])).toEqual({
+    expect(fitExtent([styled({ extent: [10, 20, 10, 20], maxZoom: 22 }).layer])).toEqual({
       center: [10, 20],
       zoom: 14,
     });
-    expect(fitExtent([styled({ extent: [10, 20, 10, 20], maxZoom: 9 })])?.zoom).toBe(9);
-    const fit = fitExtent([styled({ extent: [170, -20, -170, -10] })]);
+    expect(fitExtent([styled({ extent: [10, 20, 10, 20], maxZoom: 9 }).layer])?.zoom).toBe(9);
+    const fit = fitExtent([styled({ extent: [170, -20, -170, -10] }).layer]);
     expect(Math.abs(fit?.center[0] ?? 0)).toBeCloseTo(180, 5);
     expect(fit?.zoom).toBeCloseTo(Math.log2((360 / 20) * 0.9), 1);
-    expect(fitExtent([styled({ extent: [Number.NaN, 0, 1, 1] })])).toBeUndefined();
+    expect(fitExtent([styled({ extent: [Number.NaN, 0, 1, 1] }).layer])).toBeUndefined();
   });
 
   it("does not mutate its input", () => {
@@ -584,5 +584,118 @@ describe("assembleStyle: sprites, glyphs and fonts (D-063, D-064)", () => {
       assets,
     });
     expect(JSON.stringify(style)).not.toContain("karta:editor");
+  });
+});
+
+describe("assembleStyle: map layers (D-068)", () => {
+  const line = (over: Partial<CachedLayer>): StyledLayer => ({
+    ...styled(over, "LineString"),
+    spec: {
+      layers: [
+        { id: "casing", type: "line", paint: { "line-width": 4, "line-opacity": 0.8 } },
+        {
+          id: "label",
+          type: "symbol",
+          layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"] },
+        },
+      ],
+    },
+  });
+
+  it("switches off every style layer of a hidden map layer, keeping its layout", () => {
+    const style = assembleStyle({
+      name: "m",
+      base: { kind: "none" },
+      layers: [line({ slug: "roads" }), { ...line({ slug: "rails" }), visible: false }],
+    });
+    const byId = Object.fromEntries(style.layers.map((l) => [l.id, l]));
+    expect(byId["karta:roads:casing"]).not.toHaveProperty("layout");
+    expect(byId["karta:rails:casing"]).toMatchObject({ layout: { visibility: "none" } });
+    expect(byId["karta:rails:label"]).toMatchObject({
+      layout: { "text-field": ["get", "name"], visibility: "none" },
+    });
+    expect(validateStyleMin(style)).toEqual([]);
+  });
+
+  it("multiplies the opacity into each style layer, adding missing properties", () => {
+    const style = assembleStyle({
+      name: "m",
+      base: { kind: "none" },
+      layers: [{ ...line({ slug: "roads" }), opacity: 0.5 }],
+    });
+    expect(style.layers.map((l) => (l as { paint?: unknown }).paint)).toEqual([
+      { "line-width": 4, "line-opacity": 0.4 },
+      { "icon-opacity": 0.5, "text-opacity": 0.5 },
+    ]);
+    expect(validateStyleMin(style)).toEqual([]);
+  });
+
+  it("leaves the preview untouched when visible and opacity are the defaults", () => {
+    const plain = line({ slug: "roads", extent: [0, 0, 1, 1] });
+    const a = assembleStyle({ name: "m", base: vectorBase(), layers: [plain] });
+    const b = assembleStyle({
+      name: "m",
+      base: vectorBase(),
+      layers: [{ ...plain, visible: true, opacity: 1 }],
+      view: null,
+    });
+    expect(JSON.stringify(b)).toBe(JSON.stringify(a));
+  });
+
+  it("uses a saved view instead of fitting", () => {
+    const style = assembleStyle({
+      name: "m",
+      base: vectorBase(),
+      layers: [line({ slug: "roads", extent: [100, -10, 110, 5] })],
+      view: { center: [7.5, 46.1], zoom: 9.5, bearing: 30, pitch: 45 },
+    });
+    expect(style).toMatchObject({ center: [7.5, 46.1], zoom: 9.5, bearing: 30, pitch: 45 });
+  });
+
+  it("fits the visible layers, or all of them when none is visible", () => {
+    const layers = [
+      { ...line({ slug: "a", extent: [100, -10, 110, 5] }), visible: false },
+      line({ slug: "b", extent: [10, 50, 11, 51] }),
+    ];
+    const fit = assembleStyle({ name: "m", base: { kind: "none" }, layers });
+    expect(fit.center?.[0]).toBeCloseTo(10.5, 5);
+    const hidden = assembleStyle({
+      name: "m",
+      base: { kind: "none" },
+      layers: layers.map((l) => ({ ...l, visible: false })),
+    });
+    expect(hidden.center?.[0]).toBeGreaterThan(50);
+  });
+
+  it("adds the caller's metadata after its own", () => {
+    const style = assembleStyle({
+      name: "m",
+      base: { kind: "none" },
+      layers: [],
+      metadata: { "karta:map": "map-1", "karta:layers": [] },
+    });
+    expect(style.metadata).toEqual({
+      "karta:basemap": null,
+      "karta:basemapStatus": "none",
+      "karta:fonts": [],
+      "karta:map": "map-1",
+      "karta:layers": [],
+    });
+  });
+
+  it("turns a raster URL with {-y} into a TMS source", () => {
+    const style = assembleStyle({
+      name: "m",
+      base: {
+        kind: "raster",
+        basemap: { ...rasterBasemap, url: "https://tms.example.test/{z}/{x}/{-y}.png" },
+      },
+      layers: [],
+    });
+    expect(style.sources.basemap).toMatchObject({
+      tiles: ["https://tms.example.test/{z}/{x}/{y}.png"],
+      scheme: "tms",
+    });
+    expect(validateStyleMin(style)).toEqual([]);
   });
 });

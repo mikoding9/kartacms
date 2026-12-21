@@ -1,4 +1,4 @@
-import type { CachedLayer } from "../catalog/cache.js";
+import type { CachedLayer, CachedMap } from "../catalog/cache.js";
 import type { TileCaller } from "./types.js";
 
 /**
@@ -14,6 +14,16 @@ export function canReadLayer(caller: TileCaller, layer: CachedLayer): boolean {
   // the permissions table in a later milestone.
   if (!admin) return false;
   return layers === undefined || layers.includes(layer.id);
+}
+
+/**
+ * Map-level read check for /pub/maps, from the caller and the cached map
+ * alone (D-044). In Milestone 4 every map is private and only an admin token
+ * reads it (D-067); sharing extends this one function. The map's layers are
+ * still checked one by one with canReadLayer.
+ */
+export function canReadMap(caller: TileCaller, _map: CachedMap): boolean {
+  return caller.kind === "token" && caller.claims.admin;
 }
 
 /**
