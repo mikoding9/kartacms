@@ -55,6 +55,16 @@
 #             [begin, end] list (an old draft), not the standard {interval, trs}, so
 #             it generates no datetime response tests for any collection.
 #
+# Allowed failures (a known suite defect, matched on the test's parameters):
+#   features  verifyBboxCrsParameter with bbox-crs EPSG:4326 only. The suite turns
+#             the collection extent into an EPSG:4326 box with proj4j, which puts
+#             longitude first, while OGC API Features Part 2 and kartaCMS read
+#             EPSG:4326 as latitude first. Its check then compares the first page
+#             of ids from two requests that select different areas. The suite's
+#             own issue calls these checks invalid:
+#             https://github.com/opengeospatial/ets-ogcapi-features10/issues/249
+#             The same test with EPSG:3857 and CRS84 must still pass.
+#
 # Exit status: 0 when no test failed and no unexpected test was skipped; 1 otherwise;
 # 2 on a usage or setup error.
 set -euo pipefail
@@ -199,13 +209,19 @@ if root.tag != "testng-results":
     print(f"ogc-conformance: {path} is not a TestNG results document", file=sys.stderr)
     sys.exit(1)
 
-rows = []  # (status, test group, method, message)
+# (method, parameter value) pairs allowed to fail: see "Allowed failures" above.
+ALLOWED_FAILURES = {
+    ("verifyBboxCrsParameter", "http://www.opengis.net/def/crs/EPSG/0/4326"),
+}
+
+rows = []  # (status, test group, method, message, parameter values)
 for test in root.iter("test"):
     for m in test.iter("test-method"):
         if m.get("is-config") == "true":
             continue
         message = (m.findtext("exception/message") or "").strip()
-        rows.append((m.get("status"), test.get("name"), m.get("name"), message))
+        params = {(v.text or "").strip() for v in m.iter("value")}
+        rows.append((m.get("status"), test.get("name"), m.get("name"), message, params))
 
 def count(status):
     return sum(1 for r in rows if r[0] == status)
@@ -213,12 +229,15 @@ def count(status):
 passed, failed, skipped = count("PASS"), count("FAIL"), count("SKIP")
 print(f"ogc-conformance: {len(rows)} tests: {passed} passed, {failed} failed, {skipped} skipped")
 unexpected = []
-for status, group, name, message in rows:
+for status, group, name, message, params in rows:
     if status == "PASS":
         continue
     first_line = message.splitlines()[0] if message else ""
     if status == "SKIP" and name in allowed:
         print(f"  skipped (allowed)  {group} / {name}: {first_line}")
+        continue
+    if status == "FAIL" and any((name, p) in ALLOWED_FAILURES for p in params):
+        print(f"  failed (allowed)   {group} / {name}: known suite defect, see the script header")
         continue
     unexpected.append(name)
     print(f"  {status:<18} {group} / {name}")

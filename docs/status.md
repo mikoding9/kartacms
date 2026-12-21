@@ -103,6 +103,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - Tile matrix set limits are advertised from the stored extent but only the zoom range is enforced; a tile outside the extent at a valid zoom answers 204, not 404. [`server/routes/ogc.ts:536-545`]
 - The OGC API Tiles test suite has not been run against an imagery raster; the conformance fixture has no raster. [`scripts/ogc-conformance.sh`, `scripts/ogc-conformance-fixture.sql`]
 - The OGC Features test suite (ETS 1.9) runs no datetime tests, because it reads `extent.temporal` in an old draft shape; datetime was checked by hand. Part 3 (Queryables) is not covered by the suite. [`scripts/ogc-conformance.sh:54-56`]
+- The Features suite's `verifyBboxCrsParameter` fails for `bbox-crs` EPSG:4326: the suite sends that box longitude first, while kartaCMS follows the standard's latitude-first order. The conformance script allows exactly this failure. [`scripts/ogc-conformance.sh`; ets-ogcapi-features10 issue 249]
 - CQL2 filtering (Features Part 3 Filter) is not supported; only equality on queryables. [D-088]
 - `epsgUri` advertises every SRID as an EPSG code, so a layer in a custom SRID is announced wrongly. [`server/data/crs.ts:16-18`]
 - Layers without a feature id page by offset (capped at 100,000), in the table's physical order, which is not guaranteed stable on large tables. [`server/data/query.ts:42-43`]
