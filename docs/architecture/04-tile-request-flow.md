@@ -126,14 +126,15 @@ Requirements for signed URLs:
 
 ## Remote layer, with proxying switched on
 
-The proxy is served on `/pub`.
+The proxy is served on `/pub`, at `/pub/layers/{slug}/tiles/{z}/{x}/{y}` (D-092).
 
+1. Access is checked as for other tiles, from the catalog cache: tile token, API key, `?map=`, the layer's visibility and role permissions. Row rules do not apply to remote layers (D-096).
+2. kartaCMS builds the upstream request itself from the stored template and the tile coordinates (for WMS, the bounding box in EPSG:3857). It then applies the admin's query and header rules, filling in the decrypted secret where a rule says `{secret}` (D-093). Nothing else from the client reaches the remote server.
+3. The request goes through the outbound guard: internal addresses are refused unless the operator allows them (D-094), every redirect is checked, a request with a secret never follows one to another server, and there are timeouts, a size cap and a limit on requests per remote host.
+4. The remote server answers. kartaCMS checks the content type and size, and passes the tile on with the remote ETag and caching time (at most a day, `private` for a private layer). A remote PMTiles file is read by range on the server and served as tiles.
+5. The client gets the tile and never sees the secret. Failures answer 502, 503 or 504 without the remote address.
 
-1. The tile engine fills the secret into the URL template and rewrites headers, path or query string as configured.
-2. The remote server answers.
-3. The client gets the tile and never sees the secret.
-
-With proxying off, which is the default, the browser reads the remote server directly and `karta-app` is not involved.
+With proxying off, which is the default, the browser reads the remote server directly and `karta-app` is not involved. kartaCMS then only decides which styles and maps list the layer.
 
 ## Diagram
 

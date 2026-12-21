@@ -49,6 +49,17 @@
 #                         with a permission and only the rows a row rule allows,
 #                         that switching to cached is refused until the rules are
 #                         dropped, and that a disabled user is signed out (M8).
+#   SMOKE_REMOTE_HOST     The host name or address under which kartaCMS reaches this
+#                         machine (127.0.0.1 for the dev servers, host.docker.internal
+#                         for the prod image). When set, a stub tile server is started
+#                         here and remote layers are checked: an unproxied one's style,
+#                         a proxied one with a secret header and query parameter, the
+#                         secret never in a response, client paths and queries never
+#                         reaching the stub, and a private address refused (M10). The
+#                         server must allow the host in KARTA_PROXY_ALLOW_PRIVATE and
+#                         have KARTA_SECRETS_KEY set. Unset: skipped.
+#   SMOKE_REMOTE_BIND     Address the stub listens on (default 127.0.0.1; 0.0.0.0 when
+#                         kartaCMS runs in a container).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -168,6 +179,8 @@ sprite_set_id="" # the sprite set made by the asset checks
 sprite_set_slug=""
 upload_layers=() # layers made by the upload checks, deleted at the end if still there
 role_id=""        # the role made by the roles check
+remote_layers=()  # layers made by the remote check
+stub_pid=""       # the stub tile server of the remote check
 user_id=""        # the user made by the roles check
 signed_in=false
 cleanup() {
@@ -192,6 +205,15 @@ cleanup() {
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
       "$app/api/sprite-sets/$sprite_set_id" || true
     echo "info  cleanup: attempted to delete the smoke-test sprite set"
+  fi
+  for id in "${remote_layers[@]+"${remote_layers[@]}"}"; do
+    [[ -n "$id" ]] || continue
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/layers/$id" || true
+    echo "info  cleanup: attempted to delete remote layer $id"
+  done
+  if [[ -n "$stub_pid" ]]; then
+    kill "$stub_pid" 2>/dev/null || true
   fi
   if [[ -n "$user_id" ]]; then
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
@@ -663,6 +685,143 @@ PY
   else
     fail "delete ($mode): drop_uploaded_table job ${drop_job:-missing} did not succeed"
   fi
+}
+
+# --- Remote layers and the proxy (M10) --------------------------------------------------
+# remote_create JSON: creates a remote layer; prints its id and slug, or nothing.
+remote_create() {
+  local code
+  code="$(req POST "$app/api/layers/remote" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    --data-binary @- <<<"$1")"
+  if [[ "$code" == 201 ]]; then
+    json 'd["layer"]["id"] + " " + d["layer"]["slug"]' || true
+  else
+    echo "HTTP $code $(json 'd.get("error", "")' || true)" >&2
+  fi
+}
+
+remote_check() {
+  local here port_file port stub code id slug token secret url leaked
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  port_file="$tmp/stub-port"
+  secret="$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  SMOKE_STUB_SECRET="$secret" python3 -I "$here/smoke/remote-stub.py" "${SMOKE_REMOTE_BIND:-127.0.0.1}" "$port_file" &
+  stub_pid=$!
+  disown "$stub_pid" 2>/dev/null || true  # stopped by PID, without a job notice
+  for _ in $(seq 1 50); do [[ -s "$port_file" ]] && break; sleep 0.1; done
+  port="$(cat "$port_file" 2>/dev/null || true)"
+  if [[ -z "$port" ]]; then
+    fail "remote: the stub tile server did not start"
+    return
+  fi
+  stub="http://$SMOKE_REMOTE_HOST:$port"
+  local suffix
+  suffix="$(python3 -I -c 'import secrets; print(secrets.token_hex(3))')"
+
+  # Unproxied: the style points straight at the remote server.
+  read -r id slug <<<"$(remote_create "{\"title\":\"Smoke remote open $suffix\",\"protocol\":\"xyz\",\"url\":\"$stub/open/{z}/{x}/{y}.png\",\"options\":{},\"proxy\":false,\"headerRules\":[],\"queryRules\":[]}")"
+  if [[ -n "$id" ]]; then
+    remote_layers+=("$id")
+    ok "remote: unproxied raster XYZ layer created"
+  else
+    fail "remote: create an unproxied layer"
+  fi
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  : >"$body"
+  if [[ -n "$id" ]]; then
+    code="$(req GET "$app/pub/layers/$slug/style.json" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 && "$(json 'any(s.get("type") == "raster" and any(t.startswith(a[0] + "/open/") for t in s.get("tiles", [])) for s in d["sources"].values())' "$stub" || true)" == true ]]; then
+      ok "remote: the unproxied layer's style reads the remote server directly"
+    else
+      fail "remote: unproxied style ($(why "$code"))"
+    fi
+    code="$(req GET "$app/ogc/collections" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 && "$(json 'a[0] not in [c["id"] for c in d["collections"]]' "$slug" || true)" == true ]]; then
+      ok "remote: remote layers are not OGC collections"
+    else
+      fail "remote: /ogc/collections lists the remote layer ($(why "$code"))"
+    fi
+    code="$(req GET "$app/pub/layers/$slug/tiles/0/0/0" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 404 ]]; then
+      ok "remote: an unproxied layer has no proxy route (404)"
+    else
+      fail "remote: proxy route of an unproxied layer answered HTTP $code"
+    fi
+  fi
+
+  # Proxied, with the secret in a header and a query parameter.
+  read -r id slug <<<"$(SMOKE_STUB_SECRET="$secret" remote_create "$(SMOKE_STUB_SECRET="$secret" python3 -I - "$suffix" "$stub" <<'PY'
+import json, os, sys
+print(json.dumps({
+    "title": f"Smoke remote proxied {sys.argv[1]}", "protocol": "xyz",
+    "url": f"{sys.argv[2]}/secret/{{z}}/{{x}}/{{y}}.png", "options": {}, "proxy": True,
+    "headerRules": [{"name": "X-Smoke-Key", "value": "{secret}"}],
+    "queryRules": [{"name": "k", "value": "{secret}"}],
+    "secret": os.environ["SMOKE_STUB_SECRET"],
+}))
+PY
+)")"
+  if [[ -n "$id" ]]; then
+    remote_layers+=("$id")
+    ok "remote: proxied layer with a secret created (its probe passed through the stub)"
+    code="$(req GET "$app/pub/layers/$slug/tiles/0/0/0")"
+    if [[ "$code" == 404 ]]; then
+      ok "remote: anonymous proxied tile of the private layer refused (404)"
+    else
+      fail "remote: anonymous proxied tile answered HTTP $code"
+    fi
+    code="$(req GET "$app/pub/layers/$slug/tiles/0/0/0?evilparam=1" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 && "$(header content-type)" == image/png* ]]; then
+      ok "remote: a proxied tile arrives, so the stub saw the secret header and query"
+    else
+      fail "remote: proxied tile ($(why "$code"))"
+    fi
+    code="$(req GET "$app/pub/layers/$slug/tiles/0/0/0/evilpath" -H "Authorization: Bearer $token")"
+    # The stub runs here: read its log on loopback, whatever name kartaCMS uses.
+    code="$(req GET "http://127.0.0.1:$port/log")"
+    if [[ "$code" == 200 ]] && ! grep -q evil "$body"; then
+      ok "remote: no client path or query reached the stub"
+    else
+      fail "remote: the stub saw a client-supplied path or query"
+    fi
+    leaked=false
+    for url in "$app/api/layers/$id" "$app/api/layers" "$app/pub/layers/$slug/style.json"; do
+      code="$(req GET "$url" -b "$jar" -H "Authorization: Bearer $token")"
+      grep -qF "$secret" "$body" && leaked=true
+      grep -qF "$secret" "$hdrs" && leaked=true
+    done
+    if [[ "$leaked" == false && "$(req GET "$app/api/layers/$id" -b "$jar")" == 200 && "$(json 'd["layer"]["remote"]["hasSecret"]' || true)" == true ]]; then
+      ok "remote: the secret is set but appears in no API response or style"
+    else
+      fail "remote: the secret leaked, or hasSecret is not true"
+    fi
+  else
+    fail "remote: create a proxied layer (is KARTA_SECRETS_KEY set and the host allowed?)"
+  fi
+  unset secret
+
+  # A private address that is not on the operator's list is refused.
+  code="$(req POST "$app/api/layers/remote" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"title\":\"Smoke remote private $suffix\",\"protocol\":\"xyz\",\"url\":\"http://10.255.255.1/{z}/{x}/{y}.png\",\"options\":{},\"proxy\":true,\"headerRules\":[],\"queryRules\":[]}")"
+  if [[ "$code" == 400 && "$(json 'd["error"]' || true)" == probe_failed ]]; then
+    ok "remote: a proxied layer on a private address is refused"
+  else
+    fail "remote: private address answered HTTP $code"
+    id="$(json 'd["layer"]["id"]' || true)"
+    [[ -n "$id" ]] && remote_layers+=("$id")
+  fi
+  unset token
+
+  for id in "${remote_layers[@]+"${remote_layers[@]}"}"; do
+    [[ -n "$id" ]] || continue
+    code="$(req DELETE "$app/api/layers/$id" -b "$jar" -H "Origin: $app")"
+    [[ "$code" == 204 ]] || fail "remote: delete layer $id ($(why "$code"))"
+  done
+  remote_layers=()
+  kill "$stub_pid" 2>/dev/null || true
+  stub_pid=""
+  ok "remote: smoke-test remote layers deleted, stub stopped"
 }
 
 # --- 8. Glyphs and sprites (M3) ---------------------------------------------------------
@@ -1483,6 +1642,14 @@ elif [[ "$signed_in" != true ]]; then
   fail "assets: not signed in, glyph, sprite and style checks skipped"
 else
   assets_check
+fi
+
+if [[ -z "${SMOKE_REMOTE_HOST:-}" ]]; then
+  info "remote: SMOKE_REMOTE_HOST not set, remote layer checks skipped"
+elif [[ "$signed_in" != true ]]; then
+  fail "remote: not signed in, remote layer checks skipped"
+else
+  remote_check
 fi
 
 if [[ "$smoke_upload" == none ]]; then
