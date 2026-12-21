@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import struct
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from karta_job_types import VectorTileBuildJob
 from karta_worker import pmtiles
 from karta_worker.schedule import crons_from_env
 from karta_worker.tasks import cleanup
@@ -288,3 +291,84 @@ def test_tippecanoe_progress() -> None:
 def test_tippecanoe_message() -> None:
     stderr = '{"progress":1}\n  99.9%  1/2/3  \rDid not read any valid geometries\n'
     assert build.tippecanoe_message(stderr) == "Did not read any valid geometries"
+
+
+# --- Row rules (D-086) -------------------------------------------------------------------
+
+
+class _Result:
+    rowcount = 1
+
+    def __init__(self, row: object) -> None:
+        self._row = row
+
+    def fetchone(self) -> object:
+        return self._row
+
+
+class _Conn:
+    """Answers the layer lock and the row-rule check; records every statement."""
+
+    def __init__(self, *, rule: bool) -> None:
+        self.rule = rule
+        self.statements: list[str] = []
+
+    def execute(self, query: str, params: object = None) -> _Result:
+        self.statements.append(query)
+        if "FOR UPDATE" in query:
+            return _Result(
+                {"id": "l", "kind": "vector", "source_type": "upload", "current_build_id": None}
+            )
+        if query == build.ROW_RULES_SQL:
+            return _Result({"?column?": 1} if self.rule else None)
+        return _Result(None)
+
+
+class _Db:
+    def __init__(self, conn: _Conn) -> None:
+        self.conn = conn
+
+    @contextmanager
+    def transaction(self) -> Iterator[_Conn]:
+        yield self.conn
+
+
+def test_row_rules_sql_and_message() -> None:
+    assert build.ROW_RULES_SQL == (
+        "SELECT 1 FROM karta.permissions WHERE layer_id = %s AND row_filter IS NOT NULL LIMIT 1"
+    )
+    assert build.ROW_RULES_MESSAGE == (
+        "The layer has row rules, which apply in live mode only. Remove them, then publish again."
+    )
+    with pytest.raises(build.BuildError, match=r"^The layer has row rules"):
+        build.check_row_rules(_Conn(rule=True), "l")  # type: ignore[arg-type]
+    build.check_row_rules(_Conn(rule=False), "l")  # type: ignore[arg-type]
+
+
+def _complete(conn: _Conn) -> None:
+    payload = VectorTileBuildJob.model_validate(
+        {"job_id": str(uuid.uuid4()), "layer_id": str(uuid.uuid4()), "max_zoom": 6}
+    )
+    deps = build.BuildDeps(db=_Db(conn), storage=None)  # type: ignore[arg-type]
+    task = build._Build(payload, deps, lambda: False)
+    header = pmtiles.read(FIXTURES / "tiny.pmtiles")
+    task._complete(header, 1, {})
+
+
+def test_complete_fails_on_a_row_rule_after_the_lock() -> None:
+    conn = _Conn(rule=True)
+    with pytest.raises(build.BuildError, match=r"^The layer has row rules"):
+        _complete(conn)
+    lock = next(i for i, q in enumerate(conn.statements) if "FOR UPDATE" in q)
+    assert conn.statements.index(build.ROW_RULES_SQL) > lock
+    assert not any("INSERT" in q or "UPDATE karta" in q for q in conn.statements)
+
+
+def test_complete_locks_and_checks_before_pointing_the_layer() -> None:
+    conn = _Conn(rule=False)
+    _complete(conn)
+    lock = next(i for i, q in enumerate(conn.statements) if "FOR UPDATE" in q)
+    check = conn.statements.index(build.ROW_RULES_SQL)
+    point = next(i for i, q in enumerate(conn.statements) if "SET current_build_id" in q)
+    insert = next(i for i, q in enumerate(conn.statements) if "INSERT INTO karta.builds" in q)
+    assert lock < check < insert < point

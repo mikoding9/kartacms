@@ -68,6 +68,7 @@ class Env:
         self.layers: list[str] = []
         self.jobs: list[str] = []
         self.keys: list[str] = []
+        self.roles: list[str] = []
         self.q(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
         self.q(
             sql.SQL(
@@ -134,6 +135,23 @@ class Env:
         self.jobs.append(job_id)
         return VectorTileBuildJob.model_validate(payload)
 
+    def permission(self, layer_id: str, row_filter: dict[str, Any] | None) -> None:
+        """A read permission for a new test role, with a row rule or for the whole layer."""
+        role_id = str(uuid.uuid4())
+        self.q(
+            "INSERT INTO karta.roles (id, name) VALUES (%s, %s)",
+            role_id,
+            f"karta-test-build-{role_id[:8]}",
+        )
+        self.roles.append(role_id)
+        self.q(
+            "INSERT INTO karta.permissions (role_id, layer_id, action, row_filter) "
+            "VALUES (%s, %s, 'read', %s::jsonb)",
+            role_id,
+            layer_id,
+            None if row_filter is None else json.dumps(row_filter),
+        )
+
     def run(self, payload: VectorTileBuildJob, **kw: Any) -> dict[str, Any]:
         result = build.run(payload, deps=BuildDeps(db=self.db, storage=self.storage), **kw)
         if "build_id" in result:
@@ -141,6 +159,8 @@ class Env:
         return result
 
     def close(self) -> None:
+        if self.roles:
+            self.q("DELETE FROM karta.permissions WHERE role_id = ANY(%s::uuid[])", self.roles)
         if self.layers:
             # Builds outlive their layer (D-081): unpoint and remove them first.
             self.q(
@@ -150,6 +170,8 @@ class Env:
             )
             self.q("DELETE FROM karta.builds WHERE layer_id = ANY(%s::uuid[])", self.layers)
             self.q("DELETE FROM karta.layers WHERE id = ANY(%s::uuid[])", self.layers)
+        if self.roles:
+            self.q("DELETE FROM karta.roles WHERE id = ANY(%s::uuid[])", self.roles)
         if self.jobs:
             self.q("DELETE FROM karta.jobs WHERE id = ANY(%s::uuid[])", self.jobs)
         for key in self.keys:
@@ -283,3 +305,57 @@ def test_cancel_after_upload_removes_the_file(env: Env) -> None:
     assert {o.key for o in env.storage.list(f"builds/{layer_id}/")} == keys_before
     layer = env.one("SELECT mode FROM karta.layers WHERE id = %s", layer_id)
     assert layer["mode"] == "live"
+
+
+# A row rule in the language of packages/schemas/rules; the build never reads it.
+ROW_RULE = {"attr": "name", "op": "eq", "value": "Seven"}
+
+
+def _assert_row_rule_failure(env: Env, layer_id: str, payload: VectorTileBuildJob) -> None:
+    job = env.one("SELECT status, error FROM karta.jobs WHERE id = %s", str(payload.job_id))
+    assert (job["status"], job["error"]) == ("failed", build.ROW_RULES_MESSAGE)
+    layer = env.one("SELECT mode, current_build_id FROM karta.layers WHERE id = %s", layer_id)
+    assert (layer["mode"], layer["current_build_id"]) == ("live", None)
+    assert not env.q("SELECT 1 FROM karta.builds WHERE layer_id = %s", layer_id)
+    assert not list(env.storage.list(f"builds/{layer_id}/"))
+
+
+def test_row_rule_fails_the_build(env: Env) -> None:
+    layer_id = env.layer()
+    env.permission(layer_id, ROW_RULE)
+    payload = env.job(layer_id, 3)
+    with pytest.raises(BuildError, match=r"^The layer has row rules"):
+        env.run(payload)
+    _assert_row_rule_failure(env, layer_id, payload)
+
+
+def test_row_rule_added_during_the_build_fails_it_at_completion(env: Env) -> None:
+    """The check in the completing transaction is the one that counts (D-086)."""
+    layer_id = env.layer()
+    payload = env.job(layer_id, 3)
+    real_put = env.storage.put_file
+    uploaded: list[str] = []
+
+    def put_then_add_a_rule(key: str, *args: Any, **kwargs: Any) -> None:
+        real_put(key, *args, **kwargs)
+        uploaded.append(key)
+        env.permission(layer_id, ROW_RULE)
+
+    env.storage.put_file = put_then_add_a_rule  # type: ignore[method-assign]
+    try:
+        with pytest.raises(BuildError, match=r"^The layer has row rules"):
+            env.run(payload)
+    finally:
+        del env.storage.put_file
+    assert uploaded  # the file was uploaded, then deleted
+    env.keys.extend(uploaded)  # in case the deletion failed
+    _assert_row_rule_failure(env, layer_id, payload)
+
+
+def test_whole_layer_permission_builds(env: Env) -> None:
+    layer_id = env.layer()
+    env.permission(layer_id, None)
+    result = env.run(env.job(layer_id, 3))
+    layer = env.one("SELECT mode, current_build_id FROM karta.layers WHERE id = %s", layer_id)
+    assert layer["mode"] == "published"
+    assert layer["current_build_id"] == uuid.UUID(result["build_id"])

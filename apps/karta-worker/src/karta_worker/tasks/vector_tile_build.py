@@ -4,7 +4,8 @@ Flow (M7 contract, B1):
 
 1. Mark the job ``running`` (guarded); a cancelled or finished job returns at once.
 2. Read the layer: it must exist and be publishable (a vector layer from a
-   table or an upload), and the zoom range must fit it.
+   table or an upload), the zoom range must fit it, and it must have no row
+   rules (D-086).
 3. **Export** the registered attributes and the geometry, in EPSG:4326, with
    ``ogr2ogr`` from PostgreSQL to GeoJSONSeq in a temp dir. The statement is
    composed with ``psycopg.sql`` (rule 14), so no name is ever interpolated.
@@ -12,7 +13,8 @@ Flow (M7 contract, B1):
 5. Read the PMTiles header: zoom range, bounds, tile compression.
 6. **Upload** to ``builds/<layer id>/<build id>.pmtiles``, a key never used
    before (rule 7).
-7. One transaction (D-049): lock the layer, insert the build, supersede the
+7. One transaction (D-049): lock the layer, check again that it has no row
+   rules (this check is the one that counts), insert the build, supersede the
    previous one, point the layer at the new one with ``mode = 'published'``,
    notify the catalog and complete the job. The revision is not bumped.
 
@@ -271,6 +273,23 @@ class BuildDeps:
         )
 
 
+# Row rules apply in live mode only (rule 12, D-086): a build of a layer that
+# has one fails. The API removes them before it queues a build; a rule found
+# here was added anyway.
+ROW_RULES_SQL = (
+    "SELECT 1 FROM karta.permissions WHERE layer_id = %s AND row_filter IS NOT NULL LIMIT 1"
+)
+ROW_RULES_MESSAGE = (
+    "The layer has row rules, which apply in live mode only. Remove them, then publish again."
+)
+
+
+def check_row_rules(conn: psycopg.Connection, layer_id: str) -> None:
+    """Raise :class:`BuildError` when the layer has a row rule (D-086)."""
+    if conn.execute(ROW_RULES_SQL, (layer_id,)).fetchone() is not None:
+        raise BuildError(ROW_RULES_MESSAGE)
+
+
 LAYER_SQL = """
 SELECT id, slug, kind, source_type, source_schema, source_table, geometry_column,
        primary_key, attributes, min_zoom, max_zoom, current_build_id
@@ -382,10 +401,12 @@ class _Build:
     def _layer(self) -> dict[str, Any]:
         with self.db.connect() as conn:
             layer = conn.execute(LAYER_SQL, (self.layer_id,)).fetchone()
-        if layer is None:
-            raise BuildError("The layer no longer exists.")
-        if layer["kind"] != "vector" or layer["source_type"] not in PUBLISHABLE_SOURCES:
-            raise BuildError("Only vector layers from a table or an upload can be published.")
+            if layer is None:
+                raise BuildError("The layer no longer exists.")
+            if layer["kind"] != "vector" or layer["source_type"] not in PUBLISHABLE_SOURCES:
+                raise BuildError("Only vector layers from a table or an upload can be published.")
+            # Early, so a rule does not cost a whole tippecanoe run; _complete checks again.
+            check_row_rules(conn, self.layer_id)
         return layer
 
     def _check_readable(self, layer: dict[str, Any]) -> None:
@@ -481,6 +502,9 @@ class _Build:
                 raise BuildError("The layer was deleted while it was being built.")
             if layer["kind"] != "vector" or layer["source_type"] not in PUBLISHABLE_SOURCES:
                 raise BuildError("Only vector layers from a table or an upload can be published.")
+            # The layer is locked, so this is the check that counts (D-086). Raising
+            # rolls the transaction back; run() deletes the upload and fails the job.
+            check_row_rules(conn, self.layer_id)
             conn.execute(
                 "INSERT INTO karta.builds "
                 "(id, layer_id, format, storage_key, size, min_zoom, max_zoom, bounds, job_id) "
@@ -572,6 +596,7 @@ __all__ = [
     "BuildError",
     "build_key",
     "build_timeout_seconds",
+    "check_row_rules",
     "export_sql",
     "feature_id_column",
     "register",
