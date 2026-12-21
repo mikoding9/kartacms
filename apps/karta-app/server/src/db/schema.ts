@@ -97,7 +97,8 @@ export const layers = karta.table(
     mode: layerMode("mode").notNull().default("live"),
     // Bumped by a re-ingest, a tile-altering configuration change, or refresh (D-051).
     revision: bigint("revision", { mode: "number" }).notNull().default(1),
-    // Cached mode only: tiles older than this are rebuilt (D-042).
+    // Cached mode only: tiles older than this are rebuilt (D-042). Required
+    // while cached, from 1 minute to 30 days (D-074); kept when the mode changes.
     cacheMaxAgeSeconds: integer("cache_max_age_seconds"),
     visibility: visibility("visibility").notNull().default("private"),
     title: text("title").notNull(),
@@ -120,6 +121,14 @@ export const layers = karta.table(
     uniqueIndex("layers_source_table_key")
       .on(t.sourceSchema, t.sourceTable)
       .where(sql`${t.sourceTable} is not null`),
+    check(
+      "layers_cache_max_age_range",
+      sql`${t.cacheMaxAgeSeconds} is null or ${t.cacheMaxAgeSeconds} between 60 and 2592000`,
+    ),
+    check(
+      "layers_cached_has_max_age",
+      sql`${t.mode} <> 'cached' or ${t.cacheMaxAgeSeconds} is not null`,
+    ),
   ],
 );
 

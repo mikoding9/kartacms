@@ -3,4 +3,5 @@ export type * from "./generated/drop_uploaded_table.ts";
 export type * from "./generated/glyph_build.ts";
 export type * from "./generated/noop.ts";
 export type * from "./generated/sprite_build.ts";
+export type * from "./generated/tile_cache_purge.ts";
 export type * from "./generated/vector_ingest.ts";

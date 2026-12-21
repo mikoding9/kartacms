@@ -1,0 +1,2 @@
+ALTER TABLE "karta"."layers" ADD CONSTRAINT "layers_cache_max_age_range" CHECK ("karta"."layers"."cache_max_age_seconds" is null or "karta"."layers"."cache_max_age_seconds" between 60 and 2592000);--> statement-breakpoint
+ALTER TABLE "karta"."layers" ADD CONSTRAINT "layers_cached_has_max_age" CHECK ("karta"."layers"."mode" <> 'cached' or "karta"."layers"."cache_max_age_seconds" is not null);
