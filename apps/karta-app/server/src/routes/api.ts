@@ -5,6 +5,7 @@ import { type AuthEnv, guardApi, type ResolveUser, requireUser } from "../auth/g
 import type { BasemapService } from "../basemaps/service.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
 import type { DataService } from "../data/service.js";
+import type { ExportService } from "../exports/service.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
 import { unreadableLayers } from "../maps/readable.js";
@@ -20,6 +21,7 @@ import type { UserService } from "../users/service.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { basemapRoutes } from "./basemaps.js";
+import { exportRoutes } from "./exports.js";
 import { itemRoutes } from "./items.js";
 import { jobRoutes } from "./jobs.js";
 import { layerReadGuard, layerRoutes } from "./layers.js";
@@ -66,6 +68,8 @@ export interface ApiDeps {
    * it no layer has items, and no column can be picked as feature id or time.
    */
   data?: DataService | undefined;
+  /** Exports (D-097 to D-101); without it, nothing can be exported. */
+  exports?: ExportService | undefined;
   /** Remote layers (D-091); without it, none can be added or changed. */
   remote?: RemoteService | undefined;
   /** The clock for token expiries; tests set it. */
@@ -103,6 +107,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   // The item API (D-090): any signed-in user who reads the layer, row rule applied.
   api.route("/", itemRoutes({ data: deps.data, catalog: deps.catalog, now: deps.now }));
   if (deps.remote) api.route("/", remoteRoutes(deps.remote));
+  if (deps.exports) api.route("/", exportRoutes(deps.exports));
   api.route("/", layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote));
   api.route("/", styleRoutes(deps.styles));
   api.route("/", mapRoutes(deps.maps, unreadableLayers(deps.catalog, deps.now)));

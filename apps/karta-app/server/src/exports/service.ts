@@ -1,0 +1,546 @@
+/**
+ * Exports (D-097 to D-100): one layer written to one download file by the
+ * worker. This service checks who may export (`canExport`), turns the
+ * request's area and filters into a row rule (D-098), records the export
+ * row and its job in one transaction, and enqueues the job after the commit
+ * (D-061). Downloads go through a signed URL that names the file, after the
+ * rights are checked again (D-100).
+ *
+ * Permissions are read from the database for each request, not from the
+ * catalog cache: a revoked right ends exports and downloads at once.
+ */
+import { randomUUID } from "node:crypto";
+import { describeRowRule, type RowRule } from "@karta/job-types/row-rule";
+import { and, desc, eq, getTableColumns, gt, inArray, type SQL, sql } from "drizzle-orm";
+import type { CurrentUser } from "../auth/guard.js";
+import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import { CRS84, parseCrs } from "../data/crs.js";
+import type { FeatureQuery } from "../data/query.js";
+import type { DataService } from "../data/service.js";
+import type { Db } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { ApiError } from "../errors.js";
+import type { JobService, JobStatus } from "../jobs/service.js";
+import type { PermissionService } from "../permissions/service.js";
+import { pgError } from "../registry/layers.js";
+import type { Storage } from "../storage/types.js";
+import { layerAccess } from "../tiles/access.js";
+import { canExport } from "./access.js";
+import { ExportFilterError, type ExportFilterInput, exportFilterRule } from "./filters.js";
+
+export type ExportFormat = (typeof schema.exportFormat.enumValues)[number];
+export const EXPORT_FORMATS = schema.exportFormat.enumValues;
+
+/** File extensions by format (contract: shared names). */
+export const EXPORT_EXTENSIONS: Record<ExportFormat, string> = {
+  gpkg: "gpkg",
+  geojson: "geojson",
+  csv: "csv",
+  shapefile: "zip",
+  flatgeobuf: "fgb",
+  kml: "kml",
+};
+
+/** Formats that are always WGS84 (D-097). */
+const WGS84_ONLY: ReadonlySet<ExportFormat> = new Set(["geojson", "kml"]);
+
+/** Unfinished exports one user may have at a time (D-100). */
+export const MAX_UNFINISHED_EXPORTS = 3;
+
+/** An export request (`ExportRequest`), already shaped by the route. */
+export interface ExportRequest extends ExportFilterInput {
+  format: ExportFormat;
+  /** `EPSG:<code>`; WGS84 when absent. */
+  crs?: string | null | undefined;
+  /** Registered attribute names; null or absent: all of them. */
+  attributes?: string[] | null | undefined;
+}
+
+export interface ExportJson {
+  id: string;
+  layer: { id: string; slug: string; title: string } | null;
+  format: ExportFormat;
+  crs: string;
+  filters: RowRule | null;
+  filtersText: string | null;
+  attributes: string[] | null;
+  filename: string;
+  sizeBytes: number | null;
+  featureCount: number | null;
+  status: JobStatus;
+  progress: number;
+  error: string | null;
+  jobId: string | null;
+  requestedBy: { id: string; name: string } | null;
+  createdAt: Date;
+  expiresAt: Date;
+  /** The layer's data changed since the export was made (its revision moved on). */
+  stale: boolean;
+  /** The caller can download it now. */
+  downloadable: boolean;
+}
+
+export interface ExportEstimate {
+  /** The planner's estimate of the rows; null when it has none. */
+  estimated: number | null;
+  /** With `exact`: the count, under the statement timeout. */
+  exact?: number;
+  /** KARTA_EXPORT_MAX_FEATURES. */
+  limit: number;
+  /** The configured extra systems, as `EPSG:<code>` (D-097). */
+  extraCrs: string[];
+}
+
+type User = Pick<CurrentUser, "id" | "roleId" | "isAdmin">;
+
+export interface ExportService {
+  estimate(
+    user: User,
+    layerId: string,
+    request: ExportFilterInput,
+    exact: boolean,
+  ): Promise<ExportEstimate>;
+  create(user: User, layerId: string, request: ExportRequest): Promise<ExportJson>;
+  /** The caller's own exports, newest first; with `all`, everyone's (admins only). */
+  list(user: User, options?: { all?: boolean | undefined }): Promise<ExportJson[]>;
+  get(user: User, id: string): Promise<ExportJson>;
+  cancel(user: User, id: string): Promise<ExportJson>;
+  /** Ends downloads at once: the row expires now, and cleanup deletes the file and the row. */
+  remove(user: User, id: string): Promise<void>;
+  /** A signed URL that names the file, after every check (D-100). */
+  downloadUrl(user: User, id: string): Promise<string>;
+  /** The original file of an uploaded layer, for admins (D-101). */
+  originalUploadUrl(user: User, layerId: string): Promise<string>;
+}
+
+export interface ExportServiceDeps {
+  db: Db;
+  jobs: Pick<JobService, "record" | "enqueue" | "cancel">;
+  storage: Pick<Storage, "presignGet" | "head">;
+  data: Pick<DataService, "estimateRows" | "estimateCount" | "count">;
+  catalog: { current(): Promise<Pick<CatalogSnapshot, "layersById">> };
+  permissions: Pick<PermissionService, "rolePermissions">;
+  settings: {
+    ttlHours: number;
+    maxFeatures: number;
+    /** Lifetime of the download's signed URL (D-080). */
+    signedUrlTtlSeconds: number;
+    /** KARTA_FEATURES_EXTRA_CRS, offered in the Export dialog (D-097). */
+    extraCrs?: readonly number[];
+  };
+  now?: () => Date;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EPSG = /^EPSG:(\d{1,9})$/i;
+const UNFINISHED: JobStatus[] = ["queued", "running"];
+
+const layerNotFound = (id: string) => new ApiError(404, "not_found", `No layer with id ${id}.`);
+const exportNotFound = (id: string) => new ApiError(404, "not_found", `No export with id ${id}.`);
+const notAllowed = () =>
+  new ApiError(403, "export_not_allowed", "Your role may read this layer but not export it.");
+
+/** `<layer slug>-<YYYYMMDD>.<ext>`, the date in UTC. */
+export function exportFilename(slug: string, format: ExportFormat, at: Date): string {
+  const date = at.toISOString().slice(0, 10).replaceAll("-", "");
+  return `${slug}-${date}.${EXPORT_EXTENSIONS[format]}`;
+}
+
+/** The rule in plain words; null for none, or for a rule that no longer reads. */
+function ruleText(rule: unknown): string | null {
+  if (rule === null || rule === undefined) return null;
+  try {
+    return describeRowRule(rule as RowRule);
+  } catch {
+    return null;
+  }
+}
+
+export function createExportService(deps: ExportServiceDeps): ExportService {
+  const { db } = deps;
+  const now = deps.now ?? (() => new Date());
+  /** EPSG codes known to spatial_ref_sys: true or false, looked up once each. */
+  const knownCrs = new Map<number, boolean>();
+  const wgs84 = parseCrs(CRS84);
+  if (!wgs84) throw new Error("CRS84 does not parse.");
+
+  /** The layer, whether the user reads it, and what they may export of it. */
+  async function resolve(user: User, layerId: string) {
+    const snapshot = await deps.catalog.current();
+    const layer = UUID.test(layerId) ? snapshot.layersById.get(layerId) : undefined;
+    if (!layer) return { layer: undefined, read: false, access: undefined } as const;
+    const permissions = await deps.permissions.rolePermissions(user, [layer]);
+    const caller = {
+      kind: "token" as const,
+      claims: { sub: user.id, role: user.roleId, admin: user.isAdmin },
+      expiresAt: new Date(8.64e15),
+    };
+    const read = layerAccess(caller, layer, undefined, {
+      mapsById: new Map(),
+      ...permissions,
+    }).read;
+    return { layer, read, access: canExport(user, layer, permissions) } as const;
+  }
+
+  /** The layer and the rule its export must apply; 404, 403 or 409 otherwise. */
+  async function exportable(
+    user: User,
+    layerId: string,
+  ): Promise<{ layer: CachedLayer; rule: RowRule | null }> {
+    const { layer, read, access } = await resolve(user, layerId);
+    // A layer the caller cannot read looks like no layer (D-085).
+    if (!layer || !read || !access) throw layerNotFound(layerId);
+    if (!access.ok) {
+      if (access.reason === "not_exportable") {
+        throw new ApiError(
+          409,
+          "not_exportable",
+          "Only vector layers from a table or an upload can be exported.",
+        );
+      }
+      throw notAllowed();
+    }
+    return { layer, rule: access.rule };
+  }
+
+  function filterRule(layer: CachedLayer, request: ExportFilterInput): RowRule | null {
+    try {
+      return exportFilterRule(layer, request);
+    } catch (e) {
+      if (e instanceof ExportFilterError) {
+        throw new ApiError(400, "invalid_filters", e.message, { errors: e.errors });
+      }
+      throw e;
+    }
+  }
+
+  function query(layer: CachedLayer, rule: RowRule | null, filters: RowRule | null): FeatureQuery {
+    return {
+      layer,
+      rowFilter: rule,
+      filters: filters ? [filters] : [],
+      limit: 1,
+      crs: wgs84 as NonNullable<typeof wgs84>,
+    };
+  }
+
+  /** `EPSG:<code>` known to spatial_ref_sys, as stored; 400 invalid_crs otherwise. */
+  async function checkedCrs(format: ExportFormat, crs: string | null | undefined) {
+    if (WGS84_ONLY.has(format) || crs === null || crs === undefined) return "EPSG:4326";
+    const match = EPSG.exec(crs.trim());
+    const code = match?.[1] ? Number(match[1]) : Number.NaN;
+    if (!Number.isSafeInteger(code) || code <= 0) {
+      throw new ApiError(400, "invalid_crs", "crs must be an EPSG code, as EPSG:<code>.");
+    }
+    let known = knownCrs.get(code);
+    if (known === undefined) {
+      const result = await db.execute<{ known: boolean }>(sql`
+        select exists (
+          select 1 from spatial_ref_sys
+          where srid = ${code}::integer and upper(auth_name) = 'EPSG' and auth_srid = srid
+        ) as known
+      `);
+      known = result.rows[0]?.known === true;
+      knownCrs.set(code, known);
+    }
+    if (!known) {
+      throw new ApiError(400, "invalid_crs", `EPSG:${code} is not a system PostGIS knows.`);
+    }
+    return `EPSG:${code}`;
+  }
+
+  function checkedAttributes(layer: CachedLayer, names: string[] | null | undefined) {
+    if (names === null || names === undefined) return null;
+    const registered = new Set(
+      layer.attributes.filter((a) => a.name !== layer.geometryColumn).map((a) => a.name),
+    );
+    const unknown = names.filter((n) => !registered.has(n));
+    if (unknown.length > 0) {
+      throw new ApiError(400, "invalid_attributes", "Only registered attributes can be exported.", {
+        attributes: unknown,
+      });
+    }
+    // In the layer's order, once each.
+    const wanted = new Set(names);
+    return layer.attributes.filter((a) => wanted.has(a.name)).map((a) => a.name);
+  }
+
+  const columns = getTableColumns(schema.exports);
+
+  /** Rows with their layer, job and requester, newest first. */
+  async function rows(where: SQL | undefined) {
+    return db
+      .select({
+        ...columns,
+        layerSlug: schema.layers.slug,
+        layerTitle: schema.layers.title,
+        currentRevision: schema.layers.revision,
+        jobStatus: schema.jobs.status,
+        jobProgress: schema.jobs.progress,
+        jobError: schema.jobs.error,
+        requesterName: schema.users.name,
+        // The database's clock decides expiry, as cleanup's does.
+        expired: sql<boolean>`${schema.exports.expiresAt} <= now()`,
+      })
+      .from(schema.exports)
+      .leftJoin(schema.layers, eq(schema.layers.id, schema.exports.layerId))
+      .leftJoin(schema.jobs, eq(schema.jobs.id, schema.exports.jobId))
+      .leftJoin(schema.users, eq(schema.users.id, schema.exports.requestedBy))
+      .where(where)
+      .orderBy(desc(schema.exports.createdAt), desc(schema.exports.id))
+      .limit(200);
+  }
+  type Row = Awaited<ReturnType<typeof rows>>[number];
+
+  /** The export JSON for each row, `downloadable` judged for the caller now. */
+  async function toJson(user: User, list: Row[]): Promise<ExportJson[]> {
+    const snapshot = await deps.catalog.current();
+    const layers = [
+      ...new Set(list.flatMap((r) => (r.layerId && r.requestedBy ? [r.layerId] : []))),
+    ].flatMap((id) => {
+      const layer = snapshot.layersById.get(id);
+      return layer ? [layer] : [];
+    });
+    const permissions = await deps.permissions.rolePermissions(user, layers);
+    return list.map((r) => {
+      const layer = r.layerId ? snapshot.layersById.get(r.layerId) : undefined;
+      const status: JobStatus = r.jobStatus ?? "failed";
+      const downloadable =
+        status === "succeeded" &&
+        !r.expired &&
+        r.requestedBy !== null &&
+        layer !== undefined &&
+        canExport(user, layer, permissions).ok;
+      return {
+        id: r.id,
+        layer:
+          r.layerId && r.layerSlug && r.layerTitle !== null
+            ? { id: r.layerId, slug: r.layerSlug, title: r.layerTitle }
+            : null,
+        format: r.format,
+        crs: r.crs,
+        filters: (r.filters ?? null) as RowRule | null,
+        filtersText: ruleText(r.filters),
+        attributes: r.attributes ?? null,
+        filename: r.filename,
+        sizeBytes: r.sizeBytes ?? null,
+        featureCount: r.featureCount ?? null,
+        status,
+        progress: r.jobProgress ?? 0,
+        error: r.jobStatus ? (r.jobError ?? null) : "The export's job no longer exists.",
+        jobId: r.jobId,
+        requestedBy:
+          r.requestedBy !== null ? { id: r.requestedBy, name: r.requesterName ?? "" } : null,
+        createdAt: r.createdAt,
+        expiresAt: r.expiresAt,
+        stale: r.currentRevision !== null && r.currentRevision > r.layerRevision,
+        downloadable,
+      };
+    });
+  }
+
+  /** The caller's own export, or any for an admin; expired ones included only when asked. */
+  async function own(user: User, id: string, options: { expired?: boolean } = {}) {
+    if (!UUID.test(id)) throw exportNotFound(id);
+    const [row] = await rows(
+      and(
+        eq(schema.exports.id, id),
+        user.isAdmin ? undefined : eq(schema.exports.requestedBy, user.id),
+        options.expired ? undefined : gt(schema.exports.expiresAt, sql`now()`),
+      ),
+    );
+    if (!row) throw exportNotFound(id);
+    return row;
+  }
+
+  async function one(user: User, id: string): Promise<ExportJson> {
+    const [json] = await toJson(user, [await own(user, id)]);
+    if (!json) throw exportNotFound(id);
+    return json;
+  }
+
+  return {
+    async estimate(user, layerId, request, exact) {
+      const { layer, rule } = await exportable(user, layerId);
+      const filters = filterRule(layer, request);
+      const q = query(layer, rule, filters);
+      const limit = deps.settings.maxFeatures;
+      const extraCrs = (deps.settings.extraCrs ?? []).map((code) => `EPSG:${code}`);
+      // Without rules the table's own statistics are the better estimate.
+      const estimated =
+        (rule === null && filters === null ? await deps.data.estimateCount(layer) : null) ??
+        (await deps.data.estimateRows(q));
+      if (!exact) return { estimated, limit, extraCrs };
+      try {
+        return { estimated, exact: await deps.data.count(q), limit, extraCrs };
+      } catch (e) {
+        if (pgError(e)?.code === "57014") {
+          throw new ApiError(
+            503,
+            "count_timed_out",
+            "Counting took too long; the estimate stands.",
+            { estimated, limit },
+          );
+        }
+        throw e;
+      }
+    },
+
+    async create(user, layerId, request) {
+      const { layer, rule } = await exportable(user, layerId);
+      const filters = filterRule(layer, request);
+      const crs = await checkedCrs(request.format, request.crs);
+      const attributes = checkedAttributes(layer, request.attributes);
+      const id = randomUUID();
+      const filename = exportFilename(layer.slug, request.format, now());
+      // The payload's rules, both checked against the layer (D-098, D-099).
+      const rules = [rule, filters].filter((r): r is RowRule => r !== null);
+
+      const job = await db.transaction(async (tx) => {
+        // One request at a time per user, so the limit holds under concurrency.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`karta.exports:${user.id}`}::text, 0))`,
+        );
+        const [{ n } = { n: 0 }] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(schema.exports)
+          .innerJoin(schema.jobs, eq(schema.jobs.id, schema.exports.jobId))
+          .where(
+            and(
+              eq(schema.exports.requestedBy, user.id),
+              inArray(schema.jobs.status, UNFINISHED),
+              gt(schema.exports.expiresAt, sql`now()`),
+            ),
+          );
+        if (n >= MAX_UNFINISHED_EXPORTS) {
+          throw new ApiError(
+            409,
+            "too_many_exports",
+            `At most ${MAX_UNFINISHED_EXPORTS} exports can be unfinished at once. Wait for one to end, or cancel one.`,
+          );
+        }
+        // The revision is read here, never from the catalog (D-044).
+        const [current] = await tx
+          .select({ revision: schema.layers.revision })
+          .from(schema.layers)
+          .where(eq(schema.layers.id, layer.id));
+        if (!current) throw layerNotFound(layerId);
+        const recorded = await deps.jobs.record(tx, {
+          type: "export",
+          payload: { export_id: id, rules: rules as unknown as Record<string, unknown>[] },
+          layerId: layer.id,
+          createdBy: user.id,
+        });
+        await tx.insert(schema.exports).values({
+          id,
+          layerId: layer.id,
+          jobId: recorded.id,
+          requestedBy: user.id,
+          format: request.format,
+          crs,
+          filters: filters === null ? sql`null` : sql`${JSON.stringify(filters)}::jsonb`,
+          attributes,
+          layerRevision: current.revision,
+          storageKey: `exports/${id}/${filename}`,
+          filename,
+          expiresAt: sql`now() + make_interval(hours => ${deps.settings.ttlHours}::integer)`,
+        });
+        return recorded;
+      });
+      await deps.jobs.enqueue(job);
+      return one(user, id);
+    },
+
+    async list(user, options = {}) {
+      const everyone = options.all === true && user.isAdmin;
+      const list = await rows(
+        and(
+          everyone ? undefined : eq(schema.exports.requestedBy, user.id),
+          gt(schema.exports.expiresAt, sql`now()`),
+        ),
+      );
+      return toJson(user, list);
+    },
+
+    get: one,
+
+    async cancel(user, id) {
+      const row = await own(user, id);
+      if (!row.jobId || !row.jobStatus || !UNFINISHED.includes(row.jobStatus)) {
+        throw new ApiError(
+          409,
+          "export_not_cancellable",
+          "Only a queued or running export can be cancelled.",
+        );
+      }
+      await deps.jobs.cancel(row.jobId);
+      return one(user, id);
+    },
+
+    async remove(user, id) {
+      const row = await own(user, id);
+      if (row.jobId && row.jobStatus && UNFINISHED.includes(row.jobStatus)) {
+        // It may have ended meanwhile; the row expires regardless.
+        await deps.jobs.cancel(row.jobId).catch(() => undefined);
+      }
+      await db
+        .update(schema.exports)
+        .set({ expiresAt: sql`now()` })
+        .where(eq(schema.exports.id, row.id));
+    },
+
+    async downloadUrl(user, id) {
+      const row = await own(user, id, { expired: true });
+      if (row.expired) {
+        throw new ApiError(410, "export_expired", "This export has expired or was deleted.");
+      }
+      if (row.jobStatus !== "succeeded") {
+        throw new ApiError(404, "export_not_ready", "This export has no file yet.");
+      }
+      // Deleting the layer or the user ends downloads at once (D-100).
+      if (!row.layerId || !row.requestedBy) {
+        throw new ApiError(404, "not_found", "The layer or the user of this export is gone.");
+      }
+      const { access } = await resolve(user, row.layerId);
+      if (!access) throw new ApiError(404, "not_found", "The layer of this export is gone.");
+      if (!access.ok) throw notAllowed();
+      return deps.storage.presignGet(row.storageKey, {
+        expiresIn: deps.settings.signedUrlTtlSeconds,
+        filename: row.filename,
+      });
+    },
+
+    async originalUploadUrl(user, layerId) {
+      if (!user.isAdmin) {
+        throw new ApiError(403, "admin_required", "Only admins can download original files.");
+      }
+      const [found] = UUID.test(layerId)
+        ? await db
+            .select({
+              sourceType: schema.layers.sourceType,
+              storageKey: schema.uploads.storageKey,
+              filename: schema.uploads.filename,
+              status: schema.uploads.status,
+            })
+            .from(schema.layers)
+            .leftJoin(schema.uploads, eq(schema.uploads.id, schema.layers.uploadId))
+            .where(eq(schema.layers.id, layerId))
+        : [];
+      if (!found) throw layerNotFound(layerId);
+      if (
+        found.sourceType !== "upload" ||
+        !found.storageKey ||
+        !found.filename ||
+        found.status === "pending" ||
+        found.status === "aborted" ||
+        (await deps.storage.head(found.storageKey)) === null
+      ) {
+        throw new ApiError(404, "no_original_file", "This layer has no original file to download.");
+      }
+      return deps.storage.presignGet(found.storageKey, {
+        expiresIn: deps.settings.signedUrlTtlSeconds,
+        filename: found.filename,
+      });
+    },
+  };
+}

@@ -18,6 +18,7 @@ import {
   featureSql,
   featuresSql,
   itemsSql,
+  matchSql,
   type PageRow,
 } from "./query.js";
 
@@ -57,6 +58,11 @@ export interface DataService {
   items(q: FeatureQuery): Promise<ItemsPage>;
   /** PostgreSQL's estimate; null when the table was never analysed. */
   estimateCount(layer: CachedLayer): Promise<number | null>;
+  /**
+   * The planner's estimate of the rows under the rule, filters and bbox
+   * (`explain`, which reads no rows); null when there is no plan.
+   */
+  estimateRows(q: FeatureQuery): Promise<number | null>;
   /** Exact, under the same rule, filters and bbox. */
   count(q: FeatureQuery): Promise<number>;
   /** [start, end] as ISO strings, from the time attribute; cached for a few minutes. */
@@ -157,6 +163,18 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
       `);
       const value = result.rows[0]?.reltuples;
       return value === undefined || value === null || value < 0 ? null : Math.round(value);
+    },
+
+    async estimateRows(q) {
+      const result = await db.execute<{ "QUERY PLAN": unknown }>(
+        sql`explain (format json) ${matchSql(q)}`,
+      );
+      const raw = result.rows[0]?.["QUERY PLAN"];
+      const plan = (typeof raw === "string" ? JSON.parse(raw) : raw) as
+        | { Plan?: { "Plan Rows"?: number } }[]
+        | undefined;
+      const rows = plan?.[0]?.Plan?.["Plan Rows"];
+      return typeof rows === "number" && Number.isFinite(rows) ? Math.round(rows) : null;
     },
 
     async count(q) {

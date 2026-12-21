@@ -13,6 +13,7 @@ import { validateExtraCrs } from "./data/crs.js";
 import { createDataService } from "./data/service.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
+import { createExportService } from "./exports/service.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
@@ -110,6 +111,7 @@ async function main(): Promise<void> {
   const proxyFetcher = createProxyFetcher(config.proxy);
   // One PMTiles cache for published builds and proxied remote files (D-079).
   const pmtiles = createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes });
+  const permissions = createPermissionService(db);
 
   const app = createApp({
     serverRole: config.serverRole,
@@ -133,7 +135,21 @@ async function main(): Promise<void> {
         hashPassword: async (password) => (await auth.$context).password.hash(password),
       }),
       roles: createRoleService(db),
-      permissions: createPermissionService(db),
+      permissions,
+      // Exports (D-097 to D-101): rights from the database, files through signed URLs.
+      exports: createExportService({
+        db,
+        jobs,
+        storage,
+        data,
+        catalog,
+        permissions,
+        settings: {
+          ...config.exports,
+          signedUrlTtlSeconds: config.signedUrlTtlSeconds,
+          extraCrs: config.featuresExtraCrs,
+        },
+      }),
       // Remote layers (D-091): probes go through the guard's probe mode (D-094).
       remote: createRemoteService(db, { fetcher: proxyFetcher.probe, secrets, log }),
       data,

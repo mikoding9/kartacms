@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   CleanupJob,
   DropUploadedTableJob,
+  ExportJob,
   GlyphBuildJob,
   NoopJob,
   SpriteBuildJob,
@@ -25,6 +26,7 @@ export interface JobPayloads {
   tile_cache_purge: TileCachePurgeJob;
   vector_tile_build: VectorTileBuildJob;
   cleanup: CleanupJob;
+  export: ExportJob;
 }
 export type JobType = keyof JobPayloads;
 export const JOB_TYPES = [
@@ -36,6 +38,7 @@ export const JOB_TYPES = [
   "tile_cache_purge",
   "vector_tile_build",
   "cleanup",
+  "export",
 ] as const;
 /** Housekeeping the system starts on its own; the jobs list hides them by default (D-076, D-081). */
 export const MAINTENANCE_JOB_TYPES: readonly JobType[] = ["tile_cache_purge", "cleanup"];
@@ -225,6 +228,11 @@ export function createJobService(
       // Cleanup runs only on the worker's schedule (D-081).
       if (current.type === "cleanup") {
         throw new ApiError(409, "not_retryable", "The next cleanup runs on schedule.");
+      }
+      // An export carries the rules resolved when it was made (D-099): a new
+      // export checks the requester's rights again.
+      if (current.type === "export") {
+        throw new ApiError(409, "not_retryable", "Start a new export instead.");
       }
       const reset = await db.transaction(async (tx) => {
         // Guarded: two retries at once start one run, not two.

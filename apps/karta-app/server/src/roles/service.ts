@@ -29,9 +29,11 @@ export interface PermissionJson {
   layerId: string;
   layerSlug: string;
   layerTitle: string;
-  // export needs read and uses its row rule (D-099).
+  /** Always read: the export permission shows as `export` on its read row (D-099). */
   action: "read" | "export";
   rowFilter: RowRule | null;
+  /** The role may also export the layer, with the same row rule (D-099). */
+  export: boolean;
   rowFilterText: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -81,6 +83,8 @@ export function createRoleService(db: Db): RoleService {
     const permissions = await tx
       .select({ roleId: schema.permissions.roleId, n: sql<number>`count(*)::int` })
       .from(schema.permissions)
+      // Layers the role reads; an export row only adds to a read row (D-099).
+      .where(eq(schema.permissions.action, "read"))
       .groupBy(schema.permissions.roleId);
     const userCount = new Map(users.map((u) => [u.roleId, u.n]));
     const permissionCount = new Map(permissions.map((p) => [p.roleId, p.n]));
@@ -198,11 +202,15 @@ export function createRoleService(db: Db): RoleService {
         .innerJoin(schema.layers, eq(schema.layers.id, schema.permissions.layerId))
         .where(eq(schema.permissions.roleId, id))
         .orderBy(asc(schema.layers.title), asc(schema.layers.id));
-      return rows.map((r) => ({
-        ...r,
-        rowFilter: (r.rowFilter ?? null) as RowRule | null,
-        rowFilterText: rowFilterText(r.rowFilter),
-      }));
+      const exported = new Set(rows.filter((r) => r.action === "export").map((r) => r.layerId));
+      return rows
+        .filter((r) => r.action === "read")
+        .map((r) => ({
+          ...r,
+          rowFilter: (r.rowFilter ?? null) as RowRule | null,
+          export: exported.has(r.layerId),
+          rowFilterText: rowFilterText(r.rowFilter),
+        }));
     },
   };
 }

@@ -42,6 +42,22 @@ export function validateKey(key: string): string {
   return key;
 }
 
+/**
+ * `attachment` with the file name twice (RFC 6266): an ASCII fallback, then
+ * the exact name in UTF-8 (RFC 8187). Quotes, backslashes, path separators
+ * and control characters never reach the header.
+ */
+export function contentDisposition(filename: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point.
+  const name = filename.replace(/[\u0000-\u001f\u007f/\\]/g, "_").trim() || "download";
+  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "_");
+  const encoded = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
+}
+
 /** Path-style endpoint for s3mini: the bucket is the first path segment. */
 function bucketUrl(base: string, bucket: string): string {
   return `${base.replace(/\/+$/, "")}/${encodeURIComponent(bucket)}`;
@@ -179,8 +195,12 @@ export function createStorage(
       return uploadParts(fullKey(key), source, opts);
     },
 
-    async presignGet(key, { expiresIn }) {
-      return signer.getPresignedUrl("GET", fullKey(key), expiresIn);
+    async presignGet(key, { expiresIn, filename }) {
+      const query =
+        filename === undefined
+          ? {}
+          : { "response-content-disposition": contentDisposition(filename) };
+      return signer.getPresignedUrl("GET", fullKey(key), expiresIn, query);
     },
 
     async presignPut(key, { expiresIn, contentType }) {

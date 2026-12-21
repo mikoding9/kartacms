@@ -37,6 +37,10 @@ describe("who may change what (D-085)", () => {
       ["PATCH", `/api/maps/${ID}`],
       ["DELETE", `/api/maps/${ID}`],
       ["POST", `/api/maps/${ID}/duplicate`],
+      ["POST", `/api/layers/${ID}/exports`],
+      ["POST", `/api/layers/${ID}/exports/estimate`],
+      ["POST", `/api/exports/${ID}/cancel`],
+      ["DELETE", `/api/exports/${ID}`],
     ];
     for (const [method, path] of open) expect(openToAnyUser(method, path), path).toBe(true);
     const closed: [string, string][] = [
@@ -53,6 +57,8 @@ describe("who may change what (D-085)", () => {
       ["DELETE", "/api/maps"],
       ["POST", `/api/maps/${ID}/duplicate/x`],
       ["PATCH", "/api/me/x"],
+      ["POST", `/api/exports/${ID}/retry`],
+      ["DELETE", "/api/exports"],
     ];
     for (const [method, path] of closed) expect(openToAnyUser(method, path), path).toBe(false);
   });
@@ -71,6 +77,7 @@ describe("who may change what (D-085)", () => {
       `/api/layers/${ID}/permissions`,
       `/api/layers/${ID}/maps`,
       `/api/layers/${ID}/attributes/name/stats`,
+      `/api/layers/${ID}/upload/download`,
     ]) {
       expect(openToAnyUser("GET", path), path).toBe(false);
     }
@@ -85,6 +92,9 @@ describe("who may change what (D-085)", () => {
       "/api/basemaps",
       "/api/sprite-sets",
       "/api/fonts",
+      "/api/exports",
+      `/api/exports/${ID}`,
+      `/api/exports/${ID}/download`,
     ]) {
       expect(openToAnyUser("GET", path), path).toBe(true);
     }

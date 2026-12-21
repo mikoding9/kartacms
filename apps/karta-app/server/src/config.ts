@@ -65,6 +65,16 @@ export interface Config {
   secrets: { key: Buffer | undefined; previousKey: Buffer | undefined };
   /** The remote-layer proxy and its probes (D-092, D-094). */
   proxy: ProxySettings;
+  /** Exports (D-100). The worker reads the timeout and its own concurrency. */
+  exports: ExportSettings;
+}
+
+export interface ExportSettings {
+  /** How long an export is kept, in hours; never shorter than the signed-URL lifetime. */
+  ttlHours: number;
+  maxFeatures: number;
+  maxBytes: number;
+  timeoutSeconds: number;
 }
 
 export interface ProxySettings {
@@ -226,6 +236,25 @@ const EnvSchema = z
     KARTA_PROXY_MAX_IN_FLIGHT: z.coerce.number().int().min(1).max(1024).default(16),
     KARTA_PROXY_QUEUE: z.coerce.number().int().min(0).max(100_000).default(64),
     KARTA_PROXY_QUEUE_TIMEOUT_MS: z.coerce.number().int().min(0).max(60_000).default(2_000),
+    // Exports (D-100): a week, a million features, 2 GiB, an hour.
+    KARTA_EXPORT_TTL_HOURS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(24 * 365)
+      .default(168),
+    KARTA_EXPORT_MAX_FEATURES: z.coerce.number().int().min(1).max(1e12).default(1_000_000),
+    KARTA_EXPORT_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1024)
+      .max(2 ** 50)
+      .default(2 * 1024 ** 3),
+    KARTA_EXPORT_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(86_400).default(3600),
+  })
+  .refine((e) => e.KARTA_EXPORT_TTL_HOURS * 3600 >= e.KARTA_SIGNED_URL_TTL_SECONDS, {
+    message: "must not be shorter than KARTA_SIGNED_URL_TTL_SECONDS (D-100)",
+    path: ["KARTA_EXPORT_TTL_HOURS"],
   })
   .refine((e) => e.KARTA_SERVER_ROLE === "tiles" || e.HATCHET_CLIENT_TOKEN !== undefined, {
     message: "is required for the api and all roles (deploy/hatchet/create-token.sh makes one)",
@@ -304,6 +333,12 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       maxInFlight: e.KARTA_PROXY_MAX_IN_FLIGHT,
       queue: e.KARTA_PROXY_QUEUE,
       queueTimeoutMs: e.KARTA_PROXY_QUEUE_TIMEOUT_MS,
+    },
+    exports: {
+      ttlHours: e.KARTA_EXPORT_TTL_HOURS,
+      maxFeatures: e.KARTA_EXPORT_MAX_FEATURES,
+      maxBytes: e.KARTA_EXPORT_MAX_BYTES,
+      timeoutSeconds: e.KARTA_EXPORT_TIMEOUT_SECONDS,
     },
   };
 }

@@ -51,6 +51,14 @@ export interface PresignOptions {
   expiresIn: number;
 }
 
+export interface PresignGetOptions extends PresignOptions {
+  /**
+   * Signed into the URL as `response-content-disposition`: the browser saves
+   * the file under this name (D-100, D-101).
+   */
+  filename?: string | undefined;
+}
+
 export interface PresignPutOptions extends PresignOptions {
   /** Signed into the URL: the client must send exactly this Content-Type. */
   contentType?: string;
@@ -85,7 +93,7 @@ export interface Storage {
     options: MultipartOptions,
   ): Promise<{ etag: string; size: number; parts: number }>;
   /** A GET URL on the public storage URL. Local signing, no request. */
-  presignGet(key: string, options: PresignOptions): Promise<string>;
+  presignGet(key: string, options: PresignGetOptions): Promise<string>;
   /** A PUT URL on the public storage URL. Local signing, no request. */
   presignPut(key: string, options: PresignPutOptions): Promise<string>;
 

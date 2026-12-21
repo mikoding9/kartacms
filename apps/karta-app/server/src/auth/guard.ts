@@ -63,16 +63,25 @@ const OPEN_CHANGES = [
   route("PATCH", `/maps/${ID}`),
   route("DELETE", `/maps/${ID}`),
   route("POST", `/maps/${ID}/duplicate`),
+  // Exports (D-099, D-100): the service checks the layer and that an export is one's own.
+  route("POST", `/layers/${ID}/exports`),
+  route("POST", `/layers/${ID}/exports/estimate`),
+  route("POST", `/exports/${ID}/cancel`),
+  route("DELETE", `/exports/${ID}`),
 ];
 
 /**
  * Reads only admins may make (D-085): jobs, uploads, a layer's cache, builds,
  * permissions and maps, registration sources, attribute statistics (unfiltered
- * by row rules), feature settings (D-089), users and roles.
+ * by row rules), feature settings (D-089), the original upload (D-101), users
+ * and roles.
  */
 const ADMIN_READS = [
   /^\/api\/(jobs|uploads|users|roles|sources)(\/|$)/,
-  new RegExp(`^/api/layers/${ID}/(cache|builds|permissions|maps|attributes|feature-settings)(/|$)`),
+  // The original upload (D-101) may hold attributes that were never registered.
+  new RegExp(
+    `^/api/layers/${ID}/(cache|builds|permissions|maps|attributes|feature-settings|upload)(/|$)`,
+  ),
 ];
 
 /** Requires a signed-in, active user; answers 401 otherwise. */

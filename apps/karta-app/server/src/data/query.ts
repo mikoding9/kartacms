@@ -348,6 +348,12 @@ export function itemsSql(q: FeatureQuery): SQL {
 }
 
 /** The exact count under the same rule, filters and bbox; the cursor is ignored. */
+/** The rows a query matches, for the planner's estimate (`explain`); nothing is read. */
+export function matchSql(q: FeatureQuery): SQL {
+  const src = source(q.layer);
+  return sql`select 1 from ${src.table} t ${whereSql(conditions(q, src))}`;
+}
+
 export function countSql(q: FeatureQuery): SQL {
   const src = source(q.layer);
   return sql`select count(*)::bigint as count from ${src.table} t ${whereSql(conditions(q, src))}`;

@@ -28,6 +28,9 @@ export interface RowRuleDrop {
  * - `public`: a public layer is read whole by everyone (D-083), so every
  *   rule-bearing permission is deleted and `wholeLayerRead` is ignored.
  *
+ * A role that loses its read permission loses its export permission too
+ * (D-099); one that keeps whole-layer read keeps it.
+ *
  * Without `dropRowRules: true` it refuses with 409 row_rules_present and the
  * roles concerned. Returns whether anything changed.
  */
@@ -41,7 +44,13 @@ export async function dropRowRules(
     .select({ id: schema.permissions.id, roleId: schema.roles.id, roleName: schema.roles.name })
     .from(schema.permissions)
     .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
-    .where(and(eq(schema.permissions.layerId, layerId), isNotNull(schema.permissions.rowFilter)))
+    .where(
+      and(
+        eq(schema.permissions.layerId, layerId),
+        eq(schema.permissions.action, "read"),
+        isNotNull(schema.permissions.rowFilter),
+      ),
+    )
     .orderBy(schema.roles.name);
   if (ruled.length === 0) return false;
   if (drop.dropRowRules !== true) {
@@ -75,6 +84,17 @@ export async function dropRowRules(
   }
   if (removed.length > 0) {
     await tx.delete(schema.permissions).where(inArray(schema.permissions.id, removed));
+    // Export needs read (D-099): a role that loses read loses export too.
+    const roles = ruled.filter((r) => !keep.has(r.roleId)).map((r) => r.roleId);
+    await tx
+      .delete(schema.permissions)
+      .where(
+        and(
+          eq(schema.permissions.layerId, layerId),
+          eq(schema.permissions.action, "export"),
+          inArray(schema.permissions.roleId, roles),
+        ),
+      );
   }
   await notifyCatalog(tx, { entity: "permission", id: layerId, action: "update" });
   return true;

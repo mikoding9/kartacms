@@ -7,7 +7,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createStorage } from "./storage.js";
+import { contentDisposition, createStorage } from "./storage.js";
 import type { Storage } from "./types.js";
 
 const env = process.env;
@@ -155,6 +155,22 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
     expect(ranged.status).toBe(206);
     expect(ranged.headers.get("content-range")).toBe("bytes 100-199/4096");
     expect(new Uint8Array(await ranged.arrayBuffer())).toEqual(data.subarray(100, 200));
+  });
+
+  it("pre-signed GET that names the file (D-100, D-101)", async () => {
+    const k = key("export.csv");
+    await storage.put(k, "id\n1\n", { contentType: "text/csv" });
+    const filename = 'Straßen "neu" (1).csv';
+    const url = await storage.presignGet(k, { expiresIn: 300, filename });
+    const res = await fetch(url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toBe(contentDisposition(filename));
+    expect(await res.text()).toBe("id\n1\n");
+
+    // The name is signed: changing it breaks the signature.
+    const changed = new URL(url);
+    changed.searchParams.set("response-content-disposition", "attachment; filename=x.exe");
+    expect((await fetch(changed)).status).toBe(403);
   });
 
   it("pre-signed PUT on the public storage URL, with the signed content type", async () => {

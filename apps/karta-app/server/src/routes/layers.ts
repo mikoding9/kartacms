@@ -6,6 +6,7 @@ import type { AuthEnv } from "../auth/guard.js";
 import { featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import { isExportable } from "../exports/access.js";
 import { jobToJson } from "../jobs/service.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { Layer, LayerRegistry } from "../registry/layers.js";
@@ -58,6 +59,8 @@ const PermissionBody = z.strictObject({
   rowFilter: z
     .unknown()
     .refine((v) => v !== undefined, "rowFilter is required; null for the whole layer."),
+  // The export permission beside read (D-099); absent leaves it as it is.
+  export: z.boolean().optional(),
 });
 
 /** Stands in when no permission service is given: nothing readable, nothing to change. */
@@ -69,6 +72,8 @@ const noPermissions: PermissionService = {
     Promise.reject(new ApiError(503, "unavailable", "Permissions are not served here.")),
   role: async () => undefined,
   readAccess: async () => new Map(),
+  access: async () => new Map(),
+  rolePermissions: async () => ({ permissionsByRole: new Map() }),
 };
 
 /** The layer, or undefined when there is none; other errors are thrown. */
@@ -133,7 +138,8 @@ export function layerReadGuard(
  * Routes for the schema registry and layer permissions, under /api. Changes
  * need an admin (the /api guards). A non-admin reads only the layers their
  * role can read (D-085), each with `access`: "whole" or "rows" (null for
- * admins, who read all).
+ * admins, who read all), and `canExport`: whether the caller may export it
+ * (D-099).
  */
 export function layerRoutes(
   registry: LayerRegistry,
@@ -180,13 +186,21 @@ export function layerRoutes(
     const layers = await registry.list();
     if (user.isAdmin) {
       return c.json({
-        layers: (await withRemote(layers, true)).map((l) => ({ ...l, access: null })),
+        layers: (await withRemote(layers, true)).map((l) => ({
+          ...l,
+          access: null,
+          canExport: isExportable(l),
+        })),
       });
     }
-    const access = await permissions.readAccess(user, layers);
+    const access = await permissions.access(user, layers);
     const readable = layers.filter((l) => access.has(l.id));
     return c.json({
-      layers: (await withRemote(readable, false)).map((l) => ({ ...l, access: access.get(l.id) })),
+      layers: (await withRemote(readable, false)).map((l) => ({
+        ...l,
+        access: access.get(l.id)?.read,
+        canExport: access.get(l.id)?.export ?? false,
+      })),
     });
   });
 
@@ -202,13 +216,18 @@ export function layerRoutes(
     const user = c.var.user;
     const id = c.req.param("id");
     if (user.isAdmin) {
-      return c.json({ layer: { ...(await one(await registry.get(id), true)), access: null } });
+      const layer = await registry.get(id);
+      return c.json({
+        layer: { ...(await one(layer, true)), access: null, canExport: isExportable(layer) },
+      });
     }
     // Unknown and unreadable look the same (D-085).
     const layer = await findLayer(registry, id);
-    const access = layer ? (await permissions.readAccess(user, [layer])).get(layer.id) : undefined;
+    const access = layer ? (await permissions.access(user, [layer])).get(layer.id) : undefined;
     if (!layer || !access) return c.json(unknownLayer(id), 404);
-    return c.json({ layer: { ...(await one(layer, false)), access } });
+    return c.json({
+      layer: { ...(await one(layer, false)), access: access.read, canExport: access.export },
+    });
   });
 
   routes.patch("/layers/:id", async (c) => {
@@ -341,6 +360,7 @@ export function layerRoutes(
       c.req.param("id"),
       c.req.param("roleId"),
       body.data.rowFilter,
+      body.data.export,
     );
     return c.json({ permission });
   });

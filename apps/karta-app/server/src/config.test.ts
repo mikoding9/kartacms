@@ -204,4 +204,27 @@ describe("loadConfig", () => {
       /KARTA_SECRETS_PREVIOUS_KEY/,
     );
   });
+
+  it("reads the export settings (D-100)", () => {
+    expect(loadConfig(base).exports).toEqual({
+      ttlHours: 168,
+      maxFeatures: 1_000_000,
+      maxBytes: 2 * 1024 ** 3,
+      timeoutSeconds: 3600,
+    });
+    const set = loadConfig({
+      ...base,
+      KARTA_EXPORT_TTL_HOURS: "1",
+      KARTA_EXPORT_MAX_FEATURES: "5000",
+      KARTA_EXPORT_MAX_BYTES: "1048576",
+      KARTA_EXPORT_TIMEOUT_SECONDS: "60",
+    }).exports;
+    expect(set).toEqual({ ttlHours: 1, maxFeatures: 5000, maxBytes: 1048576, timeoutSeconds: 60 });
+    expect(() => loadConfig({ ...base, KARTA_EXPORT_TTL_HOURS: "0" })).toThrow(
+      /KARTA_EXPORT_TTL_HOURS/,
+    );
+    expect(() => loadConfig({ ...base, KARTA_EXPORT_MAX_FEATURES: "lots" })).toThrow(
+      /KARTA_EXPORT_MAX_FEATURES/,
+    );
+  });
 });

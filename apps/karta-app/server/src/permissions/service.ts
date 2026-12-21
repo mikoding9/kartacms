@@ -1,18 +1,20 @@
 /**
  * Permissions (D-083): one read permission per role and layer, for the whole
- * layer or narrowed by a row rule (D-084). Admin roles read everything and
- * carry none. A rule is accepted only while the layer is a live, private
+ * layer or narrowed by a row rule (D-084), and optionally an export
+ * permission beside it, which needs the read one and uses its rule (D-099).
+ * Admin roles read and export everything and carry none. A rule is accepted only while the layer is a live, private
  * vector layer with no build queued or running (D-086), checked after the
  * layer row is locked, so it cannot race a switch to cached or a publish.
  */
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
-import { type CachedLayer, permissionsByRole } from "../catalog/cache.js";
+import { type CachedLayer, type CatalogSnapshot, permissionsByRole } from "../catalog/cache.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { canExport } from "../exports/access.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { type PermissionJson, rowFilterText } from "../roles/service.js";
 import { type LayerAccess, layerAccess } from "../tiles/access.js";
@@ -29,10 +31,26 @@ export interface LayerPermissions {
 /** How much of a layer a user reads, as `GET /api/layers` shows it (D-085). */
 export type LayerReadAccess = "whole" | "rows";
 
+/** How much of a layer a user reads, and whether they may export it (D-099). */
+export interface LayerUserAccess {
+  read: LayerReadAccess;
+  export: boolean;
+}
+
 export interface PermissionService {
   forLayer(layerId: string): Promise<LayerPermissions>;
-  /** Upserts the role's read permission; `rowFilter` is checked against the layer. */
-  put(layerId: string, roleId: string, rowFilter: unknown): Promise<PermissionJson>;
+  /**
+   * Upserts the role's read permission; `rowFilter` is checked against the
+   * layer. `exportAllowed` adds or removes the export permission beside it
+   * (D-099); undefined leaves it as it is.
+   */
+  put(
+    layerId: string,
+    roleId: string,
+    rowFilter: unknown,
+    exportAllowed?: boolean | undefined,
+  ): Promise<PermissionJson>;
+  /** Removes the role's read permission, and with it the export one. */
   remove(layerId: string, roleId: string): Promise<void>;
   /** The role, for the "View as" tile token (D-084); undefined if unknown. */
   role(id: string): Promise<{ id: string; isAdmin: boolean } | undefined>;
@@ -45,7 +63,23 @@ export interface PermissionService {
     user: Pick<CurrentUser, "id" | "roleId" | "isAdmin">,
     layers: readonly CachedLayer[],
   ): Promise<Map<string, LayerReadAccess>>;
+  /** `readAccess` with whether the user may export each layer (`canExport`). */
+  access(
+    user: Pick<CurrentUser, "id" | "roleId" | "isAdmin">,
+    layers: readonly CachedLayer[],
+  ): Promise<Map<string, LayerUserAccess>>;
+  /**
+   * The user's role's permissions on these layers, from the database, shaped
+   * as the catalog's (`permissionsByRole`): for checks that must see a change
+   * at once, such as an export's download (D-100). Empty for admins.
+   */
+  rolePermissions(
+    user: Pick<CurrentUser, "roleId" | "isAdmin">,
+    layers: readonly CachedLayer[],
+  ): Promise<Pick<CatalogSnapshot, "permissionsByRole">>;
 }
+
+const EMPTY: Pick<CatalogSnapshot, "permissionsByRole"> = { permissionsByRole: new Map() };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -106,11 +140,17 @@ export function createPermissionService(db: Db): PermissionService {
       .innerJoin(schema.layers, eq(schema.layers.id, schema.permissions.layerId))
       .where(where)
       .orderBy(asc(schema.roles.name), asc(schema.roles.id));
-    return rows.map((r) => ({
-      ...r,
-      rowFilter: (r.rowFilter ?? null) as RowRule | null,
-      rowFilterText: rowFilterText(r.rowFilter),
-    }));
+    const exported = new Set(
+      rows.filter((r) => r.action === "export").map((r) => `${r.roleId}/${r.layerId}`),
+    );
+    return rows
+      .filter((r) => r.action === "read")
+      .map((r) => ({
+        ...r,
+        rowFilter: (r.rowFilter ?? null) as RowRule | null,
+        export: exported.has(`${r.roleId}/${r.layerId}`),
+        rowFilterText: rowFilterText(r.rowFilter),
+      }));
   }
 
   async function lockedLayer(tx: DbOrTx, id: string) {
@@ -142,6 +182,61 @@ export function createPermissionService(db: Db): PermissionService {
     return found;
   }
 
+  /** The role's permissions on these layers, as the catalog holds them; none for admins. */
+  async function rolePermissions(
+    user: Pick<CurrentUser, "roleId" | "isAdmin">,
+    layers: readonly CachedLayer[],
+  ) {
+    const rows =
+      !user.isAdmin && UUID.test(user.roleId) && layers.length > 0
+        ? await db
+            .select({
+              id: schema.permissions.id,
+              roleId: schema.permissions.roleId,
+              layerId: schema.permissions.layerId,
+              rowFilter: schema.permissions.rowFilter,
+              action: schema.permissions.action,
+            })
+            .from(schema.permissions)
+            .where(eq(schema.permissions.roleId, user.roleId))
+        : [];
+    const layersById = new Map(layers.map((l) => [l.id, l]));
+    // A rule that no longer fits denies here too; the catalog load logs it.
+    return permissionsByRole(rows, layersById, () => {});
+  }
+
+  async function access(
+    user: Pick<CurrentUser, "id" | "roleId" | "isAdmin">,
+    layers: readonly CachedLayer[],
+  ): Promise<Map<string, LayerUserAccess>> {
+    const result = new Map<string, LayerUserAccess>();
+    if (user.isAdmin) {
+      for (const l of layers) {
+        result.set(l.id, { read: "whole", export: canExport(user, l, EMPTY).ok });
+      }
+      return result;
+    }
+    const catalog = {
+      mapsById: new Map(),
+      permissionsByRole: await rolePermissions(user, layers),
+    };
+    // The token the session would exchange for (D-044); its expiry is not read.
+    const caller = {
+      kind: "token" as const,
+      claims: { sub: user.id, role: user.roleId, admin: false },
+      expiresAt: new Date(8.64e15),
+    };
+    for (const layer of layers) {
+      const read: LayerAccess = layerAccess(caller, layer, undefined, catalog);
+      if (!read.read) continue;
+      result.set(layer.id, {
+        read: read.rowFilter === null ? "whole" : "rows",
+        export: canExport(user, layer, catalog).ok,
+      });
+    }
+    return result;
+  }
+
   return {
     async forLayer(layerId) {
       const [layer] = UUID.test(layerId)
@@ -155,7 +250,7 @@ export function createPermissionService(db: Db): PermissionService {
       };
     },
 
-    async put(layerId, roleId, rowFilter) {
+    async put(layerId, roleId, rowFilter, exportAllowed) {
       const id = await db.transaction(async (tx) => {
         // Locked first: a switch to cached, a publish or a change to public
         // waits for this, or this sees its result (D-086).
@@ -198,10 +293,30 @@ export function createPermissionService(db: Db): PermissionService {
           })
           .returning({ id: schema.permissions.id });
         if (!row) throw new Error("The permission was not stored.");
+        if (exportAllowed === true) {
+          // No rule of its own: the read rule applies to exports (D-099).
+          await tx
+            .insert(schema.permissions)
+            .values({ roleId: found.id, layerId: layer.id, action: "export", rowFilter: sql`null` })
+            .onConflictDoNothing();
+        } else if (exportAllowed === false) {
+          await tx
+            .delete(schema.permissions)
+            .where(
+              and(
+                eq(schema.permissions.layerId, layer.id),
+                eq(schema.permissions.roleId, found.id),
+                eq(schema.permissions.action, "export"),
+              ),
+            );
+        }
         await notifyCatalog(tx, { entity: "permission", id: row.id, action: "update" });
-        return row.id;
+        return { roleId: found.id, layerId: layer.id };
       });
-      const [json] = await permissions(db, and(eq(schema.permissions.id, id)));
+      const [json] = await permissions(
+        db,
+        and(eq(schema.permissions.layerId, id.layerId), eq(schema.permissions.roleId, id.roleId)),
+      );
       if (!json) throw layerNotFound(layerId);
       return json;
     },
@@ -213,11 +328,8 @@ export function createPermissionService(db: Db): PermissionService {
         const removed = await tx
           .delete(schema.permissions)
           .where(
-            and(
-              eq(schema.permissions.layerId, layerId),
-              eq(schema.permissions.roleId, roleId),
-              eq(schema.permissions.action, "read"),
-            ),
+            // Export needs read: both go (D-099).
+            and(eq(schema.permissions.layerId, layerId), eq(schema.permissions.roleId, roleId)),
           )
           .returning({ id: schema.permissions.id });
         for (const r of removed) {
@@ -229,44 +341,14 @@ export function createPermissionService(db: Db): PermissionService {
     role: (id) => role(db, id),
 
     async readAccess(user, layers) {
-      const result = new Map<string, LayerReadAccess>();
-      if (user.isAdmin) {
-        for (const l of layers) result.set(l.id, "whole");
-        return result;
-      }
-      const rows = UUID.test(user.roleId)
-        ? await db
-            .select({
-              id: schema.permissions.id,
-              roleId: schema.permissions.roleId,
-              layerId: schema.permissions.layerId,
-              rowFilter: schema.permissions.rowFilter,
-            })
-            .from(schema.permissions)
-            .where(
-              and(
-                eq(schema.permissions.roleId, user.roleId),
-                eq(schema.permissions.action, "read"),
-              ),
-            )
-        : [];
-      const layersById = new Map(layers.map((l) => [l.id, l]));
-      const catalog = {
-        mapsById: new Map(),
-        // A rule that no longer fits denies here too; the catalog load logs it.
-        permissionsByRole: permissionsByRole(rows, layersById, () => {}),
-      };
-      // The token the session would exchange for (D-044); its expiry is not read.
-      const caller = {
-        kind: "token" as const,
-        claims: { sub: user.id, role: user.roleId, admin: false },
-        expiresAt: new Date(8.64e15),
-      };
-      for (const layer of layers) {
-        const access: LayerAccess = layerAccess(caller, layer, undefined, catalog);
-        if (access.read) result.set(layer.id, access.rowFilter === null ? "whole" : "rows");
-      }
-      return result;
+      const all = await access(user, layers);
+      return new Map([...all].map(([id, a]) => [id, a.read]));
     },
+
+    async rolePermissions(user, layers) {
+      return { permissionsByRole: await rolePermissions(user, layers) };
+    },
+
+    access,
   };
 }
