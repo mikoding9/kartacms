@@ -212,6 +212,69 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
     expect((await fetch(expiring)).status).toBe(403);
   });
 
+  it("browser-style multipart upload: pre-signed part URLs, then complete", async () => {
+    const k = key("browser-multipart.bin");
+    const data = pattern(11 * MiB, 99);
+    const uploadId = await storage.createMultipartUpload(k, {
+      contentType: "application/octet-stream",
+    });
+    const parts: { partNumber: number; etag: string }[] = [];
+    const partSize = 5 * MiB;
+    // Uploaded out of order, as parallel browser uploads finish in any order.
+    for (const partNumber of [3, 1, 2]) {
+      const url = await storage.presignUploadPart(k, uploadId, partNumber, { expiresIn: 300 });
+      expect(new URL(url).host).toBe(new URL(setting("KARTA_PUBLIC_STORAGE_URL")).host);
+      const start = (partNumber - 1) * partSize;
+      const res = await fetch(url, {
+        method: "PUT",
+        body: data.subarray(start, Math.min(start + partSize, data.byteLength)),
+        headers: { Origin: origin ?? "http://localhost:5173" },
+      });
+      expect(res.status).toBe(200);
+      // The browser can read the ETag only if CORS exposes it.
+      expect((res.headers.get("access-control-expose-headers") ?? "").toLowerCase()).toContain(
+        "etag",
+      );
+      const etag = res.headers.get("etag");
+      expect(etag).toBeTruthy();
+      parts.push({ partNumber, etag: etag ?? "" });
+    }
+    const done = await storage.completeMultipartUpload(k, uploadId, parts);
+    expect(done.etag).toMatch(/^[^"]+-3$/);
+
+    expect(await storage.head(k)).toEqual({ etag: done.etag, size: data.byteLength });
+    const got = await storage.get(k, { range: { start: 5 * MiB - 2, end: 5 * MiB + 1 } });
+    expect(await got?.bytes()).toEqual(data.subarray(5 * MiB - 2, 5 * MiB + 2));
+  });
+
+  it("a part URL is bound to its upload, part number and key", async () => {
+    const k = key("bound-part.bin");
+    const uploadId = await storage.createMultipartUpload(k);
+    const url = new URL(await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300 }));
+    const other = new URL(url);
+    other.searchParams.set("partNumber", "2");
+    expect((await fetch(other, { method: "PUT", body: "x" })).status).toBe(403);
+    const otherKey = new URL(url);
+    otherKey.pathname = otherKey.pathname.replace(/bound-part\.bin$/, "elsewhere.bin");
+    expect((await fetch(otherKey, { method: "PUT", body: "x" })).status).toBe(403);
+    await storage.abortMultipartUpload(k, uploadId);
+  });
+
+  it("an aborted browser upload leaves no object, and its part URLs stop working", async () => {
+    const k = key("aborted-browser.bin");
+    const uploadId = await storage.createMultipartUpload(k);
+    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300 });
+    expect((await fetch(url, { method: "PUT", body: pattern(MiB, 5) })).status).toBe(200);
+    await storage.abortMultipartUpload(k, uploadId);
+    expect((await fetch(url, { method: "PUT", body: pattern(MiB, 6) })).status).toBe(404);
+    await expect(
+      storage.completeMultipartUpload(k, uploadId, [{ partNumber: 1, etag: "x" }]),
+    ).rejects.toThrow();
+    expect(await storage.head(k)).toBeNull();
+    // Aborting twice is harmless.
+    await storage.abortMultipartUpload(k, uploadId);
+  });
+
   it("allows the CORS preflight a browser upload sends", async () => {
     const url = await storage.presignPut(key("cors.bin"), {
       expiresIn: 300,

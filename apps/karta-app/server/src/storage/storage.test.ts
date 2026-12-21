@@ -160,6 +160,32 @@ describe("pre-signed URLs", () => {
     expect(a.searchParams.get("X-Amz-Signature")).not.toBe(b.searchParams.get("X-Amz-Signature"));
   });
 
+  it("part URLs carry the upload id and part number, on the public host", async () => {
+    const { calls, fetch } = recordingFetch();
+    const storage = createStorage(settings, PUBLIC, { fetch });
+    const url = new URL(
+      await storage.presignUploadPart("uploads/u1/big.gpkg", "upload-123", 7, { expiresIn: 600 }),
+    );
+    expect(calls).toHaveLength(0);
+    expect(url.origin).toBe("http://storage.localhost");
+    expect(url.pathname).toBe("/karta/site-a/uploads/u1/big.gpkg");
+    expect(url.searchParams.get("partNumber")).toBe("7");
+    expect(url.searchParams.get("uploadId")).toBe("upload-123");
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
+    expect(url.toString()).not.toContain(SECRET);
+  });
+
+  it("refuse a bad part number or an empty upload id", async () => {
+    const storage = createStorage(settings, PUBLIC);
+    for (const n of [0, 10_001, 1.5]) {
+      await expect(storage.presignUploadPart("a", "u", n, { expiresIn: 60 })).rejects.toThrow(
+        RangeError,
+      );
+    }
+    await expect(storage.presignUploadPart("a", "", 1, { expiresIn: 60 })).rejects.toThrow();
+    await expect(storage.completeMultipartUpload("a", "u", [])).rejects.toThrow(RangeError);
+  });
+
   it("refuse an out-of-range lifetime", async () => {
     const storage = createStorage(settings, PUBLIC);
     await expect(storage.presignGet("a", { expiresIn: 0 })).rejects.toThrow();

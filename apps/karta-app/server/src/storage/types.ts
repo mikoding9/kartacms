@@ -88,4 +88,34 @@ export interface Storage {
   presignGet(key: string, options: PresignOptions): Promise<string>;
   /** A PUT URL on the public storage URL. Local signing, no request. */
   presignPut(key: string, options: PresignPutOptions): Promise<string>;
+
+  /*
+   * Multipart upload driven by another client, such as a browser uploading
+   * straight to storage (D-060): the app starts it, signs a PUT URL for each
+   * part, and completes or aborts it. The client reads each part's ETag from
+   * the PUT response (bucket CORS exposes it).
+   */
+  /** Starts a multipart upload and returns its upload id. */
+  createMultipartUpload(key: string, options?: { contentType?: string }): Promise<string>;
+  /** A PUT URL for one part (1 to 10000) on the public storage URL. Local signing, no request. */
+  presignUploadPart(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    options: PresignOptions,
+  ): Promise<string>;
+  /** Completes the upload from the parts' numbers and ETags, in any order. */
+  completeMultipartUpload(
+    key: string,
+    uploadId: string,
+    parts: UploadedPart[],
+  ): Promise<{ etag: string }>;
+  /** Aborts the upload and removes its parts. Aborting an unknown upload is not an error. */
+  abortMultipartUpload(key: string, uploadId: string): Promise<void>;
+}
+
+export interface UploadedPart {
+  partNumber: number;
+  /** With or without the surrounding quotes. */
+  etag: string;
 }

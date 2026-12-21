@@ -192,6 +192,42 @@ export function createStorage(
         contentType ? { "content-type": contentType } : {},
       );
     },
+
+    async createMultipartUpload(key, opts = {}) {
+      return client.getMultipartUploadId(
+        fullKey(key),
+        opts.contentType ?? "application/octet-stream",
+      );
+    },
+
+    async presignUploadPart(key, uploadId, partNumber, { expiresIn }) {
+      if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) {
+        throw new RangeError(`partNumber must be an integer from 1 to ${MAX_PARTS}`);
+      }
+      if (uploadId === "") throw new TypeError("uploadId is empty");
+      return signer.getPresignedUrl("PUT", fullKey(key), expiresIn, {
+        partNumber: String(partNumber),
+        uploadId,
+      });
+    },
+
+    async completeMultipartUpload(key, uploadId, parts) {
+      if (parts.length === 0) throw new RangeError("A multipart upload needs at least one part");
+      const sorted = [...parts]
+        .sort((a, b) => a.partNumber - b.partNumber)
+        .map((p) => ({ partNumber: p.partNumber, etag: sanitizeETag(p.etag) }));
+      const result = await client.completeMultipartUpload(fullKey(key), uploadId, sorted);
+      return { etag: sanitizeETag(result.etag ?? "") };
+    },
+
+    async abortMultipartUpload(key, uploadId) {
+      try {
+        await client.abortMultipartUpload(fullKey(key), uploadId);
+      } catch (error) {
+        if (error instanceof S3ServiceError && error.status === 404) return;
+        throw error;
+      }
+    },
   };
 }
 
