@@ -66,6 +66,12 @@ export interface RouteDoc {
   query?: z.ZodObject | undefined;
   /** The JSON body, as the zod schema the handler parses. */
   body?: z.ZodType | undefined;
+  /** The body may be left out (an empty body is accepted). */
+  bodyOptional?: boolean | undefined;
+  /** The handler reads the query leniently and never answers `invalid_query`. */
+  lenientQuery?: boolean | undefined;
+  /** Credentials accepted besides those of `auth`, e.g. an API key as bearer. */
+  alsoAccepts?: "apiKeyBearer"[] | undefined;
   /** For a non-JSON body (an upload part, an image): its media type and description. */
   rawBody?: { contentType: string; description: string } | undefined;
   /** Examples of the body, checked against `body` by the tests. Name → value. */

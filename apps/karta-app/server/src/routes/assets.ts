@@ -7,7 +7,8 @@ import { type IconFile, MAX_ICONS_PER_REQUEST, type SpriteSetService } from "../
 import { MAX_SVG_BYTES } from "../assets/svg.js";
 import type { AuthEnv } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
-import type { RouteDoc } from "../openapi/types.js";
+import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 
 const NameBody = z.strictObject({ name: z.string().trim().min(1).max(100) });
 const IconNameBody = z.strictObject({ name: z.string().trim().min(1).max(64) });
@@ -156,5 +157,278 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
   return routes;
 }
 
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+/** A sprite or glyph build job (`JobJson`), as these routes return it. */
+const AssetJobSchema = named(
+  "AssetJob",
+  "The job that builds a sprite set's sheets or an uploaded font's glyphs. The same record as in the Jobs routes.",
+  z.strictObject({
+    id: Uuid,
+    type: z.enum(["sprite_build", "glyph_build"]),
+    status: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]),
+    progress: z.number(),
+    layerId: Uuid.nullable(),
+    uploadId: Uuid.nullable(),
+    result: z.unknown(),
+    error: z.string().nullable(),
+    attempts: z.number().int(),
+    createdAt: Timestamp,
+    startedAt: Timestamp.nullable(),
+    finishedAt: Timestamp.nullable(),
+    createdBy: Uuid.nullable(),
+  }),
+);
+
+/** An icon of a sprite set (`IconJson`). */
+const SpriteIconSchema = named(
+  "SpriteIcon",
+  "An icon of a sprite set. Its name is the image name in styles, after the set's prefix.",
+  z.strictObject({ id: Uuid, name: z.string(), createdAt: Timestamp }),
+);
+
+/** A sprite set (`SpriteSetJson`). */
+export const SpriteSetSchema = named(
+  "SpriteSet",
+  "A set of SVG icons, built into one sprite sheet. Styles name its icons as `karta-<slug>:<icon>`.",
+  z.strictObject({
+    id: Uuid,
+    name: z.string(),
+    slug: z.string().meta({ description: "Fixed at creation: styles refer to it." }),
+    revision: z.number().int().meta({ description: "Bumped by each build." }),
+    built: z.boolean(),
+    spriteUrl: z.string().nullable().meta({
+      description: "The /pub URL of the current build, without extension; null until built.",
+    }),
+    icons: z.array(SpriteIconSchema),
+    job: AssetJobSchema.nullable().meta({ description: "The set's latest build job." }),
+  }),
+);
+
+/** A font (`FontJson`). */
+export const FontSchema = named(
+  "Font",
+  "A font styles can name in `text-font`: bundled with kartaCMS, or uploaded.",
+  z.strictObject({
+    id: Uuid.nullable().meta({ description: "Null for a bundled font." }),
+    name: z.string().nullable().meta({
+      description: "The font-stack name, read from the file; null until the build has run.",
+    }),
+    builtIn: z.boolean(),
+    status: z.enum(["ready", "pending", "failed"]),
+    error: z.string().nullable(),
+    filename: z.string().nullable(),
+    job: AssetJobSchema.nullable().meta({ description: "The font's latest glyph build job." }),
+  }),
+);
+
+const OneSpriteSet = z.strictObject({ spriteSet: SpriteSetSchema });
+
+const setNotFound: ErrorDoc = {
+  status: 404,
+  code: "sprite_set_not_found",
+  when: "No such sprite set.",
+};
+const setNameTaken: ErrorDoc = {
+  status: 409,
+  code: "sprite_set_name_taken",
+  when: "Another sprite set has this name.",
+};
+const iconNotFound: ErrorDoc = {
+  status: 404,
+  code: "icon_not_found",
+  when: "No such icon in this set.",
+};
+const iconNameTaken: ErrorDoc = {
+  status: 409,
+  code: "icon_name_taken",
+  when: "The set already has an icon of this name.",
+};
+const multipart = (description: string) => ({ contentType: "multipart/form-data", description });
+
 /** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const assetDocs: RouteDoc[] = [];
+export const assetDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/sprite-sets",
+    operationId: "listSpriteSets",
+    tag: "Sprites and fonts",
+    summary: "List sprite sets",
+    auth: "user",
+    responses: {
+      200: {
+        description: "The sprite sets by name, with their icons.",
+        schema: z.strictObject({ spriteSets: z.array(SpriteSetSchema) }),
+      },
+    },
+  },
+  {
+    method: "post",
+    path: "/sprite-sets",
+    operationId: "createSpriteSet",
+    tag: "Sprites and fonts",
+    summary: "Make a sprite set",
+    description: "An empty set; its slug comes from the name. Add icons to build it.",
+    auth: "admin",
+    body: NameBody,
+    responses: { 201: { description: "The set.", schema: OneSpriteSet } },
+    errors: [setNameTaken],
+  },
+  {
+    method: "patch",
+    path: "/sprite-sets/:id",
+    operationId: "renameSpriteSet",
+    tag: "Sprites and fonts",
+    summary: "Rename a sprite set",
+    description: "The slug stays, so styles keep working.",
+    auth: "admin",
+    params: { id: "The set's id." },
+    body: NameBody,
+    responses: { 200: { description: "The set.", schema: OneSpriteSet } },
+    errors: [setNotFound, setNameTaken],
+  },
+  {
+    method: "delete",
+    path: "/sprite-sets/:id",
+    operationId: "deleteSpriteSet",
+    tag: "Sprites and fonts",
+    summary: "Delete a sprite set",
+    description: "Deletes the set and its icons. Styles that name them lose those icons.",
+    auth: "admin",
+    params: { id: "The set's id." },
+    responses: { 204: { description: "Deleted." } },
+    errors: [
+      setNotFound,
+      { status: 409, code: "sprite_set_is_default", when: "The Default set cannot be deleted." },
+    ],
+  },
+  {
+    method: "post",
+    path: "/sprite-sets/:id/icons",
+    operationId: "addSpriteIcons",
+    tag: "Sprites and fonts",
+    summary: "Add icons to a sprite set",
+    description:
+      "Each SVG is checked (well-formed, no scripts, no external references) and stored; then a `sprite_build` job rebuilds the set's sheets. Icon names come from the file names, or from `name` for a single file. Nothing is stored unless every file passes.",
+    auth: "admin",
+    params: { id: "The set's id." },
+    rawBody: multipart(
+      "One or more `file` fields with SVG files (at most 100, 256 KB each), and optionally one `name` field when there is a single file: 1 to 64 of a-z, 0-9, `_` and `-`.",
+    ),
+    responses: {
+      201: {
+        description: "The new icons and the build job.",
+        schema: z.strictObject({ icons: z.array(SpriteIconSchema), job: AssetJobSchema }),
+      },
+    },
+    errors: [
+      {
+        status: 400,
+        code: "invalid_body",
+        when: "Not multipart, no files, too many, a `name` with several files, or no valid icon name.",
+      },
+      setNotFound,
+      iconNameTaken,
+      { status: 413, code: "icon_too_large", when: "An icon or the whole request is too large." },
+      {
+        status: 422,
+        code: "invalid_svg",
+        when: "A file is not an .svg, or not an SVG kartaCMS accepts; `message` says why.",
+      },
+    ],
+  },
+  {
+    method: "patch",
+    path: "/sprite-sets/:id/icons/:iconId",
+    operationId: "renameSpriteIcon",
+    tag: "Sprites and fonts",
+    summary: "Rename an icon",
+    description: "Starts a `sprite_build` job. Styles that use the old name lose the icon.",
+    auth: "admin",
+    params: { id: "The set's id.", iconId: "The icon's id." },
+    body: IconNameBody,
+    responses: {
+      200: {
+        description: "The icon and the build job.",
+        schema: z.strictObject({ icon: SpriteIconSchema, job: AssetJobSchema }),
+      },
+    },
+    errors: [
+      {
+        status: 400,
+        code: "invalid_body",
+        when: "The name is not 1 to 64 of a-z, 0-9, `_` and `-`.",
+      },
+      setNotFound,
+      iconNotFound,
+      iconNameTaken,
+    ],
+  },
+  {
+    method: "delete",
+    path: "/sprite-sets/:id/icons/:iconId",
+    operationId: "deleteSpriteIcon",
+    tag: "Sprites and fonts",
+    summary: "Delete an icon",
+    description: "Starts a `sprite_build` job that rebuilds the sheets without it.",
+    auth: "admin",
+    params: { id: "The set's id.", iconId: "The icon's id." },
+    responses: {
+      200: { description: "The build job.", schema: z.strictObject({ job: AssetJobSchema }) },
+    },
+    errors: [setNotFound, iconNotFound],
+  },
+  {
+    method: "get",
+    path: "/fonts",
+    operationId: "listFonts",
+    tag: "Sprites and fonts",
+    summary: "List fonts",
+    auth: "user",
+    responses: {
+      200: {
+        description: "The bundled fonts, then the uploaded ones, oldest first.",
+        schema: z.strictObject({ fonts: z.array(FontSchema) }),
+      },
+    },
+  },
+  {
+    method: "post",
+    path: "/fonts",
+    operationId: "uploadFont",
+    tag: "Sprites and fonts",
+    summary: "Upload a font",
+    description:
+      "Stores a TrueType or OpenType file and starts a `glyph_build` job, which reads the font's name and builds its glyphs. The font is usable once its status is `ready`.",
+    auth: "admin",
+    rawBody: multipart("Exactly one `file` field: a .ttf or .otf file of at most 20 MB."),
+    responses: {
+      201: {
+        description: "The font (pending) and its build job.",
+        schema: z.strictObject({ font: FontSchema, job: AssetJobSchema }),
+      },
+    },
+    errors: [
+      { status: 400, code: "invalid_body", when: "Not multipart, or not exactly one file." },
+      { status: 413, code: "font_too_large", when: "The file is over 20 MB." },
+      {
+        status: 415,
+        code: "unsupported_font",
+        when: "Not a .ttf or .otf file, or not a TrueType or OpenType font.",
+      },
+    ],
+  },
+  {
+    method: "delete",
+    path: "/fonts/:id",
+    operationId: "deleteFont",
+    tag: "Sprites and fonts",
+    summary: "Delete an uploaded font",
+    description:
+      "Bundled fonts cannot be deleted. Styles that name the font fall back to the next font of their stack.",
+    auth: "admin",
+    params: { id: "The font's id." },
+    responses: { 204: { description: "Deleted." } },
+    errors: [{ status: 404, code: "font_not_found", when: "No uploaded font with this id." }],
+  },
+];

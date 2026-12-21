@@ -19,6 +19,7 @@ import { apiRoutes } from "../routes/api.js";
 import { createStyleService } from "../styles/service.js";
 import { unusedService } from "../testing/catalog.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createUploadService } from "../uploads/service.js";
@@ -156,7 +157,9 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
   async function upload(filename: string): Promise<string> {
     const res = await api("POST", "/uploads", { filename, size: 10, contentType: "" });
     expect(res.status).toBe(201);
-    const id: string = (await json(res)).upload.id;
+    const created = await json(res);
+    expectDocumented("createUpload", 201, created);
+    const id: string = created.upload.id;
     const { rows } = await sql("select storage_key from karta.uploads where id = $1", [id]);
     storage.objects.set(rows[0].storage_key, 10);
     return id;
@@ -221,7 +224,9 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
       const tif = await upload("Elevation DEM.tif");
       const res = await api("POST", `/uploads/${tif}/complete`);
       expect(res.status).toBe(200);
-      expect((await json(res)).job).toMatchObject({ type: "raster_build", uploadId: tif });
+      const completed = await json(res);
+      expectDocumented("completeUpload", 200, completed);
+      expect(completed.job).toMatchObject({ type: "raster_build", uploadId: tif });
       expect(queue.enqueued.at(-1)).toMatchObject({
         task: "raster_build",
         input: { upload_id: tif },
@@ -245,6 +250,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
 
     it("lists both extension sets", async () => {
       const settings = await json(await api("GET", "/uploads/settings"));
+      expectDocumented("getUploadSettings", 200, settings);
       expect(settings.rasterExtensions).toEqual([".tif", ".tiff", ".jp2", ".img", ".asc"]);
       expect(settings.vectorExtensions).toContain(".zip");
       expect(settings.extensions).toEqual([
@@ -277,7 +283,9 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
     });
 
     it("has raster and build in its JSON", async () => {
-      const { layer } = await json(await api("GET", `/layers/${demId}`));
+      const read = await json(await api("GET", `/layers/${demId}`));
+      expectDocumented("getLayer", 200, read);
+      const { layer } = read;
       expect(layer.raster).toMatchObject({
         inspection: { driver: "GTiff" },
         settings: { kind: "data" },
@@ -293,6 +301,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
       });
       expect(layer.canExport).toBe(true);
       const list = await json(await api("GET", "/layers"));
+      expectDocumented("listLayers", 200, list);
       const aerial = list.layers.find((l: { id: string }) => l.id === imageryId);
       expect(aerial.build).toMatchObject({ tileEncoding: "image", encoding: null });
     });
@@ -332,7 +341,9 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
         settings: { kind: "data", elevation: false, nodata: -9999 },
       });
       expect(res.status).toBe(202);
-      const { job } = await json(res);
+      const reprocessed = await json(res);
+      expectDocumented("reprocessRaster", 202, reprocessed);
+      const { job } = reprocessed;
       expect(job).toMatchObject({ type: "raster_build", layerId: demId, status: "queued" });
       const { rows } = await sql(
         "select l.upload_id, j.payload from karta.layers l join karta.jobs j on j.layer_id = l.id where j.id = $1",
@@ -351,6 +362,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
         ),
       ).toBe("409 build_active");
       const builds = await json(await api("GET", `/layers/${demId}/builds`));
+      expectDocumented("listLayerBuilds", 200, builds);
       expect(builds.activeJob).toMatchObject({ id: job.id, type: "raster_build" });
       expect(builds.builds[0]).toMatchObject({
         format: "cog",
@@ -414,7 +426,9 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
     it("takes data styles on a dem, raster styles on imagery (D-104)", async () => {
       const created = await api("POST", `/layers/${demId}/styles`, { name: "Second" });
       expect(created.status).toBe(201);
-      const spec = (await json(created)).style.spec;
+      const style = await json(created);
+      expectDocumented("createStyle", 201, style);
+      const spec = style.style.spec;
       expect(spec.layers.map((l: { type: string }) => l.type)).toEqual([
         "color-relief",
         "hillshade",

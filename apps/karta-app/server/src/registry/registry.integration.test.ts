@@ -3,7 +3,10 @@ import { CatalogCache, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createJobService } from "../jobs/service.js";
+import { layerRoutes } from "../routes/layers.js";
+import { asUser, testUser } from "../testing/as-user.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { RegistryError } from "./errors.js";
 import { createLayerRegistry, type LayerRegistry, slugify } from "./layers.js";
@@ -357,6 +360,71 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
       [types],
     );
     for (const row of families.rows) expect(row.family).toBe(styleFamily(row.t));
+  });
+
+  it("answers the layer API as the reference describes (D-109)", async () => {
+    await testDb.query(
+      "superuser",
+      `create schema docs;
+       create table docs.trees (id integer primary key, species text, geom geometry(Point, 4326));
+       insert into docs.trees values (1, 'Oak', ST_SetSRID(ST_MakePoint(10, 50), 4326));
+       grant usage on schema docs to karta_app;
+       grant select on docs.trees to karta_app;`,
+    );
+    const { rows } = await testDb.query(
+      "superuser",
+      `insert into karta.users (name, email, role_id)
+       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
+       returning id, role_id`,
+    );
+    const api = asUser(
+      testUser({ id: rows[0].id, roleId: rows[0].role_id }),
+      layerRoutes(registry),
+    );
+
+    const sources = await api("/sources/postgis");
+    expect(sources.status).toBe(200);
+    expectDocumented("listPostgisSources", 200, sources.body);
+
+    const created = await api("/layers", "POST", { schema: "docs", table: "trees" });
+    expect(created.status).toBe(201);
+    expectDocumented("registerLayer", 201, created.body);
+    const id = (created.body as { layer: { id: string } }).layer.id;
+
+    const list = await api("/layers");
+    expectDocumented("listLayers", 200, list.body);
+    const one = await api(`/layers/${id}`);
+    expectDocumented("getLayer", 200, one.body);
+
+    const changed = await api(`/layers/${id}`, "PATCH", {
+      description: "Street trees",
+      mode: "cached",
+      cacheMaxAgeSeconds: 600,
+    });
+    expect(changed.status).toBe(200);
+    expectDocumented("updateLayer", 200, changed.body);
+    expectDocumented(
+      "getLayerFeatureSettings",
+      200,
+      (await api(`/layers/${id}/feature-settings`)).body,
+    );
+    expectDocumented("refreshLayer", 200, (await api(`/layers/${id}/refresh`, "POST")).body);
+
+    const emptied = await api(`/layers/${id}/cache`, "DELETE");
+    expect(emptied.status).toBe(202);
+    expectDocumented("emptyLayerCache", 202, emptied.body);
+    // The purge job now shows as the cache's last purge.
+    expectDocumented("getLayerCache", 200, (await api(`/layers/${id}/cache`)).body);
+
+    const published = await api(`/layers/${id}/publish`, "POST");
+    expect(published.status).toBe(202);
+    expectDocumented("publishLayer", 202, published.body);
+    // No build yet; the queued build job is the active one.
+    const builds = await api(`/layers/${id}/builds`);
+    expectDocumented("listLayerBuilds", 200, builds.body);
+    expect(builds.body).toMatchObject({ builds: [], activeJob: { type: "vector_tile_build" } });
+
+    expect((await api(`/layers/${id}`, "DELETE")).status).toBe(204);
   });
 
   it("never altered the user's tables (rule 1)", async () => {

@@ -23,6 +23,7 @@ import { createSecretBox } from "../secrets.js";
 import { createStyleService } from "../styles/service.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createRemoteService } from "./service.js";
@@ -237,6 +238,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       url: `${upstream.base}/raster/{z}/{x}/{y}.png`,
     });
     expect(status).toBe(200);
+    expectDocumented("probeRemoteSource", 200, json);
     expect(json.probe).toMatchObject({ ok: true, status: 200, contentType: "image/png", bytes: 8 });
     expect(json.derived).toMatchObject({ kind: "raster" });
 
@@ -253,6 +255,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       url: `${upstream.base}/tiles.json`,
     });
     expect(json.probe.ok).toBe(true);
+    expectDocumented("probeRemoteSource", 200, json);
     expect(json.derived).toMatchObject({
       kind: "vector",
       urlTemplate: `${upstream.base}/vector/{z}/{x}/{y}.pbf`,
@@ -270,6 +273,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       proxy: true,
     });
     expect(raster.status).toBe(201);
+    expectDocumented("createRemoteLayer", 201, raster.json);
     expect(raster.json.layer).toMatchObject({
       slug: "aerial",
       kind: "raster",
@@ -290,6 +294,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       proxy: false,
     });
     expect(vector.status).toBe(201);
+    expectDocumented("createRemoteLayer", 201, vector.json);
     expect(vector.json.layer).toMatchObject({
       kind: "vector",
       extent: [10, 50, 11, 51],
@@ -301,6 +306,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
 
     // The starting styles: one raster layer; the geometry style per source layer.
     const rasterStyles = await call(`/api/layers/${rasterId}/styles`);
+    expectDocumented("listStyles", 200, rasterStyles.json);
     expect(rasterStyles.json.styles[0].spec.layers).toEqual([
       { id: "raster", type: "raster", paint: { "raster-opacity": 1 } },
     ]);
@@ -406,6 +412,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       secret: SECRET,
     });
     expect(created.status).toBe(201);
+    expectDocumented("createRemoteLayer", 201, created.json);
     expect(created.json.layer.remote).toMatchObject({ hasSecret: true });
     expect(created.json.layer.remote.secretUpdatedAt).toEqual(expect.any(String));
     securedId = created.json.layer.id;
@@ -418,6 +425,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       options: { maxZoom: 16 },
     });
     expect(patched.status).toBe(200);
+    expectDocumented("updateRemoteSource", 200, patched.json);
     expect(patched.json.layer).toMatchObject({ maxZoom: 16, remote: { hasSecret: true } });
 
     // Test connection on the layer: the stored secret is used, never echoed.
@@ -455,6 +463,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
   it("switches the proxy off, removing rules and the secret, and says so", async () => {
     const off = await call(`/api/layers/${securedId}/remote`, "PATCH", { proxy: false });
     expect(off.status).toBe(200);
+    expectDocumented("updateRemoteSource", 200, off.json);
     expect(off.json.removed).toEqual(["headerRules", "queryRules", "secret"]);
     expect(off.json.layer.remote).toMatchObject({
       proxy: false,
@@ -495,9 +504,12 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
     await eventually((s) => s.layersById.get(securedId)?.visibility === "public");
     const list = await call("/api/layers", "GET", undefined, "viewer");
     expect(list.status).toBe(200);
+    expectDocumented("listLayers", 200, list.json);
+    expectDocumented("listLayers", 200, (await call("/api/layers")).json);
     const secured = list.json.layers.find((l: { id: string }) => l.id === securedId);
     expect(secured?.remote).toEqual({ protocol: "xyz", proxy: true });
     const one = await call(`/api/layers/${securedId}`, "GET", undefined, "viewer");
+    expectDocumented("getLayer", 200, one.json);
     expect(one.json.layer.remote).toEqual({ protocol: "xyz", proxy: true });
   });
 

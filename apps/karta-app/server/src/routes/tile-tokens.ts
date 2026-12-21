@@ -161,5 +161,78 @@ export function tileTokenRoutes(
   return routes;
 }
 
-/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const tileTokenDocs: RouteDoc[] = [];
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+/** Both handlers of `POST /api/tile-tokens`: one route, one description. */
+export const tileTokenDocs: RouteDoc[] = [
+  {
+    method: "post",
+    path: "/tile-tokens",
+    operationId: "createTileToken",
+    tag: "Tile tokens",
+    summary: "Get a tile token",
+    description: [
+      "Exchanges a session or an API key for a short-lived tile token, for /ogc and /pub (D-044). Send it as `Authorization: Bearer <token>`, or as `?token=` where headers cannot be set. Tokens are checked by signature and expiry only, so a change of rights reaches them only when they expire: get a new one before `expiresAt`.",
+      "",
+      "- **API key:** send `Authorization: Bearer karta_…`; no session is needed, and the key decides even if a session cookie comes too (D-072). A map key gives a token for its map and the map's layers; a personal key one with its user's rights. The token never outlives the key.",
+      "- **Session:** without a key, the signed-in user's session; the token carries their role.",
+      "- `layers` limits the token to those layers; absent, it reads what the role or key may.",
+      '- `asRole` (admins\' sessions only): the token reads one layer as that role would, row rules included ("View as", D-084).',
+      "",
+      "The body may be empty. The answer is never cached.",
+    ].join("\n"),
+    bodyOptional: true,
+    alsoAccepts: ["apiKeyBearer"],
+    auth: "user",
+    body: ExchangeBody,
+    bodyExamples: {
+      "Everything the caller may read": {},
+      "Two layers only": {
+        layers: ["0b6f9a52-6a3e-4d8e-9a43-2f1d8c7e5b10", "7c2e4f81-93d5-4b6a-8e0f-1a2b3c4d5e6f"],
+      },
+    },
+    responses: {
+      200: {
+        description: "The token.",
+        schema: z.strictObject({
+          token: z.string().meta({ description: "A JWT." }),
+          expiresAt: z.iso.datetime().meta({ description: "When it stops working." }),
+          expiresIn: z.number().int().meta({ description: "Seconds until then." }),
+        }),
+        headers: { "Cache-Control": "`no-store`." },
+      },
+    },
+    errors: [
+      {
+        status: 400,
+        code: "invalid_body",
+        when: "`asRole` with an API key, or without exactly one layer in `layers`.",
+      },
+      {
+        status: 400,
+        code: "invalid_role",
+        when: "`asRole` names no role, or an admin role.",
+      },
+      {
+        status: 401,
+        code: "unauthenticated",
+        when: "No API key was sent either.",
+      },
+      {
+        status: 401,
+        code: "invalid_key",
+        when: "The API key is unknown, revoked or expired, or its user is gone or disabled. Comes with `WWW-Authenticate`.",
+      },
+      {
+        status: 403,
+        code: "admin_required",
+        when: "`asRole` from a user who is not an admin.",
+      },
+      {
+        status: 403,
+        code: "cross_origin_request_refused",
+        when: "Session exchange only; an API key works from any origin.",
+      },
+    ],
+  },
+];

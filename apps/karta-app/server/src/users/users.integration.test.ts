@@ -18,6 +18,7 @@ import { createLayerRegistry, type Layer } from "../registry/layers.js";
 import { createRoleService } from "../roles/service.js";
 import { noBundledGlyphs, snapshotOf, unusedService } from "../testing/catalog.js";
 import { fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { liveTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -178,7 +179,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         roleId: viewerRoleId,
       });
       expect(res.status).toBe(201);
-      const { user, link } = await json(res);
+      const created = await json(res);
+      expectDocumented("createUser", 201, created);
+      const { user, link } = created;
       expect(user).toMatchObject({
         name: "Bea",
         email: "bea@example.test",
@@ -201,7 +204,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
 
       const info = await call(undefined, "GET", `/invitations/${token}`);
       expect(info.status).toBe(200);
-      expect(await json(info)).toMatchObject({
+      const infoBody = await json(info);
+      expectDocumented("getInvitation", 200, infoBody);
+      expect(infoBody).toMatchObject({
         kind: "invite",
         name: "Bea",
         email: "bea@example.test",
@@ -248,6 +253,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       expect((await call(undefined, "POST", `/invitations/${tokenOf(link)}`, pw)).status).toBe(404);
 
       const fresh = await json(await asAdmin("POST", `/users/${user.id}/link`));
+      expectDocumented("createUserLink", 200, fresh);
       expect(fresh.link.kind).toBe("invite");
       await asAdmin("PATCH", `/users/${user.id}`, { status: "disabled" });
       expect((await call(undefined, "GET", `/invitations/${tokenOf(fresh.link)}`)).status).toBe(
@@ -309,7 +315,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
     });
 
     it("lists users by name, for admins only", async () => {
-      const { users: list } = await json(await asAdmin("GET", "/users"));
+      const listed = await json(await asAdmin("GET", "/users"));
+      expectDocumented("listUsers", 200, listed);
+      const { users: list } = listed;
       const names = list.map((u: UserJson) => u.name);
       expect(names).toEqual([...names].sort());
       expect(list.find((u: UserJson) => u.id === adminId)).toMatchObject({
@@ -328,7 +336,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const fay = await invite("Fay", "fay@example.test");
       expect((await call(fay.cookie, "GET", "/me")).status).toBe(200);
       const res = await asAdmin("PATCH", `/users/${fay.user.id}`, { status: "disabled" });
-      expect((await json(res)).user.status).toBe("disabled");
+      const disabled = await json(res);
+      expectDocumented("updateUser", 200, disabled);
+      expect(disabled.user.status).toBe("disabled");
       const { rows } = await testDb.query(
         "karta_app",
         "select count(*)::int as n from karta.sessions where user_id = $1",
@@ -402,8 +412,12 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const ida = await invite("Ida", "ida@example.test");
       const renamed = await call(ida.cookie, "PATCH", "/me", { name: " Ida B " });
       expect(renamed.status).toBe(200);
-      expect((await json(renamed)).user).toMatchObject({ name: "Ida B", isAdmin: false });
-      expect((await json(await call(ida.cookie, "GET", "/me"))).user.name).toBe("Ida B");
+      const renamedBody = await json(renamed);
+      expectDocumented("updateMe", 200, renamedBody);
+      expect(renamedBody.user).toMatchObject({ name: "Ida B", isAdmin: false });
+      const me = await json(await call(ida.cookie, "GET", "/me"));
+      expectDocumented("getMe", 200, me);
+      expect(me.user.name).toBe("Ida B");
       expect((await call(ida.cookie, "PATCH", "/me", { name: "" })).status).toBe(400);
       expect((await call(ida.cookie, "PATCH", "/me", { email: "x@y.z" })).status).toBe(400);
 
@@ -426,7 +440,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
     it("creates, lists, renames and deletes roles", async () => {
       const created = await asAdmin("POST", "/roles", { name: "  Field team " });
       expect(created.status).toBe(201);
-      const role = (await json(created)).role;
+      const createdRole = await json(created);
+      expectDocumented("createRole", 201, createdRole);
+      const role = createdRole.role;
       expect(role).toMatchObject({
         name: "Field team",
         isAdmin: false,
@@ -440,7 +456,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const ops = await json(await asAdmin("POST", "/roles", { name: "Ops", isAdmin: true }));
       expect(ops.role.isAdmin).toBe(true);
 
-      const { roles } = await json(await asAdmin("GET", "/roles"));
+      const roleList = await json(await asAdmin("GET", "/roles"));
+      expectDocumented("listRoles", 200, roleList);
+      const { roles } = roleList;
       // Admin roles first, then by name.
       expect(roles.map((r: { name: string }) => r.name)).toEqual([
         "Admin",
@@ -452,8 +470,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
 
       const flag = await asAdmin("PATCH", `/roles/${role.id}`, { name: "F", isAdmin: true });
       expect((await json(flag)).error).toBe("invalid_body");
-      const renamed = await asAdmin("PATCH", `/roles/${role.id}`, { name: "Field" });
-      expect((await json(renamed)).role.name).toBe("Field");
+      const renamed = await json(await asAdmin("PATCH", `/roles/${role.id}`, { name: "Field" }));
+      expectDocumented("renameRole", 200, renamed);
+      expect(renamed.role.name).toBe("Field");
       const clash = await asAdmin("PATCH", `/roles/${role.id}`, { name: "viewer" });
       expect(clash.status).toBe(409);
 
@@ -476,7 +495,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       );
       const res = await asAdmin("GET", `/roles/${viewerRoleId}/permissions`);
       expect(res.status).toBe(200);
-      const { permissions } = await json(res);
+      const permissionList = await json(res);
+      expectDocumented("listRolePermissions", 200, permissionList);
+      const { permissions } = permissionList;
       expect(permissions).toMatchObject([
         {
           roleId: viewerRoleId,
@@ -518,7 +539,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         layerIds: [parks.id],
       });
       expect(created.status).toBe(201);
-      const map = (await json(created)).map;
+      const createdMap = await json(created);
+      expectDocumented("createMap", 201, createdMap);
+      const map = createdMap.map;
       expect(map).toMatchObject({ visibility: "private", ownerId: jo.user.id, canEdit: true });
 
       // Adding an unreadable layer in a save is refused too.
@@ -535,7 +558,9 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const added = await save([parks.id, roads.id]);
       expect(added.status).toBe(422);
       expect((await json(added)).layerIds).toEqual([roads.id]);
-      expect((await save([parks.id])).status).toBe(200);
+      const saved = await save([parks.id]);
+      expect(saved.status).toBe(200);
+      expectDocumented("saveMap", 200, await json(saved));
 
       // Sharing stays with admins.
       const share = await call(jo.cookie, "POST", `/maps/${map.id}/visibility`, {
@@ -554,9 +579,14 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const mine = (await json(await call(kim.cookie, "POST", "/maps", { title: "Kim's" }))).map;
       const theirs = (await json(await call(lou.cookie, "POST", "/maps", { title: "Lou's" }))).map;
       const shared = (await json(await asAdmin("POST", "/maps", { title: "Shared" }))).map;
-      await asAdmin("POST", `/maps/${shared.id}/visibility`, { visibility: "public" });
+      const sharing = await asAdmin("POST", `/maps/${shared.id}/visibility`, {
+        visibility: "public",
+      });
+      expectDocumented("setMapVisibility", 200, await json(sharing));
 
-      const listed = (await json(await call(kim.cookie, "GET", "/maps"))).maps;
+      const mapList = await json(await call(kim.cookie, "GET", "/maps"));
+      expectDocumented("listMaps", 200, mapList);
+      const listed = mapList.maps;
       const ids = listed.map((m: { id: string }) => m.id);
       expect(ids).toContain(mine.id);
       expect(ids).toContain(shared.id);
@@ -572,15 +602,19 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       expect(onPublic.status).toBe(403);
       expect((await json(onPublic)).error).toBe("admin_required");
 
-      expect((await call(kim.cookie, "PATCH", `/maps/${mine.id}`, { title: "K" })).status).toBe(
-        200,
-      );
+      const patched = await call(kim.cookie, "PATCH", `/maps/${mine.id}`, { title: "K" });
+      expect(patched.status).toBe(200);
+      expectDocumented("updateMap", 200, await json(patched));
       const copy = await call(kim.cookie, "POST", `/maps/${shared.id}/duplicate`);
       expect(copy.status).toBe(201);
-      expect((await json(copy)).map).toMatchObject({ ownerId: kim.user.id, visibility: "private" });
+      const copied = await json(copy);
+      expectDocumented("duplicateMap", 201, copied);
+      expect(copied.map).toMatchObject({ ownerId: kim.user.id, visibility: "private" });
       expect((await call(kim.cookie, "DELETE", `/maps/${mine.id}`)).status).toBe(204);
       // Admins see and edit every map.
-      expect((await asAdmin("GET", `/maps/${theirs.id}`)).status).toBe(200);
+      const read = await asAdmin("GET", `/maps/${theirs.id}`);
+      expect(read.status).toBe(200);
+      expectDocumented("getMap", 200, await json(read));
     });
 
     it("lists, makes and revokes only one's own personal keys", async () => {

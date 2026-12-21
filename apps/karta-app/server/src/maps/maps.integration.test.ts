@@ -14,6 +14,7 @@ import { createLayerRegistry, type Layer, type LayerRegistry } from "../registry
 import { createStyleService, type StyleService } from "../styles/service.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createMapService, type MapLayerInput, type MapService } from "./service.js";
@@ -538,6 +539,9 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
     });
     expect(created.status).toBe(201);
     const { map } = (await created.json()) as { map: { id: string; slug: string } };
+    const using = await api(`/layers/${parks.id}/maps`);
+    expect(using.status).toBe(200);
+    expectDocumented("listLayerMaps", 200, await using.json());
     const saved = await api(`/maps/${map.id}`, "PUT", {
       revision: 1,
       slug: map.slug,
@@ -570,6 +574,10 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
     const res = await app.request(`/pub/maps/${map.slug}/style.json?token=${token}`);
     expect(res.status).toBe(200);
     const style = (await res.json()) as StyleSpecification;
+    expectDocumented("getMapStyle", 200, style);
+    const layerStyle = await app.request(`/pub/layers/${parks.slug}/style.json?token=${token}`);
+    expect(layerStyle.status).toBe(200);
+    expectDocumented("getLayerStyle", 200, await layerStyle.json());
     expect(style.name).toBe("Public view");
     expect(style.layers.map((l) => l.id)).toEqual([
       "background",
@@ -600,11 +608,24 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
     expect(again.status).toBe(304);
 
     // A saved view, then a deleted basemap: the default takes its place.
-    const tiles = await basemaps.create({
+    const checkedUrl = await api("/basemaps/check", "POST", {
+      type: "raster_tiles",
+      url: "https://r.example/{z}/{x}/{y}.png",
+    });
+    expect(checkedUrl.status).toBe(200);
+    expectDocumented("checkBasemap", 200, await checkedUrl.json());
+    const createdBasemap = await api("/basemaps", "POST", {
       name: "Raster",
       type: "raster_tiles",
       url: "https://r.example/{z}/{x}/{y}.png",
     });
+    expect(createdBasemap.status).toBe(201);
+    const { basemap: tiles } = (await createdBasemap.clone().json()) as { basemap: { id: string } };
+    expectDocumented("createBasemap", 201, await createdBasemap.json());
+    const renamedBasemap = await api(`/basemaps/${tiles.id}`, "PATCH", { attribution: "© R" });
+    expectDocumented("updateBasemap", 200, await renamedBasemap.json());
+    const basemapList = await api("/basemaps");
+    expectDocumented("listBasemaps", 200, await basemapList.json());
     const current = (await (await api(`/maps/${map.id}`)).json()) as { map: { revision: number } };
     const view = { center: [5, 45], zoom: 6, bearing: 0, pitch: 0 };
     const withView = await api(`/maps/${map.id}`, "PUT", {

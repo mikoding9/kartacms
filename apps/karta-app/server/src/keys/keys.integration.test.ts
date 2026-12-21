@@ -303,7 +303,9 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
       headers: bearer(secret),
     });
     expect(exchanged.status).toBe(200);
-    const { token } = (await exchanged.json()) as { token: string };
+    const issued = await exchanged.json();
+    expectDocumented("createTileToken", 200, issued);
+    const { token } = issued as { token: string };
     expect((await tile(parks, `?map=${map.slug}`, bearer(token))).status).toBe(200);
     expect((await tile(zones, `?map=${map.slug}`, bearer(token))).status).toBe(404);
     const style = await app.request(`/pub/maps/${map.slug}/style.json`, { headers: bearer(token) });

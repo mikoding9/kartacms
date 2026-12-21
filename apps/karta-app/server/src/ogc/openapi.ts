@@ -14,6 +14,8 @@
  * Attribute filters (Part 3, `?name=value`) depend on the collection, so they
  * are listed by each collection's queryables, not here.
  */
+
+import { VERSION } from "../version.js";
 import { DEFAULT_LIMIT, DEFAULT_MAX_LIMIT } from "./items-query.js";
 
 const MVT = "application/vnd.mapbox-vector-tile";
@@ -41,7 +43,7 @@ export function openApiDocument(
     openapi: "3.0.3",
     info: {
       title: "kartaCMS OGC API",
-      version: "1.0.0",
+      version: VERSION,
       description:
         "OGC API - Tiles 1.0 (vector tiles, and map tiles of imagery rasters, in WebMercatorQuad) and OGC API - Features 1.0 for the layers published by this kartaCMS instance. Private layers need a tile token or an API key, sent as `Authorization: Bearer <token>` or as the `token` or `api_key` query parameter.",
       license: { name: "AGPL-3.0", url: "https://www.gnu.org/licenses/agpl-3.0.html" },

@@ -2,8 +2,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse } from "../errors.js";
+import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
-import { MAX_PARTS_PER_CALL, type UploadService } from "../uploads/service.js";
+import { MAX_PARTS_PER_CALL, UPLOAD_URL_LIFETIME, type UploadService } from "../uploads/service.js";
+import { JobSchema } from "./jobs.js";
+import { LayerRecordSchema } from "./layers.js";
 
 const CreateBody = z.strictObject({
   filename: z.string().trim().min(1).max(255),
@@ -83,5 +86,228 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
   return routes;
 }
 
-/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const uploadDocs: RouteDoc[] = [];
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+/** An upload as the API returns it (`UploadJson`): no storage key, no multipart id. */
+export const UploadSchema = named(
+  "Upload",
+  "A file uploaded to storage, to be loaded as layers (D-059, D-060).",
+  z.strictObject({
+    id: Uuid,
+    filename: z.string().meta({ description: "The name as given." }),
+    size: z.number().int().meta({ description: "Bytes, as declared." }),
+    contentType: z.string(),
+    status: z.enum(["pending", "uploaded", "processing", "done", "failed", "aborted"]).meta({
+      description:
+        "pending: being sent; uploaded: in storage, its job queued; processing, done, failed: the job's progress; aborted: given up.",
+    }),
+    error: z.string().nullable(),
+    createdAt: Timestamp,
+    updatedAt: Timestamp,
+    uploadedBy: Uuid.nullable(),
+  }),
+);
+
+const uploadNotFound = { status: 404, code: "upload_not_found", when: "No such upload." } as const;
+const notPending = {
+  status: 409,
+  code: "upload_not_pending",
+  when: "The upload is no longer pending.",
+} as const;
+const UPLOAD_ID = { id: "The upload's id." };
+
+export const uploadDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/uploads/settings",
+    operationId: "getUploadSettings",
+    tag: "Uploads",
+    summary: "Get upload limits",
+    description:
+      "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.",
+    auth: "admin",
+    responses: {
+      200: {
+        description: "The settings.",
+        schema: z.strictObject({
+          maxBytes: z.number().int(),
+          multipartThreshold: z.number().int().meta({
+            description: "Files larger than this are sent in parts.",
+          }),
+          partSize: z.number().int().meta({
+            description:
+              "The usual part size; larger when a file would need more than 10,000 parts.",
+          }),
+          extensions: z.array(z.string()),
+          vectorExtensions: z.array(z.string()).meta({
+            description: "Vector data. `.zip` is here, and is a raster only when completed as one.",
+          }),
+          rasterExtensions: z.array(z.string()),
+        }),
+      },
+    },
+  },
+  {
+    method: "get",
+    path: "/uploads",
+    operationId: "listUploads",
+    tag: "Uploads",
+    summary: "List uploads",
+    description: "The 200 newest.",
+    auth: "admin",
+    responses: {
+      200: {
+        description: "The uploads.",
+        schema: z.strictObject({ uploads: z.array(UploadSchema) }),
+      },
+    },
+  },
+  {
+    method: "post",
+    path: "/uploads",
+    operationId: "createUpload",
+    tag: "Uploads",
+    summary: "Start an upload",
+    description: [
+      "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.",
+      "",
+      `- \`single\`: PUT the whole file to \`url\` with the given headers.`,
+      `- \`multipart\`: get part URLs from \`POST /api/uploads/{id}/parts\`, PUT each part, and keep each answer's ETag.`,
+      "",
+      `Upload URLs last ${UPLOAD_URL_LIFETIME / 60} minutes.`,
+    ].join("\n"),
+    auth: "admin",
+    body: CreateBody,
+    bodyExamples: {
+      "A GeoPackage": {
+        filename: "parcels.gpkg",
+        size: 48_213_504,
+        contentType: "application/geopackage+sqlite3",
+      },
+    },
+    responses: {
+      201: {
+        description: "The upload, and how to send it.",
+        schema: z.union([
+          z.strictObject({
+            upload: UploadSchema,
+            method: z.literal("single"),
+            url: z.string().meta({ description: "A pre-signed PUT URL." }),
+            headers: z.strictObject({ "Content-Type": z.string() }),
+          }),
+          z.strictObject({
+            upload: UploadSchema,
+            method: z.literal("multipart"),
+            partSize: z
+              .number()
+              .int()
+              .meta({ description: "Bytes per part; the last is smaller." }),
+            partCount: z.number().int(),
+          }),
+        ]),
+      },
+    },
+    errors: [
+      { status: 400, code: "empty_file", when: "`size` is 0." },
+      { status: 413, code: "file_too_large", when: "`size` is above the limit." },
+      {
+        status: 415,
+        code: "unsupported_format",
+        when: "The extension is not accepted; `message` lists those that are.",
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/uploads/:id",
+    operationId: "getUpload",
+    tag: "Uploads",
+    summary: "Get an upload",
+    description: "The upload, its jobs (newest first) and the layers made from it.",
+    auth: "admin",
+    params: UPLOAD_ID,
+    responses: {
+      200: {
+        description: "The upload.",
+        schema: z.strictObject({
+          upload: UploadSchema,
+          jobs: z.array(JobSchema),
+          layers: z.array(LayerRecordSchema),
+        }),
+      },
+    },
+    errors: [uploadNotFound],
+  },
+  {
+    method: "post",
+    path: "/uploads/:id/parts",
+    operationId: "signUploadParts",
+    tag: "Uploads",
+    summary: "Get URLs for parts",
+    description: `Pre-signed PUT URLs for parts of a multipart upload, up to ${MAX_PARTS_PER_CALL} per call. Parts are numbered from 1.`,
+    auth: "admin",
+    params: UPLOAD_ID,
+    body: PartsBody,
+    responses: {
+      200: {
+        description: "A URL for each part number, once each.",
+        schema: z.strictObject({
+          parts: z.array(z.strictObject({ partNumber: z.number().int(), url: z.string() })),
+        }),
+      },
+    },
+    errors: [
+      {
+        status: 400,
+        code: "invalid_part_number",
+        when: "A part number is above the upload's part count.",
+      },
+      uploadNotFound,
+      notPending,
+      { status: 409, code: "upload_not_multipart", when: "The upload is a single PUT." },
+    ],
+  },
+  {
+    method: "post",
+    path: "/uploads/:id/complete",
+    operationId: "completeUpload",
+    tag: "Uploads",
+    summary: "Complete an upload",
+    description:
+      "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.",
+    bodyOptional: true,
+    auth: "admin",
+    params: UPLOAD_ID,
+    body: CompleteBody,
+    responses: {
+      200: {
+        description: "The upload and its job.",
+        schema: z.strictObject({ upload: UploadSchema, job: JobSchema }),
+      },
+    },
+    errors: [
+      { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
+      uploadNotFound,
+      notPending,
+      {
+        status: 409,
+        code: "upload_incomplete",
+        when: "Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/uploads/:id/abort",
+    operationId: "abortUpload",
+    tag: "Uploads",
+    summary: "Abort an upload",
+    description: "Gives up a pending upload and deletes what was sent.",
+    auth: "admin",
+    params: UPLOAD_ID,
+    responses: {
+      200: { description: "The aborted upload.", schema: z.strictObject({ upload: UploadSchema }) },
+    },
+    errors: [uploadNotFound, notPending],
+  },
+];

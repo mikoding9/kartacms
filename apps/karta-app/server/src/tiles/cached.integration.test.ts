@@ -12,6 +12,7 @@ import { apiRoutes } from "../routes/api.js";
 import { ogcRoutes } from "../routes/ogc.js";
 import { unusedService } from "../testing/catalog.js";
 import { type FakeQueue, fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileService, sqlTileEtag } from "./cached.js";
 import { tileEtag } from "./etag.js";
@@ -511,7 +512,9 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       await runPurges("points");
       const first = await req("DELETE", `/layers/${id("points")}/cache`);
       expect(first.status).toBe(202);
-      const { job } = await json(first);
+      const emptied = await json(first);
+      expectDocumented("emptyLayerCache", 202, emptied);
+      const { job } = emptied;
       expect(job).toMatchObject({
         type: "tile_cache_purge",
         status: "queued",
@@ -560,7 +563,9 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       );
       const res = await req("GET", `/layers/${id("points")}/cache`);
       expect(res.status).toBe(200);
-      const { cache } = await json(res);
+      const stats = await json(res);
+      expectDocumented("getLayerCache", 200, stats);
+      const { cache } = stats;
       const sizes = (await rows("points")).reduce((n, r) => n + r.size, 0);
       expect(cache).toMatchObject({ tiles: 3, bytes: sizes, currentTiles: 1 });
       expect(new Date(cache.oldest).getTime()).toBeLessThan(new Date(cache.newest).getTime());
@@ -570,6 +575,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       await registry.update(id("points"), { mode: "live" });
       const live = await json(await req("GET", `/layers/${id("points")}/cache`));
       expect(live.cache).toMatchObject({ tiles: 3, currentTiles: 0 });
+      expectDocumented("getLayerCache", 200, live);
       expect(live.cache.lastPurge).toMatchObject({ status: "queued" });
 
       const none = await json(await req("GET", `/layers/${id("secret")}/cache`));

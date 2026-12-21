@@ -5,7 +5,10 @@ import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry, type Layer, type LayerRegistry } from "../registry/layers.js";
+import { styleRoutes } from "../routes/styles.js";
+import { asUser, testUser } from "../testing/as-user.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createStyleService, type StyleService } from "./service.js";
 
@@ -282,5 +285,37 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
     });
     const impatient = createStyleService(impatientDb, { pubBaseUrl: PUB });
     expect(await failure(impatient.attributeStats(slow.id, "slow", 5))).toBe("503 stats_timeout");
+  });
+
+  it("answers the style API as the reference describes (D-109)", async () => {
+    const api = asUser(
+      testUser({ id: "00000000-0000-4000-8000-000000000001" }),
+      styleRoutes(styles),
+    );
+    const base = `/layers/${parks.id}`;
+    const listed = (await api(`${base}/styles`)).body as {
+      styles: { id: string; isDefault: boolean }[];
+    };
+    expectDocumented("listStyles", 200, listed);
+    const before = listed.styles.find((st) => st.isDefault)?.id;
+    const created = await api(`${base}/styles`, "POST", { name: "For the reference" });
+    expect(created.status).toBe(201);
+    expectDocumented("createStyle", 201, created.body);
+    const id = (created.body as { style: { id: string } }).style.id;
+    expectDocumented("getStyle", 200, (await api(`${base}/styles/${id}`)).body);
+    const renamed = await api(`${base}/styles/${id}`, "PATCH", { name: "Reference" });
+    expect(renamed.status).toBe(200);
+    expectDocumented("updateStyle", 200, renamed.body);
+    const made = await api(`${base}/styles/${id}/default`, "POST");
+    expect(made.status).toBe(200);
+    expectDocumented("setDefaultStyle", 200, made.body);
+    expect((await api(`${base}/styles/${before}/default`, "POST")).status).toBe(200);
+    expect((await api(`${base}/styles/${id}`, "DELETE")).status).toBe(204);
+
+    for (const attribute of ["area", "kind"]) {
+      const stats = await api(`${base}/attributes/${attribute}/stats?classes=4`);
+      expect(stats.status).toBe(200);
+      expectDocumented("getAttributeStats", 200, stats.body);
+    }
   });
 });

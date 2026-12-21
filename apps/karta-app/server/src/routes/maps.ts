@@ -15,7 +15,8 @@ import {
   type MapService,
   type MapVisibility,
 } from "../maps/service.js";
-import type { RouteDoc } from "../openapi/types.js";
+import { named, Timestamp, Uuid } from "../openapi/schemas.js";
+import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 
 /** Web Mercator's latitude limit, as the contract rounds it. */
 const MAX_LAT = 85.06;
@@ -191,5 +192,293 @@ export function mapRoutes(
   return routes;
 }
 
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+/** A saved view in a response (the input, `MapView`, is the same shape with limits). */
+const MapViewSchema = named(
+  "MapView",
+  "The map's initial view. Null means the view fits the layers.",
+  z.strictObject({
+    center: z.tuple([z.number(), z.number()]).meta({ description: "[longitude, latitude]" }),
+    zoom: z.number(),
+    bearing: z.number(),
+    pitch: z.number(),
+  }),
+);
+
+/** The fields of `MapSummaryJson`, and `canEdit`. */
+const mapSummaryFields = {
+  id: Uuid,
+  slug: z.string().meta({ description: "In the map's /pub style URL." }),
+  title: z.string(),
+  description: z.string().nullable(),
+  basemapId: Uuid.nullable().meta({
+    description: "The chosen basemap; null for the instance default (or none, see `noBasemap`).",
+  }),
+  noBasemap: z.boolean().meta({ description: "The map has no basemap at all." }),
+  visibility: z.enum(["public", "private"]),
+  activeKeyCount: z.number().int().meta({
+    description: "The map's API keys that are neither revoked nor expired.",
+  }),
+  view: MapViewSchema.nullable(),
+  revision: z.number().int().meta({
+    description: "Bumped by every change but visibility. `PUT` names the revision it started from.",
+  }),
+  owner: z.strictObject({ id: Uuid, name: z.string() }).nullable(),
+  ownerId: Uuid.nullable().meta({ description: "Null once the owner is deleted." }),
+  ownerName: z.string().nullable(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+  canEdit: z.boolean().meta({
+    description:
+      "Whether the caller may change or delete the map: an admin, or the owner of a private map.",
+  }),
+};
+
+/** One layer of a map in a response (`MapLayerJson`). */
+export const MapLayerSchema = named(
+  "MapLayer",
+  "One layer of a map, with its style, visibility and opacity.",
+  z.strictObject({
+    layerId: Uuid,
+    styleId: Uuid.nullable().meta({ description: "Null: the layer's default style." }),
+    visible: z.boolean(),
+    opacity: z.number().min(0).max(1),
+    layer: z.strictObject({
+      id: Uuid,
+      slug: z.string(),
+      title: z.string(),
+      geometryType: z.string().nullable(),
+      kind: z.enum(["vector", "raster"]),
+      visibility: z.enum(["public", "private"]).meta({
+        description: "A private layer in a public map becomes readable through the map.",
+      }),
+    }),
+    styleName: z.string().nullable().meta({
+      description: "The chosen style's name, or the default style's.",
+    }),
+  }),
+);
+
+/** A map with its layers (`MapJson`), as every single-map answer gives it. */
+export const MapSchema = named(
+  "Map",
+  "A saved map: layers in order, bottom first, over a basemap.",
+  z.strictObject({ ...mapSummaryFields, layers: z.array(MapLayerSchema) }),
+);
+
+const OneMap = z.strictObject({ map: MapSchema });
+
+const mapNotFound: ErrorDoc = {
+  status: 404,
+  code: "map_not_found",
+  when: "No such map, or a private map of another user (non-admins).",
+};
+const notEditable: ErrorDoc = {
+  status: 403,
+  code: "admin_required",
+  when: "A non-admin changes a map that is public or not their own.",
+};
+const tooLarge: ErrorDoc = { status: 413, code: "invalid_body", when: "The body is over 1 MB." };
+const layerNotReadable: ErrorDoc = {
+  status: 422,
+  code: "layer_not_readable",
+  when: "A non-admin adds layers their role cannot read; `layerIds` lists them.",
+};
+const layerNotFound: ErrorDoc = {
+  status: 422,
+  code: "layer_not_found",
+  when: "A layer does not exist.",
+};
+const duplicateLayer: ErrorDoc = {
+  status: 400,
+  code: "duplicate_layer",
+  when: "A layer is listed twice.",
+};
+
 /** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const mapDocs: RouteDoc[] = [];
+export const mapDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/maps",
+    operationId: "listMaps",
+    tag: "Maps",
+    summary: "List maps",
+    description: "An admin sees every map. Any other user sees their own maps and public ones.",
+    auth: "user",
+    responses: {
+      200: {
+        description: "The maps, most recently changed first, without their layers.",
+        schema: z.strictObject({
+          maps: z.array(
+            z.strictObject({
+              ...mapSummaryFields,
+              layerCount: z.number().int(),
+              basemapName: z.string().nullable().meta({
+                description: "The basemap the map shows (its own or the default); null for none.",
+              }),
+            }),
+          ),
+        }),
+      },
+    },
+  },
+  {
+    method: "post",
+    path: "/maps",
+    operationId: "createMap",
+    tag: "Maps",
+    summary: "Make a map",
+    description:
+      "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their role reads.",
+    auth: "user",
+    body: CreateBody,
+    responses: { 201: { description: "The map.", schema: OneMap } },
+    errors: [duplicateLayer, tooLarge, layerNotFound, layerNotReadable],
+  },
+  {
+    method: "get",
+    path: "/maps/:id",
+    operationId: "getMap",
+    tag: "Maps",
+    summary: "Get a map",
+    description: "A non-admin reads their own maps and public ones.",
+    auth: "user",
+    params: { id: "The map's id." },
+    responses: { 200: { description: "The map, with its layers.", schema: OneMap } },
+    errors: [mapNotFound],
+  },
+  {
+    method: "put",
+    path: "/maps/:id",
+    operationId: "saveMap",
+    tag: "Maps",
+    summary: "Save a whole map",
+    description: [
+      "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision.",
+      "",
+      "`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.",
+      "",
+      "A non-admin may save only their own private maps, and add only layers their role reads.",
+    ].join("\n"),
+    auth: "user",
+    params: { id: "The map's id." },
+    body: ReplaceBody,
+    responses: { 200: { description: "The saved map.", schema: OneMap } },
+    errors: [
+      {
+        status: 400,
+        code: "invalid_body",
+        when: "`noBasemap` is true and `basemapId` is set, or more than 100 layers.",
+      },
+      duplicateLayer,
+      notEditable,
+      mapNotFound,
+      {
+        status: 409,
+        code: "map_changed",
+        when: "Someone saved the map since `revision`; reload it.",
+      },
+      { status: 409, code: "map_slug_taken", when: "Another map uses the slug." },
+      tooLarge,
+      layerNotFound,
+      {
+        status: 422,
+        code: "style_not_found",
+        when: "A `styleId` is not a style of its layer.",
+      },
+      { status: 422, code: "basemap_not_found", when: "No basemap with `basemapId`." },
+      layerNotReadable,
+    ],
+  },
+  {
+    method: "patch",
+    path: "/maps/:id",
+    operationId: "updateMap",
+    tag: "Maps",
+    summary: "Change a map's title, description or slug",
+    description:
+      "Bumps the revision, so an editor open on the map must reload before saving. A new slug changes the map's /pub style URL.",
+    auth: "user",
+    params: { id: "The map's id." },
+    body: PatchBody,
+    responses: { 200: { description: "The map.", schema: OneMap } },
+    errors: [
+      notEditable,
+      mapNotFound,
+      { status: 409, code: "map_slug_taken", when: "Another map uses the slug." },
+      tooLarge,
+    ],
+  },
+  {
+    method: "post",
+    path: "/maps/:id/duplicate",
+    operationId: "duplicateMap",
+    tag: "Maps",
+    summary: "Duplicate a map",
+    description:
+      'Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original\'s with " (copy)". A non-admin can copy only a map whose layers their role reads.',
+    auth: "user",
+    params: { id: "The map to copy." },
+    bodyOptional: true,
+    body: DuplicateBody,
+    responses: { 201: { description: "The new map.", schema: OneMap } },
+    errors: [
+      mapNotFound,
+      tooLarge,
+      {
+        status: 422,
+        code: "layer_not_found",
+        when: "A layer, style or basemap was deleted while copying (also `style_not_found`, `basemap_not_found`).",
+      },
+      layerNotReadable,
+    ],
+  },
+  {
+    method: "post",
+    path: "/maps/:id/visibility",
+    operationId: "setMapVisibility",
+    tag: "Maps",
+    summary: "Share or unshare a map",
+    description:
+      "A public map can be read by anyone, with every layer in it, private ones included, through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A public map can no longer be changed by its non-admin owner.",
+    auth: "admin",
+    params: { id: "The map's id." },
+    body: VisibilityBody,
+    responses: { 200: { description: "The map.", schema: OneMap } },
+    errors: [mapNotFound, tooLarge],
+  },
+  {
+    method: "delete",
+    path: "/maps/:id",
+    operationId: "deleteMap",
+    tag: "Maps",
+    summary: "Delete a map",
+    description:
+      "A non-admin may delete only their own private maps. The map's API keys are deleted with it.",
+    auth: "user",
+    params: { id: "The map's id." },
+    responses: { 204: { description: "Deleted." } },
+    errors: [notEditable, mapNotFound],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/maps",
+    operationId: "listLayerMaps",
+    tag: "Maps",
+    summary: "List the maps a layer is in",
+    description: "For the layer's delete dialog: the maps the layer will be removed from.",
+    auth: "admin",
+    internal: true,
+    params: { id: "The layer's id." },
+    responses: {
+      200: {
+        description: "The maps, by title.",
+        schema: z.strictObject({
+          maps: z.array(z.strictObject({ id: Uuid, slug: z.string(), title: z.string() })),
+        }),
+      },
+    },
+    errors: [{ status: 404, code: "layer_not_found", when: "No such layer." }],
+  },
+];

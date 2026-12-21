@@ -14,6 +14,7 @@ import { apiRoutes } from "../routes/api.js";
 import { ogcRoutes } from "../routes/ogc.js";
 import { unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -216,7 +217,9 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
     it("stores a rule, lists it in plain words, and says rules are allowed", async () => {
       const res = await put("places", viewer.roleId, WEST);
       expect(res.status).toBe(200);
-      expect((await json(res)).permission).toMatchObject({
+      const stored = await json(res);
+      expectDocumented("putLayerPermission", 200, stored);
+      expect(stored.permission).toMatchObject({
         roleId: viewer.roleId,
         roleName: "Viewer",
         layerId: ids.places,
@@ -225,6 +228,7 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
         rowFilterText: "region is “West”",
       });
       const list = await json(await api("GET", `/layers/${ids.places}/permissions`));
+      expectDocumented("listLayerPermissions", 200, list);
       expect(list.rowRules).toEqual({ allowed: true, reason: null });
       expect(list.permissions).toHaveLength(1);
     });
@@ -395,7 +399,9 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       const exchange = (body: unknown, who = "admin") => api("POST", "/tile-tokens", body, who);
       const res = await exchange({ asRole: viewer.roleId, layers: [ids.places] });
       expect(res.status).toBe(200);
-      const { token } = await json(res);
+      const issued = await json(res);
+      expectDocumented("createTileToken", 200, issued);
+      const { token } = issued;
       const verified = await tokens.verify(token);
       expect(verified).toMatchObject({
         ok: true,
@@ -453,7 +459,9 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
         wholeLayerRead: [viewer.roleId],
       });
       expect(ok.status).toBe(200);
-      expect((await json(ok)).layer.mode).toBe("cached");
+      const switched = await json(ok);
+      expectDocumented("updateLayer", 200, switched);
+      expect(switched.layer.mode).toBe("cached");
       // The Viewer reads whole; the Analyst lost access.
       expect(await permissionRows("to_cache")).toEqual([{ name: "Viewer", row_filter: null }]);
       expect(await featureCount("to_cache", await roleToken(viewer.roleId))).toBe(4);
@@ -488,6 +496,7 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       expect(await jobs()).toBe(0);
       const ok = await api("POST", `/layers/${ids.to_publish}/publish`, { dropRowRules: true });
       expect(ok.status).toBe(202);
+      expectDocumented("publishLayer", 202, await json(ok));
       expect(await jobs()).toBe(1);
       expect(await permissionRows("to_publish")).toEqual([]);
     });
@@ -513,7 +522,9 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
     it("lists only readable layers, with how much is read", async () => {
       const res = await api("GET", "/layers", undefined, "viewer");
       expect(res.status).toBe(200);
-      const layers: { id: string; access: string }[] = (await json(res)).layers;
+      const listed = await json(res);
+      expectDocumented("listLayers", 200, listed);
+      const layers: { id: string; access: string }[] = listed.layers;
       const byId = new Map(layers.map((l) => [l.id, l.access]));
       expect(byId.get(ids.places ?? "")).toBe("rows");
       expect(byId.get(ids.to_cache ?? "")).toBe("whole");
@@ -529,7 +540,9 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
     it("answers 404 for an unreadable layer, as for an unknown one", async () => {
       const read = await api("GET", `/layers/${ids.places}`, undefined, "viewer");
       expect(read.status).toBe(200);
-      expect((await json(read)).layer.access).toBe("rows");
+      const readable = await json(read);
+      expectDocumented("getLayer", 200, readable);
+      expect(readable.layer.access).toBe("rows");
       for (const path of [
         `/layers/${ids.to_publish}`,
         "/layers/00000000-0000-4000-8000-000000000000",

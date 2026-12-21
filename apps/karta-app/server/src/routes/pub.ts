@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
+import { z } from "zod";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
-import type { RouteDoc } from "../openapi/types.js";
+import { named, Uuid } from "../openapi/schemas.js";
+import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { type LayerStyleSpec, startingStyleFor } from "../registry/starting-styles.js";
 import type { RemoteProxy } from "../remote/proxy.js";
 import { parseTile } from "../remote/upstream.js";
@@ -497,5 +499,349 @@ export function pubRoutes(deps: PubDeps): Hono {
   return pub;
 }
 
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+// The handlers read these query parameters one by one, ignoring any others;
+// the objects below describe them.
+
+const mapParam = z.string().optional().meta({
+  description:
+    "The slug of a map the layer is read through (D-071): a public map, or one the token is for, makes its layers readable. Tile URLs in the answer carry it on.",
+});
+const apiKeyParam = z.string().optional().meta({
+  description:
+    "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+});
+const basemapParam = z.string().optional().meta({
+  description: "A basemap id, or `none` for no basemap. By default: see the route.",
+});
+
+/** `GET /pub/layers/:slug/style.json`. */
+const LayerStyleQuery = z.object({
+  map: mapParam,
+  style: z.string().optional().meta({
+    description: "A style id of the layer; by default the layer's default style.",
+  }),
+  basemap: basemapParam,
+  api_key: apiKeyParam,
+});
+
+/** `GET /pub/maps/:slug/style.json`. */
+const MapStyleQuery = z.object({ basemap: basemapParam, api_key: apiKeyParam });
+
+/** The tile, TileJSON and file routes of a layer. */
+const LayerQuery = z.object({ map: mapParam, api_key: apiKeyParam });
+
+/** The top of an assembled MapLibre style; the rest follows the MapLibre style spec. */
+const styleFields = {
+  version: z.literal(8),
+  name: z.string(),
+  sources: z.record(z.string(), z.looseObject({ type: z.string() })),
+  layers: z.array(z.looseObject({ id: z.string(), type: z.string() })).meta({
+    description:
+      "The basemap's layers, then kartaCMS's, named `karta:<layer slug>:<style layer id>`.",
+  }),
+  sprite: z
+    .union([z.string(), z.array(z.strictObject({ id: z.string(), url: z.string() }))])
+    .optional()
+    .meta({ description: "The basemap's sprite, then one `karta-<slug>` entry per sprite set." }),
+  glyphs: z.string().optional().meta({
+    description: "A vector basemap's own glyphs, otherwise kartaCMS's `/pub/fonts/…`.",
+  }),
+  center: z.array(z.number()).optional(),
+  zoom: z.number().optional(),
+  bearing: z.number().optional(),
+  pitch: z.number().optional(),
+};
+
+const styleMetadataFields = {
+  "karta:basemap": Uuid.nullable().meta({ description: "The basemap drawn; null for none." }),
+  "karta:basemapStatus": z.enum(["ok", "unavailable", "none"]).meta({
+    description: "`unavailable`: the basemap's style could not be fetched and is left out.",
+  }),
+  "karta:fonts": z.array(z.string()).meta({
+    description: "Font-stack names usable in `text-font` with these glyphs.",
+  }),
+};
+
+const LayerStyleSchema = z.looseObject({
+  ...styleFields,
+  metadata: z.looseObject(styleMetadataFields),
+});
+
+const MapStyleSchema = z.looseObject({
+  ...styleFields,
+  metadata: z.looseObject({
+    ...styleMetadataFields,
+    "karta:map": Uuid,
+    "karta:mapSlug": z.string(),
+    "karta:description": z.string().nullable(),
+    "karta:visibility": z.enum(["public", "private"]),
+    "karta:layers": z
+      .array(
+        z.strictObject({
+          layerId: Uuid,
+          slug: z.string(),
+          title: z.string(),
+          styleLayerIds: z.array(z.string()),
+          visible: z.boolean(),
+          opacity: z.number(),
+        }),
+      )
+      .meta({
+        description:
+          "For a layer switcher: the style layers that make up each map layer, in order.",
+      }),
+  }),
+});
+
+const DataRasterTileJson = named(
+  "DataRasterTileJson",
+  "TileJSON 3.0.0 of a data raster, whose tiles encode values in RGB (D-103, D-105).",
+  z.strictObject({
+    tilejson: z.literal("3.0.0"),
+    name: z.string(),
+    description: z.string().optional(),
+    attribution: z.string().optional(),
+    scheme: z.literal("xyz"),
+    tiles: z.array(z.string()),
+    minzoom: z.number().int(),
+    maxzoom: z.number().int(),
+    bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+    center: z.tuple([z.number(), z.number(), z.number()]),
+    format: z.enum(["png", "jpeg", "webp", "avif"]),
+    "karta:tileEncoding": z.literal("dem").optional(),
+    "karta:encoding": z
+      .strictObject({
+        scale: z.number(),
+        offset: z.number(),
+        redFactor: z.number(),
+        greenFactor: z.number(),
+        blueFactor: z.number(),
+        baseShift: z.number(),
+      })
+      .optional()
+      .meta({
+        description:
+          'value = (R × 65536 + G × 256 + B) × scale + offset; code 0 is nodata. The factors are MapLibre\'s `encoding: "custom"`.',
+      }),
+  }),
+);
+
+const notFound = (when: string): ErrorDoc => ({ status: 404, code: "not_found", when });
+const tokenErrors: ErrorDoc[] = [
+  {
+    status: 401,
+    code: "expired_token",
+    when: "The tile token has expired; get a new one. `WWW-Authenticate` is set.",
+  },
+  { status: 401, code: "invalid_key", when: "The API key is unknown, revoked or expired." },
+];
+const styleHeaders = {
+  ETag: "A strong hash of the document.",
+  "Cache-Control": "`no-cache` (public or private): revalidate with `If-None-Match`.",
+  Vary: "`Authorization`, when the answer depends on the caller.",
+};
+const notModified = { description: "The client's copy, named in `If-None-Match`, is current." };
+
 /** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const pubDocs: RouteDoc[] = [];
+export const pubDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/layers/:slug/style.json",
+    operationId: "getLayerStyle",
+    tag: "Styles",
+    summary: "A layer's style, ready to load",
+    description:
+      "A MapLibre style with the layer, in its default style or `?style=`, over a basemap: the default basemap, `?basemap=<id>`, or none with `?basemap=none`. Sprites and glyphs point to /pub. A basemap whose style cannot be fetched is left out (`karta:basemapStatus`).",
+    auth: "tile",
+    params: { slug: "The layer's slug." },
+    query: LayerStyleQuery,
+    responses: {
+      200: { description: "The style.", schema: LayerStyleSchema, headers: styleHeaders },
+      304: notModified,
+    },
+    errors: [
+      { status: 400, code: "unknown_basemap", when: "No basemap with the `basemap` id." },
+      ...tokenErrors,
+      notFound("No such layer, or the caller cannot read it."),
+      { status: 404, code: "style_not_found", when: "The layer has no style with the `style` id." },
+    ],
+  },
+  {
+    method: "get",
+    path: "/maps/:slug/style.json",
+    operationId: "getMapStyle",
+    tag: "Styles",
+    summary: "A map's style, ready to load",
+    description: [
+      "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).",
+      "",
+      "A public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.",
+      "",
+      "`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
+    ].join("\n"),
+    auth: "tile",
+    params: { slug: "The map's slug." },
+    query: MapStyleQuery,
+    responses: {
+      200: { description: "The style.", schema: MapStyleSchema, headers: styleHeaders },
+      304: notModified,
+    },
+    errors: [
+      { status: 400, code: "unknown_basemap", when: "No basemap with the `basemap` id." },
+      ...tokenErrors,
+      notFound("No such map, or the caller cannot read it."),
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:slug/tilejson.json",
+    operationId: "getDataRasterTileJson",
+    tag: "Raster data",
+    summary: "A data raster's TileJSON",
+    description:
+      "For a raster layer whose values are encoded in RGB (D-105): its /pub tile URL, zooms, bounds and encoding. Other layers have their TileJSON on /ogc.",
+    auth: "tile",
+    params: { slug: "The layer's slug." },
+    query: LayerQuery,
+    responses: {
+      200: {
+        description: "The TileJSON.",
+        schema: DataRasterTileJson,
+        headers: { "Cache-Control": "As for the layer's tiles." },
+      },
+    },
+    errors: [
+      ...tokenErrors,
+      notFound("No such layer, not a data raster, or the caller cannot read it."),
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:slug/tiles/:z/:x/:y",
+    operationId: "getPubLayerTile",
+    tag: "Raster data",
+    summary: "A data raster's or proxied remote layer's tile",
+    description: [
+      "- **Data raster** (D-105): a tile of the build's display tiles, PNG or WebP as the TileJSON's `format` says.",
+      "- **Remote layer through the proxy** (D-092): the upstream tile, fetched with only these z/x/y; nothing else of the request goes upstream. A missing vector tile is 204, a missing raster tile 404.",
+      "",
+      "Access is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown, unreadable, not served here and out of the zoom range all answer 404.",
+    ].join("\n"),
+    auth: "tile",
+    params: {
+      slug: "The layer's slug.",
+      z: "Zoom level.",
+      x: "Column.",
+      y: "Row, from the top (XYZ).",
+    },
+    query: LayerQuery,
+    responses: {
+      200: {
+        description:
+          "The tile: an image for a raster, a Mapbox Vector Tile for a vector remote layer (possibly with `Content-Encoding: gzip`).",
+        contentType: "image/png",
+        headers: {
+          "Content-Type":
+            "The tile's media type, e.g. `image/webp` or `application/vnd.mapbox-vector-tile`.",
+          ETag: "A hash of the tile, or the upstream's ETag.",
+          "Cache-Control":
+            "The layer's tile caching; for a remote tile, the upstream's max-age capped at a day.",
+        },
+      },
+      204: { description: "A proxied vector layer has no tile here." },
+      304: notModified,
+    },
+    errors: [
+      ...tokenErrors,
+      notFound("No such tile or layer, or the caller cannot read it."),
+      { status: 502, code: "upstream_error", when: "The remote server could not be read." },
+      {
+        status: 503,
+        code: "upstream_busy",
+        when: "The remote server is busy; `Retry-After` says when to try again.",
+      },
+      { status: 504, code: "upstream_timeout", when: "The remote server did not answer in time." },
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:slug/build.pmtiles",
+    operationId: "getLayerPmtiles",
+    tag: "Files",
+    summary: "A published layer's PMTiles file",
+    description:
+      "Checks access as for the layer's tiles, then redirects to a short-lived signed URL on the storage host (D-080); PMTiles clients then send their range requests there. The address stays the same across rebuilds. A layer with a row rule for the caller is refused: a file cannot be filtered (D-043). `HEAD` works too.",
+    auth: "tile",
+    params: { slug: "The layer's slug." },
+    query: LayerQuery,
+    responses: {
+      302: {
+        description: "To the file.",
+        headers: {
+          Location: "The signed URL; valid for 300 seconds by default.",
+          "Cache-Control": "`private, max-age=60`.",
+        },
+      },
+    },
+    errors: [
+      ...tokenErrors,
+      notFound(
+        "No such layer, not published as PMTiles, or the caller cannot read the whole layer.",
+      ),
+    ],
+  },
+  {
+    method: "get",
+    path: "/sprites/:slug/:revision/:file",
+    operationId: "getSprite",
+    tag: "Sprites and glyphs",
+    summary: "A sprite sheet",
+    description:
+      "A file of a sprite set's current build (D-063). Sprites are public: no token is read (D-065). Styles name the current revision, which is cached for a year; another revision gets the current build, revalidated.",
+    auth: "public",
+    params: {
+      slug: "The sprite set's slug.",
+      revision: "The build revision, as in the style's sprite URL.",
+      file: "`sprite.json`, `sprite.png`, `sprite@2x.json` or `sprite@2x.png`.",
+    },
+    responses: {
+      200: {
+        description: "The sheet (PNG) or its index (JSON).",
+        contentType: "image/png",
+        headers: {
+          "Content-Type": "`image/png` or `application/json`.",
+          ETag: "The stored file's ETag.",
+          "Cache-Control": "Immutable for the current revision, `no-cache` otherwise.",
+        },
+      },
+      304: notModified,
+    },
+    errors: [notFound("No such set, file or revision, or the set is not built yet.")],
+  },
+  {
+    method: "get",
+    path: "/fonts/:fontstack/:file",
+    operationId: "getGlyphs",
+    tag: "Sprites and glyphs",
+    summary: "A glyph range",
+    description:
+      "Glyphs of one range for a font stack (D-064): the first font of the stack that kartaCMS has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).",
+    auth: "public",
+    params: {
+      fontstack: "Font names separated by commas, e.g. `Noto Sans Regular,Open Sans Regular`.",
+      file: "`<start>-<end>.pbf`: a range of 256 code points, `0-255` to `65280-65535`.",
+    },
+    responses: {
+      200: {
+        description: "The glyphs, as a protocol buffer.",
+        contentType: "application/x-protobuf",
+        headers: { "Cache-Control": "`public, max-age=86400`." },
+      },
+    },
+    errors: [
+      { status: 400, code: "invalid_range", when: "`file` is not a valid range." },
+      notFound("No font of the stack is known, or the range is missing."),
+    ],
+  },
+];

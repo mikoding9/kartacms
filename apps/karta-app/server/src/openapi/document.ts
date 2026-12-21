@@ -94,13 +94,14 @@ const AUTH_SECURITY: Record<RouteAuth, Json[]> = {
   public: [],
   user: [{ sessionCookie: [] }],
   admin: [{ sessionCookie: [] }],
-  tile: [{}, { tileToken: [] }, { tileTokenQuery: [] }],
+  tile: [{}, { tileToken: [] }, { tileTokenQuery: [] }, { apiKeyQuery: [] }],
 };
 
 /** The errors every route of this auth can answer, besides its own. */
 function commonErrors(route: RouteDoc): ErrorDoc[] {
   const errors: ErrorDoc[] = [];
-  if (route.body || route.query) {
+  // /pub handlers read their query leniently and never answer invalid_query.
+  if (route.body || (route.query && route.auth !== "tile" && !route.lenientQuery)) {
     errors.push({
       status: 400,
       code: route.body ? "invalid_body" : "invalid_query",
@@ -196,7 +197,7 @@ function operation(route: RouteDoc, writer: SchemaWriter): Json {
         Object.entries(route.bodyExamples).map(([name, value]) => [name, { value }]),
       );
     }
-    op.requestBody = { required: true, content: { "application/json": media } };
+    op.requestBody = { required: !route.bodyOptional, content: { "application/json": media } };
   } else if (route.rawBody) {
     op.requestBody = {
       required: true,
@@ -231,7 +232,10 @@ function operation(route: RouteDoc, writer: SchemaWriter): Json {
     };
   }
   op.responses = responses;
-  op.security = AUTH_SECURITY[route.auth];
+  op.security = [
+    ...AUTH_SECURITY[route.auth],
+    ...(route.alsoAccepts ?? []).map((scheme) => ({ [scheme]: [] })),
+  ];
   return op;
 }
 
@@ -245,7 +249,10 @@ export function buildDocument(group: DocGroup, options: DocumentOptions): Json {
     (paths[path] as Json)[route.method] = operation(route, writer);
   }
   const usedSchemes = new Set(
-    group.routes.flatMap((r) => AUTH_SECURITY[r.auth].flatMap((s) => Object.keys(s))),
+    group.routes.flatMap((r) => [
+      ...AUTH_SECURITY[r.auth].flatMap((s) => Object.keys(s)),
+      ...(r.alsoAccepts ?? []),
+    ]),
   );
   return {
     openapi: "3.1.0",

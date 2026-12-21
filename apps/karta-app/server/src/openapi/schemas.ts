@@ -60,4 +60,18 @@ export const SECURITY_SCHEMES = {
     name: "token",
     description: "The tile token as `?token=`, for clients that cannot send headers.",
   },
+  apiKeyBearer: {
+    type: "http",
+    scheme: "bearer",
+    bearerFormat: "karta_…",
+    description:
+      "An API key as `Authorization: Bearer karta_…`. Only `POST /api/tile-tokens` takes it, to exchange it for a tile token without a session.",
+  },
+  apiKeyQuery: {
+    type: "apiKey",
+    in: "query",
+    name: "api_key",
+    description:
+      "An API key as `?api_key=karta_…`, for clients that can set neither headers nor a token, such as QGIS. Prefer exchanging the key for a tile token.",
+  },
 } as const;

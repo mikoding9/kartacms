@@ -8,11 +8,14 @@ import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { isExportable } from "../exports/access.js";
 import { jobToJson } from "../jobs/service.js";
+import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
+import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
+import { JobSchema } from "./jobs.js";
 
 const RegisterBody = z.strictObject({
   schema: z.string().min(1),
@@ -410,5 +413,639 @@ export function layerRoutes(
   return routes;
 }
 
-/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const layerDocs: RouteDoc[] = [];
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+/** A row rule (D-084), as packages/schemas/rules/row_rule.schema.json describes it. */
+export const RowRuleJson = z.record(z.string(), z.unknown()).meta({
+  description:
+    "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules.",
+});
+
+const RemoteRuleJson = z.strictObject({
+  name: z.string(),
+  value: z
+    .string()
+    .optional()
+    .meta({ description: "Absent in a query rule: the parameter is removed." }),
+});
+
+/** A remote layer's source as admins see it (`RemoteJsonAdmin`): never the secret (D-093). */
+export const RemoteSourceSchema = named(
+  "RemoteSource",
+  "Where a remote layer's tiles come from (D-091), as admins see it. The secret is never returned: only whether one is set.",
+  z.strictObject({
+    protocol: z.enum(REMOTE_PROTOCOLS as [string, ...string[]]),
+    url: z.string().meta({ description: "The address as given." }),
+    urlTemplate: z.string().meta({ description: "The tile URL template derived from it." }),
+    options: RemoteOptions,
+    proxy: z.boolean().meta({ description: "Tiles go through kartaCMS's proxy (D-092)." }),
+    headerRules: z.array(RemoteRuleJson),
+    queryRules: z.array(RemoteRuleJson),
+    hasSecret: z.boolean(),
+    secretUpdatedAt: Timestamp.nullable(),
+  }),
+);
+
+/** What a non-admin sees of a remote layer's source (`RemoteJsonPublic`). */
+const RemoteSourceSummarySchema = named(
+  "RemoteSourceSummary",
+  "What a user who is not an admin sees of a remote layer's source.",
+  z.strictObject({
+    protocol: z.enum(REMOTE_PROTOCOLS as [string, ...string[]]),
+    proxy: z.boolean(),
+  }),
+);
+
+const DemEncodingJson = z
+  .strictObject({ scale: z.number(), offset: z.number() })
+  .meta({ description: "A data raster's value encoding: value = code × scale + offset (D-103)." });
+
+/** The columns of `karta.layers`, as the JSON has them. */
+const layerRowShape = {
+  id: Uuid,
+  slug: z.string().meta({ description: "Unique; names the layer in /ogc and /pub URLs." }),
+  kind: z.enum(["vector", "raster"]),
+  sourceType: z.enum(["postgis_table", "upload", "remote"]),
+  sourceSchema: z.string().nullable(),
+  sourceTable: z.string().nullable(),
+  geometryColumn: z.string().nullable(),
+  geometryType: z.string().nullable().meta({ description: "Point, MultiPolygon, … or Geometry." }),
+  srid: z.number().int().nullable(),
+  primaryKey: z.string().nullable(),
+  featureIdColumn: z
+    .string()
+    .nullable()
+    .meta({ description: "The feature id column (D-089); null: the primary key." }),
+  timeAttribute: z
+    .string()
+    .nullable()
+    .meta({ description: "The date or timestamp attribute `datetime` filters on (D-088)." }),
+  raster: z.record(z.string(), z.unknown()).nullable().meta({
+    description: "Raster layers: the worker's inspection and the build's settings (D-103).",
+  }),
+  uploadId: Uuid.nullable(),
+  attributes: z
+    .array(z.strictObject({ name: z.string(), type: z.string() }))
+    .meta({ description: "The columns put in tiles as properties, with their PostgreSQL types." }),
+  mode: z.enum(["live", "cached", "published"]),
+  revision: z.number().int().meta({
+    description: "Bumped by a re-ingest, a change to tile contents, or a refresh (D-051).",
+  }),
+  cacheMaxAgeSeconds: z.number().int().nullable(),
+  visibility: z.enum(["public", "private"]),
+  title: z.string(),
+  description: z.string().nullable(),
+  attribution: z.string().nullable(),
+  licence: z.string().nullable(),
+  extent: z
+    .array(z.number())
+    .nullable()
+    .meta({ description: "[west, south, east, north] in WGS84." }),
+  minZoom: z.number().int(),
+  maxZoom: z.number().int(),
+  currentBuildId: Uuid.nullable().meta({ description: "The build a published layer serves." }),
+  defaultStyleId: Uuid.nullable(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+};
+
+/** A layer row as stored, with nothing added: in an upload's details and a style's default. */
+export const LayerRecordSchema = named(
+  "LayerRecord",
+  "A layer's stored settings, without the fields computed for the layer API.",
+  z.strictObject(layerRowShape),
+);
+
+const layerShape = {
+  ...layerRowShape,
+  effectiveFeatureId: z.string().nullable().meta({
+    description: "The column OGC API Features and the item API use as feature id; null: none.",
+  }),
+  remote: z.union([RemoteSourceSchema, RemoteSourceSummarySchema]).optional().meta({
+    description:
+      "Remote layers only: the source for admins, only the protocol and the proxy flag for others.",
+  }),
+  build: z
+    .strictObject({
+      id: Uuid,
+      tileEncoding: z.enum(["image", "dem"]),
+      encoding: DemEncodingJson.nullable(),
+      minZoom: z.number().int(),
+      maxZoom: z.number().int(),
+      sizes: z.strictObject({ cog: z.number(), tiles: z.number().nullable() }),
+    })
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "Uploaded rasters only: the current build's tile and value encoding and its file sizes, in bytes (D-102, D-103).",
+    }),
+};
+
+/** The layer JSON (`layerJson`, with `remote` and `build` where they apply). */
+export const LayerSchema = named("Layer", "A layer.", z.strictObject(layerShape));
+
+/** A remote layer as its create and change answer it: the source for admins, `access` null. */
+export const RemoteLayerSchema = z.strictObject({
+  ...layerShape,
+  remote: RemoteSourceSchema,
+  access: z.null(),
+});
+
+/** A layer as listed and read: with what the caller may do with it (D-085, D-099). */
+export const LayerWithAccessSchema = named(
+  "LayerWithAccess",
+  "A layer, with how much of it the caller reads and whether they may export it.",
+  z.strictObject({
+    ...layerShape,
+    access: z.enum(["whole", "rows"]).nullable().meta({
+      description: "`whole`, or `rows` when a row rule limits the caller's role; null for admins.",
+    }),
+    canExport: z.boolean(),
+  }),
+);
+
+/** A layer's read permission for a role (`PermissionJson`). */
+const LayerPermissionSchema = named(
+  "LayerPermission",
+  "A role's permission to read a layer, with its row rule and whether the role may also export it.",
+  z.strictObject({
+    id: Uuid,
+    roleId: Uuid,
+    roleName: z.string(),
+    layerId: Uuid,
+    layerSlug: z.string(),
+    layerTitle: z.string(),
+    action: z.enum(["read", "export"]).meta({
+      description: "Always `read`: the export permission shows as `export` (D-099).",
+    }),
+    rowFilter: RowRuleJson.nullable().meta({ description: "Null: the whole layer." }),
+    export: z.boolean(),
+    rowFilterText: z.string().nullable().meta({ description: "The rule in plain words." }),
+    createdAt: Timestamp,
+    updatedAt: Timestamp,
+  }),
+);
+
+const LayerBody = z.strictObject({ layer: LayerSchema });
+const JobAccepted = z.strictObject({ job: JobSchema });
+const LAYER_ID = { id: "The layer's id." };
+const layerNotFound = { status: 404, code: "layer_not_found", when: "No such layer." } as const;
+const rowRulesPresent = {
+  status: 409,
+  code: "row_rules_present",
+  when: "The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `roles` concerned (D-086).",
+} as const;
+const strayRoles = {
+  status: 400,
+  code: "invalid_body",
+  when: "`wholeLayerRead` names a role without a row rule on the layer (`roleIds`).",
+} as const;
+const rasterAlwaysPublished = {
+  status: 409,
+  code: "raster_always_published",
+  when: "The layer is an uploaded raster: always published (D-105).",
+} as const;
+
+export const layerDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/sources/postgis",
+    operationId: "listPostgisSources",
+    tag: "Layers",
+    summary: "List PostGIS tables to register",
+    description:
+      "Tables, views and materialized views with a geometry column that kartaCMS's database role can read: what the database owner has granted. kartaCMS's own schemas are left out.",
+    auth: "admin",
+    responses: {
+      200: {
+        description: "The tables, by schema and name.",
+        schema: z.strictObject({
+          tables: z.array(
+            z.strictObject({
+              schema: z.string(),
+              table: z.string(),
+              kind: z.enum([
+                "table",
+                "partitioned_table",
+                "view",
+                "materialized_view",
+                "foreign_table",
+              ]),
+              geometryColumns: z.array(
+                z.strictObject({
+                  name: z.string(),
+                  type: z.string(),
+                  srid: z.number().int().meta({ description: "0 when the column has none." }),
+                }),
+              ),
+              primaryKey: z.array(z.string()).meta({ description: "Empty when there is none." }),
+              attributes: z.array(z.strictObject({ name: z.string(), type: z.string() })),
+              estimatedRows: z
+                .number()
+                .int()
+                .meta({ description: "The planner's estimate; -1 if never analysed." }),
+            }),
+          ),
+        }),
+      },
+    },
+  },
+  {
+    method: "get",
+    path: "/layers",
+    operationId: "listLayers",
+    tag: "Layers",
+    summary: "List layers",
+    description:
+      "Newest first. An admin sees every layer; any other user only the layers their role can read (D-085).",
+    auth: "user",
+    responses: {
+      200: {
+        description: "The layers.",
+        schema: z.strictObject({ layers: z.array(LayerWithAccessSchema) }),
+      },
+    },
+  },
+  {
+    method: "post",
+    path: "/layers",
+    operationId: "registerLayer",
+    tag: "Layers",
+    summary: "Register a PostGIS table",
+    description:
+      "Makes a layer from a table or view kartaCMS can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.",
+    auth: "admin",
+    body: RegisterBody,
+    bodyExamples: {
+      "A table": { schema: "public", table: "parks", title: "City parks" },
+      "A view without a primary key": {
+        schema: "planning",
+        table: "zoning_current",
+        geometryColumn: "geom",
+        primaryKey: "zone_id",
+      },
+    },
+    responses: { 201: { description: "The new layer.", schema: LayerBody } },
+    errors: [
+      {
+        status: 400,
+        code: "geometry_column_required",
+        when: "The table has more than one geometry column; `message` lists them.",
+      },
+      { status: 400, code: "geometry_column_not_found", when: "No such geometry column." },
+      {
+        status: 400,
+        code: "primary_key_required",
+        when: "A view, materialized view or foreign table without a valid `primaryKey`: name a column with unique values.",
+      },
+      {
+        status: 400,
+        code: "primary_key_mismatch",
+        when: "`primaryKey` is not the table's primary key; `message` names it.",
+      },
+      {
+        status: 404,
+        code: "table_not_found",
+        when: "No such table with a geometry column that kartaCMS can read.",
+      },
+      { status: 409, code: "already_registered", when: "The table is already a layer." },
+      { status: 422, code: "srid_unknown", when: "The geometry column has no SRID in its type." },
+      { status: 422, code: "composite_primary_key", when: "The primary key has several columns." },
+      {
+        status: 422,
+        code: "primary_key_missing",
+        when: "The table has no primary key; kartaCMS never adds one (rule 1).",
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:id",
+    operationId: "getLayer",
+    tag: "Layers",
+    summary: "Get a layer",
+    description: "A user who is not an admin gets 404 for a layer their role cannot read (D-085).",
+    auth: "user",
+    params: LAYER_ID,
+    responses: {
+      200: { description: "The layer.", schema: z.strictObject({ layer: LayerWithAccessSchema }) },
+    },
+    errors: [
+      { status: 404, code: "layer_not_found", when: "No such layer (admins)." },
+      { status: 404, code: "not_found", when: "No such layer, or one the caller cannot read." },
+    ],
+  },
+  {
+    method: "patch",
+    path: "/layers/:id",
+    operationId: "updateLayer",
+    tag: "Layers",
+    summary: "Change a layer",
+    description: [
+      "Changes the given fields only.",
+      "",
+      "- A new zoom range changes tile contents: it bumps the revision.",
+      "- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.",
+      "- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).",
+      "- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.",
+      "- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.",
+    ].join("\n"),
+    auth: "admin",
+    params: LAYER_ID,
+    body: UpdateBody,
+    responses: { 200: { description: "The changed layer.", schema: LayerBody } },
+    errors: [
+      strayRoles,
+      { status: 400, code: "invalid_title", when: "The title is empty." },
+      {
+        status: 400,
+        code: "invalid_zoom_range",
+        when: "Not 0 <= minZoom <= maxZoom <= 24.",
+      },
+      {
+        status: 400,
+        code: "invalid_cache_max_age",
+        when: "Not a whole number of seconds from 60 to 2,592,000.",
+      },
+      { status: 400, code: "use_publish", when: "`mode` is `published`." },
+      {
+        status: 400,
+        code: "mode_not_supported",
+        when: "`cached` for a layer that is not a vector layer from a table or an upload.",
+      },
+      {
+        status: 400,
+        code: "invalid_feature_id_column",
+        when: "The column cannot be the feature id; `message` lists those that can.",
+      },
+      {
+        status: 400,
+        code: "invalid_time_attribute",
+        when: "The attribute is not a registered date or timestamp.",
+      },
+      layerNotFound,
+      { ...rasterAlwaysPublished, when: "A mode change of an uploaded raster (D-105)." },
+      rowRulesPresent,
+    ],
+  },
+  {
+    method: "delete",
+    path: "/layers/:id",
+    operationId: "deleteLayer",
+    tag: "Layers",
+    summary: "Delete a layer",
+    description:
+      "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052).",
+    auth: "admin",
+    params: LAYER_ID,
+    responses: { 204: { description: "Deleted." } },
+    errors: [layerNotFound],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/feature-settings",
+    operationId: "getLayerFeatureSettings",
+    tag: "Layers",
+    summary: "Get feature id and time settings",
+    description: "The settings, with the columns that may be chosen for each (D-088, D-089).",
+    auth: "admin",
+    internal: true,
+    params: LAYER_ID,
+    responses: {
+      200: {
+        description: "The settings and their candidates.",
+        schema: z.strictObject({
+          featureIdColumn: z.string().nullable(),
+          timeAttribute: z.string().nullable(),
+          effectiveFeatureId: z.string().nullable(),
+          idCandidates: z.array(z.string()),
+          timeCandidates: z.array(z.string()),
+        }),
+      },
+    },
+    errors: [layerNotFound],
+  },
+  {
+    method: "post",
+    path: "/layers/:id/refresh",
+    operationId: "refreshLayer",
+    tag: "Layers",
+    summary: "Refresh a layer",
+    description:
+      "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after editing the data outside kartaCMS. A cached layer's old tiles are purged by a job.",
+    auth: "admin",
+    params: LAYER_ID,
+    responses: { 200: { description: "The layer, with its new revision.", schema: LayerBody } },
+    errors: [layerNotFound],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/cache",
+    operationId: "getLayerCache",
+    tag: "Layers",
+    summary: "Get tile cache statistics",
+    description: "Counted from the cache when asked (D-075).",
+    auth: "admin",
+    internal: true,
+    params: LAYER_ID,
+    responses: {
+      200: {
+        description: "The statistics.",
+        schema: z.strictObject({
+          cache: z.strictObject({
+            tiles: z.number().int().meta({ description: "Tiles of any revision." }),
+            bytes: z.number(),
+            currentTiles: z.number().int().meta({
+              description: "Tiles of the current revision still fresh; 0 unless cached.",
+            }),
+            oldest: Timestamp.nullable(),
+            newest: Timestamp.nullable(),
+            lastPurge: JobSchema.nullable(),
+          }),
+        }),
+      },
+    },
+    errors: [layerNotFound],
+  },
+  {
+    method: "delete",
+    path: "/layers/:id/cache",
+    operationId: "emptyLayerCache",
+    tag: "Layers",
+    summary: "Empty the tile cache",
+    description:
+      "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).",
+    auth: "admin",
+    params: LAYER_ID,
+    responses: { 202: { description: "The purge job.", schema: JobAccepted } },
+    errors: [layerNotFound, rasterAlwaysPublished],
+  },
+  {
+    method: "post",
+    path: "/layers/:id/publish",
+    operationId: "publishLayer",
+    tag: "Layers",
+    summary: "Publish a layer",
+    description:
+      "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.",
+    bodyOptional: true,
+    auth: "admin",
+    params: LAYER_ID,
+    body: PublishBody,
+    responses: { 202: { description: "The build job.", schema: JobAccepted } },
+    errors: [
+      strayRoles,
+      {
+        status: 400,
+        code: "invalid_max_zoom",
+        when: "`maxZoom` is outside the layer's zoom range, or above 16. Default: 14, within the range.",
+      },
+      {
+        status: 400,
+        code: "mode_not_supported",
+        when: "Not a vector layer from a table or an upload.",
+      },
+      layerNotFound,
+      rasterAlwaysPublished,
+      rowRulesPresent,
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/builds",
+    operationId: "listLayerBuilds",
+    tag: "Layers",
+    summary: "List a layer's builds",
+    description:
+      "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.",
+    auth: "admin",
+    params: LAYER_ID,
+    responses: {
+      200: {
+        description: "The builds.",
+        schema: z.strictObject({
+          builds: z.array(
+            z.strictObject({
+              id: Uuid,
+              format: z.enum(["pmtiles", "cog"]),
+              size: z
+                .number()
+                .meta({ description: "Bytes of the PMTiles file, or of a raster's COG." }),
+              tilesSize: z.number().nullable().meta({
+                description: "Bytes of a raster's display tiles; null for vector builds.",
+              }),
+              tileEncoding: z.enum(["image", "dem"]).nullable(),
+              encoding: DemEncodingJson.nullable(),
+              minZoom: z.number().int(),
+              maxZoom: z.number().int(),
+              bounds: z.array(z.number()).nullable(),
+              jobId: Uuid.nullable(),
+              createdAt: Timestamp,
+              supersededAt: Timestamp.nullable(),
+            }),
+          ),
+          currentBuildId: Uuid.nullable(),
+          activeJob: JobSchema.nullable(),
+        }),
+      },
+    },
+    errors: [layerNotFound],
+  },
+  {
+    method: "post",
+    path: "/layers/:id/reprocess",
+    operationId: "reprocessRaster",
+    tag: "Layers",
+    summary: "Reprocess an uploaded raster",
+    description:
+      "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.",
+    auth: "admin",
+    params: LAYER_ID,
+    body: ReprocessBody,
+    responses: { 202: { description: "The build job.", schema: JobAccepted } },
+    errors: [
+      {
+        status: 400,
+        code: "invalid_settings",
+        when: "The settings do not fit the raster; `problems` lists why.",
+      },
+      layerNotFound,
+      { status: 409, code: "not_raster", when: "Not an uploaded raster layer." },
+      { status: 409, code: "no_upload", when: "The raster's upload is gone." },
+      { status: 409, code: "build_active", when: "A build of the raster is queued or running." },
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/permissions",
+    operationId: "listLayerPermissions",
+    tag: "Layers",
+    summary: "List a layer's permissions",
+    description:
+      "The roles that may read the layer, by role name, and whether a row rule can be added now.",
+    auth: "admin",
+    params: LAYER_ID,
+    responses: {
+      200: {
+        description: "The permissions.",
+        schema: z.strictObject({
+          permissions: z.array(LayerPermissionSchema),
+          rowRules: z.strictObject({
+            allowed: z.boolean(),
+            reason: z.enum(["not_live", "public", "build_active", "not_vector"]).nullable().meta({
+              description: "Why a row rule cannot be added now; null when it can (D-043).",
+            }),
+          }),
+        }),
+      },
+    },
+    errors: [{ status: 404, code: "not_found", when: "No such layer." }],
+  },
+  {
+    method: "put",
+    path: "/layers/:id/permissions/:roleId",
+    operationId: "putLayerPermission",
+    tag: "Layers",
+    summary: "Let a role read a layer",
+    description:
+      "Gives the role read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
+    auth: "admin",
+    params: { ...LAYER_ID, roleId: "The role's id." },
+    body: PermissionBody,
+    responses: {
+      200: {
+        description: "The permission.",
+        schema: z.strictObject({ permission: LayerPermissionSchema }),
+      },
+    },
+    errors: [
+      {
+        status: 400,
+        code: "invalid_row_rule",
+        when: "The rule does not fit the layer's attributes; `errors` says why.",
+      },
+      { status: 404, code: "not_found", when: "No such layer or role." },
+      { status: 409, code: "admin_role", when: "The role is an admin role: it reads every layer." },
+      {
+        status: 409,
+        code: "row_rule_not_allowed",
+        when: "A row rule cannot be added now; `reason` says why, as in the list.",
+      },
+    ],
+  },
+  {
+    method: "delete",
+    path: "/layers/:id/permissions/:roleId",
+    operationId: "deleteLayerPermission",
+    tag: "Layers",
+    summary: "Stop a role reading a layer",
+    description: "Removes the role's read permission and, with it, its export permission.",
+    auth: "admin",
+    params: { ...LAYER_ID, roleId: "The role's id." },
+    responses: { 204: { description: "Removed, or there was none." } },
+    errors: [
+      { status: 404, code: "not_found", when: "No such layer, or the role id is not a UUID." },
+    ],
+  },
+];

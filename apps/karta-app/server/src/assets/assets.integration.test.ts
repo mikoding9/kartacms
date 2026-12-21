@@ -13,6 +13,7 @@ import { createJobService } from "../jobs/service.js";
 import { createStorage } from "../storage/storage.js";
 import type { Storage } from "../storage/types.js";
 import { type FakeQueue, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createFontService, type FontService } from "./fonts.js";
 import { createSpriteSetService, iconKey, type SpriteSetService } from "./sprites.js";
@@ -111,6 +112,8 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
   }
 
   it("has the seeded Default set, and creates, renames and deletes sets", async () => {
+    // The routes answer these service results as they are (src/routes/assets.ts).
+    expectDocumented("listSpriteSets", 200, { spriteSets: await sprites.list() });
     const [seeded] = await sprites.list();
     expect(seeded).toMatchObject({
       name: "Default",
@@ -124,12 +127,14 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     expect(await failure(sprites.remove(seeded?.id ?? ""))).toBe("409 sprite_set_is_default");
 
     const parks = await sprites.create("Parks & Gardens");
+    expectDocumented("createSpriteSet", 201, { spriteSet: parks });
     expect(parks).toMatchObject({ name: "Parks & Gardens", slug: "parks-gardens", built: false });
     expect(await failure(sprites.create("Parks & Gardens"))).toBe("409 sprite_set_name_taken");
     expect(await failure(sprites.create("Parks + Gardens"))).toBe("409 sprite_set_name_taken"); // same slug
     expect(await failure(sprites.create("Default"))).toBe("409 sprite_set_name_taken");
 
     const renamed = await sprites.rename(parks.id, "Green spaces");
+    expectDocumented("renameSpriteSet", 200, { spriteSet: renamed });
     expect(renamed).toMatchObject({ name: "Green spaces", slug: "parks-gardens" });
     expect(await failure(sprites.rename(parks.id, "Default"))).toBe("409 sprite_set_name_taken");
     expect((await sprites.list()).map((s) => s.name)).toEqual(["Default", "Green spaces"]);
@@ -150,6 +155,7 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
       undefined,
       null,
     );
+    expectDocumented("addSpriteIcons", 201, added);
     expect(added.icons.map((i) => i.name)).toEqual(["park-bench", "tree"]);
     expect(added.job).toMatchObject({ type: "sprite_build", status: "queued" });
     expect(queue.enqueued).toEqual([
@@ -246,16 +252,20 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
 
     const tree = added.icons[1]?.id ?? "";
     const renamed = await sprites.renameIcon(set.id, tree, "oak", null);
+    expectDocumented("renameSpriteIcon", 200, renamed);
     expect(renamed.icon.name).toBe("oak");
     expect(renamed.job.type).toBe("sprite_build");
     expect(await failure(sprites.renameIcon(set.id, tree, "park-bench", null))).toBe(
       "409 icon_name_taken",
     );
     const removed = await sprites.removeIcon(set.id, tree, null);
+    expectDocumented("deleteSpriteIcon", 200, removed);
     expect(removed.job.type).toBe("sprite_build");
     expect(await failure(sprites.removeIcon(set.id, tree, null))).toBe("404 icon_not_found");
 
-    const [listed] = (await sprites.list()).filter((s) => s.id === set.id);
+    const sets = await sprites.list();
+    expectDocumented("listSpriteSets", 200, { spriteSets: sets });
+    const [listed] = sets.filter((s) => s.id === set.id);
     expect(listed?.icons.map((i) => i.name)).toEqual(["bin_2", "park-bench"]);
     expect(listed?.job?.id).toBe(removed.job.id); // the latest build
   });
@@ -281,17 +291,18 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
       revision: 1,
       storagePrefix: `sprites/${set.id}/builds/b1`,
     });
-    const [json] = (await sprites.list()).filter((s) => s.id === set.id);
+    const builtSets = await sprites.list();
+    expectDocumented("listSpriteSets", 200, { spriteSets: builtSets });
+    const [json] = builtSets.filter((s) => s.id === set.id);
     expect(json).toMatchObject({ built: true, spriteUrl: `${PUB}/sprites/built/1/sprite` });
     // Sets without a build are not in the snapshot.
     expect(snapshot.spriteSets.some((x) => x.slug === "default")).toBe(false);
   });
 
   it("uploads fonts, starts glyph_build, and lists the bundled ones first", async () => {
-    const { font, job } = await fonts.upload(
-      { filename: "OpenSans-Semibold.ttf", bytes: ttf() },
-      null,
-    );
+    const uploaded = await fonts.upload({ filename: "OpenSans-Semibold.ttf", bytes: ttf() }, null);
+    expectDocumented("uploadFont", 201, uploaded);
+    const { font, job } = uploaded;
     expect(font).toMatchObject({
       name: null,
       builtIn: false,
@@ -307,6 +318,7 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     expect((await source?.bytes())?.byteLength).toBe(ttf().byteLength);
 
     const list = await fonts.list();
+    expectDocumented("listFonts", 200, { fonts: list });
     expect(list.map((f) => [f.name, f.builtIn, f.status])).toEqual([
       ["Noto Sans Bold", true, "ready"],
       ["Noto Sans Regular", true, "ready"],

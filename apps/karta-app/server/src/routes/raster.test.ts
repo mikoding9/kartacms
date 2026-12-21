@@ -9,6 +9,7 @@ import type { CachedLayer, CachedMap } from "../catalog/cache.js";
 import { mapTileset, rasterTileJson } from "../ogc/tileset.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
 import { noBundledGlyphs, snapshotOf, unusedService } from "../testing/catalog.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { buildArchive, rangedStore } from "../testing/pmtiles.js";
 import { liveTileService } from "../tiles/cached.js";
 import {
@@ -372,6 +373,7 @@ describe("data rasters on /pub (D-105)", () => {
     expect((await get("/pub/layers/dem/tilejson.json")).status).toBe(404);
     expect((await get("/pub/layers/aerial/tilejson.json")).status).toBe(404);
     const tj = await json(await get("/pub/layers/dem/tilejson.json?token=admin"));
+    expectDocumented("getDataRasterTileJson", 200, tj);
     expect(tj).toMatchObject({
       tilejson: "3.0.0",
       scheme: "xyz",

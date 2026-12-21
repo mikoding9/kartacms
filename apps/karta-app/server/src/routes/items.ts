@@ -1,5 +1,6 @@
 import type { RowRule } from "@karta/job-types/row-rule";
 import { type Context, Hono } from "hono";
+import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { CRS84, parseCrs } from "../data/crs.js";
@@ -174,5 +175,109 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
   return routes;
 }
 
-/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const itemDocs: RouteDoc[] = [];
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+/**
+ * The named parameters of the item list, for the description only: the
+ * handler reads the query itself (`parseFilters`, `parseLimit`), because the
+ * filters' names (`eq.<attr>`, `contains.<attr>`) depend on the layer.
+ */
+const ItemsQuery = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ITEMS_MAX_LIMIT)
+    .optional()
+    .meta({
+      description: `Rows per page, 1 to ${ITEMS_MAX_LIMIT}; ${ITEMS_DEFAULT_LIMIT} by default.`,
+    }),
+  cursor: z.string().optional().meta({ description: "`next` or `prev` of an earlier page." }),
+});
+
+const FILTERS =
+  "Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once; any other parameter is refused.";
+
+const queryErrors = [
+  {
+    status: 400,
+    code: "invalid_query",
+    when: "An unknown or repeated parameter, an unknown attribute, or a value that does not fit its type.",
+  },
+] as const;
+const notReadable = {
+  status: 404,
+  code: "not_found",
+  when: "No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
+} as const;
+
+export const itemDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/layers/:id/items",
+    operationId: "listLayerItems",
+    tag: "Items",
+    summary: "List a layer's rows",
+    description: `A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. ${FILTERS}`,
+    auth: "user",
+    internal: true,
+    params: { id: "The layer's id." },
+    query: ItemsQuery,
+    responses: {
+      200: {
+        description: "A page of rows.",
+        schema: z.strictObject({
+          rows: z.array(
+            z.strictObject({
+              id: z.union([z.string(), z.number()]).nullable().meta({
+                description: "The feature id; null when the layer has none.",
+              }),
+              properties: z.record(z.string(), z.unknown()),
+              geometryType: z.string().nullable(),
+              bbox: z
+                .tuple([z.number(), z.number(), z.number(), z.number()])
+                .nullable()
+                .meta({ description: "[west, south, east, north] in WGS84." }),
+            }),
+          ),
+          next: z.string().nullable().meta({ description: "The cursor of the next page." }),
+          prev: z.string().nullable().meta({ description: "The cursor of the previous page." }),
+          estimatedCount: z.number().int().nullable().meta({
+            description:
+              "PostgreSQL's estimate of the table's rows, unfiltered; null if never analysed.",
+          }),
+          featureId: z.string().nullable().meta({ description: "The feature id column." }),
+          elapsedMs: z.number().int(),
+        }),
+      },
+    },
+    errors: [
+      ...queryErrors,
+      { status: 400, code: "invalid_cursor", when: "The cursor is not valid for this layer." },
+      {
+        status: 400,
+        code: "offset_too_large",
+        when: "Paging went too deep in a layer without a feature id; narrow it with filters.",
+      },
+      notReadable,
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/items/count",
+    operationId: "countLayerItems",
+    tag: "Items",
+    summary: "Count a layer's rows",
+    description: `The exact count under the caller's row rule and the filters. ${FILTERS}`,
+    auth: "user",
+    internal: true,
+    params: { id: "The layer's id." },
+    responses: {
+      200: {
+        description: "The count.",
+        schema: z.strictObject({ count: z.number().int(), elapsedMs: z.number().int() }),
+      },
+    },
+    errors: [...queryErrors, notReadable],
+  },
+];

@@ -5,7 +5,7 @@ import { apiErrorResponse } from "../errors.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { REMOTE_PROTOCOLS, RemoteOptions, RemoteRuleSchema } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
-import { layerJson } from "./layers.js";
+import { layerJson, RemoteLayerSchema } from "./layers.js";
 
 const protocol = z
   .enum(REMOTE_PROTOCOLS as [string, ...string[]])
@@ -108,5 +108,194 @@ export function remoteRoutes(service: RemoteService): Hono<AuthEnv> {
   return routes;
 }
 
-/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const remoteDocs: RouteDoc[] = [];
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+/** `ProbeResult`: the test connection's outcome. */
+const ProbeResultSchema = z
+  .strictObject({
+    ok: z.boolean(),
+    status: z.number().int().optional().meta({ description: "The remote server's HTTP status." }),
+    contentType: z.string().optional(),
+    bytes: z.number().int().optional(),
+    ms: z.number().int().meta({ description: "How long it took, in milliseconds." }),
+    message: z.string().meta({ description: "What happened, for people." }),
+  })
+  .meta({ description: "The outcome of a test request to the source." });
+
+const WmsLayerSchema = z.strictObject({
+  name: z.string(),
+  title: z.string(),
+  styles: z.array(z.strictObject({ name: z.string(), title: z.string() })),
+  supports3857: z.boolean().meta({ description: "Offered in EPSG:3857 (Web Mercator)." }),
+  bounds: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(),
+});
+
+/** `Derived`: what the probe found, and what a layer would be created from. */
+const DerivedSchema = z.strictObject({
+  kind: z.enum(["raster", "vector"]),
+  urlTemplate: z.string(),
+  options: RemoteOptions,
+  layers: z.array(WmsLayerSchema).optional().meta({ description: "WMS: the service's layers." }),
+  formats: z.array(z.string()).optional().meta({ description: "WMS: its GetMap formats." }),
+  sourceLayers: z
+    .array(z.string())
+    .optional()
+    .meta({ description: "Vector sources: the source layers found." }),
+});
+
+const warnings = z.array(z.string()).meta({
+  description: "With the proxy off, a failed test is a warning, and the layer is saved anyway.",
+});
+
+const sourceErrors = [
+  {
+    status: 400,
+    code: "invalid_url",
+    when: "The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.",
+  },
+  {
+    status: 400,
+    code: "proxy_required",
+    when: "Header rules, query rules or a secret without the proxy.",
+  },
+  {
+    status: 400,
+    code: "invalid_rules",
+    when: "More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.",
+  },
+] as const;
+const layerErrors = [
+  ...sourceErrors,
+  {
+    status: 400,
+    code: "probe_failed",
+    when: "With the proxy on, the test connection failed; `probe` says how.",
+  },
+  {
+    status: 400,
+    code: "invalid_options",
+    when: "A WMS layer without `options.wmsLayers`, or a vector source without source layers.",
+  },
+  {
+    status: 409,
+    code: "secrets_key_missing",
+    when: "A secret is involved, and the server has no `KARTA_SECRETS_KEY`.",
+  },
+] as const;
+const secretUnreadable = {
+  status: 409,
+  code: "secret_unreadable",
+  when: "The stored secret cannot be decrypted with the current keys: set it again.",
+} as const;
+const notRemote = {
+  status: 400,
+  code: "not_remote",
+  when: "The layer is not a remote layer.",
+} as const;
+const layerNotFound = { status: 404, code: "layer_not_found", when: "No such layer." } as const;
+
+export const remoteDocs: RouteDoc[] = [
+  {
+    method: "post",
+    path: "/remote/probe",
+    operationId: "probeRemoteSource",
+    tag: "Remote sources",
+    summary: "Test a remote source",
+    description:
+      "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used.",
+    auth: "admin",
+    internal: true,
+    body: ProbeBody,
+    responses: {
+      200: {
+        description: "The outcome, and what was derived from the source.",
+        schema: z.strictObject({ probe: ProbeResultSchema, derived: DerivedSchema }),
+      },
+    },
+    errors: [
+      ...sourceErrors,
+      { ...notRemote, when: "`layerId` is not a remote layer." },
+      { ...layerNotFound, when: "No layer with the id in `layerId`." },
+      {
+        status: 409,
+        code: "secrets_key_missing",
+        when: "The stored secret is needed, and the server has no `KARTA_SECRETS_KEY`.",
+      },
+      secretUnreadable,
+    ],
+  },
+  {
+    method: "post",
+    path: "/layers/remote",
+    operationId: "createRemoteLayer",
+    tag: "Remote sources",
+    summary: "Add a remote layer",
+    description: [
+      "Tests the source, then makes a private layer from it, with a starting style (D-091).",
+      "",
+      "- With `proxy: true`, tiles go through kartaCMS, which adds the header and query rules and the secret (D-092). The test must pass.",
+      "- With the proxy off, browsers read the source directly; a failed test is only a warning.",
+      "- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.",
+    ].join("\n"),
+    auth: "admin",
+    body: CreateBody,
+    bodyExamples: {
+      "XYZ raster tiles": {
+        title: "OpenTopoMap",
+        protocol: "xyz",
+        url: "https://tile.opentopomap.org/{z}/{x}/{y}.png",
+        options: { maxZoom: 17, attribution: "© OpenTopoMap (CC-BY-SA)" },
+      },
+      "WMS through the proxy, with a key": {
+        title: "Land cover",
+        protocol: "wms",
+        url: "https://maps.example.org/wms",
+        options: { wmsLayers: ["landcover"] },
+        proxy: true,
+        queryRules: [{ name: "apikey", value: "{secret}" }],
+        secret: "s3cr3t-key",
+      },
+    },
+    responses: {
+      201: {
+        description: "The new layer, the test's outcome and any warnings.",
+        schema: z.strictObject({ layer: RemoteLayerSchema, probe: ProbeResultSchema, warnings }),
+      },
+    },
+    errors: [{ status: 400, code: "invalid_body", when: "The title is empty." }, ...layerErrors],
+  },
+  {
+    method: "patch",
+    path: "/layers/:id/remote",
+    operationId: "updateRemoteSource",
+    tag: "Remote sources",
+    summary: "Change a remote layer's source",
+    description:
+      "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.",
+    auth: "admin",
+    params: { id: "The layer's id." },
+    body: PatchBody,
+    responses: {
+      200: {
+        description: "The layer, the test's outcome, warnings, and what was removed.",
+        schema: z.strictObject({
+          layer: RemoteLayerSchema,
+          probe: ProbeResultSchema,
+          warnings,
+          removed: z.array(z.enum(["headerRules", "queryRules", "secret"])),
+        }),
+      },
+    },
+    errors: [
+      ...layerErrors,
+      notRemote,
+      {
+        status: 400,
+        code: "kind_changed",
+        when: "The source now gives vector tiles for a raster layer, or the reverse.",
+      },
+      layerNotFound,
+      secretUnreadable,
+    ],
+  },
+];

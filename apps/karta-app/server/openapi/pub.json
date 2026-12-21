@@ -37,6 +37,78 @@
     }
   ],
   "paths": {
+    "/fonts/{fontstack}/{file}": {
+      "get": {
+        "operationId": "getGlyphs",
+        "tags": [
+          "Sprites and glyphs"
+        ],
+        "summary": "A glyph range",
+        "description": "Glyphs of one range for a font stack (D-064): the first font of the stack that kartaCMS has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).",
+        "parameters": [
+          {
+            "name": "fontstack",
+            "in": "path",
+            "required": true,
+            "description": "Font names separated by commas, e.g. `Noto Sans Regular,Open Sans Regular`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "description": "`<start>-<end>.pbf`: a range of 256 code points, `0-255` to `65280-65535`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The glyphs, as a protocol buffer.",
+            "content": {
+              "application/x-protobuf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "`public, max-age=86400`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_range`: `file` is not a valid range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: No font of the stack is known, or the range is missing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/health": {
       "get": {
         "operationId": "pubHealth",
@@ -77,6 +149,946 @@
         "security": []
       }
     },
+    "/layers/{slug}/build.pmtiles": {
+      "get": {
+        "operationId": "getLayerPmtiles",
+        "tags": [
+          "Files"
+        ],
+        "summary": "A published layer's PMTiles file",
+        "description": "Checks access as for the layer's tiles, then redirects to a short-lived signed URL on the storage host (D-080); PMTiles clients then send their range requests there. The address stays the same across rebuilds. A layer with a row rule for the caller is refused: a file cannot be filtered (D-043). `HEAD` works too.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The layer's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "map",
+            "in": "query",
+            "required": false,
+            "description": "The slug of a map the layer is read through (D-071): a public map, or one the token is for, makes its layers readable. Tile URLs in the answer carry it on.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "To the file.",
+            "headers": {
+              "Location": {
+                "description": "The signed URL; valid for 300 seconds by default.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, max-age=60`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: No such layer, not published as PMTiles, or the caller cannot read the whole layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
+    "/layers/{slug}/style.json": {
+      "get": {
+        "operationId": "getLayerStyle",
+        "tags": [
+          "Styles"
+        ],
+        "summary": "A layer's style, ready to load",
+        "description": "A MapLibre style with the layer, in its default style or `?style=`, over a basemap: the default basemap, `?basemap=<id>`, or none with `?basemap=none`. Sprites and glyphs point to /pub. A basemap whose style cannot be fetched is left out (`karta:basemapStatus`).",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The layer's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "map",
+            "in": "query",
+            "required": false,
+            "description": "The slug of a map the layer is read through (D-071): a public map, or one the token is for, makes its layers readable. Tile URLs in the answer carry it on.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "style",
+            "in": "query",
+            "required": false,
+            "description": "A style id of the layer; by default the layer's default style.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "basemap",
+            "in": "query",
+            "required": false,
+            "description": "A basemap id, or `none` for no basemap. By default: see the route.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The style.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "number",
+                      "const": 8
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    },
+                    "layers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type"
+                        ],
+                        "additionalProperties": {}
+                      },
+                      "description": "The basemap's layers, then kartaCMS's, named `karta:<layer slug>:<style layer id>`."
+                    },
+                    "sprite": {
+                      "description": "The basemap's sprite, then one `karta-<slug>` entry per sprite set.",
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "url"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    "glyphs": {
+                      "description": "A vector basemap's own glyphs, otherwise kartaCMS's `/pub/fonts/…`.",
+                      "type": "string"
+                    },
+                    "center": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "zoom": {
+                      "type": "number"
+                    },
+                    "bearing": {
+                      "type": "number"
+                    },
+                    "pitch": {
+                      "type": "number"
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "properties": {
+                        "karta:basemap": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The basemap drawn; null for none."
+                        },
+                        "karta:basemapStatus": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "unavailable",
+                            "none"
+                          ],
+                          "description": "`unavailable`: the basemap's style could not be fetched and is left out."
+                        },
+                        "karta:fonts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Font-stack names usable in `text-font` with these glyphs."
+                        }
+                      },
+                      "required": [
+                        "karta:basemap",
+                        "karta:basemapStatus",
+                        "karta:fonts"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "name",
+                    "sources",
+                    "layers",
+                    "metadata"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "A strong hash of the document.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-cache` (public or private): revalidate with `If-None-Match`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Authorization`, when the answer depends on the caller.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The client's copy, named in `If-None-Match`, is current."
+          },
+          "400": {
+            "description": "`unknown_basemap`: No basemap with the `basemap` id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: No such layer, or the caller cannot read it.\n\n`style_not_found`: The layer has no style with the `style` id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
+    "/layers/{slug}/tilejson.json": {
+      "get": {
+        "operationId": "getDataRasterTileJson",
+        "tags": [
+          "Raster data"
+        ],
+        "summary": "A data raster's TileJSON",
+        "description": "For a raster layer whose values are encoded in RGB (D-105): its /pub tile URL, zooms, bounds and encoding. Other layers have their TileJSON on /ogc.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The layer's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "map",
+            "in": "query",
+            "required": false,
+            "description": "The slug of a map the layer is read through (D-071): a public map, or one the token is for, makes its layers readable. Tile URLs in the answer carry it on.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The TileJSON.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRasterTileJson"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "As for the layer's tiles.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: No such layer, not a data raster, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
+    "/layers/{slug}/tiles/{z}/{x}/{y}": {
+      "get": {
+        "operationId": "getPubLayerTile",
+        "tags": [
+          "Raster data"
+        ],
+        "summary": "A data raster's or proxied remote layer's tile",
+        "description": "- **Data raster** (D-105): a tile of the build's display tiles, PNG or WebP as the TileJSON's `format` says.\n- **Remote layer through the proxy** (D-092): the upstream tile, fetched with only these z/x/y; nothing else of the request goes upstream. A missing vector tile is 204, a missing raster tile 404.\n\nAccess is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown, unreadable, not served here and out of the zoom range all answer 404.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The layer's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "z",
+            "in": "path",
+            "required": true,
+            "description": "Zoom level.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x",
+            "in": "path",
+            "required": true,
+            "description": "Column.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "y",
+            "in": "path",
+            "required": true,
+            "description": "Row, from the top (XYZ).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "map",
+            "in": "query",
+            "required": false,
+            "description": "The slug of a map the layer is read through (D-071): a public map, or one the token is for, makes its layers readable. Tile URLs in the answer carry it on.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tile: an image for a raster, a Mapbox Vector Tile for a vector remote layer (possibly with `Content-Encoding: gzip`).",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "The tile's media type, e.g. `image/webp` or `application/vnd.mapbox-vector-tile`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "A hash of the tile, or the upstream's ETag.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "The layer's tile caching; for a remote tile, the upstream's max-age capped at a day.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "A proxied vector layer has no tile here."
+          },
+          "304": {
+            "description": "The client's copy, named in `If-None-Match`, is current."
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: No such tile or layer, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`upstream_error`: The remote server could not be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`upstream_busy`: The remote server is busy; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`upstream_timeout`: The remote server did not answer in time.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
+    "/maps/{slug}/style.json": {
+      "get": {
+        "operationId": "getMapStyle",
+        "tags": [
+          "Styles"
+        ],
+        "summary": "A map's style, ready to load",
+        "description": "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).\n\nA public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.\n\n`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The map's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "basemap",
+            "in": "query",
+            "required": false,
+            "description": "A basemap id, or `none` for no basemap. By default: see the route.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The style.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "number",
+                      "const": 8
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": {}
+                      }
+                    },
+                    "layers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type"
+                        ],
+                        "additionalProperties": {}
+                      },
+                      "description": "The basemap's layers, then kartaCMS's, named `karta:<layer slug>:<style layer id>`."
+                    },
+                    "sprite": {
+                      "description": "The basemap's sprite, then one `karta-<slug>` entry per sprite set.",
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "url": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "url"
+                            ]
+                          }
+                        }
+                      ]
+                    },
+                    "glyphs": {
+                      "description": "A vector basemap's own glyphs, otherwise kartaCMS's `/pub/fonts/…`.",
+                      "type": "string"
+                    },
+                    "center": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "zoom": {
+                      "type": "number"
+                    },
+                    "bearing": {
+                      "type": "number"
+                    },
+                    "pitch": {
+                      "type": "number"
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "properties": {
+                        "karta:basemap": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The basemap drawn; null for none."
+                        },
+                        "karta:basemapStatus": {
+                          "type": "string",
+                          "enum": [
+                            "ok",
+                            "unavailable",
+                            "none"
+                          ],
+                          "description": "`unavailable`: the basemap's style could not be fetched and is left out."
+                        },
+                        "karta:fonts": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Font-stack names usable in `text-font` with these glyphs."
+                        },
+                        "karta:map": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "karta:mapSlug": {
+                          "type": "string"
+                        },
+                        "karta:description": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "karta:visibility": {
+                          "type": "string",
+                          "enum": [
+                            "public",
+                            "private"
+                          ]
+                        },
+                        "karta:layers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "layerId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "slug": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "styleLayerIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "visible": {
+                                "type": "boolean"
+                              },
+                              "opacity": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "layerId",
+                              "slug",
+                              "title",
+                              "styleLayerIds",
+                              "visible",
+                              "opacity"
+                            ]
+                          },
+                          "description": "For a layer switcher: the style layers that make up each map layer, in order."
+                        }
+                      },
+                      "required": [
+                        "karta:basemap",
+                        "karta:basemapStatus",
+                        "karta:fonts",
+                        "karta:map",
+                        "karta:mapSlug",
+                        "karta:description",
+                        "karta:visibility",
+                        "karta:layers"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "name",
+                    "sources",
+                    "layers",
+                    "metadata"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "A strong hash of the document.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`no-cache` (public or private): revalidate with `If-None-Match`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Vary": {
+                "description": "`Authorization`, when the answer depends on the caller.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The client's copy, named in `If-None-Match`, is current."
+          },
+          "400": {
+            "description": "`unknown_basemap`: No basemap with the `basemap` id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: No such map, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
     "/openapi.json": {
       "get": {
         "operationId": "pubOpenApi",
@@ -103,10 +1115,266 @@
         },
         "security": []
       }
+    },
+    "/sprites/{slug}/{revision}/{file}": {
+      "get": {
+        "operationId": "getSprite",
+        "tags": [
+          "Sprites and glyphs"
+        ],
+        "summary": "A sprite sheet",
+        "description": "A file of a sprite set's current build (D-063). Sprites are public: no token is read (D-065). Styles name the current revision, which is cached for a year; another revision gets the current build, revalidated.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The sprite set's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "description": "The build revision, as in the style's sprite URL.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "description": "`sprite.json`, `sprite.png`, `sprite@2x.json` or `sprite@2x.png`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sheet (PNG) or its index (JSON).",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "`image/png` or `application/json`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "The stored file's ETag.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "Immutable for the current revision, `no-cache` otherwise.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The client's copy, named in `If-None-Match`, is current."
+          },
+          "404": {
+            "description": "`not_found`: No such set, file or revision, or the set is not built yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
     }
   },
   "components": {
-    "schemas": {},
-    "securitySchemes": {}
+    "schemas": {
+      "DataRasterTileJson": {
+        "type": "object",
+        "properties": {
+          "tilejson": {
+            "type": "string",
+            "const": "3.0.0"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "attribution": {
+            "type": "string"
+          },
+          "scheme": {
+            "type": "string",
+            "const": "xyz"
+          },
+          "tiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minzoom": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "maxzoom": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "bounds": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "center": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "items": false,
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "png",
+              "jpeg",
+              "webp",
+              "avif"
+            ]
+          },
+          "karta:tileEncoding": {
+            "type": "string",
+            "const": "dem"
+          },
+          "karta:encoding": {
+            "description": "value = (R × 65536 + G × 256 + B) × scale + offset; code 0 is nodata. The factors are MapLibre's `encoding: \"custom\"`.",
+            "type": "object",
+            "properties": {
+              "scale": {
+                "type": "number"
+              },
+              "offset": {
+                "type": "number"
+              },
+              "redFactor": {
+                "type": "number"
+              },
+              "greenFactor": {
+                "type": "number"
+              },
+              "blueFactor": {
+                "type": "number"
+              },
+              "baseShift": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "scale",
+              "offset",
+              "redFactor",
+              "greenFactor",
+              "blueFactor",
+              "baseShift"
+            ]
+          }
+        },
+        "required": [
+          "tilejson",
+          "name",
+          "scheme",
+          "tiles",
+          "minzoom",
+          "maxzoom",
+          "bounds",
+          "center",
+          "format"
+        ],
+        "description": "TileJSON 3.0.0 of a data raster, whose tiles encode values in RGB (D-103, D-105)."
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "A stable code, e.g. `invalid_body`."
+          },
+          "message": {
+            "description": "A plain sentence for people.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": {},
+        "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned."
+      }
+    },
+    "securitySchemes": {
+      "tileToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "A short-lived tile token from `POST /api/tile-tokens`, exchanged for a session or an API key (`Authorization: Bearer karta_…`). Public layers and maps need none."
+      },
+      "tileTokenQuery": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "token",
+        "description": "The tile token as `?token=`, for clients that cannot send headers."
+      },
+      "apiKeyQuery": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "api_key",
+        "description": "An API key as `?api_key=karta_…`, for clients that can set neither headers nor a token, such as QGIS. Prefer exchanging the key for a tile token."
+      }
+    }
   }
 }

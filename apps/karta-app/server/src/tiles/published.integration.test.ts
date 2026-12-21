@@ -14,6 +14,7 @@ import { pubRoutes } from "../routes/pub.js";
 import { createStorage } from "../storage/storage.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { type FakeQueue, fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { rangedStore } from "../testing/pmtiles.js";
 import { createTileService } from "./cached.js";
@@ -389,6 +390,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         [job.id],
       );
       let body = await list();
+      expectDocumented("listLayerBuilds", 200, body);
       expect(body.activeJob).toBeNull();
       expect(body.currentBuildId).toBe(uuid(10));
       expect(body.builds).toHaveLength(1);

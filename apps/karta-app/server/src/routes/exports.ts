@@ -2,8 +2,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
-import { EXPORT_FORMATS, type ExportService } from "../exports/service.js";
+import { EXPORT_FORMATS, type ExportService, MAX_UNFINISHED_EXPORTS } from "../exports/service.js";
+import { JOB_STATUSES } from "../jobs/service.js";
+import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
+import { RowRuleJson } from "./layers.js";
 
 const finite = z.number().refine(Number.isFinite, "must be a finite number");
 
@@ -36,6 +39,20 @@ const ExportBody = z.strictObject({
 /** The estimate takes the same body; only the filters count. */
 const EstimateBody = ExportBody.partial({ format: true });
 
+/** Only `exact=true` counts; any other value is false. */
+const EstimateQuery = z.object({
+  exact: z.string().optional().meta({
+    description: "`true`: count the rows exactly as well, under the statement timeout.",
+  }),
+});
+
+/** Only `all=true` counts; any other value is false. */
+const ListQuery = z.object({
+  all: z.string().optional().meta({
+    description: "`true`: everyone's exports (admins only; ignored for others).",
+  }),
+});
+
 async function parse<T>(schema: z.ZodType<T>, c: { req: { text(): Promise<string> } }) {
   const text = await c.req.text();
   let raw: unknown;
@@ -65,7 +82,7 @@ export function exportRoutes(exports: ExportService): Hono<AuthEnv> {
 
   routes.post("/layers/:id/exports/estimate", async (c) => {
     const body = await parse(EstimateBody, c);
-    const exact = c.req.query("exact") === "true";
+    const exact = EstimateQuery.parse(c.req.query()).exact === "true";
     return c.json(await exports.estimate(c.var.user, c.req.param("id"), withoutNulls(body), exact));
   });
 
@@ -88,9 +105,10 @@ export function exportRoutes(exports: ExportService): Hono<AuthEnv> {
     return c.redirect(url, 302);
   });
 
-  routes.get("/exports", async (c) =>
-    c.json({ exports: await exports.list(c.var.user, { all: c.req.query("all") === "true" }) }),
-  );
+  routes.get("/exports", async (c) => {
+    const all = ListQuery.parse(c.req.query()).all === "true";
+    return c.json({ exports: await exports.list(c.var.user, { all }) });
+  });
 
   routes.get("/exports/:id", async (c) =>
     c.json({ export: await exports.get(c.var.user, c.req.param("id")) }),
@@ -115,5 +133,286 @@ export function exportRoutes(exports: ExportService): Hono<AuthEnv> {
   return routes;
 }
 
-/** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const exportDocs: RouteDoc[] = [];
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+/** An export as the API returns it (`ExportJson`). */
+export const ExportSchema = named(
+  "Export",
+  "A layer written to a file by a job (D-097 to D-100). It expires after a while; the file is then deleted.",
+  z.strictObject({
+    id: Uuid,
+    layer: z
+      .strictObject({ id: Uuid, slug: z.string(), title: z.string() })
+      .nullable()
+      .meta({ description: "Null once the layer is deleted." }),
+    format: z.enum(EXPORT_FORMATS),
+    crs: z.string().meta({ description: "`EPSG:<code>`." }),
+    filters: RowRuleJson.nullable().meta({ description: "The request's filters, as a rule." }),
+    filtersText: z.string().nullable().meta({ description: "The filters in plain words." }),
+    attributes: z.array(z.string()).nullable().meta({ description: "Null: all of them." }),
+    filename: z.string(),
+    sizeBytes: z.number().int().nullable(),
+    featureCount: z.number().int().nullable(),
+    status: z.enum(JOB_STATUSES).meta({ description: "Its job's status." }),
+    progress: z.number().meta({ description: "From 0 to 1." }),
+    error: z.string().nullable(),
+    jobId: Uuid.nullable(),
+    requestedBy: z
+      .strictObject({ id: Uuid, name: z.string() })
+      .nullable()
+      .meta({ description: "Null once the user is deleted." }),
+    createdAt: Timestamp,
+    expiresAt: Timestamp,
+    stale: z.boolean().meta({ description: "The layer's data changed since the export was made." }),
+    downloadable: z.boolean().meta({ description: "The caller can download it now." }),
+  }),
+);
+
+const ExportBodySchema = z.strictObject({ export: ExportSchema });
+const LAYER_ID = { id: "The layer's id." };
+const EXPORT_ID = { id: "The export's id." };
+const layerNotFound = {
+  status: 404,
+  code: "not_found",
+  when: "No such layer, or one the caller cannot read (D-085).",
+} as const;
+const exportNotFound = {
+  status: 404,
+  code: "not_found",
+  when: "No such export that has not expired, or another user's (admins: any).",
+} as const;
+const notAllowed = {
+  status: 403,
+  code: "export_not_allowed",
+  when: "The caller's role may read the layer but not export it (D-099).",
+} as const;
+const redirect = (what: string) => ({
+  302: {
+    description: `A redirect to a short-lived signed URL of ${what}. Never cached: each request checks the rights again (D-100).`,
+    headers: { Location: "The signed storage URL." },
+  },
+});
+const exportErrors = [
+  {
+    status: 400,
+    code: "invalid_filters",
+    when: "A filter or the area does not fit the layer; `errors` says why.",
+  },
+  notAllowed,
+  layerNotFound,
+  {
+    status: 409,
+    code: "use_cog_download",
+    when: "A raster layer: download its Cloud-Optimized GeoTIFF from `address` instead (D-105).",
+  },
+  {
+    status: 409,
+    code: "not_exportable",
+    when: "Not a vector layer from a table or an upload.",
+  },
+] as const;
+
+export const exportDocs: RouteDoc[] = [
+  {
+    method: "post",
+    path: "/layers/:id/exports/estimate",
+    operationId: "estimateExport",
+    tag: "Exports",
+    summary: "Estimate an export's size",
+    description:
+      "The planner's estimate of the rows an export with these filters would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.",
+    bodyOptional: true,
+    lenientQuery: true,
+    auth: "user",
+    internal: true,
+    params: LAYER_ID,
+    query: EstimateQuery,
+    body: EstimateBody,
+    responses: {
+      200: {
+        description: "The estimate, the limit, and the systems offered.",
+        schema: z.strictObject({
+          estimated: z.number().int().nullable().meta({ description: "Null when there is none." }),
+          exact: z.number().int().optional().meta({ description: "With `exact=true`." }),
+          limit: z.number().int().meta({ description: "The most features an export may hold." }),
+          extraCrs: z
+            .array(z.string())
+            .meta({ description: "The extra systems besides WGS84, as `EPSG:<code>`." }),
+        }),
+      },
+    },
+    errors: [
+      ...exportErrors,
+      {
+        status: 503,
+        code: "count_timed_out",
+        when: "The exact count took too long; `estimated` and `limit` are in the answer.",
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/layers/:id/exports",
+    operationId: "createExport",
+    tag: "Exports",
+    summary: "Export a layer",
+    description: [
+      "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filters and attributes asked for.",
+      "",
+      "- Any signed-in user may export a public layer; otherwise their role needs the export permission.",
+      "- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.",
+      `- At most ${MAX_UNFINISHED_EXPORTS} of a user's exports may be unfinished at once.`,
+      "- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
+    ].join("\n"),
+    auth: "user",
+    params: LAYER_ID,
+    body: ExportBody,
+    bodyExamples: {
+      "Parcels in an area, as GeoPackage": {
+        format: "gpkg",
+        crs: "EPSG:3857",
+        attributes: ["parcel_id", "owner_type", "area_m2"],
+        area: { bbox: [4.85, 52.33, 4.95, 52.4] },
+        filters: [{ attribute: "owner_type", op: "eq", value: "municipal" }],
+      },
+      "Everything, as GeoJSON": { format: "geojson" },
+    },
+    responses: { 202: { description: "The export, queued.", schema: ExportBodySchema } },
+    errors: [
+      ...exportErrors,
+      {
+        status: 400,
+        code: "invalid_crs",
+        when: "`crs` is not `EPSG:<code>`, or not a system PostGIS knows.",
+      },
+      {
+        status: 400,
+        code: "invalid_attributes",
+        when: "An attribute is not registered on the layer; `attributes` lists them.",
+      },
+      {
+        status: 409,
+        code: "too_many_exports",
+        when: `The caller already has ${MAX_UNFINISHED_EXPORTS} unfinished exports.`,
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/upload/download",
+    operationId: "downloadLayerUpload",
+    tag: "Exports",
+    summary: "Download an uploaded layer's original file",
+    description: "The file as it was uploaded (D-101).",
+    auth: "admin",
+    params: LAYER_ID,
+    responses: redirect("the original file"),
+    errors: [
+      { status: 404, code: "not_found", when: "No such layer." },
+      {
+        status: 404,
+        code: "no_original_file",
+        when: "Not an uploaded layer, or its file is gone.",
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/cog/download",
+    operationId: "downloadRasterCog",
+    tag: "Exports",
+    summary: "Download a raster as a Cloud-Optimized GeoTIFF",
+    description:
+      "An uploaded raster's current build, named `<slug>.tif` (D-105). For anyone who may export the layer.",
+    auth: "user",
+    params: LAYER_ID,
+    responses: redirect("the COG"),
+    errors: [
+      notAllowed,
+      layerNotFound,
+      { status: 404, code: "no_cog", when: "Not an uploaded raster with a build." },
+    ],
+  },
+  {
+    method: "get",
+    path: "/exports",
+    operationId: "listExports",
+    tag: "Exports",
+    summary: "List exports",
+    description:
+      "The caller's exports that have not expired, newest first, at most 200. An admin with `all=true` sees everyone's.",
+    lenientQuery: true,
+    auth: "user",
+    query: ListQuery,
+    responses: {
+      200: {
+        description: "The exports.",
+        schema: z.strictObject({ exports: z.array(ExportSchema) }),
+      },
+    },
+  },
+  {
+    method: "get",
+    path: "/exports/:id",
+    operationId: "getExport",
+    tag: "Exports",
+    summary: "Get an export",
+    auth: "user",
+    params: EXPORT_ID,
+    responses: { 200: { description: "The export.", schema: ExportBodySchema } },
+    errors: [exportNotFound],
+  },
+  {
+    method: "post",
+    path: "/exports/:id/cancel",
+    operationId: "cancelExport",
+    tag: "Exports",
+    summary: "Cancel an export",
+    auth: "user",
+    params: EXPORT_ID,
+    responses: { 200: { description: "The cancelled export.", schema: ExportBodySchema } },
+    errors: [
+      exportNotFound,
+      {
+        status: 409,
+        code: "export_not_cancellable",
+        when: "The export is not queued or running.",
+      },
+    ],
+  },
+  {
+    method: "delete",
+    path: "/exports/:id",
+    operationId: "deleteExport",
+    tag: "Exports",
+    summary: "Delete an export",
+    description:
+      "Ends downloads at once: the export expires now, and cleanup deletes the file. An unfinished one is cancelled.",
+    auth: "user",
+    params: EXPORT_ID,
+    responses: { 204: { description: "Deleted." } },
+    errors: [exportNotFound],
+  },
+  {
+    method: "get",
+    path: "/exports/:id/download",
+    operationId: "downloadExport",
+    tag: "Exports",
+    summary: "Download an export",
+    description:
+      "Checks again that the caller may export the layer: a role that lost the permission cannot download (D-100).",
+    auth: "user",
+    params: EXPORT_ID,
+    responses: redirect("the file, named as `filename`"),
+    errors: [
+      notAllowed,
+      {
+        status: 404,
+        code: "not_found",
+        when: "No such export of the caller's (admins: any), or its layer or user is gone.",
+      },
+      { status: 404, code: "export_not_ready", when: "The export has no file yet." },
+      { status: 410, code: "export_expired", when: "The export expired or was deleted." },
+    ],
+  },
+];

@@ -16,6 +16,7 @@ import { createPermissionService } from "../permissions/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -362,6 +363,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       const res = await api("GET", `/layers/${ids.places}/items?limit=10`);
       expect(res.status).toBe(200);
       const body = await json(res);
+      expectDocumented("listLayerItems", 200, body);
       expect(body.rows).toHaveLength(10);
       expect(body.rows[0]).toMatchObject({ id: 1, geometryType: "Point" });
       expect(body.rows[0].bbox).toHaveLength(4);
@@ -374,6 +376,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         await api("GET", `/layers/${ids.places}/items?limit=10&cursor=${body.next}`),
       );
       expect(second.rows[0].id).toBe(11);
+      expectDocumented("listLayerItems", 200, second);
     });
 
     it("filters with eq and contains, and counts", async () => {
@@ -387,6 +390,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         await api("GET", `/layers/${ids.places}/items/count?contains.name=ace%202`),
       );
       expect(count).toMatchObject({ count: 7 });
+      expectDocumented("countLayerItems", 200, count);
       expect(typeof count.elapsedMs).toBe("number");
     });
 
@@ -426,6 +430,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       const res = await api("GET", `/layers/${ids.places}/feature-settings`);
       expect(res.status).toBe(200);
       const body = await json(res);
+      expectDocumented("getLayerFeatureSettings", 200, body);
       expect(body).toMatchObject({ featureIdColumn: null, effectiveFeatureId: "id" });
       expect(body.idCandidates).toEqual(expect.arrayContaining(["id", "code"]));
       expect(body.timeCandidates).toEqual(["seen"]);
@@ -462,7 +467,9 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       );
       const res = await api("PATCH", `/layers/${ids.places}`, { featureIdColumn: "code" });
       expect(res.status).toBe(200);
-      const layer = (await json(res)).layer;
+      const changed = await json(res);
+      expectDocumented("updateLayer", 200, changed);
+      const layer = changed.layer;
       expect(layer).toMatchObject({ featureIdColumn: "code", effectiveFeatureId: "code" });
       const after = await testDb.query(
         "superuser",

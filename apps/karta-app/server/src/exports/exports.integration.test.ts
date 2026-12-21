@@ -18,6 +18,7 @@ import { createLayerRegistry } from "../registry/layers.js";
 import { apiRoutes } from "../routes/api.js";
 import { unusedService } from "../testing/catalog.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createExportService } from "./service.js";
@@ -225,6 +226,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
 
     it("shows canExport in the layer JSON for the caller", async () => {
       const mine = await json(await api("GET", "/layers", undefined, "vic"));
+      expectDocumented("listLayers", 200, mine);
       const byId = new Map(
         mine.layers.map((l: { id: string; access: string; canExport: boolean }) => [l.id, l]),
       );
@@ -253,6 +255,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         await api("POST", `/layers/${ids.places}/exports/estimate`, {}, "ada"),
       );
       expect(whole).toEqual({ estimated: 4, limit: 1000, extraCrs: [] });
+      expectDocumented("estimateExport", 200, whole);
       const res = await api(
         "POST",
         `/layers/${ids.places}/exports/estimate?exact=true`,
@@ -261,6 +264,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       );
       expect(res.status).toBe(200);
       const body = await json(res);
+      expectDocumented("estimateExport", 200, body);
       expect(body.exact).toBe(1);
       expect(typeof body.estimated).toBe("number");
       const ruled = await json(
@@ -325,7 +329,9 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         "vic",
       );
       expect(res.status).toBe(202);
-      const created = (await json(res)).export;
+      const answer = await json(res);
+      expectDocumented("createExport", 202, answer);
+      const created = answer.export;
       const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
       expect(created).toMatchObject({
         layer: { id: ids.places, slug: "places" },
@@ -399,7 +405,9 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
     });
 
     it("lists one's own, and everyone's for admins with the requester", async () => {
-      const mine = (await json(await api("GET", "/exports", undefined, "vic"))).exports;
+      const listed = await json(await api("GET", "/exports", undefined, "vic"));
+      expectDocumented("listExports", 200, listed);
+      const mine = listed.exports;
       expect(mine.length).toBeGreaterThan(0);
       expect(
         mine.every((e: { requestedBy: { name: string } }) => e.requestedBy.name === "Vic"),
@@ -408,7 +416,9 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       // ?all=true is for admins only; others still get their own.
       const notAll = (await json(await api("GET", "/exports?all=true", undefined, "vic"))).exports;
       expect(notAll).toHaveLength(mine.length);
-      const all = (await json(await api("GET", "/exports?all=true"))).exports;
+      const everyone = await json(await api("GET", "/exports?all=true"));
+      expectDocumented("listExports", 200, everyone);
+      const all = everyone.exports;
       const names = new Set(all.map((e: { requestedBy: { name: string } }) => e.requestedBy.name));
       expect(names).toEqual(new Set(["Ada", "Vic", "Val"]));
       const adminsOwn = (await json(await api("GET", "/exports"))).exports;
@@ -435,7 +445,9 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         "404 export_not_ready",
       );
       await finishAll();
-      const got = (await json(await api("GET", `/exports/${exportId}`, undefined, "vic"))).export;
+      const read = await json(await api("GET", `/exports/${exportId}`, undefined, "vic"));
+      expectDocumented("getExport", 200, read);
+      const got = read.export;
       expect(got).toMatchObject({ status: "succeeded", progress: 100, downloadable: true });
       const res = await api("GET", `/exports/${exportId}/download`, undefined, "vic");
       expect(res.status).toBe(302);
@@ -475,7 +487,9 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       ).export;
       const res = await api("POST", `/exports/${created.id}/cancel`, undefined, "vic");
       expect(res.status).toBe(200);
-      expect((await json(res)).export.status).toBe("cancelled");
+      const cancelled = await json(res);
+      expectDocumented("cancelExport", 200, cancelled);
+      expect(cancelled.export.status).toBe("cancelled");
       expect(
         await error(await api("POST", `/exports/${created.id}/cancel`, undefined, "vic")),
       ).toBe("409 export_not_cancellable");

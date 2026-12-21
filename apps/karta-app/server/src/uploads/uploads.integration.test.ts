@@ -5,7 +5,11 @@ import { ApiError } from "../errors.js";
 import { createJobService, type JobService } from "../jobs/service.js";
 import { createLayerRegistry, type LayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
+import { jobRoutes } from "../routes/jobs.js";
+import { uploadRoutes } from "../routes/uploads.js";
+import { asUser, testUser } from "../testing/as-user.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createUploadService, type UploadService } from "./service.js";
 
@@ -277,5 +281,82 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     expect(queue.enqueued).toHaveLength(1);
     const still = await testDb.query("superuser", "select to_regclass('public.mine') as t");
     expect(still.rows[0].t).not.toBeNull();
+  });
+
+  it("answers the upload and job API as the reference describes (D-109)", async () => {
+    const { rows } = await testDb.query(
+      "superuser",
+      `insert into karta.users (name, email, role_id)
+       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
+       returning id, role_id`,
+    );
+    const api = asUser(
+      testUser({ id: rows[0].id, roleId: rows[0].role_id }),
+      uploadRoutes(uploads),
+      jobRoutes(jobs),
+    );
+    expectDocumented("getUploadSettings", 200, (await api("/uploads/settings")).body);
+
+    const single = await api("/uploads", "POST", {
+      filename: "lakes.gpkg",
+      size: 10,
+      contentType: "application/geopackage+sqlite3",
+    });
+    expect(single.status).toBe(201);
+    expectDocumented("createUpload", 201, single.body);
+    const singleId = (single.body as { upload: { id: string } }).upload.id;
+
+    const multi = await api("/uploads", "POST", {
+      filename: "big.fgb",
+      size: 100 * MiB,
+      contentType: "",
+    });
+    expect(multi.status).toBe(201);
+    expectDocumented("createUpload", 201, multi.body);
+    const multiId = (multi.body as { upload: { id: string } }).upload.id;
+    const parts = await api(`/uploads/${multiId}/parts`, "POST", { partNumbers: [1, 2] });
+    expect(parts.status).toBe(200);
+    expectDocumented("signUploadParts", 200, parts.body);
+    const aborted = await api(`/uploads/${multiId}/abort`, "POST");
+    expect(aborted.status).toBe(200);
+    expectDocumented("abortUpload", 200, aborted.body);
+
+    const { rows: keys } = await testDb.query(
+      "superuser",
+      "select storage_key from karta.uploads where id = $1",
+      [singleId],
+    );
+    storage.objects.set(keys[0].storage_key, 10);
+    const completed = await api(`/uploads/${singleId}/complete`, "POST");
+    expect(completed.status).toBe(200);
+    expectDocumented("completeUpload", 200, completed.body);
+    const jobId = (completed.body as { job: { id: string } }).job.id;
+
+    // A layer made from the upload, as the worker registers it.
+    await testDb.query(
+      "karta_worker",
+      `create table karta_data.lakes_cd34 (karta_fid bigint primary key,
+         geom geometry(MultiPolygon, 4326));
+       grant select on karta_data.lakes_cd34 to karta_app`,
+    );
+    await testDb.query(
+      "karta_worker",
+      `select karta.register_layer('upload', 'karta_data', 'lakes_cd34', 'geom', null,
+         'Lakes', $1::jsonb, $2)`,
+      [JSON.stringify(allStartingStyles()), singleId],
+    );
+    const one = await api(`/uploads/${singleId}`);
+    expect((one.body as { layers: unknown[] }).layers).toHaveLength(1);
+    expectDocumented("getUpload", 200, one.body);
+    expectDocumented("listUploads", 200, (await api("/uploads")).body);
+
+    expectDocumented("listJobs", 200, (await api("/jobs?maintenance=true&limit=10")).body);
+    expectDocumented("getJob", 200, (await api(`/jobs/${jobId}`)).body);
+    const cancelled = await api(`/jobs/${jobId}/cancel`, "POST");
+    expect(cancelled.status).toBe(200);
+    expectDocumented("cancelJob", 200, cancelled.body);
+    const retried = await api(`/jobs/${jobId}/retry`, "POST");
+    expect(retried.status).toBe(200);
+    expectDocumented("retryJob", 200, retried.body);
   });
 });
