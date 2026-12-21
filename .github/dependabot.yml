@@ -10,6 +10,8 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
+  # Dependabot's uv may lag the version pyproject.toml requires; its uv jobs
+  # fail until it catches up, and Python security alerts still arrive.
   - package-ecosystem: uv
     directory: /
     schedule: { interval: weekly, day: monday }
@@ -32,3 +34,5 @@ updates:
   - package-ecosystem: docker-compose
     directory: /
     schedule: { interval: weekly, day: monday }
+    ignore:
+      - dependency-name: "kartacms/*" # built here, not pulled from a registry
