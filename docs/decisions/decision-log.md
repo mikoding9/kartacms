@@ -377,3 +377,46 @@ Reason: file bytes never pass through `karta-app`, and the limits keep one uploa
 - Re-ingest (replacing a layer's data from a new file) is left for a later milestone. The ingest payload can already carry a target layer.
 
 Reason: the `jobs` table is the source of truth (rule 8), so it must exist before any work starts. An outbox with a sweeper is more robust, but enqueueing right after commit is enough at this scale.
+
+## Decisions from the Milestone 3 plan
+
+<a id="d-062"></a>
+**D-062. Styles are edited visually for the common cases and as JSON for the rest. A layer can have several styles. Extends [D-023](#d-023) and [D-027](#d-027).**
+- The visual editor covers a simple style, categories by attribute value, graduated classes on a numeric attribute (equal interval or quantile), labels from an attribute, and icons for points. It keeps its settings in the style's `metadata["karta:editor"]` and writes the MapLibre layers from them.
+- Anything else (expressions, zoom-dependent values, several rules) is written in the JSON editor. A JSON edit removes the editor settings, and that style stays JSON-only, with a notice.
+- A layer can have several styles: create, duplicate, rename, delete and choose the default. The default cannot be deleted. Maps choosing a style come with maps.
+- A style change does not bump the layer revision: tiles do not change ([D-051](#d-051)). The style documents change, and the catalog NOTIFY carries it.
+- Editing styles is an admin action, like every change ([D-045](#d-045)), until roles and permissions arrive.
+
+Reason: most layers need a colour, a few categories or classes and a label; a form does that without knowing MapLibre. The JSON editor keeps everything else possible without the form having to cover it.
+
+<a id="d-063"></a>
+**D-063. Icons are uploaded as SVG into sprite sets; the worker builds the sprite sheets. Extends [D-024](#d-024).**
+- Several sprite sets; an empty "Default" set is seeded. In an assembled style each set is its own MapLibre sprite entry, `karta-<set>`, so an icon is referred to as `karta-<set>:<icon>`. A vector basemap's own sprite becomes the entry `default`.
+- An SVG is at most 256 KB. Scripts, `foreignObject`, event handlers and external references are refused. Icons pass through `karta-app`, which checks them, rather than straight to storage: they are small, and the check needs the bytes.
+- The raw SVG is never served publicly; only the built sheets are. Each change starts a `sprite_build` job; spreet writes 1x and 2x sheets under a new, never-reused key (rule 7).
+
+Reason: SVG can carry script, and a sprite sheet is what map clients need anyway.
+
+<a id="d-064"></a>
+**D-064. Glyphs: three bundled fonts built with the image, uploaded fonts built by the worker, both served through `/pub`. Extends [D-025](#d-025).**
+- Bundled: Noto Sans Regular, Bold and Italic (SIL Open Font License), downloaded at build time and pinned by checksum, turned into glyph PBFs in a build stage of the `karta-app` image. Development builds them once into a gitignored folder.
+- Uploaded fonts (TTF or OTF, at most 20 MB, through `karta-app`) start a `glyph_build` job with build_pbf_glyphs. The font's name comes from the file.
+- For a font stack such as `Noto Sans Regular,Arial Unicode MS Regular`, the first font kartaCMS has is served; stacks are not merged.
+- A vector basemap keeps its own glyphs ([D-028](#d-028)). kartaCMS's glyphs are used with a raster basemap or none.
+
+Reason: labels must work on a fresh install with no third-party service, and the fonts must be ones anyone may redistribute.
+
+<a id="d-065"></a>
+**D-065. Sprites and glyphs are streamed through `/pub`, not redirected to storage.**
+- Sprite URLs carry the set's revision, and those responses are cached as immutable. Glyphs are cached for a day.
+- They are public: icons and fonts are not data.
+
+Reason: a shared map can be shown on any website. A redirect to storage would need bucket CORS for every such origin, and kartaCMS never manages bucket settings (rule 5).
+
+<a id="d-066"></a>
+**D-066. Styles are also available read-only through `/ogc`, shaped like the OGC API Styles draft.**
+- `collections/{id}/styles` lists a layer's styles, and `collections/{id}/styles/{styleId}?f=mapbox` returns one as a MapLibre style, with no basemap.
+- Creating and editing styles through `/ogc` is not offered.
+
+Reason: OGC clients can discover a layer's styles in a standard shape, at little cost. Writing through OGC would duplicate the admin API.

@@ -26,9 +26,20 @@ Signed uploads, the job record, Hatchet, and the vector ingest task into `karta_
 8. Admin panel: upload a file, and Activity › Jobs and Uploads.
 9. Ingest tests inside the worker image in CI; the prod smoke test covers an upload.
 
+## Milestone 3: styles, sprites and glyphs
+
+Style a layer with a live preview, and serve the styles, icons and fonts to any MapLibre client (D-062 to D-066).
+
+1. The style API: several styles per layer, checked against the MapLibre style spec; attribute values and class breaks for the editor.
+2. Sprite sets and SVG icons, built into sheets by the worker with spreet.
+3. Glyphs: three bundled Noto Sans fonts, and uploaded fonts built by the worker.
+4. Sprites and glyphs in the assembled styles, streamed through `/pub`.
+5. Read-only styles on `/ogc`, shaped like the OGC API Styles draft.
+6. Admin panel: the visual and JSON style editor with live preview; Assets › Icons and Fonts.
+7. CI and the prod smoke test cover sprites and glyphs.
+
 ## Then, in rough order
 
-- Styles and the style editor; sprites and glyphs.
 - Maps, basemaps and the map editor.
 - Sharing, API keys (including on the tile path) and the public viewer.
 - The cached mode with its maximum age, and the purge task.

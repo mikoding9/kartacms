@@ -74,9 +74,9 @@ The layer preview uses the same assembly with the default basemap and one layer.
 
 | Table | Key columns |
 |---|---|
-| `sprite_sets` | id, name, storage_key, revision |
-| `icons` | id, sprite_set_id → sprite_sets, name, storage_key (SVG) |
-| `fonts` | id, family, storage_prefix, built_in |
+| `sprite_sets` | id, name, slug, storage_prefix of the current build (nullable), revision (bumped by each build), created time. "Default" is seeded (D-063) |
+| `icons` | id, sprite_set_id → sprite_sets, name (unique in its set), storage_key (the checked SVG, never served publicly) |
+| `fonts` | id, name (the font-stack name, from the file; unique), status (pending, ready, failed), error, source_key (the uploaded TTF or OTF), storage_prefix of the built glyphs. Uploaded fonts only: the three bundled fonts ship with the image (D-064) |
 
 ## Operations
 
