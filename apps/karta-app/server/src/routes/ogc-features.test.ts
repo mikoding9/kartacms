@@ -374,7 +374,10 @@ describe("items", () => {
     expect(calls.at(-1)?.bbox?.box).toEqual([170, -10, -170, 10]);
     expect((await get("/collections/roads/items?bbox=1,2,0,3,4,100")).status).toBe(200);
     expect(calls.at(-1)?.bbox?.box).toEqual([1, 2, 3, 4]);
-    for (const bad of ["1,2,3", "1,2,3,4,5", "a,b,c,d", "0,10,1,5", "0,-91,1,0"]) {
+    // Past a pole is clamped to it; a box wholly beyond one is refused.
+    expect((await get("/collections/roads/items?bbox=0,-91,1,0")).status).toBe(200);
+    expect(calls.at(-1)?.bbox?.box).toEqual([0, -90, 1, 0]);
+    for (const bad of ["1,2,3", "1,2,3,4,5", "a,b,c,d", "0,10,1,5", "0,91,1,95"]) {
       expect((await get(`/collections/roads/items?bbox=${bad}`)).status, bad).toBe(400);
     }
   });

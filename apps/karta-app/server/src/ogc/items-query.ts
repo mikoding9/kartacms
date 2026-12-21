@@ -97,14 +97,18 @@ function parseBbox(text: string, crs: ParsedCrs): [number, number, number, numbe
   const box = (n.length === 6 ? [n[0], n[1], n[3], n[4]] : n) as [number, number, number, number];
   const [a, b, c, d] = box;
   // Geographic boxes may cross the antimeridian (west > east) but not the
-  // poles; the latitude is the first axis when latLon.
+  // poles; the latitude is the first axis when latLon. A box reaching past a
+  // pole is clamped to it, as clients often build boxes from rough extents.
   const geographic = crs.latLon || crs.srid === 4326;
   if (geographic) {
-    const [south, north] = crs.latLon ? [a, c] : [b, d];
-    if (south > north || south < -90 || north > 90) {
-      throw new InvalidParameter(
-        "bbox: the south edge must be at most the north edge, in -90..90.",
-      );
+    const [si, ni] = crs.latLon ? [0, 2] : [1, 3];
+    if ((box[si] as number) > (box[ni] as number)) {
+      throw new InvalidParameter("bbox: the south edge must be at most the north edge.");
+    }
+    box[si] = Math.max(box[si] as number, -90);
+    box[ni] = Math.min(box[ni] as number, 90);
+    if ((box[si] as number) > (box[ni] as number)) {
+      throw new InvalidParameter("bbox: the box lies beyond a pole.");
     }
   } else if (a > c || b > d) {
     throw new InvalidParameter("bbox: each lower corner value must be at most the upper one.");
