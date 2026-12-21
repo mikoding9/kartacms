@@ -13,14 +13,28 @@ export interface PreviewTarget {
   addLayer(layer: never, beforeId?: string): unknown;
 }
 
+/**
+ * The `source-layer` a style layer reads, as the server assembles it: none for
+ * a raster layer, its own for a remote vector layer, else the layer's slug.
+ */
+export function sourceLayerOf(layer: StyleLayer, slug: string): string | undefined {
+  if (layer.type === "raster" || layer.type === "background") return undefined;
+  const own = layer["source-layer"];
+  return typeof own === "string" && own !== "" ? own : slug;
+}
+
 /** Edited layers as they go into the assembled style: namespaced, with the layer's source. */
 export function previewLayers(slug: string, layers: StyleLayer[]): StyleLayer[] {
-  return layers.map((layer) => ({
-    ...layer,
-    id: `karta:${slug}:${layer.id}`,
-    source: `karta:${slug}`,
-    "source-layer": slug,
-  }));
+  return layers.map((layer) => {
+    const { "source-layer": _own, ...rest } = layer;
+    const sourceLayer = sourceLayerOf(layer, slug);
+    return {
+      ...rest,
+      id: `karta:${slug}:${layer.id}`,
+      source: `karta:${slug}`,
+      ...(sourceLayer !== undefined ? { "source-layer": sourceLayer } : {}),
+    } as StyleLayer;
+  });
 }
 
 /**

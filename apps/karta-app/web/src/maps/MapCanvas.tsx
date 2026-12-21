@@ -32,6 +32,7 @@ import {
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { MapView, StyleLayer } from "../api/types.ts";
+import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { clearTileToken, currentTileToken, getTileToken, useTileToken } from "../map/tileToken.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { Alert, Spinner } from "../ui/index.tsx";
@@ -46,6 +47,7 @@ import {
 } from "./overlay.ts";
 
 setWorkerUrl(maplibreWorkerUrl);
+registerPmtilesProtocol();
 
 const TILE_REFRESH_INTERVAL_MS = 30_000;
 const OVERLAY_DELAY_MS = 120;

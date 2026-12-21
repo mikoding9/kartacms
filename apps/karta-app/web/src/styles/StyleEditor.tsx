@@ -51,8 +51,13 @@ interface Draft {
 /** The stored style's metadata, apart from the editor model. */
 const otherMetadata = (spec: StyleSpec) => withoutModel(spec).metadata;
 
-export function initialDraft(style: Style, family: GeometryFamily, mode?: Mode): Draft {
-  const state = visualState(style.spec, family);
+export function initialDraft(
+  style: Style,
+  family: GeometryFamily,
+  mode?: Mode,
+  sourceLayers?: string[],
+): Draft {
+  const state = visualState(style.spec, family, sourceLayers);
   const text = prettyJson(style.spec);
   const model = state.kind === "model" ? state.model : null;
   return {
@@ -70,12 +75,13 @@ export function draftSpec(
   draft: Draft,
   style: Style,
   family: GeometryFamily,
+  sourceLayers?: string[],
 ): { source: "visual" | "json"; spec: StyleSpec } | { source: "json"; error: string } {
   const jsonEdited = draft.jsonText !== draft.jsonBaseline;
   if (draft.model && !(draft.mode === "json" && jsonEdited)) {
     return { source: "visual", spec: modelToSpec(draft.model, family, otherMetadata(style.spec)) };
   }
-  const parsed = parseSpec(draft.jsonText);
+  const parsed = parseSpec(draft.jsonText, { sourceLayers });
   if (!parsed.ok) return { source: "json", error: parsed.error };
   // Untouched JSON of a JSON-only style is the stored spec as it is.
   if (!jsonEdited && !draft.model) return { source: "json", spec: style.spec };
@@ -89,16 +95,21 @@ export function StyleEditor({
   isAdmin,
   onSaved,
   onDirtyChange,
+  sourceLayers,
 }: {
   layer: Layer;
   style: Style;
   family: GeometryFamily;
   isAdmin: boolean;
+  /** A remote vector layer's source layers (D-095); undefined for other layers. */
+  sourceLayers?: string[] | undefined;
   onSaved: (style: Style) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [saved, setSaved] = useState(style);
-  const [draft, setDraft] = useState<Draft>(() => initialDraft(style, family));
+  const [draft, setDraft] = useState<Draft>(() =>
+    initialDraft(style, family, undefined, sourceLayers),
+  );
   const [fonts, setFonts] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ title: string; message: string } | null>(null);
@@ -106,7 +117,7 @@ export function StyleEditor({
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [confirmJsonOnly, setConfirmJsonOnly] = useState(false);
 
-  const result = draftSpec(draft, saved, family);
+  const result = draftSpec(draft, saved, family, sourceLayers);
   const candidate = "spec" in result ? result.spec : null;
   const dirty =
     draft.edited && (candidate === null || canonicalJson(candidate) !== canonicalJson(saved.spec));
@@ -124,7 +135,10 @@ export function StyleEditor({
 
   const storedIsVisual = readModel(saved.spec.metadata) !== null;
   const jsonEdited = draft.jsonText !== draft.jsonBaseline;
-  const parsed = useMemo(() => parseSpec(draft.jsonText), [draft.jsonText]);
+  const parsed = useMemo(
+    () => parseSpec(draft.jsonText, { sourceLayers }),
+    [draft.jsonText, sourceLayers],
+  );
 
   function update(change: Partial<Draft>) {
     setSavedNotice(false);
@@ -154,7 +168,7 @@ export function StyleEditor({
       return;
     }
     // Edited JSON: its karta:editor no longer describes the layers.
-    const state = visualState(withoutModel(parsed.spec), family);
+    const state = visualState(withoutModel(parsed.spec), family, sourceLayers);
     if (state.kind === "model") {
       const text = prettyJson(modelToSpec(state.model, family, otherMetadata(parsed.spec)));
       setDraft((current) => ({
@@ -171,13 +185,15 @@ export function StyleEditor({
   }
 
   function startVisual() {
-    const model = defaultModel(family);
+    const model: EditorModel = sourceLayers
+      ? { ...defaultModel(family), sourceLayer: sourceLayers[0] ?? null }
+      : defaultModel(family);
     const text = prettyJson(modelToSpec(model, family, otherMetadata(saved.spec)));
     update({ model, inferred: false, mode: "visual", jsonText: text, jsonBaseline: text });
   }
 
   function discard() {
-    setDraft(initialDraft(saved, family, draft.mode));
+    setDraft(initialDraft(saved, family, draft.mode, sourceLayers));
     setSaveError(null);
     setSwitchError(null);
     setSavedNotice(false);
@@ -194,7 +210,7 @@ export function StyleEditor({
         body: { spec: candidate },
       });
       setSaved(response.style);
-      setDraft(initialDraft(response.style, family, draft.mode));
+      setDraft(initialDraft(response.style, family, draft.mode, sourceLayers));
       setSavedNotice(true);
       onSaved(response.style);
     } catch (error) {
@@ -283,6 +299,7 @@ export function StyleEditor({
               )}
               <VisualEditor
                 layer={layer}
+                sourceLayers={sourceLayers}
                 family={family}
                 model={draft.model}
                 fonts={fontList}
@@ -308,6 +325,7 @@ export function StyleEditor({
         ) : (
           <JsonEditor
             text={draft.jsonText}
+            ownSourceLayer={sourceLayers !== undefined}
             error={parsed.ok ? null : parsed.error}
             disabled={!isAdmin}
             visual={draft.model !== null || storedIsVisual}
@@ -366,7 +384,7 @@ export function StyleEditor({
   );
 }
 
-function ModeOption({
+export function ModeOption({
   mode,
   current,
   onSelect,
@@ -448,13 +466,19 @@ function JsonOnlyNotice({
   );
 }
 
-function JsonEditor({
+export function JsonEditor({
   text,
   error,
   disabled,
   visual,
   onChange,
+  ownSourceLayer = false,
+  help,
 }: {
+  /** Remote vector layers name their own `source-layer` (D-095). */
+  ownSourceLayer?: boolean;
+  /** Replaces the usual help line. */
+  help?: React.ReactNode;
   text: string;
   error: string | null;
   disabled: boolean;
@@ -473,9 +497,21 @@ function JsonEditor({
         Style JSON
       </label>
       <p id="style-json-help" className="text-xs text-gray-500">
-        <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre style layers without{" "}
-        <span className="font-mono">source</span> or <span className="font-mono">source-layer</span>
-        . The server checks them against the MapLibre style spec when you save.
+        {help ??
+          (ownSourceLayer ? (
+            <>
+              <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre style layers
+              without <span className="font-mono">source</span>; each names its{" "}
+              <span className="font-mono">source-layer</span>. The server checks them when you save.
+            </>
+          ) : (
+            <>
+              <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre style layers
+              without <span className="font-mono">source</span> or{" "}
+              <span className="font-mono">source-layer</span>. The server checks them against the
+              MapLibre style spec when you save.
+            </>
+          ))}
       </p>
       <textarea
         id="style-json"

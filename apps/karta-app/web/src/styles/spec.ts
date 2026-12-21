@@ -23,11 +23,21 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
+ * What a layer's style may say about where it reads: remote vector layers
+ * (D-095) name a `source-layer` from their source layers; every other layer
+ * leaves it to kartaCMS.
+ */
+export interface SpecContext {
+  /** Set for a remote vector layer: the source layers its tiles hold (may be empty when unknown). */
+  sourceLayers?: string[] | undefined;
+}
+
+/**
  * Parses the JSON editor's text and checks the outline the server needs:
  * `{ layers: [{ id, type, … }], metadata? }`, ids unique, no source. The full
  * MapLibre validation happens on save, on the server.
  */
-export function parseSpec(text: string): ParsedSpec {
+export function parseSpec(text: string, context: SpecContext = {}): ParsedSpec {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -47,7 +57,19 @@ export function parseSpec(text: string): ParsedSpec {
       return { ok: false, error: `layers[${index}] needs an “id”.` };
     if (typeof layer.type !== "string")
       return { ok: false, error: `layers[${index}] needs a “type”.` };
-    if ("source" in layer || "source-layer" in layer)
+    const sourceLayers = context.sourceLayers;
+    if (sourceLayers !== undefined) {
+      if ("source" in layer)
+        return { ok: false, error: `layers[${index}]: leave out “source”; kartaCMS adds it.` };
+      const own = layer["source-layer"];
+      if (layer.type !== "background" && (typeof own !== "string" || own === ""))
+        return { ok: false, error: `layers[${index}] needs a “source-layer”.` };
+      if (typeof own === "string" && sourceLayers.length > 0 && !sourceLayers.includes(own))
+        return {
+          ok: false,
+          error: `layers[${index}]: “${own}” is not a source layer of this layer (${sourceLayers.join(", ")}).`,
+        };
+    } else if ("source" in layer || "source-layer" in layer)
       return {
         ok: false,
         error: `layers[${index}]: leave out “source” and “source-layer”; kartaCMS adds them.`,

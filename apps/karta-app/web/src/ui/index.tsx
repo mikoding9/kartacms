@@ -124,12 +124,13 @@ export function Alert({
   title,
   children,
 }: {
-  tone?: "error" | "info" | "success";
+  tone?: "error" | "info" | "success" | "warning";
   title?: string;
   children?: ReactNode;
 }) {
   const tones = {
     error: "border-red-200 bg-red-50 text-red-800",
+    warning: "border-amber-200 bg-amber-50 text-amber-900",
     info: "border-blue-200 bg-blue-50 text-blue-900",
     success: "border-green-200 bg-green-50 text-green-900",
   };

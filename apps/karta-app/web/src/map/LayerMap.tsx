@@ -51,10 +51,12 @@ import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import { featurePopupContent } from "./featurePopup.ts";
 import { applyHighlight, type BBox, fitToBox } from "./highlight.ts";
+import { registerPmtilesProtocol } from "./pmtilesProtocol.ts";
 import { sharedTileTokenSource, type TileTokenSource, useTileToken } from "./tileToken.ts";
 import { createTransformRequest } from "./transformRequest.ts";
 
 setWorkerUrl(maplibreWorkerUrl);
+registerPmtilesProtocol();
 
 const TILE_REFRESH_INTERVAL_MS = 30_000;
 

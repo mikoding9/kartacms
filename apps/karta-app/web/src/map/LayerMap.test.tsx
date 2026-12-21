@@ -86,6 +86,7 @@ vi.mock("maplibre-gl", () => {
   return {
     Map: FakeMap,
     setWorkerUrl: vi.fn(),
+    addProtocol: vi.fn(),
     NavigationControl: Control,
     ScaleControl: Control,
     AttributionControl: Control,

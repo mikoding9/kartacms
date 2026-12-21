@@ -48,8 +48,11 @@ export function VisualEditor({
   fonts,
   disabled,
   onChange,
+  sourceLayers,
 }: {
   layer: Layer;
+  /** A remote vector layer's source layers: the style reads one of them (D-095). */
+  sourceLayers?: string[] | undefined;
   family: GeometryFamily;
   model: EditorModel;
   fonts: string[];
@@ -64,6 +67,24 @@ export function VisualEditor({
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-4">
       <legend className="sr-only">Visual style</legend>
+      {sourceLayers !== undefined && (
+        <Section title="Source layer">
+          <SelectField
+            label="Source layer"
+            description="The layer inside the remote tiles that this style draws."
+            {...(sourceLayers.length === 0 ? { placeholder: "No source layers known" } : {})}
+            options={[
+              ...sourceLayers.map((name) => ({ value: name, label: name })),
+              // A stored name no longer listed stays selectable.
+              ...(model.sourceLayer && !sourceLayers.includes(model.sourceLayer)
+                ? [{ value: model.sourceLayer, label: `${model.sourceLayer} (not listed)` }]
+                : []),
+            ]}
+            value={model.sourceLayer ?? ""}
+            onChange={(event) => set({ sourceLayer: event.target.value || null })}
+          />
+        </Section>
+      )}
       <Section title="Colour by">
         <div role="radiogroup" aria-label="Colour by" className="grid gap-2 sm:grid-cols-3">
           <KindOption

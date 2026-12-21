@@ -13,11 +13,13 @@ import {
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
 import { layerStyleUrl } from "../map/basemapChoice.ts";
+import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { currentTileToken, useTileToken } from "../map/tileToken.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { Spinner } from "../ui/index.tsx";
 
 setWorkerUrl(maplibreWorkerUrl);
+registerPmtilesProtocol();
 
 const SOURCE = "karta-rule-area";
 

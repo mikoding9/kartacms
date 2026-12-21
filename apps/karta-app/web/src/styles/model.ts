@@ -83,6 +83,8 @@ export interface EditorModelV1 {
   label: LabelSettings | null;
   /** Points only, simple styles only: an icon from a sprite set instead of a circle. */
   icon: IconSettings | null;
+  /** Remote vector layers only (D-095): the source layer every style layer reads. */
+  sourceLayer?: string | null;
 }
 
 export type EditorModel = EditorModelV1;
@@ -211,6 +213,8 @@ export function readModel(metadata: StyleSpec["metadata"]): EditorModel | null {
     label: readLabel(value.label),
     icon: readIcon(value.icon),
   };
+  if (typeof value.sourceLayer === "string" && value.sourceLayer !== "")
+    model.sourceLayer = value.sourceLayer;
   if (kind === "categorized" && !model.categorized) return null;
   if (kind === "graduated" && !model.graduated) return null;
   return model;
@@ -393,7 +397,8 @@ export function modelToLayers(model: EditorModel, family: GeometryFamily): Style
       break;
   }
   if (model.label?.attribute) layers.push(labelLayer(model.label, family));
-  return layers;
+  const sourceLayer = model.sourceLayer;
+  return sourceLayer ? layers.map((layer) => ({ ...layer, "source-layer": sourceLayer })) : layers;
 }
 
 /**
@@ -547,10 +552,42 @@ export function inferModel(spec: StyleSpec, family: GeometryFamily): EditorModel
 export type VisualState =
   { kind: "model"; model: EditorModel; inferred: boolean } | { kind: "json-only" };
 
-export function visualState(spec: StyleSpec, family: GeometryFamily): VisualState {
+/**
+ * The one `source-layer` all of a remote vector style's layers read, and the
+ * spec without it; null when they read several or none.
+ */
+function splitSourceLayer(spec: StyleSpec): { sourceLayer: string; spec: StyleSpec } | null {
+  const names = new Set(spec.layers.map((layer) => layer["source-layer"]));
+  const [name] = [...names];
+  if (names.size !== 1 || typeof name !== "string" || name === "") return null;
+  return {
+    sourceLayer: name,
+    spec: {
+      ...spec,
+      layers: spec.layers.map(({ "source-layer": _dropped, ...layer }) => layer as StyleLayer),
+    },
+  };
+}
+
+/**
+ * What the visual editor can do with a stored style. `sourceLayers` is set for
+ * a remote vector layer, whose style layers name their own `source-layer`.
+ */
+export function visualState(
+  spec: StyleSpec,
+  family: GeometryFamily,
+  sourceLayers?: string[],
+): VisualState {
   const stored = readModel(spec.metadata);
   if (stored) return { kind: "model", model: stored, inferred: false };
   if (spec.metadata && EDITOR_KEY in spec.metadata) return { kind: "json-only" };
+  if (sourceLayers !== undefined) {
+    const split = splitSourceLayer(spec);
+    const inferred = split ? inferModel(split.spec, family) : null;
+    return inferred && split
+      ? { kind: "model", model: { ...inferred, sourceLayer: split.sourceLayer }, inferred: true }
+      : { kind: "json-only" };
+  }
   const inferred = inferModel(spec, family);
   return inferred ? { kind: "model", model: inferred, inferred: true } : { kind: "json-only" };
 }

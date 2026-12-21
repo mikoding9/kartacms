@@ -20,6 +20,8 @@ import { StylesTab } from "../styles/StylesTab.tsx";
 import { DataTab } from "./DataTab.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
+import { ProxySection, RemoteSourceSection } from "./RemoteSections.tsx";
+import { isRemote } from "./remote.ts";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const LayerMap = lazy(() =>
@@ -42,6 +44,7 @@ import {
   cx,
   formatGeometry,
   ModeBadge,
+  RemoteBadges,
   RowsLimitedBadge,
   sourceName,
   useStoreLayer,
@@ -118,7 +121,9 @@ function LayerDetail({
   tab: LayerTab;
   styleId?: string | undefined;
 }) {
-  const hasStyles = layer.kind === "vector";
+  // Remote layers have styles of either kind; others only when vector (for now).
+  const hasStyles = layer.kind === "vector" || isRemote(layer);
+  const hasPublishing = isAdmin && !isRemote(layer);
   return (
     <div>
       <LayerHeader layer={layer} isAdmin={isAdmin} />
@@ -135,7 +140,7 @@ function LayerDetail({
         <DataTab layer={layer} isAdmin={isAdmin} />
       ) : tab === "styles" && hasStyles ? (
         <StylesTab layer={layer} isAdmin={isAdmin} styleId={styleId} />
-      ) : tab === "publishing" && isAdmin ? (
+      ) : tab === "publishing" && hasPublishing ? (
         <PublishingTab layer={layer} isAdmin={isAdmin} />
       ) : tab === "permissions" && isAdmin ? (
         <PermissionsTab layer={layer} />
@@ -152,16 +157,21 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
     ...(hasFeatures(layer)
       ? [{ value: "data" as const, label: "Data", href: `/layers/${layer.id}/data` }]
       : []),
-    ...(layer.kind === "vector"
+    ...(layer.kind === "vector" || isRemote(layer)
       ? [{ value: "styles" as const, label: "Styles", href: `/layers/${layer.id}/styles` }]
       : []),
-    ...(isAdmin
+    // Remote layers have nothing to publish or cache (D-091).
+    ...(isAdmin && !isRemote(layer)
       ? [
           {
             value: "publishing" as const,
             label: "Publishing",
             href: `/layers/${layer.id}/publishing`,
           },
+        ]
+      : []),
+    ...(isAdmin
+      ? [
           {
             value: "permissions" as const,
             label: "Permissions",
@@ -197,6 +207,7 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
 }
 
 function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+  const remote = isRemote(layer);
   return (
     <div>
       <div className="mb-6 h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-white">
@@ -214,13 +225,21 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         <div className="space-y-6">
           <DetailsSection key={`details-${layer.id}`} layer={layer} isAdmin={isAdmin} />
           <VisibilitySection layer={layer} isAdmin={isAdmin} />
-          <ZoomSection key={`zoom-${layer.id}`} layer={layer} isAdmin={isAdmin} />
+          {/* A remote layer's zooms are part of its source. */}
+          {!remote && <ZoomSection key={`zoom-${layer.id}`} layer={layer} isAdmin={isAdmin} />}
           {isAdmin && hasFeatures(layer) && (
             <FeatureSettingsSection key={`features-${layer.id}`} layer={layer} />
           )}
         </div>
         <div className="space-y-6">
-          <SourceSection layer={layer} />
+          {remote ? (
+            <>
+              <RemoteSourceSection layer={layer} isAdmin={isAdmin} />
+              {isAdmin && <ProxySection layer={layer} />}
+            </>
+          ) : (
+            <SourceSection layer={layer} />
+          )}
           <LinksSection layer={layer} />
         </div>
       </div>
@@ -235,6 +254,9 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: ReactNode } | null>(null);
   const published = layer.mode === "published";
+  const remote = isRemote(layer);
+  // Maps take vector and remote layers (D-095).
+  const mappable = layer.kind === "vector" || remote;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -349,22 +371,23 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         description={
           <span className="flex flex-wrap items-center gap-2">
             <VisibilityBadge visibility={layer.visibility} />
-            <ModeBadge mode={layer.mode} />
+            {!remote && <ModeBadge mode={layer.mode} />}
             {layer.access === "rows" && <RowsLimitedBadge />}
-            <Badge>rev {layer.revision}</Badge>
+            {remote && <RemoteBadges layer={layer} />}
+            {!remote && <Badge>rev {layer.revision}</Badge>}
             <span className="font-mono text-xs text-gray-500">{layer.slug}</span>
           </span>
         }
         actions={
           isAdmin ? (
             <>
-              {layer.kind === "vector" && (
+              {mappable && (
                 <Button onClick={newMap} busy={creatingMap}>
                   {!creatingMap && <LuMap className="size-4" aria-hidden />}
                   New map with this layer
                 </Button>
               )}
-              {published ? (
+              {remote ? null : published ? (
                 <Button
                   onClick={() => void rebuild()}
                   busy={refreshing}
@@ -396,7 +419,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                 Delete
               </Button>
             </>
-          ) : layer.kind === "vector" ? (
+          ) : mappable ? (
             <Button onClick={newMap} busy={creatingMap}>
               {!creatingMap && <LuMap className="size-4" aria-hidden />}
               New map with this layer
@@ -405,6 +428,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         }
       />
       {isAdmin &&
+        !remote &&
         (published ? (
           <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
             Edits made outside kartaCMS show after a rebuild.
@@ -431,7 +455,12 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         busy={deleting}
         onConfirm={remove}
       >
-        {layer.sourceType === "upload" ? (
+        {remote ? (
+          <p>
+            The layer, its styles and its settings are removed from kartaCMS. The remote server is
+            not touched.
+          </p>
+        ) : layer.sourceType === "upload" ? (
           <p>
             The layer, its styles and its settings are removed from kartaCMS, and the data table{" "}
             <span className="font-mono">{sourceName(layer)}</span> loaded from the uploaded file is
@@ -915,11 +944,16 @@ function LinksSection({ layer }: { layer: Layer }) {
       }
     >
       <div className="space-y-3">
-        <CopyField label="OGC collection" value={`${origin}/ogc/collections/${slug}`} />
-        <CopyField
-          label="TileJSON"
-          value={`${origin}/ogc/collections/${slug}/tiles/WebMercatorQuad?f=tilejson`}
-        />
+        {/* Remote layers are not OGC collections (D-091). */}
+        {!isRemote(layer) && (
+          <>
+            <CopyField label="OGC collection" value={`${origin}/ogc/collections/${slug}`} />
+            <CopyField
+              label="TileJSON"
+              value={`${origin}/ogc/collections/${slug}/tiles/WebMercatorQuad?f=tilejson`}
+            />
+          </>
+        )}
         <CopyField label="Style" value={`${origin}/pub/layers/${slug}/style.json`} />
       </div>
     </Card>

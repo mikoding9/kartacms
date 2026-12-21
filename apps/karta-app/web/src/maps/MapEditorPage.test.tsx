@@ -43,7 +43,15 @@ const { MapEditorPage } = await import("./MapEditorPage.tsx");
 const parks = makeLayer({ id: "l-parks", slug: "parks", title: "Parks", extent: [0, 0, 10, 10] });
 const roads = makeLayer({ id: "l-roads", slug: "roads", title: "Roads", extent: [5, 5, 20, 20] });
 const lakes = makeLayer({ id: "l-lakes", slug: "lakes", title: "Lakes" });
-const dem = makeLayer({ id: "l-dem", slug: "dem", title: "Elevation", kind: "raster" });
+const dem = makeLayer({
+  id: "l-dem",
+  slug: "dem",
+  title: "Elevation",
+  kind: "raster",
+  sourceType: "remote",
+  geometryType: null,
+  remote: { protocol: "xyz", proxy: false },
+});
 
 function style(id: string, layerId: string, name: string, isDefault = false): Style {
   return {
@@ -61,6 +69,12 @@ const STYLES: Record<string, Style[]> = {
   "l-parks": [style("s-parks", "l-parks", "Green", true)],
   "l-roads": [style("s-roads", "l-roads", "Grey", true), style("s-roads-2", "l-roads", "Bold")],
   "l-lakes": [style("s-lakes", "l-lakes", "Blue", true)],
+  "l-dem": [
+    {
+      ...style("s-dem", "l-dem", "Raster", true),
+      spec: { layers: [{ id: "raster", type: "raster", paint: { "raster-opacity": 1 } }] },
+    },
+  ],
 };
 
 const BASEMAPS: Basemap[] = [
@@ -177,7 +191,7 @@ describe("MapEditorPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add layers" }));
     const dialog = await screen.findByRole("dialog", { name: "Add layers" });
     expect(within(dialog).getByRole("checkbox", { name: /Parks/ })).toBeDisabled();
-    expect(within(dialog).getByRole("checkbox", { name: /Elevation/ })).toBeDisabled();
+    expect(within(dialog).getByRole("checkbox", { name: /Elevation/ })).toBeEnabled();
     await userEvent.type(within(dialog).getByLabelText("Search layers"), "lak");
     expect(within(dialog).queryByRole("checkbox", { name: /Roads/ })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /Lakes/ }));
@@ -185,6 +199,24 @@ describe("MapEditorPage", () => {
     expect(rows()).toEqual(["Lakes", "Roads", "Parks"]);
     await waitFor(() => expect(overlaySlugs()).toEqual(["parks", "roads", "lakes"]));
     expect(saveButton()).toBeEnabled();
+  });
+
+  it("adds a remote raster layer, with its style and opacity", async () => {
+    renderEditor();
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Add layers" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add layers" });
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Elevation/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add 1 layer" }));
+    expect(rows()).toEqual(["Elevation", "Roads", "Parks"]);
+    await waitFor(() => expect(overlaySlugs()).toEqual(["parks", "roads", "dem"]));
+    expect(await screen.findByRole("combobox", { name: "Style of Elevation" })).toBeEnabled();
+    fireEvent.change(screen.getByRole("slider", { name: "Opacity of Elevation" }), {
+      target: { value: "40" },
+    });
+    await waitFor(() =>
+      expect(canvas.props?.layers.find((layer) => layer.slug === "dem")?.opacity).toBe(0.4),
+    );
   });
 
   it("reorders with the buttons and Alt+Arrow keys, keeping the focus", async () => {

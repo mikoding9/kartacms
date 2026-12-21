@@ -20,7 +20,14 @@ import {
   TextField,
 } from "../ui/index.tsx";
 import { geometryFamily } from "./model.ts";
+import { RasterStyleEditor } from "./RasterEditor.tsx";
 import { StyleEditor } from "./StyleEditor.tsx";
+
+/** A remote vector layer's source layers (D-095); undefined for every other layer. */
+export function remoteSourceLayers(layer: Layer): string[] | undefined {
+  if (layer.sourceType !== "remote" || layer.kind !== "vector") return undefined;
+  return layer.remote?.options?.sourceLayers ?? [];
+}
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -244,15 +251,27 @@ export function StylesTab({
               )}
             </div>
             {actionError && <Alert>{actionError}</Alert>}
-            <StyleEditor
-              key={selected.id}
-              layer={layer}
-              style={selected}
-              family={geometryFamily(layer.geometryType)}
-              isAdmin={isAdmin}
-              onSaved={(style) => void storeStyle(style)}
-              onDirtyChange={onDirtyChange}
-            />
+            {layer.kind === "raster" ? (
+              <RasterStyleEditor
+                key={selected.id}
+                layer={layer}
+                style={selected}
+                isAdmin={isAdmin}
+                onSaved={(style) => void storeStyle(style)}
+                onDirtyChange={onDirtyChange}
+              />
+            ) : (
+              <StyleEditor
+                key={selected.id}
+                layer={layer}
+                style={selected}
+                family={geometryFamily(layer.geometryType)}
+                isAdmin={isAdmin}
+                sourceLayers={remoteSourceLayers(layer)}
+                onSaved={(style) => void storeStyle(style)}
+                onDirtyChange={onDirtyChange}
+              />
+            )}
           </>
         )}
       </div>
@@ -369,7 +388,7 @@ function StyleNameDialog({
       title={title}
       description={
         action.kind === "create"
-          ? "It starts as the starting style for the layer's geometry."
+          ? "It starts as the layer's starting style."
           : action.kind === "duplicate"
             ? "A copy of the saved style."
             : undefined

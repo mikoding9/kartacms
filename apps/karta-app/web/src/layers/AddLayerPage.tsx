@@ -8,6 +8,7 @@ import type { Layer, RegisterLayerInput, SourceTable } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Alert, Badge, Button, EmptyState, PageHeader, Spinner, TextField } from "../ui/index.tsx";
 import { UploadPanel } from "../uploads/UploadPanel.tsx";
+import { AddRemoteLayer } from "./AddRemoteLayer.tsx";
 import { Card, cx, SelectField, titleFromTableName } from "./shared.tsx";
 
 const GRANT_SQL =
@@ -70,9 +71,9 @@ export function analyseSource(source: SourceTable): Analysis {
 export function AddLayerPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
   // ?source=upload opens the upload directly (e.g. from Activity › Uploads).
-  const wantsUpload = new URLSearchParams(useSearch()).get("source") === "upload";
+  const wanted = new URLSearchParams(useSearch()).get("source");
   const [source, setSource] = useState<"postgis" | "upload" | "remote">(
-    wantsUpload && isAdmin ? "upload" : "postgis",
+    isAdmin && (wanted === "upload" || wanted === "remote") ? wanted : "postgis",
   );
 
   return (
@@ -116,13 +117,20 @@ export function AddLayerPage() {
           <SourceOption
             icon={<LuCloudDownload className="size-5" aria-hidden />}
             title="Remote source"
-            description="Coming later."
-            disabled
+            description={
+              isAdmin
+                ? "XYZ or vector tiles, WMS, TileJSON or a PMTiles file."
+                : "Only administrators can add remote sources."
+            }
+            selected={source === "remote"}
+            disabled={!isAdmin}
+            onSelect={() => setSource("remote")}
           />
         </div>
       </fieldset>
       {source === "postgis" && <PostgisSources isAdmin={isAdmin} />}
       {source === "upload" && isAdmin && <UploadPanel />}
+      {source === "remote" && isAdmin && <AddRemoteLayer />}
     </div>
   );
 }

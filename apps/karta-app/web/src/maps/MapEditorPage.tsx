@@ -168,8 +168,8 @@ function MapEditor({
     () =>
       draft.layers.flatMap((layer) => {
         const info = infoById.get(layer.layerId);
-        // The server leaves out layers it does not serve in maps (not vector).
-        if (info?.kind !== "vector") return [];
+        // Vector and raster layers are both drawn (D-095); an unknown layer is not.
+        if (!info) return [];
         return [
           {
             slug: info.slug,

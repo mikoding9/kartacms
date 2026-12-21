@@ -39,7 +39,7 @@ export default defineConfig({
   plugins: [viewerRoutes(), react(), tailwindcss()],
   build: {
     // Two pages: the admin panel and the shared map viewer (D-073). React and
-    // MapLibre go into named chunks that both pages share.
+    // MapLibre (with PMTiles) go into named chunks that both pages share.
     rolldownOptions: {
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
@@ -48,7 +48,8 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            { name: "maplibre", test: /node_modules[\\/]maplibre-gl[\\/]/ },
+            // The PMTiles protocol (D-095) loads only with MapLibre.
+            { name: "maplibre", test: /node_modules[\\/](maplibre-gl|pmtiles|fflate)[\\/]/ },
             { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
           ],
         },

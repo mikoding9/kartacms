@@ -5,10 +5,12 @@ import type { ApiError } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Alert, Button, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
+import { isRemote, protocolLabel } from "./remote.ts";
 import {
   formatDate,
   formatGeometry,
   ModeBadge,
+  RemoteBadges,
   RowsLimitedBadge,
   sourceName,
   VisibilityBadge,
@@ -82,13 +84,16 @@ export function LayersPage() {
                       {/* Live is the usual mode: only the others are marked. */}
                       {layer.mode !== "live" && <ModeBadge mode={layer.mode} />}
                       {layer.access === "rows" && <RowsLimitedBadge />}
+                      <RemoteBadges layer={layer} />
                     </span>
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-gray-700">
-                    {sourceName(layer)}
+                    {isRemote(layer) ? protocolLabel(layer.remote?.protocol) : sourceName(layer)}
                   </td>
                   <td className="px-4 py-2.5 text-gray-700">
-                    {formatGeometry(layer.geometryType, layer.srid)}
+                    {layer.kind === "raster"
+                      ? "Raster"
+                      : formatGeometry(layer.geometryType, layer.srid)}
                   </td>
                   <td className="px-4 py-2.5">
                     <VisibilityBadge visibility={layer.visibility} />

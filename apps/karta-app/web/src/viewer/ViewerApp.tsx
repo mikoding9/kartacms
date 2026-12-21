@@ -25,6 +25,7 @@ import {
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuChevronDown, LuChevronUp, LuLayers, LuMaximize } from "react-icons/lu";
+import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { isKey, parseViewerLocation } from "./location.ts";
 import { popupContent } from "./popup.ts";
@@ -41,6 +42,7 @@ import {
 import { KeyRejectedError, type MapTokenSource, startMapToken } from "./token.ts";
 
 setWorkerUrl(maplibreWorkerUrl);
+registerPmtilesProtocol();
 
 /** After a tile 401, a new token is fetched at most this often. */
 const TILE_REFRESH_INTERVAL_MS = 30_000;

@@ -12,6 +12,7 @@
  *   unchanged stay, so their tiles are not fetched again on every edit.
  */
 import type { Style, StyleLayer } from "../api/types.ts";
+import { sourceLayerOf } from "../styles/preview.ts";
 import { canonicalJson } from "../styles/spec.ts";
 import { applyOpacity } from "./opacity.ts";
 
@@ -19,7 +20,7 @@ export const KARTA_PREFIX = "karta:";
 
 export const sourceIdOf = (slug: string) => `${KARTA_PREFIX}${slug}`;
 
-/** A source as it appears in a style document (a vector source for kartaCMS layers). */
+/** A source as it appears in a style document (vector or raster, D-095). */
 export type SourceSpec = Record<string, unknown> & { type: string };
 
 export interface OverlayLayerInput {
@@ -62,9 +63,14 @@ export function namespaceLayers(slug: string, layers: StyleLayer[]): StyleLayer[
     const { source: _source, "source-layer": _sourceLayer, ...rest } = layer;
     const id = `${source}:${layer.id}`;
     // A background layer has no source; everything else reads the layer's tiles.
-    return layer.type === "background"
-      ? ({ ...rest, id } as StyleLayer)
-      : ({ ...rest, id, source, "source-layer": slug } as StyleLayer);
+    if (layer.type === "background") return { ...rest, id } as StyleLayer;
+    // Rasters have no source-layer; remote vector layers keep their own (D-095).
+    const sourceLayer = sourceLayerOf(layer, slug);
+    return (
+      sourceLayer === undefined
+        ? { ...rest, id, source }
+        : { ...rest, id, source, "source-layer": sourceLayer }
+    ) as StyleLayer;
   });
 }
 

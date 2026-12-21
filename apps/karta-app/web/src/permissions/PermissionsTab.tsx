@@ -43,7 +43,12 @@ export const ROW_RULES_REASON: Record<RowRulesReason, string> = {
   public: "Public layers are read whole by everyone; make the layer private first.",
   build_active: "A build is running.",
   not_vector: "Row rules are for vector layers only.",
+  remote: "Row rules do not apply to remote layers.",
 };
+
+/** D-096: without the proxy, kartaCMS only decides where the layer is listed. */
+export const UNPROXIED_NOTE =
+  "This layer is not proxied. kartaCMS only decides which styles and maps list it; anyone with the remote address can still read the remote server.";
 
 type Choice = "none" | "whole" | "rule";
 
@@ -70,7 +75,14 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
   const others = roles.data.roles.filter((role) => !role.isAdmin);
   const byRole = new Map(permissions.data.permissions.map((p) => [p.roleId, p]));
   const { allowed, reason } = permissions.data.rowRules;
-  const reasonText = allowed ? null : reason ? ROW_RULES_REASON[reason] : "Row rules are off.";
+  const remote = layer.sourceType === "remote";
+  const reasonText = remote
+    ? ROW_RULES_REASON.remote
+    : allowed
+      ? null
+      : reason
+        ? (ROW_RULES_REASON[reason] ?? "Row rules are off.")
+        : "Row rules are off.";
   const editingRole = others.find((role) => role.id === editing) ?? null;
 
   return (
@@ -83,9 +95,17 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
             : "What each role reads of this layer. Admin roles read every layer. Role changes reach map tiles within about 5 minutes."
         }
       >
+        {remote && layer.remote?.proxy !== true && (
+          <div className="mb-4">
+            <Alert tone="warning">{UNPROXIED_NOTE}</Alert>
+          </div>
+        )}
         {reasonText && (
           <div className="mb-4">
-            <Alert tone="info">{reasonText} Row rules cannot be added now.</Alert>
+            <Alert tone="info">
+              {reasonText}
+              {!remote && " Row rules cannot be added now."}
+            </Alert>
           </div>
         )}
         {others.length === 0 ? (

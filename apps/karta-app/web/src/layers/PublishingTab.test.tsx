@@ -214,19 +214,21 @@ describe("Publishing tab", () => {
     expect(screen.queryByRole("region", { name: "Cache" })).not.toBeInTheDocument();
   });
 
-  it("does not offer Cached or Published for raster or remote layers", async () => {
+  it("is hidden for remote layers, which show the overview instead", async () => {
     const { calls } = renderTab(
-      makeLayer({ sourceType: "remote", sourceSchema: null, sourceTable: null }),
+      makeLayer({
+        sourceType: "remote",
+        sourceSchema: null,
+        sourceTable: null,
+        remote: { protocol: "xyz", proxy: false, url: "https://tiles.example.org/{z}/{x}/{y}.png" },
+      }),
     );
     await screen.findByRole("heading", { name: "Country borders" });
-    for (const name of [/Cached/, /Published/]) {
-      const radio = modeSection().getByRole("radio", { name });
-      expect(radio).toBeDisabled();
-      expect(radio).toHaveAccessibleDescription(
-        "Remote layers get their own modes in a later version.",
-      );
-    }
-    expect(calls.some((c) => c.path === BUILDS)).toBe(false);
+    const tabs = within(screen.getByRole("navigation", { name: "Layer sections" }));
+    expect(tabs.queryByRole("link", { name: "Publishing" })).not.toBeInTheDocument();
+    expect(tabs.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("region", { name: "Mode" })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.path === BUILDS || c.path === CACHE)).toBe(false);
   });
 
   it("switches to cached with the 1 hour default", async () => {

@@ -223,9 +223,8 @@ function LayerRow({
 }) {
   const id = useId();
   const title = info?.title ?? "Unknown layer";
-  const isVector = info?.kind !== "raster";
   const { data, error } = useSWR<{ styles: Style[] }, ApiError>(
-    isVector ? `/api/layers/${layer.layerId}/styles` : null,
+    `/api/layers/${layer.layerId}/styles`,
   );
   const styles = data?.styles;
   useEffect(() => {
@@ -310,62 +309,56 @@ function LayerRow({
           <LuTrash2 className="size-4" aria-hidden />
         </IconButton>
       </div>
-      {isVector ? (
-        <div className="mt-2 grid gap-2 pl-7">
-          <div className="flex items-center gap-2">
-            <label htmlFor={`${id}-style`} className="w-14 shrink-0 text-xs text-gray-600">
-              Style
-            </label>
-            <select
-              id={`${id}-style`}
-              aria-label={`Style of ${title}`}
-              value={layer.styleId ?? ""}
-              onChange={(event) => onChange({ styleId: event.target.value || null })}
-              className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
-            >
-              <option value="">
-                {defaultStyle ? `Default (${defaultStyle.name})` : "Default"}
+      <div className="mt-2 grid gap-2 pl-7">
+        <div className="flex items-center gap-2">
+          <label htmlFor={`${id}-style`} className="w-14 shrink-0 text-xs text-gray-600">
+            Style
+          </label>
+          <select
+            id={`${id}-style`}
+            aria-label={`Style of ${title}`}
+            value={layer.styleId ?? ""}
+            onChange={(event) => onChange({ styleId: event.target.value || null })}
+            className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
+          >
+            <option value="">{defaultStyle ? `Default (${defaultStyle.name})` : "Default"}</option>
+            {styles?.map((style) => (
+              <option key={style.id} value={style.id}>
+                {style.name}
               </option>
-              {styles?.map((style) => (
-                <option key={style.id} value={style.id}>
-                  {style.name}
-                </option>
-              ))}
-              {/* A chosen style not (yet) in the list stays selectable. */}
-              {layer.styleId && styles && !styles.some((style) => style.id === layer.styleId) && (
-                <option value={layer.styleId}>Unknown style</option>
-              )}
-            </select>
-          </div>
-          <div className="flex items-center gap-2">
-            <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-gray-600">
-              Opacity
-            </label>
-            <input
-              id={`${id}-opacity`}
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={percent}
-              aria-label={`Opacity of ${title}`}
-              aria-valuetext={`${percent} %`}
-              onChange={(event) => setPercent(Number(event.target.value))}
-              className="min-w-0 flex-1 accent-blue-600"
-            />
-            <PercentField
-              label={`Opacity of ${title} in percent`}
-              value={percent}
-              onChange={setPercent}
-            />
-            <span className="text-xs text-gray-500" aria-hidden>
-              %
-            </span>
-          </div>
+            ))}
+            {/* A chosen style not (yet) in the list stays selectable. */}
+            {layer.styleId && styles && !styles.some((style) => style.id === layer.styleId) && (
+              <option value={layer.styleId}>Unknown style</option>
+            )}
+          </select>
         </div>
-      ) : (
-        <p className="mt-1 pl-7 text-xs text-gray-500">Raster layers are not drawn in maps yet.</p>
-      )}
+        <div className="flex items-center gap-2">
+          <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-gray-600">
+            Opacity
+          </label>
+          <input
+            id={`${id}-opacity`}
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={percent}
+            aria-label={`Opacity of ${title}`}
+            aria-valuetext={`${percent} %`}
+            onChange={(event) => setPercent(Number(event.target.value))}
+            className="min-w-0 flex-1 accent-blue-600"
+          />
+          <PercentField
+            label={`Opacity of ${title} in percent`}
+            value={percent}
+            onChange={setPercent}
+          />
+          <span className="text-xs text-gray-500" aria-hidden>
+            %
+          </span>
+        </div>
+      </div>
     </li>
   );
 }
@@ -506,8 +499,8 @@ function AddLayersDialog({
         <ul aria-label="Layers" className="max-h-72 divide-y divide-gray-100 overflow-y-auto">
           {matches.map((layer) => {
             const already = onMap.has(layer.id);
-            const raster = layer.kind !== "vector";
-            const disabled = already || raster;
+            const raster = layer.kind === "raster";
+            const disabled = already;
             return (
               <li key={layer.id}>
                 <label

@@ -79,7 +79,7 @@ describe("AddLayerPage", () => {
     expect(screen.getByText(/needs a geometry column/)).toBeInTheDocument();
   });
 
-  it("offers uploads to admins and a remote source as coming later", async () => {
+  it("offers uploads and remote sources to admins", async () => {
     stubFetch({
       "GET /api/sources/postgis": { body: { tables: [] } },
       "GET /api/layers": { body: { layers: [] } },
@@ -90,7 +90,7 @@ describe("AddLayerPage", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: /Upload a file/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /Remote source/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Remote source/ })).toBeEnabled();
   });
 
   it("disables uploads for non-admins, with the reason", async () => {

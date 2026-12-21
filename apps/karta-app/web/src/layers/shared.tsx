@@ -118,6 +118,17 @@ export function RowsLimitedBadge() {
   );
 }
 
+/** "Remote", and "Proxied" when kartaCMS fetches its tiles (D-091, D-092). */
+export function RemoteBadges({ layer }: { layer: Pick<Layer, "sourceType" | "remote"> }) {
+  if (layer.sourceType !== "remote") return null;
+  return (
+    <>
+      <Badge tone="blue">Remote</Badge>
+      {layer.remote?.proxy && <Badge tone="green">Proxied</Badge>}
+    </>
+  );
+}
+
 const MODE_LABEL: Record<Layer["mode"], string> = {
   live: "Live",
   cached: "Cached",

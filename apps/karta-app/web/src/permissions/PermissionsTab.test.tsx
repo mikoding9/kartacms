@@ -305,4 +305,35 @@ describe("Permissions tab", () => {
       }),
     );
   });
+
+  it("says what kartaCMS controls for an unproxied remote layer (D-096)", async () => {
+    const remote = {
+      ...layer,
+      kind: "raster" as const,
+      sourceType: "remote" as const,
+      sourceSchema: null,
+      sourceTable: null,
+      remote: { protocol: "xyz" as const, proxy: false },
+    };
+    renderTab({
+      [`GET ${PATH}`]: { body: { layer: remote } },
+      [`GET ${PATH}/permissions`]: {
+        body: { ...PERMISSIONS, rowRules: { allowed: false, reason: "not_vector" } },
+      },
+    });
+    const table = await roles();
+    expect(table.getByText(/This layer is not proxied/)).toBeInTheDocument();
+    expect(table.getByText(/Row rules do not apply to remote layers/)).toBeInTheDocument();
+  });
+
+  it("leaves the note out for a proxied remote layer", async () => {
+    const remote = {
+      ...layer,
+      sourceType: "remote" as const,
+      remote: { protocol: "xyz" as const, proxy: true },
+    };
+    renderTab({ [`GET ${PATH}`]: { body: { layer: remote } } });
+    const table = await roles();
+    expect(table.queryByText(/This layer is not proxied/)).not.toBeInTheDocument();
+  });
 });

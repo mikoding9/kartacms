@@ -64,6 +64,7 @@ vi.mock("maplibre-gl", () => {
     Map: FakeMap,
     Popup: FakePopup,
     setWorkerUrl: vi.fn(),
+    addProtocol: vi.fn(),
     NavigationControl: Control,
     AttributionControl: Control,
   };

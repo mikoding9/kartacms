@@ -58,8 +58,129 @@ export interface Layer {
   timeAttribute?: string | null;
   /** The column features are identified by, or null when none is usable. */
   effectiveFeatureId?: string | null;
+  /**
+   * A remote layer's source (D-091). Admins get every field; others only
+   * `protocol` and `proxy`. Never the secret itself (D-093).
+   */
+  remote?: RemoteSource | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type RemoteProtocol = "xyz" | "wms" | "vector_xyz" | "tilejson" | "pmtiles";
+
+/** A header or query rule of the proxy. A query rule without a value removes the parameter. */
+export interface RemoteRule {
+  name: string;
+  value?: string;
+}
+
+/** `remote_sources.options` (contract "Shared names"), all optional. */
+export interface RemoteOptions {
+  tileSize?: 256 | 512;
+  minZoom?: number;
+  maxZoom?: number;
+  /** [west, south, east, north] in WGS84. */
+  bounds?: [number, number, number, number];
+  attribution?: string;
+  scheme?: "xyz" | "tms";
+  wmsVersion?: "1.3.0" | "1.1.1";
+  wmsLayers?: string[];
+  wmsStyles?: string[];
+  wmsFormat?: string;
+  sourceLayers?: string[];
+  tileType?: "mvt" | "png" | "jpeg" | "webp";
+}
+
+/** `layer.remote`: admins get all of it, others `protocol` and `proxy` only. */
+export interface RemoteSource {
+  protocol: RemoteProtocol;
+  proxy: boolean;
+  url?: string;
+  urlTemplate?: string;
+  options?: RemoteOptions;
+  headerRules?: RemoteRule[];
+  queryRules?: RemoteRule[];
+  hasSecret?: boolean;
+  secretUpdatedAt?: string | null;
+}
+
+/** What a connection test found (POST /api/remote/probe). */
+export interface RemoteProbe {
+  ok: boolean;
+  status?: number;
+  contentType?: string;
+  bytes?: number;
+  ms: number;
+  message: string;
+}
+
+/** A layer of a WMS GetCapabilities. */
+export interface WmsLayer {
+  name: string;
+  title?: string | null;
+  /** Style names, or `{name, title}`. */
+  styles?: (string | { name: string; title?: string | null })[];
+  /** Whether the layer offers EPSG:3857 (or 900913). */
+  supports3857?: boolean;
+  bounds?: [number, number, number, number] | null;
+}
+
+export interface RemoteProbeInput {
+  protocol: RemoteProtocol;
+  url: string;
+  proxy?: boolean;
+  headerRules?: RemoteRule[];
+  queryRules?: RemoteRule[];
+  /** Used for this test only; never stored. */
+  secret?: string;
+  /** An existing layer: the server uses its stored secret for the test. */
+  layerId?: string;
+  options?: RemoteOptions;
+}
+
+export interface RemoteProbeResult {
+  probe: RemoteProbe;
+  derived?: {
+    kind: "vector" | "raster";
+    urlTemplate: string;
+    options: RemoteOptions;
+    layers?: WmsLayer[];
+    sourceLayers?: string[];
+    /** WMS: the formats the server offers, if it says (not in the contract). */
+    formats?: string[];
+  } | null;
+}
+
+/** POST /api/layers/remote */
+export interface CreateRemoteLayerInput {
+  title: string;
+  protocol: RemoteProtocol;
+  url: string;
+  options: RemoteOptions;
+  proxy: boolean;
+  headerRules: RemoteRule[];
+  queryRules: RemoteRule[];
+  secret?: string;
+}
+
+/** PATCH /api/layers/:id/remote. `secret`: a string replaces it, null removes it, absent keeps it. */
+export interface RemoteLayerPatch {
+  url?: string;
+  options?: RemoteOptions;
+  proxy?: boolean;
+  headerRules?: RemoteRule[];
+  queryRules?: RemoteRule[];
+  secret?: string | null;
+}
+
+/** The answer to creating or changing a remote layer. `warnings`: a failed test with the proxy off. */
+export interface RemoteLayerResponse {
+  layer: Layer;
+  probe?: RemoteProbe;
+  warnings?: string[];
+  /** PATCH only: what switching the proxy off took away. */
+  removed?: ("headerRules" | "queryRules" | "secret")[];
 }
 
 export interface SourceTable {
@@ -580,7 +701,7 @@ export interface PermissionJson {
 }
 
 /** Why a layer cannot take row rules now (D-086). */
-export type RowRulesReason = "not_live" | "public" | "build_active" | "not_vector";
+export type RowRulesReason = "not_live" | "public" | "build_active" | "not_vector" | "remote";
 
 /** GET /api/layers/:id/permissions */
 export interface LayerPermissions {
