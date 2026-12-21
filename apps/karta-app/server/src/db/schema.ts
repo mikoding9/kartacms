@@ -59,7 +59,16 @@ export const apiKeyKind = karta.enum("api_key_kind", ["map", "personal"]);
 export const fontStatus = karta.enum("font_status", ["pending", "ready", "failed"]);
 export const buildFormat = karta.enum("build_format", ["pmtiles", "cog"]);
 // export arrives with exports; write is reserved for after version 1 (D-051, D-083).
-export const permissionAction = karta.enum("permission_action", ["read"]);
+// export needs read and uses the read row rule (D-099).
+export const permissionAction = karta.enum("permission_action", ["read", "export"]);
+export const exportFormat = karta.enum("export_format", [
+  "gpkg",
+  "geojson",
+  "csv",
+  "shapefile",
+  "flatgeobuf",
+  "kml",
+]);
 export const invitationKind = karta.enum("invitation_kind", ["invite", "reset"]);
 export const jobStatus = karta.enum("job_status", [
   "queued",
@@ -182,6 +191,44 @@ export const builds = karta.table(
     index("builds_layer_created_idx").on(t.layerId, t.createdAt),
     index("builds_superseded_idx").on(t.supersededAt).where(sql`${t.supersededAt} is not null`),
     check("builds_zoom_range", sql`${t.minZoom} >= 0 and ${t.minZoom} <= ${t.maxZoom}`),
+  ],
+);
+
+/**
+ * One layer written to a download file by the worker (D-097, D-100). The row
+ * outlives its layer and its user (both set null), so cleanup still finds
+ * the file; an export without either can no longer be downloaded.
+ */
+export const exports = karta.table(
+  "exports",
+  {
+    id: uuid("id").primaryKey(),
+    layerId: uuid("layer_id").references((): AnyPgColumn => layers.id, { onDelete: "set null" }),
+    jobId: uuid("job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    requestedBy: uuid("requested_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    format: exportFormat("format").notNull(),
+    // "EPSG:<code>"; WGS84 for GeoJSON and KML.
+    crs: text("crs").notNull(),
+    // The export's own area and filters as one row rule (D-098); null: the whole layer.
+    filters: jsonb("filters").$type<Record<string, unknown>>(),
+    // Registered attribute names; null: all of them.
+    attributes: text("attributes").array(),
+    layerRevision: bigint("layer_revision", { mode: "number" }).notNull(),
+    // exports/<export id>/<filename>, relative to the storage prefix; never reused (rule 7).
+    storageKey: text("storage_key").notNull(),
+    filename: text("filename").notNull(),
+    // Set by the worker when the job completes.
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    featureCount: bigint("feature_count", { mode: "number" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("exports_storage_key_key").on(t.storageKey),
+    index("exports_requested_by_created_idx").on(t.requestedBy, t.createdAt),
+    index("exports_expires_idx").on(t.expiresAt),
   ],
 );
 

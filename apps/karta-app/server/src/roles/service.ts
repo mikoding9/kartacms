@@ -29,7 +29,8 @@ export interface PermissionJson {
   layerId: string;
   layerSlug: string;
   layerTitle: string;
-  action: "read";
+  // export needs read and uses its row rule (D-099).
+  action: "read" | "export";
   rowFilter: RowRule | null;
   rowFilterText: string | null;
   createdAt: Date;
