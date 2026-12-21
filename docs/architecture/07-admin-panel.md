@@ -191,3 +191,10 @@ Milestone 8 adds users, roles, permissions and row rules (D-082 to D-086).
 - **Invite and reset pages** (`/invite/:token`, `/reset-password/:token`): set a password, then sign in. **Account**: name, password, role, and a link to API keys.
 - **Non-admin users** see Maps, Layers, Access › API keys and Account. Layers are read-only, with "Rows limited" where a rule applies. They make and edit their own private maps; others' public maps open read-only. Admin pages reached by address say "Only admins can see this."
 
+### Milestone 9
+
+Milestone 9 adds the data table (D-090) and the feature settings (D-089, D-088).
+
+- **Layer detail › Data** (everyone who can read the layer; vector layers from a table or upload): a preview above a paged table of the registered attributes, 50 rows a page, with the feature id first and the geometry type with a zoom-to button. A filter row under the headers (contains or equals for text; equality for numbers, dates, timestamps and uuids; true or false for booleans) applies after typing stops, shown as removable chips, with the server's message inline when a value is refused. "About N rows" is PostgreSQL's estimate; **Count rows** runs an exact count and shows its time. Clicking a row outlines its bounding box on the preview and zooms to it. Under a row rule the tab says "Showing only the rows your role can read." Without a feature id it says single features cannot be linked, and points admins to the setting. **Features URL** gives `<origin>/ogc/collections/<slug>/items` to copy for QGIS and other clients.
+- **Layer overview › Features** (admins): the feature id column (the primary key by default, or a unique column the server offers) and the optional time attribute, each with the reason when there is no choice.
+

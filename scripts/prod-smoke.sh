@@ -38,6 +38,11 @@
 #                         the uploaded layer as PMTiles, read a tile and a 304 from
 #                         the build, check TileJSON zooms and the signed-URL redirect
 #                         with a range read, rebuild, and switch back to live (M7).
+#   SMOKE_FEATURES        `true` (default) or `false`: with an upload check, read the
+#                         uploaded layer through OGC API Features: refused anonymously,
+#                         paged to the end by `next` links, a bbox, an attribute filter,
+#                         crs=EPSG:3857, one feature by id, the queryables, an unknown
+#                         parameter refused, and the item API with its count (M9).
 #   SMOKE_ROLES           `true` (default) or `false`: with an upload check, make a
 #                         role and invite a user, set their password through the
 #                         invite link, check the user reads the private layer only
@@ -75,6 +80,8 @@ smoke_share="${SMOKE_SHARE:-true}"
 smoke_cache="${SMOKE_CACHE:-true}"
 smoke_publish="${SMOKE_PUBLISH:-true}"
 smoke_roles="${SMOKE_ROLES:-true}"
+smoke_features="${SMOKE_FEATURES:-true}"
+case "$smoke_features" in true | false) ;; *) die "SMOKE_FEATURES must be true or false" ;; esac
 case "$smoke_roles" in true | false) ;; *) die "SMOKE_ROLES must be true or false" ;; esac
 case "$smoke_publish" in true | false) ;; *) die "SMOKE_PUBLISH must be true or false" ;; esac
 case "$smoke_cache" in true | false) ;; *) die "SMOKE_CACHE must be true or false" ;; esac
@@ -637,6 +644,7 @@ PY
 
   [[ "$mode" == single && "$smoke_assets" == true ]] && style_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_maps" == true ]] && map_check "$layer" "$slug"
+  [[ "$mode" == single && "$smoke_features" == true ]] && features_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_roles" == true ]] && roles_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_cache" == true ]] && cache_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_publish" == true ]] && publish_check "$layer" "$slug"
@@ -909,6 +917,106 @@ tile_size() {
   echo "$code $(wc -c <"$body" | tr -d ' ')"
 }
 
+# features_check LAYER_ID SLUG: OGC API Features and the item API (M9). The uploaded
+# layer has 200 points on a 100 x 2 grid from 106.7 E, -6.3 N, 0.002 degrees apart,
+# with n = 0..199 (columns i % 100, rows i // 100).
+features_check() {
+  local layer="$1" slug="$2" code token url pages total ids id
+  local items="$app/ogc/collections/$slug/items"
+
+  code="$(req GET "$items")"
+  if [[ "$code" == 404 ]]; then
+    ok "features: anonymous items of the private layer refused (404)"
+  else
+    fail "features: anonymous items answered HTTP $code, expected 404"
+  fi
+
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  : >"$body"
+
+  code="$(req GET "$app/ogc/collections/$slug" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json 'd["itemType"] == "feature" and "http://www.opengis.net/def/crs/EPSG/0/3857" in d["crs"] and any(l["rel"] == "items" for l in d["links"])' || true)" == true ]]; then
+    ok "features: the collection is a feature collection with items and CRS list"
+  else
+    fail "features: collection document ($(why "$code"))"
+  fi
+
+  url="$items?limit=50"
+  pages=0
+  total=0
+  ids=""
+  while [[ -n "$url" && "$pages" -lt 10 ]]; do
+    code="$(req GET "$url" -H "Authorization: Bearer $token")"
+    [[ "$code" == 200 ]] || break
+    pages=$((pages + 1))
+    total=$((total + $(json 'd["numberReturned"]' || echo 0)))
+    ids+="$(json '",".join(str(f.get("id")) for f in d["features"])' || true),"
+    url="$(json 'next((l["href"] for l in d["links"] if l["rel"] == "next"), "")' || true)"
+  done
+  if [[ "$code" == 200 && "$(header content-type)" == application/geo+json* && "$pages" == 4 && "$total" == 200 \
+    && "$(python3 -I -c 'import sys; v=[x for x in sys.argv[1].split(",") if x]; print(len(v) == len(set(v)) == 200)' "$ids")" == True ]]; then
+    ok "features: 200 features in 4 pages of 50 by next links, no repeats"
+  else
+    fail "features: paging (HTTP $code, $pages pages, $total features)"
+  fi
+  if [[ "$ids" == *Bearer* || "$ids" == *token=* ]]; then
+    fail "features: a credential leaked into the features"
+  fi
+
+  code="$(req GET "$items?limit=1000&bbox=106.699,-6.301,106.7195,-6.297" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json 'd["numberReturned"]' || true)" == 20 ]]; then
+    ok "features: a bbox around the first 10 columns holds 20 features"
+  else
+    fail "features: bbox ($(why "$code"), numberReturned $(json 'd["numberReturned"]' || echo '?'))"
+  fi
+  code="$(req GET "$items?n=5" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json '[f["properties"]["n"] for f in d["features"]] == [5]' || true)" == true ]]; then
+    ok "features: the attribute filter n=5 returns one feature"
+  else
+    fail "features: attribute filter ($(why "$code"))"
+  fi
+  code="$(req GET "$items?limit=1&crs=http://www.opengis.net/def/crs/EPSG/0/3857" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(header content-crs)" == *EPSG/0/3857* && "$(json 'abs(d["features"][0]["geometry"]["coordinates"][0]) > 1e6' || true)" == true ]]; then
+    ok "features: crs=EPSG:3857 gives metres and a Content-Crs header"
+  else
+    fail "features: crs EPSG:3857 ($(why "$code"), Content-Crs $(header content-crs))"
+  fi
+  id="$(json 'd["features"][0]["id"]' || true)"
+  code="$(req GET "$items/$id" -H "Authorization: Bearer $token")"
+  if [[ -n "$id" && "$code" == 200 && "$(json 'd["type"] == "Feature" and str(d["id"]) == a[0]' "$id" || true)" == true ]]; then
+    ok "features: one feature by id"
+  else
+    fail "features: feature $id ($(why "$code"))"
+  fi
+  code="$(req GET "$app/ogc/collections/$slug/queryables" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json '"n" in d["properties"]' || true)" == true ]]; then
+    ok "features: queryables list the attribute n"
+  else
+    fail "features: queryables ($(why "$code"))"
+  fi
+  code="$(req GET "$items?colour=red" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 400 ]]; then
+    ok "features: an unknown parameter is refused (400)"
+  else
+    fail "features: an unknown parameter answered HTTP $code, expected 400"
+  fi
+  unset token
+
+  code="$(req GET "$app/api/layers/$layer/items?limit=20&eq.n=7" -b "$jar")"
+  if [[ "$code" == 200 && "$(json '[r["properties"]["n"] for r in d["rows"]] == [7] and len(d["rows"][0]["bbox"]) == 4' || true)" == true ]]; then
+    ok "items: the item API filters rows and gives each a bounding box"
+  else
+    fail "items: item API ($(why "$code"))"
+  fi
+  code="$(req GET "$app/api/layers/$layer/items/count" -b "$jar")"
+  if [[ "$code" == 200 && "$(json 'd["count"]' || true)" == 200 ]]; then
+    ok "items: the exact count is 200"
+  else
+    fail "items: count ($(why "$code"))"
+  fi
+}
+
 # roles_check LAYER_ID SLUG: users, roles, permissions and row rules (M8). The
 # uploaded features carry n = 0..199; the row rule n < 10 keeps 10 of them.
 roles_check() {
@@ -1023,6 +1131,14 @@ roles_check() {
     ok "row rules: \"$words\" narrows the user's tile ($narrowed of $full bytes)"
   else
     fail "row rules: PUT HTTP $code, tile HTTP $r, $narrowed vs $full bytes"
+  fi
+  if [[ "$smoke_features" == true ]]; then
+    code="$(req GET "$app/ogc/collections/$slug/items?limit=1000" -H "Authorization: Bearer $user_token")"
+    if [[ "$code" == 200 && "$(json 'd["numberReturned"] == 10 and all(f["properties"]["n"] < 10 for f in d["features"])' || true)" == true ]]; then
+      ok "row rules: OGC API Features returns only the 10 rows the rule allows"
+    else
+      fail "row rules: items as the user ($(why "$code"))"
+    fi
   fi
   read -r r whole <<<"$(tile_size "$admin_token" "$tile")"
   if [[ "$r" == 200 && "$whole" == "$full" ]]; then

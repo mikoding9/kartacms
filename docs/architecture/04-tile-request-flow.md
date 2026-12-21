@@ -55,6 +55,24 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
 - **CORS**: `Access-Control-Allow-Origin: *`. Tokens and keys are bearer credentials, never cookies.
 - The tileset metadata advertises tile matrix limits from the stored extent, but tiles outside them are served (empty), because the extent can be out of date when the table is edited outside kartaCMS.
 
+## Features on `/ogc` (D-087 to D-089)
+
+OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Queryables and Queryables as Query Parameters) sits beside the tiles, over the read-only data service (`src/data/`). The admin panel's data table reads the same service through `/api/layers/:id/items`.
+
+| Path | What |
+|---|---|
+| `/ogc/collections/{slug}/items` | A page of features, `application/geo+json` |
+| `/ogc/collections/{slug}/items/{featureId}` | One feature |
+| `/ogc/collections/{slug}/queryables` | The attributes that can be filtered on, as JSON Schema |
+
+- **Which layers**: vector layers from a table or an upload, in every mode. Features always come from the source table, so a cached or published layer's features can be newer than its tiles.
+- **Access**: the same credentials, `?map=` and `layerAccess` as tiles, so the same 404s. A row rule is compiled into the query with the same compiler.
+- **Parameters**: `limit` (default 10, at most `KARTA_FEATURES_MAX_LIMIT`, 10,000 by default; a larger value is cut), `bbox` with `bbox-crs`, `datetime` on the layer's time attribute (without one it matches everything), `crs`, `?<attribute>=<value>` equality filters on the queryables, and `cursor` from the `next` and `prev` links. Anything else is refused with 400.
+- **Coordinate systems**: CRS84 by default, EPSG:4326 in latitude/longitude order, EPSG:3857, the storage CRS, and any listed in `KARTA_FEATURES_EXTRA_CRS`. The response says which in `Content-Crs`.
+- **Ids and paging** (D-089): the feature id is the layer's single-column primary key, or a unique column an admin picks. Pages follow the id (keyset), so deep pages stay fast. A layer without an id pages by offset up to 100,000, and `/items/{featureId}` answers 404.
+- **The query** is one SQL statement per page: the bbox filter in the table's own SRID, the attribute, time and row filters, and the page's GeoJSON built in PostgreSQL. Coordinates are rounded to 7 decimals in degrees and 3 in metres. `numberMatched` is left out.
+- **Caching**: a weak ETag from a hash of the body, `If-None-Match` answers 304, and `Cache-Control` as for live tiles.
+
 ## Mode 1: live from PostGIS
 
 1. The tile engine builds one SQL query: tile envelope transformed into the table's coordinate system, zoom rules, the role's row filter.
