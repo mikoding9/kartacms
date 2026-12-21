@@ -1,3 +1,4 @@
+import { useId, useState } from "react";
 import { Link } from "wouter";
 import type { Job } from "../api/types.ts";
 import { Alert, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
@@ -66,10 +67,15 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
   );
 }
 
-/** Activity › Jobs: background work, newest first; refreshes while any job is queued or running. */
+/**
+ * Activity › Jobs: background work, newest first; refreshes while any job is queued or running.
+ * Maintenance jobs (tile-cache purges) are hidden unless asked for (D-076).
+ */
 export function JobsPage() {
+  const [maintenance, setMaintenance] = useState(false);
+  const checkboxId = useId();
   const { data, error, isLoading } = usePolledSWR<{ jobs: Job[] }>(
-    "/api/jobs",
+    maintenance ? "/api/jobs?maintenance=true" : "/api/jobs",
     jobsRefreshInterval,
   );
 
@@ -79,6 +85,18 @@ export function JobsPage() {
         title="Jobs"
         description="Background work such as loading uploaded files. The list updates while jobs run."
       />
+      <div className="mb-4 flex items-center gap-2">
+        <input
+          id={checkboxId}
+          type="checkbox"
+          checked={maintenance}
+          onChange={(event) => setMaintenance(event.target.checked)}
+          className="size-4 accent-blue-600"
+        />
+        <label htmlFor={checkboxId} className="text-sm text-gray-800">
+          Show maintenance jobs
+        </label>
+      </div>
       {isLoading ? (
         <div className="flex justify-center py-12">
           <Spinner label="Loading jobs" />

@@ -11,6 +11,7 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   noop: "No-op",
   sprite_build: "Sprite build",
   glyph_build: "Font build",
+  tile_cache_purge: "Tile-cache purge",
 };
 
 export function jobTypeLabel(type: string): string {
@@ -111,4 +112,9 @@ export function excerpt(text: string | null, length = 80): string {
 export function Time({ iso }: { iso: string | null }) {
   if (!iso) return <span>—</span>;
   return <time dateTime={iso}>{formatDateTime(iso)}</time>;
+}
+
+/** A tile-cache purge's result: "Deleted 1 tile", "Deleted 1,234 tiles". */
+export function deletedText(deleted: number): string {
+  return `Deleted ${deleted.toLocaleString()} ${deleted === 1 ? "tile" : "tiles"}`;
 }

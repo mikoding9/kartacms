@@ -143,3 +143,17 @@ Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps
   - A click shows the clicked kartaCMS feature's properties in a popup: at most 50, written as text, never as HTML.
   - `?embed=1` hides the description and makes the header compact, with the layer list closed.
   - In development, a small Vite plugin serves `viewer.html` for `/m/*`. The build has two entries.
+
+### Milestone 6
+
+Milestone 6 adds cached mode and the tile-cache purge to the admin panel (D-074 to D-076).
+
+- **Layer detail › Publishing** (`/layers/:id/publishing`): a tab of every layer, after Styles. Admins edit it; others see the mode and maximum age, read-only, and no cache section.
+  - **Mode**: radio cards Live, Cached and Published. Published is disabled ("Coming in a later version."). Cached is disabled for raster and remote layers, with the reason: they get their own modes later.
+  - **Maximum age**, shown for Cached: 5 minutes, 1 hour (the default), 6 hours, 1 day, 7 days, or Custom (a number and minutes, hours or days, from 1 minute to 30 days). "Edits made outside kartaCMS show within this time."
+  - One Save sends the mode and the maximum age with `PATCH /api/layers/:id`. Switching to Cached always sends the maximum age. Choosing Live on a cached layer says, before saving, that its cached tiles are removed. The server's `mode_not_supported`, `mode_not_available` and `invalid_cache_max_age` get their own messages; the last goes on the field.
+  - **Cache**, shown when the layer is cached or still has tiles (from `GET /api/layers/:id/cache`): tiles, current tiles, size, oldest and newest (relative, with the exact time on hover), and the last purge (status, time, deleted count, a link to the job). It polls every 2 s while that purge is queued or running.
+  - **Empty the cache** asks first: "This only frees space. Tiles are drawn again when they are next requested." It sends `DELETE /api/layers/:id/cache`, and the answered job becomes the last purge.
+- **Refresh** on a cached layer says that cached tiles are drawn again when they are next requested, and reloads the cache statistics.
+- **Layers list**: a "Cached" badge beside the title of a cached layer. Live layers have none.
+- **Activity › Jobs**: purges are maintenance jobs, hidden by default. "Show maintenance jobs" adds `?maintenance=true`. The type is labelled "Tile-cache purge". Its job page shows the layer, or "All layers (scheduled sweep)", and "Deleted N tiles".

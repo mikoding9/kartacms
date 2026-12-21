@@ -14,6 +14,8 @@ export interface LayerAttribute {
   type: string;
 }
 
+export type LayerMode = "live" | "cached" | "published";
+
 export interface Layer {
   id: string;
   slug: string;
@@ -26,7 +28,9 @@ export interface Layer {
   srid: number | null;
   primaryKey: string | null;
   attributes: LayerAttribute[];
-  mode: "live" | "cached" | "published";
+  mode: LayerMode;
+  /** How long a cached tile is served before it is drawn again, 60 s to 30 days (D-074). */
+  cacheMaxAgeSeconds: number | null;
   revision: number;
   visibility: "public" | "private";
   title: string;
@@ -95,6 +99,21 @@ export interface LayerUpdate {
   visibility?: "public" | "private";
   minZoom?: number;
   maxZoom?: number;
+  /** Admin only. `published` is refused in version 1 (`mode_not_available`). */
+  mode?: LayerMode;
+  cacheMaxAgeSeconds?: number;
+}
+
+/** GET /api/layers/:id/cache: counted from the tile cache when asked (D-075). */
+export interface LayerCacheStats {
+  tiles: number;
+  bytes: number;
+  /** Tiles at the layer's current revision and within its maximum age; 0 when not cached. */
+  currentTiles: number;
+  oldest: string | null;
+  newest: string | null;
+  /** The newest tile_cache_purge job of the layer. */
+  lastPurge: Job | null;
 }
 
 export interface TileToken {
@@ -129,7 +148,12 @@ export interface Upload {
 }
 
 export type JobType =
-  "noop" | "vector_ingest" | "drop_uploaded_table" | "sprite_build" | "glyph_build";
+  | "noop"
+  | "vector_ingest"
+  | "drop_uploaded_table"
+  | "sprite_build"
+  | "glyph_build"
+  | "tile_cache_purge";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {
@@ -141,8 +165,17 @@ export interface Job {
   progress: number;
   layerId: string | null;
   uploadId: string | null;
-  /** For a finished vector ingest: `{ layer_ids, tables }`. */
-  result: { layer_ids?: string[]; tables?: string[]; [key: string]: unknown } | null;
+  /**
+   * For a finished vector ingest: `{ layer_ids, tables }`. For a tile-cache purge:
+   * `{ deleted, layers }`.
+   */
+  result: {
+    layer_ids?: string[];
+    tables?: string[];
+    deleted?: number;
+    layers?: number;
+    [key: string]: unknown;
+  } | null;
   error: string | null;
   attempts: number;
   createdAt: string;

@@ -3,7 +3,7 @@ import { LuRotateCcw, LuX } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { Job, UploadDetail } from "../api/types.ts";
+import type { Job, Layer, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../layers/shared.tsx";
 import {
@@ -16,6 +16,7 @@ import {
   Spinner,
 } from "../ui/index.tsx";
 import {
+  deletedText,
   isJobActive,
   JobStatusBadge,
   jobRefreshInterval,
@@ -88,7 +89,8 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
       const result = await api<{ job: Job }>(`/api/jobs/${job.id}/${action}`, { method: "POST" });
       await mutate(`/api/jobs/${job.id}`, result, { revalidate: false });
       // The lists show this job too; let them catch up (and start polling again after a retry).
-      await mutate("/api/jobs");
+      // Both keys of the list: with and without maintenance jobs.
+      await mutate((key) => typeof key === "string" && /^\/api\/jobs(\?|$)/.test(key));
       setConfirmCancel(false);
     } catch (error) {
       setActionError(toMessage(error));
@@ -208,10 +210,17 @@ function JobResult({ job }: { job: Job }) {
   const upload = useSWR<UploadDetail, ApiError>(
     job.uploadId ? `/api/uploads/${encodeURIComponent(job.uploadId)}` : null,
   );
+  const isPurge = job.type === "tile_cache_purge";
+  // A purge names its layer only by id: fetch the title (the layer may be gone).
+  const purgedLayer = useSWR<{ layer: Layer }, ApiError>(
+    isPurge && job.layerId ? `/api/layers/${encodeURIComponent(job.layerId)}` : null,
+  );
   const layerIds = job.status === "succeeded" ? (job.result?.layer_ids ?? []) : [];
   const titles = new Map(upload.data?.layers.map((layer) => [layer.id, layer.title]));
+  if (purgedLayer.data) titles.set(purgedLayer.data.layer.id, purgedLayer.data.layer.title);
+  const deleted = job.status === "succeeded" ? job.result?.deleted : undefined;
 
-  if (!job.uploadId && layerIds.length === 0 && !job.layerId) return null;
+  if (!job.uploadId && layerIds.length === 0 && !job.layerId && !isPurge) return null;
 
   return (
     <Card title="Result">
@@ -247,6 +256,15 @@ function JobResult({ job }: { job: Job }) {
               </Link>
             </Row>
           )
+        )}
+        {isPurge && !job.layerId && <Row label="Layers">All layers (scheduled sweep)</Row>}
+        {typeof deleted === "number" && (
+          <Row label="Tiles">
+            {deletedText(deleted)}
+            {!job.layerId && typeof job.result?.layers === "number" && (
+              <> from {job.result.layers === 1 ? "1 layer" : `${job.result.layers} layers`}</>
+            )}
+          </Row>
         )}
       </dl>
     </Card>

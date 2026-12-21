@@ -6,6 +6,7 @@ import { ApiError, api } from "../api/client.ts";
 import type { KartaMap, Layer, LayerUpdate, MapRef, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { StylesTab } from "../styles/StylesTab.tsx";
+import { PublishingTab } from "./PublishingTab.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const LayerMap = lazy(() =>
@@ -36,11 +37,12 @@ import {
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
-export type LayerTab = "overview" | "styles";
+export type LayerTab = "overview" | "styles" | "publishing";
 
 /**
  * One layer, in tabs: Overview (preview, metadata, visibility, zoom range,
- * source and links) at /layers/:id, and Styles at /layers/:id/styles[/:styleId].
+ * source and links) at /layers/:id, Styles at /layers/:id/styles[/:styleId]
+ * (vector layers), and Publishing (mode, maximum age, cache) at /layers/:id/publishing.
  */
 export function LayerDetailPage({
   id,
@@ -105,9 +107,11 @@ function LayerDetail({
           <Alert tone="info">Only administrators can change layers. You can view everything.</Alert>
         </div>
       )}
-      {hasStyles && <LayerTabs layer={layer} tab={tab} />}
+      <LayerTabs layer={layer} tab={tab} />
       {tab === "styles" && hasStyles ? (
         <StylesTab layer={layer} isAdmin={isAdmin} styleId={styleId} />
+      ) : tab === "publishing" ? (
+        <PublishingTab layer={layer} isAdmin={isAdmin} />
       ) : (
         <LayerOverview layer={layer} isAdmin={isAdmin} />
       )}
@@ -118,7 +122,10 @@ function LayerDetail({
 function LayerTabs({ layer, tab }: { layer: Layer; tab: LayerTab }) {
   const tabs: { value: LayerTab; label: string; href: string }[] = [
     { value: "overview", label: "Overview", href: `/layers/${layer.id}` },
-    { value: "styles", label: "Styles", href: `/layers/${layer.id}/styles` },
+    ...(layer.kind === "vector"
+      ? [{ value: "styles" as const, label: "Styles", href: `/layers/${layer.id}/styles` }]
+      : []),
+    { value: "publishing", label: "Publishing", href: `/layers/${layer.id}/publishing` },
   ];
   return (
     <nav aria-label="Layer sections" className="mb-6 border-b border-gray-200">
@@ -215,8 +222,13 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       await storeLayer(result.layer);
       setNotice({
         tone: "success",
-        text: `Refreshed. The layer is now at revision ${result.layer.revision}; clients will fetch fresh tiles.`,
+        text:
+          result.layer.mode === "cached"
+            ? `Refreshed. The layer is now at revision ${result.layer.revision}; cached tiles are drawn again when they are next requested.`
+            : `Refreshed. The layer is now at revision ${result.layer.revision}; clients will fetch fresh tiles.`,
       });
+      // A cached layer's old tiles are purged: let the Publishing tab's cache section catch up.
+      if (result.layer.mode === "cached") void mutate(`/api/layers/${layer.id}/cache`);
     } catch (error) {
       setNotice({ tone: "error", text: toMessage(error) });
     } finally {
@@ -296,6 +308,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
           Refresh after the data changed outside kartaCMS: it bumps the revision so clients and
           caches fetch fresh tiles.
+          {layer.mode === "cached" && " Cached tiles are drawn again when they are next requested."}
         </p>
       )}
       {notice && (

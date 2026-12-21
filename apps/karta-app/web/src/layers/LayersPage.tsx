@@ -57,9 +57,6 @@ export function LayersPage() {
                   Visibility
                 </th>
                 <th scope="col" className="px-4 py-2.5">
-                  Mode
-                </th>
-                <th scope="col" className="px-4 py-2.5">
                   Updated
                 </th>
               </tr>
@@ -68,12 +65,16 @@ export function LayersPage() {
               {data.layers.map((layer) => (
                 <tr key={layer.id} className="hover:bg-gray-50">
                   <td className="px-4 py-2.5">
-                    <Link
-                      href={`/layers/${layer.id}`}
-                      className="font-medium text-blue-600 hover:underline"
-                    >
-                      {layer.title}
-                    </Link>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/layers/${layer.id}`}
+                        className="font-medium text-blue-600 hover:underline"
+                      >
+                        {layer.title}
+                      </Link>
+                      {/* Live is the usual mode: only the others are marked. */}
+                      {layer.mode !== "live" && <ModeBadge mode={layer.mode} />}
+                    </span>
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs text-gray-700">
                     {sourceName(layer)}
@@ -83,9 +84,6 @@ export function LayersPage() {
                   </td>
                   <td className="px-4 py-2.5">
                     <VisibilityBadge visibility={layer.visibility} />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <ModeBadge mode={layer.mode} />
                   </td>
                   <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">
                     <time dateTime={layer.updatedAt}>{formatDate(layer.updatedAt)}</time>

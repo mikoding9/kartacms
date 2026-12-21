@@ -57,7 +57,7 @@ describe("LayersPage", () => {
       "GET /api/layers": {
         body: {
           layers: [
-            makeLayer(),
+            makeLayer({ mode: "cached", cacheMaxAgeSeconds: 3600 }),
             makeLayer({
               id: "2",
               title: "Rivers",
@@ -79,8 +79,9 @@ describe("LayersPage", () => {
     expect(rivers.getByText("public.rivers")).toBeInTheDocument();
     expect(rivers.getByText("LineString · EPSG:3857")).toBeInTheDocument();
     expect(rivers.getByText("Public")).toBeInTheDocument();
-    expect(rivers.getByText("Live")).toBeInTheDocument();
+    expect(rivers.queryByText("Live")).not.toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByText("Private")).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("Cached")).toBeInTheDocument();
   });
 
   it("hides the add action from non-admins", async () => {

@@ -143,6 +143,29 @@ describe("JobsPage", () => {
     expect(calls.filter((c) => c.path === "/api/jobs").length).toBe(count);
   });
 
+  it("hides maintenance jobs unless asked for", async () => {
+    const { calls } = stubFetch({
+      "GET /api/jobs": ({ url }) => ({
+        body: {
+          jobs: url.includes("maintenance=true")
+            ? [makeJob({ id: "p", type: "tile_cache_purge", status: "succeeded", uploadId: null })]
+            : [makeJob({ status: "succeeded" })],
+        },
+      }),
+    });
+    renderAt("/activity/jobs", <JobsPage />);
+    const checkbox = screen.getByRole("checkbox", { name: "Show maintenance jobs" });
+    expect(checkbox).not.toBeChecked();
+    expect(await screen.findByRole("link", { name: "Vector ingest" })).toBeInTheDocument();
+    expect(calls.at(-1)?.url).toBe("/api/jobs");
+    await userEvent.click(checkbox);
+    expect(await screen.findByRole("link", { name: "Tile-cache purge" })).toHaveAttribute(
+      "href",
+      "/activity/jobs/p",
+    );
+    expect(calls.at(-1)?.url).toBe("/api/jobs?maintenance=true");
+  });
+
   it("says when there are no jobs", async () => {
     stubFetch({ "GET /api/jobs": { body: { jobs: [] } } });
     renderAt("/activity/jobs", <JobsPage />);
@@ -269,6 +292,50 @@ describe("JobDetailPage", () => {
       await screen.findByText("Only administrators can retry or cancel jobs."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("shows a tile-cache purge with its layer and counts", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({
+            type: "tile_cache_purge",
+            status: "succeeded",
+            uploadId: null,
+            layerId: "la",
+            result: { deleted: 1, layers: 1 },
+          }),
+        },
+      },
+      "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    expect(await screen.findByRole("heading", { name: "Tile-cache purge" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Roads" })).toHaveAttribute(
+      "href",
+      "/layers/la",
+    );
+    expect(screen.getByText("Deleted 1 tile")).toBeInTheDocument();
+  });
+
+  it("shows a scheduled sweep's counts", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({
+            type: "tile_cache_purge",
+            status: "succeeded",
+            uploadId: null,
+            result: { deleted: 1200, layers: 3 },
+          }),
+        },
+      },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    expect(await screen.findByText("All layers (scheduled sweep)")).toBeInTheDocument();
+    expect(
+      screen.getByText(`Deleted ${(1200).toLocaleString()} tiles from 3 layers`),
+    ).toBeInTheDocument();
   });
 
   it("shows a not-found message", async () => {
