@@ -1,0 +1,11 @@
+{
+  "layers": [
+    {
+      "id": "raster",
+      "type": "raster",
+      "paint": {
+        "raster-opacity": 1
+      }
+    }
+  ]
+}

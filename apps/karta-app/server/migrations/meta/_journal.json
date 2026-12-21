@@ -134,6 +134,13 @@
       "when": 1797843289227,
       "tag": "0018_layer_feature_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797845658283,
+      "tag": "0019_remote_sources",
+      "breakpoints": true
     }
   ]
 }

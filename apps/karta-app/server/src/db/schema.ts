@@ -14,6 +14,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   doublePrecision,
   index,
   integer,
@@ -420,6 +421,59 @@ export const roles = karta.table(
     ...timestamps,
   },
   (t) => [uniqueIndex("roles_name_key").on(t.name)],
+);
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
+
+export const remoteProtocol = karta.enum("remote_protocol", [
+  "xyz",
+  "wms",
+  "vector_xyz",
+  "tilejson",
+  "pmtiles",
+]);
+
+/** One header or query rule of a proxied layer; values may use `{secret}` (D-092, D-093). */
+export interface RemoteRule {
+  name: string;
+  /** Absent in a query rule: remove the parameter. */
+  value?: string;
+}
+
+/**
+ * Where a remote layer's tiles come from (D-091), and how the proxy fetches
+ * them (D-092). The secret is write-only: encrypted with KARTA_SECRETS_KEY,
+ * never returned by the API or put in the catalog (D-093).
+ */
+export const remoteSources = karta.table(
+  "remote_sources",
+  {
+    layerId: uuid("layer_id")
+      .primaryKey()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    protocol: remoteProtocol("protocol").notNull(),
+    // The address as the admin entered it: a template, a service URL, a
+    // TileJSON URL or a PMTiles file URL.
+    url: text("url").notNull(),
+    // The tile URL template kartaCMS derives from it ({z}/{x}/{y}, or a WMS
+    // GetMap with {bbox-epsg-3857}); the file URL for PMTiles.
+    urlTemplate: text("url_template").notNull(),
+    // Protocol details: tile size, WMS layers, styles and version, source
+    // layers, zoom range, bounds, attribution.
+    options: jsonb("options").$type<Record<string, unknown>>().notNull().default({}),
+    proxy: boolean("proxy").notNull().default(false),
+    headerRules: jsonb("header_rules").$type<RemoteRule[]>().notNull().default([]),
+    queryRules: jsonb("query_rules").$type<RemoteRule[]>().notNull().default([]),
+    secretCiphertext: bytea("secret_ciphertext"),
+    secretUpdatedAt: timestamp("secret_updated_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    // Only a proxied layer can hold a secret (D-093).
+    check("remote_sources_secret_needs_proxy", sql`${t.proxy} or ${t.secretCiphertext} is null`),
+  ],
 );
 
 /**
