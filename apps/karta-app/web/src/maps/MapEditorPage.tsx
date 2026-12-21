@@ -40,7 +40,7 @@ import {
 import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
 import type { OverlayLayerInput } from "./overlay.ts";
-import { canEditMap, mapOwnerName } from "./ownership.ts";
+import { canEditMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
@@ -92,6 +92,7 @@ export function MapEditorPage({ id }: { id: string }) {
         initial={data.map}
         isAdmin={user.isAdmin}
         readOnly={!canEditMap(data.map, user)}
+        ownMap={mapOwnerId(data.map) === user.id}
         onSaved={(map) => mutate({ map }, { revalidate: false })}
         onReload={async () => {
           await mutate();
@@ -107,14 +108,17 @@ function MapEditor({
   initial,
   isAdmin,
   readOnly,
+  ownMap,
   onSaved,
   onReload,
 }: {
   initial: KartaMap;
   /** Only admins share maps (D-085). */
   isAdmin: boolean;
-  /** Someone else's public map: the panel shows it, nothing can change. */
+  /** Someone else's map, or one locked to admins: the panel shows it, nothing can change. */
   readOnly: boolean;
+  /** The caller owns it: read-only then means public or shared with a map key (D-113). */
+  ownMap: boolean;
   onSaved: (map: KartaMap) => void;
   onReload: () => Promise<void>;
 }) {
@@ -281,8 +285,9 @@ function MapEditor({
           </div>
           {readOnly ? (
             <p className="mt-2 text-sm text-gray-600">
-              {mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You
-              can look, but not change it.
+              {ownMap
+                ? "Your map is shared with a map key, or public, so only admins can change it."
+                : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
             </p>
           ) : (
             <div className="mt-3 flex gap-2">

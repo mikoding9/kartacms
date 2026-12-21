@@ -121,7 +121,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
 
       <Card
         title="Rows"
-        description={<RowEstimate page={data} filtered={filtered} />}
+        description={<RowEstimate page={data} filtered={filtered || layer.access === "rows"} />}
         actions={
           <>
             <CountRows layerId={layer.id} filters={applied} />

@@ -469,4 +469,14 @@ describe("MapEditorPage", () => {
     expect(screen.getByRole("textbox", { name: "Title" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Use current view" })).toBeDisabled();
   });
+
+  it("locks the owner's own map once an admin made a map key for it (D-113)", async () => {
+    user.isAdmin = false;
+    renderEditor(
+      {},
+      makeMap({ owner: { id: "u1", name: "Me" }, activeKeyCount: 1, canEdit: false }),
+    );
+    expect(await screen.findByText(/only admins can change it/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
 });
