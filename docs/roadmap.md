@@ -132,9 +132,19 @@ Upload rasters; process them into a Web Mercator COG and display tiles; style im
 4. Admin panel: the raster upload flow, the raster layer page, the colour-ramp and hillshade editors, the value readout.
 5. CI, the prod smoke test and OGC conformance cover rasters.
 
+## Milestone 13: API reference
+
+Publish what integrators can call, generated from the code and shown in the panel (D-108 to D-110).
+
+1. A route description registry, with JSON Schema from the existing zod schemas.
+2. Descriptions for every `/api` and `/pub` route; `/api/openapi.json` and `/pub/openapi.json`.
+3. Coverage, validity and snapshot tests; CI checks the committed specs.
+4. One release version (`0.1.0`), in the specs, `/api/health` and the image.
+5. The `/docs/api` page with Scalar: lazy-loaded, nothing external, "Try it" with the session or a tile token.
+
 ## Then
 
-Milestone 12 completes the version 1 scope in `01-overview.md`. What remains is hardening and release work.
+Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work.
 
 ## After version 1
 

@@ -830,3 +830,35 @@ Reason: GDAL opens almost anything; only formats that stay inside one upload are
 - Known limit: MapLibre's hillshade has no notion of nodata, so it draws a false cliff along nodata edges.
 
 Reason: found when the raster pages were checked in a browser.
+
+<a id="d-108"></a>
+**D-108. An API reference page, from OpenAPI documents. Extends [D-053](#d-053).**
+- kartaCMS publishes three OpenAPI documents: the admin API at `/api/openapi.json` (OpenAPI 3.1), the public delivery endpoints at `/pub/openapi.json` (3.1), and the OGC API at `/ogc/api` (3.0, hand-written, unchanged).
+- All three are public. The admin spec describes what an integrator can call; it holds no secrets.
+- The admin panel shows them at `/docs/api` with Scalar (`@scalar/api-reference-react`, MIT), outside the signed-in layout, in the panel's theme.
+- The page loads nothing from outside the deployment: Scalar's hosted proxy, CDN fonts and telemetry are off. "Try it" uses the session for `/api`, and a tile token for `/ogc` and `/pub`.
+- The Scalar code is lazy-loaded in its own chunk.
+
+Reason: integrators using API keys and tile tokens need a reference that matches the deployment they call.
+
+<a id="d-109"></a>
+**D-109. The `/api` and `/pub` specs are generated from the routes, and cannot drift.**
+- Each route has a description next to its handler, reusing the zod schemas the handler already parses; zod 4 makes the JSON Schema. Routes are not rewritten for an OpenAPI framework.
+- A test fails when a mounted route has no description, or a description has no route. The documents are validated as OpenAPI 3.1.
+- Response shapes have zod schemas too, checked against real responses in integration tests.
+- The generated documents are committed (`apps/karta-app/server/openapi/`), and CI fails if they differ from what the code produces, so every API change shows in review.
+- Common errors (`400`, `401`, `403`, `404`, `409` with `{error, message}`) are shared responses; each route lists its own error codes, which are part of the contract.
+- Routes used only by the panel are documented and tagged "Internal: may change without notice".
+- Examples only where they help (creating a layer, a remote source, an export, the tile-token exchange), checked against the schemas.
+- Of better-auth's routes, only sign-in, sign-out and get-session are described.
+
+Reason: hand-written specs go stale; a reference that is wrong is worse than none.
+
+<a id="d-110"></a>
+**D-110. One release version.**
+- The root `package.json` `version` is the release version, starting at `0.1.0`. The `karta-app` image takes it as a build argument.
+- The OpenAPI documents' `info.version` and `GET /api/health` report it.
+- The API is not stable before `1.0.0`.
+- Client SDKs are not part of version 1; the committed specs make them easy to generate later.
+
+Reason: integrators need to know which API they are reading.
