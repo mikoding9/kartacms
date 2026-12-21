@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vector_tile_build.schema.json",
+  "title": "VectorTileBuildJob",
+  "description": "Payload of the task that publishes a vector layer as PMTiles (D-078). The worker exports the layer's registered attributes in EPSG:4326, runs tippecanoe with the fixed preset, uploads the file under a new key, and in the transaction that completes the job inserts the build, points the layer at it, sets its mode to published and supersedes the previous build. A failed or cancelled build changes nothing.",
+  "type": "object",
+  "properties": {
+    "job_id": {
+      "description": "The id of the row in karta.jobs that records this run.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "layer_id": {
+      "description": "The layer to publish.",
+      "type": "string",
+      "format": "uuid"
+    },
+    "max_zoom": {
+      "description": "The build's maximum zoom: at most the layer's maximum zoom and at most 16. The minimum zoom is the layer's.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16
+    }
+  },
+  "required": ["job_id", "layer_id", "max_zoom"],
+  "additionalProperties": false
+}

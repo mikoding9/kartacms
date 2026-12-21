@@ -56,6 +56,7 @@ export const uploadStatus = karta.enum("upload_status", [
 ]);
 export const apiKeyKind = karta.enum("api_key_kind", ["map", "personal"]);
 export const fontStatus = karta.enum("font_status", ["pending", "ready", "failed"]);
+export const buildFormat = karta.enum("build_format", ["pmtiles", "cog"]);
 export const jobStatus = karta.enum("job_status", [
   "queued",
   "running",
@@ -109,6 +110,9 @@ export const layers = karta.table(
     extent: doublePrecision("extent").array(4),
     minZoom: smallint("min_zoom").notNull().default(0),
     maxZoom: smallint("max_zoom").notNull().default(22),
+    // The build a published layer serves (D-078). Set, with mode = 'published',
+    // only by the worker in the transaction that completes a build.
+    currentBuildId: uuid("current_build_id").references((): AnyPgColumn => builds.id),
     // Nullable pointer, set in the same transaction that creates the style (06-data-model).
     defaultStyleId: uuid("default_style_id").references((): AnyPgColumn => styles.id, {
       onDelete: "set null",
@@ -129,6 +133,45 @@ export const layers = karta.table(
       "layers_cached_has_max_age",
       sql`${t.mode} <> 'cached' or ${t.cacheMaxAgeSeconds} is not null`,
     ),
+    // A layer is published exactly when it has a current build (D-078).
+    check(
+      "layers_published_has_build",
+      sql`(${t.mode} = 'published') = (${t.currentBuildId} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * Published files of a layer (D-078). The worker inserts a row only for a
+ * finished build. Superseded builds are deleted by the cleanup task after the
+ * grace period (D-052, D-081): first the file, then the row.
+ */
+export const builds = karta.table(
+  "builds",
+  {
+    id: uuid("id").primaryKey(),
+    // Deleting a layer deletes its rows; cleanup removes the files with no row.
+    layerId: uuid("layer_id")
+      .notNull()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    format: buildFormat("format").notNull(),
+    // builds/<layer id>/<build id>.pmtiles, relative to the storage prefix; never reused (rule 7).
+    storageKey: text("storage_key").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    minZoom: smallint("min_zoom").notNull(),
+    maxZoom: smallint("max_zoom").notNull(),
+    // [west, south, east, north] in WGS84, from the file's header.
+    bounds: doublePrecision("bounds").array(4),
+    jobId: uuid("job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // Set when another build replaces it or the layer leaves published mode.
+    supersededAt: timestamp("superseded_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("builds_storage_key_key").on(t.storageKey),
+    index("builds_layer_created_idx").on(t.layerId, t.createdAt),
+    index("builds_superseded_idx").on(t.supersededAt).where(sql`${t.supersededAt} is not null`),
+    check("builds_zoom_range", sql`${t.minZoom} >= 0 and ${t.minZoom} <= ${t.maxZoom}`),
   ],
 );
 
