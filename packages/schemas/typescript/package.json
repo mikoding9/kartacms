@@ -3,10 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "description": "TypeScript types generated from the kartaCMS job payload schemas.",
+  "description": "TypeScript types generated from the kartaCMS JSON Schemas, and the shared row-rule validator (D-084).",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./row-rule": "./src/row-rule.ts"
   },
   "scripts": {
     "codegen": "node scripts/generate.mjs",

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
+    "@karta/job-types": "workspace:*",
     "maplibre-gl": "^6.23.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
