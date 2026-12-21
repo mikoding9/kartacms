@@ -1,0 +1,8 @@
+<OGRVRTDataSource>
+  <OGRVRTLayer name="passwd">
+    <SrcDataSource relativeToVRT="0">CSV:/etc/passwd</SrcDataSource>
+  </OGRVRTLayer>
+  <OGRVRTLayer name="remote">
+    <SrcDataSource>/vsicurl/http://169.254.169.254/latest/meta-data/</SrcDataSource>
+  </OGRVRTLayer>
+</OGRVRTDataSource>

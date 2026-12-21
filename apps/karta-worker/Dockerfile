@@ -50,6 +50,10 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 COPY apps/karta-worker/pyproject.toml apps/karta-worker/
 COPY packages/schemas/python/pyproject.toml packages/schemas/python/
+# The starting styles (D-049): data files the ingest task passes to
+# karta.register_layer, the same files karta-app reads.
+COPY packages/schemas/styles packages/schemas/styles
+ENV KARTA_STYLES_DIR=/app/packages/schemas/styles
 
 FROM runtime-base AS dev
 RUN uv sync --locked --package karta-worker --no-install-workspace

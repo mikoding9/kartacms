@@ -1,0 +1,199 @@
+"""The job record (rule 8): kartaCMS's ``karta.jobs`` row is the source of truth.
+
+Hatchet runs the work; every task writes its status, progress and result here,
+with the guarded updates from the M2 contract. A guard that matches no row
+means the job is no longer ours to change: ``karta-app`` cancelled it (or it
+finished), and the task stops without writing anything else.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import uuid
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from typing import Any, Protocol
+
+log = logging.getLogger(__name__)
+
+__all__ = [
+    "MAX_ERROR_LENGTH",
+    "JobNotRunning",
+    "JobRecord",
+    "safe_error",
+]
+
+MAX_ERROR_LENGTH = 500
+# Progress is written at most every PROGRESS_INTERVAL seconds, or sooner when it
+# moved by PROGRESS_STEP (contract: "at most every 2 s or 5 %").
+PROGRESS_INTERVAL = 2.0
+PROGRESS_STEP = 0.05
+# Without progress to report, the job row is still checked this often, so a
+# cancel from the admin panel is noticed.
+CANCEL_CHECK_INTERVAL = 5.0
+
+START_SQL = """
+UPDATE karta.jobs
+SET status = 'running', attempts = attempts + 1, started_at = now(), progress = 0,
+    error = NULL, updated_at = now()
+WHERE id = %s AND status IN ('queued', 'running')
+RETURNING id, type, payload, attempts, upload_id, layer_id
+"""
+PROGRESS_SQL = """
+UPDATE karta.jobs SET progress = %s, updated_at = now()
+WHERE id = %s AND status = 'running'
+"""
+CHECK_SQL = "SELECT 1 FROM karta.jobs WHERE id = %s AND status = 'running'"
+COMPLETE_SQL = """
+UPDATE karta.jobs
+SET status = 'succeeded', progress = 1, result = %s::jsonb, layer_id = %s,
+    finished_at = now(), updated_at = now()
+WHERE id = %s AND status = 'running'
+"""
+FAIL_SQL = """
+UPDATE karta.jobs
+SET status = 'failed', error = %s, finished_at = now(), updated_at = now()
+WHERE id = %s AND status = 'running'
+"""
+
+
+class JobNotRunning(Exception):
+    """The job row is no longer ``running``: it was cancelled or finished elsewhere."""
+
+
+class _Cursor(Protocol):
+    rowcount: int
+
+    def fetchone(self) -> Any: ...
+
+
+class _Connection(Protocol):
+    def execute(self, query: str, params: Any = ...) -> _Cursor: ...
+
+
+ConnectionFactory = Callable[[], AbstractContextManager[_Connection]]
+
+_SECRETS = re.compile(
+    r"(password|passwd|pwd|secret|token|access_key|aws_[a-z_]+)\s*[=:]\s*\S+", re.IGNORECASE
+)
+_URL_CREDENTIALS = re.compile(r"(\w+://)[^/\s:@]+:[^/\s@]+@")
+
+
+def safe_error(message: str, limit: int = MAX_ERROR_LENGTH) -> str:
+    """A short message for people: one paragraph, no credentials, at most ``limit`` chars."""
+    text = _URL_CREDENTIALS.sub(r"\1***@", str(message))
+    text = _SECRETS.sub(r"\1=***", text)
+    text = " ".join(text.split())
+    if not text:
+        text = "The job failed."
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip() + "…"
+    return text
+
+
+class JobRecord:
+    """Reads and writes one ``karta.jobs`` row, as the contract says.
+
+    ``connect`` returns a context manager for an autocommit connection (e.g.
+    ``Database.connect``); each update uses a short connection of its own, so
+    nothing holds a transaction open while a tool runs.
+    """
+
+    def __init__(
+        self,
+        job_id: uuid.UUID | str,
+        connect: ConnectionFactory,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.job_id = str(job_id)
+        self._connect = connect
+        self._clock = clock
+        self._last_progress = 0.0
+        self._last_write = float("-inf")
+        self._last_check = float("-inf")
+        self.cancelled = False
+
+    def start(self) -> dict[str, Any] | None:
+        """Mark the job ``running`` and count the attempt.
+
+        Returns the row, or ``None`` when the job is not ``queued`` or ``running``
+        (cancelled or finished): then the task must return at once and do nothing.
+        """
+        with self._connect() as conn:
+            row = conn.execute(START_SQL, (self.job_id,)).fetchone()
+        if row is None:
+            self.cancelled = True
+            return None
+        now = self._clock()
+        self._last_progress, self._last_write, self._last_check = 0.0, now, now
+        return dict(row)
+
+    def progress(self, value: float, *, force: bool = False) -> bool:
+        """Report progress (0..1), throttled. Returns False once the job was cancelled.
+
+        Between writes the row is still checked every few seconds, so a long
+        step without progress still notices a cancel.
+        """
+        if self.cancelled:
+            return False
+        value = min(1.0, max(0.0, float(value)))
+        now = self._clock()
+        moved = abs(value - self._last_progress)
+        due = (
+            force
+            or moved >= PROGRESS_STEP
+            or (moved > 0 and now - self._last_write >= PROGRESS_INTERVAL)
+        )
+        if due:
+            with self._connect() as conn:
+                rowcount = conn.execute(PROGRESS_SQL, (value, self.job_id)).rowcount
+            self._last_progress, self._last_write, self._last_check = value, now, now
+            if rowcount == 0:
+                self.cancelled = True
+        elif now - self._last_check >= CANCEL_CHECK_INTERVAL:
+            self._last_check = now
+            self.cancelled = not self.is_running()
+        return not self.cancelled
+
+    def heartbeat(self) -> bool:
+        """No new progress: checks the row now and then. False once the job was cancelled."""
+        return self.progress(self._last_progress)
+
+    def is_running(self) -> bool:
+        """True while the row is ``running`` (False after a cancel from the app)."""
+        with self._connect() as conn:
+            return conn.execute(CHECK_SQL, (self.job_id,)).fetchone() is not None
+
+    def complete(
+        self,
+        conn: _Connection,
+        result: dict[str, Any],
+        layer_id: uuid.UUID | str | None = None,
+    ) -> None:
+        """Mark the job ``succeeded`` on ``conn``, inside the caller's transaction (D-049).
+
+        Raises :class:`JobNotRunning` when the guard matches no row; raised inside
+        ``conn.transaction()``, that rolls back every catalog write made with it.
+        """
+        cur = conn.execute(
+            COMPLETE_SQL,
+            (json.dumps(result), str(layer_id) if layer_id else None, self.job_id),
+        )
+        if cur.rowcount == 0:
+            self.cancelled = True
+            raise JobNotRunning(self.job_id)
+
+    def fail(self, message: str) -> bool:
+        """Mark the job ``failed`` with a short, safe message. False if it was not running."""
+        text = safe_error(message)
+        with self._connect() as conn:
+            rowcount = conn.execute(FAIL_SQL, (text, self.job_id)).rowcount
+        if rowcount == 0:
+            self.cancelled = True
+            log.info("job %s was not running; failure not recorded: %s", self.job_id, text)
+            return False
+        return True

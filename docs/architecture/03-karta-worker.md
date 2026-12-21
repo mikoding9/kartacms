@@ -17,7 +17,7 @@ Two clients, both configured from the same storage settings: endpoint, bucket, p
   - Large files are uploaded from disk in parts (multipart), without reading them into memory. `get_range(key, start, end)` follows Python slicing: `end` is exclusive.
   - Pre-signed URLs are signed by a second store configured with the public storage URL.
   - The module passes its credentials to obstore explicitly, so stray `AWS_*` variables in the environment cannot change them.
-  - `gdal_config()` turns the same settings into GDAL configuration options for `/vsis3/`. They are passed to each tool with `--config`, never through the process environment. FlatGeobuf written to `/vsis3/` needs `-lco TEMPORARY_DIR=<local directory>`, so its spatial-index temporary file stays out of the bucket.
+  - `gdal_config()` turns the same settings into GDAL configuration options for `/vsis3/`. They are passed to each tool, never set in the worker's own environment. The ingest task passes the credentials in the tool's process environment and everything else with `--config`, so no secret appears on a command line. FlatGeobuf written to `/vsis3/` needs `-lco TEMPORARY_DIR=<local directory>`, so its spatial-index temporary file stays out of the bucket.
 
 ## Task runner
 
@@ -31,6 +31,16 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 - DDL only in the `karta_data` schema.
 
 `statement_timeout` is set on each connection from configuration (D-050).
+
+- `karta_worker/db.py` opens every connection, as `KARTA_WORKER_DATABASE_URL` (or `KARTA_DATABASE_URL` when that is not set). It adds `-c statement_timeout=…` to the connection options from `KARTA_DB_STATEMENT_TIMEOUT` (default `30s`).
+- Loading data gets a longer limit, `KARTA_DB_LOAD_STATEMENT_TIMEOUT` (default `1h`). `ogr2ogr` gets it through `PGOPTIONS`, and its password through `PGPASSWORD`, never on the command line.
+- `karta_worker/jobs.py` writes the job record with the guarded updates of the M2 contract:
+  - start: `running` and one more attempt, only from `queued` or `running`. No row means the job was cancelled or finished, and the task returns at once.
+  - progress: at most every 2 s or 5 %; the row is also checked every 5 s, so a cancel is noticed while a tool runs.
+  - complete: in the caller's transaction, after the catalog writes. If the job is no longer `running`, the whole transaction rolls back.
+  - fail: a short message for people, without credentials, at most 500 characters.
+- The worker never overwrites a `cancelled` job.
+- Payloads are validated with the models generated from `packages/schemas/jobs`. `vector_ingest` and `drop_uploaded_table` have Hatchet retries off; a retry is a new run started from the API.
 
 ## Catalog writes
 
@@ -65,6 +75,17 @@ Notes:
   - Each vector table in the file becomes its own layer, from one job.
   - The source SRID is kept. A table without a CRS fails the job, except GeoJSON, which is WGS84.
   - Tables are named from the cleaned file or table name plus a short suffix, such as `rivers_3f9a`. A retry first drops what an earlier attempt of the same job left behind, and a failure drops the partial tables.
+- How vector ingest is built (Milestone 2):
+  - The upload's extension picks the one driver that may open it (`-if`): `.gpkg` GPKG, `.geojson`/`.json` GeoJSON, `.fgb` FlatGeobuf, `.zip` ESRI Shapefile. The driver `ogrinfo` reports must match.
+  - A zip is read through `/vsizip//vsis3/`. The worker lists its members with range reads of the zip's central directory, and loads each `.shp` that has its `.shx` and `.dbf`. Member names with `..`, absolute paths or control characters are ignored.
+  - Hardening, besides `-if`: `CPL_VSIL_CURL_ALLOWED_FILENAME` is set to the upload's `/vsis3/` path, so GDAL refuses every other remote path, and `/vsicurl/` URLs too. Remote resources may not open local files, SQLite formats may not reach other files, and VRT's Python and raw-file features are off. Each tool has a timeout and is killed with its process group. Its environment is built from scratch, so it never sees `HATCHET_*` or `KARTA_*` variables.
+  - `ogr2ogr` writes with COPY into `<data schema>.<table>`: primary key `karta_fid` (bigint), geometry column `geom` with a GiST index, `PROMOTE_TO_MULTI` for everything but points. Tables without a geometry column (GeoPackage attribute tables) are skipped. Then the worker runs `ANALYZE`, so the extent comes from statistics.
+  - Table names: the cleaned name plus 4 hex characters from a hash of the job id and the layer's index, so a retry gets the same names. If another table already has a name, the next hash is used.
+  - Each table gets a comment, `kartaCMS: loaded from upload <id> by job <id>`. That is how a retry finds what an earlier attempt left: it drops tables with its comment that no layer uses.
+  - Progress: 5 % after reading the file, up to 95 % while loading (split by feature count), then 100 % with the completing transaction.
+  - On a cancel from the app the worker drops its tables and marks the upload `failed` ("Loading was cancelled."); the job stays `cancelled`. If Hatchet stops the run (its timeout) while the job is still `running`, the worker marks both failed.
+  - The whole run is limited by `KARTA_INGEST_TIMEOUT_SECONDS` (default 2 hours), also Hatchet's execution timeout.
+- Dropping an uploaded table refuses while a layer still points at it, uses quoted identifiers and `IF EXISTS`, and works only in the data schema.
 - Cleanup deletes a superseded build only after a grace period: 24 hours by default, configurable, and never shorter than the catalog-cache TTL or the signed-URL lifetime (D-052). A `karta-app` replica may still point at the old build until its cache is invalidated, and a signed URL stays valid for its lifetime.
 - There are nine tasks in version 1: the eight of D-022 and dropping an uploaded table (D-049).
 - Raster processing keeps the original upload for download, and writes a Web Mercator-aligned COG for display.
@@ -107,3 +128,17 @@ flowchart TB
   sprite -->|"icons in, sprites out"| s3
   glyph -->|"font in, glyphs out"| s3
 ```
+
+## Tests
+
+- Unit tests run anywhere: `uv run pytest`.
+- The GDAL, ingest and storage integration tests need the worker image. Compose mounts `apps/karta-worker/tests` into `karta-worker-dev`, and the dev image has pytest:
+
+  ```sh
+  docker compose exec -e KARTA_TEST_INGEST=true -e KARTA_TEST_STORAGE=true \
+    -e KARTA_TEST_STORAGE_PUBLIC_VIA=http://rustfs:9000 \
+    -e KARTA_TEST_ADMIN_DATABASE_URL=postgresql://postgres:<password>@postgres:5432/karta \
+    karta-worker-dev pytest -p no:cacheprovider apps/karta-worker/tests
+  ```
+
+- The fixtures in `tests/fixtures` are a few KB each; `tests/fixtures/make_fixtures.sh` rebuilds them.

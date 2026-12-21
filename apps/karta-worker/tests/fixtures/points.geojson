@@ -1,0 +1,4 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"name":"Café Batavia","rating":4.5},"geometry":{"type":"Point","coordinates":[106.8133,-6.1352]}},
+{"type":"Feature","properties":{"name":"Monas","rating":4.7},"geometry":{"type":"Point","coordinates":[106.8272,-6.1754]}},
+{"type":"Feature","properties":{"name":"Kota Tua","rating":4.4},"geometry":{"type":"Point","coordinates":[106.8133,-6.1376]}}]}
