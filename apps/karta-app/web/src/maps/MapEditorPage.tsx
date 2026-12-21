@@ -4,7 +4,7 @@
  * sends the whole draft with the revision it started from (D-069).
  */
 import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
-import { LuCrosshair, LuMaximize, LuSave, LuUndo2 } from "react-icons/lu";
+import { LuCrosshair, LuMaximize, LuSave, LuShare2, LuUndo2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -38,6 +38,7 @@ import {
 import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
 import type { OverlayLayerInput } from "./overlay.ts";
+import { ShareDialog } from "./ShareDialog.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const MapCanvas = lazy(() =>
@@ -136,6 +137,7 @@ function MapEditor({
   const [conflict, setConflict] = useState<"changed" | "deleted" | null>(null);
   const [reloading, setReloading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
   const { dialog: guardDialog } = useUnsavedChangesGuard(
     dirty,
     "The map has unsaved changes. They are lost if you leave.",
@@ -269,7 +271,10 @@ function MapEditor({
             >
               {draft.title || "Untitled map"}
             </h1>
-            {dirty && <Badge tone="amber">Unsaved changes</Badge>}
+            <div className="flex shrink-0 gap-1">
+              {saved.visibility === "public" && <Badge tone="green">Public</Badge>}
+              {dirty && <Badge tone="amber">Unsaved changes</Badge>}
+            </div>
           </div>
           <div className="mt-3 flex gap-2">
             <Button variant="primary" busy={saving} disabled={!dirty || !valid} onClick={save}>
@@ -286,6 +291,10 @@ function MapEditor({
             >
               <LuUndo2 className="size-4" aria-hidden />
               Discard
+            </Button>
+            <Button className="ml-auto" onClick={() => setSharing(true)}>
+              <LuShare2 className="size-4" aria-hidden />
+              Share
             </Button>
           </div>
           {!valid && dirty && (
@@ -433,6 +442,19 @@ function MapEditor({
           </p>
         )}
       </ConfirmDialog>
+      <ShareDialog
+        open={sharing}
+        onOpenChange={setSharing}
+        map={saved}
+        draftSlug={draft.slug}
+        onMapChange={(map) => {
+          // Visibility is not in the draft or the revision. Take only it from the
+          // answer: anything else someone changed meanwhile must still conflict on Save.
+          const next = { ...saved, visibility: map.visibility, activeKeyCount: map.activeKeyCount };
+          setSaved(next);
+          onSaved(next);
+        }}
+      />
       {guardDialog}
     </div>
   );

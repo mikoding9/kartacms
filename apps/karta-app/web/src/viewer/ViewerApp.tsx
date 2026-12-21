@@ -1,0 +1,426 @@
+/**
+ * The shared map viewer at /m/{slug} (D-073): a full-screen map with the
+ * map's title, description and layer switcher, for anyone with the link.
+ *
+ * - A public map's style is fetched anonymously. A key-shared link
+ *   (`#key=…`) first exchanges the key for a map token (token.ts), which
+ *   MapLibre then sends as a header to same-origin /ogc/ and /pub/ only.
+ * - An unknown map, a private map without a key, and a refused key all show
+ *   the same "not available" page.
+ * - `?embed=1` (for an iframe) hides the description and compacts the header.
+ *
+ * It imports nothing of the admin panel except the standalone transformRequest.
+ */
+import "maplibre-gl/dist/maplibre-gl.css";
+import {
+  AttributionControl,
+  type ErrorEvent as MapErrorEvent,
+  Map as MapLibreMap,
+  type MapMouseEvent,
+  NavigationControl,
+  Popup,
+  type StyleSpecification,
+  setWorkerUrl,
+} from "maplibre-gl";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { LuChevronDown, LuChevronUp, LuLayers, LuMaximize } from "react-icons/lu";
+import { createTransformRequest } from "../map/transformRequest.ts";
+import { isKey, parseViewerLocation } from "./location.ts";
+import { popupContent } from "./popup.ts";
+import {
+  fetchMapStyle,
+  fitTarget,
+  KARTA_PREFIX,
+  layerOfStyleLayer,
+  readViewerMeta,
+  type ViewerLayer,
+  type ViewerMeta,
+  visibilityChanges,
+} from "./style.ts";
+import { KeyRejectedError, type MapTokenSource, startMapToken } from "./token.ts";
+
+setWorkerUrl(maplibreWorkerUrl);
+
+/** After a tile 401, a new token is fetched at most this often. */
+const TILE_REFRESH_INTERVAL_MS = 30_000;
+
+type Phase =
+  | { kind: "loading" }
+  | { kind: "unavailable" }
+  | { kind: "failed"; message: string }
+  | { kind: "ready"; style: StyleSpecification; meta: ViewerMeta };
+
+export interface ViewerAppProps {
+  /** Defaults to window.location; only pathname, search and hash are read. */
+  location?: { pathname: string; search: string; hash: string };
+  /** Defaults to the global fetch. */
+  fetch?: typeof fetch;
+}
+
+export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
+  const [where] = useState(() => parseViewerLocation(location ?? window.location));
+  const fetchImpl = useMemo<typeof fetch>(
+    () => fetchProp ?? ((input, init) => fetch(input, init)),
+    [fetchProp],
+  );
+  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const tokenRef = useRef<MapTokenSource | null>(null);
+
+  useEffect(() => {
+    void attempt;
+    const { slug, key } = where;
+    if (slug === null || (key !== null && !isKey(key))) {
+      setPhase({ kind: "unavailable" });
+      return;
+    }
+    let cancelled = false;
+    setPhase({ kind: "loading" });
+    const source = key
+      ? startMapToken(key, {
+          fetch: fetchImpl,
+          onRejected: () => {
+            if (!cancelled) setPhase({ kind: "unavailable" });
+          },
+        })
+      : null;
+    tokenRef.current = source;
+
+    (async () => {
+      let token: string | undefined;
+      if (source) {
+        try {
+          token = await source.ready;
+        } catch (error) {
+          if (cancelled) return;
+          setPhase(
+            error instanceof KeyRejectedError
+              ? { kind: "unavailable" }
+              : { kind: "failed", message: "The map could not be opened. Try again later." },
+          );
+          return;
+        }
+      }
+      const result = await fetchMapStyle(slug, token, fetchImpl);
+      if (cancelled) return;
+      if (result.kind === "ok") {
+        setPhase({ kind: "ready", style: result.style, meta: readViewerMeta(result.style) });
+      } else if (result.kind === "unavailable") {
+        setPhase({ kind: "unavailable" });
+      } else {
+        setPhase({ kind: "failed", message: result.message });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      source?.stop();
+      if (tokenRef.current === source) tokenRef.current = null;
+    };
+  }, [where, fetchImpl, attempt]);
+
+  useEffect(() => {
+    if (phase.kind === "ready") document.title = phase.meta.title;
+    else if (phase.kind === "unavailable") document.title = "Map not available";
+  }, [phase]);
+
+  if (phase.kind === "unavailable") return <NotAvailable />;
+  if (phase.kind === "failed") {
+    return (
+      <main className="flex h-full items-center justify-center p-6 text-gray-900">
+        <div className="max-w-md text-center">
+          <h1 className="text-lg font-semibold">The map could not be loaded</h1>
+          <p className="mt-2 text-sm text-gray-600">{phase.message}</p>
+          <button
+            type="button"
+            className="mt-4 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-blue-600"
+            onClick={() => setAttempt((value) => value + 1)}
+          >
+            Try again
+          </button>
+        </div>
+      </main>
+    );
+  }
+  if (phase.kind === "loading") {
+    return (
+      <main className="flex h-full items-center justify-center">
+        <p role="status" className="text-sm text-gray-600">
+          Loading map…
+        </p>
+      </main>
+    );
+  }
+  return (
+    <ViewerMap
+      style={phase.style}
+      meta={phase.meta}
+      embed={where.embed}
+      getToken={() => tokenRef.current?.current()}
+      refreshToken={tokenRef.current ? () => tokenRef.current?.refresh() : undefined}
+    />
+  );
+}
+
+/** The same page for every reason a map cannot be shown, so private maps do not leak. */
+export function NotAvailable() {
+  return (
+    <main className="flex h-full items-center justify-center p-6 text-gray-900">
+      <div className="max-w-md text-center">
+        <h1 className="text-lg font-semibold">This map is not available</h1>
+        <p className="mt-2 text-sm text-gray-600">
+          The link may be wrong or no longer work, or the map is not shared.
+        </p>
+      </div>
+    </main>
+  );
+}
+
+function ViewerMap({
+  style,
+  meta,
+  embed,
+  getToken,
+  refreshToken,
+}: {
+  style: StyleSpecification;
+  meta: ViewerMeta;
+  embed: boolean;
+  getToken: () => string | undefined;
+  /** Set for a key-shared link; undefined for a public map. */
+  refreshToken: (() => Promise<string> | undefined) | undefined;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const [styleReady, setStyleReady] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [visible, setVisible] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(meta.layers.map((layer) => [layer.layerId, layer.visible])),
+  );
+  const fit = useMemo(() => fitTarget(style), [style]);
+  // Read by the map's handlers, which are bound once.
+  const latest = useRef({ meta, getToken, refreshToken });
+  latest.current = { meta, getToken, refreshToken };
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    let map: MapLibreMap;
+    try {
+      map = new MapLibreMap({
+        container,
+        style,
+        transformRequest: createTransformRequest(() => latest.current.getToken()),
+        attributionControl: false,
+      });
+    } catch {
+      setWebglFailed(true);
+      return;
+    }
+    let disposed = false;
+    let popup: Popup | null = null;
+    let lastTileRefresh = 0;
+    mapRef.current = map;
+    map.addControl(new NavigationControl(), "top-right");
+    map.addControl(new AttributionControl({ compact: true }), "bottom-right");
+
+    map.on("style.load", () => {
+      if (!disposed) setStyleReady(true);
+    });
+
+    map.on("click", (event: MapMouseEvent) => {
+      popup?.remove();
+      popup = null;
+      const feature = map
+        .queryRenderedFeatures(event.point)
+        .find((item) => item.layer?.id?.startsWith(KARTA_PREFIX));
+      if (!feature) return;
+      const layer = layerOfStyleLayer(latest.current.meta.layers, feature.layer.id);
+      popup = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
+        .setLngLat(event.lngLat)
+        .setDOMContent(popupContent(layer?.title ?? "Feature", feature.properties))
+        .addTo(map);
+    });
+
+    // An expired token (a laptop woke up, say): fetch a new one and reload our tiles.
+    map.on("error", (event: MapErrorEvent) => {
+      const sourceId = (event as { sourceId?: string }).sourceId;
+      const status = (event.error as { status?: number } | undefined)?.status;
+      const refresh = latest.current.refreshToken;
+      if (!refresh || status !== 401 || !sourceId?.startsWith(KARTA_PREFIX)) return;
+      const now = Date.now();
+      if (now - lastTileRefresh < TILE_REFRESH_INTERVAL_MS) return;
+      lastTileRefresh = now;
+      Promise.resolve(refresh())
+        .then(() => {
+          if (disposed) return;
+          for (const id of Object.keys(map.getStyle()?.sources ?? {})) {
+            if (!id.startsWith(KARTA_PREFIX)) continue;
+            const source = map.getSource(id) as
+              | { tiles?: string[]; setTiles?: (tiles: string[]) => unknown }
+              | undefined;
+            if (source?.tiles && source.setTiles) source.setTiles([...source.tiles]);
+          }
+        })
+        .catch(() => {
+          // A refused key shows the "not available" page; anything else retries later.
+        });
+    });
+
+    return () => {
+      disposed = true;
+      mapRef.current = null;
+      map.remove();
+    };
+  }, [style]);
+
+  // The switcher's state, applied whenever it changes and once the style is in.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReady) return;
+    for (const layer of meta.layers) {
+      for (const change of visibilityChanges(layer, visible[layer.layerId] !== false)) {
+        if (map.getLayer(change.id)) map.setLayoutProperty(change.id, "visibility", change.value);
+      }
+    }
+  }, [visible, styleReady, meta.layers]);
+
+  const fitMap = () => {
+    const map = mapRef.current;
+    if (!map || !fit) return;
+    if (fit.kind === "camera") {
+      map.easeTo({ center: fit.center, zoom: fit.zoom, bearing: fit.bearing, pitch: fit.pitch });
+    } else {
+      map.fitBounds(fit.bounds, { padding: 40, maxZoom: 14 });
+    }
+  };
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-gray-100">
+      <section aria-label={`Map: ${meta.title}`} className="absolute inset-0">
+        <div ref={containerRef} className="h-full w-full" />
+      </section>
+      <ViewerHeader
+        meta={meta}
+        embed={embed}
+        visible={visible}
+        onToggle={(layer, next) => setVisible((current) => ({ ...current, [layer.layerId]: next }))}
+      />
+      {fit && (
+        <button
+          type="button"
+          onClick={fitMap}
+          aria-label="Fit the map"
+          title="Fit the map"
+          className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center rounded bg-white text-gray-800 shadow-[0_0_0_2px_rgba(0,0,0,0.1)] hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+        >
+          <LuMaximize className="size-4" aria-hidden />
+        </button>
+      )}
+      {webglFailed && (
+        <p
+          role="alert"
+          className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-md bg-white p-3 text-center text-sm shadow"
+        >
+          This browser cannot show maps (WebGL unavailable).
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ViewerHeader({
+  meta,
+  embed,
+  visible,
+  onToggle,
+}: {
+  meta: ViewerMeta;
+  embed: boolean;
+  visible: Record<string, boolean>;
+  onToggle: (layer: ViewerLayer, visible: boolean) => void;
+}) {
+  const id = useId();
+  const [descriptionOpen, setDescriptionOpen] = useState(true);
+  const [layersOpen, setLayersOpen] = useState(!embed);
+  const showDescription = !embed && meta.description !== null;
+
+  return (
+    <header
+      className={
+        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg bg-white/95 text-gray-900 shadow-md " +
+        (embed ? "px-3 py-2" : "p-4")
+      }
+    >
+      <h1 className={embed ? "truncate text-sm font-semibold" : "text-base font-semibold"}>
+        {meta.title}
+      </h1>
+      {showDescription && (
+        <div className="mt-1">
+          <button
+            type="button"
+            aria-expanded={descriptionOpen}
+            aria-controls={`${id}-description`}
+            onClick={() => setDescriptionOpen((open) => !open)}
+            className="inline-flex items-center gap-1 text-xs font-medium text-gray-600 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+          >
+            {descriptionOpen ? "Hide description" : "Show description"}
+            {descriptionOpen ? (
+              <LuChevronUp className="size-3.5" aria-hidden />
+            ) : (
+              <LuChevronDown className="size-3.5" aria-hidden />
+            )}
+          </button>
+          <p
+            id={`${id}-description`}
+            hidden={!descriptionOpen}
+            className="mt-1 max-h-40 overflow-y-auto text-sm whitespace-pre-line text-gray-700"
+          >
+            {meta.description}
+          </p>
+        </div>
+      )}
+      {meta.layers.length > 0 && (
+        <div className={embed ? "mt-1" : "mt-3"}>
+          <button
+            type="button"
+            aria-expanded={layersOpen}
+            aria-controls={`${id}-layers`}
+            onClick={() => setLayersOpen((open) => !open)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+          >
+            <LuLayers className="size-3.5" aria-hidden />
+            Layers
+            {layersOpen ? (
+              <LuChevronUp className="size-3.5" aria-hidden />
+            ) : (
+              <LuChevronDown className="size-3.5" aria-hidden />
+            )}
+          </button>
+          <fieldset
+            id={`${id}-layers`}
+            hidden={!layersOpen}
+            className="mt-1 max-h-60 overflow-y-auto"
+          >
+            <legend className="sr-only">Layers</legend>
+            {[...meta.layers].reverse().map((layer) => (
+              <label
+                key={layer.layerId}
+                className="flex cursor-pointer items-center gap-2 py-0.5 text-sm"
+              >
+                <input
+                  type="checkbox"
+                  className="size-4 accent-blue-600"
+                  checked={visible[layer.layerId] !== false}
+                  onChange={(event) => onToggle(layer, event.target.checked)}
+                />
+                <span className="min-w-0 truncate">{layer.title}</span>
+              </label>
+            ))}
+          </fieldset>
+        </div>
+      )}
+    </header>
+  );
+}

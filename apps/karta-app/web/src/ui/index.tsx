@@ -7,8 +7,8 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Field } from "@base-ui/react/field";
 import { Progress } from "@base-ui/react/progress";
 import type { ButtonHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
-import { useId, useState } from "react";
-import { LuLoaderCircle } from "react-icons/lu";
+import { useEffect, useId, useRef, useState } from "react";
+import { LuCheck, LuCopy, LuLoaderCircle } from "react-icons/lu";
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -411,6 +411,93 @@ export function ColorField({
           Use the form #rrggbb.
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * A read-only value with a Copy button, e.g. a link or a key shown once. Copy
+ * uses the Clipboard API; where it is missing or refused (an insecure origin,
+ * say), the text is selected instead so it can be copied by hand.
+ */
+export function CopyField({
+  label,
+  value,
+  description,
+  multiline = false,
+  className,
+}: {
+  label: string;
+  value: string;
+  description?: ReactNode;
+  /** A textarea, for snippets. */
+  multiline?: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  const ref = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const [state, setState] = useState<"idle" | "copied" | "selected">("idle");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new value clears the note.
+  useEffect(() => setState("idle"), [value]);
+
+  const select = () => {
+    ref.current?.focus();
+    ref.current?.select();
+  };
+
+  async function copy() {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("No clipboard");
+      await navigator.clipboard.writeText(value);
+      setState("copied");
+    } catch {
+      select();
+      setState("selected");
+    }
+  }
+
+  const controlProps = {
+    id,
+    ref,
+    readOnly: true,
+    value,
+    spellCheck: false,
+    onFocus: select,
+    "aria-describedby": description ? `${id}-description` : undefined,
+    className: cx(CONTROL, "font-mono text-xs"),
+  };
+  return (
+    <div className={cx("flex flex-col gap-1", className)}>
+      <label htmlFor={id} className="text-sm font-medium text-gray-800">
+        {label}
+      </label>
+      <div className={cx("flex gap-2", multiline ? "items-start" : "items-center")}>
+        {multiline ? (
+          <textarea rows={3} {...controlProps} />
+        ) : (
+          <input type="text" {...controlProps} />
+        )}
+        <Button className="shrink-0" aria-label={`Copy ${label.toLowerCase()}`} onClick={copy}>
+          {state === "copied" ? (
+            <LuCheck className="size-4" aria-hidden />
+          ) : (
+            <LuCopy className="size-4" aria-hidden />
+          )}
+          {state === "copied" ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      {description && (
+        <p id={`${id}-description`} className="text-xs text-gray-500">
+          {description}
+        </p>
+      )}
+      <p role="status" className="text-xs text-gray-600 empty:hidden">
+        {state === "copied"
+          ? "Copied to the clipboard."
+          : state === "selected"
+            ? "Selected. Press Ctrl+C (⌘C on a Mac) to copy."
+            : ""}
+      </p>
     </div>
   );
 }

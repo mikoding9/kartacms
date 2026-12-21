@@ -1,5 +1,6 @@
 import { SWRConfig } from "swr";
 import { Route, Switch } from "wouter";
+import { ApiKeysPage } from "./access/ApiKeysPage.tsx";
 import { JobDetailPage } from "./activity/JobDetailPage.tsx";
 import { JobsPage } from "./activity/JobsPage.tsx";
 import { UploadDetailPage, UploadsPage } from "./activity/UploadsPage.tsx";
@@ -47,6 +48,7 @@ export function App() {
                 <Route path="/activity/uploads/:id">
                   {(params) => <UploadDetailPage id={params.id} />}
                 </Route>
+                <Route path="/access/api-keys" component={ApiKeysPage} />
                 <Route path="/settings/basemaps" component={BasemapsPage} />
                 <Route component={NotFoundPage} />
               </Switch>

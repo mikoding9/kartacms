@@ -286,10 +286,12 @@ export interface MapLayerInput {
 
 /** One layer of a map, as the server answers it (with read-only conveniences). */
 export interface MapLayer extends MapLayerInput {
-  layer: Pick<Layer, "id" | "slug" | "title" | "geometryType" | "kind">;
+  layer: Pick<Layer, "id" | "slug" | "title" | "geometryType" | "kind" | "visibility">;
   /** The chosen style's name, or the default's. */
   styleName: string | null;
 }
+
+export type MapVisibility = "public" | "private";
 
 /** A map (D-067, D-068). `layers` is in drawing order: index 0 is drawn first (bottom). */
 export interface KartaMap {
@@ -300,7 +302,10 @@ export interface KartaMap {
   /** null with noBasemap false: the instance default. */
   basemapId: string | null;
   noBasemap: boolean;
-  visibility: "private";
+  /** Changed only by POST /api/maps/:id/visibility, never by the draft's Save (M5). */
+  visibility: MapVisibility;
+  /** Map keys of this map that are active now (M5). */
+  activeKeyCount: number;
   view: MapView | null;
   revision: number;
   owner: { id: string; name: string } | null;
@@ -331,4 +336,36 @@ export interface MapRef {
   id: string;
   slug: string;
   title: string;
+}
+
+export type ApiKeyKind = "map" | "personal";
+export type ApiKeyStatus = "active" | "expired" | "revoked";
+
+/** An API key (D-072). The secret is never listed: it is shown once, when the key is made. */
+export interface ApiKey {
+  id: string;
+  name: string;
+  kind: ApiKeyKind;
+  /** The map of a map key; null for a personal key. */
+  map: { id: string; slug: string; title: string } | null;
+  /** The owner of a personal key (or who made a map key); null when that user was deleted. */
+  user: { id: string; name: string; email: string } | null;
+  /** The part of the key after `karta_`, safe to show and log. */
+  prefix: string;
+  status: ApiKeyStatus;
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+}
+
+/** POST /api/maps/:id/keys and POST /api/api-keys: `secret` is the whole key, shown once. */
+export interface CreatedApiKey {
+  key: ApiKey;
+  secret: string;
+}
+
+/** The body of both key-creating requests. */
+export interface ApiKeyInput {
+  name: string;
+  expiresAt?: string | null;
 }

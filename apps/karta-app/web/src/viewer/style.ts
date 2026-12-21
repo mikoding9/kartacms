@@ -1,0 +1,171 @@
+/**
+ * Reading a map's assembled style for the viewer: fetching it, the metadata
+ * for the header and layer switcher, the "fit" target, and visibility changes.
+ * Pure helpers, apart from the fetch, so they are tested without MapLibre.
+ */
+import type { StyleSpecification } from "maplibre-gl";
+
+/** kartaCMS's sources and style layers are namespaced `karta:` (D-068). */
+export const KARTA_PREFIX = "karta:";
+
+/** One map layer, from `metadata["karta:layers"]`. */
+export interface ViewerLayer {
+  layerId: string;
+  slug: string;
+  title: string;
+  /** The style layers that draw it, e.g. `karta:parks:fill`. */
+  styleLayerIds: string[];
+  visible: boolean;
+}
+
+export interface ViewerMeta {
+  title: string;
+  description: string | null;
+  layers: ViewerLayer[];
+}
+
+type Metadata = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Metadata =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function readLayer(value: unknown): ViewerLayer | null {
+  if (!isObject(value)) return null;
+  const { layerId, slug, title, styleLayerIds, visible } = value;
+  if (typeof slug !== "string" || !Array.isArray(styleLayerIds)) return null;
+  return {
+    layerId: typeof layerId === "string" ? layerId : slug,
+    slug,
+    title: typeof title === "string" && title !== "" ? title : slug,
+    styleLayerIds: styleLayerIds.filter((id): id is string => typeof id === "string"),
+    visible: visible !== false,
+  };
+}
+
+/** The title, description and layers of an assembled map style; unknown shapes are skipped. */
+export function readViewerMeta(style: Pick<StyleSpecification, "name" | "metadata">): ViewerMeta {
+  const metadata = isObject(style.metadata) ? style.metadata : {};
+  const description = metadata["karta:description"];
+  const layers = Array.isArray(metadata["karta:layers"]) ? metadata["karta:layers"] : [];
+  return {
+    title: typeof style.name === "string" && style.name !== "" ? style.name : "Map",
+    description: typeof description === "string" && description.trim() !== "" ? description : null,
+    layers: layers.map(readLayer).filter((layer): layer is ViewerLayer => layer !== null),
+  };
+}
+
+export type StyleResult =
+  | { kind: "ok"; style: StyleSpecification }
+  /** 401, 403 or 404: unknown, private without a key, or a key that no longer works. */
+  | { kind: "unavailable" }
+  | { kind: "failed"; message: string };
+
+export const mapStyleUrl = (slug: string) => `/pub/maps/${encodeURIComponent(slug)}/style.json`;
+
+/** GET the map's style, anonymously or with the map token. Never sends cookies. */
+export async function fetchMapStyle(
+  slug: string,
+  token: string | undefined,
+  fetchImpl: typeof fetch = fetch,
+): Promise<StyleResult> {
+  let response: Response;
+  try {
+    response = await fetchImpl(mapStyleUrl(slug), {
+      credentials: "omit",
+      headers: {
+        accept: "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+    });
+  } catch {
+    return { kind: "failed", message: "kartaCMS cannot be reached. Check your connection." };
+  }
+  if (response.status === 401 || response.status === 403 || response.status === 404) {
+    return { kind: "unavailable" };
+  }
+  if (!response.ok) {
+    return { kind: "failed", message: `The map could not be loaded (${response.status}).` };
+  }
+  const style = (await response.json().catch(() => null)) as StyleSpecification | null;
+  if (!isObject(style) || !Array.isArray(style.layers) || !isObject(style.sources)) {
+    return { kind: "failed", message: "The map's style was not understood." };
+  }
+  return { kind: "ok", style };
+}
+
+export type Bounds = [number, number, number, number];
+
+export type FitTarget =
+  | { kind: "camera"; center: [number, number]; zoom: number; bearing: number; pitch: number }
+  | { kind: "bounds"; bounds: Bounds }
+  | null;
+
+/** The union of the kartaCMS sources' `bounds` (west, south, east, north), or null. */
+export function kartaBounds(style: Pick<StyleSpecification, "sources">): Bounds | null {
+  let result: Bounds | null = null;
+  for (const [id, source] of Object.entries(style.sources ?? {})) {
+    if (!id.startsWith(KARTA_PREFIX)) continue;
+    const bounds = (source as { bounds?: unknown }).bounds;
+    if (
+      !Array.isArray(bounds) ||
+      bounds.length !== 4 ||
+      !bounds.every((n) => typeof n === "number" && Number.isFinite(n))
+    ) {
+      continue;
+    }
+    const [w, s, e, n] = bounds as Bounds;
+    result = result
+      ? [
+          Math.min(result[0], w),
+          Math.min(result[1], s),
+          Math.max(result[2], e),
+          Math.max(result[3], n),
+        ]
+      : [w, s, e, n];
+  }
+  return result;
+}
+
+/**
+ * Where "fit" goes: the style's own camera, which the server sets to the map's
+ * saved view or, without one, to a fit of the layers' extent (D-068). A style
+ * without a camera falls back to the layers' bounds.
+ */
+export function fitTarget(
+  style: Pick<StyleSpecification, "center" | "zoom" | "bearing" | "pitch" | "sources">,
+): FitTarget {
+  const center = style.center;
+  if (
+    Array.isArray(center) &&
+    center.length >= 2 &&
+    typeof center[0] === "number" &&
+    typeof center[1] === "number" &&
+    typeof style.zoom === "number"
+  ) {
+    return {
+      kind: "camera",
+      center: [center[0], center[1]],
+      zoom: style.zoom,
+      bearing: style.bearing ?? 0,
+      pitch: style.pitch ?? 0,
+    };
+  }
+  const bounds = kartaBounds(style);
+  return bounds ? { kind: "bounds", bounds } : null;
+}
+
+/** The layout changes that show or hide one map layer. */
+export function visibilityChanges(
+  layer: ViewerLayer,
+  visible: boolean,
+): { id: string; value: "visible" | "none" }[] {
+  return layer.styleLayerIds.map((id) => ({ id, value: visible ? "visible" : "none" }));
+}
+
+/** The map layer a style layer belongs to, for the popup's heading. */
+export function layerOfStyleLayer(
+  layers: readonly ViewerLayer[],
+  styleLayerId: string,
+): ViewerLayer | undefined {
+  return layers.find((layer) => layer.styleLayerIds.includes(styleLayerId));
+}

@@ -119,3 +119,27 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - Make default swaps the default. The default cannot be deleted, and its Delete button says why. Deleting another basemap says how many maps switch to the default.
 - **Layer detail**: "New map with this layer" makes a map with the layer's title and opens it. The delete dialog lists the maps the layer is removed from.
 - **Styles**: deleting a style that maps use says that they switch to the layer's default style.
+
+### Milestone 5
+
+Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps home screen, an Access section with API keys, and the shared map viewer (D-071 to D-073). Sharing is still an admin action.
+
+- **Map editor › Share** opens a dialog with four parts. It uses the saved map: if the slug was changed in the draft but not saved, the dialog uses the saved slug and says so.
+  - **Visibility**: private or public. It is sent at once with `POST /api/maps/:id/visibility`, apart from the draft and Save. Making a map public first lists its private layers, which become readable through the map at every zoom and over their whole extent, and asks to confirm. Making it private does not ask.
+  - **Link**: the viewer address `<origin>/m/<slug>`, with Copy. For a private map it works only with a key.
+  - **Keys for this map**: name, prefix, status and expiry. New key asks for a name and an expiry (never, 30 days, 90 days, 1 year, or a date, which ends at the end of that day). The full key is shown once, with the key link `<origin>/m/<slug>#key=<key>`; closing the dialog or Done forgets it. Revoke asks first and says that a key stops working within about 5 minutes at worst, usually within seconds.
+  - **Embed**: an `<iframe>` snippet for `<origin>/m/<slug>?embed=1`, for public maps. Right after a key is created, the snippet uses the key link instead.
+  - Copy uses the Clipboard API. Where it is missing or refused, the text is selected so it can be copied by hand.
+- **Maps home**: a card shows "Public", or "Shared · N keys" for a private map with active keys.
+- **Access › API keys** (`/access/api-keys`, admins only): every key, newest first, with its kind, map (a link) or owner, prefix, status, creation date and expiry. Filters for kind and status show active keys by default.
+  - New personal key asks for a name and an expiry, then shows the key once with how to use it in QGIS: the `/ogc` address and the header `Authorization: Bearer <key>`, or `?api_key=` where a client cannot set headers.
+  - A personal key whose owner was deleted is marked as reading nothing. Revoke works as in the Share dialog.
+- **Shared map viewer** (`/m/<slug>`): a second page of the web package, `viewer.html` with `src/viewer/main.tsx`. It loads none of the admin panel; it shares only the React, MapLibre and icon chunks and the small `transformRequest` module.
+  - The slug comes from the path, and a key from the fragment (`#key=…`). The fragment is never sent to a server, and the viewer never puts the key in a URL or a log.
+  - With a key, the viewer exchanges it at `POST /api/tile-tokens` (`Authorization: Bearer <key>`, no cookies) for a map token, and refreshes the token a minute before it expires. MapLibre sends the token only to `/ogc/` and `/pub/` on the same origin. Without a key, the style is fetched anonymously.
+  - A malformed key, a refused key (401), and a style that answers 401 or 404 all show the same page: "This map is not available".
+  - The page is a full-screen map with a header: the title, the description (it can be hidden) and a layer switcher with a checkbox per layer, from `metadata["karta:layers"]`. The switcher shows and hides each layer's style layers.
+  - Zoom buttons, attribution and a Fit button, which goes back to the style's camera: the map's saved view, or the server's fit to the layers.
+  - A click shows the clicked kartaCMS feature's properties in a popup: at most 50, written as text, never as HTML.
+  - `?embed=1` hides the description and makes the header compact, with the layer list closed.
+  - In development, a small Vite plugin serves `viewer.html` for `/m/*`. The build has two entries.

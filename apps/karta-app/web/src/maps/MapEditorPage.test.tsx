@@ -93,6 +93,7 @@ const mapLayer = (layer: typeof parks) => ({
     title: layer.title,
     geometryType: layer.geometryType,
     kind: layer.kind,
+    visibility: layer.visibility,
   },
   styleName: null,
 });
@@ -106,6 +107,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     basemapId: null,
     noBasemap: false,
     visibility: "private",
+    activeKeyCount: 0,
     view: null,
     revision: 3,
     owner: null,
@@ -385,6 +387,33 @@ describe("MapEditorPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
     expect(current()).toBe("/");
     window.history.replaceState(null, "", "/");
+  });
+
+  it("opens Share, and a visibility change keeps the draft", async () => {
+    const { calls } = renderEditor({
+      "GET /api/api-keys": { body: { keys: [] } },
+      "GET /api/maps": { body: { maps: [] } },
+      "POST /api/maps/m1/visibility": {
+        body: { map: makeMap({ visibility: "public", revision: 3, title: "Changed elsewhere" }) },
+      },
+    });
+    await ready();
+    await userEvent.clear(screen.getByRole("textbox", { name: "Title" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Town");
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    const share = await screen.findByRole("dialog", { name: "Share “City”" });
+    await userEvent.click(within(share).getByRole("radio", { name: /Public/ }));
+    const confirm = await screen.findByRole("dialog", { name: "Make this map public?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Make public" }));
+    await waitFor(() => expect(within(share).getByRole("radio", { name: /Public/ })).toBeChecked());
+    expect(calls.find((call) => call.path === "/api/maps/m1/visibility")?.body).toEqual({
+      visibility: "public",
+    });
+    await userEvent.click(within(share).getByRole("button", { name: "Close" }));
+    expect(screen.getByText("Public")).toBeInTheDocument();
+    // The draft's edits stay, and only the visibility was taken from the answer.
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Town");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Town");
   });
 
   it("is for administrators only", () => {

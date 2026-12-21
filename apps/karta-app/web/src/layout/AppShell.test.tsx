@@ -71,11 +71,23 @@ describe("AppShell", () => {
     );
   });
 
-  it("hides Settings from other users", async () => {
+  it("hides Settings and Access from other users", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: EDITOR } } });
     renderAt("/", app);
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).queryByRole("link", { name: "Basemaps" })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "API keys" })).not.toBeInTheDocument();
+  });
+
+  it("has an Access section with API keys for admins", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/access/api-keys", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const access = within(nav).getByRole("list", { name: "Access" });
+    expect(within(access).getByRole("link", { name: "API keys" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   it("shows the map editor edge to edge, with Maps active", async () => {

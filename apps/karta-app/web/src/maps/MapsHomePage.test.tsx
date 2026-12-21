@@ -33,6 +33,7 @@ function summary(overrides: Partial<MapSummary> = {}): MapSummary {
     basemapId: null,
     noBasemap: false,
     visibility: "private",
+    activeKeyCount: 0,
     view: null,
     revision: 1,
     owner: { id: "u1", name: "A" },
@@ -78,6 +79,27 @@ describe("MapsHomePage", () => {
     const rivers = within(card("Rivers"));
     expect(rivers.getByText("1 layer")).toBeInTheDocument();
     expect(rivers.getByText("No basemap")).toBeInTheDocument();
+  });
+
+  it("marks public and key-shared maps", async () => {
+    renderAtHome({
+      "GET /api/maps": {
+        body: {
+          maps: [
+            summary({ id: "m1", title: "Open", visibility: "public", activeKeyCount: 2 }),
+            summary({ id: "m2", title: "One key", activeKeyCount: 1 }),
+            summary({ id: "m3", title: "Shared", activeKeyCount: 3 }),
+            summary({ id: "m4", title: "Closed" }),
+          ],
+        },
+      },
+    });
+    await screen.findByRole("link", { name: "Open" });
+    expect(within(card("Open")).getByText("Public")).toBeInTheDocument();
+    expect(within(card("Open")).queryByText(/Shared/)).not.toBeInTheDocument();
+    expect(within(card("One key")).getByText("Shared · 1 key")).toBeInTheDocument();
+    expect(within(card("Shared")).getByText("Shared · 3 keys")).toBeInTheDocument();
+    expect(within(card("Closed")).queryByText(/Public|Shared/)).not.toBeInTheDocument();
   });
 
   it("prompts to add a layer first when there are none", async () => {

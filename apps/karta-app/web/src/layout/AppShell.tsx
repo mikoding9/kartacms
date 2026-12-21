@@ -4,6 +4,7 @@ import type { IconType } from "react-icons";
 import {
   LuFileUp,
   LuGlobe,
+  LuKeyRound,
   LuLayers,
   LuListChecks,
   LuLogOut,
@@ -67,6 +68,18 @@ const NAV: NavSection[] = [
         href: "/activity/uploads",
         icon: LuFileUp,
         isActive: under("/activity/uploads"),
+      },
+    ],
+  },
+  {
+    label: "Access",
+    adminOnly: true,
+    items: [
+      {
+        label: "API keys",
+        href: "/access/api-keys",
+        icon: LuKeyRound,
+        isActive: under("/access/api-keys"),
       },
     ],
   },

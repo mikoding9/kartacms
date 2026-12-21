@@ -1,13 +1,60 @@
+import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { type Connect, defineConfig, type Plugin } from "vite";
 
 // The Hono dev server runs on the host; Vite forwards the three route prefixes to it.
 // Storage is never proxied: a signed URL includes the host in its signature.
 const target = `http://127.0.0.1:${process.env.KARTA_PORT ?? 3000}`;
 
+/** A viewer route: /m or /m/… without a file extension (as karta-app's src/spa.ts serves it). */
+export const isViewerPath = (path: string) =>
+  /^\/m(\/|$)/.test(path) && !/\/[^/]*\.[^/]*$/.test(path);
+
+/**
+ * Serves viewer.html for /m/* on the Vite dev and preview servers, as karta-app
+ * does in production (D-073). The query string is kept; the fragment never
+ * reaches a server.
+ */
+function viewerRoutes(): Plugin {
+  const rewrite: Connect.NextHandleFunction = (req, _res, next) => {
+    const url = req.url ?? "";
+    const queryAt = url.indexOf("?");
+    const path = queryAt === -1 ? url : url.slice(0, queryAt);
+    if (isViewerPath(path)) req.url = `/viewer.html${queryAt === -1 ? "" : url.slice(queryAt)}`;
+    next();
+  };
+  return {
+    name: "karta-viewer-routes",
+    configureServer: (server) => {
+      server.middlewares.use(rewrite);
+    },
+    configurePreviewServer: (server) => {
+      server.middlewares.use(rewrite);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [viewerRoutes(), react(), tailwindcss()],
+  build: {
+    // Two pages: the admin panel and the shared map viewer (D-073). React and
+    // MapLibre go into named chunks that both pages share.
+    rolldownOptions: {
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        viewer: fileURLToPath(new URL("./viewer.html", import.meta.url)),
+      },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "maplibre", test: /node_modules[\\/]maplibre-gl[\\/]/ },
+            { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     proxy: {

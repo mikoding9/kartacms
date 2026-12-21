@@ -13,6 +13,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatDate } from "../layers/shared.tsx";
 import {
   Alert,
+  Badge,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -38,6 +39,14 @@ export function basemapLabel(map: MapSummary): string {
   return map.basemapName ?? "Default basemap";
 }
 
+/** "Public", or "Shared · N keys" for a private map with active keys; null otherwise. */
+export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCount">) {
+  if (map.visibility === "public") return "Public";
+  const count = map.activeKeyCount ?? 0;
+  if (count > 0) return `Shared · ${count === 1 ? "1 key" : `${count} keys`}`;
+  return null;
+}
+
 export function MapsHomePage() {
   const user = useCurrentUser();
   if (!user.isAdmin) {
@@ -46,8 +55,8 @@ export function MapsHomePage() {
         <PageHeader title="Maps" />
         <EmptyState title="Maps are for administrators for now">
           <p>
-            Maps arrange layers for sharing. In this version only administrators create and see
-            them; sharing comes later.
+            Maps arrange layers for sharing. In this version only administrators create, see and
+            share them.
           </p>
         </EmptyState>
       </div>
@@ -137,12 +146,15 @@ function AdminMapsHome() {
             aria-label={map.title}
             className="flex flex-col rounded-lg border border-gray-200 bg-white p-4"
           >
-            <Link
-              href={`/maps/${map.id}`}
-              className="text-base font-semibold text-gray-900 hover:text-blue-700 hover:underline"
-            >
-              {map.title}
-            </Link>
+            <div className="flex items-start justify-between gap-2">
+              <Link
+                href={`/maps/${map.id}`}
+                className="min-w-0 text-base font-semibold text-gray-900 hover:text-blue-700 hover:underline"
+              >
+                {map.title}
+              </Link>
+              <SharingBadge map={map} />
+            </div>
             {map.description && (
               <p className="mt-1 line-clamp-2 text-sm text-gray-600">{map.description}</p>
             )}
@@ -203,7 +215,7 @@ function AdminMapsHome() {
     <div className="mx-auto max-w-5xl">
       <PageHeader
         title="Maps"
-        description="Maps arrange your layers over a basemap. In this version they are private."
+        description="Maps arrange your layers over a basemap. Share one from its editor: make it public, or give out keys."
         actions={data && data.maps.length > 0 ? newButton : undefined}
       />
       {notice && (
@@ -250,6 +262,16 @@ function AdminMapsHome() {
         )}
       </ConfirmDialog>
     </div>
+  );
+}
+
+function SharingBadge({ map }: { map: MapSummary }) {
+  const label = sharingLabel(map);
+  if (!label) return null;
+  return (
+    <span className="shrink-0">
+      <Badge tone={map.visibility === "public" ? "green" : "blue"}>{label}</Badge>
+    </span>
   );
 }
 
