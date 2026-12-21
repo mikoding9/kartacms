@@ -58,6 +58,8 @@ x-karta-worker: &karta-worker
     HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
     HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
     HATCHET_CLIENT_TLS_STRATEGY: none
+    # Hatchet's REST API, for the schedule reconcile at start (D-112); the token names localhost.
+    HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
   restart: on-failure:5
 
 services:

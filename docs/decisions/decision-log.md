@@ -877,3 +877,11 @@ Reason: integrators need to know which API they are reading.
 - `/ogc` keeps the shapes the OGC standards define.
 
 Reason: a stable API (D-110) needs predictable codes and shapes. Inconsistencies found while describing the API (M13) were fixed before 1.0.0.
+
+<a id="d-112"></a>
+**D-112. Switching a schedule off stops it on Hatchet's side too. Refines [D-076](#d-076) and [D-081](#d-081).**
+- At start, the worker deletes the cron triggers of `cleanup` and `tile_cache_sweep` that the environment doesn't set, wherever they were made. For a schedule that is `off`, it cancels the workflow's queued and running runs.
+- A failure to reach Hatchet's REST API is logged; the worker still starts and serves every other job.
+- Checked against Hatchet Lite: registering a workflow again with no cron removes the cron declared in code, but not a cron made through the API, and not runs already queued.
+
+Reason: `off` must mean no more runs, not "no more runs after whatever Hatchet still holds".

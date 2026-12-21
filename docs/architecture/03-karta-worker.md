@@ -110,7 +110,7 @@ Notes:
   - Both files get new keys, `builds/<layer id>/<build id>.tif` and `.pmtiles`. A new upload's completing transaction creates the layer (published, private), its starting style with the colour stops mapped to the band's values, and the build. A reprocess swaps the build and bumps the revision; it replaces the default style only when the tiles change between pictures and values. Result `{layer_ids, layer_id, build_id, kind}`.
   - A failure or cancel deletes both files and changes nothing.
 - How the cleanup is built (Milestone 7, `tasks/cleanup.py`, D-081):
-  - Hatchet task `cleanup` on the cron in `KARTA_CLEANUP_CRON` (default `0 * * * *`, `off` for none, same rules as the sweep's). One run at a time; a run due while one is going is dropped. It inserts its own job row (type `cleanup`, payload `{job_id}`, no layer) and is not retried from the API.
+  - Hatchet task `cleanup` on the cron in `KARTA_CLEANUP_CRON` (default `0 * * * *`, `off` for none, same rules as the sweep's). How `off` takes effect is under **Schedules** below. One run at a time; a run due while one is going is dropped. It inserts its own job row (type `cleanup`, payload `{job_id}`, no layer) and is not retried from the API.
   - First, superseded builds older than `KARTA_BUILD_GRACE_PERIOD` that no layer points at: the file is deleted, then the row, each in a short step. Then orphaned files: objects under `builds/` named `<layer id>/<build id>.pmtiles` (or `.tif`, Milestone 12) with no `builds` row, whose last-modified time is older than the grace period. Keys of any other shape are logged and kept.
   - The job row is checked before each item, so a cancel stops the run. Result `{deleted_builds, deleted_orphans, bytes}`, bytes being the sizes of the deleted files.
   - `KARTA_BUILD_GRACE_PERIOD` takes `<n>s`, `<n>m`, `<n>h`, `<n>d` or plain seconds (default `24h`). The worker refuses to start when it is shorter than `KARTA_CATALOG_TTL_SECONDS` (default 60) or `KARTA_SIGNED_URL_TTL_SECONDS` (default 300, 60 to 3600); Compose passes both to the worker.
@@ -204,3 +204,14 @@ flowchart TB
 - The fixtures in `tests/fixtures` are a few KB each; `tests/fixtures/make_fixtures.sh` rebuilds them.
 - The build tests (`test_build_integration.py`) use the same flags and need tippecanoe; they make their own schema and table, grant them to `karta_worker` as a database owner would, and drop them again. The cleanup tests (`test_cleanup_integration.py`) need only PostgreSQL and storage (`KARTA_TEST_ADMIN_DATABASE_URL`, `KARTA_TEST_STORAGE=true`), so they also run on the host.
 - The sprite and glyph integration tests (`test_assets_integration.py`) use the same flag and need spreet and build_pbf_glyphs. Their fixtures are two small SVG icons and three tiny TrueType fonts written by `tests/fixtures/make_test_fonts.py`: "Karta Test Regular", one named "Noto Sans Regular" for the clash, and a corrupt one.
+
+## Schedules (D-112)
+
+Two tasks run on a Hatchet cron: `cleanup` (`KARTA_CLEANUP_CRON`) and `tile_cache_sweep` (`KARTA_TILE_CACHE_SWEEP_CRON`). Hatchet stores a cron trigger per scheduled workflow, so the environment alone doesn't stop a schedule. At start, before it registers its workflows, the worker reconciles them (`schedule.py`):
+
+- it deletes every cron trigger of those two workflows whose expression the environment doesn't set, including triggers made in Hatchet's dashboard or API;
+- for a schedule set to `off`, it cancels the workflow's queued and running runs, so a run the cron queued earlier doesn't still happen.
+- Registration then sets the cron declared in code. A changed expression replaces the old one; `off` leaves none.
+
+The change takes effect when a worker starts with the new value. With several workers, start them all with the same values: each one reconciles. The reconcile uses Hatchet's REST API (`HATCHET_CLIENT_SERVER_URL`; Compose sets `http://hatchet-lite:8888`, since the token names `localhost`). If the API can't be reached, the worker logs the error and still starts.
+

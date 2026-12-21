@@ -7,6 +7,7 @@ import sys
 from hatchet_sdk import Hatchet
 
 from karta_worker import raster, tools
+from karta_worker.schedule import reconcile_schedules
 from karta_worker.tasks import (
     cleanup,
     drop_uploaded_table,
@@ -57,5 +58,13 @@ def main(argv: list[str] | None = None) -> None:
         *export.register(hatchet),
         *cleanup.register(hatchet),
     ]
+    # Switching a schedule off stops it on Hatchet's side too (D-112).
+    reconcile_schedules(
+        hatchet,
+        {
+            cleanup.TASK_NAME: cleanup.cleanup_crons(),
+            tile_cache_purge.SWEEP_TASK_NAME: tile_cache_purge.sweep_crons(),
+        },
+    )
     worker = hatchet.worker("karta-worker", workflows=workflows)
     worker.start()
