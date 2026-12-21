@@ -885,3 +885,13 @@ Reason: a stable API (D-110) needs predictable codes and shapes. Inconsistencies
 - Checked against Hatchet Lite: registering a workflow again with no cron removes the cron declared in code, but not a cron made through the API, and not runs already queued.
 
 Reason: `off` must mean no more runs, not "no more runs after whatever Hatchet still holds".
+
+<a id="d-113"></a>
+**D-113. Fixes from the access-control review before the first public release. Refines [D-085](#d-085), [D-100](#d-100) and [D-111](#d-111).**
+- **A map with an active map key is edited only by admins**, as a public map already is. Its owner can no longer change which layers the key exposes.
+- **An export is downloadable only while the caller's access rule is the one it was made under.** The export records its access rule (separately from the user's filters); a download under a different rule answers 410 `export_rights_changed`. An export queued before the change may still be built, but not downloaded.
+- **Callers under a row rule don't see whole-table metadata:** no estimated count in the item API, and no temporal or spatial extent computed over all rows in OGC API documents. They get null, or no extent.
+- **Rule validation never throws on unexpected input:** operators are looked up with `Object.hasOwn`, and a stored rule that fails to validate makes only that permission count as invalid (fail closed), never the whole catalog load.
+- **Saving a map answers `layer_not_found` to a non-admin for a layer they can't read**, the same as for a missing one.
+
+Reason: a review of the access-control model (M8 and what builds on it) found these. None allowed privilege escalation or SQL injection; the first allowed a map's owner to widen what an admin's map key exposes.
