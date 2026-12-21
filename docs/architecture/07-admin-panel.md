@@ -157,3 +157,20 @@ Milestone 6 adds cached mode and the tile-cache purge to the admin panel (D-074 
 - **Refresh** on a cached layer says that cached tiles are drawn again when they are next requested, and reloads the cache statistics.
 - **Layers list**: a "Cached" badge beside the title of a cached layer. Live layers have none.
 - **Activity › Jobs**: purges are maintenance jobs, hidden by default. "Show maintenance jobs" adds `?maintenance=true`. The type is labelled "Tile-cache purge". Its job page shows the layer, or "All layers (scheduled sweep)", and "Deleted N tiles".
+
+### Milestone 7
+
+Milestone 7 adds published mode to the admin panel: a layer's tiles built into one PMTiles file (D-077 to D-081).
+
+- **Layer detail › Publishing**:
+  - **Mode**: Published can now be chosen for the layers that can be cached (vector, from a table or an upload): "Tiles come from a file built from the data. Edits show after a rebuild." Choosing it saves nothing: it shows the Publish section, and says the layer is served as now until the build is done. Only a finished build makes a layer published (D-078). The server's `use_publish` gets its own message.
+  - **Publish** (admins, shown when Published is chosen, the layer is published, or a build is running), from `GET /api/layers/:id/builds`:
+    - **Maximum zoom**: the layer's minimum zoom up to its maximum, at most 16. It starts at the current build's maximum zoom, or else the layer's capped at 14. "Maps zoom in past it by enlarging the last tiles."
+    - The button reads **Publish** without a current build and **Rebuild** with one. It sends `POST /api/layers/:id/publish` with `{ maxZoom }`, and is disabled while a build is queued or running. `invalid_max_zoom` goes on the field; `mode_not_supported` gets its own message.
+    - **The build** (`activeJob`): status, progress, a link to its job, and **Cancel build** (asks first; `POST /api/jobs/:id/cancel`). A failed build shows its error, such as the grant the database owner must give. The section polls every 2 s while the build is queued or running. When it stops, the layer, the layers list and the cache statistics are reloaded.
+    - **Current build**: size, zoom range, when it was built, and the file address `<origin>/pub/layers/<slug>/build.pmtiles` to copy: "For clients that read PMTiles files. Private layers need a tile token or key."
+  - **Build history** (admins, when the layer has builds): up to 20 rows with when each was built (a link to its job), size, zooms, and Current or Replaced with when.
+  - Switching a published layer to Live or Cached asks first: "The layer stops serving the published file. The file is deleted after the grace period." It then saves with `PATCH` as before, and reloads the history.
+- **Layer overview**: on a published layer, **Refresh** becomes **Rebuild**, which publishes again with the current build's maximum zoom and links to the new job. Its note: "Edits made outside kartaCMS show after a rebuild."
+- **Layers list**: a "Published" badge, like "Cached".
+- **Activity › Jobs**: the types are labelled "Vector tile build" and "Cleanup". Cleanup is a maintenance job, hidden by default like the purge. A build's job page shows its layer and "Built N features, X MB, zooms a–b"; a cleanup's shows "Deleted N builds and M orphaned files (X MB)".

@@ -59,6 +59,13 @@ describe("LayersPage", () => {
           layers: [
             makeLayer({ mode: "cached", cacheMaxAgeSeconds: 3600 }),
             makeLayer({
+              id: "3",
+              title: "Parks",
+              sourceTable: "parks",
+              mode: "published",
+              currentBuildId: "b1",
+            }),
+            makeLayer({
               id: "2",
               title: "Rivers",
               sourceTable: "rivers",
@@ -74,8 +81,9 @@ describe("LayersPage", () => {
     const link = await screen.findByRole("link", { name: "Country borders" });
     expect(link).toHaveAttribute("href", "/layers/11111111-1111-4111-8111-111111111111");
     const rows = screen.getAllByRole("row");
-    expect(rows).toHaveLength(3);
-    const rivers = within(rows[2] as HTMLElement);
+    expect(rows).toHaveLength(4);
+    expect(within(rows[2] as HTMLElement).getByText("Published")).toBeInTheDocument();
+    const rivers = within(rows[3] as HTMLElement);
     expect(rivers.getByText("public.rivers")).toBeInTheDocument();
     expect(rivers.getByText("LineString · EPSG:3857")).toBeInTheDocument();
     expect(rivers.getByText("Public")).toBeInTheDocument();

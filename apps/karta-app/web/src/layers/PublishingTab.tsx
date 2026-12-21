@@ -1,23 +1,42 @@
 /**
  * Layer detail › Publishing (/layers/:id/publishing): the layer's mode, the maximum
- * age of cached tiles, and the tile cache with its size and "Empty the cache"
- * (D-074 to D-076).
+ * age of cached tiles, the tile cache with its size and "Empty the cache" (D-074 to
+ * D-076), and publishing: builds of a PMTiles file, the current one and its history
+ * (D-077 to D-081).
  */
-import { type FormEvent, useState } from "react";
-import { LuCheck, LuTrash2 } from "react-icons/lu";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { LuCheck, LuHammer, LuTrash2, LuX } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import {
   deletedText,
   formatDateTime,
   isJobActive,
+  JobProgress,
   JobStatusBadge,
   POLL_MS,
   usePolledSWR,
+  zoomRange,
 } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
-import type { Job, Layer, LayerCacheStats, LayerMode, LayerUpdate } from "../api/types.ts";
-import { Alert, Button, ConfirmDialog, Spinner, TextField } from "../ui/index.tsx";
+import type {
+  Build,
+  Job,
+  Layer,
+  LayerBuilds,
+  LayerCacheStats,
+  LayerMode,
+  LayerUpdate,
+} from "../api/types.ts";
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  CopyField,
+  Spinner,
+  TextField,
+} from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import { Card, cx, SelectField, useStoreLayer } from "./shared.tsx";
 
@@ -54,10 +73,27 @@ export function isCacheable(layer: Pick<Layer, "kind" | "sourceType">): boolean 
   );
 }
 
-function notCacheableReason(layer: Pick<Layer, "kind" | "sourceType">): string {
+/** Publishable layers are the cacheable ones: vector, from a table or an upload (D-077). */
+export const isPublishable = isCacheable;
+
+function notAvailableReason(layer: Pick<Layer, "kind" | "sourceType">): string {
   if (layer.kind === "raster") return "Raster layers get their own modes in a later version.";
   if (layer.sourceType === "remote") return "Remote layers get their own modes in a later version.";
-  return "This layer cannot be cached.";
+  return "Not available for this layer.";
+}
+
+/** The highest zoom a build may go to: the layer's, at most 16 (D-078). */
+export function maxZoomCap(layer: Pick<Layer, "maxZoom">): number {
+  return Math.min(layer.maxZoom, 16);
+}
+
+/** The build's maximum zoom to start from: the current build's, else the layer's capped at 14. */
+export function defaultMaxZoom(
+  layer: Pick<Layer, "minZoom" | "maxZoom">,
+  current: Pick<Build, "maxZoom"> | null,
+): number {
+  const wanted = current?.maxZoom ?? Math.min(layer.maxZoom, 14);
+  return Math.max(layer.minZoom, Math.min(wanted, maxZoomCap(layer)));
 }
 
 /** The maximum-age control's state: a preset's seconds as text, or "custom". */
@@ -122,17 +158,56 @@ function RelativeTime({ iso }: { iso: string | null }) {
 }
 
 const cacheKey = (layerId: string) => `/api/layers/${layerId}/cache`;
+export const buildsKey = (layerId: string) => `/api/layers/${layerId}/builds`;
+
+const isBuilding = (data: LayerBuilds | undefined) =>
+  data?.activeJob != null && isJobActive(data.activeJob);
 
 export function PublishingTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
-  // The cache statistics are for admins only; others see the mode and maximum age.
+  const { mutate } = useSWRConfig();
+  // The cache statistics and builds are for admins only; others see the mode and maximum age.
   const stats = usePolledSWR<{ cache: LayerCacheStats }>(
     isAdmin ? cacheKey(layer.id) : null,
     (data) => (data?.cache.lastPurge && isJobActive(data.cache.lastPurge) ? POLL_MS : 0),
   );
+  const publishable = isPublishable(layer);
+  const builds = usePolledSWR<LayerBuilds>(
+    isAdmin && publishable ? buildsKey(layer.id) : null,
+    (data) => (isBuilding(data) ? POLL_MS : 0),
+  );
+  // The chosen mode, shared with the publish section: choosing Published shows it.
+  const [mode, setMode] = useState<LayerMode>(layer.mode);
+  useEffect(() => setMode(layer.mode), [layer.mode]);
+
+  // When a build stops running, the layer may have become published: reload it.
+  const runningJobId = isBuilding(builds.data) ? (builds.data?.activeJob?.id ?? null) : null;
+  const lastRunning = useRef<string | null>(null);
+  useEffect(() => {
+    if (lastRunning.current !== null && lastRunning.current !== runningJobId) {
+      void mutate(`/api/layers/${layer.id}`);
+      void mutate("/api/layers");
+      void mutate(cacheKey(layer.id));
+    }
+    lastRunning.current = runningJobId;
+  }, [runningJobId, layer.id, mutate]);
+
   const showCache = isAdmin && (layer.mode === "cached" || (stats.data?.cache.tiles ?? 0) > 0);
+  const showPublish =
+    isAdmin &&
+    publishable &&
+    (mode === "published" || layer.mode === "published" || isBuilding(builds.data));
+  const showHistory = isAdmin && (builds.data?.builds.length ?? 0) > 0;
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <ModeSection layer={layer} isAdmin={isAdmin} />
+      <ModeSection layer={layer} isAdmin={isAdmin} mode={mode} setMode={setMode} />
+      {showPublish && (
+        <PublishSection
+          layer={layer}
+          data={builds.data}
+          error={builds.error}
+          loading={builds.isLoading}
+        />
+      )}
       {showCache && (
         <CacheSection
           layer={layer}
@@ -141,6 +216,7 @@ export function PublishingTab({ layer, isAdmin }: { layer: Layer; isAdmin: boole
           loading={stats.isLoading}
         />
       )}
+      {showHistory && builds.data && <HistorySection data={builds.data} />}
     </div>
   );
 }
@@ -149,35 +225,52 @@ const MODE_HELP: Record<LayerMode, string> = {
   live: "Every tile is drawn from the table when requested. Edits show at once.",
   cached:
     "Tiles are kept after they are first drawn and redrawn after the maximum age. Refresh the layer to redraw them at once.",
-  published: "Tiles are built ahead of time into one file.",
+  published: "Tiles come from a file built from the data. Edits show after a rebuild.",
 };
 
-function ModeSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+function ModeSection({
+  layer,
+  isAdmin,
+  mode,
+  setMode,
+}: {
+  layer: Layer;
+  isAdmin: boolean;
+  mode: LayerMode;
+  setMode: (mode: LayerMode) => void;
+}) {
   const storeLayer = useStoreLayer();
   const { mutate } = useSWRConfig();
-  const [mode, setMode] = useState<LayerMode>(layer.mode);
   const [age, setAge] = useState<AgeChoice>(() => ageChoiceFor(layer.cacheMaxAgeSeconds));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ageError, setAgeError] = useState<string | undefined>();
   const [saved, setSaved] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
-  const cacheable = isCacheable(layer);
+  const available = isCacheable(layer);
   const parsed = ageSeconds(age);
   const seconds = "seconds" in parsed ? parsed.seconds : null;
-  const modeChanged = mode !== layer.mode;
+  // Published is reached by publishing, never by Save (D-078).
+  const modeChanged = mode !== layer.mode && mode !== "published";
   const ageChanged = mode === "cached" && seconds !== layer.cacheMaxAgeSeconds;
   const dirty = modeChanged || ageChanged;
   const leavingCache = layer.mode === "cached" && mode !== "cached";
+  const leavingPublished = layer.mode === "published" && mode !== "published";
+  const choosingPublished = layer.mode !== "published" && mode === "published";
 
   const options: { value: LayerMode; label: string; disabledReason?: string }[] = [
     { value: "live", label: "Live" },
     {
       value: "cached",
       label: "Cached",
-      ...(cacheable ? {} : { disabledReason: notCacheableReason(layer) }),
+      ...(available ? {} : { disabledReason: notAvailableReason(layer) }),
     },
-    { value: "published", label: "Published", disabledReason: "Coming in a later version." },
+    {
+      value: "published",
+      label: "Published",
+      ...(available ? {} : { disabledReason: notAvailableReason(layer) }),
+    },
   ];
 
   function edit(next: () => void) {
@@ -187,9 +280,23 @@ function ModeSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
     next();
   }
 
-  async function save(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (!dirty) return;
+    if (mode === "cached" && seconds === null) {
+      setAgeError("error" in parsed ? parsed.error : AGE_RANGE_ERROR);
+      return;
+    }
+    // Leaving published stops serving the file: ask first.
+    if (leavingPublished) {
+      setError(null);
+      setConfirmLeave(true);
+      return;
+    }
+    void save();
+  }
+
+  async function save() {
     const update: LayerUpdate = {};
     if (modeChanged) update.mode = mode;
     if (mode === "cached") {
@@ -211,17 +318,21 @@ function ModeSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       setMode(result.layer.mode);
       setAge(ageChoiceFor(result.layer.cacheMaxAgeSeconds));
       setSaved(true);
-      // Leaving cached mode enqueues a purge: show it in the cache section.
+      setConfirmLeave(false);
+      // Leaving cached mode enqueues a purge: show it in the cache section. Leaving
+      // published replaces the current build: show it in the history.
       void mutate(cacheKey(layer.id));
+      void mutate(buildsKey(layer.id));
     } catch (caught) {
+      setConfirmLeave(false);
       if (caught instanceof ApiError && caught.code === "invalid_cache_max_age") {
         setAgeError(AGE_RANGE_ERROR);
       } else if (caught instanceof ApiError && caught.code === "mode_not_supported") {
         setError(
           "This layer cannot be cached. Only vector layers from a table or an uploaded file can.",
         );
-      } else if (caught instanceof ApiError && caught.code === "mode_not_available") {
-        setError("This mode is not available yet.");
+      } else if (caught instanceof ApiError && caught.code === "use_publish") {
+        setError("Use Publish to publish this layer.");
       } else {
         setError(toMessage(caught));
       }
@@ -232,7 +343,7 @@ function ModeSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
 
   return (
     <Card title="Mode" description="How tiles of this layer are made.">
-      <form className="space-y-4" onSubmit={save} noValidate>
+      <form className="space-y-4" onSubmit={submit} noValidate>
         <fieldset disabled={!isAdmin || busy} aria-busy={busy || undefined}>
           <legend className="sr-only">Mode</legend>
           <div className="space-y-2">
@@ -278,9 +389,14 @@ function ModeSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             onChange={(next) => edit(() => setAge(next))}
           />
         )}
-        {isAdmin && leavingCache && (
+        {isAdmin && leavingCache && mode === "live" && (
           <Alert tone="info">
             When you save, the layer is served live and its cached tiles are removed.
+          </Alert>
+        )}
+        {isAdmin && choosingPublished && (
+          <Alert tone="info">
+            Publish the layer to switch it. It is served as now until the build is done.
           </Alert>
         )}
         {error && <Alert>{error}</Alert>}
@@ -297,6 +413,18 @@ function ModeSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           </div>
         )}
       </form>
+      <ConfirmDialog
+        open={confirmLeave}
+        onOpenChange={(open) => !busy && setConfirmLeave(open)}
+        title={`Switch to ${mode === "cached" ? "Cached" : "Live"}?`}
+        confirmLabel={`Switch to ${mode === "cached" ? "Cached" : "Live"}`}
+        busy={busy}
+        onConfirm={() => void save()}
+      >
+        <p>
+          The layer stops serving the published file. The file is deleted after the grace period.
+        </p>
+      </ConfirmDialog>
     </Card>
   );
 }
@@ -487,6 +615,278 @@ function CacheSection({
           </div>
         )}
       </ConfirmDialog>
+    </Card>
+  );
+}
+
+/** The public address of a layer's published file (D-080): a redirect to a signed URL. */
+export function buildFileUrl(slug: string, origin = window.location.origin): string {
+  return `${origin}/pub/layers/${slug}/build.pmtiles`;
+}
+
+function PublishSection({
+  layer,
+  data,
+  error,
+  loading,
+}: {
+  layer: Layer;
+  data: LayerBuilds | undefined;
+  error: ApiError | undefined;
+  loading: boolean;
+}) {
+  const { mutate } = useSWRConfig();
+  const current = data?.builds.find((build) => build.id === data.currentBuildId) ?? null;
+  const cap = maxZoomCap(layer);
+  // null until chosen: the default follows the current build once the builds load.
+  const [maxZoom, setMaxZoom] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [zoomError, setZoomError] = useState<string | undefined>();
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  const chosen = maxZoom ?? String(defaultMaxZoom(layer, current));
+  const zoomOptions: { value: string; label: string }[] = [];
+  for (let zoom = layer.minZoom; zoom <= cap; zoom += 1) {
+    zoomOptions.push({ value: String(zoom), label: String(zoom) });
+  }
+  const job = data?.activeJob ?? null;
+  const building = job !== null && isJobActive(job);
+  const zoomRangeError = `Choose a maximum zoom from ${layer.minZoom} to ${cap}.`;
+
+  const storeJob = (next: Job) =>
+    mutate(
+      buildsKey(layer.id),
+      (existing: LayerBuilds | undefined) => ({
+        builds: existing?.builds ?? [],
+        currentBuildId: existing?.currentBuildId ?? layer.currentBuildId,
+        activeJob: next,
+      }),
+      { revalidate: false },
+    );
+
+  async function publish() {
+    setBusy(true);
+    setPublishError(null);
+    setZoomError(undefined);
+    try {
+      const result = await api<{ job: Job }>(`/api/layers/${layer.id}/publish`, {
+        method: "POST",
+        body: { maxZoom: Number(chosen) },
+      });
+      // The queued job starts the 2 s polling until it is done.
+      await storeJob(result.job);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === "invalid_max_zoom") {
+        setZoomError(zoomRangeError);
+      } else if (caught instanceof ApiError && caught.code === "mode_not_supported") {
+        setPublishError(
+          "This layer cannot be published. Only vector layers from a table or an uploaded file can.",
+        );
+      } else {
+        setPublishError(toMessage(caught));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancel() {
+    if (!job) return;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const result = await api<{ job: Job }>(`/api/jobs/${job.id}/cancel`, { method: "POST" });
+      await storeJob(result.job);
+      void mutate(buildsKey(layer.id));
+      setConfirmCancel(false);
+    } catch (caught) {
+      setCancelError(toMessage(caught));
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  return (
+    <Card
+      title="Publish"
+      description="Builds the layer's tiles into one PMTiles file, served until the next build."
+    >
+      {loading && !data ? (
+        <div className="flex justify-center py-4">
+          <Spinner label="Loading builds" />
+        </div>
+      ) : !data ? (
+        <Alert title="The builds could not be loaded">
+          {error?.message ?? "No data received."}
+        </Alert>
+      ) : (
+        <div className="space-y-5">
+          <div className="space-y-3">
+            <SelectField
+              label="Maximum zoom"
+              description="Maps zoom in past it by enlarging the last tiles."
+              value={chosen}
+              disabled={busy}
+              error={zoomError}
+              options={zoomOptions}
+              onChange={(event) => {
+                setZoomError(undefined);
+                setMaxZoom(event.target.value);
+              }}
+            />
+            {publishError && <Alert>{publishError}</Alert>}
+            <div className="flex justify-end">
+              <Button variant="primary" busy={busy} disabled={building} onClick={publish}>
+                {!busy && <LuHammer className="size-4" aria-hidden />}
+                {current ? "Rebuild" : "Publish"}
+              </Button>
+            </div>
+          </div>
+
+          {job && (
+            <div className="space-y-2 border-t border-gray-100 pt-4">
+              <h3 className="text-sm font-medium text-gray-900">
+                {building ? "Building" : "Last build"}
+              </h3>
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <JobStatusBadge status={job.status} />
+                <JobProgress job={job} />
+                <Link href={`/activity/jobs/${job.id}`} className="text-blue-600 hover:underline">
+                  Open the job
+                </Link>
+                {building && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setCancelError(null);
+                      setConfirmCancel(true);
+                    }}
+                  >
+                    <LuX className="size-4" aria-hidden />
+                    Cancel build
+                  </Button>
+                )}
+              </div>
+              {job.status === "failed" && (
+                <Alert title="The build failed">
+                  <p className="break-words whitespace-pre-wrap">
+                    {job.error ?? "No error was recorded."}
+                  </p>
+                </Alert>
+              )}
+              {job.status === "cancelled" && (
+                <p className="text-sm text-gray-600">
+                  The build was cancelled. The layer is served as before.
+                </p>
+              )}
+            </div>
+          )}
+
+          {current && (
+            <div className="space-y-3 border-t border-gray-100 pt-4">
+              <h3 className="text-sm font-medium text-gray-900">Current build</h3>
+              <dl className="divide-y divide-gray-100 text-sm">
+                <Row label="Size">{formatBytes(current.size)}</Row>
+                <Row label="Zooms">{zoomRange(current.minZoom, current.maxZoom)}</Row>
+                <Row label="Built">
+                  <RelativeTime iso={current.createdAt} />
+                </Row>
+              </dl>
+              <CopyField
+                label="File address"
+                value={buildFileUrl(layer.slug)}
+                description="For clients that read PMTiles files. Private layers need a tile token or key."
+              />
+            </div>
+          )}
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirmCancel}
+        onOpenChange={(open) => !cancelling && setConfirmCancel(open)}
+        title="Cancel this build?"
+        confirmLabel="Cancel build"
+        cancelLabel="Keep building"
+        tone="danger"
+        busy={cancelling}
+        onConfirm={cancel}
+      >
+        <p>The build stops. The layer is served as before.</p>
+        {cancelError && (
+          <div className="mt-3">
+            <Alert>{cancelError}</Alert>
+          </div>
+        )}
+      </ConfirmDialog>
+    </Card>
+  );
+}
+
+function HistorySection({ data }: { data: LayerBuilds }) {
+  const TH = "px-3 py-2";
+  return (
+    <Card title="Build history" className="lg:col-span-2">
+      <div className="overflow-x-auto rounded-md border border-gray-200">
+        <table className="w-full text-left text-sm">
+          <caption className="sr-only">Build history</caption>
+          <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
+            <tr>
+              <th scope="col" className={TH}>
+                Built
+              </th>
+              <th scope="col" className={TH}>
+                Size
+              </th>
+              <th scope="col" className={TH}>
+                Zooms
+              </th>
+              <th scope="col" className={TH}>
+                Status
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100">
+            {data.builds.map((build) => (
+              <tr key={build.id}>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  {build.jobId ? (
+                    <Link
+                      href={`/activity/jobs/${build.jobId}`}
+                      className="text-blue-600 hover:underline"
+                    >
+                      <RelativeTime iso={build.createdAt} />
+                    </Link>
+                  ) : (
+                    <RelativeTime iso={build.createdAt} />
+                  )}
+                </td>
+                <td className="px-3 py-2 text-gray-700">{formatBytes(build.size)}</td>
+                <td className="px-3 py-2 text-gray-700">
+                  {zoomRange(build.minZoom, build.maxZoom)}
+                </td>
+                <td className="px-3 py-2">
+                  {build.id === data.currentBuildId ? (
+                    <Badge tone="green">Current</Badge>
+                  ) : (
+                    <span className="text-gray-600">
+                      Replaced
+                      {build.supersededAt && (
+                        <>
+                          {" "}
+                          <RelativeTime iso={build.supersededAt} />
+                        </>
+                      )}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Card>
   );
 }

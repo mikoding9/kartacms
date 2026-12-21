@@ -5,7 +5,13 @@ import type { Job, Upload } from "../api/types.ts";
 import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
 import { JobDetailPage } from "./JobDetailPage.tsx";
 import { JobsPage } from "./JobsPage.tsx";
-import { excerpt, jobsRefreshInterval } from "./shared.tsx";
+import {
+  buildResultText,
+  cleanupResultText,
+  excerpt,
+  jobsRefreshInterval,
+  jobTypeLabel,
+} from "./shared.tsx";
 import { UploadDetailPage, UploadsPage } from "./UploadsPage.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
@@ -72,6 +78,26 @@ describe("jobsRefreshInterval", () => {
         jobs: [makeJob({ status: "succeeded" }), makeJob({ status: "failed" })],
       }),
     ).toBe(0);
+  });
+
+  it("labels the build and cleanup jobs and words their results", () => {
+    expect(jobTypeLabel("vector_tile_build")).toBe("Vector tile build");
+    expect(jobTypeLabel("cleanup")).toBe("Cleanup");
+    expect(
+      buildResultText({ size: 3 * 1024 * 1024, min_zoom: 0, max_zoom: 14, features: 1234 }),
+    ).toBe(`Built ${(1234).toLocaleString()} features, 3 MB, zooms 0–14`);
+    expect(buildResultText({ size: 2048, min_zoom: 5, max_zoom: 5, features: 1 })).toBe(
+      "Built 1 feature, 2 KB, zooms 5",
+    );
+    expect(buildResultText({ size: 100, min_zoom: 0, max_zoom: 3 })).toBe("Built 100 B, zooms 0–3");
+    expect(buildResultText(null)).toBeNull();
+    expect(cleanupResultText({ deleted_builds: 2, deleted_orphans: 1, bytes: 5 * 1024 })).toBe(
+      "Deleted 2 builds and 1 orphaned file (5 KB)",
+    );
+    expect(cleanupResultText({ deleted_builds: 1, deleted_orphans: 0, bytes: 0 })).toBe(
+      "Deleted 1 build and 0 orphaned files (0 B)",
+    );
+    expect(cleanupResultText({ deleted: 3 })).toBeNull();
   });
 
   it("cuts an error to its first line", () => {
@@ -148,7 +174,10 @@ describe("JobsPage", () => {
       "GET /api/jobs": ({ url }) => ({
         body: {
           jobs: url.includes("maintenance=true")
-            ? [makeJob({ id: "p", type: "tile_cache_purge", status: "succeeded", uploadId: null })]
+            ? [
+                makeJob({ id: "p", type: "tile_cache_purge", status: "succeeded", uploadId: null }),
+                makeJob({ id: "c", type: "cleanup", status: "succeeded", uploadId: null }),
+              ]
             : [makeJob({ status: "succeeded" })],
         },
       }),
@@ -162,6 +191,10 @@ describe("JobsPage", () => {
     expect(await screen.findByRole("link", { name: "Tile-cache purge" })).toHaveAttribute(
       "href",
       "/activity/jobs/p",
+    );
+    expect(screen.getByRole("link", { name: "Cleanup" })).toHaveAttribute(
+      "href",
+      "/activity/jobs/c",
     );
     expect(calls.at(-1)?.url).toBe("/api/jobs?maintenance=true");
   });
@@ -336,6 +369,77 @@ describe("JobDetailPage", () => {
     expect(
       screen.getByText(`Deleted ${(1200).toLocaleString()} tiles from 3 layers`),
     ).toBeInTheDocument();
+  });
+
+  it("shows a vector tile build with its layer and result", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({
+            type: "vector_tile_build",
+            status: "succeeded",
+            uploadId: null,
+            layerId: "la",
+            result: {
+              build_id: "b1",
+              size: 3 * 1024 * 1024,
+              min_zoom: 0,
+              max_zoom: 14,
+              features: 1234,
+            },
+          }),
+        },
+      },
+      "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    expect(await screen.findByRole("heading", { name: "Vector tile build" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Roads" })).toHaveAttribute(
+      "href",
+      "/layers/la",
+    );
+    expect(
+      screen.getByText(`Built ${(1234).toLocaleString()} features, 3 MB, zooms 0–14`),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a failed build's error and its layer, without a result", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({
+            type: "vector_tile_build",
+            status: "failed",
+            uploadId: null,
+            layerId: "la",
+            error: "The worker cannot read public.roads.",
+          }),
+        },
+      },
+      "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    expect(await screen.findByText("The worker cannot read public.roads.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Roads" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Built/)).not.toBeInTheDocument();
+  });
+
+  it("shows a cleanup's counts", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({
+            type: "cleanup",
+            status: "succeeded",
+            uploadId: null,
+            result: { deleted_builds: 2, deleted_orphans: 1, bytes: 3 * 1024 * 1024 },
+          }),
+        },
+      },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    expect(await screen.findByRole("heading", { name: "Cleanup" })).toBeInTheDocument();
+    expect(screen.getByText("Deleted 2 builds and 1 orphaned file (3 MB)")).toBeInTheDocument();
   });
 
   it("shows a not-found message", async () => {

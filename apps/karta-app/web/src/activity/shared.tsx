@@ -4,6 +4,7 @@ import useSWR, { type SWRResponse } from "swr";
 import type { ApiError } from "../api/client.ts";
 import type { Job, JobStatus, Upload, UploadStatus } from "../api/types.ts";
 import { Badge, ProgressBar } from "../ui/index.tsx";
+import { formatBytes } from "../uploads/uploadFile.ts";
 
 const JOB_TYPE_LABEL: Record<string, string> = {
   vector_ingest: "Vector ingest",
@@ -12,6 +13,8 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   sprite_build: "Sprite build",
   glyph_build: "Font build",
   tile_cache_purge: "Tile-cache purge",
+  vector_tile_build: "Vector tile build",
+  cleanup: "Cleanup",
 };
 
 export function jobTypeLabel(type: string): string {
@@ -117,4 +120,35 @@ export function Time({ iso }: { iso: string | null }) {
 /** A tile-cache purge's result: "Deleted 1 tile", "Deleted 1,234 tiles". */
 export function deletedText(deleted: number): string {
   return `Deleted ${deleted.toLocaleString()} ${deleted === 1 ? "tile" : "tiles"}`;
+}
+
+const plural = (n: number, one: string, many: string) =>
+  `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** A zoom range: "0–14", or "5" when both ends are the same. */
+export function zoomRange(min: number, max: number): string {
+  return min === max ? String(min) : `${min}–${max}`;
+}
+
+/** A vector tile build's result: "Built 1,234 features, 3 MB, zooms 0–14". */
+export function buildResultText(result: Job["result"]): string | null {
+  if (!result || typeof result.size !== "number") return null;
+  const parts = [formatBytes(result.size)];
+  if (typeof result.min_zoom === "number" && typeof result.max_zoom === "number") {
+    parts.push(`zooms ${zoomRange(result.min_zoom, result.max_zoom)}`);
+  }
+  if (typeof result.features === "number") {
+    return `Built ${plural(result.features, "feature", "features")}, ${parts.join(", ")}`;
+  }
+  return `Built ${parts.join(", ")}`;
+}
+
+/** A cleanup's result: "Deleted 2 builds and 1 orphaned file (3 MB)". */
+export function cleanupResultText(result: Job["result"]): string | null {
+  if (!result || typeof result.deleted_builds !== "number") return null;
+  const orphans = result.deleted_orphans ?? 0;
+  return (
+    `Deleted ${plural(result.deleted_builds, "build", "builds")} and ` +
+    `${plural(orphans, "orphaned file", "orphaned files")} (${formatBytes(result.bytes ?? 0)})`
+  );
 }

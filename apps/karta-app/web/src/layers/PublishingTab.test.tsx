@@ -1,10 +1,16 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Job, Layer, LayerCacheStats } from "../api/types.ts";
+import type { Build, Job, Layer, LayerBuilds, LayerCacheStats } from "../api/types.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
-import { ageChoiceFor, ageSeconds, formatDuration } from "./PublishingTab.tsx";
+import {
+  ageChoiceFor,
+  ageSeconds,
+  defaultMaxZoom,
+  formatDuration,
+  maxZoomCap,
+} from "./PublishingTab.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
@@ -24,6 +30,8 @@ vi.mock("../map/LayerMap.tsx", () => ({
 const ID = makeLayer().id;
 const PATH = `/api/layers/${ID}`;
 const CACHE = `${PATH}/cache`;
+const BUILDS = `${PATH}/builds`;
+const PUBLISH = `${PATH}/publish`;
 
 beforeEach(() => {
   user.isAdmin = true;
@@ -65,10 +73,67 @@ function purgeJob(overrides: Partial<Job> = {}): Job {
   };
 }
 
+function makeBuild(overrides: Partial<Build> = {}): Build {
+  return {
+    id: "b2",
+    format: "pmtiles",
+    size: 5 * 1024 * 1024,
+    minZoom: 0,
+    maxZoom: 12,
+    bounds: [-10, -10, 10, 10],
+    jobId: "build-job2",
+    createdAt: "2026-12-21T09:00:00Z",
+    supersededAt: null,
+    ...overrides,
+  };
+}
+
+function buildJob(overrides: Partial<Job> = {}): Job {
+  return {
+    id: "build-job3",
+    type: "vector_tile_build",
+    status: "queued",
+    progress: 0,
+    layerId: ID,
+    uploadId: null,
+    result: null,
+    error: null,
+    attempts: 0,
+    createdAt: "2026-12-21T10:00:00Z",
+    startedAt: null,
+    finishedAt: null,
+    createdBy: "u1",
+    ...overrides,
+  };
+}
+
+function noBuilds(overrides: Partial<LayerBuilds> = {}): LayerBuilds {
+  return { builds: [], currentBuildId: null, activeJob: null, ...overrides };
+}
+
+/** A published layer serving b2 (zooms 0–12), which replaced b1. */
+const PUBLISHED = makeLayer({ mode: "published", currentBuildId: "b2" });
+const PUBLISHED_BUILDS: LayerBuilds = {
+  builds: [
+    makeBuild(),
+    makeBuild({
+      id: "b1",
+      jobId: "build-job1",
+      size: 1024,
+      maxZoom: 10,
+      createdAt: "2026-12-20T09:00:00Z",
+      supersededAt: "2026-12-21T09:00:00Z",
+    }),
+  ],
+  currentBuildId: "b2",
+  activeJob: null,
+};
+
 function renderTab(layer: Layer, routes: StubRoutes = {}) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
     [`GET ${CACHE}`]: { body: stats() },
+    [`GET ${BUILDS}`]: { body: noBuilds() },
     ...routes,
   });
   const rendered = renderAt(
@@ -124,30 +189,38 @@ describe("Publishing tab", () => {
     );
   });
 
-  it("shows a live layer with Published disabled and no cache section", async () => {
+  it("shows a live layer with no cache or publish section", async () => {
     const { calls } = renderTab(makeLayer());
     await screen.findByRole("heading", { name: "Country borders" });
     const mode = modeSection();
     expect(mode.getByRole("radio", { name: /Live/ })).toBeChecked();
     expect(mode.getByRole("radio", { name: /Cached/ })).toBeEnabled();
     const published = mode.getByRole("radio", { name: /Published/ });
-    expect(published).toBeDisabled();
-    expect(published).toHaveAccessibleDescription("Coming in a later version.");
+    expect(published).toBeEnabled();
+    expect(published).toHaveAccessibleDescription(
+      "Tiles come from a file built from the data. Edits show after a rebuild.",
+    );
     expect(mode.getByText(/Edits show at once/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Publish" })).not.toBeInTheDocument();
     expect(mode.queryByLabelText("Maximum age")).not.toBeInTheDocument();
     expect(mode.getByRole("button", { name: "Save" })).toBeDisabled();
     await vi.waitFor(() => expect(calls.some((c) => c.path === CACHE)).toBe(true));
     expect(screen.queryByRole("region", { name: "Cache" })).not.toBeInTheDocument();
   });
 
-  it("does not offer Cached for raster or remote layers", async () => {
-    renderTab(makeLayer({ sourceType: "remote", sourceSchema: null, sourceTable: null }));
-    await screen.findByRole("heading", { name: "Country borders" });
-    const cached = modeSection().getByRole("radio", { name: /Cached/ });
-    expect(cached).toBeDisabled();
-    expect(cached).toHaveAccessibleDescription(
-      "Remote layers get their own modes in a later version.",
+  it("does not offer Cached or Published for raster or remote layers", async () => {
+    const { calls } = renderTab(
+      makeLayer({ sourceType: "remote", sourceSchema: null, sourceTable: null }),
     );
+    await screen.findByRole("heading", { name: "Country borders" });
+    for (const name of [/Cached/, /Published/]) {
+      const radio = modeSection().getByRole("radio", { name });
+      expect(radio).toBeDisabled();
+      expect(radio).toHaveAccessibleDescription(
+        "Remote layers get their own modes in a later version.",
+      );
+    }
+    expect(calls.some((c) => c.path === BUILDS)).toBe(false);
   });
 
   it("switches to cached with the 1 hour default", async () => {
@@ -345,6 +418,7 @@ describe("Publishing tab", () => {
     expect(mode.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Cache" })).not.toBeInTheDocument();
     expect(calls.some((c) => c.path === CACHE)).toBe(false);
+    expect(calls.some((c) => c.path === BUILDS)).toBe(false);
   });
 });
 
@@ -363,5 +437,251 @@ describe("Refresh on a cached layer", () => {
     expect(
       await screen.findByText(/now at revision 4; cached tiles are drawn again/),
     ).toBeInTheDocument();
+  });
+});
+
+describe("build zoom helpers", () => {
+  it("caps the maximum zoom at 16 and defaults to 14 or the current build's", () => {
+    expect(maxZoomCap({ maxZoom: 22 })).toBe(16);
+    expect(maxZoomCap({ maxZoom: 12 })).toBe(12);
+    expect(defaultMaxZoom({ minZoom: 0, maxZoom: 22 }, null)).toBe(14);
+    expect(defaultMaxZoom({ minZoom: 0, maxZoom: 10 }, null)).toBe(10);
+    expect(defaultMaxZoom({ minZoom: 0, maxZoom: 22 }, { maxZoom: 16 })).toBe(16);
+    // A current build outside today's range is pulled back into it.
+    expect(defaultMaxZoom({ minZoom: 3, maxZoom: 8 }, { maxZoom: 12 })).toBe(8);
+    expect(defaultMaxZoom({ minZoom: 15, maxZoom: 22 }, null)).toBe(15);
+  });
+});
+
+describe("Publishing", () => {
+  const publishSection = async () => within(await screen.findByRole("region", { name: "Publish" }));
+
+  it("shows the publish section when Published is chosen, without saving", async () => {
+    const { calls } = renderTab(makeLayer({ minZoom: 2, maxZoom: 22 }));
+    await screen.findByRole("heading", { name: "Country borders" });
+    const mode = modeSection();
+    await userEvent.click(mode.getByRole("radio", { name: /Published/ }));
+    expect(mode.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(mode.getByText(/Publish the layer to switch it/)).toBeInTheDocument();
+    const publish = await publishSection();
+    const zoom = publish.getByLabelText("Maximum zoom");
+    expect(zoom).toHaveValue("14");
+    expect(zoom).toHaveAccessibleDescription("Maps zoom in past it by enlarging the last tiles.");
+    const values = within(zoom)
+      .getAllByRole("option")
+      .map((o) => (o as HTMLOptionElement).value);
+    expect(values[0]).toBe("2");
+    expect(values.at(-1)).toBe("16");
+    expect(publish.getByRole("button", { name: "Publish" })).toBeEnabled();
+    expect(publish.queryByRole("textbox", { name: "File address" })).not.toBeInTheDocument();
+    expect(patches(calls)).toEqual([]);
+  });
+
+  it("publishes with the chosen zoom, polls the build and reloads the layer when it is done", async () => {
+    let layer = makeLayer();
+    let polls = 0;
+    let started = false;
+    const { calls } = renderTab(layer, {
+      [`GET ${PATH}`]: () => ({ body: { layer } }),
+      [`GET ${BUILDS}`]: () => {
+        if (!started) return { body: noBuilds() };
+        polls += 1;
+        if (polls < 2) {
+          return {
+            body: noBuilds({ activeJob: buildJob({ status: "running", progress: 0.4 }) }),
+          };
+        }
+        // The build is done: the layer is now published.
+        layer = { ...PUBLISHED };
+        return {
+          body: {
+            builds: [makeBuild({ jobId: "build-job3", maxZoom: 12 })],
+            currentBuildId: "b2",
+            activeJob: null,
+          },
+        };
+      },
+      [`POST ${PUBLISH}`]: () => {
+        started = true;
+        return { status: 202, body: { job: buildJob() } };
+      },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(modeSection().getByRole("radio", { name: /Published/ }));
+    const publish = await publishSection();
+    await userEvent.selectOptions(publish.getByLabelText("Maximum zoom"), "12");
+    await userEvent.click(publish.getByRole("button", { name: "Publish" }));
+    expect(
+      calls.filter((c) => c.method === "POST" && c.path === PUBLISH).map((c) => c.body),
+    ).toEqual([{ maxZoom: 12 }]);
+    expect(await publish.findByText("Queued")).toBeInTheDocument();
+    expect(publish.getByRole("link", { name: "Open the job" })).toHaveAttribute(
+      "href",
+      "/activity/jobs/build-job3",
+    );
+    expect(publish.getByRole("button", { name: /Publish/ })).toBeDisabled();
+    // The 2 s poll sees it running, then done.
+    expect(
+      await publish.findByRole("progressbar", { name: "Job progress" }, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Rebuild" }, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "File address" })).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(modeSection().getByRole("radio", { name: /Published/ })).toBeChecked(),
+    );
+    expect(patches(calls)).toEqual([]);
+  }, 10000);
+
+  it("shows the server's publish errors", async () => {
+    let reply = { error: "invalid_max_zoom", message: "Bad zoom." };
+    renderTab(makeLayer(), {
+      [`POST ${PUBLISH}`]: () => ({ status: 400, body: reply }),
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(modeSection().getByRole("radio", { name: /Published/ }));
+    const publish = await publishSection();
+    await userEvent.click(publish.getByRole("button", { name: "Publish" }));
+    expect(await publish.findByText("Choose a maximum zoom from 0 to 14.")).toBeInTheDocument();
+    reply = { error: "mode_not_supported", message: "No." };
+    await userEvent.click(publish.getByRole("button", { name: "Publish" }));
+    expect(await publish.findByRole("alert")).toHaveTextContent(
+      "This layer cannot be published. Only vector layers from a table or an uploaded file can.",
+    );
+  });
+
+  it("shows a published layer's current build, its file and the history", async () => {
+    renderTab(PUBLISHED, { [`GET ${BUILDS}`]: { body: PUBLISHED_BUILDS } });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(modeSection().getByRole("radio", { name: /Published/ })).toBeChecked();
+    const publish = await publishSection();
+    expect(await publish.findByRole("button", { name: "Rebuild" })).toBeEnabled();
+    // The current build's maximum zoom is the starting choice.
+    expect(publish.getByLabelText("Maximum zoom")).toHaveValue("12");
+    expect(publish.getByText("5 MB")).toBeInTheDocument();
+    expect(publish.getByText("0–12")).toBeInTheDocument();
+    const file = publish.getByRole("textbox", { name: "File address" });
+    expect(file).toHaveValue(`${window.location.origin}/pub/layers/country-borders/build.pmtiles`);
+    expect(file).toHaveAccessibleDescription(
+      "For clients that read PMTiles files. Private layers need a tile token or key.",
+    );
+
+    const history = within(screen.getByRole("table", { name: "Build history" }));
+    const rows = history.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    const [first, second] = rows.map((row) => within(row as HTMLElement));
+    expect(first?.getByText("Current")).toBeInTheDocument();
+    expect(first?.getByRole("link")).toHaveAttribute("href", "/activity/jobs/build-job2");
+    expect(second?.getByText(/Replaced/)).toBeInTheDocument();
+    expect(second?.getByText("1 KB")).toBeInTheDocument();
+    expect(second?.getByText("0–10")).toBeInTheDocument();
+    expect(second?.getByRole("link")).toHaveAttribute("href", "/activity/jobs/build-job1");
+  });
+
+  it("shows a failed build's error, and keeps the layer as it was", async () => {
+    const message =
+      "The worker cannot read public.country_borders. The database owner must grant SELECT on it to karta_worker.";
+    renderTab(makeLayer({ mode: "cached", cacheMaxAgeSeconds: 3600 }), {
+      [`GET ${BUILDS}`]: {
+        body: noBuilds({ activeJob: buildJob({ status: "failed", error: message }) }),
+      },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(modeSection().getByRole("radio", { name: /Cached/ })).toBeChecked();
+    await userEvent.click(modeSection().getByRole("radio", { name: /Published/ }));
+    const publish = await publishSection();
+    expect(await publish.findByText("Failed")).toBeInTheDocument();
+    expect(publish.getByRole("alert")).toHaveTextContent(message);
+    expect(publish.getByRole("button", { name: "Publish" })).toBeEnabled();
+  });
+
+  it("cancels a running build after confirmation", async () => {
+    let job = buildJob({ status: "running", progress: 0.5 });
+    const { calls } = renderTab(PUBLISHED, {
+      [`GET ${BUILDS}`]: () => ({ body: { ...PUBLISHED_BUILDS, activeJob: job } }),
+      "POST /api/jobs/build-job3/cancel": () => {
+        job = { ...job, status: "cancelled" };
+        return { body: { job } };
+      },
+    });
+    const publish = await publishSection();
+    await userEvent.click(await publish.findByRole("button", { name: "Cancel build" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("The build stops. The layer is served as before.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel build" }));
+    expect(await publish.findByText("Cancelled")).toBeInTheDocument();
+    expect(publish.getByText(/The build was cancelled/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === "/api/jobs/build-job3/cancel")).toHaveLength(1);
+  });
+
+  it("asks before a published layer goes back to live", async () => {
+    const { calls } = renderTab(PUBLISHED, {
+      [`GET ${BUILDS}`]: { body: PUBLISHED_BUILDS },
+      [`PATCH ${PATH}`]: ({ body }) => ({
+        body: { layer: { ...PUBLISHED, ...(body as Partial<Layer>), currentBuildId: null } },
+      }),
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    const mode = modeSection();
+    await userEvent.click(mode.getByRole("radio", { name: /Live/ }));
+    await userEvent.click(mode.getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "The layer stops serving the published file. The file is deleted after the grace period.",
+    );
+    expect(patches(calls)).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch to Live" }));
+    expect(await mode.findByText("Saved")).toBeInTheDocument();
+    expect(patches(calls)).toEqual([{ mode: "live" }]);
+    expect(mode.getByRole("radio", { name: /Live/ })).toBeChecked();
+    // The history is reloaded to show the build replaced.
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.path === BUILDS).length).toBeGreaterThan(1),
+    );
+  });
+
+  it("sends the maximum age when a published layer goes to cached", async () => {
+    const { calls } = renderTab(PUBLISHED, {
+      [`GET ${BUILDS}`]: { body: PUBLISHED_BUILDS },
+      [`PATCH ${PATH}`]: ({ body }) => ({
+        body: { layer: { ...PUBLISHED, ...(body as Partial<Layer>), currentBuildId: null } },
+      }),
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    const mode = modeSection();
+    await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
+    await userEvent.click(mode.getByRole("button", { name: "Save" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Switch to Cached" }),
+    );
+    expect(await mode.findByText("Saved")).toBeInTheDocument();
+    expect(patches(calls)).toEqual([{ mode: "cached", cacheMaxAgeSeconds: 3600 }]);
+  });
+});
+
+describe("Rebuild on a published layer", () => {
+  it("publishes again with the current build's maximum zoom", async () => {
+    const { calls } = stubFetch({
+      [`GET ${PATH}`]: { body: { layer: PUBLISHED } },
+      [`GET ${PATH}/maps`]: { body: { maps: [] } },
+      [`GET ${BUILDS}`]: { body: PUBLISHED_BUILDS },
+      [`POST ${PUBLISH}`]: { status: 202, body: { job: buildJob() } },
+    });
+    renderAt(`/layers/${ID}`, <LayerDetailPage id={ID} />);
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
+    const rebuild = screen.getByRole("button", { name: "Rebuild" });
+    expect(rebuild).toHaveAccessibleDescription(
+      "Edits made outside kartaCMS show after a rebuild.",
+    );
+    await userEvent.click(rebuild);
+    expect(await screen.findByText(/Rebuild started/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the job" })).toHaveAttribute(
+      "href",
+      "/activity/jobs/build-job3",
+    );
+    expect(calls.filter((c) => c.path === PUBLISH).map((c) => c.body)).toEqual([{ maxZoom: 12 }]);
+    expect(calls.some((c) => c.path === `${PATH}/refresh`)).toBe(false);
   });
 });

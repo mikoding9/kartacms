@@ -1,12 +1,20 @@
-import { type FormEvent, lazy, Suspense, useState } from "react";
-import { LuCheck, LuCopy, LuMap, LuRefreshCw, LuTrash2 } from "react-icons/lu";
+import { type FormEvent, lazy, type ReactNode, Suspense, useState } from "react";
+import { LuCheck, LuCopy, LuHammer, LuMap, LuRefreshCw, LuTrash2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { KartaMap, Layer, LayerUpdate, MapRef, UploadDetail } from "../api/types.ts";
+import type {
+  Job,
+  KartaMap,
+  Layer,
+  LayerBuilds,
+  LayerUpdate,
+  MapRef,
+  UploadDetail,
+} from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { StylesTab } from "../styles/StylesTab.tsx";
-import { PublishingTab } from "./PublishingTab.tsx";
+import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const LayerMap = lazy(() =>
@@ -42,7 +50,7 @@ export type LayerTab = "overview" | "styles" | "publishing";
 /**
  * One layer, in tabs: Overview (preview, metadata, visibility, zoom range,
  * source and links) at /layers/:id, Styles at /layers/:id/styles[/:styleId]
- * (vector layers), and Publishing (mode, maximum age, cache) at /layers/:id/publishing.
+ * (vector layers), and Publishing (mode, maximum age, cache, builds) at /layers/:id/publishing.
  */
 export function LayerDetailPage({
   id,
@@ -186,7 +194,8 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const { mutate } = useSWRConfig();
   const storeLayer = useStoreLayer();
   const [refreshing, setRefreshing] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: ReactNode } | null>(null);
+  const published = layer.mode === "published";
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -229,6 +238,37 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       });
       // A cached layer's old tiles are purged: let the Publishing tab's cache section catch up.
       if (result.layer.mode === "cached") void mutate(`/api/layers/${layer.id}/cache`);
+    } catch (error) {
+      setNotice({ tone: "error", text: toMessage(error) });
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  /** A published layer's Refresh: publish again with the current build's maximum zoom (D-078). */
+  async function rebuild() {
+    setRefreshing(true);
+    setNotice(null);
+    try {
+      const builds = await api<LayerBuilds>(buildsKey(layer.id));
+      const current = builds.builds.find((build) => build.id === builds.currentBuildId);
+      const result = await api<{ job: Job }>(`/api/layers/${layer.id}/publish`, {
+        method: "POST",
+        body: current ? { maxZoom: current.maxZoom } : {},
+      });
+      // The Publishing tab shows the build and polls it.
+      void mutate(buildsKey(layer.id), { ...builds, activeJob: result.job }, { revalidate: false });
+      setNotice({
+        tone: "success",
+        text: (
+          <>
+            Rebuild started. The layer serves the current file until the new one is ready.{" "}
+            <Link href={`/activity/jobs/${result.job.id}`} className="underline">
+              Open the job
+            </Link>
+          </>
+        ),
+      });
     } catch (error) {
       setNotice({ tone: "error", text: toMessage(error) });
     } finally {
@@ -281,15 +321,27 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                   New map with this layer
                 </Button>
               )}
-              <Button
-                onClick={refresh}
-                busy={refreshing}
-                title="Use after the data changed outside kartaCMS: bumps the revision so clients refetch."
-                aria-describedby="layer-refresh-help"
-              >
-                {!refreshing && <LuRefreshCw className="size-4" aria-hidden />}
-                Refresh
-              </Button>
+              {published ? (
+                <Button
+                  onClick={rebuild}
+                  busy={refreshing}
+                  title="Builds the published file again from the data."
+                  aria-describedby="layer-refresh-help"
+                >
+                  {!refreshing && <LuHammer className="size-4" aria-hidden />}
+                  Rebuild
+                </Button>
+              ) : (
+                <Button
+                  onClick={refresh}
+                  busy={refreshing}
+                  title="Use after the data changed outside kartaCMS: bumps the revision so clients refetch."
+                  aria-describedby="layer-refresh-help"
+                >
+                  {!refreshing && <LuRefreshCw className="size-4" aria-hidden />}
+                  Refresh
+                </Button>
+              )}
               <Button
                 variant="danger"
                 onClick={() => {
@@ -304,13 +356,19 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           ) : undefined
         }
       />
-      {isAdmin && (
-        <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
-          Refresh after the data changed outside kartaCMS: it bumps the revision so clients and
-          caches fetch fresh tiles.
-          {layer.mode === "cached" && " Cached tiles are drawn again when they are next requested."}
-        </p>
-      )}
+      {isAdmin &&
+        (published ? (
+          <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
+            Edits made outside kartaCMS show after a rebuild.
+          </p>
+        ) : (
+          <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
+            Refresh after the data changed outside kartaCMS: it bumps the revision so clients and
+            caches fetch fresh tiles.
+            {layer.mode === "cached" &&
+              " Cached tiles are drawn again when they are next requested."}
+          </p>
+        ))}
       {notice && (
         <div className="mb-4">
           <Alert tone={notice.tone}>{notice.text}</Alert>

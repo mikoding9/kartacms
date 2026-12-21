@@ -69,7 +69,7 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
 
 /**
  * Activity › Jobs: background work, newest first; refreshes while any job is queued or running.
- * Maintenance jobs (tile-cache purges) are hidden unless asked for (D-076).
+ * Maintenance jobs (tile-cache purges, cleanups) are hidden unless asked for (D-076, D-081).
  */
 export function JobsPage() {
   const [maintenance, setMaintenance] = useState(false);

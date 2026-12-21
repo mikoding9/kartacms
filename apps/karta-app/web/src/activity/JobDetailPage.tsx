@@ -16,6 +16,8 @@ import {
   Spinner,
 } from "../ui/index.tsx";
 import {
+  buildResultText,
+  cleanupResultText,
   deletedText,
   isJobActive,
   JobStatusBadge,
@@ -205,22 +207,32 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
   );
 }
 
-/** What the job worked on and produced: its upload and, for a finished ingest, the new layers. */
+/**
+ * What the job worked on and produced: its upload, its layer, and for a finished job what it
+ * made (an ingest's layers, a build's file) or removed (a purge's tiles, a cleanup's files).
+ */
 function JobResult({ job }: { job: Job }) {
   const upload = useSWR<UploadDetail, ApiError>(
     job.uploadId ? `/api/uploads/${encodeURIComponent(job.uploadId)}` : null,
   );
   const isPurge = job.type === "tile_cache_purge";
-  // A purge names its layer only by id: fetch the title (the layer may be gone).
-  const purgedLayer = useSWR<{ layer: Layer }, ApiError>(
-    isPurge && job.layerId ? `/api/layers/${encodeURIComponent(job.layerId)}` : null,
+  const isBuild = job.type === "vector_tile_build";
+  const isCleanup = job.type === "cleanup";
+  // A purge or build names its layer only by id: fetch the title (the layer may be gone).
+  const namedLayer = useSWR<{ layer: Layer }, ApiError>(
+    (isPurge || isBuild) && job.layerId ? `/api/layers/${encodeURIComponent(job.layerId)}` : null,
   );
-  const layerIds = job.status === "succeeded" ? (job.result?.layer_ids ?? []) : [];
+  const succeeded = job.status === "succeeded";
+  const layerIds = succeeded ? (job.result?.layer_ids ?? []) : [];
   const titles = new Map(upload.data?.layers.map((layer) => [layer.id, layer.title]));
-  if (purgedLayer.data) titles.set(purgedLayer.data.layer.id, purgedLayer.data.layer.title);
-  const deleted = job.status === "succeeded" ? job.result?.deleted : undefined;
+  if (namedLayer.data) titles.set(namedLayer.data.layer.id, namedLayer.data.layer.title);
+  const deleted = succeeded ? job.result?.deleted : undefined;
+  const built = succeeded && isBuild ? buildResultText(job.result) : null;
+  const cleaned = succeeded && isCleanup ? cleanupResultText(job.result) : null;
 
-  if (!job.uploadId && layerIds.length === 0 && !job.layerId && !isPurge) return null;
+  if (!job.uploadId && layerIds.length === 0 && !job.layerId && !isPurge && !cleaned) {
+    return null;
+  }
 
   return (
     <Card title="Result">
@@ -258,6 +270,8 @@ function JobResult({ job }: { job: Job }) {
           )
         )}
         {isPurge && !job.layerId && <Row label="Layers">All layers (scheduled sweep)</Row>}
+        {built && <Row label="Build">{built}</Row>}
+        {cleaned && <Row label="Files">{cleaned}</Row>}
         {typeof deleted === "number" && (
           <Row label="Tiles">
             {deletedText(deleted)}

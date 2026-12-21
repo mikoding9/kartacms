@@ -31,6 +31,8 @@ export interface Layer {
   mode: LayerMode;
   /** How long a cached tile is served before it is drawn again, 60 s to 30 days (D-074). */
   cacheMaxAgeSeconds: number | null;
+  /** The build a published layer serves; null unless published (D-078). */
+  currentBuildId: string | null;
   revision: number;
   visibility: "public" | "private";
   title: string;
@@ -99,7 +101,7 @@ export interface LayerUpdate {
   visibility?: "public" | "private";
   minZoom?: number;
   maxZoom?: number;
-  /** Admin only. `published` is refused in version 1 (`mode_not_available`). */
+  /** Admin only. `published` is refused (`use_publish`): publishing is `POST /api/layers/:id/publish` (D-078). */
   mode?: LayerMode;
   cacheMaxAgeSeconds?: number;
 }
@@ -114,6 +116,39 @@ export interface LayerCacheStats {
   newest: string | null;
   /** The newest tile_cache_purge job of the layer. */
   lastPurge: Job | null;
+}
+
+/** One PMTiles build of a layer (D-078), from GET /api/layers/:id/builds. */
+export interface Build {
+  id: string;
+  format: "pmtiles" | "cog";
+  /** Bytes. */
+  size: number;
+  minZoom: number;
+  maxZoom: number;
+  /** [west, south, east, north] in WGS84. */
+  bounds: [number, number, number, number] | null;
+  /** The vector_tile_build job that made it; null once that job is gone. */
+  jobId: string | null;
+  createdAt: string;
+  /** When another build replaced it, or the layer stopped being published. */
+  supersededAt: string | null;
+}
+
+/** GET /api/layers/:id/builds (admin only): newest first, at most 20. */
+export interface LayerBuilds {
+  builds: Build[];
+  currentBuildId: string | null;
+  /**
+   * The newest vector_tile_build of the layer that is queued or running; else the newest
+   * one if it failed or was cancelled after the newest build; else null.
+   */
+  activeJob: Job | null;
+}
+
+/** POST /api/layers/:id/publish */
+export interface PublishInput {
+  maxZoom?: number;
 }
 
 export interface TileToken {
@@ -153,7 +188,9 @@ export type JobType =
   | "drop_uploaded_table"
   | "sprite_build"
   | "glyph_build"
-  | "tile_cache_purge";
+  | "tile_cache_purge"
+  | "vector_tile_build"
+  | "cleanup";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {
@@ -167,13 +204,22 @@ export interface Job {
   uploadId: string | null;
   /**
    * For a finished vector ingest: `{ layer_ids, tables }`. For a tile-cache purge:
-   * `{ deleted, layers }`.
+   * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
+   * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes }`.
    */
   result: {
     layer_ids?: string[];
     tables?: string[];
     deleted?: number;
     layers?: number;
+    build_id?: string;
+    size?: number;
+    min_zoom?: number;
+    max_zoom?: number;
+    features?: number;
+    deleted_builds?: number;
+    deleted_orphans?: number;
+    bytes?: number;
     [key: string]: unknown;
   } | null;
   error: string | null;

@@ -107,6 +107,7 @@ export function makeLayer(overrides: Partial<Layer> = {}): Layer {
     ],
     mode: "live",
     cacheMaxAgeSeconds: null,
+    currentBuildId: null,
     revision: 3,
     visibility: "private",
     title: "Country borders",
