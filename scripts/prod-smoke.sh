@@ -30,6 +30,10 @@
 #                         map public and read the private layer's tile through it
 #                         anonymously, issue a map key and read through it, then
 #                         revoke the key and check it is refused (M5).
+#   SMOKE_CACHE           `true` (default) or `false`: with an upload check, switch
+#                         the uploaded layer to cached mode, see a tile miss, a hit
+#                         and a 304, a miss again after refresh, empty the cache with
+#                         a purge job, and switch back to live (M6).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -58,6 +62,8 @@ job_timeout="${SMOKE_JOB_TIMEOUT:-180}"
 smoke_assets="${SMOKE_ASSETS:-true}"
 smoke_maps="${SMOKE_MAPS:-true}"
 smoke_share="${SMOKE_SHARE:-true}"
+smoke_cache="${SMOKE_CACHE:-true}"
+case "$smoke_cache" in true | false) ;; *) die "SMOKE_CACHE must be true or false" ;; esac
 case "$smoke_share" in true | false) ;; *) die "SMOKE_SHARE must be true or false" ;; esac
 case "$smoke_maps" in true | false) ;; *) die "SMOKE_MAPS must be true or false" ;; esac
 case "$smoke_assets" in true | false) ;; *) die "SMOKE_ASSETS must be true or false" ;; esac
@@ -605,6 +611,7 @@ PY
 
   [[ "$mode" == single && "$smoke_assets" == true ]] && style_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_maps" == true ]] && map_check "$layer" "$slug"
+  [[ "$mode" == single && "$smoke_cache" == true ]] && cache_check "$layer" "$slug"
 
   code="$(req DELETE "$app/api/layers/$layer" -b "$jar" -H "Origin: $app")"
   if [[ "$code" != 204 ]]; then
@@ -867,6 +874,109 @@ share_check() {
 }
 
 # --- 9. Maps (M4) ---------------------------------------------------------------------
+# cache_check LAYER_ID SLUG: cached mode, the tile cache and its purge (M6).
+cache_check() {
+  local layer="$1" slug="$2" code token etag status job
+  local tile="$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0"
+
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"mode":"cached","cacheMaxAgeSeconds":3600}')"
+  if [[ "$code" == 200 && "$(json '(d["layer"]["mode"], d["layer"]["cacheMaxAgeSeconds"]) == ("cached", 3600)' || true)" == true ]]; then
+    ok "cache: layer switched to cached with a maximum age of 1 hour"
+  else
+    fail "cache: PATCH mode cached ($(why "$code"))"
+    return
+  fi
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"cacheMaxAgeSeconds":30}')"
+  if [[ "$code" == 400 && "$(json 'd["error"]' || true)" == invalid_cache_max_age ]]; then
+    ok "cache: a maximum age under 1 minute is refused"
+  else
+    fail "cache: maximum age of 30 s answered HTTP $code"
+  fi
+
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  code="$(req GET "$tile" -H "Authorization: Bearer $token")"
+  etag="$(header etag)"
+  if [[ "$code" == 200 && "$(header x-karta-cache)" == miss && -n "$etag" ]]; then
+    ok "cache: first request is a miss"
+  else
+    fail "cache: first request (HTTP $code, X-Karta-Cache $(header x-karta-cache))"
+  fi
+  code="$(req GET "$tile" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(header x-karta-cache)" == hit && "$(header etag)" == "$etag" ]]; then
+    ok "cache: second request is a hit with the same ETag"
+  else
+    fail "cache: second request (HTTP $code, X-Karta-Cache $(header x-karta-cache))"
+  fi
+  code="$(req GET "$tile" -H "Authorization: Bearer $token" -H "If-None-Match: $etag")"
+  if [[ "$code" == 304 && "$(header x-karta-cache)" == hit ]]; then
+    ok "cache: If-None-Match answers 304 from the cache"
+  else
+    fail "cache: conditional request (HTTP $code, X-Karta-Cache $(header x-karta-cache))"
+  fi
+  code="$(req POST "$app/api/layers/$layer/refresh" -b "$jar" -H "Origin: $app")"
+  code="$(req GET "$tile" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(header x-karta-cache)" == miss ]]; then
+    ok "cache: after refresh the tile is a miss at the new revision"
+  else
+    fail "cache: after refresh (HTTP $code, X-Karta-Cache $(header x-karta-cache))"
+  fi
+
+  code="$(req GET "$app/api/layers/$layer/cache" -b "$jar")"
+  if [[ "$code" == 200 && "$(json 'd["cache"]["tiles"] >= 1 and d["cache"]["currentTiles"] == 1' || true)" == true ]]; then
+    ok "cache: statistics show $(json 'd["cache"]["tiles"]') tiles, 1 current"
+  else
+    fail "cache: GET /api/layers/$layer/cache ($(why "$code"))"
+  fi
+  code="$(req DELETE "$app/api/layers/$layer/cache" -b "$jar" -H "Origin: $app")"
+  job="$(json 'd["job"]["id"]' || true)"
+  if [[ "$code" == 202 && -n "$job" ]]; then
+    status="$(wait_job "$job")"
+    if [[ "$status" == succeeded ]]; then
+      ok "cache: emptied by purge job (deleted $(json 'd["job"]["result"]["deleted"]' || echo '?'))"
+    else
+      fail "cache: purge job $status ($(json 'd["job"]["error"]' || echo 'no error'))"
+    fi
+  else
+    fail "cache: DELETE /api/layers/$layer/cache ($(why "$code"))"
+  fi
+  code="$(req GET "$app/api/layers/$layer/cache" -b "$jar")"
+  if [[ "$code" == 200 && "$(json 'd["cache"]["tiles"]' || true)" == 0 ]]; then
+    ok "cache: no tiles left"
+  else
+    fail "cache: tiles left after emptying (HTTP $code, $(json 'd["cache"]["tiles"]' || echo '?'))"
+  fi
+  if [[ -n "$job" ]]; then
+    code="$(req GET "$app/api/jobs" -b "$jar")"
+    if [[ "$code" == 200 && "$(json 'any(j["id"] == a[0] for j in d["jobs"])' "$job" || true)" == false ]]; then
+      code="$(req GET "$app/api/jobs?maintenance=true" -b "$jar")"
+      if [[ "$(json 'any(j["id"] == a[0] for j in d["jobs"])' "$job" || true)" == true ]]; then
+        ok "cache: purge jobs are hidden from the jobs list unless maintenance=true"
+      else
+        fail "cache: purge job missing from ?maintenance=true"
+      fi
+    else
+      fail "cache: purge job listed by default (HTTP $code)"
+    fi
+  fi
+
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"mode":"live"}')"
+  if [[ "$code" == 200 && "$(json 'd["layer"]["mode"]' || true)" == live ]]; then
+    code="$(req GET "$tile" -H "Authorization: Bearer $token")"
+    if [[ "$code" == 200 && -z "$(header x-karta-cache)" ]]; then
+      ok "cache: back to live, tiles are drawn without the cache"
+    else
+      fail "cache: live tile after switching back (HTTP $code, X-Karta-Cache $(header x-karta-cache))"
+    fi
+  else
+    fail "cache: PATCH mode live ($(why "$code"))"
+  fi
+  unset token
+}
+
 # map_check LAYER_ID SLUG: a map of the layer, saved, assembled and deleted.
 map_check() {
   local layer="$1" slug="$2" code map_slug revision token body_put
