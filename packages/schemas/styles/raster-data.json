@@ -19,7 +19,8 @@
           1,
           "#fde725"
         ],
-        "color-relief-opacity": 1
+        "color-relief-opacity": 1,
+        "resampling": "nearest"
       }
     }
   ]

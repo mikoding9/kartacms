@@ -122,6 +122,8 @@ describe("reliefExpression", () => {
       ["elevation"],
       -SCALE,
       TRANSPARENT,
+      Number((-SCALE / 2).toPrecision(12)),
+      TRANSPARENT,
       0,
       "#000000",
       200,
@@ -139,6 +141,8 @@ describe("reliefExpression", () => {
     };
     expect((reliefExpression(below, CONTEXT) as unknown[]).slice(3)).toEqual([
       -SCALE,
+      TRANSPARENT,
+      Number((-SCALE / 2).toPrecision(12)),
       TRANSPARENT,
       0,
       "#808080",
@@ -158,9 +162,9 @@ describe("readRelief and writeRelief", () => {
   it("reads the starting elevation style as written by the worker", () => {
     const layers = (elevationStyle as StyleSpec).layers.map((layer) => ({ ...layer }));
     const relief = layers[0] as unknown as { paint: Record<string, unknown> };
-    // The worker maps the fractions to values and adds the nodata stop.
+    // The worker maps the fractions to values and adds two nodata stops.
     const fractions = (relief.paint["color-relief-color"] as unknown[]).slice(3);
-    const mapped: unknown[] = [-SCALE, TRANSPARENT];
+    const mapped: unknown[] = [-SCALE, "rgba(0,0,0,0)", -SCALE / 2, "rgba(0,0,0,0)"];
     for (let i = 0; i < fractions.length; i += 2) {
       mapped.push((fractions[i] as number) * 1000, fractions[i + 1]);
     }

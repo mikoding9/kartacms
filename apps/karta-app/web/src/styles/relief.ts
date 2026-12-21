@@ -6,9 +6,11 @@
  * - MapLibre's `color-relief-color` only reads an `interpolate` over
  *   `["elevation"]` (a `step` draws nothing), so classes are written as an
  *   interpolate with a near-vertical edge just below each class's start.
- * - Nodata decodes to the encoding's offset, one step below the band's
- *   minimum (contract "Shared names"). "Nodata transparent" writes a
- *   transparent stop there and starts the ramp at the minimum.
+ * - Nodata decodes to the encoding's offset, a small gap below the band's
+ *   minimum (D-103). "Nodata transparent" writes two transparent stops, at
+ *   the offset and halfway to the minimum, as the worker's starting styles
+ *   do, and starts the ramp at the minimum. MapLibre blends neighbouring
+ *   values, so the second stop keeps the gap itself transparent.
  * - The editor's model is kept in `metadata["karta:editor"]`, so classes and
  *   the user's own stops come back. It is used only while it still produces
  *   the stored expression; otherwise the expression is read as it is.
@@ -160,11 +162,14 @@ export function reliefExpression(model: ReliefModel, context: ReliefContext): un
   let pairs = rampPairs(model, context);
   if (pairs.length === 0) return null;
   if (model.nodataTransparent && context.encoding) {
-    // Nodata is the offset; the band's minimum is one step above it (code 1).
+    // Nodata is the offset; the band's minimum lies a gap above it.
     const nodata = context.encoding.offset;
     const lowest = context.min > nodata ? context.min : round(nodata + context.encoding.scale);
     const above = pairs.filter(([value]) => value > lowest);
-    pairs = [[nodata, TRANSPARENT], [lowest, colorAt(pairs, lowest)], ...above];
+    const half = round((nodata + lowest) / 2);
+    const gap: Array<[number, string]> =
+      half > nodata && half < lowest ? [[half, TRANSPARENT]] : [];
+    pairs = [[nodata, TRANSPARENT], ...gap, [lowest, colorAt(pairs, lowest)], ...above];
   }
   return ["interpolate", ["linear"], ["elevation"], ...pairs.flat()];
 }
@@ -177,7 +182,7 @@ const isTransparent = (color: unknown) => {
 
 /**
  * Reads a `color-relief-color` as the model: an interpolate over
- * `["elevation"]`, with a first transparent stop taken as nodata. Null when
+ * `["elevation"]`, with leading transparent stops taken as nodata. Null when
  * it has another shape (it stays editable as JSON).
  */
 export function readExpression(expression: unknown): ReliefModel | null {
@@ -193,7 +198,7 @@ export function readExpression(expression: unknown): ReliefModel | null {
     const value = rest[i];
     const color = rest[i + 1];
     if (typeof value !== "number" || typeof color !== "string") return null;
-    if (i === 0 && isTransparent(color)) {
+    if (stops.length === 0 && isTransparent(color)) {
       nodataTransparent = true;
       continue;
     }
@@ -266,12 +271,37 @@ export function writeRelief(
 }
 
 /** The spec with a colour-relief layer added (a viridis ramp over the range). */
+/**
+ * How the colour relief samples between pixels. MapLibre blends neighbouring
+ * values by default, which draws a false rim where data meets nodata; the
+ * starting styles use "nearest", so every pixel shows its own value.
+ */
+export function reliefResampling(spec: StyleSpec): "linear" | "nearest" {
+  const layer = spec.layers[reliefIndex(spec)];
+  return layer && paintOf(layer).resampling === "nearest" ? "nearest" : "linear";
+}
+
+export function setReliefResampling(spec: StyleSpec, value: "linear" | "nearest"): StyleSpec {
+  const index = reliefIndex(spec);
+  const layer = spec.layers[index];
+  if (!layer) return spec;
+  const paint = { ...paintOf(layer), resampling: value };
+  return {
+    ...spec,
+    layers: spec.layers.map((item, at) => (at === index ? { ...item, paint } : item)),
+  };
+}
+
 export function addRelief(spec: StyleSpec, context: ReliefContext): StyleSpec {
   const viridis = RAMP_PRESETS[0]?.colors ?? ["#000000", "#ffffff"];
   const withLayer: StyleSpec = {
     ...spec,
     layers: [
-      { id: "relief", type: "color-relief", paint: { "color-relief-opacity": 1 } },
+      {
+        id: "relief",
+        type: "color-relief",
+        paint: { "color-relief-opacity": 1, resampling: "nearest" },
+      },
       ...spec.layers,
     ],
   };

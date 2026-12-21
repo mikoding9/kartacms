@@ -21,7 +21,8 @@
           1,
           "#f5f5f5"
         ],
-        "color-relief-opacity": 1
+        "color-relief-opacity": 1,
+        "resampling": "nearest"
       }
     },
     {

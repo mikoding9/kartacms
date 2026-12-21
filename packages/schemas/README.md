@@ -10,6 +10,6 @@ Everything in this package, including the generated types, is licensed under the
 
 ## Starting styles
 
-`styles/` holds the starting style for each geometry type (D-027, D-049): `point.json`, `line.json`, `polygon.json`, and `geometry.json` for columns that allow any geometry type; `raster.json` for imagery (D-095); and `raster-data.json` and `raster-elevation.json` for data rasters, whose colour-relief stops are fractions of the band's range (D-104). `karta-app` reads them when it registers a table; `karta-worker` reads them when it ingests an upload. Neither side generates them in code.
+`styles/` holds the starting style for each geometry type (D-027, D-049): `point.json`, `line.json`, `polygon.json`, and `geometry.json` for columns that allow any geometry type; `raster.json` for imagery (D-095); and `raster-data.json` and `raster-elevation.json` for data rasters, whose colour-relief stops are fractions of the band's range (D-104), with `resampling: "nearest"` so that MapLibre does not blend data into nodata at the edges. `karta-app` reads them when it registers a table; `karta-worker` reads them when it ingests an upload. Neither side generates them in code.
 
 Each file is `{ "layers": [...] }`: MapLibre style layers **without** `source` and `source-layer`. Each `id` is local to the style. The style service adds the source, the source layer and an id prefix when it assembles a map's style.

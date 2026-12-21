@@ -20,8 +20,10 @@ import {
   type ReliefModel,
   readRelief,
   reliefIndex,
+  reliefResampling,
   setHillshade,
   setHillshadePaint,
+  setReliefResampling,
   sortStops,
   writeRelief,
 } from "./relief.ts";
@@ -70,6 +72,7 @@ function ReliefSection({
   onChange: (spec: StyleSpec) => void;
 }) {
   const presetId = useId();
+  const pixelsId = useId();
   const model = readRelief(spec, context);
   if (!model) {
     return (
@@ -147,7 +150,29 @@ function ReliefSection({
             </label>
           ))}
         </fieldset>
+        <div className="flex flex-col gap-1">
+          <label htmlFor={pixelsId} className="text-sm font-medium text-gray-800">
+            Pixels
+          </label>
+          <select
+            id={pixelsId}
+            value={reliefResampling(spec)}
+            onChange={(event) =>
+              onChange(setReliefResampling(spec, event.target.value as "linear" | "nearest"))
+            }
+            className="w-44 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm"
+          >
+            <option value="nearest">Sharp (nearest)</option>
+            <option value="linear">Smooth (linear)</option>
+          </select>
+        </div>
       </div>
+      {reliefResampling(spec) === "linear" && (
+        <p className="text-xs text-gray-500">
+          Smooth blends neighbouring values, so edges next to nodata show a rim of in-between
+          colours.
+        </p>
+      )}
       <p className="text-xs text-gray-500">
         {model.mode === "classes"
           ? "Each colour starts at its value and runs to the next one."
