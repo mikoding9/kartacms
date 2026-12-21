@@ -21,3 +21,12 @@ export function apiErrorResponse(
   }
   throw error;
 }
+
+/** An error body as every /api and /pub error has it (D-111): a stable code and a message. */
+export function errorJson(
+  error: string,
+  message: string,
+  details?: Record<string, unknown>,
+): Record<string, unknown> & { error: string; message: string } {
+  return { ...details, error, message };
+}

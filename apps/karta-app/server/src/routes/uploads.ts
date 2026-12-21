@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
-import { apiErrorResponse } from "../errors.js";
+import { apiErrorResponse, errorJson } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { MAX_PARTS_PER_CALL, UPLOAD_URL_LIFETIME, type UploadService } from "../uploads/service.js";
 import { JobSchema } from "./jobs.js";
-import { LayerRecordSchema } from "./layers.js";
+import { LayerRefSchema } from "./layers.js";
 
 const CreateBody = z.strictObject({
   filename: z.string().trim().min(1).max(255),
@@ -32,10 +32,7 @@ const CompleteBody = z.strictObject({
   kind: z.enum(["vector", "raster"]).optional(),
 });
 
-const invalidBody = (error: z.ZodError) => ({
-  error: "invalid_body",
-  message: z.prettifyError(error),
-});
+const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
 
 /**
  * Browser uploads straight to storage (D-060), under /api. Reads need a
@@ -232,7 +229,7 @@ export const uploadDocs: RouteDoc[] = [
         schema: z.strictObject({
           upload: UploadSchema,
           jobs: z.array(JobSchema),
-          layers: z.array(LayerRecordSchema),
+          layers: z.array(LayerRefSchema),
         }),
       },
     },

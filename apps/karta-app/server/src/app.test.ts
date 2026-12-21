@@ -118,7 +118,31 @@ describe("createApp: role flag (D-053)", () => {
     expect(await status(app, "/api/health")).toBe(200);
     const res = await app.request("/pub/health");
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: "not_served_by_this_replica" });
+    expect(await res.json()).toEqual({
+      error: "not_served_by_this_replica",
+      message: "This replica does not serve /pub.",
+    });
+  });
+
+  it("answers unknown /api and /pub paths with route_not_found and a message (D-111)", async () => {
+    const app = make({ serverRole: "all" });
+    for (const prefix of ["/api", "/pub"]) {
+      const res = await app.request(`${prefix}/no-such-route`, {
+        headers: { "x-test-user": "admin" },
+      });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({
+        error: "route_not_found",
+        message: `No such route under ${prefix}.`,
+      });
+    }
+    // Without a session, /api answers 401 first, with a message too.
+    const anonymous = await app.request("/api/no-such-route");
+    expect(anonymous.status).toBe(401);
+    expect(await anonymous.json()).toEqual({
+      error: "unauthenticated",
+      message: "Sign in first: no valid session.",
+    });
   });
 
   it("serves only /ogc and /pub with role tiles, and no SPA", async () => {

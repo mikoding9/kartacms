@@ -140,7 +140,10 @@ export function tileTokenRoutes(
         );
       }
       const role = await roles?.role(body.asRole);
-      if (!role || role.isAdmin) {
+      if (!role) {
+        return c.json({ error: "role_not_found", message: `No role with id ${body.asRole}.` }, 422);
+      }
+      if (role.isAdmin) {
         return c.json(
           { error: "invalid_role", message: "asRole must name a role that is not an admin role." },
           400,
@@ -211,8 +214,9 @@ export const tileTokenDocs: RouteDoc[] = [
       {
         status: 400,
         code: "invalid_role",
-        when: "`asRole` names no role, or an admin role.",
+        when: "`asRole` names an admin role: it reads every layer.",
       },
+      { status: 422, code: "role_not_found", when: "No role with the `asRole` id." },
       {
         status: 401,
         code: "unauthenticated",

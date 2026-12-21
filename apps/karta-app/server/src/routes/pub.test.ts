@@ -130,7 +130,12 @@ describe("/pub/layers/:slug/style.json", () => {
     const none = await getStyle(routes, "/layers/parks/style.json?basemap=none");
     expect(none.style?.layers.map((l) => l.id)).toEqual(["karta:parks:dot"]);
     expect(fetched).toEqual([]);
-    expect((await routes.request("/layers/parks/style.json?basemap=nope")).status).toBe(400);
+    const unknownBasemap = await routes.request("/layers/parks/style.json?basemap=nope");
+    expect(unknownBasemap.status).toBe(422);
+    expect(await unknownBasemap.json()).toEqual({
+      error: "basemap_not_found",
+      message: "No basemap with id nope.",
+    });
   });
 
   it("still serves the layer when the basemap cannot be fetched", async () => {
@@ -153,13 +158,21 @@ describe("/pub/layers/:slug/style.json", () => {
 
   it("hides private layers: 404 without access, 401 for a bad token", async () => {
     const { routes } = app();
-    expect((await routes.request("/layers/secret/style.json")).status).toBe(404);
-    expect((await routes.request("/layers/missing/style.json")).status).toBe(404);
+    const hidden = await routes.request("/layers/secret/style.json");
+    const missing = await routes.request("/layers/missing/style.json");
+    expect([hidden.status, missing.status]).toEqual([404, 404]);
+    // Unreadable and unknown answer the same code (D-111).
+    expect(await hidden.json()).toMatchObject({ error: "layer_not_found" });
+    expect(await missing.json()).toMatchObject({ error: "layer_not_found" });
     const editor = (await tokens.issue({ sub: "u", role: "r", admin: false })).token;
     expect((await routes.request(`/layers/secret/style.json?token=${editor}`)).status).toBe(404);
     const bad = await routes.request("/layers/parks/style.json?token=nope");
     expect(bad.status).toBe(401);
     expect(bad.headers.get("www-authenticate")).toContain("invalid_token");
+    expect(await bad.json()).toEqual({
+      error: "invalid_token",
+      message: "The token is not valid; send none for public data.",
+    });
   });
 
   it("carries a query token into the tile URL, but never a header token", async () => {
@@ -186,13 +199,16 @@ describe("/pub/layers/:slug/style.json: styles, sprites and glyphs (M3)", () => 
     fonts: [{ name: "Open Sans Semibold", storagePrefix: "fonts/f1/builds/x" }],
   };
 
-  it("picks a style with ?style=, and 404s for one the layer does not have", async () => {
+  it("picks a style with ?style=, and 422s for one the layer does not have", async () => {
     const { routes } = app();
     const { style } = await getStyle(routes, "/layers/parks/style.json?style=s-label&basemap=none");
     expect(style?.layers.map((l) => l.id)).toEqual(["karta:parks:label"]);
     const unknown = await routes.request("/layers/parks/style.json?style=nope");
-    expect(unknown.status).toBe(404);
-    expect(await unknown.json()).toEqual({ error: "style_not_found" });
+    expect(unknown.status).toBe(422);
+    expect(await unknown.json()).toEqual({
+      error: "style_not_found",
+      message: "The layer has no style with id nope.",
+    });
   });
 
   it("adds our sprites and glyphs, and lists the fonts kartaCMS serves", async () => {
@@ -270,7 +286,14 @@ describe("/pub/sprites (D-063, D-065)", () => {
       "/sprites/default/x/sprite.json",
       "/sprites/default/4/sprite.png", // missing in storage
     ]) {
-      expect((await routes.request(path)).status, path).toBe(404);
+      const res = await routes.request(path);
+      expect(res.status, path).toBe(404);
+      // A dot segment is resolved away: no route of this group matches it.
+      if (path.includes("..")) continue;
+      expect(await res.json(), path).toMatchObject({
+        error: path.startsWith("/sprites/nope/") ? "sprite_set_not_found" : "sprite_not_found",
+        message: expect.any(String),
+      });
     }
   });
 
@@ -446,7 +469,8 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
     const other = await getStyle(routes, `/maps/bare/style.json?basemap=${osm.id}&token=${token}`);
     expect(other.style?.layers[0]).toMatchObject({ type: "raster" });
     const unknown = await routes.request(`/maps/city/style.json?basemap=nope&token=${token}`);
-    expect(unknown.status).toBe(400);
+    expect(unknown.status).toBe(422);
+    expect(await unknown.json()).toMatchObject({ error: "basemap_not_found" });
   });
 
   it("falls back to the default style, then the starting style, and skips unknown layers", async () => {
@@ -482,7 +506,12 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
     expect((await routes.request("/maps/city/style.json")).status).toBe(404);
     const editor = (await tokens.issue({ sub: "u", role: "r", admin: false })).token;
     expect((await routes.request(`/maps/city/style.json?token=${editor}`)).status).toBe(404);
-    expect((await routes.request(`/maps/nope/style.json?token=${await admin()}`)).status).toBe(404);
+    const unknown = await routes.request(`/maps/nope/style.json?token=${await admin()}`);
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({
+      error: "map_not_found",
+      message: "No map with slug nope, or the caller cannot read it.",
+    });
     const bad = await routes.request("/maps/city/style.json?token=nope");
     expect(bad.status).toBe(401);
     expect(bad.headers.get("www-authenticate")).toContain("invalid_token");

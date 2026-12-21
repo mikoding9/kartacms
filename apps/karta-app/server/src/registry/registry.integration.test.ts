@@ -390,6 +390,7 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     expect(created.status).toBe(201);
     expectDocumented("registerLayer", 201, created.body);
     const id = (created.body as { layer: { id: string } }).layer.id;
+    expect(created.body).toEqual((await api(`/layers/${id}`)).body);
 
     const list = await api("/layers");
     expectDocumented("listLayers", 200, list.body);
@@ -403,12 +404,17 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     });
     expect(changed.status).toBe(200);
     expectDocumented("updateLayer", 200, changed.body);
+    // One layer object (D-111): a change answers exactly what a read answers.
+    expect(changed.body).toEqual((await api(`/layers/${id}`)).body);
+    expect(changed.body).toMatchObject({ layer: { access: null, canExport: true } });
     expectDocumented(
       "getLayerFeatureSettings",
       200,
       (await api(`/layers/${id}/feature-settings`)).body,
     );
-    expectDocumented("refreshLayer", 200, (await api(`/layers/${id}/refresh`, "POST")).body);
+    const refreshed = await api(`/layers/${id}/refresh`, "POST");
+    expectDocumented("refreshLayer", 200, refreshed.body);
+    expect(refreshed.body).toEqual((await api(`/layers/${id}`)).body);
 
     const emptied = await api(`/layers/${id}/cache`, "DELETE");
     expect(emptied.status).toBe(202);

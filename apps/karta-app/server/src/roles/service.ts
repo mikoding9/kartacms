@@ -52,9 +52,9 @@ export interface RoleService {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const notFound = (id: string) => new ApiError(404, "not_found", `No role with id ${id}.`);
+const notFound = (id: string) => new ApiError(404, "role_not_found", `No role with id ${id}.`);
 const nameTaken = (name: string) =>
-  new ApiError(409, "name_taken", `Another role is already called "${name}".`);
+  new ApiError(409, "role_name_taken", `Another role is already called "${name}".`);
 
 /** The rule in plain words; null for none, or for a stored rule that no longer reads. */
 export function rowFilterText(rule: unknown): string | null {

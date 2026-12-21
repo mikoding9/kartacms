@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
-import { apiErrorResponse } from "../errors.js";
+import { apiErrorResponse, errorJson } from "../errors.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { REMOTE_PROTOCOLS, RemoteOptions, RemoteRuleSchema } from "../remote/options.js";
-import { type RemoteService, remoteJson } from "../remote/service.js";
-import { layerJson, RemoteLayerSchema } from "./layers.js";
+import type { RemoteService } from "../remote/service.js";
+import { type LayerPresenter, LayerSchema, presentChanged } from "./layers.js";
 
 const protocol = z
   .enum(REMOTE_PROTOCOLS as [string, ...string[]])
@@ -54,18 +54,18 @@ function invalidBody(error: z.ZodError) {
       ? "secret: must be a string of 1 to 4000 characters"
       : `${path}: ${i.message}`;
   });
-  return { error: "invalid_body", message: problems.join("\n") };
+  return errorJson("invalid_body", problems.join("\n"));
 }
 
 /**
  * Remote layers (D-091), under /api. Admins only: the /api guards refuse
  * other users' changes, and the probe is a POST.
  */
-export function remoteRoutes(service: RemoteService): Hono<AuthEnv> {
+export function remoteRoutes(service: RemoteService, present: LayerPresenter): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
 
-  const adminRequired = { error: "admin_required", message: "Only admins can do this." };
+  const adminRequired = errorJson("admin_required", "Only admins can do this.");
 
   routes.post("/remote/probe", async (c) => {
     if (!c.var.user.isAdmin) return c.json(adminRequired, 403);
@@ -78,13 +78,9 @@ export function remoteRoutes(service: RemoteService): Hono<AuthEnv> {
     if (!c.var.user.isAdmin) return c.json(adminRequired, 403);
     const body = CreateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const { layer, remote, probe, warnings } = await service.create(body.data);
+    const { layer, probe, warnings } = await service.create(body.data);
     return c.json(
-      {
-        layer: { ...layerJson(layer), remote: remoteJson(remote, true), access: null },
-        probe,
-        warnings,
-      },
+      { layer: await presentChanged(present, layer, c.var.user), probe, warnings },
       201,
     );
   });
@@ -93,12 +89,9 @@ export function remoteRoutes(service: RemoteService): Hono<AuthEnv> {
     if (!c.var.user.isAdmin) return c.json(adminRequired, 403);
     const body = PatchBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const { layer, remote, probe, warnings, removed } = await service.update(
-      c.req.param("id"),
-      body.data,
-    );
+    const { layer, probe, warnings, removed } = await service.update(c.req.param("id"), body.data);
     return c.json({
-      layer: { ...layerJson(layer), remote: remoteJson(remote, true), access: null },
+      layer: await presentChanged(present, layer, c.var.user),
       probe,
       warnings,
       removed,
@@ -188,8 +181,8 @@ const secretUnreadable = {
   when: "The stored secret cannot be decrypted with the current keys: set it again.",
 } as const;
 const notRemote = {
-  status: 400,
-  code: "not_remote",
+  status: 409,
+  code: "layer_not_remote",
   when: "The layer is not a remote layer.",
 } as const;
 const layerNotFound = { status: 404, code: "layer_not_found", when: "No such layer." } as const;
@@ -215,7 +208,7 @@ export const remoteDocs: RouteDoc[] = [
     errors: [
       ...sourceErrors,
       { ...notRemote, when: "`layerId` is not a remote layer." },
-      { ...layerNotFound, when: "No layer with the id in `layerId`." },
+      { status: 422, code: "layer_not_found", when: "No layer with the id in `layerId`." },
       {
         status: 409,
         code: "secrets_key_missing",
@@ -259,7 +252,7 @@ export const remoteDocs: RouteDoc[] = [
     responses: {
       201: {
         description: "The new layer, the test's outcome and any warnings.",
-        schema: z.strictObject({ layer: RemoteLayerSchema, probe: ProbeResultSchema, warnings }),
+        schema: z.strictObject({ layer: LayerSchema, probe: ProbeResultSchema, warnings }),
       },
     },
     errors: [{ status: 400, code: "invalid_body", when: "The title is empty." }, ...layerErrors],
@@ -279,7 +272,7 @@ export const remoteDocs: RouteDoc[] = [
       200: {
         description: "The layer, the test's outcome, warnings, and what was removed.",
         schema: z.strictObject({
-          layer: RemoteLayerSchema,
+          layer: LayerSchema,
           probe: ProbeResultSchema,
           warnings,
           removed: z.array(z.enum(["headerRules", "queryRules", "secret"])),

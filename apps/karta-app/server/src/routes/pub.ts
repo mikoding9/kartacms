@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import { errorJson } from "../errors.js";
 import { rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
 import { named, Uuid } from "../openapi/schemas.js";
@@ -28,7 +29,12 @@ import {
 import type { RasterTileReader } from "../tiles/pmtiles.js";
 import { credentialQuery } from "../tiles/query.js";
 import { rasterServe, rasterTileAnswer } from "../tiles/raster.js";
-import type { TileAuthResult, TileCaller, TileTokenService } from "../tiles/types.js";
+import type {
+  TileAuthError,
+  TileAuthResult,
+  TileCaller,
+  TileTokenService,
+} from "../tiles/types.js";
 
 export interface PubDeps {
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
@@ -70,6 +76,18 @@ function under(prefix: string, file: string): string {
   return `${prefix.replace(/\/+$/, "")}/${file}`;
 }
 
+/** Why a tile credential was refused, for people. */
+const AUTH_MESSAGES: Record<TileAuthError, string> = {
+  invalid_token: "The token is not valid; send none for public data.",
+  expired_token: "The tile token has expired; get a new one.",
+  invalid_key: "The API key is unknown, revoked or expired.",
+};
+
+/** Unknown and unreadable look the same (D-085, D-111). */
+const layerNotFound = (slug: string) =>
+  errorJson("layer_not_found", `No layer with slug ${slug}, or the caller cannot read it.`);
+const tileNotFound = () => errorJson("tile_not_found", "The layer has no such tile here.");
+
 /**
  * A map layer's style: the chosen one, else the layer's default, else the
  * starting style for its geometry type (a style missing from the cache, as
@@ -86,6 +104,8 @@ function layerSpec(
       : undefined;
   return chosen ?? snapshot.defaultStyles.get(layer.id) ?? startingStyleFor(layer);
 }
+
+const basemapNotFound = (id: string) => errorJson("basemap_not_found", `No basemap with id ${id}.`);
 
 /** RFC 9110 §13.1.2: If-None-Match uses the weak comparison. */
 function matches(header: string | undefined, etag: string): boolean {
@@ -161,7 +181,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     const auth: TileAuthResult = await deps.tokens.authenticate(c.req.raw);
     if (auth.ok) return auth.caller;
     c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
-    return c.json({ error: auth.error }, 401);
+    return c.json(errorJson(auth.error, AUTH_MESSAGES[auth.error]), 401);
   }
 
   /** The style document with a strong ETag, or 304 when the client has it. */
@@ -198,14 +218,19 @@ export function pubRoutes(deps: PubDeps): Hono {
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
     // Unknown and unreadable look the same, so private layers do not leak.
     if (!layer || !canReadLayer(who, layer, via, snapshot)) {
-      return c.json({ error: "not_found" }, 404);
+      return c.json(layerNotFound(c.req.param("slug")), 404);
     }
 
     const styleId = c.req.query("style");
     let spec = snapshot.defaultStyles.get(layer.id);
     if (styleId !== undefined) {
       spec = snapshot.stylesByLayer.get(layer.id)?.find((s) => s.id === styleId)?.spec;
-      if (!spec) return c.json({ error: "style_not_found" }, 404);
+      if (!spec) {
+        return c.json(
+          errorJson("style_not_found", `The layer has no style with id ${styleId}.`),
+          422,
+        );
+      }
     }
     spec ??= startingStyleFor(layer);
 
@@ -217,7 +242,7 @@ export function pubRoutes(deps: PubDeps): Hono {
           ? snapshot.basemaps.find((b) => b.id === requested)
           : snapshot.basemaps.find((b) => b.isDefault);
     if (requested && requested !== "none" && !basemap) {
-      return c.json({ error: "unknown_basemap" }, 400);
+      return c.json(basemapNotFound(requested), 422);
     }
 
     const style = assembleStyle({
@@ -248,7 +273,15 @@ export function pubRoutes(deps: PubDeps): Hono {
     const snapshot = await deps.catalog.current();
     const map = snapshot.mapsBySlug.get(c.req.param("slug"));
     // Unknown and unreadable look the same, so private maps do not leak.
-    if (!map || !canReadMap(who, map)) return c.json({ error: "not_found" }, 404);
+    if (!map || !canReadMap(who, map)) {
+      return c.json(
+        errorJson(
+          "map_not_found",
+          `No map with slug ${c.req.param("slug")}, or the caller cannot read it.`,
+        ),
+        404,
+      );
+    }
 
     const requested = c.req.query("basemap");
     const instanceDefault = snapshot.basemaps.find((b) => b.isDefault);
@@ -256,7 +289,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     if (requested === "none") basemap = undefined;
     else if (requested) {
       basemap = snapshot.basemaps.find((b) => b.id === requested);
-      if (!basemap) return c.json({ error: "unknown_basemap" }, 400);
+      if (!basemap) return c.json(basemapNotFound(requested), 422);
     } else if (!map.noBasemap) {
       // A chosen basemap deleted since the snapshot falls back as the FK will.
       basemap =
@@ -321,7 +354,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
     if (!layer || rasterServe(layer) !== "dem" || !canReadLayer(who, layer, via, snapshot)) {
-      return c.json({ error: "not_found" }, 404);
+      return c.json(layerNotFound(c.req.param("slug")), 404);
     }
     const query = credentialQuery(new URL(c.req.url), via?.slug);
     c.header("Cache-Control", tileCacheControl(layer, via));
@@ -344,12 +377,14 @@ export function pubRoutes(deps: PubDeps): Hono {
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
     const tile = parseTile(c.req.param("z"), c.req.param("x"), c.req.param("y"));
-    if (layer && rasterServe(layer) === "dem") {
-      // Layer-level access only: row rules never apply to rasters (D-105).
-      const access = layerAccess(who, layer, via, snapshot);
-      if (!tile || !access.read || access.rowFilter !== null || !deps.rasterTiles) {
-        return c.json({ error: "not_found" }, 404);
-      }
+    // Row rules never apply here (D-096, D-105): a layer with one for the caller
+    // answers as an unreadable one, the same as an unknown one.
+    const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
+    if (!layer || !access?.read || access.rowFilter !== null) {
+      return c.json(layerNotFound(c.req.param("slug")), 404);
+    }
+    if (rasterServe(layer) === "dem") {
+      if (!tile || !deps.rasterTiles) return c.json(tileNotFound(), 404);
       const found = await deps.rasterTiles(
         layer,
         tile.z,
@@ -358,25 +393,20 @@ export function pubRoutes(deps: PubDeps): Hono {
         c.req.header("If-None-Match"),
       );
       // Above the build's maximum zoom, or a tile it does not hold (D-079).
-      if (!found) return c.json({ error: "not_found" }, 404);
+      if (!found) return c.json(tileNotFound(), 404);
       const answer = rasterTileAnswer(found, layer, via);
       if (answer.body === null) return c.body(null, 304, answer.headers);
       return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, answer.headers);
     }
-    const remote = layer?.sourceType === "remote" ? layer.remote : undefined;
-    // Row rules do not apply to remote layers (D-096): one would deny.
-    const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
+    const remote = layer.sourceType === "remote" ? layer.remote : undefined;
     if (
       !deps.remoteProxy ||
-      !layer ||
       !remote?.proxy ||
       !tile ||
-      !access?.read ||
-      access.rowFilter !== null ||
       tile.z < Math.max(layer.minZoom, remote.options.minZoom ?? 0) ||
       tile.z > Math.min(layer.maxZoom, remote.options.maxZoom ?? Number.POSITIVE_INFINITY)
     ) {
-      return c.json({ error: "not_found" }, 404);
+      return c.json(tileNotFound(), 404);
     }
     const result = await deps.remoteProxy.tile({
       layer: { id: layer.id, kind: layer.kind, updatedAt: layer.updatedAt },
@@ -410,14 +440,14 @@ export function pubRoutes(deps: PubDeps): Hono {
     // Unknown, unreadable and not published look the same, as for tiles. The
     // file is read whole: a row rule cannot apply to it, so it denies (D-043).
     const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
-    if (
-      !layer ||
-      !access?.read ||
-      access.rowFilter !== null ||
-      layer.mode !== "published" ||
-      layer.build?.format !== "pmtiles"
-    ) {
-      return c.json({ error: "not_found" }, 404);
+    if (!layer || !access?.read || access.rowFilter !== null) {
+      return c.json(layerNotFound(c.req.param("slug")), 404);
+    }
+    if (layer.mode !== "published" || layer.build?.format !== "pmtiles") {
+      return c.json(
+        errorJson("build_not_found", "The layer is not published as a PMTiles file."),
+        404,
+      );
     }
     const url = await deps.storage.presignGet(layer.build.storageKey, {
       expiresIn: deps.signedUrlTtlSeconds ?? 300,
@@ -434,13 +464,22 @@ export function pubRoutes(deps: PubDeps): Hono {
   pub.get("/sprites/:slug/:revision/:file", async (c) => {
     const contentType = SPRITE_FILES[c.req.param("file")];
     const revision = c.req.param("revision");
-    if (!contentType || !/^\d{1,10}$/.test(revision)) return c.json({ error: "not_found" }, 404);
+    const spriteNotFound = errorJson(
+      "sprite_not_found",
+      "No such sprite file or revision, or the set is not built yet.",
+    );
+    if (!contentType || !/^\d{1,10}$/.test(revision)) return c.json(spriteNotFound, 404);
     const snapshot = await deps.catalog.current();
     const set = snapshot.spriteSets.find((s) => s.slug === c.req.param("slug"));
-    if (!set) return c.json({ error: "not_found" }, 404);
+    if (!set) {
+      return c.json(
+        errorJson("sprite_set_not_found", `No sprite set with slug ${c.req.param("slug")}.`),
+        404,
+      );
+    }
 
     const object = await deps.storage.get(under(set.storagePrefix, c.req.param("file")));
-    if (!object) return c.json({ error: "not_found" }, 404);
+    if (!object) return c.json(spriteNotFound, 404);
     const headers: Record<string, string> = {
       "Content-Type": contentType,
       "Cache-Control": Number(revision) === set.revision ? IMMUTABLE : "no-cache",
@@ -473,7 +512,11 @@ export function pubRoutes(deps: PubDeps): Hono {
       "Cache-Control": GLYPH_CACHE,
     };
     const fonts = parseFontStack(c.req.param("fontstack"));
-    if (fonts.length === 0 || fonts.length > 20) return c.json({ error: "not_found" }, 404);
+    const fontNotFound = errorJson(
+      "font_not_found",
+      "No font of the stack is known, or none has this range.",
+    );
+    if (fonts.length === 0 || fonts.length > 20) return c.json(fontNotFound, 404);
     let snapshot: CatalogSnapshot | undefined;
     for (const font of fonts) {
       if (deps.glyphs.has(font)) {
@@ -493,7 +536,7 @@ export function pubRoutes(deps: PubDeps): Hono {
         return new Response(object.body, { status: 200, headers: { ...headers, ...length } });
       }
     }
-    return c.json({ error: "not_found" }, 404);
+    return c.json(fontNotFound, 404);
   });
 
   return pub;
@@ -627,7 +670,17 @@ const DataRasterTileJson = named(
   }),
 );
 
-const notFound = (when: string): ErrorDoc => ({ status: 404, code: "not_found", when });
+const layerMissing = (when: string): ErrorDoc => ({ status: 404, code: "layer_not_found", when });
+const tileMissing: ErrorDoc = {
+  status: 404,
+  code: "tile_not_found",
+  when: "The layer is readable but has no such tile here: not a data raster or proxied remote layer, out of its zoom range, or missing upstream.",
+};
+const basemapMissing: ErrorDoc = {
+  status: 422,
+  code: "basemap_not_found",
+  when: "No basemap with the `basemap` id.",
+};
 const tokenErrors: ErrorDoc[] = [
   {
     status: 401,
@@ -661,10 +714,10 @@ export const pubDocs: RouteDoc[] = [
       304: notModified,
     },
     errors: [
-      { status: 400, code: "unknown_basemap", when: "No basemap with the `basemap` id." },
       ...tokenErrors,
-      notFound("No such layer, or the caller cannot read it."),
-      { status: 404, code: "style_not_found", when: "The layer has no style with the `style` id." },
+      layerMissing("No such layer, or the caller cannot read it."),
+      { status: 422, code: "style_not_found", when: "The layer has no style with the `style` id." },
+      basemapMissing,
     ],
   },
   {
@@ -688,9 +741,9 @@ export const pubDocs: RouteDoc[] = [
       304: notModified,
     },
     errors: [
-      { status: 400, code: "unknown_basemap", when: "No basemap with the `basemap` id." },
       ...tokenErrors,
-      notFound("No such map, or the caller cannot read it."),
+      { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
+      basemapMissing,
     ],
   },
   {
@@ -713,7 +766,7 @@ export const pubDocs: RouteDoc[] = [
     },
     errors: [
       ...tokenErrors,
-      notFound("No such layer, not a data raster, or the caller cannot read it."),
+      layerMissing("No such layer, not a data raster, or the caller cannot read it."),
     ],
   },
   {
@@ -726,7 +779,7 @@ export const pubDocs: RouteDoc[] = [
       "- **Data raster** (D-105): a tile of the build's display tiles, PNG or WebP as the TileJSON's `format` says.",
       "- **Remote layer through the proxy** (D-092): the upstream tile, fetched with only these z/x/y; nothing else of the request goes upstream. A missing vector tile is 204, a missing raster tile 404.",
       "",
-      "Access is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown, unreadable, not served here and out of the zoom range all answer 404.",
+      "Access is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown and unreadable layers answer `layer_not_found`; a tile not served here, or out of the zoom range, `tile_not_found`.",
     ].join("\n"),
     auth: "tile",
     params: {
@@ -754,7 +807,10 @@ export const pubDocs: RouteDoc[] = [
     },
     errors: [
       ...tokenErrors,
-      notFound("No such tile or layer, or the caller cannot read it."),
+      layerMissing(
+        "No such layer, or the caller cannot read it (a row rule for the caller counts as unreadable).",
+      ),
+      tileMissing,
       { status: 502, code: "upstream_error", when: "The remote server could not be read." },
       {
         status: 503,
@@ -786,9 +842,8 @@ export const pubDocs: RouteDoc[] = [
     },
     errors: [
       ...tokenErrors,
-      notFound(
-        "No such layer, not published as PMTiles, or the caller cannot read the whole layer.",
-      ),
+      layerMissing("No such layer, or the caller cannot read the whole layer."),
+      { status: 404, code: "build_not_found", when: "The layer is not published as PMTiles." },
     ],
   },
   {
@@ -817,7 +872,14 @@ export const pubDocs: RouteDoc[] = [
       },
       304: notModified,
     },
-    errors: [notFound("No such set, file or revision, or the set is not built yet.")],
+    errors: [
+      { status: 404, code: "sprite_set_not_found", when: "No sprite set with this slug." },
+      {
+        status: 404,
+        code: "sprite_not_found",
+        when: "No such file or revision, or the set is not built yet.",
+      },
+    ],
   },
   {
     method: "get",
@@ -841,7 +903,11 @@ export const pubDocs: RouteDoc[] = [
     },
     errors: [
       { status: 400, code: "invalid_range", when: "`file` is not a valid range." },
-      notFound("No font of the stack is known, or the range is missing."),
+      {
+        status: 404,
+        code: "font_not_found",
+        when: "No font of the stack is known, or none has the range.",
+      },
     ],
   },
 ];

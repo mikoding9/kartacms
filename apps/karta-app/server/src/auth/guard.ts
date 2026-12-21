@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { errorJson } from "../errors.js";
 import type { Auth } from "./auth.js";
 
 export interface CurrentUser {
@@ -88,7 +89,7 @@ const ADMIN_READS = [
 export const requireUser = (resolveUser: ResolveUser) =>
   createMiddleware<AuthEnv>(async (c, next) => {
     const user = await resolveUser(c.req.raw.headers);
-    if (!user) return c.json({ error: "unauthenticated" }, 401);
+    if (!user) return c.json(errorJson("unauthenticated", "Sign in first: no valid session."), 401);
     c.set("user", user);
     await next();
   });
@@ -111,17 +112,25 @@ export const guardApi = (publicAppUrl: string) =>
     if (!SAFE_METHODS.has(c.req.method)) {
       const origin = c.req.header("origin");
       if (origin !== undefined && origin !== publicAppUrl) {
-        return c.json({ error: "cross_origin_request_refused" }, 403);
+        return c.json(
+          errorJson(
+            "cross_origin_request_refused",
+            "Changes are accepted only from the app's own origin.",
+          ),
+          403,
+        );
       }
     }
     if (!c.var.user.isAdmin && !openToAnyUser(c.req.method, c.req.path)) {
-      return c.json({ error: "admin_required" }, 403);
+      return c.json(errorJson("admin_required", "Only admins can do this."), 403);
     }
     await next();
   });
 
 /** For route groups that are admin-only as a whole, reads included. */
 export const adminOnly = createMiddleware<AuthEnv>(async (c, next) => {
-  if (!c.var.user.isAdmin) return c.json({ error: "admin_required" }, 403);
+  if (!c.var.user.isAdmin) {
+    return c.json(errorJson("admin_required", "Only admins can do this."), 403);
+  }
   await next();
 });

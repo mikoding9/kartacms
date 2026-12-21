@@ -423,7 +423,7 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       expect(await refused({ asRole: adminRole, layers: [ids.places] })).toBe("400 invalid_role");
       expect(
         await refused({ asRole: "00000000-0000-4000-8000-000000000000", layers: [ids.places] }),
-      ).toBe("400 invalid_role");
+      ).toBe("422 role_not_found");
       expect(await refused({ asRole: viewer.roleId })).toBe("400 invalid_body");
       expect(await refused({ asRole: viewer.roleId, layers: [ids.places, ids.to_cache] })).toBe(
         "400 invalid_body",
@@ -550,7 +550,10 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       ]) {
         const res = await api("GET", path, undefined, "viewer");
         expect(res.status).toBe(404);
-        expect((await json(res)).error).toBe("not_found");
+        expect(await json(res)).toMatchObject({
+          error: "layer_not_found",
+          message: expect.any(String),
+        });
       }
     });
   });

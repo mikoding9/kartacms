@@ -1313,7 +1313,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such export that has not expired, or another user's (admins: any).",
+            "description": "`export_not_found`: No such export that has not expired, or another user's (admins: any).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1372,7 +1372,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such export that has not expired, or another user's (admins: any).",
+            "description": "`export_not_found`: No such export that has not expired, or another user's (admins: any).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1447,7 +1447,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such export that has not expired, or another user's (admins: any).",
+            "description": "`export_not_found`: No such export that has not expired, or another user's (admins: any).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1526,7 +1526,17 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such export of the caller's (admins: any), or its layer or user is gone.\n\n`export_not_ready`: The export has no file yet.",
+            "description": "`export_not_found`: No such export of the caller's (admins: any).\n\n`layer_not_found`: The export's layer is gone.\n\n`user_not_found`: The user who asked for the export is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`export_not_ready`: The export has no file yet.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1672,7 +1682,7 @@
             }
           },
           "413": {
-            "description": "`font_too_large`: The file is over 20 MB.",
+            "description": "`file_too_large`: The file is over 20 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2279,7 +2289,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled.\n\n`not_retryable`: The job is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one).",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one). `message` says which.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2315,7 +2325,7 @@
                     "layers": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/LayerWithAccess"
+                        "$ref": "#/components/schemas/Layer"
                       }
                     }
                   },
@@ -2519,7 +2529,7 @@
                   "type": "object",
                   "properties": {
                     "layer": {
-                      "$ref": "#/components/schemas/LayerWithAccess"
+                      "$ref": "#/components/schemas/Layer"
                     }
                   },
                   "required": [
@@ -2540,7 +2550,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer (admins).\n\n`not_found`: No such layer, or one the caller cannot read.",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2996,7 +3006,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`attribute_not_found`: No such attribute, a layer without a source table, or the column is gone.",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`attribute_not_found`: No such attribute, a layer without a source table, or the column is gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3006,7 +3016,7 @@
             }
           },
           "503": {
-            "description": "`stats_timeout`: It took longer than the statement timeout.",
+            "description": "`stats_timed_out`: It took longer than the statement timeout.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3519,7 +3529,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, or one the caller cannot read (D-085).\n\n`no_cog`: Not an uploaded raster with a build.",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`cog_not_found`: Not an uploaded raster with a build.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3769,7 +3779,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, or one the caller cannot read (D-085).",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3779,7 +3789,7 @@
             }
           },
           "409": {
-            "description": "`use_cog_download`: A raster layer: download its Cloud-Optimized GeoTIFF from `address` instead (D-105).\n\n`not_exportable`: Not a vector layer from a table or an upload.\n\n`too_many_exports`: The caller already has 3 unfinished exports.",
+            "description": "`use_cog_download`: A raster layer: download its Cloud-Optimized GeoTIFF from `address` instead (D-105).\n\n`layer_not_exportable`: Not a vector layer from a table or an upload.\n\n`too_many_exports`: The caller already has 3 unfinished exports.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4034,7 +4044,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, or one the caller cannot read (D-085).",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4044,7 +4054,7 @@
             }
           },
           "409": {
-            "description": "`use_cog_download`: A raster layer: download its Cloud-Optimized GeoTIFF from `address` instead (D-105).\n\n`not_exportable`: Not a vector layer from a table or an upload.",
+            "description": "`use_cog_download`: A raster layer: download its Cloud-Optimized GeoTIFF from `address` instead (D-105).\n\n`layer_not_exportable`: Not a vector layer from a table or an upload.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4363,7 +4373,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
+            "description": "`layer_not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4448,7 +4458,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
+            "description": "`layer_not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4654,7 +4664,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4769,7 +4779,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer or role.",
+            "description": "`layer_not_found`: No such layer.\n\n`role_not_found`: No such role.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4847,7 +4857,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, or the role id is not a UUID.",
+            "description": "`layer_not_found`: No such layer.\n\n`role_not_found`: The role id is not a UUID.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5281,374 +5291,7 @@
                   "type": "object",
                   "properties": {
                     "layer": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "slug": {
-                          "type": "string",
-                          "description": "Unique; names the layer in /ogc and /pub URLs."
-                        },
-                        "kind": {
-                          "type": "string",
-                          "enum": [
-                            "vector",
-                            "raster"
-                          ]
-                        },
-                        "sourceType": {
-                          "type": "string",
-                          "enum": [
-                            "postgis_table",
-                            "upload",
-                            "remote"
-                          ]
-                        },
-                        "sourceSchema": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "sourceTable": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "geometryColumn": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "geometryType": {
-                          "description": "Point, MultiPolygon, … or Geometry.",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "srid": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "primaryKey": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "featureIdColumn": {
-                          "description": "The feature id column (D-089); null: the primary key.",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "timeAttribute": {
-                          "description": "The date or timestamp attribute `datetime` filters on (D-088).",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "raster": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "propertyNames": {
-                                "type": "string"
-                              },
-                              "additionalProperties": {}
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ],
-                          "description": "Raster layers: the worker's inspection and the build's settings (D-103)."
-                        },
-                        "uploadId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "attributes": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "name": {
-                                "type": "string"
-                              },
-                              "type": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "name",
-                              "type"
-                            ]
-                          },
-                          "description": "The columns put in tiles as properties, with their PostgreSQL types."
-                        },
-                        "mode": {
-                          "type": "string",
-                          "enum": [
-                            "live",
-                            "cached",
-                            "published"
-                          ]
-                        },
-                        "revision": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991,
-                          "description": "Bumped by a re-ingest, a change to tile contents, or a refresh (D-051)."
-                        },
-                        "cacheMaxAgeSeconds": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "visibility": {
-                          "type": "string",
-                          "enum": [
-                            "public",
-                            "private"
-                          ]
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "attribution": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "licence": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "extent": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "number"
-                              }
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ],
-                          "description": "[west, south, east, north] in WGS84."
-                        },
-                        "minZoom": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "maxZoom": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "currentBuildId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ],
-                          "description": "The build a published layer serves."
-                        },
-                        "defaultStyleId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "createdAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "updatedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "effectiveFeatureId": {
-                          "description": "The column OGC API Features and the item API use as feature id; null: none.",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "remote": {
-                          "$ref": "#/components/schemas/RemoteSource"
-                        },
-                        "build": {
-                          "description": "Uploaded rasters only: the current build's tile and value encoding and its file sizes, in bytes (D-102, D-103).",
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "id": {
-                                  "type": "string",
-                                  "format": "uuid"
-                                },
-                                "tileEncoding": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "dem"
-                                  ]
-                                },
-                                "encoding": {
-                                  "anyOf": [
-                                    {
-                                      "type": "object",
-                                      "properties": {
-                                        "scale": {
-                                          "type": "number"
-                                        },
-                                        "offset": {
-                                          "type": "number"
-                                        }
-                                      },
-                                      "required": [
-                                        "scale",
-                                        "offset"
-                                      ],
-                                      "description": "A data raster's value encoding: value = code × scale + offset (D-103)."
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "minZoom": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                "maxZoom": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                "sizes": {
-                                  "type": "object",
-                                  "properties": {
-                                    "cog": {
-                                      "type": "number"
-                                    },
-                                    "tiles": {
-                                      "type": [
-                                        "number",
-                                        "null"
-                                      ]
-                                    }
-                                  },
-                                  "required": [
-                                    "cog",
-                                    "tiles"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "id",
-                                "tileEncoding",
-                                "encoding",
-                                "minZoom",
-                                "maxZoom",
-                                "sizes"
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "access": {
-                          "type": "null"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "slug",
-                        "kind",
-                        "sourceType",
-                        "sourceSchema",
-                        "sourceTable",
-                        "geometryColumn",
-                        "geometryType",
-                        "srid",
-                        "primaryKey",
-                        "featureIdColumn",
-                        "timeAttribute",
-                        "raster",
-                        "uploadId",
-                        "attributes",
-                        "mode",
-                        "revision",
-                        "cacheMaxAgeSeconds",
-                        "visibility",
-                        "title",
-                        "description",
-                        "attribution",
-                        "licence",
-                        "extent",
-                        "minZoom",
-                        "maxZoom",
-                        "currentBuildId",
-                        "defaultStyleId",
-                        "createdAt",
-                        "updatedAt",
-                        "effectiveFeatureId",
-                        "remote",
-                        "access"
-                      ]
+                      "$ref": "#/components/schemas/Layer"
                     },
                     "probe": {
                       "type": "object",
@@ -5718,7 +5361,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.\n\n`not_remote`: The layer is not a remote layer.\n\n`kind_changed`: The source now gives vector tiles for a raster layer, or the reverse.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`probe_failed`: With the proxy on, the test connection failed; `probe` says how.\n\n`invalid_options`: A WMS layer without `options.wmsLayers`, or a vector source without source layers.\n\n`kind_changed`: The source now gives vector tiles for a raster layer, or the reverse.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5758,7 +5401,7 @@
             }
           },
           "409": {
-            "description": "`secrets_key_missing`: A secret is involved, and the server has no `KARTA_SECRETS_KEY`.\n\n`secret_unreadable`: The stored secret cannot be decrypted with the current keys: set it again.",
+            "description": "`secrets_key_missing`: A secret is involved, and the server has no `KARTA_SECRETS_KEY`.\n\n`layer_not_remote`: The layer is not a remote layer.\n\n`secret_unreadable`: The stored secret cannot be decrypted with the current keys: set it again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5934,7 +5577,7 @@
             }
           },
           "409": {
-            "description": "`not_raster`: Not an uploaded raster layer.\n\n`no_upload`: The raster's upload is gone.\n\n`build_active`: A build of the raster is queued or running.",
+            "description": "`layer_not_raster`: Not an uploaded raster layer.\n\n`no_upload`: The raster's upload is gone.\n\n`build_active`: A build of the raster is queued or running.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6003,7 +5646,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`not_found`: A user who is not an admin cannot read the layer, or it does not exist (D-085).",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6113,7 +5756,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`style_not_found`: `copyFrom` is not a style of this layer.",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6133,7 +5776,7 @@
             }
           },
           "413": {
-            "description": "`invalid_body`: The body is larger than 2 MB.",
+            "description": "`body_too_large`: The body is larger than 2 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6143,7 +5786,7 @@
             }
           },
           "422": {
-            "description": "`invalid_style`: `spec` does not validate as part of the layer's assembled style; `message` lists the problems.",
+            "description": "`style_not_found`: `copyFrom` is not a style of this layer.\n\n`invalid_style`: `spec` does not validate as part of the layer's assembled style; `message` lists the problems.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6217,7 +5860,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`style_not_found`: No such style on this layer.\n\n`not_found`: A user who is not an admin cannot read the layer, or it does not exist (D-085).",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6329,7 +5972,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`style_not_found`: No such style on this layer.",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6349,7 +5992,7 @@
             }
           },
           "413": {
-            "description": "`invalid_body`: The body is larger than 2 MB.",
+            "description": "`body_too_large`: The body is larger than 2 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6427,7 +6070,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`style_not_found`: No such style on this layer.",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6484,14 +6127,14 @@
         ],
         "responses": {
           "200": {
-            "description": "The layer, as stored, with its new default.",
+            "description": "The layer, with its new default.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "layer": {
-                      "$ref": "#/components/schemas/LayerRecord"
+                      "$ref": "#/components/schemas/Layer"
                     }
                   },
                   "required": [
@@ -6522,7 +6165,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`style_not_found`: No such style on this layer.",
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6591,7 +6234,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer.\n\n`no_original_file`: Not an uploaded layer, or its file is gone.",
+            "description": "`layer_not_found`: No such layer.\n\n`original_file_not_found`: Not an uploaded layer, or its file is gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6863,374 +6506,7 @@
                   "type": "object",
                   "properties": {
                     "layer": {
-                      "type": "object",
-                      "properties": {
-                        "id": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "slug": {
-                          "type": "string",
-                          "description": "Unique; names the layer in /ogc and /pub URLs."
-                        },
-                        "kind": {
-                          "type": "string",
-                          "enum": [
-                            "vector",
-                            "raster"
-                          ]
-                        },
-                        "sourceType": {
-                          "type": "string",
-                          "enum": [
-                            "postgis_table",
-                            "upload",
-                            "remote"
-                          ]
-                        },
-                        "sourceSchema": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "sourceTable": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "geometryColumn": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "geometryType": {
-                          "description": "Point, MultiPolygon, … or Geometry.",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "srid": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "primaryKey": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "featureIdColumn": {
-                          "description": "The feature id column (D-089); null: the primary key.",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "timeAttribute": {
-                          "description": "The date or timestamp attribute `datetime` filters on (D-088).",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "raster": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "propertyNames": {
-                                "type": "string"
-                              },
-                              "additionalProperties": {}
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ],
-                          "description": "Raster layers: the worker's inspection and the build's settings (D-103)."
-                        },
-                        "uploadId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "attributes": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "name": {
-                                "type": "string"
-                              },
-                              "type": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "name",
-                              "type"
-                            ]
-                          },
-                          "description": "The columns put in tiles as properties, with their PostgreSQL types."
-                        },
-                        "mode": {
-                          "type": "string",
-                          "enum": [
-                            "live",
-                            "cached",
-                            "published"
-                          ]
-                        },
-                        "revision": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991,
-                          "description": "Bumped by a re-ingest, a change to tile contents, or a refresh (D-051)."
-                        },
-                        "cacheMaxAgeSeconds": {
-                          "anyOf": [
-                            {
-                              "type": "integer",
-                              "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "visibility": {
-                          "type": "string",
-                          "enum": [
-                            "public",
-                            "private"
-                          ]
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "attribution": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "licence": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "extent": {
-                          "anyOf": [
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "number"
-                              }
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ],
-                          "description": "[west, south, east, north] in WGS84."
-                        },
-                        "minZoom": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "maxZoom": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "currentBuildId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ],
-                          "description": "The build a published layer serves."
-                        },
-                        "defaultStyleId": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "format": "uuid"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "createdAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "updatedAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        },
-                        "effectiveFeatureId": {
-                          "description": "The column OGC API Features and the item API use as feature id; null: none.",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
-                        "remote": {
-                          "$ref": "#/components/schemas/RemoteSource"
-                        },
-                        "build": {
-                          "description": "Uploaded rasters only: the current build's tile and value encoding and its file sizes, in bytes (D-102, D-103).",
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "properties": {
-                                "id": {
-                                  "type": "string",
-                                  "format": "uuid"
-                                },
-                                "tileEncoding": {
-                                  "type": "string",
-                                  "enum": [
-                                    "image",
-                                    "dem"
-                                  ]
-                                },
-                                "encoding": {
-                                  "anyOf": [
-                                    {
-                                      "type": "object",
-                                      "properties": {
-                                        "scale": {
-                                          "type": "number"
-                                        },
-                                        "offset": {
-                                          "type": "number"
-                                        }
-                                      },
-                                      "required": [
-                                        "scale",
-                                        "offset"
-                                      ],
-                                      "description": "A data raster's value encoding: value = code × scale + offset (D-103)."
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ]
-                                },
-                                "minZoom": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                "maxZoom": {
-                                  "type": "integer",
-                                  "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
-                                },
-                                "sizes": {
-                                  "type": "object",
-                                  "properties": {
-                                    "cog": {
-                                      "type": "number"
-                                    },
-                                    "tiles": {
-                                      "type": [
-                                        "number",
-                                        "null"
-                                      ]
-                                    }
-                                  },
-                                  "required": [
-                                    "cog",
-                                    "tiles"
-                                  ]
-                                }
-                              },
-                              "required": [
-                                "id",
-                                "tileEncoding",
-                                "encoding",
-                                "minZoom",
-                                "maxZoom",
-                                "sizes"
-                              ]
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "access": {
-                          "type": "null"
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "slug",
-                        "kind",
-                        "sourceType",
-                        "sourceSchema",
-                        "sourceTable",
-                        "geometryColumn",
-                        "geometryType",
-                        "srid",
-                        "primaryKey",
-                        "featureIdColumn",
-                        "timeAttribute",
-                        "raster",
-                        "uploadId",
-                        "attributes",
-                        "mode",
-                        "revision",
-                        "cacheMaxAgeSeconds",
-                        "visibility",
-                        "title",
-                        "description",
-                        "attribution",
-                        "licence",
-                        "extent",
-                        "minZoom",
-                        "maxZoom",
-                        "currentBuildId",
-                        "defaultStyleId",
-                        "createdAt",
-                        "updatedAt",
-                        "effectiveFeatureId",
-                        "remote",
-                        "access"
-                      ]
+                      "$ref": "#/components/schemas/Layer"
                     },
                     "probe": {
                       "type": "object",
@@ -7439,25 +6715,8 @@
                               {
                                 "type": "null"
                               }
-                            ]
-                          },
-                          "ownerId": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              {
-                                "type": "null"
-                              }
                             ],
-                            "description": "Null once the owner is deleted."
-                          },
-                          "ownerName": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
+                            "description": "Who made the map; null once they are deleted."
                           },
                           "createdAt": {
                             "type": "string",
@@ -7496,8 +6755,6 @@
                           "view",
                           "revision",
                           "owner",
-                          "ownerId",
-                          "ownerName",
                           "createdAt",
                           "updatedAt",
                           "canEdit",
@@ -7629,7 +6886,7 @@
             }
           },
           "413": {
-            "description": "`invalid_body`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is over 1 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7964,7 +7221,7 @@
             }
           },
           "413": {
-            "description": "`invalid_body`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is over 1 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8112,7 +7369,7 @@
             }
           },
           "413": {
-            "description": "`invalid_body`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is over 1 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8285,7 +7542,7 @@
             }
           },
           "413": {
-            "description": "`invalid_body`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is over 1 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8537,7 +7794,7 @@
             }
           },
           "413": {
-            "description": "`invalid_body`: The body is over 1 MB.",
+            "description": "`body_too_large`: The body is over 1 MB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9194,7 +8451,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.\n\n`not_remote`: `layerId` is not a remote layer.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_url`: The address is not an http(s) URL, holds credentials or `{secret}`, or a tile template lacks {z}, {x} and {y}.\n\n`proxy_required`: Header rules, query rules or a secret without the proxy.\n\n`invalid_rules`: More than 10 rules of a kind, a header that cannot be set, control characters, or `{secret}` without a secret.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9223,8 +8480,8 @@
               }
             }
           },
-          "404": {
-            "description": "`layer_not_found`: No layer with the id in `layerId`.",
+          "409": {
+            "description": "`layer_not_remote`: `layerId` is not a remote layer.\n\n`secrets_key_missing`: The stored secret is needed, and the server has no `KARTA_SECRETS_KEY`.\n\n`secret_unreadable`: The stored secret cannot be decrypted with the current keys: set it again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9233,8 +8490,8 @@
               }
             }
           },
-          "409": {
-            "description": "`secrets_key_missing`: The stored secret is needed, and the server has no `KARTA_SECRETS_KEY`.\n\n`secret_unreadable`: The stored secret cannot be decrypted with the current keys: set it again.",
+          "422": {
+            "description": "`layer_not_found`: No layer with the id in `layerId`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9389,7 +8646,7 @@
             }
           },
           "409": {
-            "description": "`name_taken`: Another role has this name, regardless of case.",
+            "description": "`role_name_taken`: Another role has this name, regardless of case.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9496,7 +8753,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such role.",
+            "description": "`role_not_found`: No such role.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9506,7 +8763,7 @@
             }
           },
           "409": {
-            "description": "`name_taken`: Another role has this name, regardless of case.",
+            "description": "`role_name_taken`: Another role has this name, regardless of case.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9565,7 +8822,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such role.",
+            "description": "`role_not_found`: No such role.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9729,7 +8986,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such role.",
+            "description": "`role_not_found`: No such role.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10322,7 +9579,7 @@
             }
           },
           "413": {
-            "description": "`icon_too_large`: An icon or the whole request is too large.",
+            "description": "`file_too_large`: An icon is over 256 KB, or the request holds too many; `message` says the limit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10650,7 +9907,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `asRole` with an API key, or without exactly one layer in `layers`.\n\n`invalid_role`: `asRole` names no role, or an admin role.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `asRole` with an API key, or without exactly one layer in `layers`.\n\n`invalid_role`: `asRole` names an admin role: it reads every layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10671,6 +9928,16 @@
           },
           "403": {
             "description": "`cross_origin_request_refused`: A change sent from another origin. Session exchange only; an API key works from any origin.\n\n`admin_required`: `asRole` from a user who is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`role_not_found`: No role with the `asRole` id.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10966,7 +10233,7 @@
                     "layers": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/LayerRecord"
+                        "$ref": "#/components/schemas/LayerRef"
                       }
                     }
                   },
@@ -11622,7 +10889,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_role`: No role with `roleId`.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11653,6 +10920,16 @@
           },
           "409": {
             "description": "`email_taken`: Another user has this email.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`role_not_found`: No role with `roleId`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11738,7 +11015,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_role`: No role with `roleId`.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11768,7 +11045,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such user.",
+            "description": "`user_not_found`: No such user.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11779,6 +11056,16 @@
           },
           "409": {
             "description": "`cannot_change_self`: An admin disables, deletes or changes the role of themselves.\n\n`last_admin`: The change would leave no active user with an admin role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`role_not_found`: No role with `roleId`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11837,7 +11124,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such user.",
+            "description": "`user_not_found`: No such user.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11947,7 +11234,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such user.",
+            "description": "`user_not_found`: No such user.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12307,15 +11594,16 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "A stable code, e.g. `invalid_body`."
+            "description": "A stable code, e.g. `layer_not_found`."
           },
           "message": {
-            "description": "A plain sentence for people.",
-            "type": "string"
+            "type": "string",
+            "description": "A plain sentence for people."
           }
         },
         "required": [
-          "error"
+          "error",
+          "message"
         ],
         "additionalProperties": {},
         "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned."
@@ -13064,6 +12352,24 @@
                 "type": "null"
               }
             ]
+          },
+          "access": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "whole",
+                  "rows"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`whole`, or `rows` when a row rule limits the caller's role; null for admins."
+          },
+          "canExport": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -13097,9 +12403,11 @@
           "defaultStyleId",
           "createdAt",
           "updatedAt",
-          "effectiveFeatureId"
+          "effectiveFeatureId",
+          "access",
+          "canExport"
         ],
-        "description": "A layer."
+        "description": "A layer, as the caller sees it: with how much of it they read and whether they may export it. Every response holding a layer holds this object."
       },
       "LayerPermission": {
         "type": "object",
@@ -13184,7 +12492,7 @@
         ],
         "description": "A role's permission to read a layer, with its row rule and whether the role may also export it."
       },
-      "LayerRecord": {
+      "LayerRef": {
         "type": "object",
         "properties": {
           "id": {
@@ -13192,663 +12500,18 @@
             "format": "uuid"
           },
           "slug": {
-            "type": "string",
-            "description": "Unique; names the layer in /ogc and /pub URLs."
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "vector",
-              "raster"
-            ]
-          },
-          "sourceType": {
-            "type": "string",
-            "enum": [
-              "postgis_table",
-              "upload",
-              "remote"
-            ]
-          },
-          "sourceSchema": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "sourceTable": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "geometryColumn": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "geometryType": {
-            "description": "Point, MultiPolygon, … or Geometry.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "srid": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "primaryKey": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "featureIdColumn": {
-            "description": "The feature id column (D-089); null: the primary key.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "timeAttribute": {
-            "description": "The date or timestamp attribute `datetime` filters on (D-088).",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "raster": {
-            "anyOf": [
-              {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {}
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Raster layers: the worker's inspection and the build's settings (D-103)."
-          },
-          "uploadId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "attributes": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "type"
-              ]
-            },
-            "description": "The columns put in tiles as properties, with their PostgreSQL types."
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "live",
-              "cached",
-              "published"
-            ]
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Bumped by a re-ingest, a change to tile contents, or a refresh (D-051)."
-          },
-          "cacheMaxAgeSeconds": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "visibility": {
-            "type": "string",
-            "enum": [
-              "public",
-              "private"
-            ]
+            "type": "string"
           },
           "title": {
             "type": "string"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "attribution": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licence": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "extent": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "number"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "[west, south, east, north] in WGS84."
-          },
-          "minZoom": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "maxZoom": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "currentBuildId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The build a published layer serves."
-          },
-          "defaultStyleId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
           }
         },
         "required": [
           "id",
           "slug",
-          "kind",
-          "sourceType",
-          "sourceSchema",
-          "sourceTable",
-          "geometryColumn",
-          "geometryType",
-          "srid",
-          "primaryKey",
-          "featureIdColumn",
-          "timeAttribute",
-          "raster",
-          "uploadId",
-          "attributes",
-          "mode",
-          "revision",
-          "cacheMaxAgeSeconds",
-          "visibility",
-          "title",
-          "description",
-          "attribution",
-          "licence",
-          "extent",
-          "minZoom",
-          "maxZoom",
-          "currentBuildId",
-          "defaultStyleId",
-          "createdAt",
-          "updatedAt"
+          "title"
         ],
-        "description": "A layer's stored settings, without the fields computed for the layer API."
-      },
-      "LayerWithAccess": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "slug": {
-            "type": "string",
-            "description": "Unique; names the layer in /ogc and /pub URLs."
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "vector",
-              "raster"
-            ]
-          },
-          "sourceType": {
-            "type": "string",
-            "enum": [
-              "postgis_table",
-              "upload",
-              "remote"
-            ]
-          },
-          "sourceSchema": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "sourceTable": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "geometryColumn": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "geometryType": {
-            "description": "Point, MultiPolygon, … or Geometry.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "srid": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "primaryKey": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "featureIdColumn": {
-            "description": "The feature id column (D-089); null: the primary key.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "timeAttribute": {
-            "description": "The date or timestamp attribute `datetime` filters on (D-088).",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "raster": {
-            "anyOf": [
-              {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {}
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Raster layers: the worker's inspection and the build's settings (D-103)."
-          },
-          "uploadId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "attributes": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "type"
-              ]
-            },
-            "description": "The columns put in tiles as properties, with their PostgreSQL types."
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "live",
-              "cached",
-              "published"
-            ]
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Bumped by a re-ingest, a change to tile contents, or a refresh (D-051)."
-          },
-          "cacheMaxAgeSeconds": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "visibility": {
-            "type": "string",
-            "enum": [
-              "public",
-              "private"
-            ]
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "attribution": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licence": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "extent": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "number"
-                }
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "[west, south, east, north] in WGS84."
-          },
-          "minZoom": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "maxZoom": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "currentBuildId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The build a published layer serves."
-          },
-          "defaultStyleId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "effectiveFeatureId": {
-            "description": "The column OGC API Features and the item API use as feature id; null: none.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "remote": {
-            "description": "Remote layers only: the source for admins, only the protocol and the proxy flag for others.",
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RemoteSource"
-              },
-              {
-                "$ref": "#/components/schemas/RemoteSourceSummary"
-              }
-            ]
-          },
-          "build": {
-            "description": "Uploaded rasters only: the current build's tile and value encoding and its file sizes, in bytes (D-102, D-103).",
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "tileEncoding": {
-                    "type": "string",
-                    "enum": [
-                      "image",
-                      "dem"
-                    ]
-                  },
-                  "encoding": {
-                    "anyOf": [
-                      {
-                        "type": "object",
-                        "properties": {
-                          "scale": {
-                            "type": "number"
-                          },
-                          "offset": {
-                            "type": "number"
-                          }
-                        },
-                        "required": [
-                          "scale",
-                          "offset"
-                        ],
-                        "description": "A data raster's value encoding: value = code × scale + offset (D-103)."
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "minZoom": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  "maxZoom": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  "sizes": {
-                    "type": "object",
-                    "properties": {
-                      "cog": {
-                        "type": "number"
-                      },
-                      "tiles": {
-                        "type": [
-                          "number",
-                          "null"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "cog",
-                      "tiles"
-                    ]
-                  }
-                },
-                "required": [
-                  "id",
-                  "tileEncoding",
-                  "encoding",
-                  "minZoom",
-                  "maxZoom",
-                  "sizes"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "access": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "whole",
-                  "rows"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "`whole`, or `rows` when a row rule limits the caller's role; null for admins."
-          },
-          "canExport": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "slug",
-          "kind",
-          "sourceType",
-          "sourceSchema",
-          "sourceTable",
-          "geometryColumn",
-          "geometryType",
-          "srid",
-          "primaryKey",
-          "featureIdColumn",
-          "timeAttribute",
-          "raster",
-          "uploadId",
-          "attributes",
-          "mode",
-          "revision",
-          "cacheMaxAgeSeconds",
-          "visibility",
-          "title",
-          "description",
-          "attribution",
-          "licence",
-          "extent",
-          "minZoom",
-          "maxZoom",
-          "currentBuildId",
-          "defaultStyleId",
-          "createdAt",
-          "updatedAt",
-          "effectiveFeatureId",
-          "access",
-          "canExport"
-        ],
-        "description": "A layer, with how much of it the caller reads and whether they may export it."
+        "description": "A reference to a layer: its id, slug and title. `GET /api/layers/{id}` has the rest."
       },
       "Map": {
         "type": "object",
@@ -13936,25 +12599,8 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "ownerId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
             ],
-            "description": "Null once the owner is deleted."
-          },
-          "ownerName": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "description": "Who made the map; null once they are deleted."
           },
           "createdAt": {
             "type": "string",
@@ -13987,8 +12633,6 @@
           "view",
           "revision",
           "owner",
-          "ownerId",
-          "ownerName",
           "createdAt",
           "updatedAt",
           "canEdit",

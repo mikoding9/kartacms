@@ -287,7 +287,7 @@ export function createSpriteSetService(
         if (f.bytes.byteLength > MAX_SVG_BYTES) {
           throw new ApiError(
             413,
-            "icon_too_large",
+            "file_too_large",
             `${f.filename} is larger than ${MAX_SVG_BYTES / 1024} KB.`,
           );
         }

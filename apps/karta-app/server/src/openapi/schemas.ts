@@ -26,14 +26,14 @@ export const Timestamp = z.iso.datetime();
 /** A UUID. */
 export const Uuid = z.uuid();
 
-/** Every 4xx and 5xx answer of /api and /pub: a code, usually a message, sometimes details. */
+/** Every 4xx and 5xx answer of /api and /pub: a code, a message, sometimes details (D-111). */
 export const ErrorBody = named(
   "Error",
   "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned.",
   z
     .object({
-      error: z.string().meta({ description: "A stable code, e.g. `invalid_body`." }),
-      message: z.string().optional().meta({ description: "A plain sentence for people." }),
+      error: z.string().meta({ description: "A stable code, e.g. `layer_not_found`." }),
+      message: z.string().meta({ description: "A plain sentence for people." }),
     })
     .catchall(z.unknown()),
 );

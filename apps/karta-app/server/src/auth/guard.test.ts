@@ -103,7 +103,10 @@ describe("who may change what (D-085)", () => {
   it("answers 403 admin_required to a non-admin, and lets an admin through", async () => {
     const refused = await request("POST", "/api/users", VIEWER, APP);
     expect(refused.status).toBe(403);
-    expect(await refused.json()).toEqual({ error: "admin_required" });
+    expect(await refused.json()).toEqual({
+      error: "admin_required",
+      message: "Only admins can do this.",
+    });
     expect((await request("GET", "/api/users", VIEWER)).status).toBe(403);
     expect((await request("POST", "/api/maps", VIEWER, APP)).status).toBe(200);
     expect((await request("GET", "/api/maps", VIEWER)).status).toBe(200);
@@ -115,7 +118,10 @@ describe("who may change what (D-085)", () => {
     for (const user of [ADMIN, VIEWER]) {
       const res = await request("POST", "/api/maps", user, "https://evil.example");
       expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({ error: "cross_origin_request_refused" });
+      expect(await res.json()).toMatchObject({
+        error: "cross_origin_request_refused",
+        message: expect.any(String),
+      });
     }
     expect((await request("GET", "/api/maps", ADMIN, "https://evil.example")).status).toBe(200);
   });

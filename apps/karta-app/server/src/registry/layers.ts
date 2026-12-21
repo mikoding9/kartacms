@@ -722,7 +722,7 @@ export function createLayerRegistry(
       if (!isUploadedRaster(layer)) {
         throw new RegistryError(
           409,
-          "not_raster",
+          "layer_not_raster",
           "Only an uploaded raster layer can be reprocessed.",
         );
       }

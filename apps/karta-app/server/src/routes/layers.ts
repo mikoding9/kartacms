@@ -2,15 +2,15 @@ import { attributeKind } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import type { AuthEnv } from "../auth/guard.js";
+import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
-import { ApiError, apiErrorResponse } from "../errors.js";
+import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { isExportable } from "../exports/access.js";
 import { jobToJson } from "../jobs/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
-import type { PermissionService } from "../permissions/service.js";
+import type { LayerUserAccess, PermissionService } from "../permissions/service.js";
 import type { Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
 import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
@@ -94,7 +94,8 @@ async function findLayer(registry: Pick<LayerRegistry, "get">, id: string) {
   }
 }
 
-const unknownLayer = (id: string) => ({ error: "not_found", message: `No layer with id ${id}.` });
+/** Unknown and unreadable look the same (D-085, D-111). */
+const unknownLayer = (id: string) => errorJson("layer_not_found", `No layer with id ${id}.`);
 
 /** What the feature settings need from the data service (D-089, D-088). */
 export type FeatureSettingsData = Pick<DataService, "featureIdCandidates" | "timeCandidates">;
@@ -102,6 +103,75 @@ export type FeatureSettingsData = Pick<DataService, "featureIdCandidates" | "tim
 /** The layer JSON: the row, with the feature id the data service uses (D-089). */
 export function layerJson<T extends Layer>(layer: T): T & { effectiveFeatureId: string | null } {
   return { ...layer, effectiveFeatureId: featureIdOf(layer) ?? null };
+}
+
+/** A layer as every /api response holding one has it (D-111): `GET /api/layers/:id`. */
+export type LayerView = ReturnType<typeof layerJson<Layer>> & {
+  remote?: ReturnType<typeof remoteJson>;
+  build?: RasterBuildJson | null;
+  /** `whole` or `rows` for the caller's role; null for admins, who read all (D-085). */
+  access: LayerUserAccess["read"] | null;
+  /** Whether the caller may export the layer (D-099). */
+  canExport: boolean;
+};
+
+/** Turns layers into what the caller sees of them (D-111). */
+export interface LayerPresenter {
+  /** The layers the caller reads, in order; the others are left out. */
+  many(layers: Layer[], user: CurrentUser): Promise<LayerView[]>;
+  /** One layer, or undefined when the caller cannot read it. */
+  one(layer: Layer, user: CurrentUser): Promise<LayerView | undefined>;
+}
+
+/**
+ * The one layer object of /api (D-111): the row with `effectiveFeatureId`,
+ * `remote` for remote layers (D-091: the source for admins, only the protocol
+ * and the proxy flag for others, never the secret, D-093), `build` for an
+ * uploaded raster (its current build's tile and value encoding and file sizes,
+ * D-102, D-103), and what the caller may do with it: `access` and `canExport`.
+ */
+export function layerPresenter(
+  registry: Pick<LayerRegistry, "rasterBuilds">,
+  permissions: Pick<PermissionService, "access"> = noPermissions,
+  remote?: Pick<RemoteService, "forLayers"> | undefined,
+): LayerPresenter {
+  async function many(layers: Layer[], user: CurrentUser): Promise<LayerView[]> {
+    const access = user.isAdmin ? undefined : await permissions.access(user, layers);
+    const readable = access ? layers.filter((l) => access.has(l.id)) : layers;
+    const ids = readable.filter((l) => l.sourceType === "remote").map((l) => l.id);
+    const rows = remote && ids.length > 0 ? await remote.forLayers(ids) : new Map();
+    const rasters = readable.some((l) => l.kind === "raster" && l.sourceType === "upload")
+      ? await registry.rasterBuilds(readable)
+      : new Map<string, RasterBuildJson>();
+    return readable.map((l) => {
+      const row = rows.get(l.id);
+      const mine = access?.get(l.id);
+      return {
+        ...layerJson(l),
+        ...(row ? { remote: remoteJson(row, user.isAdmin) } : {}),
+        ...(l.kind === "raster" && l.sourceType === "upload"
+          ? { build: rasters.get(l.id) ?? null }
+          : {}),
+        access: mine ? mine.read : null,
+        canExport: mine ? mine.export : isExportable(l),
+      };
+    });
+  }
+  return {
+    many,
+    one: async (layer, user) => (await many([layer], user))[0],
+  };
+}
+
+/** The layer as the caller sees it, for a caller who has just changed it (an admin). */
+export async function presentChanged(
+  present: LayerPresenter,
+  layer: Layer,
+  user: CurrentUser,
+): Promise<LayerView> {
+  const view = await present.one(layer, user);
+  if (!view) throw new ApiError(404, "layer_not_found", `No layer with id ${layer.id}.`);
+  return view;
 }
 
 const ID_KINDS = new Set(["number", "text", "uuid"]);
@@ -157,39 +227,8 @@ export function layerRoutes(
 ): Hono<AuthEnv> {
   // Without the service a non-admin reads no layer (fail closed).
   const permissions = permissionService ?? noPermissions;
+  const present = layerPresenter(registry, permissions, remote);
   const routes = new Hono<AuthEnv>();
-
-  /**
-   * Layer JSON with `remote` for remote layers (D-091): the source for admins,
-   * only the protocol and the proxy flag for others. Never the secret (D-093).
-   * An uploaded raster has `build`: its current build's tile encoding, value
-   * encoding and file sizes (D-102, D-103); `raster` is the row's own column.
-   */
-  async function withRemote<T extends Layer>(
-    layers: T[],
-    admin: boolean,
-  ): Promise<
-    (ReturnType<typeof layerJson<T>> & {
-      remote?: ReturnType<typeof remoteJson>;
-      build?: RasterBuildJson | null;
-    })[]
-  > {
-    const ids = layers.filter((l) => l.sourceType === "remote").map((l) => l.id);
-    const rows = remote && ids.length > 0 ? await remote.forLayers(ids) : new Map();
-    const rasters = layers.some((l) => l.kind === "raster" && l.sourceType === "upload")
-      ? await registry.rasterBuilds(layers)
-      : new Map<string, RasterBuildJson>();
-    return layers.map((l) => {
-      const row = rows.get(l.id);
-      const json = row ? { ...layerJson(l), remote: remoteJson(row, admin) } : layerJson(l);
-      if (l.kind !== "raster" || l.sourceType !== "upload") return json;
-      return { ...json, build: rasters.get(l.id) ?? null };
-    });
-  }
-  const one = async <T extends Layer>(layer: T, admin: boolean) => {
-    const [json] = await withRemote([layer], admin);
-    return json ?? layerJson(layer);
-  };
 
   routes.onError(apiErrorResponse);
 
@@ -201,53 +240,26 @@ export function layerRoutes(
   // PostGIS tables the app's role can read, with what registration needs to know.
   routes.get("/sources/postgis", async (c) => c.json({ tables: await registry.listSources() }));
 
-  routes.get("/layers", async (c) => {
-    const user = c.var.user;
-    const layers = await registry.list();
-    if (user.isAdmin) {
-      return c.json({
-        layers: (await withRemote(layers, true)).map((l) => ({
-          ...l,
-          access: null,
-          canExport: isExportable(l),
-        })),
-      });
-    }
-    const access = await permissions.access(user, layers);
-    const readable = layers.filter((l) => access.has(l.id));
-    return c.json({
-      layers: (await withRemote(readable, false)).map((l) => ({
-        ...l,
-        access: access.get(l.id)?.read,
-        canExport: access.get(l.id)?.export ?? false,
-      })),
-    });
-  });
+  routes.get("/layers", async (c) =>
+    c.json({ layers: await present.many(await registry.list(), c.var.user) }),
+  );
 
   routes.post("/layers", async (c) => {
     const body = RegisterBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    return c.json({ layer: layerJson(await registry.registerTable(body.data)) }, 201);
+    const layer = await registry.registerTable(body.data);
+    return c.json({ layer: await presentChanged(present, layer, c.var.user) }, 201);
   });
 
   routes.get("/layers/:id", async (c) => {
-    const user = c.var.user;
     const id = c.req.param("id");
-    if (user.isAdmin) {
-      const layer = await registry.get(id);
-      return c.json({
-        layer: { ...(await one(layer, true)), access: null, canExport: isExportable(layer) },
-      });
-    }
     // Unknown and unreadable look the same (D-085).
     const layer = await findLayer(registry, id);
-    const access = layer ? (await permissions.access(user, [layer])).get(layer.id) : undefined;
-    if (!layer || !access) return c.json(unknownLayer(id), 404);
-    return c.json({
-      layer: { ...(await one(layer, false)), access: access.read, canExport: access.export },
-    });
+    const view = layer ? await present.one(layer, c.var.user) : undefined;
+    if (!view) return c.json(unknownLayer(id), 404);
+    return c.json({ layer: view });
   });
 
   routes.patch("/layers/:id", async (c) => {
@@ -294,9 +306,8 @@ export function layerRoutes(
         }
       }
     }
-    return c.json({
-      layer: await one(await registry.update(id, changes, c.var.user.id), c.var.user.isAdmin),
-    });
+    const layer = await registry.update(id, changes, c.var.user.id);
+    return c.json({ layer: await presentChanged(present, layer, c.var.user) });
   });
 
   // The feature id and time attribute settings (D-088, D-089), admins only.
@@ -321,11 +332,10 @@ export function layerRoutes(
   });
 
   // The refresh action (D-051): bumps the revision so clients and caches refetch.
-  routes.post("/layers/:id/refresh", async (c) =>
-    c.json({
-      layer: await one(await registry.refresh(c.req.param("id"), c.var.user.id), true),
-    }),
-  );
+  routes.post("/layers/:id/refresh", async (c) => {
+    const layer = await registry.refresh(c.req.param("id"), c.var.user.id);
+    return c.json({ layer: await presentChanged(present, layer, c.var.user) });
+  });
 
   // The tile cache (D-075, D-076). Admins only, reads included: the guard
   // lets any signed-in user read, so the statistics check it here.
@@ -509,11 +519,11 @@ const layerRowShape = {
   updatedAt: Timestamp,
 };
 
-/** A layer row as stored, with nothing added: in an upload's details and a style's default. */
-export const LayerRecordSchema = named(
-  "LayerRecord",
-  "A layer's stored settings, without the fields computed for the layer API.",
-  z.strictObject(layerRowShape),
+/** A reference to a layer where the whole layer is not needed (D-111): an upload's layers. */
+export const LayerRefSchema = named(
+  "LayerRef",
+  "A reference to a layer: its id, slug and title. `GET /api/layers/{id}` has the rest.",
+  z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }),
 );
 
 const layerShape = {
@@ -542,20 +552,13 @@ const layerShape = {
     }),
 };
 
-/** The layer JSON (`layerJson`, with `remote` and `build` where they apply). */
-export const LayerSchema = named("Layer", "A layer.", z.strictObject(layerShape));
-
-/** A remote layer as its create and change answer it: the source for admins, `access` null. */
-export const RemoteLayerSchema = z.strictObject({
-  ...layerShape,
-  remote: RemoteSourceSchema,
-  access: z.null(),
-});
-
-/** A layer as listed and read: with what the caller may do with it (D-085, D-099). */
-export const LayerWithAccessSchema = named(
-  "LayerWithAccess",
-  "A layer, with how much of it the caller reads and whether they may export it.",
+/**
+ * The one layer object of /api (`LayerView`, D-111): every response holding a
+ * layer holds this, for the caller, with what they may do with it (D-085, D-099).
+ */
+export const LayerSchema = named(
+  "Layer",
+  "A layer, as the caller sees it: with how much of it they read and whether they may export it. Every response holding a layer holds this object.",
   z.strictObject({
     ...layerShape,
     access: z.enum(["whole", "rows"]).nullable().meta({
@@ -663,7 +666,7 @@ export const layerDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The layers.",
-        schema: z.strictObject({ layers: z.array(LayerWithAccessSchema) }),
+        schema: z.strictObject({ layers: z.array(LayerSchema) }),
       },
     },
   },
@@ -729,11 +732,14 @@ export const layerDocs: RouteDoc[] = [
     auth: "user",
     params: LAYER_ID,
     responses: {
-      200: { description: "The layer.", schema: z.strictObject({ layer: LayerWithAccessSchema }) },
+      200: { description: "The layer.", schema: LayerBody },
     },
     errors: [
-      { status: 404, code: "layer_not_found", when: "No such layer (admins)." },
-      { status: 404, code: "not_found", when: "No such layer, or one the caller cannot read." },
+      {
+        status: 404,
+        code: "layer_not_found",
+        when: "No such layer, or one the caller cannot read.",
+      },
     ],
   },
   {
@@ -971,7 +977,7 @@ export const layerDocs: RouteDoc[] = [
         when: "The settings do not fit the raster; `problems` lists why.",
       },
       layerNotFound,
-      { status: 409, code: "not_raster", when: "Not an uploaded raster layer." },
+      { status: 409, code: "layer_not_raster", when: "Not an uploaded raster layer." },
       { status: 409, code: "no_upload", when: "The raster's upload is gone." },
       { status: 409, code: "build_active", when: "A build of the raster is queued or running." },
     ],
@@ -1000,7 +1006,7 @@ export const layerDocs: RouteDoc[] = [
         }),
       },
     },
-    errors: [{ status: 404, code: "not_found", when: "No such layer." }],
+    errors: [layerNotFound],
   },
   {
     method: "put",
@@ -1025,7 +1031,8 @@ export const layerDocs: RouteDoc[] = [
         code: "invalid_row_rule",
         when: "The rule does not fit the layer's attributes; `errors` says why.",
       },
-      { status: 404, code: "not_found", when: "No such layer or role." },
+      layerNotFound,
+      { status: 404, code: "role_not_found", when: "No such role." },
       { status: 409, code: "admin_role", when: "The role is an admin role: it reads every layer." },
       {
         status: 409,
@@ -1045,7 +1052,8 @@ export const layerDocs: RouteDoc[] = [
     params: { ...LAYER_ID, roleId: "The role's id." },
     responses: { 204: { description: "Removed, or there was none." } },
     errors: [
-      { status: 404, code: "not_found", when: "No such layer, or the role id is not a UUID." },
+      layerNotFound,
+      { status: 404, code: "role_not_found", when: "The role id is not a UUID." },
     ],
   },
 ];

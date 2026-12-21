@@ -155,7 +155,7 @@ const LinkSchema = z.strictObject({
   expiresAt: Timestamp.meta({ description: "Seven days for an invite, one day for a reset." }),
 });
 
-const userNotFound: ErrorDoc = { status: 404, code: "not_found", when: "No such user." };
+const userNotFound: ErrorDoc = { status: 404, code: "user_not_found", when: "No such user." };
 const cannotChangeSelf: ErrorDoc = {
   status: 409,
   code: "cannot_change_self",
@@ -166,7 +166,11 @@ const lastAdmin: ErrorDoc = {
   code: "last_admin",
   when: "The change would leave no active user with an admin role.",
 };
-const invalidRole: ErrorDoc = { status: 400, code: "invalid_role", when: "No role with `roleId`." };
+const roleNotFound: ErrorDoc = {
+  status: 422,
+  code: "role_not_found",
+  when: "No role with `roleId`.",
+};
 const invalidLink: ErrorDoc = {
   status: 404,
   code: "invalid_link",
@@ -268,7 +272,7 @@ export const userDocs: RouteDoc[] = [
       },
     },
     errors: [
-      invalidRole,
+      roleNotFound,
       { status: 409, code: "email_taken", when: "Another user has this email." },
     ],
   },
@@ -286,7 +290,7 @@ export const userDocs: RouteDoc[] = [
     responses: {
       200: { description: "The user.", schema: z.strictObject({ user: UserSchema }) },
     },
-    errors: [invalidRole, userNotFound, cannotChangeSelf, lastAdmin],
+    errors: [roleNotFound, userNotFound, cannotChangeSelf, lastAdmin],
   },
   {
     method: "post",

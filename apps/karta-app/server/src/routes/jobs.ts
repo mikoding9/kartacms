@@ -123,12 +123,7 @@ export const jobDocs: RouteDoc[] = [
       {
         status: 409,
         code: "job_not_retryable",
-        when: "The job is not failed or cancelled.",
-      },
-      {
-        status: 409,
-        code: "not_retryable",
-        when: "The job is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one).",
+        when: "The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one). `message` says which.",
       },
     ],
   },

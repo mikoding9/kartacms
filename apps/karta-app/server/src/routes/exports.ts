@@ -173,12 +173,12 @@ const LAYER_ID = { id: "The layer's id." };
 const EXPORT_ID = { id: "The export's id." };
 const layerNotFound = {
   status: 404,
-  code: "not_found",
+  code: "layer_not_found",
   when: "No such layer, or one the caller cannot read (D-085).",
 } as const;
 const exportNotFound = {
   status: 404,
-  code: "not_found",
+  code: "export_not_found",
   when: "No such export that has not expired, or another user's (admins: any).",
 } as const;
 const notAllowed = {
@@ -207,7 +207,7 @@ const exportErrors = [
   },
   {
     status: 409,
-    code: "not_exportable",
+    code: "layer_not_exportable",
     when: "Not a vector layer from a table or an upload.",
   },
 ] as const;
@@ -308,10 +308,10 @@ export const exportDocs: RouteDoc[] = [
     params: LAYER_ID,
     responses: redirect("the original file"),
     errors: [
-      { status: 404, code: "not_found", when: "No such layer." },
+      { status: 404, code: "layer_not_found", when: "No such layer." },
       {
         status: 404,
-        code: "no_original_file",
+        code: "original_file_not_found",
         when: "Not an uploaded layer, or its file is gone.",
       },
     ],
@@ -330,7 +330,7 @@ export const exportDocs: RouteDoc[] = [
     errors: [
       notAllowed,
       layerNotFound,
-      { status: 404, code: "no_cog", when: "Not an uploaded raster with a build." },
+      { status: 404, code: "cog_not_found", when: "Not an uploaded raster with a build." },
     ],
   },
   {
@@ -407,11 +407,12 @@ export const exportDocs: RouteDoc[] = [
     errors: [
       notAllowed,
       {
-        status: 404,
-        code: "not_found",
-        when: "No such export of the caller's (admins: any), or its layer or user is gone.",
+        ...exportNotFound,
+        when: "No such export of the caller's (admins: any).",
       },
-      { status: 404, code: "export_not_ready", when: "The export has no file yet." },
+      { status: 404, code: "layer_not_found", when: "The export's layer is gone." },
+      { status: 404, code: "user_not_found", when: "The user who asked for the export is gone." },
+      { status: 409, code: "export_not_ready", when: "The export has no file yet." },
       { status: 410, code: "export_expired", when: "The export expired or was deleted." },
     ],
   },

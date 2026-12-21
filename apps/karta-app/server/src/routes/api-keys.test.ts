@@ -145,7 +145,10 @@ describe("API key routes (D-072)", () => {
     calls.length = 0;
     const res = await post("/api/maps/M/keys", { name: "a" }, viewer);
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: "admin_required" });
+    expect(await res.json()).toEqual({
+      error: "admin_required",
+      message: "Only admins can do this.",
+    });
     expect(calls).toEqual([]);
   });
 

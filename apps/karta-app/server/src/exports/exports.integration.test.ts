@@ -157,7 +157,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
     });
   const sqlAs = (text: string, params?: unknown[]) => testDb.query("superuser", text, params);
   const finishAll = () =>
-    sqlAs("update karta.jobs set status = 'succeeded', progress = 100 where type = 'export'");
+    sqlAs("update karta.jobs set status = 'succeeded', progress = 1 where type = 'export'");
 
   describe("the export permission (D-099)", () => {
     it("is set beside read, listed on its read row, and needs read", async () => {
@@ -280,14 +280,14 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       await api("DELETE", `/layers/${ids.other}/permissions/${viewerRole}`);
       expect(
         await error(await api("POST", `/layers/${ids.other}/exports`, { format: "gpkg" }, "vic")),
-      ).toBe("404 not_found");
+      ).toBe("404 layer_not_found");
       expect(
         await error(
           await api("POST", "/layers/00000000-0000-4000-8000-000000000000/exports", {
             format: "gpkg",
           }),
         ),
-      ).toBe("404 not_found");
+      ).toBe("404 layer_not_found");
     });
 
     it("validates the format, system, attributes and filters", async () => {
@@ -429,26 +429,26 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
 
     it("hides another user's export", async () => {
       expect(await error(await api("GET", `/exports/${exportId}`, undefined, "val"))).toBe(
-        "404 not_found",
+        "404 export_not_found",
       );
       expect(await error(await api("POST", `/exports/${exportId}/cancel`, undefined, "val"))).toBe(
-        "404 not_found",
+        "404 export_not_found",
       );
       expect(await error(await api("GET", `/exports/${exportId}/download`, undefined, "val"))).toBe(
-        "404 not_found",
+        "404 export_not_found",
       );
       expect((await api("GET", `/exports/${exportId}`)).status).toBe(200);
     });
 
     it("downloads a finished export through a signed URL that names the file", async () => {
       expect(await error(await api("GET", `/exports/${exportId}/download`, undefined, "vic"))).toBe(
-        "404 export_not_ready",
+        "409 export_not_ready",
       );
       await finishAll();
       const read = await json(await api("GET", `/exports/${exportId}`, undefined, "vic"));
       expectDocumented("getExport", 200, read);
       const got = read.export;
-      expect(got).toMatchObject({ status: "succeeded", progress: 100, downloadable: true });
+      expect(got).toMatchObject({ status: "succeeded", progress: 1, downloadable: true });
       const res = await api("GET", `/exports/${exportId}/download`, undefined, "vic");
       expect(res.status).toBe(302);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -505,7 +505,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         "410 export_expired",
       );
       expect(await error(await api("GET", `/exports/${exportId}`, undefined, "vic"))).toBe(
-        "404 not_found",
+        "404 export_not_found",
       );
       const mine = (await json(await api("GET", "/exports", undefined, "vic"))).exports;
       expect(mine.some((e: { id: string }) => e.id === exportId)).toBe(false);
@@ -528,7 +528,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         await error(await api("GET", `/exports/${created.id}/download`, undefined, "vic")),
       ).toBe("410 export_expired");
       expect(await error(await api("DELETE", `/exports/${created.id}`, undefined, "vic"))).toBe(
-        "404 not_found",
+        "404 export_not_found",
       );
     });
 
@@ -553,7 +553,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       const { rows } = await sqlAs("select job_id from karta.exports where id = $1", [exportId]);
       await sqlAs("update karta.jobs set status = 'failed' where id = $1", [rows[0].job_id]);
       expect(await error(await api("POST", `/jobs/${rows[0].job_id}/retry`))).toBe(
-        "409 not_retryable",
+        "409 job_not_retryable",
       );
     });
   });
@@ -570,7 +570,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         ids.other,
       ]);
       const url = `/layers/${ids.other}/upload/download`;
-      expect(await error(await api("GET", url))).toBe("404 no_original_file");
+      expect(await error(await api("GET", url))).toBe("404 original_file_not_found");
       storage.objects.set("uploads/u1/places.gpkg", 10);
       const res = await api("GET", url);
       expect(res.status).toBe(302);
@@ -581,7 +581,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       });
       expect(await error(await api("GET", url, undefined, "vic"))).toBe("403 admin_required");
       expect(await error(await api("GET", `/layers/${ids.places}/upload/download`))).toBe(
-        "404 no_original_file",
+        "404 original_file_not_found",
       );
     });
   });

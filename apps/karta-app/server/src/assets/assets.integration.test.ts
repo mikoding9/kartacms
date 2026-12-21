@@ -224,7 +224,7 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
           null,
         ),
       ),
-    ).toBe("413 icon_too_large");
+    ).toBe("413 file_too_large");
     expect(
       await failure(
         sprites.addIcons(set.id, [{ filename: "a.png", bytes: svg() }], undefined, null),
@@ -349,7 +349,7 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
       await failure(
         fonts.upload({ filename: "a.otf", bytes: new Uint8Array(20 * 1024 * 1024 + 1) }, null),
       ),
-    ).toBe("413 font_too_large");
+    ).toBe("413 file_too_large");
     expect(queue.enqueued).toHaveLength(1);
 
     // The worker finishes it; the snapshot then has it, and loses it on delete.

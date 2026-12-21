@@ -6,17 +6,14 @@ import { MAX_FONT_BYTES } from "../assets/fonts.js";
 import { type IconFile, MAX_ICONS_PER_REQUEST, type SpriteSetService } from "../assets/sprites.js";
 import { MAX_SVG_BYTES } from "../assets/svg.js";
 import type { AuthEnv } from "../auth/guard.js";
-import { ApiError, apiErrorResponse } from "../errors.js";
+import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 
 const NameBody = z.strictObject({ name: z.string().trim().min(1).max(100) });
 const IconNameBody = z.strictObject({ name: z.string().trim().min(1).max(64) });
 
-const invalidBody = (error: z.ZodError) => ({
-  error: "invalid_body",
-  message: z.prettifyError(error),
-});
+const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
 
 /** Multipart overhead allowed on top of the files themselves. */
 const FORM_OVERHEAD = 64 * 1024;
@@ -83,7 +80,7 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
       onError: (c) =>
         c.json(
           {
-            error: "icon_too_large",
+            error: "file_too_large",
             message: `Send at most ${MAX_ICONS_PER_REQUEST} icons of ${MAX_SVG_BYTES / 1024} KB each.`,
           },
           413,
@@ -133,7 +130,7 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
       onError: (c) =>
         c.json(
           {
-            error: "font_too_large",
+            error: "file_too_large",
             message: `The font is larger than ${MAX_FONT_BYTES / 1024 / 1024} MB.`,
           },
           413,
@@ -329,7 +326,11 @@ export const assetDocs: RouteDoc[] = [
       },
       setNotFound,
       iconNameTaken,
-      { status: 413, code: "icon_too_large", when: "An icon or the whole request is too large." },
+      {
+        status: 413,
+        code: "file_too_large",
+        when: `An icon is over ${MAX_SVG_BYTES / 1024} KB, or the request holds too many; \`message\` says the limit.`,
+      },
       {
         status: 422,
         code: "invalid_svg",
@@ -410,7 +411,11 @@ export const assetDocs: RouteDoc[] = [
     },
     errors: [
       { status: 400, code: "invalid_body", when: "Not multipart, or not exactly one file." },
-      { status: 413, code: "font_too_large", when: "The file is over 20 MB." },
+      {
+        status: 413,
+        code: "file_too_large",
+        when: `The file is over ${MAX_FONT_BYTES / 1024 / 1024} MB.`,
+      },
       {
         status: 415,
         code: "unsupported_font",

@@ -456,7 +456,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       const res = await api()("POST", `/jobs/${cleanup}/retry`);
       expect(res.status).toBe(409);
       expect(await json(res)).toMatchObject({
-        error: "not_retryable",
+        error: "job_not_retryable",
         message: "The next cleanup runs on schedule.",
       });
       // Hidden from the default list, like the purge.

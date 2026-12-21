@@ -8,7 +8,12 @@ import { jobToJson } from "../jobs/service.js";
 import type { Storage } from "../storage/types.js";
 
 export type UploadRow = typeof schema.uploads.$inferSelect;
-type Layer = typeof schema.layers.$inferSelect;
+/** A reference to a layer (D-111): the rest is at `GET /api/layers/:id`. */
+export interface LayerRef {
+  id: string;
+  slug: string;
+  title: string;
+}
 
 /** Formats vector ingest accepts (D-059). The worker checks the real format. */
 export const VECTOR_EXTENSIONS = [".gpkg", ".geojson", ".json", ".fgb", ".zip"] as const;
@@ -209,7 +214,7 @@ export interface UploadService {
   ): Promise<{ upload: UploadJson; job: JobJson }>;
   abort(id: string): Promise<UploadJson>;
   list(): Promise<UploadJson[]>;
-  get(id: string): Promise<{ upload: UploadJson; jobs: JobJson[]; layers: Layer[] }>;
+  get(id: string): Promise<{ upload: UploadJson; jobs: JobJson[]; layers: LayerRef[] }>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -456,7 +461,7 @@ export function createUploadService(
           .where(eq(schema.jobs.uploadId, id))
           .orderBy(desc(schema.jobs.createdAt)),
         db
-          .select()
+          .select({ id: schema.layers.id, slug: schema.layers.slug, title: schema.layers.title })
           .from(schema.layers)
           .where(eq(schema.layers.uploadId, id))
           .orderBy(schema.layers.createdAt),

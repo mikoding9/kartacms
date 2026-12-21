@@ -282,11 +282,11 @@ describe("map routes", () => {
       const res = await app.request("/api/maps/M", { headers: { "x-test-user": who } });
       return ((await res.json()) as { map: { canEdit: boolean } }).map.canEdit;
     };
-    const own = { id: "m", ownerId: ADMIN.id, visibility: "private" };
+    const own = { id: "m", owner: { id: ADMIN.id, name: "Ada" }, visibility: "private" };
     expect(await answer(own, "editor")).toBe(true);
     expect(await answer({ ...own, visibility: "public" }, "editor")).toBe(false);
-    expect(await answer({ ...own, ownerId: "someone" }, "editor")).toBe(false);
-    expect(await answer({ ...own, ownerId: null, visibility: "public" }, "admin")).toBe(true);
+    expect(await answer({ ...own, owner: { id: "someone", name: "S" } }, "editor")).toBe(false);
+    expect(await answer({ ...own, owner: null, visibility: "public" }, "admin")).toBe(true);
   });
 
   it("keeps sharing, map keys and the layer's map list for admins", async () => {

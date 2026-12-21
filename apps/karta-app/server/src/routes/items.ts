@@ -34,7 +34,7 @@ class QueryError extends Error {
 }
 
 const notFound = (c: Context, id: string) =>
-  c.json({ error: "not_found", message: `No layer with id ${id}.` }, 404);
+  c.json({ error: "layer_not_found", message: `No layer with id ${id}.` }, 404);
 
 /**
  * The filters of the item API: `eq.<attr>=` and `contains.<attr>=` (D-090),
@@ -207,7 +207,7 @@ const queryErrors = [
 ] as const;
 const notReadable = {
   status: 404,
-  code: "not_found",
+  code: "layer_not_found",
   when: "No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
 } as const;
 

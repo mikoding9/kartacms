@@ -92,10 +92,10 @@ export const RESET_TTL_MS = 24 * 60 * 60 * 1000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const notFound = (id: string) => new ApiError(404, "not_found", `No user with id ${id}.`);
+const notFound = (id: string) => new ApiError(404, "user_not_found", `No user with id ${id}.`);
 const invalidLink = () =>
   new ApiError(404, "invalid_link", "This link is unknown, used or expired.");
-const invalidRole = (id: string) => new ApiError(400, "invalid_role", `No role with id ${id}.`);
+const invalidRole = (id: string) => new ApiError(422, "role_not_found", `No role with id ${id}.`);
 const lastAdmin = () =>
   new ApiError(409, "last_admin", "This would leave no active user with an admin role.");
 const cannotChangeSelf = () =>

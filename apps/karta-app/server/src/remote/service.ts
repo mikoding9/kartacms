@@ -268,7 +268,14 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
     return [`Test connection failed: ${probe.message} The layer is saved anyway.`];
   }
 
-  async function getLayer(id: string): Promise<{ layer: Layer; remote: RemoteRow }> {
+  /**
+   * The remote layer: 404 when the id is in the path, 422 when the body names
+   * it (D-111); 409 layer_not_remote for another kind of layer.
+   */
+  async function getLayer(
+    id: string,
+    missing: 404 | 422 = 404,
+  ): Promise<{ layer: Layer; remote: RemoteRow }> {
     const [row] = UUID.test(id)
       ? await db
           .select({ layer: schema.layers, remote: schema.remoteSources })
@@ -276,8 +283,10 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
           .leftJoin(schema.remoteSources, eq(schema.remoteSources.layerId, schema.layers.id))
           .where(eq(schema.layers.id, id))
       : [];
-    if (!row) throw new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
-    if (!row.remote) throw new ApiError(400, "not_remote", "The layer is not a remote layer.");
+    if (!row) throw new ApiError(missing, "layer_not_found", `No layer with id ${id}.`);
+    if (!row.remote) {
+      throw new ApiError(409, "layer_not_remote", "The layer is not a remote layer.");
+    }
     return { layer: row.layer, remote: row.remote };
   }
 
@@ -286,7 +295,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
       const proxy = input.proxy ?? false;
       let secret = input.secret ?? null;
       if (secret === null && proxy && input.layerId !== undefined) {
-        const stored = (await getLayer(input.layerId)).remote.secretCiphertext;
+        const stored = (await getLayer(input.layerId, 422)).remote.secretCiphertext;
         if (stored !== null) secret = decrypt(input.layerId, stored);
       }
       const c = check({

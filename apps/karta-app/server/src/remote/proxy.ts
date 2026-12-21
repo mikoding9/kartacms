@@ -150,7 +150,7 @@ export function missingTile(kind: RemoteKind, publicRead: boolean): ProxyRespons
     : {
         status: 404,
         headers,
-        body: { error: "not_found", message: "The remote server has no such tile." },
+        body: { error: "tile_not_found", message: "The remote server has no such tile." },
       };
 }
 

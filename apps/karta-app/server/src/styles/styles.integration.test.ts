@@ -5,6 +5,7 @@ import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry, type Layer, type LayerRegistry } from "../registry/layers.js";
+import { layerPresenter } from "../routes/layers.js";
 import { styleRoutes } from "../routes/styles.js";
 import { asUser, testUser } from "../testing/as-user.js";
 import { fakeQueue } from "../testing/fakes.js";
@@ -200,7 +201,7 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
     expect((badPaint as ApiError).message).toContain("layers[0].paint.fill-color: color expected");
 
     expect(await failure(styles.create(parks.id, { name: "C", copyFrom: "nope" }))).toBe(
-      "404 style_not_found",
+      "422 style_not_found",
     );
     expect(
       await failure(styles.create(parks.id, { name: "C", spec: {}, copyFrom: other.id })),
@@ -277,20 +278,20 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
     );
   });
 
-  it("answers 503 stats_timeout when statement_timeout cancels the query", async () => {
+  it("answers 503 stats_timed_out when statement_timeout cancels the query", async () => {
     const slow = await registry.registerTable({
       schema: "city",
       table: "slow_parks",
       primaryKey: "id",
     });
     const impatient = createStyleService(impatientDb, { pubBaseUrl: PUB });
-    expect(await failure(impatient.attributeStats(slow.id, "slow", 5))).toBe("503 stats_timeout");
+    expect(await failure(impatient.attributeStats(slow.id, "slow", 5))).toBe("503 stats_timed_out");
   });
 
   it("answers the style API as the reference describes (D-109)", async () => {
     const api = asUser(
       testUser({ id: "00000000-0000-4000-8000-000000000001" }),
-      styleRoutes(styles),
+      styleRoutes(styles, layerPresenter(registry)),
     );
     const base = `/layers/${parks.id}`;
     const listed = (await api(`${base}/styles`)).body as {

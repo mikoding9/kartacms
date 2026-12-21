@@ -5,6 +5,7 @@ import { type AuthEnv, guardApi, type ResolveUser, requireUser } from "../auth/g
 import type { BasemapService } from "../basemaps/service.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
 import type { DataService } from "../data/service.js";
+import { apiErrorResponse } from "../errors.js";
 import type { ExportService } from "../exports/service.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
@@ -26,7 +27,7 @@ import { basemapRoutes } from "./basemaps.js";
 import { exportRoutes } from "./exports.js";
 import { itemRoutes } from "./items.js";
 import { jobRoutes } from "./jobs.js";
-import { layerReadGuard, layerRoutes } from "./layers.js";
+import { layerPresenter, layerReadGuard, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
 import { roleRoutes } from "./roles.js";
@@ -81,6 +82,8 @@ export interface ApiDeps {
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
 export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   const api = new Hono<AuthEnv>();
+  // An ApiError from a guard or a group without its own handler is still `{error, message}`.
+  api.onError(apiErrorResponse);
 
   // Open routes, registered before the guards.
   api.get("/health", (c) => c.json({ status: "ok", version: VERSION }));
@@ -110,10 +113,12 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.use("/layers/:id/styles/*", readable);
   // The item API (D-090): any signed-in user who reads the layer, row rule applied.
   api.route("/", itemRoutes({ data: deps.data, catalog: deps.catalog, now: deps.now }));
-  if (deps.remote) api.route("/", remoteRoutes(deps.remote));
+  // The one layer object of every response holding a layer (D-111).
+  const present = layerPresenter(deps.registry, deps.permissions, deps.remote);
+  if (deps.remote) api.route("/", remoteRoutes(deps.remote, present));
   if (deps.exports) api.route("/", exportRoutes(deps.exports));
   api.route("/", layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote));
-  api.route("/", styleRoutes(deps.styles));
+  api.route("/", styleRoutes(deps.styles, present));
   api.route("/", mapRoutes(deps.maps, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", apiKeyRoutes(deps.apiKeys));
   api.route("/", basemapRoutes(deps.basemaps));

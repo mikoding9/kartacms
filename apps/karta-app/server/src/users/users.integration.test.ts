@@ -304,8 +304,8 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         email: "x@example.test",
         roleId: "00000000-0000-4000-8000-000000000000",
       });
-      expect(role.status).toBe(400);
-      expect((await json(role)).error).toBe("invalid_role");
+      expect(role.status).toBe(422);
+      expect((await json(role)).error).toBe("role_not_found");
       const bad = await asAdmin("POST", "/users", {
         name: "X",
         email: "nope",
@@ -399,10 +399,11 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
     it("deletes a user; their maps stay, without an owner", async () => {
       const hal = await invite("Hal", "hal@example.test");
       const map = await json(await call(hal.cookie, "POST", "/maps", { title: "Hal's" }));
-      expect(map.map).toMatchObject({ ownerId: hal.user.id, ownerName: "Hal", canEdit: true });
+      expect(map.map).toMatchObject({ owner: { id: hal.user.id, name: "Hal" }, canEdit: true });
+      expect(map.map).not.toHaveProperty("ownerId");
       expect((await asAdmin("DELETE", `/users/${hal.user.id}`)).status).toBe(204);
       const after = await json(await asAdmin("GET", `/maps/${map.map.id}`));
-      expect(after.map).toMatchObject({ ownerId: null, ownerName: null, canEdit: true });
+      expect(after.map).toMatchObject({ owner: null, canEdit: true });
       expect((await asAdmin("DELETE", `/users/${hal.user.id}`)).status).toBe(404);
     });
   });
@@ -451,7 +452,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       });
       const taken = await asAdmin("POST", "/roles", { name: "field TEAM" });
       expect(taken.status).toBe(409);
-      expect((await json(taken)).error).toBe("name_taken");
+      expect((await json(taken)).error).toBe("role_name_taken");
       expect((await asAdmin("POST", "/roles", { name: "x".repeat(61) })).status).toBe(400);
       const ops = await json(await asAdmin("POST", "/roles", { name: "Ops", isAdmin: true }));
       expect(ops.role.isAdmin).toBe(true);
@@ -542,7 +543,11 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const createdMap = await json(created);
       expectDocumented("createMap", 201, createdMap);
       const map = createdMap.map;
-      expect(map).toMatchObject({ visibility: "private", ownerId: jo.user.id, canEdit: true });
+      expect(map).toMatchObject({
+        visibility: "private",
+        owner: { id: jo.user.id },
+        canEdit: true,
+      });
 
       // Adding an unreadable layer in a save is refused too.
       const save = (layerIds: string[]) =>
@@ -609,7 +614,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       expect(copy.status).toBe(201);
       const copied = await json(copy);
       expectDocumented("duplicateMap", 201, copied);
-      expect(copied.map).toMatchObject({ ownerId: kim.user.id, visibility: "private" });
+      expect(copied.map).toMatchObject({ owner: { id: kim.user.id }, visibility: "private" });
       expect((await call(kim.cookie, "DELETE", `/maps/${mine.id}`)).status).toBe(204);
       // Admins see and edit every map.
       const read = await asAdmin("GET", `/maps/${theirs.id}`);

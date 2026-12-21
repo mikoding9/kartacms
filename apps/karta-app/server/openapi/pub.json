@@ -96,7 +96,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No font of the stack is known, or the range is missing.",
+            "description": "`font_not_found`: No font of the stack is known, or none has the range.",
             "content": {
               "application/json": {
                 "schema": {
@@ -215,7 +215,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, not published as PMTiles, or the caller cannot read the whole layer.",
+            "description": "`layer_not_found`: No such layer, or the caller cannot read the whole layer.\n\n`build_not_found`: The layer is not published as PMTiles.",
             "content": {
               "application/json": {
                 "schema": {
@@ -467,16 +467,6 @@
           "304": {
             "description": "The client's copy, named in `If-None-Match`, is current."
           },
-          "400": {
-            "description": "`unknown_basemap`: No basemap with the `basemap` id.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "401": {
             "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
             "content": {
@@ -488,7 +478,17 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, or the caller cannot read it.\n\n`style_not_found`: The layer has no style with the `style` id.",
+            "description": "`layer_not_found`: No such layer, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`style_not_found`: The layer has no style with the `style` id.\n\n`basemap_not_found`: No basemap with the `basemap` id.",
             "content": {
               "application/json": {
                 "schema": {
@@ -579,7 +579,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such layer, not a data raster, or the caller cannot read it.",
+            "description": "`layer_not_found`: No such layer, not a data raster, or the caller cannot read it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -610,7 +610,7 @@
           "Raster data"
         ],
         "summary": "A data raster's or proxied remote layer's tile",
-        "description": "- **Data raster** (D-105): a tile of the build's display tiles, PNG or WebP as the TileJSON's `format` says.\n- **Remote layer through the proxy** (D-092): the upstream tile, fetched with only these z/x/y; nothing else of the request goes upstream. A missing vector tile is 204, a missing raster tile 404.\n\nAccess is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown, unreadable, not served here and out of the zoom range all answer 404.",
+        "description": "- **Data raster** (D-105): a tile of the build's display tiles, PNG or WebP as the TileJSON's `format` says.\n- **Remote layer through the proxy** (D-092): the upstream tile, fetched with only these z/x/y; nothing else of the request goes upstream. A missing vector tile is 204, a missing raster tile 404.\n\nAccess is checked as for other tiles: tokens, keys, `?map=`, public layers. A layer with a row rule for the caller is refused: row rules never apply here. Unknown and unreadable layers answer `layer_not_found`; a tile not served here, or out of the zoom range, `tile_not_found`.",
         "parameters": [
           {
             "name": "slug",
@@ -716,7 +716,7 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such tile or layer, or the caller cannot read it.",
+            "description": "`layer_not_found`: No such layer, or the caller cannot read it (a row rule for the caller counts as unreadable).\n\n`tile_not_found`: The layer is readable but has no such tile here: not a data raster or proxied remote layer, out of its zoom range, or missing upstream.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1044,16 +1044,6 @@
           "304": {
             "description": "The client's copy, named in `If-None-Match`, is current."
           },
-          "400": {
-            "description": "`unknown_basemap`: No basemap with the `basemap` id.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "401": {
             "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
             "content": {
@@ -1065,7 +1055,17 @@
             }
           },
           "404": {
-            "description": "`not_found`: No such map, or the caller cannot read it.",
+            "description": "`map_not_found`: No such map, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`basemap_not_found`: No basemap with the `basemap` id.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1189,7 +1189,7 @@
             "description": "The client's copy, named in `If-None-Match`, is current."
           },
           "404": {
-            "description": "`not_found`: No such set, file or revision, or the set is not built yet.",
+            "description": "`sprite_set_not_found`: No sprite set with this slug.\n\n`sprite_not_found`: No such file or revision, or the set is not built yet.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1342,15 +1342,16 @@
         "properties": {
           "error": {
             "type": "string",
-            "description": "A stable code, e.g. `invalid_body`."
+            "description": "A stable code, e.g. `layer_not_found`."
           },
           "message": {
-            "description": "A plain sentence for people.",
-            "type": "string"
+            "type": "string",
+            "description": "A plain sentence for people."
           }
         },
         "required": [
-          "error"
+          "error",
+          "message"
         ],
         "additionalProperties": {},
         "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned."

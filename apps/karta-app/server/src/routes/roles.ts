@@ -87,10 +87,10 @@ const RolePermissionSchema = z.strictObject({
   updatedAt: Timestamp,
 });
 
-const roleNotFound: ErrorDoc = { status: 404, code: "not_found", when: "No such role." };
+const roleNotFound: ErrorDoc = { status: 404, code: "role_not_found", when: "No such role." };
 const nameTaken: ErrorDoc = {
   status: 409,
-  code: "name_taken",
+  code: "role_name_taken",
   when: "Another role has this name, regardless of case.",
 };
 

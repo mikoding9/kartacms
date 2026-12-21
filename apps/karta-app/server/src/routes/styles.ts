@@ -2,11 +2,11 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
-import { apiErrorResponse } from "../errors.js";
+import { apiErrorResponse, errorJson } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { MAX_STYLE_NAME, type StyleService, TOP_VALUES } from "../styles/service.js";
-import { LayerRecordSchema } from "./layers.js";
+import { type LayerPresenter, LayerSchema, presentChanged } from "./layers.js";
 
 /** A style document is small; 2 MB leaves room for big rule sets. */
 const MAX_STYLE_BODY = 2 * 1024 * 1024;
@@ -45,13 +45,12 @@ const invalidBody = (error: z.ZodError) => ({
  * editor, under /api. Reads need a signed-in user; changes need an admin (the
  * /api guards).
  */
-export function styleRoutes(styles: StyleService): Hono<AuthEnv> {
+export function styleRoutes(styles: StyleService, present: LayerPresenter): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
   const limit = bodyLimit({
     maxSize: MAX_STYLE_BODY,
-    onError: (c) =>
-      c.json({ error: "invalid_body", message: "The style is larger than 2 MB." }, 413),
+    onError: (c) => c.json(errorJson("body_too_large", "The style is larger than 2 MB."), 413),
   });
   routes.use("/layers/:id/styles", limit);
   routes.use("/layers/:id/styles/*", limit);
@@ -83,9 +82,10 @@ export function styleRoutes(styles: StyleService): Hono<AuthEnv> {
     return c.body(null, 204);
   });
 
-  routes.post("/layers/:id/styles/:styleId/default", async (c) =>
-    c.json({ layer: await styles.setDefault(c.req.param("id"), c.req.param("styleId")) }),
-  );
+  routes.post("/layers/:id/styles/:styleId/default", async (c) => {
+    const layer = await styles.setDefault(c.req.param("id"), c.req.param("styleId"));
+    return c.json({ layer: await presentChanged(present, layer, c.var.user) });
+  });
 
   routes.get("/layers/:id/attributes/:name/stats", async (c) => {
     const query = StatsQuery.safeParse({ classes: c.req.query("classes") });
@@ -129,20 +129,19 @@ export const StyleSchema = named(
 
 const StyleBody = z.strictObject({ style: StyleSchema });
 const STYLE_PARAMS = { id: "The layer's id.", styleId: "The style's id." };
-const layerNotFound = { status: 404, code: "layer_not_found", when: "No such layer." } as const;
 const styleNotFound = {
   status: 404,
   code: "style_not_found",
   when: "No such style on this layer.",
 } as const;
-const unreadable = {
+const layerNotFound = {
   status: 404,
-  code: "not_found",
-  when: "A user who is not an admin cannot read the layer, or it does not exist (D-085).",
+  code: "layer_not_found",
+  when: "No such layer, or one the caller cannot read (D-085).",
 } as const;
 const tooLarge = {
   status: 413,
-  code: "invalid_body",
+  code: "body_too_large",
   when: "The body is larger than 2 MB.",
 } as const;
 const invalidStyle = {
@@ -169,7 +168,7 @@ export const styleDocs: RouteDoc[] = [
     responses: {
       200: { description: "The styles.", schema: z.strictObject({ styles: z.array(StyleSchema) }) },
     },
-    errors: [layerNotFound, unreadable],
+    errors: [layerNotFound],
   },
   {
     method: "post",
@@ -186,7 +185,7 @@ export const styleDocs: RouteDoc[] = [
     errors: [
       { status: 400, code: "invalid_body", when: "Both `spec` and `copyFrom` are given." },
       layerNotFound,
-      { ...styleNotFound, when: "`copyFrom` is not a style of this layer." },
+      { status: 422, code: "style_not_found", when: "`copyFrom` is not a style of this layer." },
       nameTaken,
       tooLarge,
       invalidStyle,
@@ -201,7 +200,7 @@ export const styleDocs: RouteDoc[] = [
     auth: "user",
     params: STYLE_PARAMS,
     responses: { 200: { description: "The style.", schema: StyleBody } },
-    errors: [layerNotFound, styleNotFound, unreadable],
+    errors: [layerNotFound, styleNotFound],
   },
   {
     method: "patch",
@@ -247,8 +246,8 @@ export const styleDocs: RouteDoc[] = [
     params: STYLE_PARAMS,
     responses: {
       200: {
-        description: "The layer, as stored, with its new default.",
-        schema: z.strictObject({ layer: LayerRecordSchema }),
+        description: "The layer, with its new default.",
+        schema: z.strictObject({ layer: LayerSchema }),
       },
     },
     errors: [layerNotFound, styleNotFound],
@@ -298,7 +297,7 @@ export const styleDocs: RouteDoc[] = [
         code: "attribute_not_found",
         when: "No such attribute, a layer without a source table, or the column is gone.",
       },
-      { status: 503, code: "stats_timeout", when: "It took longer than the statement timeout." },
+      { status: 503, code: "stats_timed_out", when: "It took longer than the statement timeout." },
     ],
   },
 ];

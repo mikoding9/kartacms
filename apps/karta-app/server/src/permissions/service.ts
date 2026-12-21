@@ -83,8 +83,9 @@ const EMPTY: Pick<CatalogSnapshot, "permissionsByRole"> = { permissionsByRole: n
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const layerNotFound = (id: string) => new ApiError(404, "not_found", `No layer with id ${id}.`);
-const roleNotFound = (id: string) => new ApiError(404, "not_found", `No role with id ${id}.`);
+const layerNotFound = (id: string) =>
+  new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
+const roleNotFound = (id: string) => new ApiError(404, "role_not_found", `No role with id ${id}.`);
 
 const REASONS: Record<RowRuleBlock, string> = {
   not_vector: "Row rules apply to vector layers from a table or an upload only.",

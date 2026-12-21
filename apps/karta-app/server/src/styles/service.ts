@@ -114,8 +114,9 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
 
   const layerNotFound = (id: string) =>
     new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
-  const styleNotFound = (id: string) =>
-    new ApiError(404, "style_not_found", `No style with id ${id} on this layer.`);
+  /** 404 for a style in the path; 422 for one the body names (D-111). */
+  const styleNotFound = (id: string, status: 404 | 422 = 404) =>
+    new ApiError(status, "style_not_found", `No style with id ${id} on this layer.`);
 
   async function getLayer(tx: Db | Tx, id: string, lock = false): Promise<Layer> {
     if (!UUID.test(id)) throw layerNotFound(id);
@@ -126,13 +127,18 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     return layer;
   }
 
-  async function getStyle(tx: Db | Tx, layerId: string, styleId: string): Promise<StyleRow> {
-    if (!UUID.test(styleId)) throw styleNotFound(styleId);
+  async function getStyle(
+    tx: Db | Tx,
+    layerId: string,
+    styleId: string,
+    missing: 404 | 422 = 404,
+  ): Promise<StyleRow> {
+    if (!UUID.test(styleId)) throw styleNotFound(styleId, missing);
     const [row] = await tx
       .select()
       .from(schema.styles)
       .where(and(eq(schema.styles.id, styleId), eq(schema.styles.layerId, layerId)));
-    if (!row) throw styleNotFound(styleId);
+    if (!row) throw styleNotFound(styleId, missing);
     return row;
   }
 
@@ -259,7 +265,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
         const source =
           spec ??
           (input.copyFrom !== undefined
-            ? (await getStyle(tx, layerId, input.copyFrom)).spec
+            ? (await getStyle(tx, layerId, input.copyFrom, 422)).spec
             : startingStyleFor({
                 kind: locked.kind,
                 geometryType: locked.geometryType,
@@ -399,7 +405,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
         if (err?.code === QUERY_CANCELED) {
           throw new ApiError(
             503,
-            "stats_timeout",
+            "stats_timed_out",
             "Computing the statistics took too long (statement_timeout). Try again later.",
           );
         }

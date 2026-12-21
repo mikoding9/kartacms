@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type AuthEnv, adminOnly, type CurrentUser } from "../auth/guard.js";
-import { apiErrorResponse } from "../errors.js";
+import { apiErrorResponse, errorJson } from "../errors.js";
 import type { UnreadableLayers } from "../maps/readable.js";
 import {
   canEditMap,
@@ -80,17 +80,15 @@ const DuplicateBody = z.strictObject({ title: title.optional() });
 
 const VisibilityBody = z.strictObject({ visibility: z.enum(["public", "private"]) });
 
-const invalidBody = (error: z.ZodError) => ({
-  error: "invalid_body",
-  message: z.prettifyError(error),
-});
+const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
 
 /** With `canEdit` for the caller (D-085). */
-function forCaller<T extends { ownerId: string | null; visibility: MapVisibility }>(
+function forCaller<T extends { owner: { id: string } | null; visibility: MapVisibility }>(
   map: T,
   user: CurrentUser,
 ): T & { canEdit: boolean } {
-  return { ...map, canEdit: canEditMap(map, user) };
+  const ownerId = map.owner?.id ?? null;
+  return { ...map, canEdit: canEditMap({ ownerId, visibility: map.visibility }, user) };
 }
 
 /**
@@ -106,7 +104,7 @@ export function mapRoutes(
   routes.onError(apiErrorResponse);
   const limit = bodyLimit({
     maxSize: 1024 * 1024,
-    onError: (c) => c.json({ error: "invalid_body", message: "The map is larger than 1 MB." }, 413),
+    onError: (c) => c.json(errorJson("body_too_large", "The map is larger than 1 MB."), 413),
   });
   routes.use("/maps/:id/visibility", adminOnly);
   routes.use("/layers/:id/maps", adminOnly);
@@ -224,9 +222,10 @@ const mapSummaryFields = {
   revision: z.number().int().meta({
     description: "Bumped by every change but visibility. `PUT` names the revision it started from.",
   }),
-  owner: z.strictObject({ id: Uuid, name: z.string() }).nullable(),
-  ownerId: Uuid.nullable().meta({ description: "Null once the owner is deleted." }),
-  ownerName: z.string().nullable(),
+  owner: z
+    .strictObject({ id: Uuid, name: z.string() })
+    .nullable()
+    .meta({ description: "Who made the map; null once they are deleted." }),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   canEdit: z.boolean().meta({
@@ -279,7 +278,7 @@ const notEditable: ErrorDoc = {
   code: "admin_required",
   when: "A non-admin changes a map that is public or not their own.",
 };
-const tooLarge: ErrorDoc = { status: 413, code: "invalid_body", when: "The body is over 1 MB." };
+const tooLarge: ErrorDoc = { status: 413, code: "body_too_large", when: "The body is over 1 MB." };
 const layerNotReadable: ErrorDoc = {
   status: 422,
   code: "layer_not_readable",

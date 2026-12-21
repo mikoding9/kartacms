@@ -120,7 +120,7 @@ export function createFontService(
       if (file.bytes.byteLength > MAX_FONT_BYTES) {
         throw new ApiError(
           413,
-          "font_too_large",
+          "file_too_large",
           `The font is larger than ${MAX_FONT_BYTES / 1024 / 1024} MB.`,
         );
       }

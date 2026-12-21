@@ -226,16 +226,16 @@ export function createJobService(
         current.type === "tile_cache_purge" &&
         !(current.payload as { layer_id?: unknown } | null)?.layer_id
       ) {
-        throw new ApiError(409, "not_retryable", "The next sweep runs on schedule.");
+        throw new ApiError(409, "job_not_retryable", "The next sweep runs on schedule.");
       }
       // Cleanup runs only on the worker's schedule (D-081).
       if (current.type === "cleanup") {
-        throw new ApiError(409, "not_retryable", "The next cleanup runs on schedule.");
+        throw new ApiError(409, "job_not_retryable", "The next cleanup runs on schedule.");
       }
       // An export carries the rules resolved when it was made (D-099): a new
       // export checks the requester's rights again.
       if (current.type === "export") {
-        throw new ApiError(409, "not_retryable", "Start a new export instead.");
+        throw new ApiError(409, "job_not_retryable", "Start a new export instead.");
       }
       const reset = await db.transaction(async (tx) => {
         // Guarded: two retries at once start one run, not two.

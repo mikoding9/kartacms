@@ -391,7 +391,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
       ]);
       // Unreadable looks like no layer; read without export is refused.
       expect(await error(await api("GET", `/layers/${demId}/cog/download`, undefined, "vic"))).toBe(
-        "404 not_found",
+        "404 layer_not_found",
       );
       const put = (exportAllowed: boolean) =>
         api("PUT", `/layers/${demId}/permissions/${viewerRole}`, {

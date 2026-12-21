@@ -622,7 +622,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       const retry = await req("POST", `/jobs/${sweep}/retry`);
       expect(retry.status).toBe(409);
       expect(await json(retry)).toEqual({
-        error: "not_retryable",
+        error: "job_not_retryable",
         message: "The next sweep runs on schedule.",
       });
 

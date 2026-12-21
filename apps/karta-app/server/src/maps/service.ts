@@ -65,10 +65,8 @@ export interface MapSummaryJson {
   activeKeyCount: number;
   view: schema.MapView | null;
   revision: number;
-  owner: { id: string; name: string } | null;
   /** Null once the owner is deleted (D-082). */
-  ownerId: string | null;
-  ownerName: string | null;
+  owner: { id: string; name: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -220,9 +218,10 @@ export function createMapService(db: Db): MapService {
   }
 
   function toSummary(r: Awaited<ReturnType<typeof summary>>[number]): MapSummaryJson {
-    const { ownerId, ownerName } = r;
+    // Only `owner` goes out (D-111).
+    const { ownerId, ownerName, ...rest } = r;
     return {
-      ...r,
+      ...rest,
       owner: ownerId && ownerName !== null ? { id: ownerId, name: ownerName } : null,
     };
   }

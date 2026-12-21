@@ -129,13 +129,17 @@ describe("style routes", () => {
     for (const path of ["/api/layers/M/styles", "/api/layers/M/styles/S", "/api/layers/X/styles"]) {
       const res = await send(path, { who: "editor" });
       expect(res.status).toBe(404);
-      expect(await res.json()).toMatchObject({ error: "not_found" });
+      expect(await res.json()).toMatchObject({ error: "layer_not_found" });
     }
     const huge = await send(
       "/api/layers/L/styles/S",
       jsonBody("PATCH", { spec: { layers: [{ id: "x".repeat(3 * 1024 * 1024) }] } }),
     );
     expect(huge.status).toBe(413);
+    expect(await huge.json()).toEqual({
+      error: "body_too_large",
+      message: "The style is larger than 2 MB.",
+    });
     expect(calls.map((c) => c.name)).toEqual(["list"]);
   });
 
@@ -200,6 +204,6 @@ describe("asset routes: multipart", () => {
       body: form([["big.ttf", "x".repeat(21 * 1024 * 1024)]]),
     });
     expect(res.status).toBe(413);
-    expect(await res.json()).toMatchObject({ error: "font_too_large" });
+    expect(await res.json()).toMatchObject({ error: "file_too_large" });
   });
 });

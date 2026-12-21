@@ -140,8 +140,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EPSG = /^EPSG:(\d{1,9})$/i;
 const UNFINISHED: JobStatus[] = ["queued", "running"];
 
-const layerNotFound = (id: string) => new ApiError(404, "not_found", `No layer with id ${id}.`);
-const exportNotFound = (id: string) => new ApiError(404, "not_found", `No export with id ${id}.`);
+const layerNotFound = (id: string) =>
+  new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
+const exportNotFound = (id: string) =>
+  new ApiError(404, "export_not_found", `No export with id ${id}.`);
 const notAllowed = () =>
   new ApiError(403, "export_not_allowed", "Your role may read this layer but not export it.");
 
@@ -213,7 +215,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       if (access.reason === "not_exportable") {
         throw new ApiError(
           409,
-          "not_exportable",
+          "layer_not_exportable",
           "Only vector layers from a table or an upload can be exported.",
         );
       }
@@ -514,14 +516,17 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         throw new ApiError(410, "export_expired", "This export has expired or was deleted.");
       }
       if (row.jobStatus !== "succeeded") {
-        throw new ApiError(404, "export_not_ready", "This export has no file yet.");
+        throw new ApiError(409, "export_not_ready", "This export has no file yet.");
       }
       // Deleting the layer or the user ends downloads at once (D-100).
-      if (!row.layerId || !row.requestedBy) {
-        throw new ApiError(404, "not_found", "The layer or the user of this export is gone.");
+      if (!row.layerId) {
+        throw new ApiError(404, "layer_not_found", "The layer of this export is gone.");
+      }
+      if (!row.requestedBy) {
+        throw new ApiError(404, "user_not_found", "The user who asked for this export is gone.");
       }
       const { access } = await resolve(user, row.layerId);
-      if (!access) throw new ApiError(404, "not_found", "The layer of this export is gone.");
+      if (!access) throw new ApiError(404, "layer_not_found", "The layer of this export is gone.");
       if (!access.ok) throw notAllowed();
       return deps.storage.presignGet(row.storageKey, {
         expiresIn: deps.settings.signedUrlTtlSeconds,
@@ -535,7 +540,11 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       if (!layer || !read || !access) throw layerNotFound(layerId);
       const build = layer.build;
       if (!isRasterExport(layer) || build?.format !== "cog") {
-        throw new ApiError(404, "no_cog", "Only a raster layer has a Cloud-Optimized GeoTIFF.");
+        throw new ApiError(
+          404,
+          "cog_not_found",
+          "Only a raster layer has a Cloud-Optimized GeoTIFF.",
+        );
       }
       if (!access.ok) throw notAllowed();
       return deps.storage.presignGet(build.storageKey, {
@@ -569,7 +578,11 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         found.status === "aborted" ||
         (await deps.storage.head(found.storageKey)) === null
       ) {
-        throw new ApiError(404, "no_original_file", "This layer has no original file to download.");
+        throw new ApiError(
+          404,
+          "original_file_not_found",
+          "This layer has no original file to download.",
+        );
       }
       return deps.storage.presignGet(found.storageKey, {
         expiresIn: deps.settings.signedUrlTtlSeconds,
