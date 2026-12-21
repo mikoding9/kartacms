@@ -80,7 +80,7 @@ services:
     ports:
       - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_POSTGRES_PORT:-5432}:5432
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d karta"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d karta"]
       interval: 5s
       timeout: 5s
       retries: 20

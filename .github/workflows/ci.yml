@@ -50,7 +50,7 @@ jobs:
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
             -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
             -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" karta-postgres
-          for _ in $(seq 1 60); do docker exec pg pg_isready -U postgres -d karta && break; sleep 1; done
+          for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d karta && break; sleep 1; done
       - name: Migrate the database the init script prepared
         run: pnpm --filter @karta/server db:migrate
         env:
@@ -141,7 +141,7 @@ jobs:
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
             -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
             -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" karta-postgres
-          for _ in $(seq 1 60); do docker exec pg pg_isready -U postgres -d karta && break; sleep 1; done
+          for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d karta && break; sleep 1; done
       - run: pnpm --filter @karta/server db:migrate
       - name: User tables to publish (created by the database owner)
         run: docker exec -i pg psql -v ON_ERROR_STOP=1 -U postgres -d karta < scripts/ogc-conformance-fixture.sql
