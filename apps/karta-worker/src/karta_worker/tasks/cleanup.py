@@ -4,15 +4,16 @@ Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
 
 1. **Superseded builds**: a build whose ``superseded_at`` is older than the
-   grace period and that no layer points at. Its file is deleted first, then
-   its row, each in a short step of its own; a file already gone is fine. A
-   deleted layer's builds are among these: karta-app supersedes them at the
+   grace period and that no layer points at. Its files (a raster build has
+   two, the COG and the tiles, D-102) are deleted first, then its row, each
+   in a short step of its own; a file already gone is fine. A deleted
+   layer's builds are among these: karta-app supersedes them at the
    deletion and their ``layer_id`` becomes null (D-081).
 2. **Orphaned files**: objects under ``builds/`` named
-   ``<layer id>/<build id>.pmtiles`` with no ``builds`` row (a build that
-   failed, was cancelled or crashed), once
-   their last-modified time is older than the grace period. Keys that do not
-   parse are logged and left alone.
+   ``<layer id>/<build id>.pmtiles`` or ``.tif`` with no ``builds`` row
+   (a build that failed, was cancelled or crashed), once their last-modified
+   time is older than the grace period. Keys that do not parse are logged and
+   left alone.
 3. **Exports** (D-100): an export whose ``expires_at`` has passed (deleting
    one through the API sets it to now), or whose layer or requester is gone
    (``layer_id`` or ``requested_by`` null), at once. Never one whose job is
@@ -69,7 +70,7 @@ DEFAULT_SIGNED_URL_TTL = 300
 _DURATION = re.compile(r"^(\d+)\s*([smhd]?)$")
 _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-_BUILD_KEY = re.compile(rf"^{re.escape(BUILDS_PREFIX)}({_UUID})/({_UUID})\.pmtiles$")
+_BUILD_KEY = re.compile(rf"^{re.escape(BUILDS_PREFIX)}({_UUID})/({_UUID})\.(?:pmtiles|tif)$")
 _EXPORT_KEY = re.compile(rf"^{re.escape(EXPORTS_PREFIX)}({_UUID})/[^/]+$")
 
 INSERT_JOB_SQL = """
@@ -77,7 +78,7 @@ INSERT INTO karta.jobs (id, type, status, payload, hatchet_run_id, started_at)
 VALUES (%s, %s, 'running', %s::jsonb, %s, now())
 """
 SUPERSEDED_SQL = """
-SELECT b.id, b.storage_key FROM karta.builds b
+SELECT b.id, b.storage_key, b.tiles_key FROM karta.builds b
 WHERE b.superseded_at IS NOT NULL
   AND b.superseded_at <= now() - make_interval(secs => %(grace)s)
   AND NOT EXISTS (SELECT 1 FROM karta.layers l WHERE l.current_build_id = b.id)
@@ -196,7 +197,7 @@ def parse_export_key(key: str) -> uuid.UUID | None:
 
 
 def parse_build_key(key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
-    """``builds/<layer id>/<build id>.pmtiles`` -> (layer id, build id), else None."""
+    """``builds/<layer id>/<build id>.pmtiles`` (or ``.tif``) -> (layer id, build id), else None."""
     match = _BUILD_KEY.match(key)
     if not match:
         return None
@@ -261,15 +262,17 @@ def cleanup(
     for row in rows:
         if not keep_going():
             return {**counts, "complete": False}
-        key = str(row["storage_key"])
-        size = _object_size(storage, key)
-        storage.delete(key)
+        keys = [str(k) for k in (row["storage_key"], row.get("tiles_key")) if k]
+        size = 0
+        for key in keys:
+            size += _object_size(storage, key)
+            storage.delete(key)
         with db.connect() as conn:
             deleted = conn.execute(DELETE_BUILD_SQL, (str(row["id"]),)).rowcount
         if deleted:
             counts["deleted_builds"] += 1
             counts["bytes"] += size
-            log.info("cleanup: deleted superseded build %s (%s)", row["id"], key)
+            log.info("cleanup: deleted superseded build %s (%s)", row["id"], ", ".join(keys))
 
     # 2. Orphaned files past the grace period.
     prefixes = [f"{BUILDS_PREFIX}{i}/" for i in layers] if layers is not None else [BUILDS_PREFIX]
@@ -278,14 +281,15 @@ def cleanup(
         if not keep_going():
             return {**counts, "complete": False}
         for batch in _batches(storage.list(prefix), 500):
-            candidates: dict[str, Any] = {}
+            # A raster build has two files, so candidates are grouped by build id.
+            candidates: dict[str, list[Any]] = {}
             for obj in batch:
                 parsed = parse_build_key(obj.key)
                 if parsed is None:
                     log.warning("cleanup: ignoring %s, not a build file name", obj.key)
                     continue
                 if obj.last_modified <= cutoff:
-                    candidates[str(parsed[1])] = obj
+                    candidates.setdefault(str(parsed[1]), []).append(obj)
             if not candidates:
                 continue
             with db.connect() as conn:
@@ -293,7 +297,7 @@ def cleanup(
                     str(r["id"])
                     for r in conn.execute(KNOWN_BUILDS_SQL, (list(candidates),)).fetchall()
                 }
-            for build_id, obj in candidates.items():
+            for build_id, objects in candidates.items():
                 if build_id in known:
                     continue
                 if not keep_going():
@@ -303,10 +307,11 @@ def cleanup(
                 with db.connect() as conn:
                     if conn.execute(KNOWN_BUILDS_SQL, ([build_id],)).fetchone() is not None:
                         continue
-                storage.delete(obj.key)
-                counts["deleted_orphans"] += 1
-                counts["bytes"] += obj.size
-                log.info("cleanup: deleted orphaned file %s", obj.key)
+                for obj in objects:
+                    storage.delete(obj.key)
+                    counts["deleted_orphans"] += 1
+                    counts["bytes"] += obj.size
+                    log.info("cleanup: deleted orphaned file %s", obj.key)
 
     if not _cleanup_exports(db, storage, counts, exports, keep_going, now() - grace):
         return {**counts, "complete": False}

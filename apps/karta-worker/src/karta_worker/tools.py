@@ -10,6 +10,8 @@ TOOLS: dict[str, list[str]] = {
     "ogr2ogr": ["--version"],
     "ogrinfo": ["--version"],
     "gdalinfo": ["--version"],
+    "gdal_translate": ["--version"],
+    "gdaladdo": ["--version"],
     "tippecanoe": ["--version"],
     "spreet": ["--version"],
     "build_pbf_glyphs": ["--version"],
@@ -18,6 +20,10 @@ TOOLS: dict[str, list[str]] = {
 # Vector drivers ingest needs (D-059): the four input formats and the output;
 # exports (D-097) also write CSV and KML.
 VECTOR_DRIVERS = ("GPKG", "GeoJSON", "FlatGeobuf", "ESRI Shapefile", "PostgreSQL", "CSV", "KML")
+# Raster drivers raster_build needs (D-102, D-106): the inputs and the outputs.
+RASTER_DRIVERS = ("GTiff", "COG", "JP2OpenJPEG", "HFA", "AAIGrid", "MBTiles", "PNG", "WEBP", "VRT")
+# The image's Python runs the value encoding (karta_worker.dem_encode).
+GDAL_PYTHON = "/usr/bin/python3"
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -48,6 +54,21 @@ def check() -> bool:
         present = driver in available
         ok = ok and present
         print(f"{'ok' if present else 'MISSING':7}  GDAL driver {driver}")
+
+    gdalinfo = shutil.which("gdalinfo")
+    raster_formats = _run([gdalinfo, "--formats"]).stdout if gdalinfo else ""
+    raster_available = {line.strip().split(" -", 1)[0] for line in raster_formats.splitlines()}
+    for driver in RASTER_DRIVERS:
+        present = driver in raster_available
+        ok = ok and present
+        print(f"{'ok' if present else 'MISSING':7}  GDAL raster driver {driver}")
+
+    try:
+        bindings = _run([GDAL_PYTHON, "-I", "-c", "import numpy, osgeo.gdal"]).returncode == 0
+    except OSError:
+        bindings = False
+    ok = ok and bindings
+    print(f"{'ok' if bindings else 'MISSING':7}  GDAL Python bindings and numpy ({GDAL_PYTHON})")
 
     # glyph_build refuses uploaded fonts named like a bundled one (D-064).
     try:
