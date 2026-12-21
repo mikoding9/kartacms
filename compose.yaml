@@ -34,6 +34,11 @@ x-karta-worker: &karta-worker
     # Published builds (D-078, D-081): the time limit of one build, how long a
     # replaced build's file is kept, and when the cleanup runs ("off" for never).
     KARTA_BUILD_TIMEOUT_SECONDS: ${KARTA_BUILD_TIMEOUT_SECONDS:-7200}
+    # Exports (D-100): the time limit and how many run at once.
+    KARTA_EXPORT_TIMEOUT_SECONDS: ${KARTA_EXPORT_TIMEOUT_SECONDS:-3600}
+    KARTA_EXPORT_CONCURRENCY: ${KARTA_EXPORT_CONCURRENCY:-2}
+    KARTA_EXPORT_MAX_FEATURES: ${KARTA_EXPORT_MAX_FEATURES:-1000000}
+    KARTA_EXPORT_MAX_BYTES: ${KARTA_EXPORT_MAX_BYTES:-2147483648}
     KARTA_BUILD_GRACE_PERIOD: ${KARTA_BUILD_GRACE_PERIOD:-24h}
     KARTA_CLEANUP_CRON: ${KARTA_CLEANUP_CRON:-0 * * * *}
     # karta-app's settings, for the worker's start-up check: the grace period
@@ -154,6 +159,8 @@ services:
       - ./apps/karta-worker/src:/app/apps/karta-worker/src:ro
       - ./packages/schemas/python/src:/app/packages/schemas/python/src:ro
       - ./packages/schemas/styles:/app/packages/schemas/styles:ro
+      # The shared row-rule fixtures, for the worker's rule tests (D-098).
+      - ./packages/schemas/rules:/app/packages/schemas/rules:ro
       # For `docker compose exec karta-worker-dev pytest ...` (GDAL tests).
       - ./apps/karta-worker/tests:/app/apps/karta-worker/tests:ro
 
@@ -205,6 +212,9 @@ services:
       KARTA_SIGNED_URL_TTL_SECONDS: ${KARTA_SIGNED_URL_TTL_SECONDS:-300}
       KARTA_PMTILES_CACHE_BYTES: ${KARTA_PMTILES_CACHE_BYTES:-67108864}
       KARTA_FEATURES_MAX_LIMIT: ${KARTA_FEATURES_MAX_LIMIT:-10000}
+      KARTA_EXPORT_TTL_HOURS: ${KARTA_EXPORT_TTL_HOURS:-168}
+      KARTA_EXPORT_MAX_FEATURES: ${KARTA_EXPORT_MAX_FEATURES:-1000000}
+      KARTA_EXPORT_MAX_BYTES: ${KARTA_EXPORT_MAX_BYTES:-2147483648}
       HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
       HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
       HATCHET_CLIENT_TLS_STRATEGY: none

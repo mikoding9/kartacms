@@ -20,6 +20,8 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
   - A **Refresh** button bumps the layer's revision after data was changed outside kartaCMS (D-042).
   - Switching a layer that has row rules to cached, or publishing it, asks for confirmation and fails closed (D-055, D-086). The dialog lists the affected roles: each loses access to the layer, unless the admin grants it whole-layer read in the same dialog. Making such a layer public removes its rules, after the same kind of confirmation. Only admins can do it.
   - While a layer is cached, published, public or being built, adding a row rule is disabled, with the reason shown.
+  - **Export** (D-097): format, coordinate system, an area, the Data tab's filters and the attributes, with an estimate against the limit. The Data tab's "Export these rows" opens it with its filters. Admins can also download an uploaded layer's original file (D-101).
+- **My exports** (every user): their exports with status, progress, size, features and expiry; Download, Cancel and Delete. Admins can show everyone's.
 
 ## Assets
 

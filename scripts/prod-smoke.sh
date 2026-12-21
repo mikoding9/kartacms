@@ -60,6 +60,11 @@
 #                         have KARTA_SECRETS_KEY set. Unset: skipped.
 #   SMOKE_REMOTE_BIND     Address the stub listens on (default 127.0.0.1; 0.0.0.0 when
 #                         kartaCMS runs in a container).
+#   SMOKE_EXPORTS         `true` (default) or `false`: with an upload check, export the
+#                         uploaded layer in every format (a filter, a box in Web Mercator),
+#                         download each file through its signed URL and check its first
+#                         bytes, and check that another user can't fetch it; the roles
+#                         check then exports as a user under a row rule (M11).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -92,6 +97,8 @@ smoke_cache="${SMOKE_CACHE:-true}"
 smoke_publish="${SMOKE_PUBLISH:-true}"
 smoke_roles="${SMOKE_ROLES:-true}"
 smoke_features="${SMOKE_FEATURES:-true}"
+smoke_exports="${SMOKE_EXPORTS:-true}"
+case "$smoke_exports" in true | false) ;; *) die "SMOKE_EXPORTS must be true or false" ;; esac
 case "$smoke_features" in true | false) ;; *) die "SMOKE_FEATURES must be true or false" ;; esac
 case "$smoke_roles" in true | false) ;; *) die "SMOKE_ROLES must be true or false" ;; esac
 case "$smoke_publish" in true | false) ;; *) die "SMOKE_PUBLISH must be true or false" ;; esac
@@ -179,6 +186,7 @@ sprite_set_id="" # the sprite set made by the asset checks
 sprite_set_slug=""
 upload_layers=() # layers made by the upload checks, deleted at the end if still there
 role_id=""        # the role made by the roles check
+export_ids=()     # exports made by the export check
 remote_layers=()  # layers made by the remote check
 stub_pid=""       # the stub tile server of the remote check
 user_id=""        # the user made by the roles check
@@ -206,6 +214,12 @@ cleanup() {
       "$app/api/sprite-sets/$sprite_set_id" || true
     echo "info  cleanup: attempted to delete the smoke-test sprite set"
   fi
+  for id in "${export_ids[@]+"${export_ids[@]}"}"; do
+    [[ -n "$id" ]] || continue
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/exports/$id" || true
+    echo "info  cleanup: attempted to delete export $id"
+  done
   for id in "${remote_layers[@]+"${remote_layers[@]}"}"; do
     [[ -n "$id" ]] || continue
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
@@ -667,6 +681,7 @@ PY
   [[ "$mode" == single && "$smoke_assets" == true ]] && style_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_maps" == true ]] && map_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_features" == true ]] && features_check "$layer" "$slug"
+  [[ "$mode" == single && "$smoke_exports" == true ]] && export_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_roles" == true ]] && roles_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_cache" == true ]] && cache_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_publish" == true ]] && publish_check "$layer" "$slug"
@@ -1178,6 +1193,113 @@ features_check() {
 
 # roles_check LAYER_ID SLUG: users, roles, permissions and row rules (M8). The
 # uploaded features carry n = 0..199; the row rule n < 10 keeps 10 of them.
+# --- Exports (M11) ----------------------------------------------------------------------
+# export_create JAR LAYER JSON: requests an export; prints its id, or nothing.
+export_create() {
+  local code
+  code="$(req POST "$app/api/layers/$2/exports" -b "$1" -H "Origin: $app" -H 'Content-Type: application/json' -d "$3")"
+  if [[ "$code" == 202 ]]; then
+    json 'd["export"]["id"]' || true
+  else
+    echo "HTTP $code $(json 'd.get("error", "")' || true)" >&2
+  fi
+}
+
+# export_wait JAR ID: waits up to 3 minutes; prints "<status> <featureCount>".
+export_wait() {
+  local code status=""
+  for _ in $(seq 1 90); do
+    code="$(req GET "$app/api/exports/$2" -b "$1")"
+    status="$(json 'd["export"]["status"]' || true)"
+    if [[ "$code" == 200 && "$status" != queued && "$status" != running ]]; then
+      echo "$status $(json 'd["export"]["featureCount"]' || true)"
+      return
+    fi
+    sleep 2
+  done
+  echo "timeout -"
+}
+
+# export_fetch JAR ID: follows the download redirect into $tmp/export-file; prints
+# "<api status> <storage status> <content-disposition>".
+export_fetch() {
+  local code location storage
+  code="$(req GET "$app/api/exports/$2/download" -b "$1")"
+  location="$(header location)"
+  if [[ "$code" != 302 || -z "$location" ]]; then
+    echo "$code - -"
+    return
+  fi
+  storage="$(curl -sS -o "$tmp/export-file" -D "$hdrs" -w '%{http_code}' --max-time 60 "$location" 2>/dev/null || echo 000)"
+  echo "$code $storage $(header content-disposition | tr -d ' ' | cut -c1-80)"
+}
+
+export_check() {
+  local layer="$1" code id result status count fetched magic
+  code="$(req POST "$app/api/layers/$layer/exports/estimate" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  if [[ "$code" == 200 && "$(json 'd["limit"] > 0' || true)" == true ]]; then
+    ok "exports: estimate answers ($(json 'd["estimated"]' || true) features, limit $(json 'd["limit"]' || true))"
+  else
+    fail "exports: estimate ($(why "$code"))"
+  fi
+  code="$(req POST "$app/api/layers/$layer/exports" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{"format":"zip"}')"
+  if [[ "$code" == 400 ]]; then
+    ok "exports: an unknown format is refused (400)"
+  else
+    fail "exports: unknown format answered HTTP $code"
+  fi
+
+  # format, request, expected count, magic bytes (python repr of the file's start)
+  local cases=(
+    'gpkg|{"format":"gpkg"}|200|SQLite format 3'
+    'geojson|{"format":"geojson","filters":[{"attribute":"n","op":"eq","value":"5"}]}|1|{'
+    'csv|{"format":"csv","crs":"EPSG:3857","area":{"bbox":[106.699,-6.301,106.7051,-6.2]}}|6|X,Y'
+    'shapefile|{"format":"shapefile"}|200|PK'
+    'flatgeobuf|{"format":"flatgeobuf"}|200|fgb'
+    'kml|{"format":"kml","attributes":["n"]}|200|<?xml'
+  )
+  # One at a time: a user may have at most 3 unfinished exports (D-100).
+  # Not "body": that names the response file every req writes.
+  local entry name request expected csv_id=""
+  for entry in "${cases[@]}"; do
+    IFS='|' read -r name request expected magic <<<"$entry"
+    id="$(export_create "$jar" "$layer" "$request")"
+    if [[ -z "$id" ]]; then
+      fail "exports: request a $name export"
+      continue
+    fi
+    export_ids+=("$id")
+    [[ "$name" == csv ]] && csv_id="$id"
+    read -r status count <<<"$(export_wait "$jar" "$id")"
+    if [[ "$status" != succeeded || "$count" != "$expected" ]]; then
+      fail "exports: $name finished $status with $count features, expected $expected ($(json 'd["export"].get("error")' || true))"
+      continue
+    fi
+    read -r code status fetched <<<"$(export_fetch "$jar" "$id")"
+    if [[ "$code" == 302 && "$status" == 200 && "$fetched" == *attachment* ]] \
+      && [[ "$(head -c "${#magic}" "$tmp/export-file")" == "$magic" ]]; then
+      ok "exports: $name with $count features, downloaded through a signed URL as an attachment"
+    else
+      fail "exports: $name download (API $code, storage $status, '$fetched', starts '$(head -c 12 "$tmp/export-file" | tr -cd '[:print:]')')"
+    fi
+  done
+  # The CSV in Web Mercator: x is in metres, not degrees.
+  if [[ -n "$csv_id" ]]; then
+    export_fetch "$jar" "$csv_id" >/dev/null
+    if [[ "$(python3 -I -c 'import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); print(len(r) == 6 and all(float(x["X"]) > 1e7 for x in r))' "$tmp/export-file" 2>/dev/null)" == True ]]; then
+      ok "exports: the CSV is in Web Mercator metres, 6 rows inside the box"
+    else
+      fail "exports: CSV coordinates or rows ($(head -c 120 "$tmp/export-file" | tr '\n' ' '))"
+    fi
+  fi
+  code="$(req GET "$app/api/exports" -b "$jar")"
+  if [[ "$code" == 200 && "$(json 'all(i in [e["id"] for e in d["exports"]] for i in a)' "${export_ids[@]}" || true)" == true ]]; then
+    ok "exports: My exports lists them"
+  else
+    fail "exports: list ($(why "$code"))"
+  fi
+}
+
 roles_check() {
   local layer="$1" slug="$2" code suffix link invite admin_token user_token
   local full narrowed whole r
@@ -1298,6 +1420,38 @@ roles_check() {
     else
       fail "row rules: items as the user ($(why "$code"))"
     fi
+  fi
+  if [[ "$smoke_exports" == true ]]; then
+    local uexport
+    code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
+      -H 'Content-Type: application/json' -d '{"rowFilter":{"attr":"n","op":"lt","value":10},"export":true}')"
+    uexport="$(export_create "$ujar" "$layer" '{"format":"geojson"}')"
+    [[ -n "$uexport" ]] && export_ids+=("$uexport")
+    read -r r narrowed <<<"$(export_wait "$ujar" "${uexport:-none}")"
+    if [[ "$code" == 200 && "$r" == succeeded && "$narrowed" == 10 ]]; then
+      ok "exports: the user's export holds only the 10 rows their row rule allows"
+    else
+      fail "exports: user export under a row rule (PUT HTTP $code, $r with $narrowed features)"
+    fi
+    read -r code r _ <<<"$(export_fetch "$ujar" "${uexport:-none}")"
+    local other
+    other="$(req GET "$app/api/exports/${export_ids[0]:-none}/download" -b "$ujar")"
+    if [[ "$code" == 302 && "$r" == 200 && "$other" == 404 ]]; then
+      ok "exports: the user downloads their own export but not the admin's (404)"
+    else
+      fail "exports: user downloads (own API $code storage $r, admin's HTTP $other)"
+    fi
+    for id in "${export_ids[@]+"${export_ids[@]}"}"; do
+      code="$(req DELETE "$app/api/exports/$id" -b "$jar" -H "Origin: $app")"
+      [[ "$code" == 204 ]] || fail "exports: delete $id (HTTP $code)"
+    done
+    code="$(req GET "$app/api/exports/${export_ids[0]:-none}/download" -b "$jar")"
+    if [[ "$code" == 410 || "$code" == 404 ]]; then
+      ok "exports: deleted exports can no longer be downloaded (HTTP $code); cleanup removes the files"
+    else
+      fail "exports: download after delete answered HTTP $code"
+    fi
+    export_ids=()
   fi
   read -r r whole <<<"$(tile_size "$admin_token" "$tile")"
   if [[ "$r" == 200 && "$whole" == "$full" ]]; then
