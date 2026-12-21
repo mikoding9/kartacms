@@ -146,9 +146,13 @@ Publish what integrators can call, generated from the code and shown in the pane
 
 One set of rules for error codes and response shapes on `/api` and `/pub` (D-111), applied everywhere before the API is promised stable.
 
+## Milestone 15: access-control review fixes
+
+A review of the access-control model (Milestone 8 and what builds on it) found no privilege escalation or SQL injection, and five smaller gaps, all fixed (D-113). Before it, switching a schedule off was made to stop it on Hatchet's side too (D-112).
+
 ## Then
 
-Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work.
+Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
 
 ## After version 1
 

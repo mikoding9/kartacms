@@ -2,7 +2,7 @@
 
 An open-source geospatial CMS for **publishing spatial data**. Register PostGIS tables or upload files, style them in the browser, arrange them into maps, and share those maps through standard APIs: OGC API – Tiles, OGC API – Features, and MapLibre styles.
 
-**Status:** version 0.1.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)). The API is not stable before 1.0.0.
+**Status:** version 0.1.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
 
 ## What it does
 
@@ -23,6 +23,7 @@ It runs as two containers of its own, `karta-app` (Hono server and the React adm
 - Deployment: [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md)
 - Decisions and their reasons: [`docs/decisions/decision-log.md`](docs/decisions/decision-log.md)
 - Roadmap: [`docs/roadmap.md`](docs/roadmap.md)
+- Status and known limitations: [`docs/status.md`](docs/status.md)
 - The API: `/docs/api` on a running instance, or the OpenAPI documents in [`apps/karta-app/server/openapi/`](apps/karta-app/server/openapi/)
 - Instructions for coding agents: [`AGENTS.md`](AGENTS.md)
 

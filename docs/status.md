@@ -1,0 +1,167 @@
+# Status
+
+What kartaCMS does today, what is known to be missing or limited, and what is out of scope. Release `0.1.0`, December 2026. The API is not stable before 1.0.0.
+
+The design and its reasons are in [`architecture/`](architecture/README.md) and the [decision log](decisions/decision-log.md); the plan is in the [roadmap](roadmap.md). This page is updated when a milestone ends.
+
+In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `apps/karta-app/web/src/` and `worker/` is `apps/karta-worker/src/karta_worker/`. Line numbers are as of 0.1.0.
+
+## Shipped
+
+**Milestone 1: one thin slice through the system** (D-001 to D-057: the design agreed before any code, plus M1's own decisions)
+- Monorepo, Compose stack with `dev` and `prod` profiles, database roles and the `karta` schema through migrations, email and password login with the first admin from the environment.
+- Register an existing PostGIS table as a layer and serve live vector tiles through OGC API Tiles, with short-lived tile tokens and the in-memory catalog cache.
+- The admin panel shows the layer over OpenFreeMap Liberty. The storage libraries (s3mini, obstore) were checked against RustFS.
+
+**Milestone 2: uploads and the worker** (D-058 to D-061)
+- Admins upload GeoPackage, GeoJSON, FlatGeobuf or zipped Shapefile straight to storage, single or multipart.
+- The worker loads the file into `karta_data` and registers a private live layer. Deleting the layer drops its table.
+- Jobs are recorded by kartaCMS and run on Hatchet. Activity › Jobs and Uploads show them, with retry and cancel.
+
+**Milestone 3: styles, sprites and glyphs** (D-062 to D-066)
+- Several MapLibre styles per layer, edited visually or as JSON with a live preview.
+- Icon sets built into sprite sheets, three bundled Noto Sans fonts, and uploaded fonts built into glyphs.
+- Styles, sprites and glyphs served on `/pub`; read-only styles on `/ogc` shaped like the OGC API Styles draft.
+
+**Milestone 4: maps, basemaps and the map editor** (D-067 to D-070)
+- Saved maps of several layers over a chosen basemap, with order, style, opacity, visibility and initial view.
+- Each map is served as one MapLibre style at `/pub/maps/{slug}/style.json`.
+- Basemaps can be added, checked and set as the default.
+
+**Milestone 5: sharing, API keys and the public viewer** (D-071 to D-073)
+- A map can be made public or shared with a map key; it opens in the viewer page at `/m/{slug}`, which can be embedded.
+- Personal and map API keys read tiles on `/ogc` and `/pub`, and can be exchanged for tile tokens.
+
+**Milestone 6: cached mode** (D-074 to D-076)
+- A layer's tiles can be cached in PostgreSQL and rebuilt after a maximum age.
+- Old tiles are purged by the worker, on change and on a schedule. The panel shows cache size and can empty it.
+
+**Milestone 7: published mode with PMTiles** (D-077 to D-081)
+- A vector layer can be published as a PMTiles build, served by range read, with signed download URLs.
+- Rebuild swaps a pointer; superseded builds are deleted after a grace period.
+
+**Milestone 8: users, roles and permissions, with row rules** (D-082 to D-086)
+- Admins invite users by link and give roles read access to layers, whole or narrowed by a row rule compiled into the tile SQL.
+- Non-admin users see what they may and make their own maps. Switching a layer with row rules to cached or published fails closed.
+
+**Milestone 9: the data service and OGC API Features** (D-087 to D-090)
+- Read-only features per layer on `/ogc` (Core, CRS, Queryables) and on `/api`, with paging, bbox, datetime and attribute filters, under the same access rules as tiles.
+- The Data tab on Layer detail. The OGC Features conformance suite passes.
+
+**Milestone 10: remote layers and the optional proxy** (D-091 to D-096)
+- Register raster XYZ, WMS, vector tile, TileJSON and PMTiles sources as layers, style them and use them in maps.
+- An optional proxy adds an encrypted secret and kartaCMS permissions, and refuses internal and private addresses.
+
+**Milestone 11: exports** (D-097 to D-101)
+- Export a layer to GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf or KML, in a chosen coordinate system, narrowed by area, rows and attributes.
+- A new `export` permission; files are made by the worker and fetched through signed URLs. Admins can download the original upload.
+
+**Milestone 12: raster layers** (D-102 to D-107)
+- Upload GeoTIFF, JPEG 2000, Erdas Imagine or ASCII grid rasters. The worker builds a Web Mercator COG and raster PMTiles.
+- Imagery is served as OGC map tiles; data rasters are coloured in the browser (colour relief, hillshade) with a value readout. The COG can be downloaded.
+
+**Milestone 13: API reference** (D-108 to D-110)
+- `/api/openapi.json` and `/pub/openapi.json` are generated from the routes and checked against real responses; `/ogc/api` is hand-written.
+- The `/docs/api` page in the panel (Scalar, nothing loaded from outside). One release version, `0.1.0`.
+
+**Milestone 14: API consistency** (D-111)
+- One set of error codes and response shapes on `/api` and `/pub`; every error has a stable code and a message.
+- One Layer shape in every response.
+
+**Milestone 15: access-control review fixes** (D-112, D-113)
+- Switching a schedule (`cleanup`, `tile_cache_sweep`) to `off` also removes it on Hatchet's side and cancels its waiting runs.
+- A map with an active map key is edited only by admins; an export is downloadable only under the access rule it was made with; callers under a row rule get no whole-table counts or extents; row-rule validation never throws; an unreadable layer looks missing when a map is saved.
+
+## Known limitations and open items
+
+Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
+
+### Data and processing
+
+- A column the table owner adds later never reaches tiles; there is no action to capture the columns again, and Refresh only bumps the revision. [`server/registry/layers.ts:506-523`]
+- For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
+- A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
+- Re-ingest (replacing an upload layer's data from a new file) is not built; the worker refuses it. [`worker/tasks/vector_ingest.py:458`; D-061; `packages/schemas/jobs/vector_ingest.schema.json:19`]
+- Vector upload formats are GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile only; KML and CSV with coordinates were left for later. [`worker/tasks/vector_ingest.py:61-67`]
+- Abandoned uploads (never completed, never aborted) are never swept; their multipart parts stay in storage. [D-060; `worker/tasks/cleanup.py:1-23` covers builds and exports only]
+- Original upload files are kept forever, even after their layer is deleted; there is no API to delete an upload. [D-060; `server/routes/uploads.ts` has no DELETE]
+- Deleted icons, sprite sets, fonts and superseded sprite and glyph sheets are "left for the cleanup task", but the cleanup task does not handle them, so they stay in storage. [`server/assets/sprites.ts:263, 393`; `server/assets/fonts.ts:171`; `worker/tasks/cleanup.py:1-23`]
+- A job whose Hatchet run is lost stays `queued` or `running` for ever. For exports this also means the row and any file are never cleaned up, because cleanup skips exports whose job is unfinished. [`worker/tasks/cleanup.py:102-106`; no reaper in `server/jobs/`]
+- In PMTiles builds only non-negative integer keys become feature ids, and ids above 2^53 lose precision. [`worker/tasks/vector_tile_build.py:28, 192`]
+- KML exports: readers skip placemarks without geometry. Timestamps in exports are written as UTC text (GeoPackage gets text fields). [`worker/tasks/export.py:625`]
+- One layer per export; a whole map in one file is not built. Remote layers cannot be exported. [D-097]
+- Raster exports are the build's COG only: no clipping, reprojection or other formats. [D-105]
+- Raster uploads refuse NetCDF, HDF and other subdatasets. [D-106]
+- COG by URL (and raster import by URL) is deferred, because GDAL's `/vsicurl/` would bypass the outbound guard. [D-106]
+- MapLibre's hillshade has no notion of nodata, so it draws a false cliff along nodata edges. [D-107]
+- No scheduled rebuilds of published layers; a rebuild is started by hand.
+- The tile cache has no global size limit, no eviction and no seeding of a zoom range. [D-075]
+- Remote and raster layers have no cached mode. [D-074]
+
+### Serving and APIs
+
+- Tile matrix set limits are advertised from the stored extent but only the zoom range is enforced; a tile outside the extent at a valid zoom answers 204, not 404. [`server/routes/ogc.ts:536-545`]
+- The OGC API Tiles test suite has not been run against an imagery raster; the conformance fixture has no raster. [`scripts/ogc-conformance.sh`, `scripts/ogc-conformance-fixture.sql`]
+- The OGC Features test suite (ETS 1.9) runs no datetime tests, because it reads `extent.temporal` in an old draft shape; datetime was checked by hand. Part 3 (Queryables) is not covered by the suite. [`scripts/ogc-conformance.sh:54-56`]
+- CQL2 filtering (Features Part 3 Filter) is not supported; only equality on queryables. [D-088]
+- `epsgUri` advertises every SRID as an EPSG code, so a layer in a custom SRID is announced wrongly. [`server/data/crs.ts:16-18`]
+- Layers without a feature id page by offset (capped at 100,000), in the table's physical order, which is not guaranteed stable on large tables. [`server/data/query.ts:42-43`]
+- A remote PMTiles file changed upstream is re-read only after an edit or within 10 minutes; there is no ETag check on range reads. [`server/remote/pmtiles-source.ts:39`]
+- After the operator re-points an allowlisted host name, pooled proxy sockets may keep the old address for up to 30 s idle. [`server/net/safe-fetch.ts:558`]
+- `POST /api/layers/:id/refresh` bumps the revision of remote layers too, which is harmless but pointless. [`server/registry/layers.ts:506-523`]
+- Unexpected errors (500) are Hono's plain text, not the JSON `{error, message}` body. [`server/errors.ts:22` rethrows]
+- An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
+- `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
+- `GET /api/roles/:id/permissions` doesn't mark rules that no longer fit the layer (for example after a column is dropped); the tile path denies them, but the panel shows them as normal. [`server/permissions/service.ts:136-155`]
+- An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
+- Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
+- Maps cannot be shared with roles, only made public or shared with a key.
+- API keys work on the tile path and the tile-token exchange only, not on the rest of `/api`; a personal key cannot request an export. [`server/routes/api.ts:96`]
+- kartaCMS sends no email: invite and reset links are copied and sent by the admin. [D-082]
+- Uploaded fonts cannot be used with a vector basemap, which brings its own glyphs. [D-028; roadmap "After version 1"]
+- Published files are served through the tile route; styles don't read the PMTiles file directly. [D-079]
+- No map thumbnails. [D-069]
+- Client SDKs are not part of version 1. [D-110]
+- A deployment with no internet access serves layers without the default OpenFreeMap basemap.
+
+### Admin panel
+
+- The browser's Back button doesn't trigger the unsaved-changes warning (wouter has no navigation blocker); in-app links and tab close do. [`web/ui/useUnsavedChangesGuard.tsx:6-8`]
+- Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]
+- The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. [`web/layers/RemoteSections.tsx:229, 238`]
+- The Data tab outlines a row's bounding box on the preview, not its geometry. [`web/layers/DataTab.tsx:6, 98, 118`]
+- Timestamp values in the row-rule builder carry no time zone (`datetime-local`). [`web/permissions/RuleBuilder.tsx:309-317`]
+- Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
+- The export box map's drawing is not covered by tests (MapLibre in jsdom).
+- My exports hides Download when an export can no longer be fetched, without saying why (a lost permission, or a changed access rule).
+- The panel polls job status while a job is active; no server-sent events. [D-061]
+
+### Operations and deployment
+
+- The Compose setup gives the app and worker RustFS's root credentials; a key limited to the bucket prefix would be safer. [`compose.yaml:92-93` with `.env.example:136`]
+- Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]
+- No container images are published to a registry; operators build them from source. The Images workflow only builds and checks. [`.github/workflows/images.yml`]
+- No documented backup, restore or upgrade procedure. [`docs/architecture/05-deployment.md`]
+- Database passwords in `.env` take effect only when the Postgres volume is first created.
+- The OGC conformance images are amd64-only; on arm64 they run under emulation. [`scripts/ogc-conformance.sh:62, 120`]
+- Concurrent changes can each record a tile-cache purge or publish job (check-then-insert); the effect is one extra run.
+
+### Security hardening
+
+- No Content Security Policy on the app site; MapLibre needs workers and `blob:` URLs, which a policy must allow. [`deploy/caddy/Caddyfile:36`; `docs/architecture/05-deployment.md:45`; `SECURITY.md`]
+- No rate limiting in kartaCMS itself (sign-in included); a deployment relies on what sits in front of it. [`SECURITY.md:34`; no `rateLimit` in `server/auth/auth.ts`]
+- A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. [D-044]
+- A key placed in a basemap URL is sent to every viewer's browser. [D-070]
+
+### Project
+
+- CI has not run on GitHub yet: every job has only been checked locally. [`.github/workflows/ci.yml`]
+- The CLA bot is configured (`.github/workflows/cla.yml`, pointing at `CLA.md`) but has never run; it needs the GitHub repository and its `cla-signatures` branch.
+- The API is not stable before 1.0.0. [`README.md:5`; D-110]
+- No changelog yet.
+
+## Out of scope for version 1
+
+- Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": geometry editing in the browser, writing to user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, OAuth/OIDC login, SLD import and export.
+- The [roadmap](roadmap.md)'s "After version 1" and "Far future, not planned" sections.
+- Deferred in the decision log: the `write` permission action ([D-051](decisions/decision-log.md#d-051)), CQL2 filtering ([D-088](decisions/decision-log.md#d-088)), client SDKs ([D-110](decisions/decision-log.md#d-110)).

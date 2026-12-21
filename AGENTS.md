@@ -2,7 +2,7 @@
 
 kartaCMS is an open-source geospatial CMS. Version 1 is about **publishing spatial data**: register or upload data, style it, arrange it into maps, and share those maps through standard APIs.
 
-Read `docs/architecture/README.md` before making structural changes, and `docs/decisions/decision-log.md` before reversing anything that looks deliberate. The design was agreed before any code was written; these documents are the source of truth until the code says otherwise.
+Read `docs/architecture/README.md` before making structural changes, and `docs/decisions/decision-log.md` before reversing anything that looks deliberate. The design was agreed before any code was written; these documents are the source of truth until the code says otherwise. `docs/status.md` lists what shipped per milestone and the known limitations; update it when a milestone ends.
 
 ## Shape of the system
 
