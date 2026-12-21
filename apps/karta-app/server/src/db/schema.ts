@@ -13,11 +13,13 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   doublePrecision,
   index,
   integer,
   jsonb,
   pgSchema,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -154,6 +156,64 @@ export const basemaps = karta.table(
     uniqueIndex("basemaps_name_key").on(t.name),
     // At most one default; that one always exists is enforced by the app (D-031).
     uniqueIndex("basemaps_one_default").on(t.isDefault).where(sql`${t.isDefault}`),
+  ],
+);
+
+// --- Maps (D-026, D-067, D-068) -------------------------------------------------
+
+/** The saved initial view of a map; absent means "fit to the layers" (D-068). */
+export interface MapView {
+  center: [number, number];
+  zoom: number;
+  bearing: number;
+  pitch: number;
+}
+
+export const maps = karta.table(
+  "maps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // In URLs: /pub/maps/<slug>/style.json. Editable; no redirects (D-069).
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    ownerId: uuid("owner_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    // Null: the instance default basemap, unless noBasemap (D-068).
+    basemapId: uuid("basemap_id").references(() => basemaps.id, { onDelete: "set null" }),
+    noBasemap: boolean("no_basemap").notNull().default(false),
+    // Only private until sharing arrives (D-067).
+    visibility: visibility("visibility").notNull().default("private"),
+    view: jsonb("view").$type<MapView>(),
+    // Bumped by every save; a save names the revision it started from (D-069).
+    revision: integer("revision").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex("maps_slug_key").on(t.slug)],
+);
+
+export const mapLayers = karta.table(
+  "map_layers",
+  {
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => maps.id, { onDelete: "cascade" }),
+    // A layer at most once per map (D-068); deleting a layer removes it from its maps.
+    layerId: uuid("layer_id")
+      .notNull()
+      .references(() => layers.id, { onDelete: "cascade" }),
+    // Null: the layer's default style. Deleting the style falls back to it.
+    styleId: uuid("style_id").references(() => styles.id, { onDelete: "set null" }),
+    // 0 is drawn first (bottom).
+    position: integer("position").notNull(),
+    visible: boolean("visible").notNull().default(true),
+    opacity: doublePrecision("opacity").notNull().default(1),
+  },
+  (t) => [
+    primaryKey({ columns: [t.mapId, t.layerId] }),
+    uniqueIndex("map_layers_position_key").on(t.mapId, t.position),
+    index("map_layers_layer_id_idx").on(t.layerId),
+    index("map_layers_style_id_idx").on(t.styleId),
+    check("map_layers_opacity_range", sql`${t.opacity} >= 0 and ${t.opacity} <= 1`),
   ],
 );
 
