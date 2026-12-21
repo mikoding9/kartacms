@@ -21,7 +21,7 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 | `users`, `sessions`, `accounts`, `verifications` | Managed by better-auth (D-045); the exact table set follows its schema and plugins. `users` adds kartaCMS's own columns: role_id → roles, status |
 | `roles` | id, name, is_admin |
 | `permissions` | id, role_id → roles, layer_id → layers, action (read, export; write is reserved for after version 1, D-051), row_filter (JSONB, live mode only) |
-| `api_keys` | id, user_id → users, key_hash, scopes (may name a map), expires_at. Provided by better-auth's API-key plugin if it fits D-044 |
+| `api_keys` | id, name, kind (map, personal), map_id → maps (map keys), user_id → users (who made it; a personal key reads as this user), prefix, key_hash (SHA-256 of the whole key), expires_at, revoked_at. kartaCMS's own table, resolved from the catalog cache (D-072) |
 
 - One role per user, as in Directus. Roles are the application-level groups; there are no separate teams in version 1.
 - The first admin is created at first start from env variables, only if no user exists.
@@ -49,7 +49,7 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 
 | Table | Key columns |
 |---|---|
-| `maps` | id, slug (unique), title, description, owner_id → users, basemap_id → basemaps (empty: the instance default), no_basemap, visibility (public, private; private by default, and only private until sharing, D-067), view (centre, zoom, bearing, pitch; empty: fit to the layers), revision (for whole-map saves, D-069) |
+| `maps` | id, slug (unique), title, description, owner_id → users, basemap_id → basemaps (empty: the instance default), no_basemap, visibility (public, private; private by default; a public map's layers are readable through it, D-071), view (centre, zoom, bearing, pitch; empty: fit to the layers), revision (for whole-map saves, D-069) |
 | `map_layers` | map_id → maps, layer_id → layers (a layer at most once per map), style_id → styles (empty: the layer's default), position, visible, opacity (D-068) |
 | `basemaps` | id, name, type (vector style, raster tiles), url, attribution, is_default |
 

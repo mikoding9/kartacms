@@ -49,9 +49,19 @@ Compose layers into saved maps over a chosen basemap, and serve each map as one 
 5. Admin panel: the Maps home screen, the map editor with live preview, and Settings › Basemaps.
 6. CI and the prod smoke test cover maps.
 
+## Milestone 5: sharing, API keys and the public viewer
+
+Share a map publicly or by key, open it in a viewer page, and read tiles with API keys (D-071 to D-073). Role permissions for non-admin roles come later.
+
+1. API keys in the schema and the catalog cache; maps may be public.
+2. The keys API, and the tile-token exchange with a key.
+3. The tile path: requests through a map (`?map=`), keys on `/ogc` and `/pub`.
+4. The viewer page at `/m/{slug}`.
+5. Admin panel: the Share dialog, badges on the Maps home, Access › API keys.
+6. CI and the prod smoke test cover sharing.
+
 ## Then, in rough order
 
-- Sharing, API keys (including on the tile path) and the public viewer.
 - The cached mode with its maximum age, and the purge task.
 - Published mode: PMTiles builds, COG, signed URLs, cleanup with its grace period (D-052). Dropping row rules on the switch to cached or published, failing closed (D-043, D-055).
 - Remote layers and the optional proxy.

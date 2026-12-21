@@ -458,3 +458,36 @@ Reason: one save means a map is never seen half-edited, and two admins cannot si
 - A URL that carries a provider key is stored as given. The form says plainly that the key reaches every map viewer's browser, as it must for the browser to fetch tiles; limiting the key, for example by referrer, is done at the provider. Basemaps through the proxy can come with remote layers.
 
 Reason: a basemap key cannot be kept secret from the browsers that use it, so kartaCMS does not pretend to.
+
+## Decisions from the Milestone 5 plan
+
+<a id="d-071"></a>
+**D-071. A tile request names the map it comes through with `?map=<slug>`. Refines [D-026](#d-026) and [D-044](#d-044).**
+- Assembled map styles add `?map=<slug>` to their tile and layer-style URLs. The tile path then allows a layer when it belongs to that map (from the cached membership) and the map is public or the credential names it.
+- Public maps need no token (D-044 item 8). Without `?map=`, a private layer stays private: in direct tile requests and in `/ogc` collection lists.
+- Making a map with private layers public is allowed. The admin panel first lists those layers, which become readable through the map at every zoom, and asks for confirmation.
+- Tiles read through a public map are `Cache-Control: public, no-cache`; through a key or token, `private, no-cache`. Both still revalidate by ETag ([D-042](#d-042)).
+- Sharing is an admin action until roles and permissions arrive ([D-067](#d-067)).
+
+Reason: the map has to travel with the request for permission to follow it, and a query parameter keeps public maps free of any exchange.
+
+<a id="d-072"></a>
+**D-072. API keys live in kartaCMS's own table, as map keys and personal keys. Supersedes the "better-auth's API-key plugin if it fits" note in `06-data-model.md`.**
+- A **map key** reads one map's layers, through the map or directly. A **personal key** reads what its owner's role can read, for QGIS and scripts; until role permissions arrive, only admins make them, for themselves.
+- Keys are read-only. On `/api` a key is accepted only by the tile-token exchange.
+- A key looks like `karta_<prefix>_<secret>`. Only the SHA-256 of the whole key is stored, with the prefix for lists and logs. The secret is shown once.
+- Keys are resolved from the in-memory catalog (hash → grants). Revoking sends NOTIFY, so a key stops working within seconds, and within the cache TTL at worst. A tile token already issued lives out its few minutes.
+- The expiry is optional and chosen at creation. There is no "last used": recording it would write to the database on the tile path (rule 2).
+- Clients send a key as `Authorization: Bearer`, or as `?api_key=` when they cannot set headers.
+
+Reason: better-auth's plugin looks keys up and counts usage in the database on every request. A long random secret needs only a plain hash.
+
+<a id="d-073"></a>
+**D-073. The shared map viewer is a separate small page at `/m/{slug}`. Extends [D-032](#d-032).**
+- It is a second entry of the web package, without the admin code. `karta-app` serves it at `/m/*`, as part of the SPA fallback.
+- A key-shared link carries the key in the fragment, `/m/{slug}#key=…`, so it never reaches server logs or the `Referer` header. The viewer exchanges it for a short-lived map token and refreshes it.
+- It shows the map, the title and description, a layer switcher from `karta:layers`, attribution, a feature popup, and zoom and fit controls. No search, measuring or printing in version 1.
+- An unknown map, a private one without a key, and a revoked or expired key all show the same "not available" page.
+- Only the viewer may be framed by other sites; the share dialog offers an `<iframe>` snippet. The admin SPA sends `frame-ancestors 'none'`.
+
+Reason: a viewer for anyone should be light and carry nothing of the admin panel, and a key must not leak through logs.
