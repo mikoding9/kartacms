@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, isNotNull, isNull } from "drizzle-orm";
 import pg from "pg";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -48,6 +48,7 @@ export interface CachedMap {
   id: string;
   slug: string;
   title: string;
+  description: string | null;
   /** Null: the instance default, unless noBasemap. */
   basemapId: string | null;
   noBasemap: boolean;
@@ -55,6 +56,24 @@ export interface CachedMap {
   /** Null: fit to the layers. */
   view: schema.MapView | null;
   layers: readonly CachedMapLayer[];
+}
+
+/**
+ * An API key that is not revoked (D-072), with its user's admin flag and status
+ * from the same load, so the tile path resolves keys without a lookup (D-044).
+ */
+export interface CachedApiKey {
+  id: string;
+  kind: "map" | "personal";
+  /** Map keys only. */
+  mapId: string | null;
+  /** Null once the user is deleted: a personal key then reads nothing. */
+  userId: string | null;
+  userIsAdmin: boolean;
+  userActive: boolean;
+  expiresAt: Date | null;
+  /** Always null here: revoked keys are left out of the snapshot. */
+  revokedAt: Date | null;
 }
 
 export interface CatalogSnapshot {
@@ -72,6 +91,8 @@ export interface CatalogSnapshot {
   fonts: readonly CachedFont[];
   mapsById: ReadonlyMap<string, CachedMap>;
   mapsBySlug: ReadonlyMap<string, CachedMap>;
+  /** Keys that are not revoked, by the hex SHA-256 of the whole key (D-072). */
+  apiKeysByHash: ReadonlyMap<string, CachedApiKey>;
 }
 
 /** Reads the whole catalog. It is small: one row per layer, role and map. */
@@ -152,6 +173,7 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
       id: schema.maps.id,
       slug: schema.maps.slug,
       title: schema.maps.title,
+      description: schema.maps.description,
       basemapId: schema.maps.basemapId,
       noBasemap: schema.maps.noBasemap,
       visibility: schema.maps.visibility,
@@ -175,7 +197,30 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
     layersOfMap.set(mapId, list);
   }
   const maps: CachedMap[] = mapRows.map((m) => ({ ...m, layers: layersOfMap.get(m.id) ?? [] }));
+  const keyRows = await db
+    .select({
+      id: schema.apiKeys.id,
+      kind: schema.apiKeys.kind,
+      mapId: schema.apiKeys.mapId,
+      userId: schema.apiKeys.userId,
+      keyHash: schema.apiKeys.keyHash,
+      userStatus: schema.users.status,
+      roleIsAdmin: schema.roles.isAdmin,
+      expiresAt: schema.apiKeys.expiresAt,
+      revokedAt: schema.apiKeys.revokedAt,
+    })
+    .from(schema.apiKeys)
+    .leftJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
+    .leftJoin(schema.roles, eq(schema.roles.id, schema.users.roleId))
+    .where(isNull(schema.apiKeys.revokedAt));
+  const apiKeysByHash = new Map<string, CachedApiKey>(
+    keyRows.map(({ keyHash, userStatus, roleIsAdmin, ...k }) => [
+      keyHash,
+      { ...k, userIsAdmin: roleIsAdmin === true, userActive: userStatus === "active" },
+    ]),
+  );
   return {
+    apiKeysByHash,
     mapsById: new Map(maps.map((m) => [m.id, m])),
     mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
     layersById: new Map(rows.map((l) => [l.id, l])),

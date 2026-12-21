@@ -8,8 +8,15 @@ import type { Storage } from "../storage/types.js";
 import { assembleStyle, ourLayerId } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
 import type { Basemap, BasemapStyleCache, BaseStyle, StyledLayer } from "../styles/types.js";
-import { canReadLayer, canReadMap, tileCacheControl } from "../tiles/access.js";
-import type { TileTokenService } from "../tiles/types.js";
+import {
+  canReadLayer,
+  canReadMap,
+  isPublicRead,
+  mapFromQuery,
+  tileCacheControl,
+} from "../tiles/access.js";
+import { credentialQuery } from "../tiles/query.js";
+import type { TileAuthResult, TileCaller, TileTokenService } from "../tiles/types.js";
 
 export interface PubDeps {
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
@@ -102,14 +109,20 @@ export function pubRoutes(deps: PubDeps): Hono {
   }
 
   /**
-   * A layer's tile URL. A token that came in the query string goes into it, so
-   * the map client keeps sending it; a header token is the client's to add (D-044).
+   * A layer's tile URL. `query` names the map the tiles are read through
+   * (D-071) and repeats credentials that came in the query string, so the map
+   * client keeps sending them; a header credential is the client's to add (D-044).
    */
-  function tilesUrl(layer: CachedLayer, token: string | undefined): string {
-    return (
-      `${deps.ogcBaseUrl}/collections/${encodeURIComponent(layer.slug)}/tiles/WebMercatorQuad/{z}/{y}/{x}` +
-      (token ? `?token=${encodeURIComponent(token)}` : "")
-    );
+  function tilesUrl(layer: CachedLayer, query: string): string {
+    return `${deps.ogcBaseUrl}/collections/${encodeURIComponent(layer.slug)}/tiles/WebMercatorQuad/{z}/{y}/{x}${query}`;
+  }
+
+  /** The caller, or a 401 response for a bad token or key. */
+  async function caller(c: Context): Promise<TileCaller | Response> {
+    const auth: TileAuthResult = await deps.tokens.authenticate(c.req.raw);
+    if (auth.ok) return auth.caller;
+    c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
+    return c.json({ error: auth.error }, 401);
   }
 
   /** The style document with a strong ETag, or 304 when the client has it. */
@@ -134,15 +147,16 @@ export function pubRoutes(deps: PubDeps): Hono {
    * fetched is left out rather than failing the style (metadata says so).
    */
   pub.get("/layers/:slug/style.json", async (c) => {
-    const auth = await deps.tokens.authenticate(c.req.raw);
-    if (!auth.ok) {
-      c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
-      return c.json({ error: auth.error }, 401);
-    }
+    const who = await caller(c);
+    if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
+    // `?map=<slug>`: the layer is read through that map (D-071).
+    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
     // Unknown and unreadable look the same, so private layers do not leak.
-    if (!layer || !canReadLayer(auth.caller, layer)) return c.json({ error: "not_found" }, 404);
+    if (!layer || !canReadLayer(who, layer, via, snapshot.mapsById)) {
+      return c.json({ error: "not_found" }, 404);
+    }
 
     const styleId = c.req.query("style");
     let spec = snapshot.defaultStyles.get(layer.id);
@@ -166,33 +180,34 @@ export function pubRoutes(deps: PubDeps): Hono {
     const style = assembleStyle({
       name: layer.title,
       base: await baseStyle(basemap),
-      layers: [{ layer, spec, tilesUrl: tilesUrl(layer, c.req.query("token")) }],
+      layers: [
+        { layer, spec, tilesUrl: tilesUrl(layer, credentialQuery(new URL(c.req.url), via?.slug)) },
+      ],
       assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
     });
     // A style edit changes the document, not the layer revision (D-062): clients
     // revalidate, and the ETag keeps that cheap.
-    c.header("Cache-Control", tileCacheControl(layer));
-    if (layer.visibility !== "public") c.header("Vary", "Authorization");
+    c.header("Cache-Control", tileCacheControl(layer, via));
+    if (!isPublicRead(layer, via)) c.header("Vary", "Authorization");
     return styleResponse(c, style);
   });
 
   /**
    * The assembled style of a saved map (D-068): its basemap, then its layers
    * in order with their chosen styles, visibility and opacity, and its saved
-   * view (or a fit to the layers). Same credentials as the layer style; maps
-   * are private in Milestone 4, so only an admin token reads one (D-067).
-   * `?basemap=<id>|none` overrides the map's basemap, for the editor.
+   * view (or a fit to the layers). A public map is anyone's; a private one
+   * needs an admin token, a token or key for the map, or an admin's personal
+   * key (D-071, D-072). Every tile URL carries `?map=<slug>`, so the tiles are
+   * read through the map. `?basemap=<id>|none` overrides the map's basemap,
+   * for the editor.
    */
   pub.get("/maps/:slug/style.json", async (c) => {
-    const auth = await deps.tokens.authenticate(c.req.raw);
-    if (!auth.ok) {
-      c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
-      return c.json({ error: auth.error }, 401);
-    }
+    const who = await caller(c);
+    if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     const map = snapshot.mapsBySlug.get(c.req.param("slug"));
     // Unknown and unreadable look the same, so private maps do not leak.
-    if (!map || !canReadMap(auth.caller, map)) return c.json({ error: "not_found" }, 404);
+    if (!map || !canReadMap(who, map)) return c.json({ error: "not_found" }, 404);
 
     const requested = c.req.query("basemap");
     const instanceDefault = snapshot.basemaps.find((b) => b.isDefault);
@@ -208,16 +223,16 @@ export function pubRoutes(deps: PubDeps): Hono {
         instanceDefault;
     }
 
-    const token = c.req.query("token");
+    const query = credentialQuery(new URL(c.req.url), map.slug);
     const layers: StyledLayer[] = [];
     for (const ml of map.layers) {
       const layer = snapshot.layersById.get(ml.layerId);
       // Not served (raster, gone) or not readable by this caller: left out.
-      if (layer?.kind !== "vector" || !canReadLayer(auth.caller, layer)) continue;
+      if (layer?.kind !== "vector" || !canReadLayer(who, layer, map, snapshot.mapsById)) continue;
       layers.push({
         layer,
         spec: layerSpec(snapshot, layer, ml.styleId),
-        tilesUrl: tilesUrl(layer, token),
+        tilesUrl: tilesUrl(layer, query),
         visible: ml.visible,
         opacity: ml.opacity,
       });
@@ -231,6 +246,9 @@ export function pubRoutes(deps: PubDeps): Hono {
       view: map.view,
       metadata: {
         "karta:map": map.id,
+        "karta:mapSlug": map.slug,
+        "karta:description": map.description,
+        "karta:visibility": map.visibility,
         // For a viewer's layer switcher: which style layers make up each map layer.
         "karta:layers": layers.map(({ layer, spec, visible, opacity }) => ({
           layerId: layer.id,
@@ -242,8 +260,12 @@ export function pubRoutes(deps: PubDeps): Hono {
         })),
       },
     });
-    c.header("Cache-Control", "private, no-cache");
-    c.header("Vary", "Authorization");
+    // A public map's style is the same for everyone who may read it (D-071).
+    if (map.visibility === "public") c.header("Cache-Control", "public, no-cache");
+    else {
+      c.header("Cache-Control", "private, no-cache");
+      c.header("Vary", "Authorization");
+    }
     return styleResponse(c, style);
   });
 

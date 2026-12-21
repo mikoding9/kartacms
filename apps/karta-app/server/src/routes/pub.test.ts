@@ -345,6 +345,7 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
     id: "map-1",
     slug: "city",
     title: "City",
+    description: null,
     basemapId: null,
     noBasemap: false,
     visibility: "private",
@@ -380,10 +381,18 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
       paint: { "icon-opacity": 0.5, "text-opacity": 0.5 },
     });
     expect(style?.sources["karta:secret"]).toMatchObject({
-      tiles: [`${OGC}/collections/secret/tiles/WebMercatorQuad/{z}/{y}/{x}?token=${token}`],
+      tiles: [
+        `${OGC}/collections/secret/tiles/WebMercatorQuad/{z}/{y}/{x}?map=city&token=${token}`,
+      ],
+    });
+    expect(style?.sources["karta:parks"]).toMatchObject({
+      tiles: [`${OGC}/collections/parks/tiles/WebMercatorQuad/{z}/{y}/{x}?map=city&token=${token}`],
     });
     expect(style?.metadata).toMatchObject({
       "karta:map": "map-1",
+      "karta:mapSlug": "city",
+      "karta:description": null,
+      "karta:visibility": "private",
       "karta:basemap": liberty.id,
       "karta:basemapStatus": "ok",
       "karta:layers": [

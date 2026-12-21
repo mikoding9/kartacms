@@ -64,6 +64,7 @@ function make() {
       fonts,
       maps: unusedService(),
       basemaps: unusedService(),
+      apiKeys: unusedService(),
     }),
   );
   return app;

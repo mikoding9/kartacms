@@ -9,7 +9,16 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 export const CATALOG_CHANNEL = "karta_catalog";
 
 export interface CatalogChange {
-  entity: "layer" | "style" | "basemap" | "permission" | "map" | "api_key" | "sprite_set" | "font";
+  entity:
+    | "layer"
+    | "style"
+    | "basemap"
+    | "permission"
+    | "map"
+    | "api_key"
+    | "user"
+    | "sprite_set"
+    | "font";
   id: string;
   action: "insert" | "update" | "delete";
 }

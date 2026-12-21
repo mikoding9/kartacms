@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { basePath } from "hono/route";
-import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
 import { conformance, landingPage, tileMatrixSets } from "../ogc/landing.js";
 import { MEDIA } from "../ogc/links.js";
 import { openApiDocument } from "../ogc/openapi.js";
@@ -17,14 +17,18 @@ import {
 import { MAX_TILE_MATRIX, WEB_MERCATOR_QUAD_ID, webMercatorQuad } from "../ogc/tms.js";
 import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
-import { canReadLayer, tileCacheControl } from "../tiles/access.js";
+import { canReadLayer, isPublicRead, mapFromQuery, tileCacheControl } from "../tiles/access.js";
+import { credentialQuery } from "../tiles/query.js";
 import type { TileCaller, TileCatalog, TileEngine, TileTokenService } from "../tiles/types.js";
 
 /** The catalog parts the styles need beside the tile path's. */
 export interface OgcCatalog {
   layerBySlug: TileCatalog["layerBySlug"];
   current(): Promise<
-    Pick<CatalogSnapshot, "layersBySlug" | "stylesByLayer" | "spriteSets" | "fonts">
+    Pick<
+      CatalogSnapshot,
+      "layersBySlug" | "stylesByLayer" | "spriteSets" | "fonts" | "mapsById" | "mapsBySlug"
+    >
   >;
 }
 
@@ -91,8 +95,9 @@ function pathInteger(s: string): number | undefined {
  * `/ogc`: only what the OGC standards define (D-053). OGC API - Tiles Part 1
  * (OGC 20-057) over the layers in the catalog cache, with TileJSON beside the
  * tileset metadata. Catalog data comes only from the in-memory cache and the
- * caller only from the token's signature and expiry: no database round trip
- * besides the tile itself (rule 2, D-044).
+ * caller only from the token's signature and expiry or the cached API key: no
+ * database round trip besides the tile itself (rule 2, D-044). `?map=<slug>`
+ * on a collection's routes names the map the request comes through (D-071).
  */
 export function ogcRoutes(deps: OgcDeps): Hono {
   const base = deps.baseUrl.replace(/\/+$/, "");
@@ -135,7 +140,11 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     const auth = await deps.tokens.authenticate(c.req.raw);
     if (auth.ok) return auth.caller;
     const description =
-      auth.error === "expired_token" ? "The token has expired." : "The token is not valid.";
+      auth.error === "expired_token"
+        ? "The token has expired."
+        : auth.error === "invalid_key"
+          ? "The API key is not valid."
+          : "The token is not valid.";
     c.header(
       "WWW-Authenticate",
       `Bearer error="invalid_token", error_description="${description}"`,
@@ -143,20 +152,35 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     return c.json({ code: auth.error, description, error: auth.error }, 401);
   }
 
-  /** The layer named in the path, if the caller may read it; else a 401 or 404 response. */
-  async function readableLayer(c: Context): Promise<CachedLayer | Response> {
+  interface Readable {
+    layer: CachedLayer;
+    /** The map named by `?map=` (D-071), if the cache knows it. */
+    via: CachedMap | undefined;
+  }
+
+  /**
+   * The layer named in the path, if the caller may read it, directly or
+   * through the map named by `?map=`; else a 401 or 404 response.
+   */
+  async function readableLayer(c: Context): Promise<Readable | Response> {
     const who = await caller(c);
     if (who instanceof Response) return who;
     const layer = await deps.catalog.layerBySlug(c.req.param("collectionId") ?? "");
-    if (!layer || !canReadLayer(who, layer)) return notFound(c);
-    return layer;
+    const snapshot = await deps.catalog.current();
+    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    if (!layer || !canReadLayer(who, layer, via, snapshot.mapsById)) return notFound(c);
+    return { layer, via };
   }
 
   /** Metadata about one layer: cached like its tiles, never shared across callers when private. */
-  function layerHeaders(c: Context, layer: CachedLayer): void {
-    c.header("Cache-Control", tileCacheControl(layer));
-    if (layer.visibility !== "public") c.header("Vary", "Authorization", { append: true });
+  function layerHeaders(c: Context, { layer, via }: Readable): void {
+    c.header("Cache-Control", tileCacheControl(layer, via));
+    if (!isPublicRead(layer, via)) c.header("Vary", "Authorization", { append: true });
   }
+
+  /** The map and the query credentials, echoed into tile URLs so clients keep sending them. */
+  const echo = (c: Context, via: CachedMap | undefined) =>
+    credentialQuery(new URL(c.req.url), via?.slug);
 
   ogc.get("/", (c) => c.json(landingPage(base)));
   ogc.get("/api", (c) => c.json(openApiDocument(base), 200, { "Content-Type": MEDIA.openapi }));
@@ -171,9 +195,10 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   ogc.get("/collections", async (c) => {
     const who = await caller(c);
     if (who instanceof Response) return who;
-    const { layersBySlug } = await deps.catalog.current();
+    const { layersBySlug, mapsById } = await deps.catalog.current();
+    // A map token or key also sees its map's layers; ?map= is not applied here (D-071).
     const layers = [...layersBySlug.values()]
-      .filter((l) => canReadLayer(who, l))
+      .filter((l) => canReadLayer(who, l, undefined, mapsById))
       .sort((a, b) => a.slug.localeCompare(b.slug));
     // The list depends on who asks.
     c.header("Cache-Control", "private, no-cache");
@@ -185,22 +210,23 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   });
 
   ogc.get("/collections/:collectionId", async (c) => {
-    const layer = await readableLayer(c);
-    if (layer instanceof Response) return layer;
-    layerHeaders(c, layer);
-    return c.json(collection(base, layer));
+    const read = await readableLayer(c);
+    if (read instanceof Response) return read;
+    layerHeaders(c, read);
+    return c.json(collection(base, read.layer));
   });
 
   ogc.get("/collections/:collectionId/tiles", async (c) => {
-    const layer = await readableLayer(c);
-    if (layer instanceof Response) return layer;
-    layerHeaders(c, layer);
-    return c.json(tilesetsList(base, layer));
+    const read = await readableLayer(c);
+    if (read instanceof Response) return read;
+    layerHeaders(c, read);
+    return c.json(tilesetsList(base, read.layer));
   });
 
   ogc.get("/collections/:collectionId/tiles/:tileMatrixSetId", async (c) => {
-    const layer = await readableLayer(c);
-    if (layer instanceof Response) return layer;
+    const read = await readableLayer(c);
+    if (read instanceof Response) return read;
+    const { layer, via } = read;
     if (c.req.param("tileMatrixSetId") !== WEB_MERCATOR_QUAD_ID) return notFound(c);
     const f = c.req.query("f");
     let asTileJson: boolean;
@@ -217,28 +243,28 @@ export function ogcRoutes(deps: OgcDeps): Hono {
         `Unsupported f=${f}; use json or tilejson.`,
       );
     }
-    layerHeaders(c, layer);
+    layerHeaders(c, read);
     c.header("Vary", "Accept", { append: true });
     if (!asTileJson) return c.json(tileset(base, layer));
-    // Only a query token is echoed: a header token stays in the header.
-    const token = new URL(c.req.url).searchParams.get("token") ?? undefined;
-    return c.json(tileJson(base, layer, token || undefined), 200, {
+    // Only query credentials are echoed: a header credential stays in the header.
+    return c.json(tileJson(base, layer, echo(c, via)), 200, {
       "Content-Type": MEDIA.tilejson,
     });
   });
 
   // OGC API - Styles shape, read-only (D-066).
   ogc.get("/collections/:collectionId/styles", async (c) => {
-    const layer = await readableLayer(c);
-    if (layer instanceof Response) return layer;
+    const read = await readableLayer(c);
+    if (read instanceof Response) return read;
     const { stylesByLayer } = await deps.catalog.current();
-    layerHeaders(c, layer);
-    return c.json(stylesList(base, layer, stylesByLayer.get(layer.id) ?? []));
+    layerHeaders(c, read);
+    return c.json(stylesList(base, read.layer, stylesByLayer.get(read.layer.id) ?? []));
   });
 
   ogc.get("/collections/:collectionId/styles/:styleId", async (c) => {
-    const layer = await readableLayer(c);
-    if (layer instanceof Response) return layer;
+    const read = await readableLayer(c);
+    if (read instanceof Response) return read;
+    const { layer, via } = read;
     const f = c.req.query("f");
     if (f !== undefined && f !== "mapbox") {
       return exception(
@@ -253,11 +279,10 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       .get(layer.id)
       ?.find((s) => s.id === c.req.param("styleId"));
     if (!style) return notFound(c);
-    // Only a query token is echoed into the tile URL, as in TileJSON.
-    const token = new URL(c.req.url).searchParams.get("token");
+    // Only query credentials are echoed into the tile URL, as in TileJSON.
     const tilesUrl =
       `${base}/collections/${encodeURIComponent(layer.slug)}/tiles/${WEB_MERCATOR_QUAD_ID}/{z}/{y}/{x}` +
-      (token ? `?token=${encodeURIComponent(token)}` : "");
+      echo(c, via);
     const document = assembleStyle({
       name: `${layer.title}: ${style.name}`,
       base: { kind: "none", reason: "not_requested" },
@@ -267,15 +292,16 @@ export function ogcRoutes(deps: OgcDeps): Hono {
         bundledFonts: deps.bundledFonts,
       }),
     });
-    layerHeaders(c, layer);
+    layerHeaders(c, read);
     return c.json(document, 200, { "Content-Type": MEDIA.mapboxStyle });
   });
 
   ogc.get(
     "/collections/:collectionId/tiles/:tileMatrixSetId/:tileMatrix/:tileRow/:tileCol",
     async (c) => {
-      const layer = await readableLayer(c);
-      if (layer instanceof Response) return layer;
+      const read = await readableLayer(c);
+      if (read instanceof Response) return read;
+      const { layer, via } = read;
       if (c.req.param("tileMatrixSetId") !== WEB_MERCATOR_QUAD_ID) return notFound(c);
 
       const f = c.req.query("f");
@@ -316,9 +342,9 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       const etag = tileEtag(bytes);
       const headers: Record<string, string> = {
         ETag: etag,
-        "Cache-Control": tileCacheControl(layer),
+        "Cache-Control": tileCacheControl(layer, via),
       };
-      if (layer.visibility !== "public") headers.Vary = "Authorization";
+      if (!isPublicRead(layer, via)) headers.Vary = "Authorization";
       if (ifNoneMatch(c.req.header("If-None-Match"), etag)) return c.body(null, 304, headers);
       // 20-057 /req/core/tc-error B: a tile with no content inside the limits
       // may be answered with 204 (empty tile) or 200 with a blank body.

@@ -55,8 +55,8 @@ export const ReplaceBody = z
     description: description.optional(),
     basemapId: id.nullable(),
     noBasemap: z.boolean(),
-    // Only private maps until sharing arrives (D-067).
-    visibility: z.literal("private").optional(),
+    // Ignored: visibility is set on its own, POST /maps/:id/visibility (D-071).
+    visibility: z.unknown().optional(),
     view: MapView.nullable(),
     layers: z.array(MapLayer).max(MAX_MAP_LAYERS),
   })
@@ -72,6 +72,8 @@ export const PatchBody = z.strictObject({
 });
 
 const DuplicateBody = z.strictObject({ title: title.optional() });
+
+const VisibilityBody = z.strictObject({ visibility: z.enum(["public", "private"]) });
 
 const invalidBody = (error: z.ZodError) => ({
   error: "invalid_body",
@@ -132,6 +134,13 @@ export function mapRoutes(maps: MapService): Hono<AuthEnv> {
     if (!body.success) return c.json(invalidBody(body.error), 400);
     const map = await maps.duplicate(c.req.param("id"), body.data.title, c.var.user.id);
     return c.json({ map }, 201);
+  });
+
+  // Sharing (D-071): not part of the editor's draft, so no revision check.
+  routes.post("/maps/:id/visibility", async (c) => {
+    const body = VisibilityBody.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) return c.json(invalidBody(body.error), 400);
+    return c.json({ map: await maps.setVisibility(c.req.param("id"), body.data.visibility) });
   });
 
   routes.delete("/maps/:id", async (c) => {

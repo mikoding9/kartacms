@@ -90,6 +90,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
       fonts: unusedService(),
       maps: unusedService(),
       basemaps: unusedService(),
+      apiKeys: unusedService(),
     },
   });
 }
@@ -163,6 +164,63 @@ describe("createApp: SPA fallback, mounted last", () => {
 
   it("answers 404 when the SPA is not built", async () => {
     expect(await status(make({ serverRole: "all" }), "/layers")).toBe(404);
+  });
+});
+
+describe("createApp: the shared map viewer (D-073)", () => {
+  const dist = mkdtempSync(join(tmpdir(), "karta-web-"));
+  writeFileSync(join(dist, "index.html"), "<!doctype html><title>kartaCMS</title>");
+  writeFileSync(join(dist, "viewer.html"), "<!doctype html><title>Viewer</title>");
+  mkdirSync(join(dist, "assets"));
+  writeFileSync(join(dist, "assets", "viewer-Cd34.js"), "console.log(3)");
+  const app = make({ serverRole: "all", webDist: dist });
+  const ADMIN_HEADERS = { csp: "frame-ancestors 'none'", xfo: "DENY" };
+
+  it("serves viewer.html for /m/<slug>, revalidated, and framable by any site", async () => {
+    for (const path of ["/m/city", "/m/city/", "/m/city-map-2"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(200);
+      expect(await res.text(), path).toContain("<title>Viewer</title>");
+      expect(res.headers.get("cache-control"), path).toBe("no-cache");
+      expect(res.headers.get("content-security-policy"), path).toBe("frame-ancestors *");
+      expect(res.headers.get("x-frame-options"), path).toBeNull();
+    }
+  });
+
+  it("answers /m and /m/ with the viewer's not-available page and a 404", async () => {
+    for (const path of ["/m", "/m/"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(404);
+      expect(await res.text(), path).toContain("<title>Viewer</title>");
+    }
+  });
+
+  it("answers a missing file under /m/ with 404, never HTML", async () => {
+    const res = await app.request("/m/city/app.js");
+    expect(res.status).toBe(404);
+    expect(await res.text()).not.toContain("<title>");
+  });
+
+  it("keeps the admin SPA out of frames", async () => {
+    for (const path of ["/", "/maps", "/maps/x/edit", "/index.html", "/mx"]) {
+      const res = await app.request(path);
+      expect(await res.text(), path).toContain("<title>kartaCMS</title>");
+      expect(res.headers.get("content-security-policy"), path).toBe(ADMIN_HEADERS.csp);
+      expect(res.headers.get("x-frame-options"), path).toBe(ADMIN_HEADERS.xfo);
+    }
+    const viewerByName = await app.request("/viewer.html");
+    expect(viewerByName.headers.get("content-security-policy")).toBe("frame-ancestors *");
+    const asset = await app.request("/assets/viewer-Cd34.js");
+    expect(asset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(asset.headers.get("content-security-policy")).toBeNull();
+  });
+
+  it("answers /m/* with 404 text when the viewer is not built", async () => {
+    const adminOnly = mkdtempSync(join(tmpdir(), "karta-web-"));
+    writeFileSync(join(adminOnly, "index.html"), "<!doctype html><title>kartaCMS</title>");
+    const res = await make({ serverRole: "all", webDist: adminOnly }).request("/m/city");
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("The map viewer is not built here.");
   });
 });
 

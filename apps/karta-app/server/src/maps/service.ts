@@ -6,7 +6,8 @@
  *   the revision it started from: the map row is locked, so of two saves from
  *   the same revision exactly one wins and the other gets 409 map_changed.
  * - Every write bumps the revision and sends the catalog NOTIFY (entity
- *   `map`) in its transaction.
+ *   `map`) in its transaction. Visibility is the exception: it is set on its
+ *   own (D-071), outside the editor's draft, so it does not bump the revision.
  * - Deleting a layer, style or basemap needs nothing here: the foreign keys
  *   cascade or set null, and the catalog reloads on any NOTIFY.
  */
@@ -42,6 +43,8 @@ export interface MapLayerJson extends MapLayerInput {
     title: string;
     geometryType: string | null;
     kind: "vector" | "raster";
+    /** For the Share dialog: the private layers a public map makes readable (D-071). */
+    visibility: "public" | "private";
   };
   /** The chosen style's name, or the default style's. */
   styleName: string | null;
@@ -54,7 +57,9 @@ export interface MapSummaryJson {
   description: string | null;
   basemapId: string | null;
   noBasemap: boolean;
-  visibility: "private";
+  visibility: MapVisibility;
+  /** Keys of this map that are neither revoked nor expired (D-072). */
+  activeKeyCount: number;
   view: schema.MapView | null;
   revision: number;
   owner: { id: string; name: string } | null;
@@ -93,6 +98,8 @@ export interface MapChanges {
   slug?: string | undefined;
 }
 
+export type MapVisibility = "public" | "private";
+
 export interface MapService {
   list(): Promise<MapListItem[]>;
   get(id: string): Promise<MapJson>;
@@ -100,6 +107,8 @@ export interface MapService {
   replace(id: string, doc: MapDocument): Promise<MapJson>;
   update(id: string, changes: MapChanges): Promise<MapJson>;
   duplicate(id: string, title: string | undefined, ownerId: string | null): Promise<MapJson>;
+  /** Public or private (D-071). Not part of the editor's draft: no revision bump. */
+  setVisibility(id: string, visibility: MapVisibility): Promise<MapJson>;
   remove(id: string): Promise<void>;
   /** The maps a layer is in, for the layer's delete dialog. */
   usingLayer(layerId: string): Promise<{ id: string; slug: string; title: string }[]>;
@@ -161,7 +170,13 @@ export function createMapService(db: Db): MapService {
         description: schema.maps.description,
         basemapId: schema.maps.basemapId,
         noBasemap: schema.maps.noBasemap,
-        visibility: sql<"private">`${schema.maps.visibility}`,
+        visibility: schema.maps.visibility,
+        activeKeyCount: sql<number>`(
+          select count(*)::int from ${schema.apiKeys}
+          where ${schema.apiKeys.mapId} = ${schema.maps.id}
+            and ${schema.apiKeys.revokedAt} is null
+            and (${schema.apiKeys.expiresAt} is null or ${schema.apiKeys.expiresAt} > now())
+        )`,
         view: schema.maps.view,
         revision: schema.maps.revision,
         ownerId: schema.users.id,
@@ -196,6 +211,7 @@ export function createMapService(db: Db): MapService {
         title: schema.layers.title,
         geometryType: schema.layers.geometryType,
         kind: schema.layers.kind,
+        layerVisibility: schema.layers.visibility,
         styleName: sql<string | null>`coalesce(${chosen.name}, ${fallback.name})`,
       })
       .from(schema.mapLayers)
@@ -215,6 +231,7 @@ export function createMapService(db: Db): MapService {
         title: r.title,
         geometryType: r.geometryType,
         kind: r.kind,
+        visibility: r.layerVisibility,
       },
       styleName: r.styleName,
     }));
@@ -478,6 +495,18 @@ export function createMapService(db: Db): MapService {
           opacity,
         })),
       );
+    },
+
+    async setVisibility(id, visibility) {
+      return db.transaction(async (tx) => {
+        await lockMap(tx, id);
+        await tx
+          .update(schema.maps)
+          .set({ visibility, updatedAt: new Date() })
+          .where(eq(schema.maps.id, id));
+        await notifyCatalog(tx, { entity: "map", id, action: "update" });
+        return getIn(tx, id);
+      });
     },
 
     async remove(id) {

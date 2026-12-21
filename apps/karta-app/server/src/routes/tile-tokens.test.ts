@@ -1,7 +1,11 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
+import { generateKey } from "../keys/key.js";
+import type { ApiKeyService, ResolvedApiKey } from "../keys/service.js";
+import { unusedService } from "../testing/catalog.js";
 import { createTileTokenService } from "../tiles/token.js";
+import { apiRoutes } from "./api.js";
 import { tileTokenRoutes } from "./tile-tokens.js";
 
 const T0 = new Date("2026-12-21T12:00:00Z");
@@ -89,5 +93,189 @@ describe("POST /tile-tokens", () => {
       expect(res.status, body.slice(0, 40)).toBe(400);
       expect(((await res.json()) as { error: string }).error).toBe("invalid_body");
     }
+  });
+});
+
+describe("POST /api/tile-tokens with an API key (D-072)", () => {
+  const ADMIN: CurrentUser = { ...editor, id: "admin-1", roleId: "role-admin", isAdmin: true };
+  const mapKey = generateKey();
+  const personalKey = generateKey();
+  const shortKey = generateKey();
+  const orphanKey = generateKey();
+  const disabledKey = generateKey();
+  const editorKey = generateKey();
+  const user = (over: Partial<NonNullable<ResolvedApiKey["user"]>> = {}) => ({
+    id: "admin-1",
+    roleId: "role-admin",
+    isAdmin: true,
+    active: true,
+    ...over,
+  });
+  const resolved = new Map<string, ResolvedApiKey>([
+    [mapKey.key, { id: "k-map", kind: "map", mapId: "map-1", expiresAt: null, user: user() }],
+    [personalKey.key, { id: "k-me", kind: "personal", mapId: null, expiresAt: null, user: user() }],
+    [
+      shortKey.key,
+      {
+        id: "k-short",
+        kind: "map",
+        mapId: "map-1",
+        expiresAt: new Date(T0.getTime() + 60_000),
+        user: null,
+      },
+    ],
+    [orphanKey.key, { id: "k-o", kind: "personal", mapId: null, expiresAt: null, user: null }],
+    [
+      disabledKey.key,
+      { id: "k-d", kind: "personal", mapId: null, expiresAt: null, user: user({ active: false }) },
+    ],
+    [
+      editorKey.key,
+      {
+        id: "k-e",
+        kind: "personal",
+        mapId: null,
+        expiresAt: null,
+        user: { id: "user-1", roleId: "role-editor", isAdmin: false, active: true },
+      },
+    ],
+  ]);
+  const resolvedWith: string[] = [];
+  const keys: ApiKeyService = {
+    ...unusedService<ApiKeyService>(),
+    resolve: async (presented) => {
+      resolvedWith.push(presented);
+      return resolved.get(presented);
+    },
+  };
+  const tokens = createTileTokenService({ secret: "s".repeat(40), ttlSeconds: 300, now: () => T0 });
+  let sessionsResolved = 0;
+  const app = new Hono();
+  app.route(
+    "/api",
+    apiRoutes({
+      authHandler: async () => new Response(null),
+      resolveUser: async (h) => {
+        sessionsResolved++;
+        return h.get("cookie") === "session=admin" ? ADMIN : null;
+      },
+      publicAppUrl: "http://localhost:5173",
+      registry: unusedService(),
+      uploads: unusedService(),
+      jobs: unusedService(),
+      tokens,
+      styles: unusedService(),
+      spriteSets: unusedService(),
+      fonts: unusedService(),
+      maps: unusedService(),
+      basemaps: unusedService(),
+      apiKeys: keys,
+      now: () => T0,
+    }),
+  );
+  const exchange = (headers: Record<string, string>, body?: string) =>
+    app.request("/api/tile-tokens", {
+      method: "POST",
+      headers,
+      ...(body === undefined ? {} : { body }),
+    });
+  const claimsOf = async (res: Response) => {
+    const { token } = (await res.json()) as { token: string };
+    const verified = await tokens.verify(token);
+    return verified.ok && verified.caller.kind === "token" ? verified.caller : undefined;
+  };
+
+  it("turns a map key into a map token, without a session", async () => {
+    sessionsResolved = 0;
+    const res = await exchange({ Authorization: `Bearer ${mapKey.key}` });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect((await claimsOf(res))?.claims).toEqual({
+      sub: "key:k-map",
+      role: "",
+      admin: false,
+      map: "map-1",
+    });
+    expect(sessionsResolved).toBe(0);
+  });
+
+  it("turns a personal key into its user's own claims", async () => {
+    const res = await exchange({ Authorization: `Bearer ${personalKey.key}` });
+    expect(res.status).toBe(200);
+    expect((await claimsOf(res))?.claims).toEqual({
+      sub: "admin-1",
+      role: "role-admin",
+      admin: true,
+    });
+    const limited = await exchange(
+      { Authorization: `Bearer ${personalKey.key}` },
+      JSON.stringify({ layers: [LAYER] }),
+    );
+    expect((await claimsOf(limited))?.claims.layers).toEqual([LAYER]);
+    const asEditor = await exchange({ Authorization: `Bearer ${editorKey.key}` });
+    expect((await claimsOf(asEditor))?.claims).toEqual({
+      sub: "user-1",
+      role: "role-editor",
+      admin: false,
+    });
+  });
+
+  it("never outlives the key", async () => {
+    const res = await exchange({ Authorization: `Bearer ${shortKey.key}` });
+    const body = (await res.clone().json()) as { expiresAt: string; expiresIn: number };
+    expect(body.expiresAt).toBe("2026-12-21T12:01:00.000Z");
+    expect(body.expiresIn).toBe(60);
+    expect((await claimsOf(res))?.expiresAt.toISOString()).toBe("2026-12-21T12:01:00.000Z");
+  });
+
+  it("refuses a bad, unknown, orphaned or disabled user's key with 401 invalid_key", async () => {
+    for (const value of [
+      "karta_nope",
+      generateKey().key,
+      orphanKey.key,
+      disabledKey.key,
+      `${mapKey.key}x`,
+    ]) {
+      const res = await exchange({ Authorization: `Bearer ${value}` });
+      expect(res.status).toBe(401);
+      expect(res.headers.get("www-authenticate")).toBe('Bearer error="invalid_token"');
+      const body = (await res.json()) as { error: string; message: string };
+      expect(body.error).toBe("invalid_key");
+      expect(body.message).not.toContain(value);
+    }
+  });
+
+  it("lets the key win over a session cookie, also when the key is bad", async () => {
+    const withMap = await exchange({
+      Authorization: `Bearer ${mapKey.key}`,
+      cookie: "session=admin",
+    });
+    expect((await claimsOf(withMap))?.claims.map).toBe("map-1");
+    const bad = await exchange({ Authorization: "Bearer karta_nope", cookie: "session=admin" });
+    expect(bad.status).toBe(401);
+  });
+
+  it("falls back to the session without a key, as before", async () => {
+    const withSession = await exchange({ cookie: "session=admin" });
+    expect((await claimsOf(withSession))?.claims).toEqual({
+      sub: "admin-1",
+      role: "role-admin",
+      admin: true,
+    });
+    expect((await exchange({})).status).toBe(401);
+    // A bearer that is not a key is not a credential for /api.
+    expect((await exchange({ Authorization: "Bearer some-token" })).status).toBe(401);
+  });
+
+  it("checks the body after the key", async () => {
+    const res = await exchange({ Authorization: `Bearer ${mapKey.key}` }, "not json");
+    expect(res.status).toBe(400);
+  });
+
+  it("accepts keys only on the exchange: other /api routes still need a session", async () => {
+    const res = await app.request("/api/maps", {
+      headers: { Authorization: `Bearer ${personalKey.key}` },
+    });
+    expect(res.status).toBe(401);
   });
 });

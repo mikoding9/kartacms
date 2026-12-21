@@ -22,6 +22,16 @@ Three prefixes, then the SPA fallback mounted last on `/*` (D-053).
 | `/ogc` | Only what the OGC standards define: Tiles, Features, TileJSON beside them, and styles shaped like the OGC API Styles draft | Tile token, API key, or none for public content |
 | `/pub` | kartaCMS's own public delivery endpoints: assembled map styles, sprites, glyphs, the signed-URL redirect and the remote-layer proxy | Tile token, API key, or none for public content |
 
+## The SPA fallback and the viewer (D-073)
+
+`src/spa.ts` serves the built web package, mounted last on `/*`.
+
+- `GET /m/<slug>` (no file extension) answers `viewer.html`, the shared map viewer. `/m` and `/m/` alone answer it with status 404; the viewer shows its "not available" page.
+- Every other client route answers `index.html`, the admin SPA.
+- Both pages are `Cache-Control: no-cache`. Hashed files under `/assets/` are cached for a year. A missing file is a 404, never HTML.
+- Framing: `viewer.html` sends `Content-Security-Policy: frame-ancestors *`, so any site can embed a map. `index.html` sends `frame-ancestors 'none'` and `X-Frame-Options: DENY`, against clickjacking. There is no other CSP yet.
+- A build without `viewer.html` answers `/m/*` with a plain 404. In development, Vite's dev server serves both pages instead.
+
 ## Request path
 
 Every request to the routes below passes through one **auth and permissions middleware**:
@@ -33,6 +43,7 @@ Every request to the routes below passes through one **auth and permissions midd
   - signed URLs;
   - anonymous access for public layers and maps.
 - **Admin sessions never go on the tile path.** The admin SPA and the shared map viewer exchange a session or key for a tile token under `/api`, and refresh it before it expires.
+- **API keys** are accepted on `/ogc` and `/pub`, and on `/api` only by the tile-token exchange (D-072).
 
 The middleware identifies the caller and role. Permission rules are compiled into SQL filters further down.
 
@@ -45,9 +56,10 @@ The tile path reads layer configuration and mode, role permissions and row filte
 - Where correctness depends on the layer revision, it is not taken from the cache: live and cached modes resolve it in the same SQL statement that reads the tile.
 - `karta-app` and `karta-worker` both send the NOTIFY in the same transaction as any catalog write (D-049).
 - Revocation is therefore bounded, not instant: within the token lifetime (about 5 minutes) at worst, usually seconds.
-- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`, entity one of `layer`, `style`, `basemap`, `map`, `sprite_set`, `font`, ...) for debugging; the cache reloads its whole snapshot on any of them, which is small.
+- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`, entity one of `layer`, `style`, `basemap`, `map`, `api_key`, `user`, `sprite_set`, `font`, ...) for debugging; the cache reloads its whole snapshot on any of them, which is small.
 - After a successful change through `/api`, the replica that made it reloads its own catalog at once, so a client can use a map or style it has just saved. Other replicas learn of it by NOTIFY.
-- The snapshot holds the layers, every layer's styles, the basemaps, the maps with their ordered layers, the sprite sets that have a build, and the uploaded fonts that are ready.
+- The snapshot holds the layers, every layer's styles, the basemaps, the maps with their ordered layers and visibility, the sprite sets that have a build, and the uploaded fonts that are ready.
+- It also holds the API keys that are not revoked, by the SHA-256 of the whole key, with each key user's admin flag and status from the same load. A key write sends NOTIFY `api_key`. A write that changes a user's status or role must send NOTIFY `user`; no such write exists yet.
 - Deleting a layer, style or basemap needs no `map` notification of its own. The foreign keys update the maps in the same transaction, and the reload that the delete's own NOTIFY causes picks that up.
 - Readers wait for a reload only when the snapshot is invalidated or past its TTL. A notification that arrives during a reload triggers another one, so a write that lands mid-load is never lost.
 - If the LISTEN connection drops, the cache reconnects with backoff and reloads, since notifications sent meanwhile are lost. The TTL bounds staleness until then. `/pub/health` reports `"catalog": "listening"` or `"reconnecting"`.
@@ -148,14 +160,19 @@ Routes under `/api` (`src/routes/styles.ts`, `src/styles/service.ts`). Reads nee
 
 `GET /pub/maps/{slug}/style.json` returns the style of a saved map. It uses the same assembly as the layer style and also answers from the catalog cache.
 
-- Credentials are the same as for the layer style. Maps are private in Milestone 4, so only an admin token reads one (D-067). The check is one function, `canReadMap` in `src/tiles/access.ts`, for sharing to extend. An unknown or unreadable map is a 404; a bad token a 401.
+- Credentials are the same as for the layer style. `canReadMap` in `src/tiles/access.ts` decides (D-071):
+  - a public map: anyone;
+  - a private map: an admin token, a token or key for the map, or an active admin's personal key.
+- An unknown or unreadable map is a 404; a bad token or key a 401.
+- Each layer is then checked with `canReadLayer`, with the map as the map it is read through. So a public map shows its private layers, and a map token or key sees all of its map.
+- Every tile URL carries `?map=<slug>`, next to `?token=` or `?api_key=` when the request had one in its query.
 - The basemap: none when the map says so, else the chosen one, else the instance default. `?basemap=<id>|none` overrides it, as on the layer style. A chosen basemap missing from the cache falls back to the default.
 - The layers come in the map's order, above the basemap. Each gets its chosen style, else the layer's default, else the starting style. A layer the caller cannot read, or that is not served, is left out.
 - A hidden layer stays in the style: each of its style layers gets `layout.visibility: "none"`.
 - Opacity other than 1 is multiplied into the opacity paint properties of each style layer (`src/styles/opacity.ts`). A number is multiplied. A zoom `interpolate` or `step` keeps its place and has each output multiplied. Any other expression is wrapped in `["*", expr, opacity]`. A legacy function has its stops multiplied. A missing property is added.
 - The view: the saved centre, zoom, bearing and pitch. With no saved view, the style fits the extent of the visible layers, or of all of them when none is visible.
-- `name` is the map's title. `metadata` adds `karta:map` (the id) and `karta:layers`: for each drawn layer its id, slug, title, style layer ids, visibility and opacity, for a viewer's layer switcher.
-- A strong ETag and 304, as for the layer style; `Cache-Control: private, no-cache`.
+- `name` is the map's title. `metadata` adds `karta:map` (the id), `karta:mapSlug`, `karta:description` (or null), `karta:visibility`, and `karta:layers`: for each drawn layer its id, slug, title, style layer ids, visibility and opacity, for a viewer's layer switcher.
+- A strong ETag and 304, as for the layer style. `Cache-Control` is `public, no-cache` for a public map, else `private, no-cache` with `Vary: Authorization`.
 - A raster basemap URL with `{-y}` becomes a TMS source (`scheme: "tms"`), in map and layer styles alike.
 
 ### Outbound requests
@@ -178,8 +195,39 @@ Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). In Milestone 
 - `PATCH /api/maps/:id` changes the title, description or slug. `POST /api/maps/:id/duplicate` copies a map with its layers, basemap and view, titled "<title> (copy)" by default. `DELETE /api/maps/:id` deletes it.
 - `GET /api/layers/:id/maps` lists the maps a layer is in, for the layer's delete dialog.
 - Every write bumps the revision and sends NOTIFY `map` in its transaction.
+- Map JSON carries `visibility`, `activeKeyCount` (keys neither revoked nor expired) and, for each layer, the layer's own `visibility`.
+- `POST /api/maps/:id/visibility` with `{ visibility: "public" | "private" }` shares or unshares a map (D-071). It sends NOTIFY `map` but does not bump the revision, because the editor's draft does not hold visibility. `PUT` ignores `visibility`.
 - Errors: `duplicate_layer` (400), `layer_not_found`, `style_not_found` and `basemap_not_found` (422), `map_slug_taken` and `map_changed` (409). A slug is lower-case letters, digits and single dashes, at most 100 characters. A map has at most 100 layers.
 - The foreign keys keep maps consistent. Deleting a layer removes it from its maps. Deleting a style a map uses makes it use the layer's default. Deleting a basemap a map uses makes it use the instance default. `GET /api/layers/:id/styles` reports `usedBy`, the number of maps that chose each style.
+
+## API keys (D-072)
+
+Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Every route needs an admin, reads included.
+
+- **Format**: `karta_<prefix>_<secret>`.
+  - The prefix is 10 random characters of lowercase base32, unique. It names the key in lists and logs.
+  - The secret is 32 random bytes as base64url.
+  - Only the hex SHA-256 of the whole key is stored. The whole key is returned once, at creation.
+  - Parsing is strict: anything that does not match the pattern is not a key.
+- **Kinds**:
+  - A map key reads one map's layers, through the map or directly. Deleting the map deletes its keys.
+  - A personal key reads as its user: everything while the user is an active admin, nothing otherwise. Role permissions come later.
+- **Status** is computed at request time: `revoked`, else `expired` from `expires_at` on, else `active`.
+- `GET /api/api-keys?kind=&mapId=&status=` lists keys, newest first.
+- `POST /api/maps/:id/keys` and `POST /api/api-keys` with `{ name, expiresAt? }` create a map key, or a personal key for the signed-in admin. They answer `201 { key, secret }`. The name is 1 to 100 characters. The expiry is optional, in the future, and at most 5 years ahead.
+- `POST /api/api-keys/:id/revoke` revokes a key. Revoking twice keeps the first time. There is no delete: revoked keys stay listed.
+- Errors: `invalid_body` (400), `map_not_found` and `api_key_not_found` (404).
+- Every write sends NOTIFY `api_key`. A revoked key stops working within seconds, and within the catalog TTL at worst. A tile token already issued lives out its few minutes.
+- There is no "last used": recording it would write to the database on the tile path.
+
+### The tile-token exchange with a key
+
+`POST /api/tile-tokens` with `Authorization: Bearer karta_…` needs no session. It is registered before the session guard: with a key, the key decides, even next to a session cookie; without one, the session decides as before.
+
+- A map key gets a map token: `{ sub: "key:<id>", role: "", admin: false, map: <map id> }`.
+- A personal key gets its user's own claims, read from the database. A key whose user is gone or disabled is refused.
+- The token never outlives the key: its expiry is the earlier of the two.
+- A bad, unknown, revoked or expired key gets `401 { error: "invalid_key" }`.
 
 ## Basemaps (D-046, D-070)
 
@@ -206,7 +254,7 @@ Routes under `/api` (`src/routes/basemaps.ts`, `src/basemaps/`). Any signed-in u
 | Style routes (`/ogc`: styles shaped like OGC API Styles) and delivery routes (`/pub`: assembled map styles, sprites, glyphs) | Style service | Assembles each map's style on top of its basemap from stored styles; serves sprites and glyphs |
 | File redirect and proxy routes (`/pub`) | Tile engine | Checks permission and redirects to a fresh pre-signed URL; proxies remote layers when switched on |
 | File and job routes (`/api`: uploads, job status) | Job service | Records jobs, enqueues work including purges, signs upload URLs |
-| SPA fallback (`/*`, mounted last) | | Serves the admin SPA: map preview, style editor |
+| SPA fallback (`/*`, mounted last) | | Serves the admin SPA, and the shared map viewer on `/m/*` |
 
 The CMS item API and OGC Features are two URL shapes over the same data service.
 
@@ -242,7 +290,7 @@ better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside
 - A disabled user cannot start a session, and their existing sessions stop working at once: each `/api` request reads the user and role with the session.
 - Requests that change anything (any method but GET, HEAD and OPTIONS) need an admin and are refused when their `Origin` is not the public app URL.
 - Install seeds two roles into an empty table: Admin (`is_admin`) and Editor.
-- kartaCMS signs tile tokens itself: HS256 JWTs with audience `karta-tiles`, carrying user, role, an admin flag and an optional list of layer ids. better-auth's JWT plugin keeps its keys in the database, which the tile path must not read.
+- kartaCMS signs tile tokens itself: HS256 JWTs with audience `karta-tiles`, carrying user, role, an admin flag, an optional list of layer ids and, for a map token, the map id. A map token is never an admin token. better-auth's JWT plugin keeps its keys in the database, which the tile path must not read.
 - The token-signing secret (`KARTA_TILE_TOKEN_SECRET`) is one env value shared by all replicas. A second, previous value (`KARTA_TILE_TOKEN_PREVIOUS_SECRET`) is accepted for verification only, so the secret can be rotated without invalidating live tokens. Lifetime: `KARTA_TILE_TOKEN_TTL_SECONDS`, 300 by default.
 - OAuth/OIDC login comes after version 1, as another way to obtain a session.
 - Session cookies set the `Secure` flag only when the public app URL is HTTPS.

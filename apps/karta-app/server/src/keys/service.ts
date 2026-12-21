@@ -1,0 +1,258 @@
+/**
+ * API keys (D-072): map keys share one map, personal keys read as their
+ * admin owner. Every write sends the catalog NOTIFY (entity `api_key`) in its
+ * transaction, so the tile path's key cache follows within seconds (D-044).
+ * The whole key is returned once, at creation; only its hash is stored.
+ */
+import { and, desc, eq, gt, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { notifyCatalog } from "../catalog/notify.js";
+import type { Db } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { ApiError } from "../errors.js";
+import { pgError } from "../registry/layers.js";
+import { generateKey, type KeyStatus, keyStatus, parseKey } from "./key.js";
+
+export type ApiKeyKind = "map" | "personal";
+
+export interface ApiKeyJson {
+  id: string;
+  name: string;
+  kind: ApiKeyKind;
+  map: { id: string; slug: string; title: string } | null;
+  user: { id: string; name: string; email: string } | null;
+  prefix: string;
+  status: KeyStatus;
+  createdAt: Date;
+  expiresAt: Date | null;
+  revokedAt: Date | null;
+}
+
+export interface NewApiKey {
+  name: string;
+  expiresAt?: Date | null | undefined;
+}
+
+export interface ApiKeyFilter {
+  kind?: ApiKeyKind | undefined;
+  mapId?: string | undefined;
+  status?: KeyStatus | undefined;
+}
+
+/** What the token exchange needs about a presented key that is usable. */
+export interface ResolvedApiKey {
+  id: string;
+  kind: ApiKeyKind;
+  mapId: string | null;
+  expiresAt: Date | null;
+  /** The key's user, for a personal key's claims; null once deleted. */
+  user: { id: string; roleId: string; isAdmin: boolean; active: boolean } | null;
+}
+
+export interface ApiKeyService {
+  list(filter?: ApiKeyFilter): Promise<ApiKeyJson[]>;
+  createMapKey(
+    mapId: string,
+    input: NewApiKey,
+    issuerId: string | null,
+  ): Promise<{ key: ApiKeyJson; secret: string }>;
+  createPersonalKey(input: NewApiKey, userId: string): Promise<{ key: ApiKeyJson; secret: string }>;
+  revoke(id: string): Promise<ApiKeyJson>;
+  /**
+   * The key behind a presented string, if it is well formed, known, not
+   * revoked and not expired: for the token exchange, which may look it up
+   * (D-044 item 4). Undefined otherwise.
+   */
+  resolve(presented: string): Promise<ResolvedApiKey | undefined>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const keyNotFound = (id: string) =>
+  new ApiError(404, "api_key_not_found", `No API key with id ${id}.`);
+const mapNotFound = (id: string) => new ApiError(404, "map_not_found", `No map with id ${id}.`);
+
+export function createApiKeyService(db: Db, now: () => Date = () => new Date()): ApiKeyService {
+  type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+  async function select(tx: Db | Tx, where: SQL | undefined): Promise<ApiKeyJson[]> {
+    const rows = await tx
+      .select({
+        id: schema.apiKeys.id,
+        name: schema.apiKeys.name,
+        kind: schema.apiKeys.kind,
+        mapId: schema.maps.id,
+        mapSlug: schema.maps.slug,
+        mapTitle: schema.maps.title,
+        userId: schema.users.id,
+        userName: schema.users.name,
+        userEmail: schema.users.email,
+        prefix: schema.apiKeys.prefix,
+        createdAt: schema.apiKeys.createdAt,
+        expiresAt: schema.apiKeys.expiresAt,
+        revokedAt: schema.apiKeys.revokedAt,
+      })
+      .from(schema.apiKeys)
+      .leftJoin(schema.maps, eq(schema.maps.id, schema.apiKeys.mapId))
+      .leftJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
+      .where(where)
+      .orderBy(desc(schema.apiKeys.createdAt), desc(schema.apiKeys.id));
+    const at = now();
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      kind: r.kind,
+      map:
+        r.mapId && r.mapSlug !== null && r.mapTitle !== null
+          ? { id: r.mapId, slug: r.mapSlug, title: r.mapTitle }
+          : null,
+      user:
+        r.userId && r.userName !== null && r.userEmail !== null
+          ? { id: r.userId, name: r.userName, email: r.userEmail }
+          : null,
+      prefix: r.prefix,
+      status: keyStatus(r, at),
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+      revokedAt: r.revokedAt,
+    }));
+  }
+
+  async function one(tx: Db | Tx, id: string): Promise<ApiKeyJson> {
+    const [key] = await select(tx, eq(schema.apiKeys.id, id));
+    if (!key) throw keyNotFound(id);
+    return key;
+  }
+
+  function statusWhere(status: KeyStatus): SQL | undefined {
+    const at = now();
+    const k = schema.apiKeys;
+    if (status === "revoked") return isNotNull(k.revokedAt);
+    if (status === "expired") return and(isNull(k.revokedAt), lte(k.expiresAt, at));
+    return and(isNull(k.revokedAt), or(isNull(k.expiresAt), gt(k.expiresAt, at)));
+  }
+
+  /** Inserts a key with a fresh prefix, retrying on the rare prefix clash. */
+  async function insert(
+    values: Omit<typeof schema.apiKeys.$inferInsert, "prefix" | "keyHash">,
+  ): Promise<{ key: ApiKeyJson; secret: string }> {
+    for (let attempt = 0; ; attempt++) {
+      const generated = generateKey();
+      try {
+        return await db.transaction(async (tx) => {
+          const [row] = await tx
+            .insert(schema.apiKeys)
+            .values({ ...values, prefix: generated.prefix, keyHash: generated.hash })
+            .returning({ id: schema.apiKeys.id });
+          if (!row) throw new Error("Inserting the API key returned no row.");
+          await notifyCatalog(tx, { entity: "api_key", id: row.id, action: "insert" });
+          return { key: await one(tx, row.id), secret: generated.key };
+        });
+      } catch (e) {
+        const err = pgError(e);
+        const clash =
+          err?.code === "23505" &&
+          (err.constraint === "api_keys_prefix_key" || err.constraint === "api_keys_key_hash_key");
+        if (clash && attempt < 5) continue;
+        if (err?.code === "23503" && err.constraint === "api_keys_map_id_maps_id_fk") {
+          throw mapNotFound(values.mapId ?? "");
+        }
+        throw e;
+      }
+    }
+  }
+
+  return {
+    async list(filter = {}) {
+      const conditions: (SQL | undefined)[] = [];
+      if (filter.kind) conditions.push(eq(schema.apiKeys.kind, filter.kind));
+      if (filter.mapId !== undefined) {
+        if (!UUID.test(filter.mapId)) return [];
+        conditions.push(eq(schema.apiKeys.mapId, filter.mapId));
+      }
+      if (filter.status) conditions.push(statusWhere(filter.status));
+      return select(db, conditions.length > 0 ? and(...conditions) : undefined);
+    },
+
+    async createMapKey(mapId, input, issuerId) {
+      if (!UUID.test(mapId)) throw mapNotFound(mapId);
+      const [map] = await db
+        .select({ id: schema.maps.id })
+        .from(schema.maps)
+        .where(eq(schema.maps.id, mapId));
+      if (!map) throw mapNotFound(mapId);
+      // A map deleted between this check and the insert is caught by the foreign key.
+      return insert({
+        name: input.name,
+        kind: "map",
+        mapId,
+        userId: issuerId,
+        expiresAt: input.expiresAt ?? null,
+      });
+    },
+
+    createPersonalKey(input, userId) {
+      return insert({
+        name: input.name,
+        kind: "personal",
+        mapId: null,
+        userId,
+        expiresAt: input.expiresAt ?? null,
+      });
+    },
+
+    async revoke(id) {
+      if (!UUID.test(id)) throw keyNotFound(id);
+      return db.transaction(async (tx) => {
+        // Revoking twice keeps the first time.
+        const [row] = await tx
+          .update(schema.apiKeys)
+          .set({
+            revokedAt: sql`coalesce(${schema.apiKeys.revokedAt}, now())`,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.apiKeys.id, id))
+          .returning({ id: schema.apiKeys.id });
+        if (!row) throw keyNotFound(id);
+        await notifyCatalog(tx, { entity: "api_key", id, action: "update" });
+        return one(tx, id);
+      });
+    },
+
+    async resolve(presented) {
+      const parsed = parseKey(presented);
+      if (!parsed) return undefined;
+      const [row] = await db
+        .select({
+          id: schema.apiKeys.id,
+          kind: schema.apiKeys.kind,
+          mapId: schema.apiKeys.mapId,
+          expiresAt: schema.apiKeys.expiresAt,
+          revokedAt: schema.apiKeys.revokedAt,
+          userId: schema.users.id,
+          roleId: schema.users.roleId,
+          status: schema.users.status,
+          isAdmin: schema.roles.isAdmin,
+        })
+        .from(schema.apiKeys)
+        .leftJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
+        .leftJoin(schema.roles, eq(schema.roles.id, schema.users.roleId))
+        .where(eq(schema.apiKeys.keyHash, parsed.hash));
+      if (!row || keyStatus(row, now()) !== "active") return undefined;
+      return {
+        id: row.id,
+        kind: row.kind,
+        mapId: row.mapId,
+        expiresAt: row.expiresAt,
+        user:
+          row.userId && row.roleId
+            ? {
+                id: row.userId,
+                roleId: row.roleId,
+                isAdmin: row.isAdmin === true,
+                active: row.status === "active",
+              }
+            : null,
+      };
+    },
+  };
+}

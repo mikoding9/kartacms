@@ -1,5 +1,7 @@
 import { SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
+import type { CachedApiKey } from "../catalog/cache.js";
+import { generateKey } from "../keys/key.js";
 import { createTileTokenService, TILE_TOKEN_AUDIENCE, TILE_TOKEN_TYPE } from "./token.js";
 
 const SECRET = "current-secret-current-secret-current-secret";
@@ -218,6 +220,156 @@ describe("tile token service", () => {
     it("refuses an invalid token instead of falling back to anonymous", async () => {
       const request = new Request(`${url}?token=garbage`);
       expect(await service.authenticate(request)).toEqual({ ok: false, error: "invalid_token" });
+    });
+  });
+
+  describe("map tokens and the expiry cap", () => {
+    it("round-trips a map claim, with an empty role", async () => {
+      const service = createTileTokenService({ secret: SECRET, ttlSeconds: 300, now: clock().now });
+      const mapClaims = { sub: "key:k1", role: "", admin: false, map: "map-1" };
+      const issued = await service.issue(mapClaims);
+      const result = await service.verify(issued.token);
+      expect(result.ok && result.caller.kind === "token" && result.caller.claims).toEqual(
+        mapClaims,
+      );
+    });
+
+    it("never issues or accepts an admin map token", async () => {
+      const service = createTileTokenService({ secret: SECRET, ttlSeconds: 300, now: clock().now });
+      await expect(service.issue({ ...claims, map: "map-1" })).rejects.toThrow();
+      const forged = await rawToken(SECRET, { sub: "s", role: "", admin: true, map: "map-1" });
+      expect(await service.verify(forged)).toEqual({ ok: false, error: "invalid_token" });
+    });
+
+    it("caps the expiry at notAfter, and leaves it alone when notAfter is later", async () => {
+      const service = createTileTokenService({ secret: SECRET, ttlSeconds: 300, now: clock().now });
+      const soon = new Date(T0.getTime() + 90_500);
+      const capped = await service.issue(claims, { notAfter: soon });
+      expect(capped.expiresAt.toISOString()).toBe("2026-12-21T12:01:30.000Z");
+      const late = await service.issue(claims, { notAfter: new Date(T0.getTime() + 3_600_000) });
+      expect(late.expiresAt.toISOString()).toBe("2026-12-21T12:05:00.000Z");
+      const never = await service.issue(claims, { notAfter: null });
+      expect(never.expiresAt.toISOString()).toBe("2026-12-21T12:05:00.000Z");
+    });
+  });
+
+  describe("authenticate with API keys (D-072)", () => {
+    const url = "http://karta.test/ogc/collections/x/tiles/WebMercatorQuad/0/0/0";
+    const good = generateKey();
+    const expired = generateKey();
+    const later = generateKey();
+    const unknown = generateKey();
+    const cached = (over: Partial<CachedApiKey>): CachedApiKey => ({
+      id: "k1",
+      kind: "map",
+      mapId: "map-1",
+      userId: "u1",
+      userIsAdmin: true,
+      userActive: true,
+      expiresAt: null,
+      revokedAt: null,
+      ...over,
+    });
+    const c = clock();
+    const byHash = new Map([
+      [good.hash, cached({})],
+      [expired.hash, cached({ id: "k2", expiresAt: T0 })],
+      [later.hash, cached({ id: "k3", expiresAt: new Date(T0.getTime() + 1000) })],
+    ]);
+    const lookups: string[] = [];
+    const service = createTileTokenService({
+      secret: SECRET,
+      ttlSeconds: 300,
+      now: c.now,
+      apiKeys: async (hash) => {
+        lookups.push(hash);
+        return byHash.get(hash);
+      },
+    });
+    const bearer = (value: string) => ({ headers: { Authorization: `Bearer ${value}` } });
+
+    it("reads a key from the Bearer header or ?api_key=, resolved by its hash", async () => {
+      for (const request of [
+        new Request(url, bearer(good.key)),
+        new Request(`${url}?api_key=${good.key}`),
+        new Request(`${url}?api_key=${good.key}`, bearer(good.key)),
+      ]) {
+        expect(await service.authenticate(request)).toEqual({
+          ok: true,
+          caller: { kind: "key", key: cached({}) },
+        });
+      }
+      expect(lookups.at(-1)).toBe(good.hash);
+    });
+
+    it("refuses malformed, unknown and expired keys as invalid_key", async () => {
+      for (const request of [
+        new Request(url, bearer("karta_nope")),
+        new Request(url, bearer(`${good.key}x`)),
+        new Request(`${url}?api_key=nope`),
+        new Request(`${url}?api_key=`),
+        new Request(url, bearer(unknown.key)),
+        new Request(url, bearer(expired.key)),
+        new Request(`${url}?api_key=${good.key}&api_key=${unknown.key}`),
+        new Request(`${url}?api_key=${unknown.key}`, bearer(good.key)),
+      ]) {
+        expect(await service.authenticate(request), request.url).toEqual({
+          ok: false,
+          error: "invalid_key",
+        });
+      }
+    });
+
+    it("refuses a key once it expires", async () => {
+      const t = clock();
+      const s = createTileTokenService({
+        secret: SECRET,
+        ttlSeconds: 300,
+        now: t.now,
+        apiKeys: async (hash) => byHash.get(hash),
+      });
+      expect((await s.authenticate(new Request(url, bearer(later.key)))).ok).toBe(true);
+      t.advance(1);
+      expect(await s.authenticate(new Request(url, bearer(later.key)))).toEqual({
+        ok: false,
+        error: "invalid_key",
+      });
+    });
+
+    it("refuses a revoked key even if a stale lookup returns it", async () => {
+      const s = createTileTokenService({
+        secret: SECRET,
+        ttlSeconds: 300,
+        apiKeys: async () => cached({ revokedAt: new Date(0) }),
+      });
+      expect(await s.authenticate(new Request(url, bearer(good.key)))).toEqual({
+        ok: false,
+        error: "invalid_key",
+      });
+    });
+
+    it("refuses every key when no lookup is configured", async () => {
+      const s = createTileTokenService({ secret: SECRET, ttlSeconds: 300 });
+      expect(await s.authenticate(new Request(url, bearer(good.key)))).toEqual({
+        ok: false,
+        error: "invalid_key",
+      });
+    });
+
+    it("refuses a key and a token together", async () => {
+      const { token } = await service.issue(claims);
+      for (const request of [
+        new Request(`${url}?token=${token}`, bearer(good.key)),
+        new Request(`${url}?api_key=${good.key}`, bearer(token)),
+      ]) {
+        expect((await service.authenticate(request)).ok).toBe(false);
+      }
+    });
+
+    it("still reads tile tokens: only bearer values starting with karta_ are keys", async () => {
+      const { token } = await service.issue(claims);
+      const result = await service.authenticate(new Request(url, bearer(token)));
+      expect(result.ok && result.caller.kind).toBe("token");
     });
   });
 });

@@ -167,6 +167,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
           title: "Parks",
           geometryType: "Point",
           kind: "vector",
+          visibility: "private",
         },
         styleName: "Default",
       },
@@ -518,6 +519,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         fonts: unusedService(),
         maps,
         basemaps,
+        apiKeys: unusedService(),
       },
     });
     const api = (path: string, method = "GET", body?: unknown) =>

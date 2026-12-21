@@ -38,6 +38,7 @@ function make() {
     duplicate: record("duplicate", { id: "m2" }) as MapService["duplicate"],
     remove: record("remove", undefined),
     usingLayer: record("usingLayer", [{ id: "m", slug: "m", title: "M" }]),
+    setVisibility: record("setVisibility", { id: "m" }) as MapService["setVisibility"],
   };
   const basemaps: BasemapService = {
     list: record("bList", []),
@@ -74,6 +75,7 @@ function make() {
       fonts: unusedService(),
       maps,
       basemaps,
+      apiKeys: unusedService(),
       onChange: () => {
         changes++;
       },
@@ -160,7 +162,6 @@ describe("map routes", () => {
       ["slug end dash", { slug: "map-" }],
       ["long slug", { slug: "a".repeat(101) }],
       ["no revision", { revision: undefined }],
-      ["public", { visibility: "public" }],
       ["none and a basemap", { noBasemap: true, basemapId: L1 }],
       ["opacity", { layers: [{ layerId: L1, styleId: null, visible: true, opacity: 1.5 }] }],
       [
@@ -191,6 +192,33 @@ describe("map routes", () => {
     }
     expect((await send("/api/maps/M", jsonBody("PUT", doc({ view: null })))).status).toBe(200);
     expect(calls.map((c) => c.name)).toEqual(["replace"]);
+  });
+
+  it("ignores visibility in a save: it is set on its own (D-071)", async () => {
+    for (const visibility of ["public", "private", "anything", undefined]) {
+      calls.length = 0;
+      const res = await send("/api/maps/M", jsonBody("PUT", doc({ visibility })));
+      expect(res.status, String(visibility)).toBe(200);
+      expect(calls[0]?.args[1]).not.toHaveProperty("visibility");
+    }
+  });
+
+  it("sets the visibility, admins only, and refuses anything but public or private", async () => {
+    const res = await send("/api/maps/M/visibility", jsonBody("POST", { visibility: "public" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ map: { id: "m" } });
+    expect(calls).toEqual([{ name: "setVisibility", args: ["M", "public"] }]);
+    expect(changes).toBe(1);
+    for (const body of [{}, { visibility: "shared" }, { visibility: "public", x: 1 }]) {
+      const bad = await send("/api/maps/M/visibility", jsonBody("POST", body));
+      expect(bad.status).toBe(400);
+    }
+    const editor = await send(
+      "/api/maps/M/visibility",
+      jsonBody("POST", { visibility: "private" }, "editor"),
+    );
+    expect(editor.status).toBe(403);
+    expect(calls).toHaveLength(1);
   });
 
   it("creates, renames, duplicates and deletes", async () => {

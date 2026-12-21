@@ -9,8 +9,16 @@ Every tile request starts the same way (D-044):
    - **Nothing**: allowed for public layers and maps.
    - Admin sessions are never accepted here.
 3. The layer's configuration, mode, visibility, permissions, row filters and map membership come from the in-memory catalog cache. With a map-scoped token, the tile engine checks that the layer belongs to that map.
+4. `?map=<slug>` names the map the request comes through (D-071). It is resolved from the cache; an unknown slug counts as absent.
 
 Revocation is bounded: a revoked key or changed permission takes effect within the token lifetime at worst, usually within seconds.
+
+## Sharing a map (D-071 to D-073)
+
+- An assembled map style (`/pub/maps/{slug}/style.json`) adds `map=<slug>` to every tile URL. Its tiles are then read through the map.
+- **A public map** needs no credential. Its private layers become readable through it, and only through it: a tile request without `?map=` still gets 404.
+- **A private map** is read with a map token, a map key, an admin token, or an active admin's personal key.
+- **The viewer** (`/m/{slug}`) exchanges a key from the link's fragment for a map token at `POST /api/tile-tokens`. The token's expiry is the earlier of the token lifetime and the key's expiry.
 
 ## Endpoints and responses on `/ogc`
 
@@ -24,11 +32,24 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
 | `/ogc/collections/{slug}/tiles/WebMercatorQuad` | Tileset metadata; `?f=tilejson` gives TileJSON 3.0 |
 | `/ogc/collections/{slug}/tiles/WebMercatorQuad/{z}/{y}/{x}` | The tile, `application/vnd.mapbox-vector-tile` |
 
-- **Credentials**: `Authorization: Bearer <tile token>` or `?token=`. TileJSON fetched with `?token=` repeats it in its `tiles` template. Any signed-in user gets a token from `POST /api/tile-tokens` (body optionally `{"layers": [ids]}` to narrow it).
-- **Who reads what (Milestone 1)**: public layers, anyone. Private layers, admin tokens only, until role permissions arrive.
-- **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204.
-- **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for public layers and `private, no-cache` plus `Vary: Authorization` for private ones, so clients revalidate and see edits made outside kartaCMS.
-- **CORS**: `Access-Control-Allow-Origin: *`. Tokens are bearer credentials, never cookies.
+- **Credentials**:
+  - A tile token: `Authorization: Bearer <token>` or `?token=`.
+  - An API key (D-072): `Authorization: Bearer karta_…` or `?api_key=`. A bearer value that starts with `karta_` is a key; anything else is a token.
+  - Two different credentials in one request are refused.
+  - TileJSON and styles repeat `?map=`, `?token=` and `?api_key=` from their own URL in their tile URLs. A header credential is never written into a document.
+  - Any signed-in user gets a token from `POST /api/tile-tokens` (body optionally `{"layers": [ids]}` to narrow it). An API key gets one there too, without a session.
+- **`?map=<slug>`** (D-071) is read on `/ogc/collections/{slug}` and every route under it (tiles, tileset metadata, styles), and on `/pub/layers/{slug}/style.json`. One helper, `mapFromQuery`, resolves it for all of them. It is not applied to the `/ogc/collections` list.
+- **Who reads what**, all in `canReadLayer` (`src/tiles/access.ts`):
+  1. A public layer: anyone.
+  2. Through `?map=`, when the map holds the layer: anyone if the map is public; else a token or map key for that map.
+  3. An admin token without a map: every layer, within its layer list.
+  4. A map token or map key, without `?map=` or through another map: the layers of its own map. QGIS reads them this way.
+  5. A personal key: every layer, while its user is active and an admin.
+  6. Nothing else, until role permissions arrive.
+- **The collections list** shows public layers to everyone, every layer to admin tokens and active admins' personal keys, and also its map's layers to a map token or map key.
+- **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204.
+- **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for a public layer, or a private layer read through a public map that holds it. Otherwise it is `private, no-cache` plus `Vary: Authorization`. Either way clients revalidate and see edits made outside kartaCMS.
+- **CORS**: `Access-Control-Allow-Origin: *`. Tokens and keys are bearer credentials, never cookies.
 - The tileset metadata advertises tile matrix limits from the stored extent, but tiles outside them are served (empty), because the extent can be out of date when the table is edited outside kartaCMS.
 
 ## Mode 1: live from PostGIS
@@ -91,7 +112,7 @@ With proxying off, which is the default, the browser reads the remote server dir
 ```mermaid
 flowchart TD
   client["Map client"]
-  entry["karta-app: auth and tile routes<br/>token checked by signature and expiry,<br/>layer config from the catalog cache"]
+  entry["karta-app: auth and tile routes<br/>token checked by signature and expiry,<br/>key, ?map= and layer config from the catalog cache"]
   client -->|"z/y/x + tile token, API key or nothing"| entry
   entry -->|"mode 1: live"| live["Tile engine builds one SQL query<br/>with the role's row filter"]
   live --> mvt1["PostGIS runs ST_AsMVT"]

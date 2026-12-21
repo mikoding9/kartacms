@@ -291,16 +291,11 @@ const TILEJSON_FIELD: Record<PropertyKind, string> = {
 /**
  * TileJSON 3.0.0 for the same tileset. The template uses the OGC order,
  * {z}/{y}/{x}: there is no second z/x/y endpoint (04-tile-request-flow).
- * `token`, when the request carried one in the query, is appended so map
- * clients keep sending it with every tile.
+ * `query` (`?map=…&token=…`, or empty) carries what the request had in its
+ * query string, so map clients keep sending it with every tile.
  */
-export function tileJson(
-  baseUrl: string,
-  layer: CachedLayer,
-  token?: string,
-): Record<string, unknown> {
+export function tileJson(baseUrl: string, layer: CachedLayer, query = ""): Record<string, unknown> {
   const { min, max } = zoomRange(layer);
-  const query = token ? `?token=${encodeURIComponent(token)}` : "";
   const fields: Record<string, string> = {};
   for (const a of tileAttributes(layer)) fields[a.name] = TILEJSON_FIELD[propertyKind(a.type)];
   return {

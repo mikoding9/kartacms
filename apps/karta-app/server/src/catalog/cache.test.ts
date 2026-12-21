@@ -13,6 +13,7 @@ function snapshotWith(...slugs: string[]): CatalogSnapshot {
     fonts: [],
     mapsById: new Map(),
     mapsBySlug: new Map(),
+    apiKeysByHash: new Map(),
   };
 }
 

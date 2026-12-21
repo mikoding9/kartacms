@@ -118,6 +118,7 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
       fonts: unusedService(),
       maps: unusedService(),
       basemaps: unusedService(),
+      apiKeys: unusedService(),
     }),
   );
   return app;

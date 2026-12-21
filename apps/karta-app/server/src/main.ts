@@ -14,6 +14,7 @@ import { setupDatabase } from "./db/setup.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
+import { createApiKeyService } from "./keys/service.js";
 import { createMapService } from "./maps/service.js";
 import { createSafeFetcher } from "./net/safe-fetch.js";
 import { createLayerRegistry } from "./registry/layers.js";
@@ -61,7 +62,11 @@ async function main(): Promise<void> {
   });
   if (config.serverRole !== "api") await catalog.start();
 
-  const tokens = createTileTokenService(config.tileTokens);
+  // API keys on the tile path resolve from the catalog cache, never the database (D-044).
+  const tokens = createTileTokenService({
+    ...config.tileTokens,
+    apiKeys: async (hash) => (await catalog.current()).apiKeysByHash.get(hash),
+  });
 
   // Jobs start only from /api; the tiles role runs without Hatchet (D-061).
   const jobs = createJobService(
@@ -100,6 +105,7 @@ async function main(): Promise<void> {
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps: createMapService(db),
+      apiKeys: createApiKeyService(db),
       // Replicas without /pub and /ogc keep no catalog (see above).
       onChange: config.serverRole !== "api" ? () => catalog.invalidate() : undefined,
       // The check fetches a style or tile 0/0/0 before a basemap is saved (D-070).
