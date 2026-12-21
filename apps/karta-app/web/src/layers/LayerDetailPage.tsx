@@ -5,6 +5,7 @@ import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, LayerUpdate, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { StylesTab } from "../styles/StylesTab.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const LayerMap = lazy(() =>
@@ -35,8 +36,21 @@ import {
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
-/** One layer: preview, metadata, visibility, zoom range, source and links. */
-export function LayerDetailPage({ id }: { id: string }) {
+export type LayerTab = "overview" | "styles";
+
+/**
+ * One layer, in tabs: Overview (preview, metadata, visibility, zoom range,
+ * source and links) at /layers/:id, and Styles at /layers/:id/styles[/:styleId].
+ */
+export function LayerDetailPage({
+  id,
+  tab = "overview",
+  styleId,
+}: {
+  id: string;
+  tab?: LayerTab;
+  styleId?: string | undefined;
+}) {
   const isAdmin = useCurrentUser()?.isAdmin === true;
   const { data, error, isLoading } = useSWR<{ layer: Layer }, ApiError>(
     `/api/layers/${encodeURIComponent(id)}`,
@@ -68,10 +82,21 @@ export function LayerDetailPage({ id }: { id: string }) {
       <Alert title="The layer could not be loaded">{error?.message ?? "No data received."}</Alert>
     );
   }
-  return <LayerDetail layer={data.layer} isAdmin={isAdmin} />;
+  return <LayerDetail layer={data.layer} isAdmin={isAdmin} tab={tab} styleId={styleId} />;
 }
 
-function LayerDetail({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+function LayerDetail({
+  layer,
+  isAdmin,
+  tab,
+  styleId,
+}: {
+  layer: Layer;
+  isAdmin: boolean;
+  tab: LayerTab;
+  styleId?: string | undefined;
+}) {
+  const hasStyles = layer.kind === "vector";
   return (
     <div>
       <LayerHeader layer={layer} isAdmin={isAdmin} />
@@ -80,6 +105,49 @@ function LayerDetail({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <Alert tone="info">Only administrators can change layers. You can view everything.</Alert>
         </div>
       )}
+      {hasStyles && <LayerTabs layer={layer} tab={tab} />}
+      {tab === "styles" && hasStyles ? (
+        <StylesTab layer={layer} isAdmin={isAdmin} styleId={styleId} />
+      ) : (
+        <LayerOverview layer={layer} isAdmin={isAdmin} />
+      )}
+    </div>
+  );
+}
+
+function LayerTabs({ layer, tab }: { layer: Layer; tab: LayerTab }) {
+  const tabs: { value: LayerTab; label: string; href: string }[] = [
+    { value: "overview", label: "Overview", href: `/layers/${layer.id}` },
+    { value: "styles", label: "Styles", href: `/layers/${layer.id}/styles` },
+  ];
+  return (
+    <nav aria-label="Layer sections" className="mb-6 border-b border-gray-200">
+      <ul className="-mb-px flex gap-4">
+        {tabs.map((item) => (
+          <li key={item.value}>
+            <Link
+              href={item.href}
+              aria-current={item.value === tab ? "page" : undefined}
+              className={cx(
+                "inline-block border-b-2 px-1 pb-2 text-sm font-medium",
+                "focus-visible:outline-2 focus-visible:outline-blue-600",
+                item.value === tab
+                  ? "border-blue-600 text-blue-700"
+                  : "border-transparent text-gray-600 hover:border-gray-300 hover:text-gray-900",
+              )}
+            >
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+  return (
+    <div>
       <div className="mb-6 h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-white">
         <Suspense
           fallback={

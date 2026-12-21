@@ -26,21 +26,29 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
 
 export interface ApiRequest {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
+  /** Sent as JSON, or as multipart/form-data when it is a FormData. */
   body?: unknown;
   signal?: AbortSignal;
 }
 
 export async function api<T>(path: string, request: ApiRequest = {}): Promise<T> {
   let response: Response;
+  const isForm = typeof FormData !== "undefined" && request.body instanceof FormData;
+  const hasJson = request.body !== undefined && !isForm;
   try {
     response = await fetch(path, {
       method: request.method ?? "GET",
       credentials: "same-origin",
+      // A FormData body sets its own multipart content type with the boundary.
       headers: {
         accept: "application/json",
-        ...(request.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(hasJson ? { "content-type": "application/json" } : {}),
       },
-      ...(request.body !== undefined ? { body: JSON.stringify(request.body) } : {}),
+      ...(isForm
+        ? { body: request.body as FormData }
+        : hasJson
+          ? { body: JSON.stringify(request.body) }
+          : {}),
       ...(request.signal ? { signal: request.signal } : {}),
     });
   } catch (error) {

@@ -1,7 +1,15 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { IconType } from "react-icons";
-import { LuFileUp, LuLayers, LuListChecks, LuLogOut, LuMap } from "react-icons/lu";
+import {
+  LuFileUp,
+  LuLayers,
+  LuListChecks,
+  LuLogOut,
+  LuMap,
+  LuShapes,
+  LuType,
+} from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
@@ -29,6 +37,13 @@ const NAV: NavSection[] = [
     items: [
       { label: "Maps", href: "/", icon: LuMap, isActive: (path) => path === "/" },
       { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
+    ],
+  },
+  {
+    label: "Assets",
+    items: [
+      { label: "Icons", href: "/assets/icons", icon: LuShapes, isActive: under("/assets/icons") },
+      { label: "Fonts", href: "/assets/fonts", icon: LuType, isActive: under("/assets/fonts") },
     ],
   },
   {

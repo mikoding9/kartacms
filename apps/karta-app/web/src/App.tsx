@@ -4,6 +4,8 @@ import { JobDetailPage } from "./activity/JobDetailPage.tsx";
 import { JobsPage } from "./activity/JobsPage.tsx";
 import { UploadDetailPage, UploadsPage } from "./activity/UploadsPage.tsx";
 import { fetcher } from "./api/client.ts";
+import { FontsPage } from "./assets/FontsPage.tsx";
+import { IconsPage } from "./assets/IconsPage.tsx";
 import { LoginPage } from "./auth/LoginPage.tsx";
 import { RequireSession } from "./auth/RequireSession.tsx";
 import { AddLayerPage } from "./layers/AddLayerPage.tsx";
@@ -27,6 +29,13 @@ export function App() {
                 <Route path="/layers" component={LayersPage} />
                 <Route path="/layers/new" component={AddLayerPage} />
                 <Route path="/layers/:id">{(params) => <LayerDetailPage id={params.id} />}</Route>
+                <Route path="/layers/:id/styles/:styleId?">
+                  {(params) => (
+                    <LayerDetailPage id={params.id} tab="styles" styleId={params.styleId} />
+                  )}
+                </Route>
+                <Route path="/assets/icons" component={IconsPage} />
+                <Route path="/assets/fonts" component={FontsPage} />
                 <Route path="/activity/jobs" component={JobsPage} />
                 <Route path="/activity/jobs/:id">
                   {(params) => <JobDetailPage id={params.id} />}

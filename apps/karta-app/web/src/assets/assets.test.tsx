@@ -1,0 +1,297 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Font, Job, SpriteSet } from "../api/types.ts";
+import { renderAt, stubFetch } from "../test/utils.tsx";
+import { checkFontFile, FontsPage, fontsRefreshInterval } from "./FontsPage.tsx";
+import { checkIconFiles, IconsPage, spriteSetsRefreshInterval } from "./IconsPage.tsx";
+
+const user = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "a@example.org",
+    name: "A",
+    roleId: "r1",
+    roleName: "admin",
+    isAdmin: user.isAdmin,
+  }),
+}));
+
+beforeEach(() => {
+  user.isAdmin = true;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function makeJob(overrides: Partial<Job> = {}): Job {
+  return {
+    id: "job1",
+    type: "sprite_build",
+    status: "succeeded",
+    progress: 1,
+    layerId: null,
+    uploadId: null,
+    result: null,
+    error: null,
+    attempts: 1,
+    createdAt: "2026-12-21T10:00:00Z",
+    startedAt: null,
+    finishedAt: null,
+    createdBy: "u1",
+    ...overrides,
+  };
+}
+
+const SPRITE_URL = "http://localhost:3000/pub/sprites/pois/4/sprite";
+
+function makeSet(overrides: Partial<SpriteSet> = {}): SpriteSet {
+  return {
+    id: "set1",
+    name: "Points of interest",
+    slug: "pois",
+    revision: 4,
+    built: true,
+    spriteUrl: SPRITE_URL,
+    icons: [
+      { id: "i1", name: "cafe", createdAt: "2026-12-21T10:00:00Z" },
+      { id: "i2", name: "museum", createdAt: "2026-12-21T10:00:00Z" },
+    ],
+    job: makeJob(),
+    ...overrides,
+  };
+}
+
+const DEFAULT_SET = makeSet({
+  id: "set0",
+  name: "Default",
+  slug: "default",
+  revision: 0,
+  built: false,
+  spriteUrl: null,
+  icons: [],
+  job: null,
+});
+
+const SHEET = {
+  cafe: { x: 0, y: 0, width: 24, height: 24, pixelRatio: 1 },
+  museum: { x: 24, y: 8, width: 20, height: 16, pixelRatio: 1 },
+};
+
+describe("Icons page", () => {
+  it("draws each icon from the built 1x sheet", async () => {
+    stubFetch({
+      "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET, makeSet()] } },
+      "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
+    });
+    renderAt("/assets/icons", <IconsPage />);
+    const museum = await screen.findByTestId("sprite-icon-museum");
+    expect(museum).toHaveStyle({
+      width: "20px",
+      height: "16px",
+      backgroundPosition: "-24px -8px",
+    });
+    expect(museum.style.backgroundImage).toContain(`${SPRITE_URL}.png`);
+    expect(screen.getByText("karta-pois")).toBeInTheDocument();
+    // The default set cannot be deleted; others can.
+    expect(screen.queryByRole("button", { name: "Delete set Default" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Delete set Points of interest" }),
+    ).toBeInTheDocument();
+  });
+
+  it("uploads several SVGs as multipart form data", async () => {
+    let sets = [makeSet({ icons: [] })];
+    const { calls } = stubFetch({
+      "GET /api/sprite-sets": () => ({ body: { spriteSets: sets } }),
+      "GET /pub/sprites/pois/4/sprite.json": { body: {} },
+      "POST /api/sprite-sets/set1/icons": () => {
+        const job = makeJob({ id: "job2", status: "queued" });
+        sets = [makeSet({ job })];
+        return { status: 201, body: { icons: sets[0]?.icons, job } };
+      },
+    });
+    renderAt("/assets/icons", <IconsPage />);
+    const input = await screen.findByLabelText("SVG files for Points of interest");
+    const files = [
+      new File(["<svg/>"], "cafe.svg", { type: "image/svg+xml" }),
+      new File(["<svg/>"], "museum.svg", { type: "image/svg+xml" }),
+    ];
+    await userEvent.upload(input, files);
+    expect(await screen.findByText(/Added 2 icons/)).toBeInTheDocument();
+    const post = calls.find((call) => call.method === "POST");
+    expect(post?.body).toBeInstanceOf(FormData);
+    const form = (post ?? { body: new FormData() }).body as FormData;
+    expect(form.getAll("file").map((file) => (file as File).name)).toEqual([
+      "cafe.svg",
+      "museum.svg",
+    ]);
+    // Not in the sheet yet while the build is queued.
+    expect(
+      await screen.findByRole("img", { name: /cafe \(not in the built sheet yet\)/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Queued")).toBeInTheDocument();
+  });
+
+  it("refuses files that are not SVG before sending", async () => {
+    const { calls } = stubFetch({
+      "GET /api/sprite-sets": { body: { spriteSets: [makeSet()] } },
+      "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
+    });
+    renderAt("/assets/icons", <IconsPage />);
+    const input = await screen.findByLabelText("SVG files for Points of interest");
+    await userEvent.upload(input, [new File(["x"], "photo.png", { type: "image/png" })], {
+      applyAccept: false,
+    });
+    expect(await screen.findByText(/Only SVG files can be icons: photo.png/)).toBeInTheDocument();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  it("deletes an icon after a confirmation", async () => {
+    const { calls } = stubFetch({
+      "GET /api/sprite-sets": { body: { spriteSets: [makeSet()] } },
+      "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
+      "DELETE /api/sprite-sets/set1/icons/i1": { body: { job: makeJob({ status: "queued" }) } },
+    });
+    renderAt("/assets/icons", <IconsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete icon cafe" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete the icon “cafe”?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.method === "DELETE" && call.path.endsWith("/icons/i1")),
+      ).toBe(true),
+    );
+  });
+
+  it("creates a sprite set", async () => {
+    const { calls } = stubFetch({
+      "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET] } },
+      "POST /api/sprite-sets": { status: 201, body: { spriteSet: makeSet() } },
+    });
+    renderAt("/assets/icons", <IconsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "New sprite set" }));
+    await userEvent.type(await screen.findByLabelText("Name"), "Points of interest");
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+        name: "Points of interest",
+      }),
+    );
+  });
+
+  it("hides the changes from non-admins", async () => {
+    user.isAdmin = false;
+    stubFetch({
+      "GET /api/sprite-sets": { body: { spriteSets: [makeSet()] } },
+      "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
+    });
+    renderAt("/assets/icons", <IconsPage />);
+    await screen.findByTestId("sprite-icon-cafe");
+    expect(screen.queryByRole("button", { name: /Upload icons/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete icon cafe" })).not.toBeInTheDocument();
+  });
+
+  it("polls only while a build is queued or running, and checks files", () => {
+    expect(spriteSetsRefreshInterval({ spriteSets: [makeSet()] })).toBe(0);
+    expect(
+      spriteSetsRefreshInterval({ spriteSets: [makeSet({ job: makeJob({ status: "running" }) })] }),
+    ).toBe(2000);
+    const big = new File([new Uint8Array(300 * 1024)], "big.svg");
+    expect(checkIconFiles([big])).toMatch(/at most 256 KB/);
+    expect(checkIconFiles([new File(["<svg/>"], "ok.SVG")])).toBeNull();
+  });
+});
+
+function makeFont(overrides: Partial<Font> = {}): Font {
+  return {
+    id: null,
+    name: "Noto Sans Regular",
+    builtIn: true,
+    status: "ready",
+    error: null,
+    filename: null,
+    job: null,
+    ...overrides,
+  };
+}
+
+describe("Fonts page", () => {
+  const uploaded = makeFont({
+    id: "f1",
+    name: "Open Sans Bold",
+    builtIn: false,
+    filename: "OpenSans-Bold.ttf",
+    job: makeJob({ id: "jf1", type: "glyph_build" }),
+  });
+  const failed = makeFont({
+    id: "f2",
+    name: null,
+    builtIn: false,
+    status: "failed",
+    error: 'A font named "Noto Sans Regular" already exists.',
+    filename: "Noto.ttf",
+    job: makeJob({ id: "jf2", type: "glyph_build", status: "failed" }),
+  });
+
+  it("lists bundled and uploaded fonts with their status", async () => {
+    stubFetch({ "GET /api/fonts": { body: { fonts: [makeFont(), uploaded, failed] } } });
+    renderAt("/assets/fonts", <FontsPage />);
+    const table = await screen.findByRole("table", { name: "Fonts" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0] as HTMLElement).getByText("Bundled")).toBeInTheDocument();
+    expect(within(rows[0] as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByText("OpenSans-Bold.ttf")).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText(/already exists/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete Open Sans Bold" })).toBeInTheDocument();
+  });
+
+  it("uploads a font and polls while it builds", async () => {
+    let fonts = [makeFont()];
+    const { calls } = stubFetch({
+      "GET /api/fonts": () => ({ body: { fonts } }),
+      "POST /api/fonts": () => {
+        const font = makeFont({
+          id: "f3",
+          name: null,
+          builtIn: false,
+          status: "pending",
+          filename: "Inter.otf",
+          job: makeJob({ type: "glyph_build", status: "queued" }),
+        });
+        fonts = [makeFont(), font];
+        return { status: 201, body: { font, job: font.job } };
+      },
+    });
+    renderAt("/assets/fonts", <FontsPage />);
+    const input = await screen.findByLabelText("Font file");
+    await userEvent.upload(input, new File(["OTTO"], "Inter.otf", { type: "font/otf" }));
+    expect(await screen.findByText(/Inter.otf was uploaded/)).toBeInTheDocument();
+    expect(
+      (
+        (calls.find((call) => call.method === "POST") ?? { body: new FormData() }).body as FormData
+      ).get("file"),
+    ).toBeInstanceOf(File);
+    expect(await screen.findByText("Building")).toBeInTheDocument();
+    expect(fontsRefreshInterval({ fonts })).toBe(2000);
+    expect(fontsRefreshInterval({ fonts: [makeFont()] })).toBe(0);
+  });
+
+  it("refuses other files before sending", () => {
+    expect(checkFontFile(new File(["x"], "font.woff2"))).toMatch(/\.ttf/);
+    expect(checkFontFile(new File(["x"], "font.TTF"))).toBeNull();
+  });
+
+  it("deletes an uploaded font", async () => {
+    const { calls } = stubFetch({
+      "GET /api/fonts": { body: { fonts: [makeFont(), uploaded] } },
+      "DELETE /api/fonts/f1": { status: 204 },
+    });
+    renderAt("/assets/fonts", <FontsPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Open Sans Bold" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete font" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "DELETE")).toBe(true));
+  });
+});

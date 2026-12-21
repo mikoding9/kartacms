@@ -7,7 +7,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Field } from "@base-ui/react/field";
 import { Progress } from "@base-ui/react/progress";
 import type { ButtonHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { LuLoaderCircle } from "react-icons/lu";
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
@@ -283,5 +283,132 @@ export function ConfirmDialog({
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/**
+ * A dialog holding a small form (Base UI Dialog), e.g. "New style" with a name.
+ * Submitting (Enter or the button) calls `onSubmit`; the button shows progress.
+ */
+export function FormDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  submitLabel,
+  busy = false,
+  submitDisabled = false,
+  onSubmit,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+  submitLabel: string;
+  busy?: boolean;
+  submitDisabled?: boolean;
+  onSubmit: () => void;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
+        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-5 shadow-xl">
+          <Dialog.Title className="text-base font-semibold text-gray-900">{title}</Dialog.Title>
+          {description && (
+            <Dialog.Description render={<div />} className="mt-1 text-sm text-gray-600">
+              {description}
+            </Dialog.Description>
+          )}
+          <form
+            className="mt-4 space-y-4"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!busy && !submitDisabled) onSubmit();
+            }}
+          >
+            {children}
+            <div className="flex justify-end gap-2">
+              <Dialog.Close render={<Button variant="secondary" />}>Cancel</Dialog.Close>
+              <Button type="submit" variant="primary" busy={busy} disabled={submitDisabled}>
+                {submitLabel}
+              </Button>
+            </div>
+          </form>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * A colour: the browser's colour picker and the same colour as `#rrggbb` text,
+ * so it can be read, typed and pasted. Both controls are labelled.
+ */
+export function ColorField({
+  label,
+  value,
+  onChange,
+  disabled,
+  className,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  const [text, setText] = useState(value);
+  const [editing, setEditing] = useState(false);
+  const shown = editing ? text : value;
+  const invalid = editing && !HEX.test(text);
+  return (
+    <div className={cx("flex flex-col gap-1", className)}>
+      <label htmlFor={`${id}-text`} className="text-sm font-medium text-gray-800">
+        {label}
+      </label>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          aria-label={`${label} (picker)`}
+          value={HEX.test(value) ? value.toLowerCase() : "#000000"}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-8 w-10 shrink-0 cursor-pointer rounded border border-gray-300 bg-white p-0.5 disabled:cursor-not-allowed"
+        />
+        <input
+          id={`${id}-text`}
+          type="text"
+          inputMode="text"
+          spellCheck={false}
+          value={shown}
+          disabled={disabled}
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? `${id}-error` : undefined}
+          onFocus={() => {
+            setText(value);
+            setEditing(true);
+          }}
+          onChange={(event) => {
+            const next = event.target.value.trim();
+            setText(next);
+            if (HEX.test(next)) onChange(next.toLowerCase());
+          }}
+          onBlur={() => setEditing(false)}
+          className={cx(CONTROL, "font-mono", invalid && "border-red-500")}
+        />
+      </div>
+      {invalid && (
+        <p id={`${id}-error`} className="text-xs text-red-600">
+          Use the form #rrggbb.
+        </p>
+      )}
+    </div>
   );
 }

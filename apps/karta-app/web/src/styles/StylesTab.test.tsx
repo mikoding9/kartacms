@@ -1,0 +1,417 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Route } from "wouter";
+import polygonStyle from "../../../../../packages/schemas/styles/polygon.json";
+import type { Style, StyleLayer, StyleSpec } from "../api/types.ts";
+import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
+import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { defaultModel, EDITOR_KEY, modelToSpec } from "./model.ts";
+
+const paintOf = (layer: StyleLayer | undefined) => (layer?.paint ?? {}) as Record<string, unknown>;
+
+const user = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "a@example.org",
+    name: "A",
+    roleId: "r1",
+    roleName: "admin",
+    isAdmin: user.isAdmin,
+  }),
+}));
+
+// The map is MapLibre in the app; here it shows what it was given.
+const mapProps = vi.hoisted(() => ({ preview: null as StyleLayer[] | null }));
+vi.mock("../map/LayerMap.tsx", async () => {
+  const { useEffect } = await import("react");
+  return {
+    LayerMap: ({
+      slug,
+      styleId,
+      previewLayers,
+      onStyleLoad,
+    }: {
+      slug: string;
+      styleId?: string;
+      previewLayers?: StyleLayer[] | null;
+      onStyleLoad?: (style: unknown) => void;
+    }) => {
+      mapProps.preview = previewLayers ?? null;
+      useEffect(() => {
+        onStyleLoad?.({
+          version: 8,
+          sources: {},
+          layers: [],
+          metadata: { "karta:fonts": ["Noto Sans Regular", "Open Sans Bold"] },
+        });
+      }, []);
+      return (
+        <div data-testid="layer-map">
+          map {slug} {styleId}
+        </div>
+      );
+    },
+  };
+});
+
+const layer = makeLayer({
+  geometryType: "MultiPolygon",
+  attributes: [
+    { name: "id", type: "integer" },
+    { name: "name", type: "text" },
+    { name: "pop", type: "bigint" },
+  ],
+  defaultStyleId: "s-default",
+});
+const LAYER = `/api/layers/${layer.id}`;
+const STYLES = `${LAYER}/styles`;
+
+function makeStyle(overrides: Partial<Style> & Pick<Style, "id" | "name" | "spec">): Style {
+  return {
+    layerId: layer.id,
+    isDefault: false,
+    createdAt: "2026-12-01T10:00:00Z",
+    updatedAt: "2026-12-01T10:00:00Z",
+    ...overrides,
+  };
+}
+
+const visualModel = { ...defaultModel("polygon"), color: "#ff0000" };
+const STARTING = makeStyle({
+  id: "s-default",
+  name: "Default",
+  isDefault: true,
+  spec: polygonStyle as StyleSpec,
+});
+const VISUAL = makeStyle({
+  id: "s-visual",
+  name: "Red",
+  spec: modelToSpec(visualModel, "polygon"),
+});
+const EXPRESSION = makeStyle({
+  id: "s-expr",
+  name: "By colour attribute",
+  spec: { layers: [{ id: "fill", type: "fill", paint: { "fill-color": ["get", "colour"] } }] },
+});
+
+beforeEach(() => {
+  user.isAdmin = true;
+  mapProps.preview = null;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function renderStyles(path: string, routes: StubRoutes = {}) {
+  const stub = stubFetch({
+    [`GET ${LAYER}`]: { body: { layer } },
+    [`GET ${STYLES}`]: { body: { styles: [STARTING, EXPRESSION, VISUAL] } },
+    ...routes,
+  });
+  const rendered = renderAt(
+    path,
+    <Route path="/layers/:id/styles/:styleId?">
+      {(params) => <LayerDetailPage id={params.id} tab="styles" styleId={params.styleId} />}
+    </Route>,
+  );
+  return { ...stub, ...rendered };
+}
+
+const styleList = () => screen.findByRole("list", { name: "Styles of this layer" });
+
+describe("Styles tab", () => {
+  it("lists the styles with the default marked and opens the default", async () => {
+    renderStyles(`/layers/${layer.id}/styles`);
+    const list = await styleList();
+    const items = within(list).getAllByRole("link");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "DefaultDefault",
+      "By colour attribute",
+      "Red",
+    ]);
+    expect(items[0]).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Styles" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByTestId("layer-map")).toHaveTextContent("s-default");
+    // The starting style has no visual settings; they are read from its layers.
+    expect(screen.getByText(/they were read from its layers/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Fill colour")).toHaveValue("#2563eb");
+    expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete style Default" })).toBeDisabled();
+  });
+
+  it("is read-only for non-admins", async () => {
+    user.isAdmin = false;
+    renderStyles(`/layers/${layer.id}/styles/s-visual`);
+    await screen.findByRole("heading", { name: "Red" });
+    expect(screen.queryByRole("button", { name: "New style" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save style" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Fill colour")).toBeDisabled();
+  });
+
+  it("creates a style and opens it", async () => {
+    const created = makeStyle({ id: "s-new", name: "Night", spec: polygonStyle as StyleSpec });
+    const { calls, current } = renderStyles(`/layers/${layer.id}/styles`, {
+      [`POST ${STYLES}`]: { status: 201, body: { style: created } },
+    });
+    await styleList();
+    await userEvent.click(screen.getByRole("button", { name: "New style" }));
+    await userEvent.type(await screen.findByLabelText("Style name"), "Night");
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/styles/s-new`));
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({ name: "Night" });
+    expect(await screen.findByRole("heading", { name: "Night" })).toBeInTheDocument();
+  });
+
+  it("duplicates the open style", async () => {
+    const copy = makeStyle({ id: "s-copy", name: "Red (copy)", spec: VISUAL.spec });
+    const { calls, current } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`POST ${STYLES}`]: { status: 201, body: { style: copy } },
+    });
+    await screen.findByRole("heading", { name: "Red" });
+    await userEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    expect(await screen.findByLabelText("Style name")).toHaveValue("Red (copy)");
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/styles/s-copy`));
+    expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+      name: "Red (copy)",
+      copyFrom: "s-visual",
+    });
+  });
+
+  it("renames, and shows a taken name in the dialog", async () => {
+    let attempt = 0;
+    renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`PATCH ${STYLES}/s-visual`]: ({ body }) => {
+        attempt += 1;
+        return attempt === 1
+          ? { status: 409, body: { error: "style_name_taken", message: "taken" } }
+          : { body: { style: { ...VISUAL, ...(body as object) } } };
+      },
+    });
+    await screen.findByRole("heading", { name: "Red" });
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    const input = await screen.findByLabelText("Style name");
+    await userEvent.clear(input);
+    await userEvent.type(input, "Default");
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(
+      await screen.findByText("This layer already has a style with that name."),
+    ).toBeInTheDocument();
+    await userEvent.clear(input);
+    await userEvent.type(input, "Crimson");
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(await screen.findByRole("heading", { name: "Crimson" })).toBeInTheDocument();
+  });
+
+  it("makes a style the default", async () => {
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`POST ${STYLES}/s-visual/default`]: {
+        body: { layer: { ...layer, defaultStyleId: "s-visual" } },
+      },
+    });
+    await screen.findByRole("heading", { name: "Red" });
+    await userEvent.click(screen.getByRole("button", { name: "Make default" }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.path === `${STYLES}/s-visual/default`)).toBe(true),
+    );
+  });
+
+  it("deletes a style that is not the default", async () => {
+    const { calls, current } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`DELETE ${STYLES}/s-visual`]: { status: 204 },
+    });
+    await screen.findByRole("heading", { name: "Red" });
+    await userEvent.click(screen.getByRole("button", { name: "Delete style Red" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete style" }));
+    await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/styles`));
+    expect(calls.some((call) => call.method === "DELETE")).toBe(true);
+    const list = await styleList();
+    expect(within(list).queryByText("Red")).not.toBeInTheDocument();
+  });
+
+  it("previews unsaved visual edits and saves the layers with the model", async () => {
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({
+        body: { style: { ...VISUAL, ...(body as object) } },
+      }),
+    });
+    const field = await screen.findByLabelText("Fill colour");
+    expect(field).toHaveValue("#ff0000");
+    await userEvent.clear(field);
+    await userEvent.type(field, "#00ff00");
+    await waitFor(() =>
+      expect(mapProps.preview?.[0]?.paint).toMatchObject({ "fill-color": "#00ff00" }),
+    );
+    expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    expect(await screen.findByText(/Saved\./)).toBeInTheDocument();
+    const spec = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };
+    expect(spec.spec.layers[0]?.paint).toMatchObject({ "fill-color": "#00ff00" });
+    expect(spec.spec.metadata?.[EDITOR_KEY]).toMatchObject({ version: 1, color: "#00ff00" });
+  });
+
+  it("switches Visual → JSON with the model's layers, and saving JSON edits makes it JSON-only", async () => {
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({
+        body: { style: { ...VISUAL, ...(body as object) } },
+      }),
+    });
+    await screen.findByLabelText("Fill colour");
+    await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    const textarea = screen.getByLabelText("Style JSON") as HTMLTextAreaElement;
+    const shown = JSON.parse(textarea.value) as StyleSpec;
+    expect(shown.metadata?.[EDITOR_KEY]).toMatchObject({ color: "#ff0000" });
+    expect(screen.getByText(/Editing the JSON makes this style JSON-only/)).toBeInTheDocument();
+    // Not edited yet: nothing to save.
+    expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
+
+    const edited = { layers: [{ ...shown.layers[0], paint: { "fill-color": "#123456" } }] };
+    await userEvent.clear(textarea);
+    await userEvent.click(textarea);
+    await userEvent.paste(JSON.stringify(edited));
+    expect(screen.getByText(/saving from JSON makes this style JSON-only/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    // The stored style is visual: a dialog says what saving JSON does.
+    const dialog = await screen.findByRole("dialog", { name: "Save as a JSON-only style?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save from JSON" }));
+    await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
+    const body = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };
+    expect(body.spec).toEqual(edited);
+    expect(body.spec.metadata).toBeUndefined();
+  });
+
+  it("shows JSON parse errors inline and keeps Save off", async () => {
+    renderStyles(`/layers/${layer.id}/styles/s-visual`);
+    await screen.findByLabelText("Fill colour");
+    await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
+    const textarea = screen.getByLabelText("Style JSON");
+    await userEvent.clear(textarea);
+    await userEvent.type(textarea, "{{ not json");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Not valid JSON/);
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
+    // Back to Visual is refused until the JSON parses.
+    await userEvent.click(screen.getByRole("radio", { name: "Visual" }));
+    expect(
+      screen.getByText("Fix the JSON before switching to the visual editor."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a JSON-only style's notice and can start a visual style", async () => {
+    renderStyles(`/layers/${layer.id}/styles/s-expr`);
+    // A JSON-only style opens in the JSON mode.
+    expect(await screen.findByLabelText("Style JSON")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "JSON" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Visual" }));
+    expect(screen.getByText("This style is JSON-only")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Style JSON" })).toHaveTextContent('"colour"');
+    await userEvent.click(screen.getByRole("button", { name: "Start a visual style" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Replace the layers" }));
+    expect(await screen.findByLabelText("Fill colour")).toHaveValue("#2563eb");
+    expect(screen.getByRole("button", { name: "Save style" })).toBeEnabled();
+  });
+
+  it("shows the server's invalid_style message when saving fails", async () => {
+    renderStyles(`/layers/${layer.id}/styles/s-expr`, {
+      [`PATCH ${STYLES}/s-expr`]: {
+        status: 422,
+        body: {
+          error: "invalid_style",
+          message: 'layers[0].paint.fill-color: color expected, "nope" found',
+        },
+      },
+    });
+    const textarea = (await screen.findByLabelText("Style JSON")) as HTMLTextAreaElement;
+    const spec = JSON.parse(textarea.value) as StyleSpec;
+    const next = { layers: [{ ...spec.layers[0], paint: { "fill-color": "nope" } }] };
+    await userEvent.clear(textarea);
+    await userEvent.click(textarea);
+    await userEvent.paste(JSON.stringify(next));
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    const alert = await screen.findByText(/color expected/);
+    expect(alert.closest("[role=alert]")).toHaveTextContent("The style is not valid");
+    // Discard brings the stored JSON back.
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect((screen.getByLabelText("Style JSON") as HTMLTextAreaElement).value).toContain("colour");
+  });
+
+  it("colours by category with values from the stats endpoint", async () => {
+    renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`GET ${LAYER}/attributes/name/stats`]: {
+        body: {
+          attribute: { name: "name", type: "text" },
+          count: 10,
+          nulls: 1,
+          values: [
+            { value: "north", count: 6 },
+            { value: null, count: 1 },
+            { value: "south", count: 3 },
+          ],
+        },
+      },
+    });
+    await screen.findByLabelText("Fill colour");
+    await userEvent.click(screen.getByRole("radio", { name: /Categories/ }));
+    await userEvent.selectOptions(screen.getByLabelText("Attribute"), "name");
+    const categories = await screen.findByRole("list", { name: "Categories" });
+    expect(within(categories).getByLabelText("“north”")).toBeInTheDocument();
+    expect(within(categories).getByLabelText("“south”")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(paintOf(mapProps.preview?.[0])["fill-color"]).toEqual(
+        expect.arrayContaining(["match", "north", "south"]),
+      ),
+    );
+  });
+
+  it("classifies a numeric attribute with breaks from the stats endpoint", async () => {
+    const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`GET ${LAYER}/attributes/pop/stats`]: {
+        body: {
+          attribute: { name: "pop", type: "bigint" },
+          count: 10,
+          nulls: 0,
+          values: [],
+          numeric: { min: 0, max: 100, breaks: { equalInterval: [50], quantile: [20] } },
+        },
+      },
+    });
+    await screen.findByLabelText("Fill colour");
+    await userEvent.click(screen.getByRole("radio", { name: /Classes/ }));
+    await userEvent.selectOptions(screen.getByLabelText("Classes"), "2");
+    await userEvent.selectOptions(screen.getByLabelText("Attribute"), "pop");
+    const classes = await screen.findByRole("list", { name: "Classes" });
+    expect(within(classes).getByText("below 20")).toBeInTheDocument();
+    expect(within(classes).getByText("20 and above")).toBeInTheDocument();
+    expect(calls.some((call) => call.url.includes("/attributes/pop/stats?classes=2"))).toBe(true);
+  });
+
+  it("offers the fonts of the assembled style for labels", async () => {
+    renderStyles(`/layers/${layer.id}/styles/s-visual`);
+    await screen.findByLabelText("Fill colour");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Show labels" }));
+    const font = screen.getByLabelText("Font");
+    expect(
+      within(font)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Noto Sans Regular", "Open Sans Bold"]);
+    await waitFor(() => expect(mapProps.preview?.at(-1)?.type).toBe("symbol"));
+  });
+
+  it("asks before leaving with unsaved changes", async () => {
+    const { current } = renderStyles(`/layers/${layer.id}/styles/s-visual`);
+    const field = await screen.findByLabelText("Fill colour");
+    await userEvent.clear(field);
+    await userEvent.type(field, "#00ff00");
+    await userEvent.click(screen.getByRole("link", { name: "By colour attribute" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Leave without saving?" }),
+    ).toBeInTheDocument();
+    expect(current()).toBe(`/layers/${layer.id}/styles/s-visual`);
+    await userEvent.click(screen.getByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/styles/s-expr`));
+  });
+});

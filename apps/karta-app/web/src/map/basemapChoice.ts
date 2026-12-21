@@ -24,8 +24,12 @@ export const useBasemapChoice = create<BasemapChoiceState>()(
   ),
 );
 
-/** The style URL of a layer preview with the chosen basemap. */
-export function layerStyleUrl(slug: string, choice: BasemapChoice): string {
+/** The style URL of a layer preview with the chosen basemap, and a style other than the default. */
+export function layerStyleUrl(slug: string, choice: BasemapChoice, styleId?: string): string {
   const path = `/pub/layers/${encodeURIComponent(slug)}/style.json`;
-  return choice === null ? path : `${path}?basemap=${encodeURIComponent(choice)}`;
+  const query = new URLSearchParams();
+  if (choice !== null) query.set("basemap", choice);
+  if (styleId) query.set("style", styleId);
+  const search = query.toString();
+  return search ? `${path}?${search}` : path;
 }

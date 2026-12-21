@@ -71,3 +71,25 @@ Milestone 2 adds uploads and the Activity section (Jobs and Uploads) to the side
 - **Jobs**: the list and each job's page poll every 2 s while a job is queued or running, and stop when none is (D-061). A job's page shows the full error, the upload, and the layers a finished ingest created. Admins can retry a failed or cancelled job and cancel a queued or running one (after a confirmation).
 - **Uploads**: the list, and each upload with its jobs and the layers made from it.
 - **Upload layers**: the layer detail shows the source as an uploaded file, with a link to the upload. Deleting the layer says that its data table is dropped too; for a registered table it still says the table is not touched.
+
+### Milestone 3
+
+Milestone 3 adds the Styles tab to the layer detail, and the Assets section (Icons and Fonts) to the sidebar, between Layers and Activity.
+
+- **Layer detail tabs**: Overview (`/layers/:id`) and Styles (`/layers/:id/styles/:styleId?`). Raster layers have no Styles tab.
+- **Styles**: the layer's styles, the default first and marked. Admins create, duplicate, rename, delete and make a style the default. The default cannot be deleted. Others see the styles read-only.
+- **Style editor**: a Visual and a JSON mode, Save and Discard, and a live preview beside the form.
+  - The preview loads the assembled style with `?style=<id>` and replaces the layer's own layers (`karta:<slug>:*`) with the unsaved ones, at the same position. Nothing is sent to the server until Save.
+  - Leaving with unsaved changes asks first: in-app links show a dialog, and closing the tab shows the browser's question. The browser's back button is not caught.
+- **Visual mode**: one colour, categories by attribute value, or classes on a numeric attribute (equal interval or quantile, 2 to 10 classes, a colour ramp), plus labels and, for points, an icon.
+  - Category values and class breaks come from the attribute stats endpoint. At most 12 categories get their own colour; the rest use the "other" colour.
+  - Label fonts are the assembled style's `metadata["karta:fonts"]`, or the bundled fonts until the map has loaded.
+  - Icons are for one-colour styles only. Categories and classes draw circles.
+  - The model is saved in `metadata["karta:editor"]` as `{version: 1, kind, …}`, and the layers are written from it (`src/styles/model.ts`). Other metadata is kept.
+  - A style without a model that is clearly one of the four starting styles is read into a simple model. Any other style is JSON-only: the Visual mode says so and offers "Start a visual style", which replaces the layers.
+- **JSON mode**: a plain textarea with the whole `{layers, metadata?}`. Parse errors and a wrong outline show under it, and Save stays off. The server's `invalid_style` message is shown when saving fails.
+  - JSON written from the model and left unchanged still saves as a visual style. Edited JSON saves without `karta:editor`, so the style becomes JSON-only (D-062). When the stored style was visual, a dialog says so first.
+- **Icons** (`/assets/icons`): the sprite sets and their icons. Each icon is drawn from the set's built 1x sheet, using the positions in `sprite.json`. An icon not yet in the sheet shows a dashed box.
+  - Admins create, rename and delete sets (not `default`), upload several SVGs at once, and rename and delete icons. The SPA checks the extension and the 256 KB limit before sending.
+  - The list polls every 2 s while a set's build job is queued or running, and shows a failed build's error.
+- **Fonts** (`/assets/fonts`): the bundled and uploaded fonts with their status and build job. Admins upload a TTF or OTF (at most 20 MB) and delete uploaded fonts. The list polls while a font is building. There is no font sample yet.

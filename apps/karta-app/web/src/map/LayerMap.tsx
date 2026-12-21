@@ -17,6 +17,8 @@
  *   30 s so a layer that really refuses access cannot loop.
  * - Errors from basemap sources, sprites and glyphs are left to MapLibre (the
  *   console); the layer still shows.
+ * - `previewLayers` (the style editor's unsaved edits) replace the layer's own
+ *   style layers after every style load and whenever they change (styles/preview.ts).
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
@@ -30,6 +32,7 @@ import {
   type PointLike,
   Popup,
   ScaleControl,
+  type StyleSpecification,
   setWorkerUrl,
 } from "maplibre-gl";
 // MapLibre finds its worker as a file beside its own module. Neither Vite's dev
@@ -40,7 +43,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuMaximize } from "react-icons/lu";
 import useSWR from "swr";
 import { fetcher } from "../api/client.ts";
-import type { Basemap } from "../api/types.ts";
+import type { Basemap, StyleLayer } from "../api/types.ts";
+import { applyPreview } from "../styles/preview.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import { featurePopupContent } from "./featurePopup.ts";
@@ -60,7 +64,11 @@ interface Controller {
   load: (url: string, slug: string) => void;
   fit: () => void;
   url: () => string;
+  preview: () => void;
 }
+
+/** How long the preview waits for edits to settle (dragging a colour picker) before redrawing. */
+const PREVIEW_DELAY_MS = 120;
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -76,7 +84,22 @@ function samePath(a: string | undefined, b: string): boolean {
   }
 }
 
-export function LayerMap({ slug, className }: { slug: string; className?: string }) {
+export function LayerMap({
+  slug,
+  className,
+  styleId,
+  previewLayers,
+  onStyleLoad,
+}: {
+  slug: string;
+  className?: string;
+  /** Show this style of the layer instead of its default. */
+  styleId?: string | undefined;
+  /** Unsaved style layers (without source) to draw instead of the stored ones. */
+  previewLayers?: StyleLayer[] | null | undefined;
+  /** Called with the assembled style after each load, e.g. to read `metadata["karta:fonts"]`. */
+  onStyleLoad?: ((style: StyleSpecification) => void) | undefined;
+}) {
   const { token, error: tokenError } = useTileToken();
   const [started, setStarted] = useState(false);
   useEffect(() => {
@@ -94,9 +117,9 @@ export function LayerMap({ slug, className }: { slug: string; className?: string
     if (!basemaps.some((basemap) => basemap.id === choice)) setChoice(null);
   }, [basemaps, choice, setChoice]);
 
-  const styleUrl = layerStyleUrl(slug, choice);
-  const latest = useRef({ slug, styleUrl });
-  latest.current = { slug, styleUrl };
+  const styleUrl = layerStyleUrl(slug, choice, styleId);
+  const latest = useRef({ slug, styleUrl, previewLayers, onStyleLoad });
+  latest.current = { slug, styleUrl, previewLayers, onStyleLoad };
 
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<Controller | null>(null);
@@ -219,14 +242,23 @@ export function LayerMap({ slug, className }: { slug: string; className?: string
       if (source?.tiles && source.setTiles) source.setTiles([...source.tiles]);
     };
 
+    const preview = () => {
+      const layers = latest.current.previewLayers;
+      if (disposed || !state.styleLoaded || !layers) return;
+      applyPreview(map, state.slug, layers);
+    };
+
     map.on("style.load", () => {
       if (disposed) return;
       state.styleLoaded = true;
       if (state.camera) map.jumpTo(state.camera);
       else fitToLayer(false);
       state.camera = null;
-      const metadata = map.getStyle()?.metadata as Record<string, unknown> | undefined;
+      const style = map.getStyle();
+      const metadata = style?.metadata as Record<string, unknown> | undefined;
       setBasemapUnavailable(metadata?.["karta:basemapStatus"] === "unavailable");
+      if (style) latest.current.onStyleLoad?.(style);
+      preview();
       setStatus({ kind: "ready" });
     });
 
@@ -274,7 +306,12 @@ export function LayerMap({ slug, className }: { slug: string; className?: string
       map.getCanvas().style.cursor = kartaFeatures(event.point).length > 0 ? "pointer" : "";
     });
 
-    controllerRef.current = { load, fit: () => fitToLayer(true), url: () => state.url };
+    controllerRef.current = {
+      load,
+      fit: () => fitToLayer(true),
+      url: () => state.url,
+      preview,
+    };
 
     return () => {
       disposed = true;
@@ -289,6 +326,13 @@ export function LayerMap({ slug, className }: { slug: string; className?: string
     const controller = controllerRef.current;
     if (controller && controller.url() !== styleUrl) controller.load(styleUrl, slug);
   }, [styleUrl, slug]);
+
+  // Unsaved edits: redraw once they settle.
+  useEffect(() => {
+    if (!previewLayers) return;
+    const timer = setTimeout(() => controllerRef.current?.preview(), PREVIEW_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [previewLayers]);
 
   const defaultBasemap = basemaps?.find((basemap) => basemap.isDefault) ?? basemaps?.[0];
   const showPicker = basemaps === undefined || basemaps.length > 0;

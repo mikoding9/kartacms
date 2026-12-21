@@ -112,7 +112,8 @@ export interface Upload {
   uploadedBy: string | null;
 }
 
-export type JobType = "noop" | "vector_ingest" | "drop_uploaded_table";
+export type JobType =
+  "noop" | "vector_ingest" | "drop_uploaded_table" | "sprite_build" | "glyph_build";
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {
@@ -163,4 +164,86 @@ export interface UploadDetail {
   upload: Upload;
   jobs: Job[];
   layers: Layer[];
+}
+
+/**
+ * One MapLibre style layer of a layer style: no `source` or `source-layer` (the
+ * style service adds them) and an id that is local to the style.
+ */
+export interface StyleLayer {
+  id: string;
+  type: string;
+  [key: string]: unknown;
+}
+
+/** A stored style document (D-062). `metadata["karta:editor"]` holds the visual editor's model. */
+export interface StyleSpec {
+  layers: StyleLayer[];
+  metadata?: Record<string, unknown>;
+}
+
+export interface Style {
+  id: string;
+  layerId: string;
+  name: string;
+  spec: StyleSpec;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET /api/layers/:id/attributes/:name/stats */
+export interface AttributeStats {
+  attribute: LayerAttribute;
+  count: number;
+  nulls: number;
+  /** The 50 most common values, most common first. */
+  values: { value: string | number | boolean | null; count: number }[];
+  /** Only for numeric attributes. `breaks` are the `classes - 1` edges between classes. */
+  numeric?: {
+    min: number;
+    max: number;
+    breaks: { equalInterval: number[]; quantile: number[] };
+  };
+}
+
+export interface Icon {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+/** A sprite set (D-063). In styles its icons are `karta-<slug>:<icon name>`. */
+export interface SpriteSet {
+  id: string;
+  name: string;
+  slug: string;
+  revision: number;
+  built: boolean;
+  /** Public base URL of the current build, without extension; null until built. */
+  spriteUrl: string | null;
+  icons: Icon[];
+  /** The latest sprite_build job of the set. */
+  job: Job | null;
+}
+
+/** One entry of a sprite sheet's JSON index. */
+export interface SpriteEntry {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  pixelRatio?: number;
+}
+
+/** A font for labels (D-064): bundled ones have no id. */
+export interface Font {
+  id: string | null;
+  /** The font-stack name; null until an uploaded font is built. */
+  name: string | null;
+  builtIn: boolean;
+  status: "ready" | "pending" | "failed";
+  error: string | null;
+  filename: string | null;
+  job: Job | null;
 }

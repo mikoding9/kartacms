@@ -9,6 +9,8 @@ const JOB_TYPE_LABEL: Record<string, string> = {
   vector_ingest: "Vector ingest",
   drop_uploaded_table: "Delete uploaded data",
   noop: "No-op",
+  sprite_build: "Sprite build",
+  glyph_build: "Font build",
 };
 
 export function jobTypeLabel(type: string): string {
