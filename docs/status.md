@@ -156,10 +156,10 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Project
 
-- CI has not run on GitHub yet: every job has only been checked locally. [`.github/workflows/ci.yml`]
-- The CLA bot is configured (`.github/workflows/cla.yml`, pointing at `CLA.md`) but has never run; it needs the GitHub repository and its `cla-signatures` branch.
+- The CLA bot is configured (`.github/workflows/cla.yml`, pointing at `CLA.md`) but has not run yet; it runs on the first pull request from an outside contributor.
 - The API is not stable before 1.0.0. [`README.md:5`; D-110]
 - No changelog yet.
+- `main` has no branch protection and GitHub's own secret scanning is off: both need GitHub Pro while the repository is private (free once it is public). CI runs gitleaks over the full history instead. [`.github/workflows/ci.yml`]
 
 ## Out of scope for version 1
 
