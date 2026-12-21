@@ -28,6 +28,8 @@ vi.mock("maplibre-gl", () => {
     jumpTo = vi.fn();
     easeTo = vi.fn();
     getSource = vi.fn();
+    addSource = vi.fn();
+    addLayer = vi.fn();
     queryRenderedFeatures = vi.fn((): unknown[] => []);
     constructor(options: Record<string, unknown>) {
       if (fake.throwOnCreate) throw new Error("Failed to initialize WebGL");
@@ -102,6 +104,8 @@ interface FakeMapT {
   fitBounds: ReturnType<typeof vi.fn>;
   jumpTo: ReturnType<typeof vi.fn>;
   getSource: ReturnType<typeof vi.fn>;
+  addSource: ReturnType<typeof vi.fn>;
+  addLayer: ReturnType<typeof vi.fn>;
   queryRenderedFeatures: ReturnType<typeof vi.fn>;
   canvas: HTMLCanvasElement;
   fire: (type: string, event?: Record<string, unknown>) => void;
@@ -333,6 +337,44 @@ describe("LayerMap", () => {
     renderMap();
     expect(await screen.findByText("Map access could not be obtained")).toBeInTheDocument();
     expect(fake.maps).toHaveLength(0);
+  });
+
+  it("outlines and zooms to a highlighted box, and draws it again after a style load", async () => {
+    const box: [number, number, number, number] = [10, 20, 11, 21];
+    const view = render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <LayerMap slug="roads" highlight={null} />
+      </SWRConfig>,
+    );
+    const map = await createdMap();
+    loadStyle(map);
+    expect(map.addSource).not.toHaveBeenCalled();
+
+    view.rerender(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <LayerMap slug="roads" highlight={box} />
+      </SWRConfig>,
+    );
+    expect(map.addSource).toHaveBeenCalledWith(
+      "karta-highlight",
+      expect.objectContaining({
+        type: "geojson",
+        data: expect.objectContaining({
+          features: [
+            expect.objectContaining({ geometry: expect.objectContaining({ type: "Polygon" }) }),
+          ],
+        }),
+      }),
+    );
+    expect(map.addLayer).toHaveBeenCalledTimes(2);
+    expect(map.fitBounds).toHaveBeenLastCalledWith(box, expect.objectContaining({ maxZoom: 17 }));
+
+    // A style load drops added sources: the outline is added again, without moving the camera.
+    map.addSource.mockClear();
+    map.fitBounds.mockClear();
+    loadStyle(map);
+    expect(map.addSource).toHaveBeenCalledTimes(1);
+    expect(map.fitBounds).not.toHaveBeenCalled();
   });
 
   it("removes the map on unmount", async () => {

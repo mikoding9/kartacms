@@ -184,6 +184,7 @@ describe("Publishing tab", () => {
     const links = within(nav).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
       "Overview",
+      "Data",
       "Styles",
       "Publishing",
       "Permissions",
@@ -420,7 +421,7 @@ describe("Publishing tab", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Overview", "Styles"]);
+    ).toEqual(["Overview", "Data", "Styles"]);
     expect(screen.queryByRole("region", { name: "Mode" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Details" })).toBeInTheDocument();
     expect(calls.some((c) => c.path === CACHE)).toBe(false);

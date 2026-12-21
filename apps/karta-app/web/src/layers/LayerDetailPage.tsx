@@ -17,6 +17,8 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { StylesTab } from "../styles/StylesTab.tsx";
+import { DataTab } from "./DataTab.tsx";
+import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
@@ -49,11 +51,15 @@ import {
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
-export type LayerTab = "overview" | "styles" | "publishing" | "permissions";
+export type LayerTab = "overview" | "data" | "styles" | "publishing" | "permissions";
+
+/** A layer read from a table (registered or uploaded) has rows to show and serve as features. */
+const hasFeatures = (layer: Layer) => layer.kind === "vector" && layer.sourceTable !== null;
 
 /**
  * One layer, in tabs: Overview (preview, metadata, visibility, zoom range,
- * source and links) at /layers/:id, Styles at /layers/:id/styles[/:styleId]
+ * source and links) at /layers/:id, Data (the rows, D-090) at /layers/:id/data
+ * (feature layers), Styles at /layers/:id/styles[/:styleId]
  * (vector layers), Publishing (mode, maximum age, cache, builds) at
  * /layers/:id/publishing and Permissions (roles and row rules) at
  * /layers/:id/permissions. Non-admins see the overview and styles, read-only (D-085).
@@ -125,7 +131,9 @@ function LayerDetail({
         </div>
       )}
       <LayerTabs layer={layer} tab={tab} isAdmin={isAdmin} />
-      {tab === "styles" && hasStyles ? (
+      {tab === "data" && hasFeatures(layer) ? (
+        <DataTab layer={layer} isAdmin={isAdmin} />
+      ) : tab === "styles" && hasStyles ? (
         <StylesTab layer={layer} isAdmin={isAdmin} styleId={styleId} />
       ) : tab === "publishing" && isAdmin ? (
         <PublishingTab layer={layer} isAdmin={isAdmin} />
@@ -141,6 +149,9 @@ function LayerDetail({
 function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdmin: boolean }) {
   const tabs: { value: LayerTab; label: string; href: string }[] = [
     { value: "overview", label: "Overview", href: `/layers/${layer.id}` },
+    ...(hasFeatures(layer)
+      ? [{ value: "data" as const, label: "Data", href: `/layers/${layer.id}/data` }]
+      : []),
     ...(layer.kind === "vector"
       ? [{ value: "styles" as const, label: "Styles", href: `/layers/${layer.id}/styles` }]
       : []),
@@ -204,6 +215,9 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <DetailsSection key={`details-${layer.id}`} layer={layer} isAdmin={isAdmin} />
           <VisibilitySection layer={layer} isAdmin={isAdmin} />
           <ZoomSection key={`zoom-${layer.id}`} layer={layer} isAdmin={isAdmin} />
+          {isAdmin && hasFeatures(layer) && (
+            <FeatureSettingsSection key={`features-${layer.id}`} layer={layer} />
+          )}
         </div>
         <div className="space-y-6">
           <SourceSection layer={layer} />

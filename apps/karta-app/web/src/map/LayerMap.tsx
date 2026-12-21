@@ -19,6 +19,8 @@
  *   console); the layer still shows.
  * - `previewLayers` (the style editor's unsaved edits) replace the layer's own
  *   style layers after every style load and whenever they change (styles/preview.ts).
+ * - `highlight` (the Data tab's selected row, D-090) outlines a bounding box and
+ *   zooms to it; the outline is drawn again after every style load (highlight.ts).
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
@@ -48,6 +50,7 @@ import { applyPreview } from "../styles/preview.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import { featurePopupContent } from "./featurePopup.ts";
+import { applyHighlight, type BBox, fitToBox } from "./highlight.ts";
 import { sharedTileTokenSource, type TileTokenSource, useTileToken } from "./tileToken.ts";
 import { createTransformRequest } from "./transformRequest.ts";
 
@@ -65,6 +68,7 @@ interface Controller {
   fit: () => void;
   url: () => string;
   preview: () => void;
+  highlight: (bbox: BBox | null) => void;
 }
 
 /** How long the preview waits for edits to settle (dragging a colour picker) before redrawing. */
@@ -92,6 +96,7 @@ export function LayerMap({
   onStyleLoad,
   tokenSource,
   notVisibleTitle = "Layer not found or not visible to you",
+  highlight,
 }: {
   slug: string;
   className?: string;
@@ -105,6 +110,8 @@ export function LayerMap({
   tokenSource?: TileTokenSource | undefined;
   /** The message when the style answers 404. */
   notVisibleTitle?: string;
+  /** A [west, south, east, north] box in WGS84 to outline and zoom to; null clears it. */
+  highlight?: BBox | null | undefined;
 }) {
   const shared = useTileToken(tokenSource === undefined);
   const [own, setOwn] = useState<{ token: string | undefined; error: ApiError | null }>({
@@ -152,8 +159,8 @@ export function LayerMap({
   }, [basemaps, choice, setChoice]);
 
   const styleUrl = layerStyleUrl(slug, choice, styleId);
-  const latest = useRef({ slug, styleUrl, previewLayers, onStyleLoad });
-  latest.current = { slug, styleUrl, previewLayers, onStyleLoad };
+  const latest = useRef({ slug, styleUrl, previewLayers, onStyleLoad, highlight });
+  latest.current = { slug, styleUrl, previewLayers, onStyleLoad, highlight };
 
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<Controller | null>(null);
@@ -173,6 +180,9 @@ export function LayerMap({
       styleRetried: false,
       tileRefreshing: false,
       lastTileRefresh: 0,
+      highlight: latest.current.highlight ?? null,
+      // A highlight asked for before the style loaded is zoomed to once it has.
+      fitHighlight: latest.current.highlight != null,
     };
 
     let map: MapLibreMap;
@@ -288,6 +298,11 @@ export function LayerMap({
       if (state.camera) map.jumpTo(state.camera);
       else fitToLayer(false);
       state.camera = null;
+      if (state.highlight) {
+        applyHighlight(map, state.highlight);
+        if (state.fitHighlight) fitToBox(map, state.highlight);
+      }
+      state.fitHighlight = false;
       const style = map.getStyle();
       const metadata = style?.metadata as Record<string, unknown> | undefined;
       setBasemapUnavailable(metadata?.["karta:basemapStatus"] === "unavailable");
@@ -340,11 +355,22 @@ export function LayerMap({
       map.getCanvas().style.cursor = kartaFeatures(event.point).length > 0 ? "pointer" : "";
     });
 
+    const highlight = (bbox: BBox | null) => {
+      state.highlight = bbox;
+      if (!state.styleLoaded) {
+        state.fitHighlight = bbox !== null;
+        return;
+      }
+      applyHighlight(map, bbox);
+      if (bbox) fitToBox(map, bbox);
+    };
+
     controllerRef.current = {
       load,
       fit: () => fitToLayer(true),
       url: () => state.url,
       preview,
+      highlight,
     };
 
     return () => {
@@ -360,6 +386,11 @@ export function LayerMap({
     const controller = controllerRef.current;
     if (controller && controller.url() !== styleUrl) controller.load(styleUrl, slug);
   }, [styleUrl, slug]);
+
+  // The selected row: outline it and zoom to it.
+  useEffect(() => {
+    controllerRef.current?.highlight(highlight ?? null);
+  }, [highlight]);
 
   // Unsaved edits: redraw once they settle.
   useEffect(() => {

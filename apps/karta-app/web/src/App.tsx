@@ -51,6 +51,9 @@ export function App() {
                   </AdminOnly>
                 </Route>
                 <Route path="/layers/:id">{(params) => <LayerDetailPage id={params.id} />}</Route>
+                <Route path="/layers/:id/data">
+                  {(params) => <LayerDetailPage id={params.id} tab="data" />}
+                </Route>
                 <Route path="/layers/:id/publishing">
                   {(params) => <LayerDetailPage id={params.id} tab="publishing" />}
                 </Route>

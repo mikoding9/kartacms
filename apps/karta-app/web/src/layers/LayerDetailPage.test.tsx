@@ -38,6 +38,15 @@ function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
     [`GET ${PATH}/maps`]: { body: { maps: [] } },
+    [`GET ${PATH}/feature-settings`]: {
+      body: {
+        featureIdColumn: null,
+        timeAttribute: null,
+        effectiveFeatureId: "id",
+        idCandidates: ["id"],
+        timeCandidates: [],
+      },
+    },
     ...routes,
   });
   const rendered = renderAt(`/layers/${layer.id}`, <LayerDetailPage id={layer.id} />);
@@ -75,6 +84,54 @@ describe("LayerDetailPage", () => {
       `${window.location.origin}/pub/layers/country-borders/style.json`,
     );
     expect(links.getByText(/need a token/)).toBeInTheDocument();
+  });
+
+  it("has a Data tab for feature layers and the feature settings for admins", async () => {
+    renderDetail();
+    const nav = await screen.findByRole("navigation", { name: "Layer sections" });
+    expect(within(nav).getByRole("link", { name: "Data" })).toHaveAttribute(
+      "href",
+      `/layers/${layer.id}/data`,
+    );
+    expect(await within(section("Features")).findByLabelText("Feature id")).toBeInTheDocument();
+  });
+
+  it("has no Data tab for a remote layer, and opens the rows on /data", async () => {
+    stubFetch({
+      [`GET ${PATH}`]: {
+        body: { layer: { ...layer, sourceType: "remote", sourceTable: null, sourceSchema: null } },
+      },
+    });
+    renderAt(`/layers/${layer.id}`, <LayerDetailPage id={layer.id} />);
+    const nav = await screen.findByRole("navigation", { name: "Layer sections" });
+    expect(within(nav).queryByRole("link", { name: "Data" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Features" })).toBeNull();
+  });
+
+  it("shows the Data tab's rows", async () => {
+    stubFetch({
+      [`GET ${PATH}`]: { body: { layer } },
+      [`GET ${PATH}/items`]: {
+        body: {
+          rows: [
+            {
+              id: 7,
+              properties: { id: 7, name: "Atlantis" },
+              geometryType: "Polygon",
+              bbox: [0, 0, 1, 1],
+            },
+          ],
+          next: null,
+          prev: null,
+          estimatedCount: 1,
+          featureId: "id",
+          elapsedMs: 3,
+        },
+      },
+    });
+    renderAt(`/layers/${layer.id}/data`, <LayerDetailPage id={layer.id} tab="data" />);
+    expect(await screen.findByText("Atlantis")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Data" })).toHaveAttribute("aria-current", "page");
   });
 
   it("saves only the changed fields", async () => {

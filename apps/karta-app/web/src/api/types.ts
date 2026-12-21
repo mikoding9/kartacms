@@ -52,6 +52,12 @@ export interface Layer {
    * row rule (D-083). Null or absent for admins, who read everything.
    */
   access?: "whole" | "rows" | null;
+  /** The admin's choice of feature id for OGC API Features; null: the primary key (D-089). */
+  featureIdColumn?: string | null;
+  /** The attribute `datetime` filters on; null: none (D-088). */
+  timeAttribute?: string | null;
+  /** The column features are identified by, or null when none is usable. */
+  effectiveFeatureId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -110,7 +116,50 @@ export type LayerUpdate = {
   /** Admin only. `published` is refused (`use_publish`): publishing is `POST /api/layers/:id/publish` (D-078). */
   mode?: LayerMode;
   cacheMaxAgeSeconds?: number;
+  /** Admin only. Must be one of `idCandidates`; the primary key is stored as null. */
+  featureIdColumn?: string | null;
+  /** Admin only. Must be one of `timeCandidates`. */
+  timeAttribute?: string | null;
 } & RowRuleDrop;
+
+/** GET /api/layers/:id/feature-settings (admin). */
+export interface FeatureSettings {
+  featureIdColumn: string | null;
+  timeAttribute: string | null;
+  effectiveFeatureId: string | null;
+  /** Attributes that are NOT NULL with a single-column unique index. */
+  idCandidates: string[];
+  /** Attributes of kind date, timestamp or timestamptz. */
+  timeCandidates: string[];
+}
+
+/** One row of GET /api/layers/:id/items (D-090): attributes, the geometry summarised. */
+export interface ItemRow {
+  id: string | number | null;
+  properties: Record<string, unknown>;
+  geometryType: string | null;
+  /** [west, south, east, north] in WGS84. */
+  bbox: [number, number, number, number] | null;
+}
+
+/** GET /api/layers/:id/items */
+export interface ItemPage {
+  rows: ItemRow[];
+  /** Opaque cursors; absent or null at either end. */
+  next?: string | null;
+  prev?: string | null;
+  /** PostgreSQL's estimate of the table's rows; null when never analysed. */
+  estimatedCount: number | null;
+  /** The column rows are identified by; null when there is none. */
+  featureId: string | null;
+  elapsedMs: number;
+}
+
+/** GET /api/layers/:id/items/count */
+export interface ItemCount {
+  count: number;
+  elapsedMs: number;
+}
 
 /**
  * Sent with a change that removes row rules (D-086): switching to cached, publishing,
