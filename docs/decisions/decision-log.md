@@ -862,3 +862,18 @@ Reason: hand-written specs go stale; a reference that is wrong is worse than non
 - Client SDKs are not part of version 1; the committed specs make them easy to generate later.
 
 Reason: integrators need to know which API they are reading.
+
+<a id="d-111"></a>
+**D-111. One set of rules for error codes and response shapes on `/api` and `/pub`.**
+- **Missing resource in the path:** 404 `<entity>_not_found`. A layer a caller can't read answers the same as a missing one. There is no bare `not_found` on `/api` or `/pub`.
+- **Reference to a missing thing in a body or query:** 422 `<entity>_not_found`.
+- **Conflicts:** 409 `<entity>_<field>_taken`.
+- **Wrong state:** 409 `<entity>_not_<state>`.
+- **Too large:** a JSON body answers 413 `body_too_large`; an uploaded file answers 413 `file_too_large`.
+- **Timeouts:** 503 `<thing>_timed_out`.
+- Every error body has `error` (a stable code) and `message`.
+- **One layer object:** every response holding a layer holds the same `Layer` as `GET /api/layers/:id`, or a `LayerRef` (`id`, `slug`, `title`) where only a reference is needed.
+- **A map's owner** is only `owner: {id, name} | null`.
+- `/ogc` keeps the shapes the OGC standards define.
+
+Reason: a stable API (D-110) needs predictable codes and shapes. Inconsistencies found while describing the API (M13) were fixed before 1.0.0.

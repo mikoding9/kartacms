@@ -142,6 +142,10 @@ Publish what integrators can call, generated from the code and shown in the pane
 4. One release version (`0.1.0`), in the specs, `/api/health` and the image.
 5. The `/docs/api` page with Scalar: lazy-loaded, nothing external, "Try it" with the session or a tile token.
 
+## Milestone 14: API consistency
+
+One set of rules for error codes and response shapes on `/api` and `/pub` (D-111), applied everywhere before the API is promised stable.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work.
