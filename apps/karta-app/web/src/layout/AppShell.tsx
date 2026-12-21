@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { IconType } from "react-icons";
-import { LuLayers, LuLogOut, LuMap } from "react-icons/lu";
+import { LuFileUp, LuLayers, LuListChecks, LuLogOut, LuMap } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
@@ -14,14 +14,39 @@ interface NavItem {
   isActive: (path: string) => boolean;
 }
 
+interface NavSection {
+  /** A heading for the group, e.g. "Activity"; none for the top items. */
+  label?: string;
+  items: NavItem[];
+}
+
+const under = (prefix: string) => (path: string) =>
+  path === prefix || path.startsWith(`${prefix}/`);
+
 /** Sidebar items in the order of docs/architecture/07-admin-panel.md; only screens that exist. */
-const NAV: NavItem[] = [
-  { label: "Maps", href: "/", icon: LuMap, isActive: (path) => path === "/" },
+const NAV: NavSection[] = [
   {
-    label: "Layers",
-    href: "/layers",
-    icon: LuLayers,
-    isActive: (path) => path === "/layers" || path.startsWith("/layers/"),
+    items: [
+      { label: "Maps", href: "/", icon: LuMap, isActive: (path) => path === "/" },
+      { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
+    ],
+  },
+  {
+    label: "Activity",
+    items: [
+      {
+        label: "Jobs",
+        href: "/activity/jobs",
+        icon: LuListChecks,
+        isActive: under("/activity/jobs"),
+      },
+      {
+        label: "Uploads",
+        href: "/activity/uploads",
+        icon: LuFileUp,
+        isActive: under("/activity/uploads"),
+      },
+    ],
   },
 ];
 
@@ -55,28 +80,26 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Link>
         <nav aria-label="Main" className="flex-1 md:px-3">
           <ul className="flex flex-row gap-1 md:flex-col">
-            {NAV.map((item) => {
-              const active = item.isActive(location);
-              const Icon = item.icon;
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    className={
-                      "flex items-center gap-2 rounded-md px-3 py-1.5 font-medium " +
-                      "focus-visible:outline-2 focus-visible:outline-blue-600 " +
-                      (active
-                        ? "bg-white text-blue-700 shadow-sm"
-                        : "text-gray-700 hover:bg-gray-200 hover:text-gray-900")
-                    }
+            {NAV.map((section) => (
+              <li key={section.label ?? "main"} className="contents md:block">
+                {section.label && (
+                  <p
+                    id={`nav-${section.label}`}
+                    className="hidden px-3 pt-4 pb-1 text-xs font-medium tracking-wide text-gray-500 uppercase md:block"
                   >
-                    <Icon className="size-4 shrink-0" aria-hidden />
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
+                    {section.label}
+                  </p>
+                )}
+                <ul
+                  className="contents md:flex md:flex-col md:gap-1"
+                  aria-labelledby={section.label ? `nav-${section.label}` : undefined}
+                >
+                  {section.items.map((item) => (
+                    <NavLink key={item.href} item={item} active={item.isActive(location)} />
+                  ))}
+                </ul>
+              </li>
+            ))}
           </ul>
         </nav>
         <div className="flex items-center gap-2 md:flex-col md:items-stretch md:gap-2 md:border-t md:border-gray-200 md:p-4">
@@ -115,5 +138,27 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="p-6 md:p-8">{children}</div>
       </main>
     </div>
+  );
+}
+
+function NavLink({ item, active }: { item: NavItem; active: boolean }) {
+  const Icon = item.icon;
+  return (
+    <li>
+      <Link
+        href={item.href}
+        aria-current={active ? "page" : undefined}
+        className={
+          "flex items-center gap-2 rounded-md px-3 py-1.5 font-medium " +
+          "focus-visible:outline-2 focus-visible:outline-blue-600 " +
+          (active
+            ? "bg-white text-blue-700 shadow-sm"
+            : "text-gray-700 hover:bg-gray-200 hover:text-gray-900")
+        }
+      >
+        <Icon className="size-4 shrink-0" aria-hidden />
+        {item.label}
+      </Link>
+    </li>
   );
 }

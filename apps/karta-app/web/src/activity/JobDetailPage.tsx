@@ -1,0 +1,254 @@
+import { useState } from "react";
+import { LuRotateCcw, LuX } from "react-icons/lu";
+import useSWR, { useSWRConfig } from "swr";
+import { Link } from "wouter";
+import { ApiError, api } from "../api/client.ts";
+import type { Job, UploadDetail } from "../api/types.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { Card } from "../layers/shared.tsx";
+import {
+  Alert,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  PageHeader,
+  ProgressBar,
+  Spinner,
+} from "../ui/index.tsx";
+import {
+  isJobActive,
+  JobStatusBadge,
+  jobRefreshInterval,
+  jobTypeLabel,
+  Time,
+  usePolledSWR,
+} from "./shared.tsx";
+
+const toMessage = (error: unknown) =>
+  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+
+/** Activity › Jobs › one job: status, times, the full error, results, retry and cancel. */
+export function JobDetailPage({ id }: { id: string }) {
+  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const { data, error, isLoading } = usePolledSWR<{ job: Job }>(
+    `/api/jobs/${encodeURIComponent(id)}`,
+    jobRefreshInterval,
+  );
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Spinner label="Loading job" />
+      </div>
+    );
+  }
+  if (error?.status === 404) {
+    return (
+      <EmptyState
+        title="Job not found"
+        action={
+          <Link href="/activity/jobs" className="text-sm text-blue-600 hover:underline">
+            Back to jobs
+          </Link>
+        }
+      >
+        The link may be wrong.
+      </EmptyState>
+    );
+  }
+  if (!data) {
+    return (
+      <Alert title="The job could not be loaded">{error?.message ?? "No data received."}</Alert>
+    );
+  }
+  return <JobDetail job={data.job} isAdmin={isAdmin} />;
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-3 gap-3 py-2">
+      <dt className="text-gray-500">{label}</dt>
+      <dd className="col-span-2 text-gray-900">{children}</dd>
+    </div>
+  );
+}
+
+function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
+  const { mutate } = useSWRConfig();
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [busy, setBusy] = useState<"retry" | "cancel" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const canRetry = job.status === "failed" || job.status === "cancelled";
+  const canCancel = isJobActive(job);
+
+  async function act(action: "retry" | "cancel") {
+    setBusy(action);
+    setActionError(null);
+    try {
+      const result = await api<{ job: Job }>(`/api/jobs/${job.id}/${action}`, { method: "POST" });
+      await mutate(`/api/jobs/${job.id}`, result, { revalidate: false });
+      // The lists show this job too; let them catch up (and start polling again after a retry).
+      await mutate("/api/jobs");
+      setConfirmCancel(false);
+    } catch (error) {
+      setActionError(toMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div>
+      <div className="mb-1 text-sm">
+        <Link href="/activity/jobs" className="text-blue-600 hover:underline">
+          Jobs
+        </Link>
+      </div>
+      <PageHeader
+        title={jobTypeLabel(job.type)}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            <JobStatusBadge status={job.status} />
+            <span className="font-mono text-xs text-gray-500">{job.id}</span>
+          </span>
+        }
+        actions={
+          isAdmin && (canRetry || canCancel) ? (
+            <>
+              {canRetry && (
+                <Button variant="primary" busy={busy === "retry"} onClick={() => act("retry")}>
+                  {busy !== "retry" && <LuRotateCcw className="size-4" aria-hidden />}
+                  Retry
+                </Button>
+              )}
+              {canCancel && (
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    setActionError(null);
+                    setConfirmCancel(true);
+                  }}
+                >
+                  <LuX className="size-4" aria-hidden />
+                  Cancel job
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+      />
+      {!isAdmin && (canRetry || canCancel) && (
+        <div className="mb-4">
+          <Alert tone="info">Only administrators can retry or cancel jobs.</Alert>
+        </div>
+      )}
+      {actionError && !confirmCancel && (
+        <div className="mb-4">
+          <Alert>{actionError}</Alert>
+        </div>
+      )}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Status">
+          <dl className="divide-y divide-gray-100 text-sm">
+            <Row label="Status">
+              <JobStatusBadge status={job.status} />
+            </Row>
+            <Row label="Progress">
+              {job.status === "running" ? (
+                <ProgressBar value={job.progress} label="Job progress" />
+              ) : job.status === "succeeded" ? (
+                "Done"
+              ) : (
+                "—"
+              )}
+            </Row>
+            <Row label="Attempts">{job.attempts}</Row>
+            <Row label="Created">
+              <Time iso={job.createdAt} />
+            </Row>
+            <Row label="Started">
+              <Time iso={job.startedAt} />
+            </Row>
+            <Row label="Finished">
+              <Time iso={job.finishedAt} />
+            </Row>
+          </dl>
+          {job.error && (
+            <div className="mt-4">
+              <Alert title="Error">
+                <p className="break-words whitespace-pre-wrap">{job.error}</p>
+              </Alert>
+            </div>
+          )}
+        </Card>
+        <JobResult job={job} />
+      </div>
+      <ConfirmDialog
+        open={confirmCancel}
+        onOpenChange={(open) => busy !== "cancel" && setConfirmCancel(open)}
+        title="Cancel this job?"
+        confirmLabel="Cancel job"
+        tone="danger"
+        busy={busy === "cancel"}
+        onConfirm={() => act("cancel")}
+      >
+        <p>The job stops, and anything it created so far is removed. You can retry it later.</p>
+        {actionError && (
+          <div className="mt-3">
+            <Alert>{actionError}</Alert>
+          </div>
+        )}
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+/** What the job worked on and produced: its upload and, for a finished ingest, the new layers. */
+function JobResult({ job }: { job: Job }) {
+  const upload = useSWR<UploadDetail, ApiError>(
+    job.uploadId ? `/api/uploads/${encodeURIComponent(job.uploadId)}` : null,
+  );
+  const layerIds = job.status === "succeeded" ? (job.result?.layer_ids ?? []) : [];
+  const titles = new Map(upload.data?.layers.map((layer) => [layer.id, layer.title]));
+
+  if (!job.uploadId && layerIds.length === 0 && !job.layerId) return null;
+
+  return (
+    <Card title="Result">
+      <dl className="divide-y divide-gray-100 text-sm">
+        {job.uploadId && (
+          <Row label="Upload">
+            <Link
+              href={`/activity/uploads/${job.uploadId}`}
+              className="text-blue-600 hover:underline"
+            >
+              {upload.data?.upload.filename ?? "Open the upload"}
+            </Link>
+          </Row>
+        )}
+        {layerIds.length > 0 ? (
+          <Row label={layerIds.length === 1 ? "Layer" : "Layers"}>
+            <ul className="space-y-1">
+              {layerIds.map((layerId) => (
+                <li key={layerId}>
+                  <Link href={`/layers/${layerId}`} className="text-blue-600 hover:underline">
+                    {titles.get(layerId) ?? `Layer ${layerId.slice(0, 8)}`}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Row>
+        ) : (
+          job.layerId &&
+          job.type !== "drop_uploaded_table" && (
+            <Row label="Layer">
+              <Link href={`/layers/${job.layerId}`} className="text-blue-600 hover:underline">
+                {titles.get(job.layerId) ?? `Layer ${job.layerId.slice(0, 8)}`}
+              </Link>
+            </Row>
+          )
+        )}
+      </dl>
+    </Card>
+  );
+}

@@ -5,6 +5,7 @@
  */
 import { Dialog } from "@base-ui/react/dialog";
 import { Field } from "@base-ui/react/field";
+import { Progress } from "@base-ui/react/progress";
 import type { ButtonHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 import { useId } from "react";
 import { LuLoaderCircle } from "react-icons/lu";
@@ -147,7 +148,7 @@ export function Badge({
   tone = "gray",
   children,
 }: {
-  tone?: "gray" | "blue" | "green" | "amber";
+  tone?: "gray" | "blue" | "green" | "amber" | "red";
   children: ReactNode;
 }) {
   const tones = {
@@ -155,6 +156,7 @@ export function Badge({
     blue: "bg-blue-50 text-blue-700",
     green: "bg-green-50 text-green-700",
     amber: "bg-amber-50 text-amber-800",
+    red: "bg-red-50 text-red-700",
   };
   return (
     <span
@@ -165,6 +167,41 @@ export function Badge({
     >
       {children}
     </span>
+  );
+}
+
+/**
+ * A progress bar (Base UI Progress: role="progressbar" with aria-valuenow).
+ * `value` is 0 to 1, or null while the amount is unknown.
+ */
+export function ProgressBar({
+  value,
+  label,
+  valueText,
+  className,
+}: {
+  value: number | null;
+  /** The accessible name, e.g. "Upload progress". */
+  label: string;
+  /** Shown beside the bar and read out instead of the percentage, e.g. "12 MB of 40 MB". */
+  valueText?: string;
+  className?: string;
+}) {
+  const percent = value === null ? null : Math.round(Math.min(Math.max(value, 0), 1) * 1000) / 10;
+  return (
+    <Progress.Root
+      value={percent}
+      aria-label={label}
+      {...(valueText ? { getAriaValueText: () => valueText } : {})}
+      className={cx("flex items-center gap-2", className)}
+    >
+      <Progress.Track className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-gray-200">
+        <Progress.Indicator className="block h-full rounded-full bg-blue-600 transition-[width]" />
+      </Progress.Track>
+      <span className="shrink-0 text-xs text-gray-600 tabular-nums" aria-hidden>
+        {valueText ?? (percent === null ? "" : `${Math.floor(percent)} %`)}
+      </span>
+    </Progress.Root>
   );
 }
 

@@ -56,3 +56,18 @@ The SPA is `apps/karta-app/web`. Milestone 1 has Login, the Maps home screen (em
   - **Tile token** (D-044): the SPA exchanges its session once for a tile token, shares it between maps and refreshes it a minute before it expires. MapLibre sends it as `Authorization: Bearer` only to `/ogc/` and `/pub/` on the SPA's own origin, never to a basemap's host. A 401 on the style or the layer's tiles fetches a new token and retries once.
   - The style's tile URLs are absolute on the public app URL, so **the public app URL must be the origin the SPA is served from**. In development that is the Vite server (`http://localhost:5173`); otherwise private layers do not draw.
   - MapLibre is loaded only on screens with a map, as its own chunk. Its worker is passed to MapLibre as an asset URL (`setWorkerUrl`), because neither Vite's dev pre-bundling nor the build keeps it beside the module where MapLibre looks for it.
+
+### Milestone 2
+
+Milestone 2 adds uploads and the Activity section (Jobs and Uploads) to the sidebar.
+
+- **Add layer › Upload a file**: drop a file or choose one. Only admins can upload; others see the option disabled with the reason.
+  - The SPA checks the extension and size against `GET /api/uploads/settings` before sending anything.
+  - The browser sends the bytes straight to storage (D-060): one PUT for a small file, or parts of the given size for a large one, four at a time. Part URLs are requested in batches as they are needed, because they expire.
+  - A failed part is tried twice more, with a fresh URL. A cancel, a failure or leaving the page stops the requests and calls `/abort`.
+  - Multipart needs the bucket's CORS settings to expose the `ETag` header; without it the upload stops with a message that says so.
+  - After `/complete`, the SPA opens the ingest job's page.
+  - The logic is in `src/uploads/uploadFile.ts`, apart from the UI.
+- **Jobs**: the list and each job's page poll every 2 s while a job is queued or running, and stop when none is (D-061). A job's page shows the full error, the upload, and the layers a finished ingest created. Admins can retry a failed or cancelled job and cancel a queued or running one (after a confirmation).
+- **Uploads**: the list, and each upload with its jobs and the layers made from it.
+- **Upload layers**: the layer detail shows the source as an uploaded file, with a link to the upload. Deleting the layer says that its data table is dropped too; for a registered table it still says the table is not touched.

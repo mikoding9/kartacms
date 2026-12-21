@@ -1,0 +1,204 @@
+import { fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Job, Upload, UploadSettings } from "../api/types.ts";
+import { AddLayerPage } from "../layers/AddLayerPage.tsx";
+import { createFakeXhr, type FakeXhrReply } from "../test/fakeXhr.ts";
+import { renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "a@example.org",
+    name: "A",
+    roleId: "r1",
+    roleName: "admin",
+    isAdmin: true,
+  }),
+}));
+
+afterEach(() => vi.unstubAllGlobals());
+
+const SETTINGS: UploadSettings = {
+  maxBytes: 1000,
+  multipartThreshold: 500,
+  partSize: 100,
+  extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+};
+
+const UPLOAD: Upload = {
+  id: "up1",
+  filename: "roads.gpkg",
+  size: 10,
+  contentType: "application/geopackage+sqlite3",
+  status: "pending",
+  error: null,
+  createdAt: "2026-12-21T10:00:00Z",
+  updatedAt: "2026-12-21T10:00:00Z",
+  uploadedBy: "u1",
+};
+
+const JOB: Job = {
+  id: "job1",
+  type: "vector_ingest",
+  status: "queued",
+  progress: 0,
+  layerId: null,
+  uploadId: "up1",
+  result: null,
+  error: null,
+  attempts: 0,
+  createdAt: "2026-12-21T10:00:00Z",
+  startedAt: null,
+  finishedAt: null,
+  createdBy: "u1",
+};
+
+function setup(reply: (url: string) => FakeXhrReply = () => ({}), routes: StubRoutes = {}) {
+  const xhr = createFakeXhr((request) => reply(request.url));
+  vi.stubGlobal("XMLHttpRequest", xhr.Xhr);
+  const stub = stubFetch({
+    "GET /api/sources/postgis": { body: { tables: [] } },
+    "GET /api/layers": { body: { layers: [] } },
+    "GET /api/uploads/settings": { body: SETTINGS },
+    "POST /api/uploads": {
+      status: 201,
+      body: {
+        upload: UPLOAD,
+        method: "single",
+        url: "https://s3.test/object",
+        headers: { "Content-Type": "application/geopackage+sqlite3" },
+      },
+    },
+    "POST /api/uploads/up1/complete": {
+      body: { upload: { ...UPLOAD, status: "uploaded" }, job: JOB },
+    },
+    "POST /api/uploads/up1/abort": { body: { upload: { ...UPLOAD, status: "aborted" } } },
+    "GET /api/jobs": { body: { jobs: [JOB] } },
+    "GET /api/uploads": { body: { uploads: [UPLOAD] } },
+    "GET /api/uploads/up1": { body: { upload: UPLOAD, jobs: [JOB], layers: [] } },
+    ...routes,
+  });
+  const rendered = renderAt("/layers/new", <AddLayerPage />);
+  return { ...stub, ...rendered, xhr };
+}
+
+const events = userEvent.setup({ applyAccept: false });
+
+async function openUpload() {
+  await events.click(screen.getByRole("button", { name: /Upload a file/ }));
+  return screen.findByLabelText("Choose a file to upload");
+}
+
+const file = (size: number, name = "roads.gpkg") => new File(["x".repeat(size)], name);
+
+describe("Add layer › Upload a file", () => {
+  it("shows the accepted formats and limit, with a keyboard-reachable file input", async () => {
+    setup();
+    const input = await openUpload();
+    expect(input).toHaveAttribute("type", "file");
+    expect(input).toHaveAttribute("accept", ".gpkg,.geojson,.json,.fgb,.zip");
+    expect(input).not.toHaveAttribute("tabindex", "-1");
+    expect(
+      screen.getByText(/\.gpkg, \.geojson, \.json, \.fgb, \.zip, up to 1000 B/),
+    ).toBeInTheDocument();
+  });
+
+  it("checks the file before uploading anything", async () => {
+    const { calls } = setup();
+    const input = await openUpload();
+    await events.upload(input, file(10, "roads.shp"));
+    expect(screen.getByRole("alert")).toHaveTextContent("“roads.shp” is not a supported format");
+    await events.upload(input, file(2000));
+    expect(screen.getByRole("alert")).toHaveTextContent("the limit is 1000 B");
+    expect(screen.queryByRole("button", { name: "Upload" })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("uploads a picked file and shows its progress", async () => {
+    const { calls, xhr, location } = setup(() => ({ hang: true }));
+    const input = await openUpload();
+    await events.upload(input, file(10));
+    expect(screen.getByText("roads.gpkg")).toBeInTheDocument();
+    await events.click(screen.getByRole("button", { name: "Upload" }));
+
+    const bar = await screen.findByRole("progressbar", { name: "Upload progress" });
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
+    await vi.waitFor(() => expect(xhr.requests).toHaveLength(1));
+    expect(xhr.requests[0]).toMatchObject({
+      method: "PUT",
+      url: "https://s3.test/object",
+      headers: { "Content-Type": "application/geopackage+sqlite3" },
+    });
+    expect(calls.find((c) => c.path === "/api/uploads")?.body).toEqual({
+      filename: "roads.gpkg",
+      size: 10,
+      contentType: "application/geopackage+sqlite3",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Uploading roads.gpkg (10 B)");
+    expect(screen.getByRole("button", { name: "Cancel upload" })).toBeEnabled();
+    expect(location.history.at(-1)).toBe("/layers/new");
+  });
+
+  it("goes to the job's page once the upload completes", async () => {
+    const { calls, current } = setup();
+    const input = await openUpload();
+    await events.upload(input, file(10));
+    await events.click(screen.getByRole("button", { name: "Upload" }));
+    await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+    expect(calls.some((c) => c.path === "/api/uploads/up1/complete")).toBe(true);
+    expect(calls.some((c) => c.path.endsWith("/abort"))).toBe(false);
+  });
+
+  it("accepts a dropped file", async () => {
+    setup();
+    await openUpload();
+    fireEvent.drop(screen.getByTestId("drop-zone"), {
+      dataTransfer: { files: [file(10, "parks.geojson")] },
+    });
+    expect(await screen.findByText("parks.geojson")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled();
+  });
+
+  it("cancels: stops the request and aborts the upload", async () => {
+    const { calls, xhr } = setup(() => ({ hang: true }));
+    const input = await openUpload();
+    await events.upload(input, file(10));
+    await events.click(screen.getByRole("button", { name: "Upload" }));
+    await vi.waitFor(() => expect(xhr.requests).toHaveLength(1));
+    await events.click(screen.getByRole("button", { name: "Cancel upload" }));
+    expect(
+      await screen.findByText("The upload of “roads.gpkg” was cancelled."),
+    ).toBeInTheDocument();
+    expect(xhr.requests[0]?.aborted).toBe(true);
+    expect(calls.some((c) => c.path === "/api/uploads/up1/abort")).toBe(true);
+    expect(calls.some((c) => c.path.endsWith("/complete"))).toBe(false);
+  });
+
+  it("shows why an upload failed and aborts it", async () => {
+    const { calls } = setup(() => ({ status: 403 }));
+    const input = await openUpload();
+    await events.upload(input, file(10));
+    await events.click(screen.getByRole("button", { name: "Upload" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("“roads.gpkg” could not be uploaded");
+    expect(alert).toHaveTextContent("The storage refused the upload (403).");
+    await vi.waitFor(() =>
+      expect(calls.some((c) => c.path === "/api/uploads/up1/abort")).toBe(true),
+    );
+  });
+
+  it("shows the server's refusal before any bytes are sent", async () => {
+    const { xhr } = setup(() => ({}), {
+      "POST /api/uploads": {
+        status: 413,
+        body: { error: "file_too_large", message: "The file is larger than 2 GB." },
+      },
+    });
+    const input = await openUpload();
+    await events.upload(input, file(10));
+    await events.click(screen.getByRole("button", { name: "Upload" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The file is larger than 2 GB.");
+    expect(xhr.requests).toHaveLength(0);
+  });
+});

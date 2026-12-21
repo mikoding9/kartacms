@@ -3,7 +3,7 @@ import { LuCheck, LuCopy, LuRefreshCw, LuTrash2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { Layer, LayerUpdate } from "../api/types.ts";
+import type { Layer, LayerUpdate, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
@@ -217,10 +217,18 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         busy={deleting}
         onConfirm={remove}
       >
-        <p>
-          The layer, its styles and its settings are removed from kartaCMS. The table{" "}
-          <span className="font-mono">{sourceName(layer)}</span> itself is not touched.
-        </p>
+        {layer.sourceType === "upload" ? (
+          <p>
+            The layer, its styles and its settings are removed from kartaCMS, and the data table{" "}
+            <span className="font-mono">{sourceName(layer)}</span> loaded from the uploaded file is
+            dropped too. This cannot be undone.
+          </p>
+        ) : (
+          <p>
+            The layer, its styles and its settings are removed from kartaCMS. The table{" "}
+            <span className="font-mono">{sourceName(layer)}</span> itself is not touched.
+          </p>
+        )}
         {deleteError && (
           <div className="mt-3">
             <Alert>{deleteError}</Alert>
@@ -539,6 +547,11 @@ function SourceSection({ layer }: { layer: Layer }) {
   return (
     <Card title="Source">
       <dl className="divide-y divide-gray-100 text-sm">
+        {layer.sourceType === "upload" && (
+          <Row label="Source">
+            <UploadedFrom uploadId={layer.uploadId} />
+          </Row>
+        )}
         <Row label="Table">
           <span className="font-mono">{sourceName(layer)}</span>
         </Row>
@@ -578,6 +591,22 @@ function SourceSection({ layer }: { layer: Layer }) {
         </ul>
       )}
     </Card>
+  );
+}
+
+/** "Uploaded file", with the file's name and a link to the upload once known. */
+function UploadedFrom({ uploadId }: { uploadId: string | null }) {
+  const { data } = useSWR<UploadDetail, ApiError>(
+    uploadId ? `/api/uploads/${encodeURIComponent(uploadId)}` : null,
+  );
+  if (!uploadId) return <>Uploaded file</>;
+  return (
+    <>
+      Uploaded file{" "}
+      <Link href={`/activity/uploads/${uploadId}`} className="text-blue-600 hover:underline">
+        {data ? data.upload.filename : "(open the upload)"}
+      </Link>
+    </>
   );
 }
 

@@ -37,6 +37,22 @@ describe("AppShell", () => {
     expect(screen.getByText("Admin")).toBeInTheDocument();
   });
 
+  it("has an Activity section with Jobs and Uploads", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/activity/jobs/j1", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const activity = within(nav).getByRole("list", { name: "Activity" });
+    expect(within(activity).getByRole("link", { name: "Jobs" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(activity).getByRole("link", { name: "Uploads" })).toHaveAttribute(
+      "href",
+      "/activity/uploads",
+    );
+    expect(within(nav).getByRole("link", { name: "Layers" })).not.toHaveAttribute("aria-current");
+  });
+
   it("marks Maps active at /", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/", app);

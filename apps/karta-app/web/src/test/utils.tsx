@@ -116,6 +116,7 @@ export function makeLayer(overrides: Partial<Layer> = {}): Layer {
     minZoom: 0,
     maxZoom: 14,
     defaultStyleId: null,
+    uploadId: null,
     createdAt: "2026-12-01T10:00:00Z",
     updatedAt: "2026-12-20T10:00:00Z",
     ...overrides,

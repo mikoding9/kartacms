@@ -1,0 +1,326 @@
+import { act, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Job, Upload } from "../api/types.ts";
+import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { JobDetailPage } from "./JobDetailPage.tsx";
+import { JobsPage } from "./JobsPage.tsx";
+import { excerpt, jobsRefreshInterval } from "./shared.tsx";
+import { UploadDetailPage, UploadsPage } from "./UploadsPage.tsx";
+
+const user = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "a@example.org",
+    name: "A",
+    roleId: "r1",
+    roleName: "admin",
+    isAdmin: user.isAdmin,
+  }),
+}));
+
+beforeEach(() => {
+  user.isAdmin = true;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function makeJob(overrides: Partial<Job> = {}): Job {
+  return {
+    id: "job1",
+    type: "vector_ingest",
+    status: "queued",
+    progress: 0,
+    layerId: null,
+    uploadId: "up1",
+    result: null,
+    error: null,
+    attempts: 0,
+    createdAt: "2026-12-21T10:00:00Z",
+    startedAt: null,
+    finishedAt: null,
+    createdBy: "u1",
+    ...overrides,
+  };
+}
+
+function makeUpload(overrides: Partial<Upload> = {}): Upload {
+  return {
+    id: "up1",
+    filename: "roads.gpkg",
+    size: 5 * 1024 * 1024,
+    contentType: "application/geopackage+sqlite3",
+    status: "done",
+    error: null,
+    createdAt: "2026-12-21T10:00:00Z",
+    updatedAt: "2026-12-21T10:05:00Z",
+    uploadedBy: "u1",
+    ...overrides,
+  };
+}
+
+describe("jobsRefreshInterval", () => {
+  it("polls every 2 s only while a job is queued or running", () => {
+    expect(jobsRefreshInterval(undefined)).toBe(0);
+    expect(jobsRefreshInterval({ jobs: [makeJob({ status: "running" })] })).toBe(2000);
+    expect(jobsRefreshInterval({ jobs: [makeJob({ status: "queued" })] })).toBe(2000);
+    expect(
+      jobsRefreshInterval({
+        jobs: [makeJob({ status: "succeeded" }), makeJob({ status: "failed" })],
+      }),
+    ).toBe(0);
+  });
+
+  it("cuts an error to its first line", () => {
+    expect(excerpt("Line one\nstack", 80)).toBe("Line one");
+    expect(excerpt("x".repeat(100), 10)).toBe(`${"x".repeat(9)}…`);
+  });
+});
+
+describe("JobsPage", () => {
+  it("lists jobs with labels, status, progress and error excerpts", async () => {
+    stubFetch({
+      "GET /api/jobs": {
+        body: {
+          jobs: [
+            makeJob({ id: "a", status: "running", progress: 0.4 }),
+            makeJob({
+              id: "b",
+              type: "drop_uploaded_table",
+              status: "failed",
+              error: "The table could not be dropped.\nmore detail",
+            }),
+            makeJob({ id: "c", type: "noop", status: "succeeded" }),
+          ],
+        },
+      },
+    });
+    renderAt("/activity/jobs", <JobsPage />);
+    const table = await screen.findByRole("table", { name: "Jobs" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(
+      within(rows[0] as HTMLElement).getByRole("link", { name: "Vector ingest" }),
+    ).toHaveAttribute("href", "/activity/jobs/a");
+    expect(within(rows[0] as HTMLElement).getByText("Running")).toBeInTheDocument();
+    expect(within(rows[0] as HTMLElement).getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "40",
+    );
+    expect(within(rows[1] as HTMLElement).getByText("Delete uploaded data")).toBeInTheDocument();
+    expect(
+      within(rows[1] as HTMLElement).getByText("The table could not be dropped."),
+    ).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText("No-op")).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("polls while a job runs and stops once none is active", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let replies = 0;
+    const { calls } = stubFetch({
+      "GET /api/jobs": () => {
+        replies += 1;
+        return {
+          body: {
+            jobs: [
+              replies === 1
+                ? makeJob({ status: "running", progress: 0.5 })
+                : makeJob({ status: "succeeded", progress: 1 }),
+            ],
+          },
+        };
+      },
+    });
+    renderAt("/activity/jobs", <JobsPage />);
+    expect(await screen.findByText("Running")).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    expect(await screen.findByText("Succeeded")).toBeInTheDocument();
+    const count = calls.filter((c) => c.path === "/api/jobs").length;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(calls.filter((c) => c.path === "/api/jobs").length).toBe(count);
+  });
+
+  it("says when there are no jobs", async () => {
+    stubFetch({ "GET /api/jobs": { body: { jobs: [] } } });
+    renderAt("/activity/jobs", <JobsPage />);
+    expect(await screen.findByText("No jobs yet")).toBeInTheDocument();
+  });
+});
+
+describe("JobDetailPage", () => {
+  const layerA = makeLayer({ id: "la", title: "Roads", sourceType: "upload", uploadId: "up1" });
+
+  it("shows a finished ingest with its upload and layers", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({
+            status: "succeeded",
+            progress: 1,
+            attempts: 1,
+            layerId: "la",
+            result: { layer_ids: ["la", "lb"], tables: ["roads_ab12", "rails_cd34"] },
+            startedAt: "2026-12-21T10:01:00Z",
+            finishedAt: "2026-12-21T10:02:00Z",
+          }),
+        },
+      },
+      "GET /api/uploads/up1": {
+        body: { upload: makeUpload(), jobs: [], layers: [layerA] },
+      },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    expect(await screen.findByRole("heading", { name: "Vector ingest" })).toBeInTheDocument();
+    const result = screen.getByRole("region", { name: "Result" });
+    expect(await within(result).findByRole("link", { name: "roads.gpkg" })).toHaveAttribute(
+      "href",
+      "/activity/uploads/up1",
+    );
+    expect(within(result).getByRole("link", { name: "Roads" })).toHaveAttribute(
+      "href",
+      "/layers/la",
+    );
+    expect(within(result).getByRole("link", { name: "Layer lb" })).toHaveAttribute(
+      "href",
+      "/layers/lb",
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel job" })).not.toBeInTheDocument();
+  });
+
+  it("shows the full error and retries a failed job", async () => {
+    const failed = makeJob({
+      status: "failed",
+      attempts: 1,
+      error: "The file has no CRS.\nAdd a .prj file to the zip.",
+    });
+    let job = failed;
+    const { calls } = stubFetch({
+      "GET /api/jobs/job1": () => ({ body: { job } }),
+      "GET /api/jobs": { body: { jobs: [] } },
+      "GET /api/uploads/up1": {
+        body: { upload: makeUpload({ status: "failed" }), jobs: [], layers: [] },
+      },
+      "POST /api/jobs/job1/retry": () => {
+        job = makeJob({ status: "queued" });
+        return { body: { job } };
+      },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    expect(await screen.findByText(/Add a \.prj file to the zip\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findAllByText("Queued")).not.toHaveLength(0);
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/jobs/job1/retry")).toBe(true);
+    expect(screen.getByRole("button", { name: "Cancel job" })).toBeInTheDocument();
+  });
+
+  it("cancels a running job after confirmation", async () => {
+    let job = makeJob({ status: "running", progress: 0.25, attempts: 1 });
+    const { calls } = stubFetch({
+      "GET /api/jobs/job1": () => ({ body: { job } }),
+      "GET /api/jobs": { body: { jobs: [] } },
+      "GET /api/uploads/up1": {
+        body: { upload: makeUpload({ status: "processing" }), jobs: [], layers: [] },
+      },
+      "POST /api/jobs/job1/cancel": () => {
+        job = makeJob({ status: "cancelled", finishedAt: "2026-12-21T10:03:00Z" });
+        return { body: { job } };
+      },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    const status = await screen.findByRole("region", { name: "Status" });
+    expect(within(status).getByRole("progressbar", { name: "Job progress" })).toHaveAttribute(
+      "aria-valuenow",
+      "25",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Cancel job" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel job" }));
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/jobs/job1/cancel")).toBe(true);
+  });
+
+  it("shows why an action was refused", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": { body: { job: makeJob({ status: "failed", uploadId: null }) } },
+      "POST /api/jobs/job1/retry": {
+        status: 409,
+        body: { error: "job_not_retryable", message: "This job can no longer be retried." },
+      },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This job can no longer be retried.",
+    );
+  });
+
+  it("offers no actions to non-admins", async () => {
+    user.isAdmin = false;
+    stubFetch({
+      "GET /api/jobs/job1": { body: { job: makeJob({ status: "failed", uploadId: null }) } },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    expect(
+      await screen.findByText("Only administrators can retry or cancel jobs."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("shows a not-found message", async () => {
+    stubFetch({
+      "GET /api/jobs/nope": { status: 404, body: { error: "job_not_found", message: "No job." } },
+    });
+    renderAt("/activity/jobs/nope", <JobDetailPage id="nope" />);
+    expect(await screen.findByText("Job not found")).toBeInTheDocument();
+  });
+});
+
+describe("UploadsPage", () => {
+  it("lists uploads with a readable size and status", async () => {
+    stubFetch({
+      "GET /api/uploads": {
+        body: {
+          uploads: [
+            makeUpload(),
+            makeUpload({ id: "up2", filename: "parks.zip", size: 2048, status: "failed" }),
+          ],
+        },
+      },
+    });
+    renderAt("/activity/uploads", <UploadsPage />);
+    const table = await screen.findByRole("table", { name: "Uploads" });
+    expect(within(table).getByRole("link", { name: "roads.gpkg" })).toHaveAttribute(
+      "href",
+      "/activity/uploads/up1",
+    );
+    expect(within(table).getByText("5 MB")).toBeInTheDocument();
+    expect(within(table).getByText("2 KB")).toBeInTheDocument();
+    expect(within(table).getByText("Loaded")).toBeInTheDocument();
+    expect(within(table).getByText("Failed")).toBeInTheDocument();
+  });
+
+  it("shows an upload with its jobs and layers", async () => {
+    stubFetch({
+      "GET /api/uploads/up1": {
+        body: {
+          upload: makeUpload(),
+          jobs: [makeJob({ status: "succeeded" })],
+          layers: [makeLayer({ id: "la", title: "Roads", sourceType: "upload", uploadId: "up1" })],
+        },
+      },
+    });
+    renderAt("/activity/uploads/up1", <UploadDetailPage id="up1" />);
+    expect(await screen.findByRole("heading", { name: "roads.gpkg" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Roads" })).toHaveAttribute("href", "/layers/la");
+    expect(
+      within(screen.getByRole("table", { name: "Jobs for this upload" })).getByRole("link", {
+        name: "Vector ingest",
+      }),
+    ).toHaveAttribute("href", "/activity/jobs/job1");
+  });
+});

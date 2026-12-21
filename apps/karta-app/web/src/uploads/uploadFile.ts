@@ -1,0 +1,321 @@
+/**
+ * Uploads a file straight to the object store (D-060), without the UI:
+ * POST /api/uploads, then one PUT to a pre-signed URL, or parts in parallel,
+ * then /complete, which starts the ingest job. Any failure or cancel calls
+ * /abort so the server can clean up. XMLHttpRequest is used for the PUTs
+ * because fetch cannot report upload progress.
+ */
+import { ApiError, api } from "../api/client.ts";
+import type {
+  CompletedPart,
+  CompleteUploadResponse,
+  CreateUploadResponse,
+  UploadPartUrls,
+  UploadSettings,
+} from "../api/types.ts";
+
+export interface UploadProgress {
+  /** Bytes sent so far. */
+  loaded: number;
+  total: number;
+}
+
+export interface UploadFileOptions {
+  onProgress?: (progress: UploadProgress) => void;
+  /** Aborting cancels the upload: in-flight requests stop and the server is told. */
+  signal?: AbortSignal;
+  /** Parts uploaded at the same time. */
+  concurrency?: number;
+  /** Part URLs requested per /parts call (the server allows 1–100). */
+  partBatchSize?: number;
+  /** How many times a failed part is tried again before giving up. */
+  partRetries?: number;
+  /** Makes the XMLHttpRequest; tests pass a fake. */
+  createXhr?: () => XMLHttpRequest;
+}
+
+/** A PUT to storage that failed; `status` is 0 for a network failure. */
+export class StorageError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    /** False when trying again cannot help (e.g. the ETag header is not exposed). */
+    readonly retryable = true,
+  ) {
+    super(message);
+    this.name = "StorageError";
+  }
+}
+
+const CONTENT_TYPES: Record<string, string> = {
+  ".gpkg": "application/geopackage+sqlite3",
+  ".geojson": "application/geo+json",
+  ".json": "application/json",
+  ".fgb": "application/octet-stream",
+  ".zip": "application/zip",
+};
+
+/** ".GeoJSON" for "Roads.GeoJSON"; "" when there is none. */
+export function extensionOf(filename: string): string {
+  const dot = filename.lastIndexOf(".");
+  return dot > 0 ? filename.slice(dot).toLowerCase() : "";
+}
+
+export function contentTypeFor(file: Pick<File, "name" | "type">): string {
+  return file.type || CONTENT_TYPES[extensionOf(file.name)] || "application/octet-stream";
+}
+
+/** 1536 → "1.5 KB". Powers of 1024, as the limits are set in GiB and MiB. */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const digits = value < 10 ? 1 : 0;
+  return `${value.toFixed(digits).replace(/\.0$/, "")} ${units[unit]}`;
+}
+
+/** Why the file cannot be uploaded, checked before anything is sent; null when it can. */
+export function checkFile(
+  file: Pick<File, "name" | "size">,
+  settings: UploadSettings,
+): string | null {
+  const extension = extensionOf(file.name);
+  if (!settings.extensions.includes(extension)) {
+    return `“${file.name}” is not a supported format. Upload one of: ${settings.extensions.join(", ")}. A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files.`;
+  }
+  if (file.size === 0) return `“${file.name}” is empty.`;
+  if (file.size > settings.maxBytes) {
+    return `“${file.name}” is ${formatBytes(file.size)}; the limit is ${formatBytes(settings.maxBytes)}.`;
+  }
+  return null;
+}
+
+const abortError = () => new DOMException("The upload was cancelled.", "AbortError");
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+/** PUT `body` to `url`; resolves with the response's ETag header (null if not exposed). */
+function put(
+  createXhr: () => XMLHttpRequest,
+  url: string,
+  body: Blob,
+  headers: Record<string, string>,
+  onProgress: (loaded: number) => void,
+  signal: AbortSignal,
+): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(abortError());
+      return;
+    }
+    const xhr = createXhr();
+    const onAbort = () => xhr.abort();
+    const done = () => signal.removeEventListener("abort", onAbort);
+    signal.addEventListener("abort", onAbort);
+    xhr.open("PUT", url);
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = (event) => onProgress(event.loaded);
+    xhr.onload = () => {
+      done();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(body.size);
+        resolve(xhr.getResponseHeader("ETag"));
+      } else {
+        reject(new StorageError(xhr.status, `The storage refused the upload (${xhr.status}).`));
+      }
+    };
+    xhr.onerror = () => {
+      done();
+      reject(
+        new StorageError(
+          0,
+          "The storage could not be reached. Check your connection and the bucket's CORS settings.",
+        ),
+      );
+    };
+    xhr.ontimeout = xhr.onerror;
+    xhr.onabort = () => {
+      done();
+      reject(abortError());
+    };
+    xhr.send(body);
+  });
+}
+
+/**
+ * Uploads `file` and returns the upload and its ingest job. Rejects with an
+ * AbortError DOMException when cancelled through `signal`, otherwise with an
+ * ApiError or StorageError; either way /abort has been called.
+ */
+export async function uploadFile(
+  file: File,
+  options: UploadFileOptions = {},
+): Promise<CompleteUploadResponse> {
+  const signal = options.signal ?? new AbortController().signal;
+  const createXhr = options.createXhr ?? (() => new XMLHttpRequest());
+  const report = options.onProgress ?? (() => {});
+  if (signal.aborted) throw abortError();
+
+  const created = await api<CreateUploadResponse>("/api/uploads", {
+    method: "POST",
+    body: { filename: file.name, size: file.size, contentType: contentTypeFor(file) },
+  });
+  const base = `/api/uploads/${encodeURIComponent(created.upload.id)}`;
+  report({ loaded: 0, total: file.size });
+
+  // Abort in-flight PUTs on the first failure too, not only on cancel.
+  const inner = new AbortController();
+  const forward = () => inner.abort();
+  signal.addEventListener("abort", forward);
+
+  try {
+    // Cancelled while the upload was being created.
+    if (signal.aborted) throw abortError();
+    let parts: CompletedPart[] | undefined;
+    if (created.method === "single") {
+      await put(
+        createXhr,
+        created.url,
+        file,
+        created.headers,
+        (loaded) => report({ loaded, total: file.size }),
+        inner.signal,
+      );
+    } else {
+      parts = await uploadParts(file, created.partSize, created.partCount, base, {
+        createXhr,
+        report,
+        signal: inner.signal,
+        concurrency: options.concurrency ?? 4,
+        batchSize: Math.min(Math.max(options.partBatchSize ?? 20, 1), 100),
+        retries: options.partRetries ?? 2,
+      });
+    }
+    if (signal.aborted) throw abortError();
+    return await api<CompleteUploadResponse>(`${base}/complete`, {
+      method: "POST",
+      body: parts ? { parts } : {},
+    });
+  } catch (error) {
+    inner.abort();
+    // Best effort: the server also cleans up uploads left pending.
+    await api(`${base}/abort`, { method: "POST" }).catch(() => undefined);
+    throw signal.aborted ? abortError() : error;
+  } finally {
+    signal.removeEventListener("abort", forward);
+  }
+}
+
+async function uploadParts(
+  file: File,
+  partSize: number,
+  partCount: number,
+  base: string,
+  context: {
+    createXhr: () => XMLHttpRequest;
+    report: (progress: UploadProgress) => void;
+    signal: AbortSignal;
+    concurrency: number;
+    batchSize: number;
+    retries: number;
+  },
+): Promise<CompletedPart[]> {
+  const { signal, batchSize } = context;
+  const loadedByPart = new Map<number, number>();
+  const report = () => {
+    let loaded = 0;
+    for (const value of loadedByPart.values()) loaded += value;
+    context.report({ loaded: Math.min(loaded, file.size), total: file.size });
+  };
+
+  // Part URLs are signed for a limited time, so they are fetched in batches as needed.
+  const batches = new Map<number, Promise<Map<number, string>>>();
+  const requestUrls = async (partNumbers: number[]) => {
+    const { parts } = await api<UploadPartUrls>(`${base}/parts`, {
+      method: "POST",
+      body: { partNumbers },
+      signal,
+    });
+    return new Map(parts.map((part) => [part.partNumber, part.url]));
+  };
+  const urlFor = async (partNumber: number, fresh: boolean): Promise<string> => {
+    if (fresh) {
+      const url = (await requestUrls([partNumber])).get(partNumber);
+      if (!url) throw new ApiError(0, "missing_part_url", `No URL for part ${partNumber}.`);
+      return url;
+    }
+    const index = Math.floor((partNumber - 1) / batchSize);
+    let batch = batches.get(index);
+    if (!batch) {
+      const first = index * batchSize + 1;
+      const last = Math.min(first + batchSize - 1, partCount);
+      const numbers = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+      batch = requestUrls(numbers);
+      batches.set(index, batch);
+      // A failed batch request is not cached, so a retry asks again.
+      batch.catch(() => batches.delete(index));
+    }
+    const url = (await batch).get(partNumber);
+    if (!url) throw new ApiError(0, "missing_part_url", `No URL for part ${partNumber}.`);
+    return url;
+  };
+
+  const uploadPart = async (partNumber: number): Promise<CompletedPart> => {
+    const start = (partNumber - 1) * partSize;
+    const blob = file.slice(start, Math.min(start + partSize, file.size));
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const url = await urlFor(partNumber, attempt > 0);
+        const etag = await put(
+          context.createXhr,
+          url,
+          blob,
+          {},
+          (loaded) => {
+            loadedByPart.set(partNumber, loaded);
+            report();
+          },
+          signal,
+        );
+        if (!etag) {
+          throw new StorageError(
+            0,
+            "The storage did not expose the ETag header. Its CORS settings must list ETag in ExposeHeaders.",
+            false,
+          );
+        }
+        return { partNumber, etag };
+      } catch (error) {
+        loadedByPart.set(partNumber, 0);
+        report();
+        const final = error instanceof StorageError && !error.retryable;
+        if (isAbortError(error) || signal.aborted || final || attempt >= context.retries) {
+          throw error;
+        }
+      }
+    }
+  };
+
+  const results: CompletedPart[] = [];
+  let next = 1;
+  const worker = async () => {
+    while (next <= partCount) {
+      if (signal.aborted) throw abortError();
+      const partNumber = next;
+      next += 1;
+      results.push(await uploadPart(partNumber));
+    }
+  };
+  const workers = Array.from({ length: Math.min(context.concurrency, partCount) }, worker);
+  // Rejects as soon as one part gives up; the caller then aborts the others.
+  await Promise.all(workers);
+  return results.sort((a, b) => a.partNumber - b.partNumber);
+}

@@ -193,6 +193,49 @@ describe("LayerDetailPage", () => {
     expect(within(section("Visibility")).getByRole("radio", { name: /Public/ })).toBeDisabled();
   });
 
+  it("shows an upload layer's file and warns that its data table is dropped", async () => {
+    const uploaded = makeLayer({
+      sourceType: "upload",
+      sourceSchema: "karta_data",
+      sourceTable: "roads_ab12",
+      uploadId: "up1",
+    });
+    stubFetch({
+      [`GET ${PATH}`]: { body: { layer: uploaded } },
+      "GET /api/uploads/up1": {
+        body: {
+          upload: {
+            id: "up1",
+            filename: "roads.gpkg",
+            size: 10,
+            contentType: "application/geopackage+sqlite3",
+            status: "done",
+            error: null,
+            createdAt: "2026-12-21T10:00:00Z",
+            updatedAt: "2026-12-21T10:00:00Z",
+            uploadedBy: "u1",
+          },
+          jobs: [],
+          layers: [uploaded],
+        },
+      },
+    });
+    renderAt(`/layers/${layer.id}`, <LayerDetailPage id={layer.id} />);
+    await screen.findByRole("heading", { name: "Country borders" });
+    const source = within(section("Source"));
+    expect(source.getByText(/Uploaded file/)).toBeInTheDocument();
+    expect(await source.findByRole("link", { name: "roads.gpkg" })).toHaveAttribute(
+      "href",
+      "/activity/uploads/up1",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "the data table karta_data.roads_ab12 loaded from the uploaded file is dropped too",
+    );
+    expect(dialog).not.toHaveTextContent("itself is not touched");
+  });
+
   it("shows a not-found message with a way back", async () => {
     stubFetch({
       [`GET ${PATH}`]: { status: 404, body: { error: "layer_not_found", message: "No layer." } },

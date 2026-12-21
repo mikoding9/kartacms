@@ -1,5 +1,8 @@
 import { SWRConfig } from "swr";
 import { Route, Switch } from "wouter";
+import { JobDetailPage } from "./activity/JobDetailPage.tsx";
+import { JobsPage } from "./activity/JobsPage.tsx";
+import { UploadDetailPage, UploadsPage } from "./activity/UploadsPage.tsx";
 import { fetcher } from "./api/client.ts";
 import { LoginPage } from "./auth/LoginPage.tsx";
 import { RequireSession } from "./auth/RequireSession.tsx";
@@ -24,6 +27,14 @@ export function App() {
                 <Route path="/layers" component={LayersPage} />
                 <Route path="/layers/new" component={AddLayerPage} />
                 <Route path="/layers/:id">{(params) => <LayerDetailPage id={params.id} />}</Route>
+                <Route path="/activity/jobs" component={JobsPage} />
+                <Route path="/activity/jobs/:id">
+                  {(params) => <JobDetailPage id={params.id} />}
+                </Route>
+                <Route path="/activity/uploads" component={UploadsPage} />
+                <Route path="/activity/uploads/:id">
+                  {(params) => <UploadDetailPage id={params.id} />}
+                </Route>
                 <Route component={NotFoundPage} />
               </Switch>
             </AppShell>

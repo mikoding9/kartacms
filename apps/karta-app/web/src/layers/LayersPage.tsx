@@ -36,7 +36,7 @@ export function LayersPage() {
       ) : !data || data.layers.length === 0 ? (
         <EmptyState title="No layers yet" action={addButton}>
           {isAdmin
-            ? "Add a layer from a PostGIS table to publish it as tiles and features."
+            ? "Add a layer from a PostGIS table or an uploaded file to publish it as tiles and features."
             : "An administrator has not added any layers yet."}
         </EmptyState>
       ) : (

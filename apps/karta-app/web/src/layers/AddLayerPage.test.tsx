@@ -79,7 +79,7 @@ describe("AddLayerPage", () => {
     expect(screen.getByText(/needs a geometry column/)).toBeInTheDocument();
   });
 
-  it("offers upload and remote sources as coming later", async () => {
+  it("offers uploads to admins and a remote source as coming later", async () => {
     stubFetch({
       "GET /api/sources/postgis": { body: { tables: [] } },
       "GET /api/layers": { body: { layers: [] } },
@@ -89,8 +89,21 @@ describe("AddLayerPage", () => {
       "aria-pressed",
       "true",
     );
-    expect(screen.getByRole("button", { name: /Upload/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Upload a file/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /Remote source/ })).toBeDisabled();
+  });
+
+  it("disables uploads for non-admins, with the reason", async () => {
+    user.isAdmin = false;
+    stubFetch({
+      "GET /api/sources/postgis": { body: { tables: [] } },
+      "GET /api/layers": { body: { layers: [] } },
+    });
+    renderAt("/layers/new?source=upload", <AddLayerPage />);
+    const option = screen.getByRole("button", { name: /Upload a file/ });
+    expect(option).toBeDisabled();
+    expect(option).toHaveTextContent("Only administrators can upload files.");
+    expect(screen.queryByLabelText("Choose a file to upload")).not.toBeInTheDocument();
   });
 
   it("lists tables, marks registered ones, filters and shows problems", async () => {

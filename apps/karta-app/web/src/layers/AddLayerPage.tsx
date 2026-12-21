@@ -2,11 +2,12 @@ import { Dialog } from "@base-ui/react/dialog";
 import { type FormEvent, useMemo, useState } from "react";
 import { LuCloudDownload, LuDatabase, LuSearch, LuUpload } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, RegisterLayerInput, SourceTable } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Alert, Badge, Button, EmptyState, PageHeader, Spinner, TextField } from "../ui/index.tsx";
+import { UploadPanel } from "../uploads/UploadPanel.tsx";
 import { Card, cx, SelectField, titleFromTableName } from "./shared.tsx";
 
 const GRANT_SQL =
@@ -68,7 +69,11 @@ export function analyseSource(source: SourceTable): Analysis {
 /** Add a layer (docs/architecture/07-admin-panel.md, "Layers"). */
 export function AddLayerPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
-  const [source, setSource] = useState<"postgis" | "upload" | "remote">("postgis");
+  // ?source=upload opens the upload directly (e.g. from Activity › Uploads).
+  const wantsUpload = new URLSearchParams(useSearch()).get("source") === "upload";
+  const [source, setSource] = useState<"postgis" | "upload" | "remote">(
+    wantsUpload && isAdmin ? "upload" : "postgis",
+  );
 
   return (
     <div>
@@ -98,9 +103,15 @@ export function AddLayerPage() {
           />
           <SourceOption
             icon={<LuUpload className="size-5" aria-hidden />}
-            title="Upload"
-            description="Coming later."
-            disabled
+            title="Upload a file"
+            description={
+              isAdmin
+                ? "GeoPackage, GeoJSON, FlatGeobuf or a zipped Shapefile."
+                : "Only administrators can upload files."
+            }
+            selected={source === "upload"}
+            disabled={!isAdmin}
+            onSelect={() => setSource("upload")}
           />
           <SourceOption
             icon={<LuCloudDownload className="size-5" aria-hidden />}
@@ -111,6 +122,7 @@ export function AddLayerPage() {
         </div>
       </fieldset>
       {source === "postgis" && <PostgisSources isAdmin={isAdmin} />}
+      {source === "upload" && isAdmin && <UploadPanel />}
     </div>
   );
 }
