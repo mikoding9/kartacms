@@ -17,7 +17,9 @@ RUN npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
 ENV CI=true
 WORKDIR /app
 # Manifests first, so dependency layers are cached across code changes.
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+# .pnpmfile.cjs: the install hook the lockfile was resolved with (its checksum
+# is in the lockfile, so a frozen install refuses to run without it).
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .pnpmfile.cjs ./
 COPY apps/karta-app/server/package.json apps/karta-app/server/
 COPY apps/karta-app/web/package.json apps/karta-app/web/
 COPY packages/schemas/typescript/package.json packages/schemas/typescript/
