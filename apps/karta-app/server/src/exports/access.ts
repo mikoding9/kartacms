@@ -72,3 +72,23 @@ export function canExport(
   }
   return { ok: true, rule: permission.rowFilter };
 }
+
+/** JSON with object keys sorted, so two equal rules give the same text. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.keys(value)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/**
+ * Whether two access rules are the same (D-113): a download needs the rule
+ * the export was made under. Null and undefined both mean no rule.
+ */
+export function sameAccessRule(a: unknown, b: unknown): boolean {
+  return canonical(a ?? null) === canonical(b ?? null);
+}

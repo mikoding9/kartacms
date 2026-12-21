@@ -148,6 +148,8 @@ export function layerPresenter(
       const mine = access?.get(l.id);
       return {
         ...layerJson(l),
+        // The extent covers every row: not for a caller under a row rule (D-113).
+        ...(mine?.read === "rows" ? { extent: null } : {}),
         ...(row ? { remote: remoteJson(row, user.isAdmin) } : {}),
         ...(l.kind === "raster" && l.sourceType === "upload"
           ? { build: rasters.get(l.id) ?? null }
@@ -507,10 +509,10 @@ const layerRowShape = {
   description: z.string().nullable(),
   attribution: z.string().nullable(),
   licence: z.string().nullable(),
-  extent: z
-    .array(z.number())
-    .nullable()
-    .meta({ description: "[west, south, east, north] in WGS84." }),
+  extent: z.array(z.number()).nullable().meta({
+    description:
+      "[west, south, east, north] in WGS84. Null for a caller under a row rule: it covers every row (D-113).",
+  }),
   minZoom: z.number().int(),
   maxZoom: z.number().int(),
   currentBuildId: Uuid.nullable().meta({ description: "The build a published layer serves." }),

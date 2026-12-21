@@ -33,6 +33,7 @@ import {
   mapTileset,
   mapTilesetsList,
   mapTilesetUrl,
+  metadataView,
   rasterTileJson,
   stylesList,
   tileJson,
@@ -44,13 +45,7 @@ import { MAX_TILE_MATRIX, WEB_MERCATOR_QUAD_ID, webMercatorQuad } from "../ogc/t
 import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
 import { mapTilesUrl, rasterSource } from "../styles/raster.js";
-import {
-  canReadLayer,
-  isPublicRead,
-  layerAccess,
-  mapFromQuery,
-  tileCacheControl,
-} from "../tiles/access.js";
+import { isPublicRead, layerAccess, mapFromQuery, tileCacheControl } from "../tiles/access.js";
 import type { RasterTileReader } from "../tiles/pmtiles.js";
 import { credentialQuery } from "../tiles/query.js";
 import { rasterServe, rasterTileAnswer, rasterTileFormat } from "../tiles/raster.js";
@@ -264,11 +259,20 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   /** The CRS a feature collection offers (OGC API - Features Part 2). */
   const crsList = (layer: CachedLayer) => featureCrs(layer, features?.extraCrs ?? []);
 
-  /** The collection document; a feature collection adds its Features fields and links. */
-  async function collectionDocument(layer: CachedLayer): Promise<Record<string, unknown>> {
-    const doc = collection(base, layer);
+  /**
+   * The collection document; a feature collection adds its Features fields
+   * and links. For a caller under a row rule there is no spatial or temporal
+   * extent: both are computed over every row (D-113), and OGC API Features
+   * makes `extent` optional.
+   */
+  async function collectionDocument(
+    layer: CachedLayer,
+    rowFilter: RowRule | null,
+  ): Promise<Record<string, unknown>> {
+    const doc = collection(base, metadataView(layer, rowFilter));
     if (!features || !isFeatureCollection(layer)) return doc;
-    const temporal = layer.timeAttribute ? await features.data.temporalExtent(layer) : null;
+    const temporal =
+      layer.timeAttribute && rowFilter === null ? await features.data.temporalExtent(layer) : null;
     return withFeatures(doc, featureCollectionFields(base, layer, crsList(layer), temporal));
   }
 
@@ -293,14 +297,20 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     // A map token or key also sees its map's layers; ?map= is not applied here (D-071).
     // Remote layers are not OGC collections (D-091).
     const layers = [...snapshot.layersBySlug.values()]
-      .filter((l) => isOgcCollection(l) && canReadLayer(who, l, undefined, snapshot))
-      .sort((a, b) => a.slug.localeCompare(b.slug));
+      .filter((l) => isOgcCollection(l))
+      .flatMap((layer) => {
+        const access = layerAccess(who, layer, undefined, snapshot);
+        return access.read ? [{ layer, rowFilter: access.rowFilter }] : [];
+      })
+      .sort((a, b) => a.layer.slug.localeCompare(b.layer.slug));
     // The list depends on who asks.
     c.header("Cache-Control", "private, no-cache");
     c.header("Vary", "Authorization");
     return c.json({
       links: [{ href: `${base}/collections`, rel: "self", type: MEDIA.json, title: "Collections" }],
-      collections: await Promise.all(layers.map(collectionDocument)),
+      collections: await Promise.all(
+        layers.map(({ layer, rowFilter }) => collectionDocument(layer, rowFilter)),
+      ),
     });
   });
 
@@ -308,7 +318,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     const read = await readableLayer(c);
     if (read instanceof Response) return read;
     layerHeaders(c, read);
-    return c.json(await collectionDocument(read.layer));
+    return c.json(await collectionDocument(read.layer, read.rowFilter));
   });
 
   // OGC API - Features (D-087, D-088): the layer is read as for its tiles, and
@@ -442,7 +452,9 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   ogc.get("/collections/:collectionId/tiles/:tileMatrixSetId", async (c) => {
     const read = await readableLayer(c, "vector");
     if (read instanceof Response) return read;
-    const { layer, via } = read;
+    const { via } = read;
+    // No bounds computed over every row for a caller under a row rule (D-113).
+    const layer = metadataView(read.layer, read.rowFilter);
     if (c.req.param("tileMatrixSetId") !== WEB_MERCATOR_QUAD_ID) return notFound(c);
     const asTileJson = wantsTileJson(c);
     if (asTileJson instanceof Response) return asTileJson;
@@ -492,7 +504,15 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     const document = assembleStyle({
       name: `${layer.title}: ${style.name}`,
       base: { kind: "none", reason: "not_requested" },
-      layers: [{ layer, spec: style.spec, tilesUrl, ...(source ? { source } : {}) }],
+      layers: [
+        {
+          // No bounds computed over every row for a caller under a row rule (D-113).
+          layer: metadataView(layer, read.rowFilter),
+          spec: style.spec,
+          tilesUrl,
+          ...(source ? { source } : {}),
+        },
+      ],
       assets: styleAssets(snapshot, {
         pubBaseUrl: deps.pubBaseUrl,
         bundledFonts: deps.bundledFonts,

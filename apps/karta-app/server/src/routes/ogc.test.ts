@@ -861,3 +861,105 @@ describe("OGC API - Styles shape (D-066)", () => {
     );
   });
 });
+
+describe("a caller under a row rule (D-113)", () => {
+  // Private and live, with an extent; role r1 (the "user" token) reads it by a rule.
+  const RULED = layer({
+    id: "00000000-0000-4000-8000-000000000009",
+    slug: "ruled",
+    title: "Ruled",
+    visibility: "private",
+    extent: [100, -10, 110, 5],
+  });
+  const STYLE_ID = "10000000-0000-4000-8000-000000000009";
+  const WORLD = [-180, -85.0511287798066, 180, 85.0511287798066];
+  const ruled = () =>
+    setup({
+      layersBySlug: new Map([
+        ["roads", ROADS],
+        ["ruled", RULED],
+      ]),
+      layersById: new Map([
+        [ROADS.id, ROADS],
+        [RULED.id, RULED],
+      ]),
+      permissionsByRole: new Map([
+        [
+          "r1",
+          new Map([
+            [
+              RULED.id,
+              { id: "p1", rowFilter: { attr: "name", op: "eq", value: "A" }, export: false },
+            ],
+          ]),
+        ],
+      ]),
+      stylesByLayer: new Map([
+        [
+          RULED.id,
+          [{ id: STYLE_ID, name: "Line", spec: { layers: [{ id: "line", type: "line" }] } }],
+        ],
+      ]),
+    });
+
+  it("gets no extent in the collection or the list; an admin does", async () => {
+    const { get } = ruled();
+    const mine = (await (await get("/collections/ruled", bearer("user"))).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(mine.id).toBe("ruled");
+    expect(mine).not.toHaveProperty("extent");
+    const list = (await (await get("/collections", bearer("user"))).json()) as {
+      collections: Record<string, unknown>[];
+    };
+    const listed = list.collections.find((c) => c.id === "ruled");
+    expect(listed).toBeDefined();
+    expect(listed).not.toHaveProperty("extent");
+    // A public layer, with no rule, keeps its extent.
+    expect(list.collections.find((c) => c.id === "roads")).toHaveProperty("extent");
+
+    const admin = (await (await get("/collections/ruled", bearer("admin"))).json()) as {
+      extent: unknown;
+    };
+    expect(admin.extent).toEqual({
+      spatial: { bbox: [[100, -10, 110, 5]], crs: "http://www.opengis.net/def/crs/OGC/1.3/CRS84" },
+    });
+  });
+
+  it("gets the world as tileset bounds and in TileJSON, and no source bounds in a style", async () => {
+    const { get } = ruled();
+    const tileset = (await (
+      await get("/collections/ruled/tiles/WebMercatorQuad", bearer("user"))
+    ).json()) as {
+      boundingBox: { lowerLeft: number[]; upperRight: number[] };
+      tileMatrixSetLimits: unknown[];
+    };
+    expect(tileset.boundingBox).toMatchObject({
+      lowerLeft: [WORLD[0], WORLD[1]],
+      upperRight: [WORLD[2], WORLD[3]],
+    });
+    // Whole tile matrices, as for a layer with no known extent: 2..14.
+    expect(tileset.tileMatrixSetLimits).toHaveLength(13);
+
+    const tileJson = (await (
+      await get("/collections/ruled/tiles/WebMercatorQuad?f=tilejson", bearer("user"))
+    ).json()) as { bounds: number[] };
+    expect(tileJson.bounds).toEqual(WORLD);
+
+    const style = (await (
+      await get(`/collections/ruled/styles/${STYLE_ID}`, bearer("user"))
+    ).json()) as { sources: Record<string, Record<string, unknown>> };
+    expect(style.sources["karta:ruled"]).toBeDefined();
+    expect(style.sources["karta:ruled"]).not.toHaveProperty("bounds");
+
+    const adminTileJson = (await (
+      await get("/collections/ruled/tiles/WebMercatorQuad?f=tilejson", bearer("admin"))
+    ).json()) as { bounds: number[] };
+    expect(adminTileJson.bounds).toEqual([100, -10, 110, 5]);
+    const adminStyle = (await (
+      await get(`/collections/ruled/styles/${STYLE_ID}`, bearer("admin"))
+    ).json()) as { sources: Record<string, Record<string, unknown>> };
+    expect(adminStyle.sources["karta:ruled"]?.bounds).toEqual([100, -10, 110, 5]);
+  });
+});

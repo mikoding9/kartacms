@@ -107,6 +107,21 @@ export function servedExtent(layer: CachedLayer): readonly number[] | null {
 
 const WORLD: [number, number, number, number] = [-180, -MAX_LATITUDE, 180, MAX_LATITUDE];
 
+/**
+ * The layer as its metadata is shown to a caller (D-113). Under a row rule
+ * (`rowFilter` not null) the extent, computed over every row, is hidden: no
+ * `extent` in collection documents, the whole world as tileset bounds and in
+ * style sources. Only for documents: tiles and features use the layer itself.
+ */
+export function metadataView(layer: CachedLayer, rowFilter: unknown): CachedLayer {
+  if (rowFilter === null || rowFilter === undefined) return layer;
+  return {
+    ...layer,
+    extent: null,
+    build: layer.build ? { ...layer.build, bounds: null } : undefined,
+  };
+}
+
 /** The layer's WGS84 bounds, or the whole Web Mercator world. */
 function bounds(layer: CachedLayer): [number, number, number, number] {
   return validExtent(servedExtent(layer)) ?? WORLD;

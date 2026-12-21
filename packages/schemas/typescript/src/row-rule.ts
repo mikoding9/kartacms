@@ -251,7 +251,8 @@ export function validateRowRule(
   const checkLeaf = (node: Record<string, unknown>, path: string) => {
     conditions += 1;
     const op = node.op;
-    if (typeof op !== "string" || !(op in LEAF_KEYS)) {
+    // Own keys only: `in` would also find "constructor", "toString", … (D-113).
+    if (typeof op !== "string" || !Object.hasOwn(LEAF_KEYS, op)) {
       fail(join(path, "op"), "is not a known operator");
       return;
     }
@@ -295,7 +296,7 @@ export function validateRowRule(
         );
       }
     } else if (op !== "is_null" && op !== "not_null") {
-      if (!("value" in node)) {
+      if (!Object.hasOwn(node, "value")) {
         fail(join(path, "value"), "is required");
       } else {
         const problem = valueProblem(kind, node.value);
@@ -314,7 +315,7 @@ export function validateRowRule(
       return;
     }
     for (const group of ["all", "any"] as const) {
-      if (group in node) {
+      if (Object.hasOwn(node, group)) {
         extraKeys(node, [group], path);
         const items = node[group];
         if (!Array.isArray(items) || items.length === 0) {
@@ -327,7 +328,7 @@ export function validateRowRule(
         return;
       }
     }
-    if ("not" in node) {
+    if (Object.hasOwn(node, "not")) {
       extraKeys(node, ["not"], path);
       walk(node.not, join(path, "not"), depth + 1);
       return;

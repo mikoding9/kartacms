@@ -1103,6 +1103,38 @@
       }
     },
     {
+      "name": "operator named like an Object.prototype member: constructor",
+      "rule": {
+        "attr": "id",
+        "op": "constructor",
+        "value": 1
+      }
+    },
+    {
+      "name": "operator named like an Object.prototype member: toString",
+      "rule": {
+        "attr": "id",
+        "op": "toString",
+        "value": 1
+      }
+    },
+    {
+      "name": "operator named like an Object.prototype member: __proto__",
+      "rule": {
+        "attr": "id",
+        "op": "__proto__",
+        "value": 1
+      }
+    },
+    {
+      "name": "operator named like an Object.prototype member: hasOwnProperty",
+      "rule": {
+        "attr": "id",
+        "op": "hasOwnProperty",
+        "value": 1
+      }
+    },
+    {
       "name": "contains on a number",
       "rule": {
         "attr": "id",

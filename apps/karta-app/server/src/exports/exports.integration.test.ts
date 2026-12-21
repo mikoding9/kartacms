@@ -481,6 +481,76 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       );
     });
 
+    it("refuses the download under another access rule than the export's (D-113)", async () => {
+      const exportAs = async (who: string) => {
+        await finishAll();
+        const res = await api("POST", `/layers/${ids.ruled}/exports`, { format: "csv" }, who);
+        expect(res.status).toBe(202);
+        const created = (await json(res)).export;
+        await finishAll();
+        return created.id as string;
+      };
+      const download = (id: string) => api("GET", `/exports/${id}/download`, undefined, "vic");
+      const downloadable = async (id: string) =>
+        (await json(await api("GET", `/exports/${id}`, undefined, "vic"))).export.downloadable;
+
+      // Rules need live mode; an earlier test left the layer cached.
+      expect((await api("PATCH", `/layers/${ids.ruled}`, { mode: "live" })).status).toBe(200);
+      const rule = async (rowFilter: unknown) =>
+        expect((await put("ruled", rowFilter, true)).status).toBe(200);
+
+      // Made under WEST: the rule is stored apart from the (absent) filters.
+      await rule(WEST);
+      const underWest = await exportAs("vic");
+      const { rows } = await sqlAs("select access_rule, filters from karta.exports where id = $1", [
+        underWest,
+      ]);
+      expect(rows[0]).toEqual({ access_rule: WEST, filters: null });
+      expect((await download(underWest)).status).toBe(302);
+      expect(await downloadable(underWest)).toBe(true);
+
+      // Narrowed.
+      await rule({ all: [WEST, { attr: "pop", op: "ge", value: 150 }] });
+      const narrowed = await download(underWest);
+      expect(narrowed.status).toBe(410);
+      expect(await json(narrowed)).toMatchObject({
+        error: "export_rights_changed",
+        message: expect.stringContaining("Export it again"),
+      });
+      expect(await downloadable(underWest)).toBe(false);
+      // An admin reads the layer whole, so the narrower file is still theirs to fetch.
+      expect((await api("GET", `/exports/${underWest}/download`)).status).toBe(302);
+
+      // Widened.
+      await rule({ any: [WEST, { attr: "region", op: "eq", value: "East" }] });
+      expect(await error(await download(underWest))).toBe("410 export_rights_changed");
+
+      // The same rule again, keys in another order: allowed.
+      await rule({ value: "West", op: "eq", attr: "region" });
+      expect((await download(underWest)).status).toBe(302);
+      expect(await downloadable(underWest)).toBe(true);
+
+      // The rule removed: the whole layer is not what the export was made under.
+      await rule(null);
+      expect(await error(await download(underWest))).toBe("410 export_rights_changed");
+
+      // The other way round: made with no rule, then a rule is given.
+      const whole = await exportAs("vic");
+      const stored = await sqlAs("select access_rule from karta.exports where id = $1", [whole]);
+      expect(stored.rows[0].access_rule).toBeNull();
+      expect((await download(whole)).status).toBe(302);
+      await rule(WEST);
+      expect(await error(await download(whole))).toBe("410 export_rights_changed");
+      expect(await downloadable(whole)).toBe(false);
+      expect((await download(underWest)).status).toBe(302);
+
+      // A row from before the column (null) reads as "whole layer".
+      await sqlAs("update karta.exports set access_rule = null where id = $1", [underWest]);
+      expect(await error(await download(underWest))).toBe("410 export_rights_changed");
+      await rule(null);
+      expect((await download(underWest)).status).toBe(302);
+    });
+
     it("cancels an unfinished export, once", async () => {
       const created = (
         await json(await api("POST", `/layers/${ids.places}/exports`, { format: "kml" }, "vic"))

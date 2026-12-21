@@ -332,6 +332,32 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       expect(collection.extent.temporal.interval[0][0]).toMatch(/^2024-01-02/);
     });
 
+    it("hides metadata computed over every row from a caller under a row rule (D-113)", async () => {
+      // The time attribute is set by the test before.
+      const admin = await json(
+        await ogc(`/collections/${slugs.places}`, {
+          Authorization: `Bearer ${await adminToken()}`,
+        }),
+      );
+      expect(admin.extent.temporal.interval[0][0]).toMatch(/^2024-01-02/);
+      const viewer = await json(
+        await ogc(`/collections/${slugs.places}`, {
+          Authorization: `Bearer ${await viewerToken()}`,
+        }),
+      );
+      expect(viewer.id).toBe(slugs.places);
+      expect(viewer).not.toHaveProperty("extent");
+      const list = await json(
+        await ogc("/collections", { Authorization: `Bearer ${await viewerToken()}` }),
+      );
+      const listed = list.collections.find((c: { id: string }) => c.id === slugs.places);
+      expect(listed).toBeDefined();
+      expect(listed).not.toHaveProperty("extent");
+      // Through a public map the layer is read whole: the extent is there.
+      const viaMap = await json(await ogc(`/collections/${slugs.places}?map=city-map`));
+      expect(viaMap.extent.temporal.interval[0][0]).toMatch(/^2024-01-02/);
+    });
+
     it("uses a text key as the feature id", async () => {
       const bearer = { Authorization: `Bearer ${await adminToken()}` };
       expect(await allIds(`/collections/${slugs.nokey}/items?limit=1`, bearer)).toEqual(["a", "b"]);
@@ -402,6 +428,18 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         await api("GET", `/layers/${ids.places}/items/count`, undefined, "viewer"),
       );
       expect(count.count).toBe(5);
+      // No estimate of the whole table under a rule (D-113); admins get it.
+      const listed = await json(
+        await api("GET", `/layers/${ids.places}/items`, undefined, "viewer"),
+      );
+      expect(listed.estimatedCount).toBeNull();
+      expectDocumented("listLayerItems", 200, listed);
+      // Nor the layer's extent in the layer JSON.
+      const layerJson = await json(await api("GET", `/layers/${ids.places}`, undefined, "viewer"));
+      expect(layerJson.layer.access).toBe("rows");
+      expect(layerJson.layer.extent).toBeNull();
+      const adminLayer = await json(await api("GET", `/layers/${ids.places}`));
+      expect(adminLayer.layer.extent).toHaveLength(4);
       // Not readable by the viewer: as unknown.
       expect((await api("GET", `/layers/${ids.nokey}/items`, undefined, "viewer")).status).toBe(
         404,

@@ -140,9 +140,10 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     try {
       const q = query(read.layer, read.rowFilter, new URL(c.req.url).searchParams, true);
       const started = performance.now();
+      // The table's own statistics count every row: not for a caller under a row rule (D-113).
       const [page, estimatedCount] = await Promise.all([
         data.items(q),
-        data.estimateCount(read.layer),
+        read.rowFilter === null ? data.estimateCount(read.layer) : null,
       ]);
       return c.json({
         rows: page.rows,
@@ -244,7 +245,7 @@ export const itemDocs: RouteDoc[] = [
           prev: z.string().nullable().meta({ description: "The cursor of the previous page." }),
           estimatedCount: z.number().int().nullable().meta({
             description:
-              "PostgreSQL's estimate of the table's rows, unfiltered; null if never analysed.",
+              "PostgreSQL's estimate of the table's rows, unfiltered; null if never analysed, and always null for a caller under a row rule, who must not learn how many rows the whole table has (D-113).",
           }),
           featureId: z.string().nullable().meta({ description: "The feature id column." }),
           elapsedMs: z.number().int(),

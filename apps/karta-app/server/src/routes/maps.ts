@@ -83,18 +83,19 @@ const VisibilityBody = z.strictObject({ visibility: z.enum(["public", "private"]
 const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
 
 /** With `canEdit` for the caller (D-085). */
-function forCaller<T extends { owner: { id: string } | null; visibility: MapVisibility }>(
-  map: T,
-  user: CurrentUser,
-): T & { canEdit: boolean } {
+function forCaller<
+  T extends { owner: { id: string } | null; visibility: MapVisibility; activeKeyCount: number },
+>(map: T, user: CurrentUser): T & { canEdit: boolean } {
   const ownerId = map.owner?.id ?? null;
-  return { ...map, canEdit: canEditMap({ ownerId, visibility: map.visibility }, user) };
+  const { visibility, activeKeyCount } = map;
+  return { ...map, canEdit: canEditMap({ ownerId, visibility, activeKeyCount }, user) };
 }
 
 /**
  * Saved maps (D-026, D-067 to D-069), under /api. Non-admins read their own
  * maps and public ones, and make, edit and delete their own private maps from
- * layers their role reads (D-085). Sharing stays admin-only.
+ * layers their role reads (D-085), unless an admin made a map key for the map
+ * (D-113). Sharing stays admin-only.
  */
 export function mapRoutes(
   maps: MapService,
@@ -216,7 +217,8 @@ const mapSummaryFields = {
   noBasemap: z.boolean().meta({ description: "The map has no basemap at all." }),
   visibility: z.enum(["public", "private"]),
   activeKeyCount: z.number().int().meta({
-    description: "The map's API keys that are neither revoked nor expired.",
+    description:
+      "The map's API keys that are neither revoked nor expired. While there is one, only admins change the map.",
   }),
   view: MapViewSchema.nullable(),
   revision: z.number().int().meta({
@@ -230,7 +232,7 @@ const mapSummaryFields = {
   updatedAt: Timestamp,
   canEdit: z.boolean().meta({
     description:
-      "Whether the caller may change or delete the map: an admin, or the owner of a private map.",
+      "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113).",
   }),
 };
 
@@ -276,18 +278,13 @@ const mapNotFound: ErrorDoc = {
 const notEditable: ErrorDoc = {
   status: 403,
   code: "admin_required",
-  when: "A non-admin changes a map that is public or not their own.",
+  when: "A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
 };
 const tooLarge: ErrorDoc = { status: 413, code: "body_too_large", when: "The body is over 1 MB." };
-const layerNotReadable: ErrorDoc = {
-  status: 422,
-  code: "layer_not_readable",
-  when: "A non-admin adds layers their role cannot read; `layerIds` lists them.",
-};
 const layerNotFound: ErrorDoc = {
   status: 422,
   code: "layer_not_found",
-  when: "A layer does not exist.",
+  when: "A layer does not exist, or (non-admins) their role cannot read it: the two look the same (D-113).",
 };
 const duplicateLayer: ErrorDoc = {
   status: 400,
@@ -333,7 +330,7 @@ export const mapDocs: RouteDoc[] = [
     auth: "user",
     body: CreateBody,
     responses: { 201: { description: "The map.", schema: OneMap } },
-    errors: [duplicateLayer, tooLarge, layerNotFound, layerNotReadable],
+    errors: [duplicateLayer, tooLarge, layerNotFound],
   },
   {
     method: "get",
@@ -358,7 +355,7 @@ export const mapDocs: RouteDoc[] = [
       "",
       "`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.",
       "",
-      "A non-admin may save only their own private maps, and add only layers their role reads.",
+      "A non-admin may save only their own private maps with no active map key, and add only layers their role reads.",
     ].join("\n"),
     auth: "user",
     params: { id: "The map's id." },
@@ -387,7 +384,6 @@ export const mapDocs: RouteDoc[] = [
         when: "A `styleId` is not a style of its layer.",
       },
       { status: 422, code: "basemap_not_found", when: "No basemap with `basemapId`." },
-      layerNotReadable,
     ],
   },
   {
@@ -428,9 +424,8 @@ export const mapDocs: RouteDoc[] = [
       {
         status: 422,
         code: "layer_not_found",
-        when: "A layer, style or basemap was deleted while copying (also `style_not_found`, `basemap_not_found`).",
+        when: "A layer the caller's role cannot read (non-admins), or a layer, style or basemap deleted while copying (also `style_not_found`, `basemap_not_found`).",
       },
-      layerNotReadable,
     ],
   },
   {
@@ -454,7 +449,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Delete a map",
     description:
-      "A non-admin may delete only their own private maps. The map's API keys are deleted with it.",
+      "A non-admin may delete only their own private maps with no active map key. The map's API keys are deleted with it.",
     auth: "user",
     params: { id: "The map's id." },
     responses: { 204: { description: "Deleted." } },

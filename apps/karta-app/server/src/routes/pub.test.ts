@@ -531,3 +531,70 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
     expect(other.headers.get("etag")).not.toBe(etag);
   });
 });
+
+describe("styles for a caller under a row rule (D-113)", () => {
+  // Private and live; role r1 reads it by a rule, so its extent stays hidden.
+  const ruled = { ...layer("ruled", "private"), mode: "live" } as CachedLayer;
+  const ownMap: CachedMap = {
+    id: "map-r",
+    slug: "mine",
+    title: "Mine",
+    description: null,
+    basemapId: null,
+    noBasemap: true,
+    visibility: "private",
+    view: null,
+    ownerId: "u1",
+    layers: [{ layerId: ruled.id, styleId: null, visible: true, opacity: 1 }],
+  };
+  const setup = () =>
+    app({
+      snapshot: {
+        layersById: new Map([[ruled.id, ruled]]),
+        layersBySlug: new Map([[ruled.slug, ruled]]),
+        defaultStyles: new Map([[ruled.id, DOT]]),
+        mapsById: new Map([[ownMap.id, ownMap]]),
+        mapsBySlug: new Map([[ownMap.slug, ownMap]]),
+        permissionsByRole: new Map([
+          [
+            "r1",
+            new Map([
+              [
+                ruled.id,
+                { id: "p", rowFilter: { attr: "name", op: "eq", value: "A" }, export: false },
+              ],
+            ]),
+          ],
+        ]),
+      },
+    });
+  const user = async () => (await tokens.issue({ sub: "u1", role: "r1", admin: false })).token;
+  const admin = async () => (await tokens.issue({ sub: "u", role: "r", admin: true })).token;
+
+  it("leaves the layer's bounds out of its preview style; an admin gets them", async () => {
+    const { routes } = setup();
+    const mine = await getStyle(
+      routes,
+      `/layers/ruled/style.json?basemap=none&token=${await user()}`,
+    );
+    expect(mine.res.status).toBe(200);
+    expect(mine.style?.sources["karta:ruled"]).toBeDefined();
+    expect(mine.style?.sources["karta:ruled"]).not.toHaveProperty("bounds");
+    const full = await getStyle(
+      routes,
+      `/layers/ruled/style.json?basemap=none&token=${await admin()}`,
+    );
+    expect(full.style?.sources["karta:ruled"]).toMatchObject({ bounds: [10, 50, 11, 51] });
+  });
+
+  it("neither bounds nor a view fitted to them in the owner's map style", async () => {
+    const { routes } = setup();
+    const mine = await getStyle(routes, `/maps/mine/style.json?token=${await user()}`);
+    expect(mine.res.status).toBe(200);
+    expect(mine.style?.sources["karta:ruled"]).not.toHaveProperty("bounds");
+    expect(mine.style?.center).toBeUndefined();
+    const full = await getStyle(routes, `/maps/mine/style.json?token=${await admin()}`);
+    expect(full.style?.sources["karta:ruled"]).toMatchObject({ bounds: [10, 50, 11, 51] });
+    expect(full.style?.center).toBeDefined();
+  });
+});

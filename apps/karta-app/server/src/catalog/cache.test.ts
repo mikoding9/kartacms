@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type CachedLayer, CatalogCache, type CatalogSnapshot } from "./cache.js";
+import {
+  type CachedLayer,
+  CatalogCache,
+  type CatalogSnapshot,
+  permissionsByRole,
+} from "./cache.js";
 
 function snapshotWith(...slugs: string[]): CatalogSnapshot {
   const layers = slugs.map((slug) => ({ id: slug, slug }) as CachedLayer);
@@ -105,5 +110,51 @@ describe("CatalogCache (D-044)", () => {
     release();
     expect(await h.cache.layerBySlug("late")).toBeDefined();
     expect(h.loads()).toBe(3);
+  });
+});
+
+describe("permissionsByRole", () => {
+  const layers = new Map([["l1", { attributes: [{ name: "id", type: "integer" }] }]]);
+
+  it("counts a stored rule that makes the validator throw as invalid, and loads the rest (D-113)", () => {
+    // A getter that throws stands for any validator bug on odd stored input.
+    const hostile = {
+      attr: "id",
+      get op(): string {
+        throw new Error("boom");
+      },
+      value: 1,
+    };
+    const logged: string[] = [];
+    const byRole = permissionsByRole(
+      [
+        { id: "p1", roleId: "r1", layerId: "l1", rowFilter: hostile },
+        { id: "p2", roleId: "r2", layerId: "l1", rowFilter: { attr: "id", op: "eq", value: 1 } },
+        { id: "p3", roleId: "r3", layerId: "l1", rowFilter: null },
+      ],
+      layers,
+      (m) => logged.push(m),
+    );
+    expect(byRole.get("r1")?.get("l1")?.rowFilter).toBe("invalid");
+    expect(byRole.get("r2")?.get("l1")?.rowFilter).toEqual({ attr: "id", op: "eq", value: 1 });
+    expect(byRole.get("r3")?.get("l1")?.rowFilter).toBeNull();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain("Permission p1");
+  });
+
+  it("counts an operator named like an Object.prototype member as invalid", () => {
+    const byRole = permissionsByRole(
+      [
+        {
+          id: "p1",
+          roleId: "r1",
+          layerId: "l1",
+          rowFilter: { attr: "id", op: "constructor", value: 1 },
+        },
+      ],
+      layers,
+      () => {},
+    );
+    expect(byRole.get("r1")?.get("l1")?.rowFilter).toBe("invalid");
   });
 });

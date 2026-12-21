@@ -5,7 +5,7 @@ import { z } from "zod";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { errorJson } from "../errors.js";
-import { rasterTileJson } from "../ogc/tileset.js";
+import { metadataView, rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
 import { named, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
@@ -217,7 +217,8 @@ export function pubRoutes(deps: PubDeps): Hono {
     // `?map=<slug>`: the layer is read through that map (D-071).
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
     // Unknown and unreadable look the same, so private layers do not leak.
-    if (!layer || !canReadLayer(who, layer, via, snapshot)) {
+    const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
+    if (!layer || !access?.read) {
       return c.json(layerNotFound(c.req.param("slug")), 404);
     }
 
@@ -248,7 +249,16 @@ export function pubRoutes(deps: PubDeps): Hono {
     const style = assembleStyle({
       name: layer.title,
       base: await baseStyle(basemap),
-      layers: [{ ...styled(layer, credentialQuery(new URL(c.req.url), via?.slug)), spec }],
+      layers: [
+        {
+          // No bounds computed over every row for a caller under a row rule (D-113).
+          ...styled(
+            metadataView(layer, access.rowFilter),
+            credentialQuery(new URL(c.req.url), via?.slug),
+          ),
+          spec,
+        },
+      ],
       assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
     });
     // A style edit changes the document, not the layer revision (D-062): clients
@@ -303,9 +313,11 @@ export function pubRoutes(deps: PubDeps): Hono {
       const layer = snapshot.layersById.get(ml.layerId);
       // Not served (gone) or not readable by this caller: left out. Raster
       // and remote layers are drawn like the others, in the map's order (D-095).
-      if (!layer || !canReadLayer(who, layer, map, snapshot)) continue;
+      const access = layer ? layerAccess(who, layer, map, snapshot) : undefined;
+      if (!layer || !access?.read) continue;
       layers.push({
-        ...styled(layer, query),
+        // No bounds, nor a fitted view, from every row for a caller under a row rule (D-113).
+        ...styled(metadataView(layer, access.rowFilter), query),
         spec: layerSpec(snapshot, layer, ml.styleId),
         visible: ml.visible,
         opacity: ml.opacity,

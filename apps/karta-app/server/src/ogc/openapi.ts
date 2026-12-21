@@ -834,6 +834,8 @@ export function openApiDocument(
         },
         extent: {
           type: "object",
+          description:
+            "Left out for a caller whose access to the collection is narrowed by a row rule: it is computed over every row.",
           properties: {
             spatial: {
               type: "object",

@@ -242,6 +242,10 @@ export const exports = karta.table(
     crs: text("crs").notNull(),
     // The export's own area and filters as one row rule (D-098); null: the whole layer.
     filters: jsonb("filters").$type<Record<string, unknown>>(),
+    // The caller's access rule when the export was made (D-113), kept apart
+    // from the filters; null: none, the whole layer. A download under another
+    // rule is refused.
+    accessRule: jsonb("access_rule").$type<Record<string, unknown>>(),
     // Registered attribute names; null: all of them.
     attributes: text("attributes").array(),
     layerRevision: bigint("layer_revision", { mode: "number" }).notNull(),

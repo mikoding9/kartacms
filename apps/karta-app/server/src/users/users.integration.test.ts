@@ -524,10 +524,21 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         title: "Mine",
         layerIds: [parks.id, roads.id],
       });
+      // An unreadable layer answers as a missing one does (D-113).
       expect(refused.status).toBe(422);
-      expect(await json(refused)).toMatchObject({
-        error: "layer_not_readable",
-        layerIds: [parks.id, roads.id],
+      expect(await json(refused)).toEqual({
+        error: "layer_not_found",
+        message: `No layer with id ${parks.id}.`,
+      });
+      const missingId = "00000000-0000-4000-8000-000000000000";
+      const missing = await call(jo.cookie, "POST", "/maps", {
+        title: "Mine",
+        layerIds: [missingId],
+      });
+      expect(missing.status).toBe(422);
+      expect(await json(missing)).toEqual({
+        error: "layer_not_found",
+        message: `No layer with id ${missingId}.`,
       });
 
       await testDb.query(
@@ -562,7 +573,10 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         });
       const added = await save([parks.id, roads.id]);
       expect(added.status).toBe(422);
-      expect((await json(added)).layerIds).toEqual([roads.id]);
+      expect(await json(added)).toEqual({
+        error: "layer_not_found",
+        message: `No layer with id ${roads.id}.`,
+      });
       const saved = await save([parks.id]);
       expect(saved.status).toBe(200);
       expectDocumented("saveMap", 200, await json(saved));
@@ -620,6 +634,64 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const read = await asAdmin("GET", `/maps/${theirs.id}`);
       expect(read.status).toBe(200);
       expectDocumented("getMap", 200, await json(read));
+    });
+
+    it("leaves a map with an active map key to admins (D-113)", async () => {
+      const pat = await invite("Pat", "pat@example.test");
+      const made = (await json(await call(pat.cookie, "POST", "/maps", { title: "Pat's" }))).map;
+      const patch = (title: string) => call(pat.cookie, "PATCH", `/maps/${made.id}`, { title });
+      const canEdit = async () =>
+        (await json(await call(pat.cookie, "GET", `/maps/${made.id}`))).map.canEdit;
+
+      // Before any key: the owner edits.
+      expect((await patch("Before")).status).toBe(200);
+      expect(await canEdit()).toBe(true);
+
+      // While a key is active: only admins.
+      const keyRes = await asAdmin("POST", `/maps/${made.id}/keys`, { name: "embed" });
+      expect(keyRes.status).toBe(201);
+      const key = (await json(keyRes)).key;
+      const refused = await patch("During");
+      expect(refused.status).toBe(403);
+      expect(await json(refused)).toEqual({
+        error: "admin_required",
+        message: "Only admins change this map: an admin made a map key for this map.",
+      });
+      expect(await canEdit()).toBe(false);
+      const listed = (await json(await call(pat.cookie, "GET", "/maps"))).maps.find(
+        (m: { id: string }) => m.id === made.id,
+      );
+      expect(listed).toMatchObject({ activeKeyCount: 1, canEdit: false });
+      const current = (await json(await call(pat.cookie, "GET", `/maps/${made.id}`))).map;
+      const saveRes = await call(pat.cookie, "PUT", `/maps/${made.id}`, current);
+      expect(saveRes.status).toBe(403);
+      expect((await json(saveRes)).error).toBe("admin_required");
+      expect((await call(pat.cookie, "DELETE", `/maps/${made.id}`)).status).toBe(403);
+      // A copy is the caller's own new map, with no key: allowed.
+      expect((await call(pat.cookie, "POST", `/maps/${made.id}/duplicate`)).status).toBe(201);
+      // An admin always edits it.
+      const byAdmin = await asAdmin("PATCH", `/maps/${made.id}`, { title: "Admin" });
+      expect(byAdmin.status).toBe(200);
+      expect((await json(byAdmin)).map.canEdit).toBe(true);
+
+      // Revoked: the owner edits again.
+      expect((await asAdmin("POST", `/api-keys/${key.id}/revoke`)).status).toBe(200);
+      expect((await patch("After revoke")).status).toBe(200);
+      expect(await canEdit()).toBe(true);
+
+      // Expired: likewise.
+      const second = (await json(await asAdmin("POST", `/maps/${made.id}/keys`, { name: "k2" })))
+        .key;
+      expect((await patch("Blocked")).status).toBe(403);
+      await testDb.query(
+        "karta_app",
+        "update karta.api_keys set expires_at = now() - interval '1 minute' where id = $1",
+        [second.id],
+      );
+      expect((await patch("After expiry")).status).toBe(200);
+      expect(await canEdit()).toBe(true);
+      // Its keys go with it; the key list of the next test stays its own.
+      expect((await asAdmin("DELETE", `/maps/${made.id}`)).status).toBe(204);
     });
 
     it("lists, makes and revokes only one's own personal keys", async () => {

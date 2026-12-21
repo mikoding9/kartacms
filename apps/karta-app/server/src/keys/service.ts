@@ -145,6 +145,18 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
       const generated = generateKey();
       try {
         return await db.transaction(async (tx) => {
+          if (values.mapId) {
+            // Held until the key commits: a save by the map's owner, which locks
+            // the row FOR UPDATE and then counts the active keys, waits for it
+            // and sees the key (D-113). The foreign key alone would take only
+            // FOR KEY SHARE, which conflicts too, but this says so.
+            const [map] = await tx
+              .select({ id: schema.maps.id })
+              .from(schema.maps)
+              .where(eq(schema.maps.id, values.mapId))
+              .for("share");
+            if (!map) throw mapNotFound(values.mapId);
+          }
           const [row] = await tx
             .insert(schema.apiKeys)
             .values({ ...values, prefix: generated.prefix, keyHash: generated.hash })
@@ -187,12 +199,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
 
     async createMapKey(mapId, input, issuerId) {
       if (!UUID.test(mapId)) throw mapNotFound(mapId);
-      const [map] = await db
-        .select({ id: schema.maps.id })
-        .from(schema.maps)
-        .where(eq(schema.maps.id, mapId));
-      if (!map) throw mapNotFound(mapId);
-      // A map deleted between this check and the insert is caught by the foreign key.
+      // `insert` locks the map row and checks it exists (D-113).
       return insert({
         name: input.name,
         kind: "map",

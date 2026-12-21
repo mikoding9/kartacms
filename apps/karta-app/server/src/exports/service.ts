@@ -25,7 +25,7 @@ import type { PermissionService } from "../permissions/service.js";
 import { pgError } from "../registry/layers.js";
 import type { Storage } from "../storage/types.js";
 import { layerAccess } from "../tiles/access.js";
-import { canExport, isRasterExport } from "./access.js";
+import { canExport, isRasterExport, sameAccessRule } from "./access.js";
 import { ExportFilterError, type ExportFilterInput, exportFilterRule } from "./filters.js";
 
 export type ExportFormat = (typeof schema.exportFormat.enumValues)[number];
@@ -146,6 +146,27 @@ const exportNotFound = (id: string) =>
   new ApiError(404, "export_not_found", `No export with id ${id}.`);
 const notAllowed = () =>
   new ApiError(403, "export_not_allowed", "Your role may read this layer but not export it.");
+const rightsChanged = () =>
+  new ApiError(
+    410,
+    "export_rights_changed",
+    "Your access to this layer's rows changed since this export was made. Export it again.",
+  );
+
+/**
+ * Whether the caller's access rule now is the one the export was made under
+ * (D-113). Exports made before the column existed have null, read as "whole
+ * layer": there were no releases before it, so no such export is downloaded
+ * under a rule.
+ */
+function underSameRule(
+  user: { isAdmin: boolean },
+  stored: unknown,
+  current: RowRule | null,
+): boolean {
+  // An admin reads every layer whole, so any export is within their rights.
+  return user.isAdmin || sameAccessRule(stored ?? null, current);
+}
 
 /** Where a raster layer's COG is downloaded, under /api (D-105). */
 export function cogDownloadPath(layerId: string): string {
@@ -326,12 +347,13 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
     return list.map((r) => {
       const layer = r.layerId ? snapshot.layersById.get(r.layerId) : undefined;
       const status: JobStatus = r.jobStatus ?? "failed";
+      const access = layer ? canExport(user, layer, permissions) : undefined;
       const downloadable =
         status === "succeeded" &&
         !r.expired &&
         r.requestedBy !== null &&
-        layer !== undefined &&
-        canExport(user, layer, permissions).ok;
+        access?.ok === true &&
+        underSameRule(user, r.accessRule, access.rule);
       return {
         id: r.id,
         layer:
@@ -460,6 +482,8 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           format: request.format,
           crs,
           filters: filters === null ? sql`null` : sql`${JSON.stringify(filters)}::jsonb`,
+          // The caller's rule, not the filters: a download needs the same rule (D-113).
+          accessRule: rule === null ? sql`null` : sql`${JSON.stringify(rule)}::jsonb`,
           attributes,
           layerRevision: current.revision,
           storageKey: `exports/${id}/${filename}`,
@@ -528,6 +552,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const { access } = await resolve(user, row.layerId);
       if (!access) throw new ApiError(404, "layer_not_found", "The layer of this export is gone.");
       if (!access.ok) throw notAllowed();
+      if (!underSameRule(user, row.accessRule, access.rule)) throw rightsChanged();
       return deps.storage.presignGet(row.storageKey, {
         expiresIn: deps.settings.signedUrlTtlSeconds,
         filename: row.filename,

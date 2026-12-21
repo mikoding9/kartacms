@@ -276,14 +276,22 @@ describe("map routes", () => {
     }
   });
 
-  it("answers canEdit for the caller: admins, or the owner of a private map", async () => {
+  it("answers canEdit for the caller: admins, or the owner of a private map with no active key", async () => {
     const answer = async (map: object, who: string) => {
       const app = make({ get: map });
       const res = await app.request("/api/maps/M", { headers: { "x-test-user": who } });
       return ((await res.json()) as { map: { canEdit: boolean } }).map.canEdit;
     };
-    const own = { id: "m", owner: { id: ADMIN.id, name: "Ada" }, visibility: "private" };
+    const own = {
+      id: "m",
+      owner: { id: ADMIN.id, name: "Ada" },
+      visibility: "private",
+      activeKeyCount: 0,
+    };
     expect(await answer(own, "editor")).toBe(true);
+    // An admin made a map key for it (D-113).
+    expect(await answer({ ...own, activeKeyCount: 1 }, "editor")).toBe(false);
+    expect(await answer({ ...own, activeKeyCount: 1 }, "admin")).toBe(true);
     expect(await answer({ ...own, visibility: "public" }, "editor")).toBe(false);
     expect(await answer({ ...own, owner: { id: "someone", name: "S" } }, "editor")).toBe(false);
     expect(await answer({ ...own, owner: null, visibility: "public" }, "admin")).toBe(true);

@@ -164,7 +164,10 @@ export const ExportSchema = named(
     createdAt: Timestamp,
     expiresAt: Timestamp,
     stale: z.boolean().meta({ description: "The layer's data changed since the export was made." }),
-    downloadable: z.boolean().meta({ description: "The caller can download it now." }),
+    downloadable: z.boolean().meta({
+      description:
+        "The caller can download it now: it is built, not expired, the caller may still export the layer, and under the same row rule as when it was made.",
+    }),
   }),
 );
 
@@ -400,7 +403,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Download an export",
     description:
-      "Checks again that the caller may export the layer: a role that lost the permission cannot download (D-100).",
+      "Checks again that the caller may export the layer: a role that lost the permission cannot download (D-100). The caller's row rule on the layer must also be the one the export was made under, unless the caller is an admin (D-113).",
     auth: "user",
     params: EXPORT_ID,
     responses: redirect("the file, named as `filename`"),
@@ -414,6 +417,11 @@ export const exportDocs: RouteDoc[] = [
       { status: 404, code: "user_not_found", when: "The user who asked for the export is gone." },
       { status: 409, code: "export_not_ready", when: "The export has no file yet." },
       { status: 410, code: "export_expired", when: "The export expired or was deleted." },
+      {
+        status: 410,
+        code: "export_rights_changed",
+        when: "The caller's row rule on the layer changed since the export was made (narrowed, widened, added or removed); export it again.",
+      },
     ],
   },
 ];

@@ -1481,7 +1481,7 @@
           "Exports"
         ],
         "summary": "Download an export",
-        "description": "Checks again that the caller may export the layer: a role that lost the permission cannot download (D-100).",
+        "description": "Checks again that the caller may export the layer: a role that lost the permission cannot download (D-100). The caller's row rule on the layer must also be the one the export was made under, unless the caller is an admin (D-113).",
         "parameters": [
           {
             "name": "id",
@@ -1546,7 +1546,7 @@
             }
           },
           "410": {
-            "description": "`export_expired`: The export expired or was deleted.",
+            "description": "`export_expired`: The export expired or was deleted.\n\n`export_rights_changed`: The caller's row rule on the layer changed since the export was made (narrowed, widened, added or removed); export it again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4325,7 +4325,7 @@
                           "type": "null"
                         }
                       ],
-                      "description": "PostgreSQL's estimate of the table's rows, unfiltered; null if never analysed."
+                      "description": "PostgreSQL's estimate of the table's rows, unfiltered; null if never analysed, and always null for a caller under a row rule, who must not learn how many rows the whole table has (D-113)."
                     },
                     "featureId": {
                       "description": "The feature id column.",
@@ -6676,7 +6676,7 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
-                            "description": "The map's API keys that are neither revoked nor expired."
+                            "description": "The map's API keys that are neither revoked nor expired. While there is one, only admins change the map."
                           },
                           "view": {
                             "anyOf": [
@@ -6728,7 +6728,7 @@
                           },
                           "canEdit": {
                             "type": "boolean",
-                            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map."
+                            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113)."
                           },
                           "layerCount": {
                             "type": "integer",
@@ -6896,7 +6896,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: A layer does not exist.\n\n`layer_not_readable`: A non-admin adds layers their role cannot read; `layerIds` lists them.",
+            "description": "`layer_not_found`: A layer does not exist, or (non-admins) their role cannot read it: the two look the same (D-113).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6984,7 +6984,7 @@
           "Maps"
         ],
         "summary": "Save a whole map",
-        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own private maps, and add only layers their role reads.",
+        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own private maps with no active map key, and add only layers their role reads.",
         "parameters": [
           {
             "name": "id",
@@ -7191,7 +7191,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public or not their own.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7231,7 +7231,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: A layer does not exist.\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.\n\n`layer_not_readable`: A non-admin adds layers their role cannot read; `layerIds` lists them.",
+            "description": "`layer_not_found`: A layer does not exist, or (non-admins) their role cannot read it: the two look the same (D-113).\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7339,7 +7339,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public or not their own.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7391,7 +7391,7 @@
           "Maps"
         ],
         "summary": "Delete a map",
-        "description": "A non-admin may delete only their own private maps. The map's API keys are deleted with it.",
+        "description": "A non-admin may delete only their own private maps with no active map key. The map's API keys are deleted with it.",
         "parameters": [
           {
             "name": "id",
@@ -7418,7 +7418,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public or not their own.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7552,7 +7552,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: A layer, style or basemap was deleted while copying (also `style_not_found`, `basemap_not_found`).\n\n`layer_not_readable`: A non-admin adds layers their role cannot read; `layerIds` lists them.",
+            "description": "`layer_not_found`: A layer the caller's role cannot read (non-admins), or a layer, style or basemap deleted while copying (also `style_not_found`, `basemap_not_found`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -11792,7 +11792,7 @@
           },
           "downloadable": {
             "type": "boolean",
-            "description": "The caller can download it now."
+            "description": "The caller can download it now: it is built, not expired, the caller may still export the layer, and under the same row rule as when it was made."
           }
         },
         "required": [
@@ -12209,7 +12209,7 @@
                 "type": "null"
               }
             ],
-            "description": "[west, south, east, north] in WGS84."
+            "description": "[west, south, east, north] in WGS84. Null for a caller under a row rule: it covers every row (D-113)."
           },
           "minZoom": {
             "type": "integer",
@@ -12560,7 +12560,7 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "The map's API keys that are neither revoked nor expired."
+            "description": "The map's API keys that are neither revoked nor expired. While there is one, only admins change the map."
           },
           "view": {
             "anyOf": [
@@ -12612,7 +12612,7 @@
           },
           "canEdit": {
             "type": "boolean",
-            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map."
+            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113)."
           },
           "layers": {
             "type": "array",

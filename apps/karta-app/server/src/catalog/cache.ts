@@ -202,7 +202,16 @@ export function permissionsByRole(
     if (!layer) continue; // Not served by the tile path.
     let rowFilter: CachedPermission["rowFilter"] = null;
     if (p.rowFilter !== null && p.rowFilter !== undefined) {
-      const check = validateRowRule(p.rowFilter, layer.attributes);
+      let check: ReturnType<typeof validateRowRule>;
+      try {
+        check = validateRowRule(p.rowFilter, layer.attributes);
+      } catch (e) {
+        // A validator bug must cost this permission only, never the whole catalog (D-113).
+        check = {
+          ok: false,
+          errors: [{ path: "", message: `could not be checked: ${String(e)}` }],
+        };
+      }
       if (check.ok) rowFilter = check.rule;
       else {
         rowFilter = "invalid";

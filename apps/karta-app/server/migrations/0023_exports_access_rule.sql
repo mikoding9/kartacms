@@ -1,0 +1,1 @@
+ALTER TABLE "karta"."exports" ADD COLUMN "access_rule" jsonb;
