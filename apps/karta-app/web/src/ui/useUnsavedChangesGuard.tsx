@@ -11,7 +11,10 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { ConfirmDialog } from "./index.tsx";
 
-export function useUnsavedChangesGuard(dirty: boolean) {
+export function useUnsavedChangesGuard(
+  dirty: boolean,
+  message = "The style has unsaved changes. They are lost if you leave.",
+) {
   const [, navigate] = useLocation();
   const [pending, setPending] = useState<string | null>(null);
   const dirtyRef = useRef(dirty);
@@ -58,7 +61,7 @@ export function useUnsavedChangesGuard(dirty: boolean) {
         if (target) navigate(target);
       }}
     >
-      <p>The style has unsaved changes. They are lost if you leave.</p>
+      <p>{message}</p>
     </ConfirmDialog>
   );
   return { dialog };

@@ -93,3 +93,29 @@ Milestone 3 adds the Styles tab to the layer detail, and the Assets section (Ico
   - Admins create, rename and delete sets (not `default`), upload several SVGs at once, and rename and delete icons. The SPA checks the extension and the 256 KB limit before sending.
   - The list polls every 2 s while a set's build job is queued or running, and shows a failed build's error.
 - **Fonts** (`/assets/fonts`): the bundled and uploaded fonts with their status and build job. Admins upload a TTF or OTF (at most 20 MB) and delete uploaded fonts. The list polls while a font is building. There is no font sample yet.
+
+### Milestone 4
+
+Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings section with Basemaps. In this version maps are private, and only admins see and change them (D-067). Other users see a short notice instead, and Settings is not in their sidebar.
+
+- **Maps** (`/`): one card per map, most recently updated first. A card shows the title, the number of layers, the basemap ("No basemap" when there is none) and when the map was last updated.
+  - New map asks for a title and opens the editor. Duplicate asks for a title, with "(copy)" added. Rename changes the title only. Delete asks first.
+  - With no maps, the screen asks for a layer first if there are no layers, and otherwise offers New map.
+- **Map editor** (`/maps/:id`): the map on the left and a side panel on the right. It fills the content area, without the usual padding.
+  - The canvas loads `/pub/maps/{slug}/style.json` once, with the tile token. After that, every change rebuilds the kartaCMS sources and layers in the browser (`src/maps/overlay.ts`): order, chosen style, visibility and opacity. Nothing goes to the server until Save.
+  - The style layers come from `GET /api/layers/:id/styles`. Opacity is multiplied into the opacity properties by the same rules as the server (`src/maps/opacity.ts`).
+  - A layer added in the editor is not in the loaded style yet. Its source comes from `/pub/layers/{slug}/style.json?basemap=none`, which also gives the server's starting style for a layer with no style of its own.
+  - Another basemap loads the style again with `?basemap=`, keeps the camera and applies the draft again.
+  - **Layers**: the top layer is listed first. The API order is bottom first, and Save sends it that way. "Add layers" has a search and checkboxes; layers already on the map, and raster layers, cannot be picked. New layers go on top.
+  - A layer row has a drag handle, Move up and Move down, visibility, opacity (a slider and a number), the style ("Default (name)" or another), Zoom to layer and Remove. Alt+Up and Alt+Down move the focused row. A screen reader hears where a layer moved.
+  - **Basemap**: "Instance default (name)", a basemap, or None.
+  - **Initial view**: "Use current view" saves the map's centre, zoom, bearing and pitch, rounded. "Fit to layers" clears the view, so viewers see the layers' extent, and fits the map to it now.
+  - **Details**: title, slug and description. A changed slug shows that old links stop working (D-069).
+  - **Save** sends the whole draft with the revision it started from. If someone else saved first (`409 map_changed`), a dialog offers to reload (the changes are lost) or to keep editing. The same dialog appears when a layer, style or basemap on the map was deleted meanwhile.
+  - Leaving with unsaved changes asks first, as in the style editor.
+- **Settings › Basemaps** (`/settings/basemaps`): the basemaps, with the default marked and how many maps chose each.
+  - Admins add and edit basemaps. Check fetches the URL through the server and fills an empty name and attribution from it. Saving runs the same check.
+  - When the URL has a query string, the form says that a key in it reaches every viewer's browser, and that the key is limited at the provider (D-070).
+  - Make default swaps the default. The default cannot be deleted, and its Delete button says why. Deleting another basemap says how many maps switch to the default.
+- **Layer detail**: "New map with this layer" makes a map with the layer's title and opens it. The delete dialog lists the maps the layer is removed from.
+- **Styles**: deleting a style that maps use says that they switch to the layer's default style.

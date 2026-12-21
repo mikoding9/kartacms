@@ -1,9 +1,9 @@
 import { type FormEvent, lazy, Suspense, useState } from "react";
-import { LuCheck, LuCopy, LuRefreshCw, LuTrash2 } from "react-icons/lu";
+import { LuCheck, LuCopy, LuMap, LuRefreshCw, LuTrash2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { Layer, LayerUpdate, UploadDetail } from "../api/types.ts";
+import type { KartaMap, Layer, LayerUpdate, MapRef, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { StylesTab } from "../styles/StylesTab.tsx";
 
@@ -183,6 +183,27 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [creatingMap, setCreatingMap] = useState(false);
+  // The maps the layer is on, named in the delete dialog (D-068).
+  const { data: mapsData, error: mapsError } = useSWR<{ maps: MapRef[] }, ApiError>(
+    confirmDelete ? `/api/layers/${layer.id}/maps` : null,
+  );
+
+  async function newMap() {
+    setCreatingMap(true);
+    setNotice(null);
+    try {
+      const result = await api<{ map: KartaMap }>("/api/maps", {
+        method: "POST",
+        body: { title: layer.title, layerIds: [layer.id] },
+      });
+      void mutate("/api/maps");
+      navigate(`/maps/${result.map.id}`);
+    } catch (error) {
+      setNotice({ tone: "error", text: toMessage(error) });
+      setCreatingMap(false);
+    }
+  }
 
   async function refresh() {
     setRefreshing(true);
@@ -242,6 +263,12 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         actions={
           isAdmin ? (
             <>
+              {layer.kind === "vector" && (
+                <Button onClick={newMap} busy={creatingMap}>
+                  {!creatingMap && <LuMap className="size-4" aria-hidden />}
+                  New map with this layer
+                </Button>
+              )}
               <Button
                 onClick={refresh}
                 busy={refreshing}
@@ -297,6 +324,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             <span className="font-mono">{sourceName(layer)}</span> itself is not touched.
           </p>
         )}
+        <LayerMapsNotice maps={mapsData?.maps} failed={mapsError !== undefined} />
         {deleteError && (
           <div className="mt-3">
             <Alert>{deleteError}</Alert>
@@ -304,6 +332,39 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         )}
       </ConfirmDialog>
     </>
+  );
+}
+
+/** The maps a layer is on, in its delete dialog: deleting removes it from them. */
+function LayerMapsNotice({ maps, failed }: { maps: MapRef[] | undefined; failed: boolean }) {
+  if (failed) {
+    return <p className="mt-3">Deleting also removes the layer from any map that shows it.</p>;
+  }
+  if (maps === undefined) {
+    return (
+      <p className="mt-3 flex items-center gap-2">
+        <Spinner className="size-4 text-gray-400" /> Looking for maps that use it…
+      </p>
+    );
+  }
+  if (maps.length === 0) return <p className="mt-3">No map uses this layer.</p>;
+  return (
+    <div className="mt-3">
+      <p>
+        {maps.length === 1
+          ? "It is removed from this map:"
+          : `It is removed from these ${maps.length} maps:`}
+      </p>
+      <ul aria-label="Maps using this layer" className="mt-1 list-disc pl-5">
+        {maps.map((map) => (
+          <li key={map.id}>
+            <Link href={`/maps/${map.id}`} className="text-blue-600 hover:underline">
+              {map.title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

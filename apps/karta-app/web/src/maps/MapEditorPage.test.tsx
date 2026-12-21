@@ -1,0 +1,397 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Basemap, KartaMap, MapSaveBody, Style } from "../api/types.ts";
+import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import type { OverlayLayerInput } from "./overlay.ts";
+
+const user = vi.hoisted(() => ({ isAdmin: true }));
+vi.mock("../auth/RequireSession.tsx", () => ({
+  useCurrentUser: () => ({
+    id: "u1",
+    email: "a@example.org",
+    name: "A",
+    roleId: "r1",
+    roleName: "admin",
+    isAdmin: user.isAdmin,
+  }),
+}));
+
+const canvas = vi.hoisted(() => ({
+  props: null as null | { styleUrl: string; layers: OverlayLayerInput[] },
+  fitExtent: (() => {}) as (extent: number[]) => void,
+}));
+vi.mock("./MapCanvas.tsx", () => ({
+  MapCanvas: (props: {
+    styleUrl: string;
+    layers: OverlayLayerInput[];
+    controllerRef?: { current: unknown };
+  }) => {
+    canvas.props = props;
+    if (props.controllerRef) {
+      props.controllerRef.current = {
+        getView: () => ({ center: [13.4, 52.52], zoom: 11.5, bearing: 0, pitch: 0 }),
+        fitExtent: canvas.fitExtent,
+      };
+    }
+    return <div data-testid="canvas">{props.styleUrl}</div>;
+  },
+}));
+
+const { MapEditorPage } = await import("./MapEditorPage.tsx");
+
+const parks = makeLayer({ id: "l-parks", slug: "parks", title: "Parks", extent: [0, 0, 10, 10] });
+const roads = makeLayer({ id: "l-roads", slug: "roads", title: "Roads", extent: [5, 5, 20, 20] });
+const lakes = makeLayer({ id: "l-lakes", slug: "lakes", title: "Lakes" });
+const dem = makeLayer({ id: "l-dem", slug: "dem", title: "Elevation", kind: "raster" });
+
+function style(id: string, layerId: string, name: string, isDefault = false): Style {
+  return {
+    id,
+    layerId,
+    name,
+    spec: { layers: [{ id: "a", type: "fill" }] },
+    isDefault,
+    createdAt: "",
+    updatedAt: "",
+  };
+}
+
+const STYLES: Record<string, Style[]> = {
+  "l-parks": [style("s-parks", "l-parks", "Green", true)],
+  "l-roads": [style("s-roads", "l-roads", "Grey", true), style("s-roads-2", "l-roads", "Bold")],
+  "l-lakes": [style("s-lakes", "l-lakes", "Blue", true)],
+};
+
+const BASEMAPS: Basemap[] = [
+  {
+    id: "bm-liberty",
+    name: "Liberty",
+    type: "vector_style",
+    url: "https://tiles.openfreemap.org/styles/liberty",
+    attribution: null,
+    isDefault: true,
+  },
+  {
+    id: "bm-dark",
+    name: "Dark",
+    type: "vector_style",
+    url: "https://tiles.openfreemap.org/styles/dark",
+    attribution: null,
+    isDefault: false,
+  },
+];
+
+const mapLayer = (layer: typeof parks) => ({
+  layerId: layer.id,
+  styleId: null,
+  visible: true,
+  opacity: 1,
+  layer: {
+    id: layer.id,
+    slug: layer.slug,
+    title: layer.title,
+    geometryType: layer.geometryType,
+    kind: layer.kind,
+  },
+  styleName: null,
+});
+
+function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
+  return {
+    id: "m1",
+    slug: "city",
+    title: "City",
+    description: null,
+    basemapId: null,
+    noBasemap: false,
+    visibility: "private",
+    view: null,
+    revision: 3,
+    owner: null,
+    // Bottom first: parks is drawn below roads.
+    layers: [mapLayer(parks), mapLayer(roads)],
+    createdAt: "2026-12-01T10:00:00Z",
+    updatedAt: "2026-12-20T10:00:00Z",
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  user.isAdmin = true;
+  canvas.props = null;
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function renderEditor(routes: StubRoutes = {}, map = makeMap()) {
+  const styleRoutes = Object.fromEntries(
+    Object.entries(STYLES).map(([id, styles]) => [
+      `GET /api/layers/${id}/styles`,
+      { body: { styles } },
+    ]),
+  );
+  const stub = stubFetch({
+    "GET /api/maps/m1": { body: { map } },
+    "GET /api/layers": { body: { layers: [parks, roads, lakes, dem] } },
+    "GET /api/basemaps": { body: { basemaps: BASEMAPS } },
+    ...styleRoutes,
+    ...routes,
+  });
+  const rendered = renderAt("/maps/m1", <MapEditorPage id="m1" />);
+  return { ...stub, ...rendered };
+}
+
+const rows = () =>
+  within(screen.getByRole("list", { name: "Map layers, top first" }))
+    .getAllByRole("listitem")
+    .map((item) => item.getAttribute("aria-label"));
+
+const overlaySlugs = () => canvas.props?.layers.map((layer) => layer.slug);
+
+async function ready() {
+  await screen.findByRole("list", { name: "Map layers, top first" });
+  await waitFor(() =>
+    expect(canvas.props?.layers.every((layer) => layer.styles !== null)).toBe(true),
+  );
+}
+
+const saveButton = () => screen.getByRole("button", { name: "Save" });
+
+describe("MapEditorPage", () => {
+  it("shows the layers top first and draws them bottom first", async () => {
+    renderEditor();
+    await ready();
+    expect(rows()).toEqual(["Roads", "Parks"]);
+    expect(overlaySlugs()).toEqual(["parks", "roads"]);
+    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json");
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("adds layers from the picker on top", async () => {
+    renderEditor();
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Add layers" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add layers" });
+    expect(within(dialog).getByRole("checkbox", { name: /Parks/ })).toBeDisabled();
+    expect(within(dialog).getByRole("checkbox", { name: /Elevation/ })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Search layers"), "lak");
+    expect(within(dialog).queryByRole("checkbox", { name: /Roads/ })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Lakes/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add 1 layer" }));
+    expect(rows()).toEqual(["Lakes", "Roads", "Parks"]);
+    await waitFor(() => expect(overlaySlugs()).toEqual(["parks", "roads", "lakes"]));
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it("reorders with the buttons and Alt+Arrow keys, keeping the focus", async () => {
+    renderEditor();
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Move Parks up" }));
+    expect(rows()).toEqual(["Parks", "Roads"]);
+    expect(overlaySlugs()).toEqual(["roads", "parks"]);
+    expect(screen.getByText("Parks moved to position 1 of 2.")).toBeInTheDocument();
+
+    const handle = screen.getByRole("button", { name: "Reorder Parks" });
+    handle.focus();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    expect(rows()).toEqual(["Roads", "Parks"]);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Reorder Parks" })).toHaveFocus(),
+    );
+    expect(screen.getByRole("button", { name: "Move Roads up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move Parks down" })).toBeDisabled();
+  });
+
+  it("reorders by drag and drop", async () => {
+    renderEditor();
+    await ready();
+    const [roadsRow, parksRow] = within(
+      screen.getByRole("list", { name: "Map layers, top first" }),
+    ).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Reorder Parks" }));
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(parksRow, { dataTransfer });
+    fireEvent.dragOver(roadsRow, { dataTransfer });
+    fireEvent.drop(roadsRow, { dataTransfer });
+    expect(rows()).toEqual(["Parks", "Roads"]);
+  });
+
+  it("toggles visibility, sets opacity and picks a style", async () => {
+    renderEditor();
+    await ready();
+    const toggle = screen.getByRole("button", { name: "Show Roads" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    const percent = screen.getByLabelText("Opacity of Parks in percent");
+    await userEvent.clear(percent);
+    await userEvent.type(percent, "40");
+    expect(screen.getByLabelText("Opacity of Parks")).toHaveValue("40");
+
+    const select = screen.getByLabelText("Style of Roads");
+    expect(within(select).getByRole("option", { name: "Default (Grey)" })).toBeInTheDocument();
+    await userEvent.selectOptions(select, "Bold");
+
+    await waitFor(() =>
+      expect(canvas.props?.layers).toEqual([
+        expect.objectContaining({ slug: "parks", opacity: 0.4, visible: true, styleId: null }),
+        expect.objectContaining({ slug: "roads", visible: false, styleId: "s-roads-2" }),
+      ]),
+    );
+  });
+
+  it("re-requests the style for another basemap", async () => {
+    renderEditor();
+    await ready();
+    const select = screen.getByRole("combobox", { name: "Basemap" });
+    expect(
+      within(select).getByRole("option", { name: "Instance default (Liberty)" }),
+    ).toBeInTheDocument();
+    await userEvent.selectOptions(select, "None");
+    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?basemap=none");
+    await userEvent.selectOptions(select, "Dark");
+    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?basemap=bm-dark");
+    await userEvent.selectOptions(select, "Instance default (Liberty)");
+    expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json");
+  });
+
+  it("uses the current view and fits to the layers", async () => {
+    const fit = vi.fn();
+    canvas.fitExtent = fit;
+    renderEditor({}, makeMap({ view: { center: [1, 2], zoom: 3, bearing: 0, pitch: 0 } }));
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Use current view" }));
+    expect(screen.getByTestId("map-view")).toHaveTextContent("52.5200, 13.4000 · zoom 11.5");
+    expect(screen.getByText(/^Saved:/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Fit to layers" }));
+    expect(screen.getByTestId("map-view")).toHaveTextContent("Fits the layers");
+    expect(fit).toHaveBeenCalledWith([0, 0, 20, 20]);
+  });
+
+  it("saves the whole draft, bottom first, with the revision", async () => {
+    let body: MapSaveBody | undefined;
+    const { calls } = renderEditor({
+      "PUT /api/maps/m1": (request) => {
+        body = request.body as MapSaveBody;
+        return {
+          body: {
+            map: makeMap({
+              revision: 4,
+              title: body.title,
+              layers: [mapLayer(roads), mapLayer(parks)],
+              view: body.view,
+            }),
+          },
+        };
+      },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Move Parks up" }));
+    await userEvent.click(screen.getByRole("button", { name: "Use current view" }));
+    const title = screen.getByLabelText("Title");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Old town");
+    await userEvent.click(saveButton());
+    await screen.findByText("Saved.");
+    expect(body).toEqual({
+      revision: 3,
+      slug: "city",
+      title: "Old town",
+      description: null,
+      basemapId: null,
+      noBasemap: false,
+      view: { center: [13.4, 52.52], zoom: 11.5, bearing: 0, pitch: 0 },
+      layers: [
+        { layerId: "l-roads", styleId: null, visible: true, opacity: 1 },
+        { layerId: "l-parks", styleId: null, visible: true, opacity: 1 },
+      ],
+    });
+    expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("warns that old links stop working when the slug changes", async () => {
+    renderEditor();
+    await ready();
+    const slug = screen.getByLabelText("Slug");
+    await userEvent.clear(slug);
+    await userEvent.type(slug, "old-town");
+    expect(screen.getByText(/Links with the old slug \(city\) stop working/)).toBeInTheDocument();
+    await userEvent.type(slug, "!");
+    expect(screen.getByText(/Lowercase letters, digits/)).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("offers to reload or keep editing when someone else saved", async () => {
+    let revision = 3;
+    renderEditor({
+      "GET /api/maps/m1": () => ({
+        body: { map: makeMap({ revision, title: `City r${revision}` }) },
+      }),
+      "PUT /api/maps/m1": { status: 409, body: { error: "map_changed", message: "Changed." } },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Show Roads" }));
+    await userEvent.click(saveButton());
+    let dialog = await screen.findByRole("dialog", { name: "Someone else saved this map" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Show Roads" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    revision = 5;
+    await userEvent.click(saveButton());
+    dialog = await screen.findByRole("dialog", { name: "Someone else saved this map" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+    expect(await screen.findByRole("heading", { name: "City r5" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show Roads" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("offers a reload when something on the map was deleted meanwhile", async () => {
+    renderEditor({
+      "PUT /api/maps/m1": {
+        status: 422,
+        body: { error: "style_not_found", message: "Style not found." },
+      },
+    });
+    await ready();
+    await userEvent.selectOptions(screen.getByLabelText("Style of Roads"), "Bold");
+    await userEvent.click(saveButton());
+    const dialog = await screen.findByRole("dialog", { name: "Something on this map was deleted" });
+    expect(within(dialog).getByText(/was deleted meanwhile/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Reload" })).toBeInTheDocument();
+  });
+
+  it("asks before leaving with unsaved changes", async () => {
+    // The guard compares links with the browser's address, which the memory router does not set.
+    window.history.replaceState(null, "", "/maps/m1");
+    const { current } = renderEditor();
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Remove Parks" }));
+    expect(rows()).toEqual(["Roads"]);
+    await userEvent.click(screen.getByRole("link", { name: "Maps" }));
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    expect(within(dialog).getByText(/The map has unsaved changes/)).toBeInTheDocument();
+    expect(current()).toBe("/maps/m1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+    expect(current()).toBe("/");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("is for administrators only", () => {
+    user.isAdmin = false;
+    const { fetchMock } = renderEditor();
+    expect(screen.getByText("Maps are for administrators for now")).toBeInTheDocument();
+    act(() => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

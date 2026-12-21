@@ -12,8 +12,10 @@ import { AddLayerPage } from "./layers/AddLayerPage.tsx";
 import { LayerDetailPage } from "./layers/LayerDetailPage.tsx";
 import { LayersPage } from "./layers/LayersPage.tsx";
 import { AppShell } from "./layout/AppShell.tsx";
-import { MapsHomePage } from "./pages/MapsHomePage.tsx";
+import { MapEditorPage } from "./maps/MapEditorPage.tsx";
+import { MapsHomePage } from "./maps/MapsHomePage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
+import { BasemapsPage } from "./settings/BasemapsPage.tsx";
 
 /** Routes of the admin panel (docs/architecture/07-admin-panel.md). */
 export function App() {
@@ -26,6 +28,7 @@ export function App() {
             <AppShell>
               <Switch>
                 <Route path="/" component={MapsHomePage} />
+                <Route path="/maps/:id">{(params) => <MapEditorPage id={params.id} />}</Route>
                 <Route path="/layers" component={LayersPage} />
                 <Route path="/layers/new" component={AddLayerPage} />
                 <Route path="/layers/:id">{(params) => <LayerDetailPage id={params.id} />}</Route>
@@ -44,6 +47,7 @@ export function App() {
                 <Route path="/activity/uploads/:id">
                   {(params) => <UploadDetailPage id={params.id} />}
                 </Route>
+                <Route path="/settings/basemaps" component={BasemapsPage} />
                 <Route component={NotFoundPage} />
               </Switch>
             </AppShell>

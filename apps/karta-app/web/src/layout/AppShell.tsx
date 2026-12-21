@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { IconType } from "react-icons";
 import {
   LuFileUp,
+  LuGlobe,
   LuLayers,
   LuListChecks,
   LuLogOut,
@@ -26,6 +27,7 @@ interface NavSection {
   /** A heading for the group, e.g. "Activity"; none for the top items. */
   label?: string;
   items: NavItem[];
+  adminOnly?: boolean;
 }
 
 const under = (prefix: string) => (path: string) =>
@@ -35,7 +37,12 @@ const under = (prefix: string) => (path: string) =>
 const NAV: NavSection[] = [
   {
     items: [
-      { label: "Maps", href: "/", icon: LuMap, isActive: (path) => path === "/" },
+      {
+        label: "Maps",
+        href: "/",
+        icon: LuMap,
+        isActive: (path) => path === "/" || under("/maps")(path),
+      },
       { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
     ],
   },
@@ -63,7 +70,22 @@ const NAV: NavSection[] = [
       },
     ],
   },
+  {
+    label: "Settings",
+    adminOnly: true,
+    items: [
+      {
+        label: "Basemaps",
+        href: "/settings/basemaps",
+        icon: LuGlobe,
+        isActive: under("/settings/basemaps"),
+      },
+    ],
+  },
 ];
+
+/** Screens that fill the content area edge to edge (the map editor), without padding or scrolling. */
+const isFullBleed = (path: string) => /^\/maps\/[^/]+$/.test(path);
 
 /** The signed-in frame: sidebar (a top bar below md) and the scrolling content area. */
 export function AppShell({ children }: { children: ReactNode }) {
@@ -95,7 +117,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Link>
         <nav aria-label="Main" className="flex-1 md:px-3">
           <ul className="flex flex-row gap-1 md:flex-col">
-            {NAV.map((section) => (
+            {NAV.filter((section) => !section.adminOnly || user.isAdmin).map((section) => (
               <li key={section.label ?? "main"} className="contents md:block">
                 {section.label && (
                   <p
@@ -149,9 +171,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
       {/* relative: absolutely positioned content (sr-only labels, overlays) stays
           inside this scroll area instead of stretching the whole page. */}
-      <main className="relative min-w-0 flex-1 overflow-y-auto">
-        <div className="p-6 md:p-8">{children}</div>
-      </main>
+      {isFullBleed(location) ? (
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col md:overflow-hidden">
+          {children}
+        </main>
+      ) : (
+        <main className="relative min-w-0 flex-1 overflow-y-auto">
+          <div className="p-6 md:p-8">{children}</div>
+        </main>
+      )}
     </div>
   );
 }

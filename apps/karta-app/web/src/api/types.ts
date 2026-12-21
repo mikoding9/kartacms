@@ -61,6 +61,22 @@ export interface Basemap {
   url: string;
   attribution: string | null;
   isDefault: boolean;
+  /** How many maps chose this basemap explicitly (M4). */
+  usedBy?: number;
+}
+
+export interface BasemapInput {
+  name: string;
+  type: Basemap["type"];
+  url: string;
+  attribution?: string | null;
+}
+
+/** POST /api/basemaps/check when the URL answers as it should. */
+export interface BasemapCheck {
+  ok: true;
+  name?: string;
+  attribution?: string;
 }
 
 export interface RegisterLayerInput {
@@ -188,6 +204,8 @@ export interface Style {
   name: string;
   spec: StyleSpec;
   isDefault: boolean;
+  /** How many maps chose this style (M4). */
+  usedBy?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -246,4 +264,71 @@ export interface Font {
   error: string | null;
   filename: string | null;
   job: Job | null;
+}
+
+/** A map's saved initial view; null on the map means "fit to the layers". */
+export interface MapView {
+  center: [number, number];
+  zoom: number;
+  bearing: number;
+  pitch: number;
+}
+
+/** One layer of a map, as sent in a save. */
+export interface MapLayerInput {
+  layerId: string;
+  /** null: the layer's default style. */
+  styleId: string | null;
+  visible: boolean;
+  /** 0 to 1. */
+  opacity: number;
+}
+
+/** One layer of a map, as the server answers it (with read-only conveniences). */
+export interface MapLayer extends MapLayerInput {
+  layer: Pick<Layer, "id" | "slug" | "title" | "geometryType" | "kind">;
+  /** The chosen style's name, or the default's. */
+  styleName: string | null;
+}
+
+/** A map (D-067, D-068). `layers` is in drawing order: index 0 is drawn first (bottom). */
+export interface KartaMap {
+  id: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  /** null with noBasemap false: the instance default. */
+  basemapId: string | null;
+  noBasemap: boolean;
+  visibility: "private";
+  view: MapView | null;
+  revision: number;
+  owner: { id: string; name: string } | null;
+  layers: MapLayer[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MapSummary = Omit<KartaMap, "layers"> & {
+  layerCount: number;
+  basemapName: string | null;
+};
+
+/** PUT /api/maps/:id: the editor's whole draft (D-069). */
+export interface MapSaveBody {
+  revision: number;
+  slug: string;
+  title: string;
+  description: string | null;
+  basemapId: string | null;
+  noBasemap: boolean;
+  view: MapView | null;
+  layers: MapLayerInput[];
+}
+
+/** GET /api/layers/:id/maps: the maps a layer is on. */
+export interface MapRef {
+  id: string;
+  slug: string;
+  title: string;
 }

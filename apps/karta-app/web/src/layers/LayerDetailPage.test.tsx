@@ -35,7 +35,11 @@ function section(name: string): HTMLElement {
 }
 
 function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
-  const stub = stubFetch({ [`GET ${PATH}`]: { body: { layer } }, ...routes });
+  const stub = stubFetch({
+    [`GET ${PATH}`]: { body: { layer } },
+    [`GET ${PATH}/maps`]: { body: { maps: [] } },
+    ...routes,
+  });
   const rendered = renderAt(`/layers/${layer.id}`, <LayerDetailPage id={layer.id} />);
   return { ...stub, ...rendered };
 }
@@ -165,6 +169,47 @@ describe("LayerDetailPage", () => {
     expect(calls.some((c) => c.method === "DELETE" && c.url === PATH)).toBe(true);
   });
 
+  it("names the maps the layer is removed from", async () => {
+    renderDetail({
+      [`GET ${PATH}/maps`]: {
+        body: {
+          maps: [
+            { id: "m1", slug: "city", title: "City" },
+            { id: "m2", slug: "coast", title: "Coast" },
+          ],
+        },
+      },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("It is removed from these 2 maps:")).toBeInTheDocument();
+    const list = within(dialog).getByRole("list", { name: "Maps using this layer" });
+    expect(within(list).getByRole("link", { name: "City" })).toHaveAttribute("href", "/maps/m1");
+    expect(within(list).getByRole("link", { name: "Coast" })).toBeInTheDocument();
+  });
+
+  it("says when no map uses the layer", async () => {
+    renderDetail();
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("No map uses this layer.")).toBeInTheDocument();
+  });
+
+  it("makes a new map with this layer and opens it", async () => {
+    const { calls, location } = renderDetail({
+      "POST /api/maps": { status: 201, body: { map: { id: "m9", title: "Country borders" } } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "New map with this layer" }));
+    await vi.waitFor(() => expect(location.history.at(-1)).toBe("/maps/m9"));
+    expect(calls.find((c) => c.method === "POST" && c.path === "/api/maps")?.body).toEqual({
+      title: "Country borders",
+      layerIds: [layer.id],
+    });
+  });
+
   it("shows why a delete was refused", async () => {
     renderDetail({
       [`DELETE ${PATH}`]: {
@@ -186,7 +231,13 @@ describe("LayerDetailPage", () => {
     renderDetail();
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.getByText(/Only administrators can change layers/)).toBeInTheDocument();
-    for (const name of ["Refresh", "Delete", "Save", "Save zoom range"]) {
+    for (const name of [
+      "Refresh",
+      "Delete",
+      "Save",
+      "Save zoom range",
+      "New map with this layer",
+    ]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
     expect(within(section("Details")).getByLabelText("Title")).toBeDisabled();

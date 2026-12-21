@@ -232,6 +232,19 @@ describe("Styles tab", () => {
     expect(within(list).queryByText("Red")).not.toBeInTheDocument();
   });
 
+  it("warns that maps using a style switch to the default", async () => {
+    renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+      [`GET ${STYLES}`]: {
+        body: { styles: [STARTING, EXPRESSION, { ...VISUAL, usedBy: 2 }] },
+      },
+    });
+    await screen.findByRole("heading", { name: "Red" });
+    await userEvent.click(screen.getByRole("button", { name: "Delete style Red" }));
+    expect(
+      await screen.findByText("2 maps use this style. They switch to the layer's default style."),
+    ).toBeInTheDocument();
+  });
+
   it("previews unsaved visual edits and saves the layers with the model", async () => {
     const { calls } = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
       [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({

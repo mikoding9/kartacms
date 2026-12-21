@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Route, Switch } from "wouter";
 import { RequireSession } from "../auth/RequireSession.tsx";
-import { ADMIN, renderAt, stubFetch } from "../test/utils.tsx";
+import { ADMIN, EDITOR, renderAt, stubFetch } from "../test/utils.tsx";
 import { AppShell } from "./AppShell.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -58,6 +58,32 @@ describe("AppShell", () => {
     renderAt("/", app);
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Maps" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("has a Settings section with Basemaps for admins only", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/settings/basemaps", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const settings = within(nav).getByRole("list", { name: "Settings" });
+    expect(within(settings).getByRole("link", { name: "Basemaps" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("hides Settings from other users", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: EDITOR } } });
+    renderAt("/", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).queryByRole("link", { name: "Basemaps" })).not.toBeInTheDocument();
+  });
+
+  it("shows the map editor edge to edge, with Maps active", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/maps/m1", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Maps" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText("Content").parentElement?.tagName).toBe("MAIN");
   });
 
   it("signs out and lands on /login", async () => {

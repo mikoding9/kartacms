@@ -291,6 +291,13 @@ export function StylesTab({
         onConfirm={() => void remove()}
       >
         <p>The style is removed. Clients asking for it by id get a 404.</p>
+        {(toDelete?.usedBy ?? 0) > 0 && (
+          <p className="mt-2">
+            {toDelete?.usedBy === 1
+              ? "1 map uses this style. It switches to the layer's default style."
+              : `${toDelete?.usedBy} maps use this style. They switch to the layer's default style.`}
+          </p>
+        )}
       </ConfirmDialog>
     </div>
   );

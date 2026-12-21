@@ -250,6 +250,7 @@ export function ConfirmDialog({
   title,
   children,
   confirmLabel,
+  cancelLabel = "Cancel",
   tone = "primary",
   busy = false,
   onConfirm,
@@ -259,6 +260,7 @@ export function ConfirmDialog({
   title: string;
   children?: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   tone?: "primary" | "danger";
   busy?: boolean;
   onConfirm: () => void;
@@ -275,7 +277,7 @@ export function ConfirmDialog({
             </Dialog.Description>
           )}
           <div className="mt-5 flex justify-end gap-2">
-            <Dialog.Close render={<Button variant="secondary" />}>Cancel</Dialog.Close>
+            <Dialog.Close render={<Button variant="secondary" />}>{cancelLabel}</Dialog.Close>
             <Button variant={tone} busy={busy} onClick={onConfirm}>
               {confirmLabel}
             </Button>

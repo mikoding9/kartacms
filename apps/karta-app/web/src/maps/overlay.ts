@@ -1,0 +1,147 @@
+/**
+ * The map editor's live preview (contract "Admin panel › Map editor"): the map
+ * shows the assembled style of the saved map, and every change to the draft
+ * rebuilds the kartaCMS part of it (sources `karta:<slug>`, style layers
+ * `karta:<slug>:<id>`) in the browser. The basemap's layers stay as they are.
+ *
+ * - `buildOverlay` is pure: from the draft's layers (bottom first), each with
+ *   its styles from GET /api/layers/:id/styles, and the known sources, it makes
+ *   the sources and style layers, in order, with visibility and opacity applied
+ *   as the server does (D-068).
+ * - `applyOverlay` swaps them into a MapLibre map. Sources whose definition is
+ *   unchanged stay, so their tiles are not fetched again on every edit.
+ */
+import type { Style, StyleLayer } from "../api/types.ts";
+import { canonicalJson } from "../styles/spec.ts";
+import { applyOpacity } from "./opacity.ts";
+
+export const KARTA_PREFIX = "karta:";
+
+export const sourceIdOf = (slug: string) => `${KARTA_PREFIX}${slug}`;
+
+/** A source as it appears in a style document (a vector source for kartaCMS layers). */
+export type SourceSpec = Record<string, unknown> & { type: string };
+
+export interface OverlayLayerInput {
+  slug: string;
+  /** null: the layer's default style. */
+  styleId: string | null;
+  visible: boolean;
+  opacity: number;
+  /** The layer's styles; null while not known. */
+  styles: Style[] | null;
+  /**
+   * Style layers to use when the layer has no usable style (none at all, or
+   * the list failed): the server's own choice, from /pub/layers/:slug/style.json.
+   */
+  fallback?: StyleLayer[] | undefined;
+}
+
+export interface Overlay {
+  sources: Record<string, SourceSpec>;
+  layers: StyleLayer[];
+  /** Slugs drawn without a source or style (not drawn). */
+  missing: string[];
+}
+
+/** The style layers of a map layer: the chosen style, else the default, else the first, else the fallback. */
+export function chooseStyleLayers(input: OverlayLayerInput): StyleLayer[] | null {
+  const styles = input.styles ?? [];
+  const chosen =
+    (input.styleId ? styles.find((style) => style.id === input.styleId) : undefined) ??
+    styles.find((style) => style.isDefault) ??
+    styles[0];
+  if (chosen) return chosen.spec.layers;
+  return input.fallback ?? null;
+}
+
+/** Style layers namespaced into the map: `karta:<slug>:<id>`, reading the layer's source. */
+export function namespaceLayers(slug: string, layers: StyleLayer[]): StyleLayer[] {
+  const source = sourceIdOf(slug);
+  return layers.map((layer) => {
+    const { source: _source, "source-layer": _sourceLayer, ...rest } = layer;
+    const id = `${source}:${layer.id}`;
+    // A background layer has no source; everything else reads the layer's tiles.
+    return layer.type === "background"
+      ? ({ ...rest, id } as StyleLayer)
+      : ({ ...rest, id, source, "source-layer": slug } as StyleLayer);
+  });
+}
+
+/** Hidden map layers keep their style layers, with `layout.visibility: "none"` (D-068). */
+function hide(layer: StyleLayer): StyleLayer {
+  const layout =
+    typeof layer.layout === "object" && layer.layout !== null
+      ? (layer.layout as Record<string, unknown>)
+      : {};
+  return { ...layer, layout: { ...layout, visibility: "none" } };
+}
+
+export function buildOverlay(
+  layers: OverlayLayerInput[],
+  knownSources: Record<string, SourceSpec>,
+): Overlay {
+  const overlay: Overlay = { sources: {}, layers: [], missing: [] };
+  for (const input of layers) {
+    const sourceId = sourceIdOf(input.slug);
+    const source = knownSources[sourceId];
+    const styleLayers = chooseStyleLayers(input);
+    if (!source || !styleLayers) {
+      overlay.missing.push(input.slug);
+      continue;
+    }
+    overlay.sources[sourceId] = source;
+    for (const layer of namespaceLayers(input.slug, styleLayers)) {
+      const withOpacity = applyOpacity(layer, input.opacity);
+      overlay.layers.push(input.visible ? withOpacity : hide(withOpacity));
+    }
+  }
+  return overlay;
+}
+
+/** The part of a MapLibre map the overlay needs (a subset of maplibre-gl's Map). */
+export interface OverlayTarget {
+  getStyle(): { layers?: { id: string }[]; sources?: Record<string, unknown> } | undefined;
+  removeLayer(id: string): unknown;
+  addLayer(layer: never, beforeId?: string): unknown;
+  removeSource(id: string): unknown;
+  addSource(id: string, source: never): unknown;
+}
+
+const sameJson = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);
+
+/**
+ * Replaces the kartaCMS sources and layers in the map with the overlay's, on
+ * top of the basemap. A layer or source MapLibre refuses is skipped so the
+ * others still draw. Returns the number refused.
+ */
+export function applyOverlay(map: OverlayTarget, overlay: Overlay): number {
+  const style = map.getStyle();
+  for (const layer of style?.layers ?? []) {
+    if (layer.id.startsWith(KARTA_PREFIX)) map.removeLayer(layer.id);
+  }
+  const kept = new Set<string>();
+  for (const [id, source] of Object.entries(style?.sources ?? {})) {
+    if (!id.startsWith(KARTA_PREFIX)) continue;
+    const next = overlay.sources[id];
+    if (next && sameJson(source, next)) kept.add(id);
+    else map.removeSource(id);
+  }
+  let failed = 0;
+  for (const [id, source] of Object.entries(overlay.sources)) {
+    if (kept.has(id)) continue;
+    try {
+      map.addSource(id, source as never);
+    } catch {
+      failed += 1;
+    }
+  }
+  for (const layer of overlay.layers) {
+    try {
+      map.addLayer(layer as never);
+    } catch {
+      failed += 1;
+    }
+  }
+  return failed;
+}

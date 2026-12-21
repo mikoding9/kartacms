@@ -1,0 +1,439 @@
+/**
+ * The map editor (/maps/:id): the map canvas and a side panel with the layers,
+ * basemap, initial view and details. Changes stay in a draft until Save, which
+ * sends the whole draft with the revision it started from (D-069).
+ */
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { LuCrosshair, LuMaximize, LuSave, LuUndo2 } from "react-icons/lu";
+import useSWR, { useSWRConfig } from "swr";
+import { Link } from "wouter";
+import { ApiError, api } from "../api/client.ts";
+import type { Basemap, KartaMap, Layer, Style } from "../api/types.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { SelectField } from "../layers/shared.tsx";
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Spinner,
+  TextArea,
+  TextField,
+} from "../ui/index.tsx";
+import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import {
+  basemapParam,
+  basemapValue,
+  describeView,
+  draftFromMap,
+  type MapDraft,
+  mapStyleUrl,
+  sameDraft,
+  saveBody,
+  unionExtent,
+  validateDraft,
+  withBasemapValue,
+} from "./draft.ts";
+import type { MapCanvasController } from "./MapCanvas.tsx";
+import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
+import type { OverlayLayerInput } from "./overlay.ts";
+
+// MapLibre is most of the bundle: load it only where a map is shown.
+const MapCanvas = lazy(() =>
+  import("./MapCanvas.tsx").then((module) => ({ default: module.MapCanvas })),
+);
+
+/** Save refusals that mean something the draft names was deleted since it was loaded. */
+const DELETED_MEANWHILE = new Set(["style_not_found", "basemap_not_found", "layer_not_found"]);
+
+const toMessage = (error: unknown) =>
+  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+
+export function MapEditorPage({ id }: { id: string }) {
+  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const key = `/api/maps/${encodeURIComponent(id)}`;
+  const { data, error, isLoading, mutate } = useSWR<{ map: KartaMap }, ApiError>(
+    isAdmin ? key : null,
+  );
+  // Bumped by "Reload" after a conflict, to start a fresh editor on the latest map.
+  const [generation, setGeneration] = useState(0);
+
+  let content: React.ReactNode;
+  if (!isAdmin) {
+    content = (
+      <EmptyState title="Maps are for administrators for now">
+        In this version only administrators create and edit maps.
+      </EmptyState>
+    );
+  } else if (isLoading) {
+    content = (
+      <div className="flex justify-center py-12">
+        <Spinner label="Loading map" />
+      </div>
+    );
+  } else if (error?.status === 404) {
+    content = (
+      <EmptyState
+        title="Map not found"
+        action={
+          <Link href="/" className="text-sm text-blue-600 hover:underline">
+            Back to maps
+          </Link>
+        }
+      >
+        It may have been deleted, or the link is wrong.
+      </EmptyState>
+    );
+  } else if (error || !data) {
+    content = (
+      <Alert title="The map could not be loaded">{error?.message ?? "No data received."}</Alert>
+    );
+  } else {
+    return (
+      <MapEditor
+        key={`${data.map.id}:${generation}`}
+        initial={data.map}
+        onSaved={(map) => mutate({ map }, { revalidate: false })}
+        onReload={async () => {
+          await mutate();
+          setGeneration((value) => value + 1);
+        }}
+      />
+    );
+  }
+  return <div className="p-6 md:p-8">{content}</div>;
+}
+
+function MapEditor({
+  initial,
+  onSaved,
+  onReload,
+}: {
+  initial: KartaMap;
+  onSaved: (map: KartaMap) => void;
+  onReload: () => Promise<void>;
+}) {
+  const { mutate: globalMutate } = useSWRConfig();
+  const { data: layersData } = useSWR<{ layers: Layer[] }, ApiError>("/api/layers");
+  const { data: basemapsData } = useSWR<{ basemaps: Basemap[] }, ApiError>("/api/basemaps");
+  const basemaps = basemapsData?.basemaps;
+  const defaultBasemap = basemaps?.find((basemap) => basemap.isDefault);
+
+  /** The map as the canvas first loaded it: the basemap override is relative to it. */
+  const [baseline] = useState(initial);
+  const [saved, setSaved] = useState(initial);
+  const [draft, setDraft] = useState<MapDraft>(() => draftFromMap(initial));
+  const savedDraft = useMemo(() => draftFromMap(saved), [saved]);
+  const dirty = !sameDraft(draft, savedDraft);
+  const errors = validateDraft(draft);
+  const valid = Object.keys(errors).length === 0;
+
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [slugTaken, setSlugTaken] = useState<string | null>(null);
+  /** Why Save was refused in a way only a reload fixes; null when it was not. */
+  const [conflict, setConflict] = useState<"changed" | "deleted" | null>(null);
+  const [reloading, setReloading] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const { dialog: guardDialog } = useUnsavedChangesGuard(
+    dirty,
+    "The map has unsaved changes. They are lost if you leave.",
+  );
+
+  const [stylesById, setStylesById] = useState<Record<string, Style[]>>({});
+  const onStyles = useCallback(
+    (layerId: string, styles: Style[]) =>
+      setStylesById((current) =>
+        current[layerId] === styles ? current : { ...current, [layerId]: styles },
+      ),
+    [],
+  );
+
+  const infoById = useMemo(() => {
+    const info = new Map<string, LayerInfo>();
+    for (const item of saved.layers) {
+      info.set(item.layerId, { ...item.layer, extent: null });
+    }
+    for (const layer of layersData?.layers ?? []) info.set(layer.id, layer);
+    return info;
+  }, [saved.layers, layersData]);
+
+  const overlayLayers = useMemo<OverlayLayerInput[]>(
+    () =>
+      draft.layers.flatMap((layer) => {
+        const info = infoById.get(layer.layerId);
+        // The server leaves out layers it does not serve in maps (not vector).
+        if (info?.kind !== "vector") return [];
+        return [
+          {
+            slug: info.slug,
+            styleId: layer.styleId,
+            visible: layer.visible,
+            opacity: layer.opacity,
+            styles: stylesById[layer.layerId] ?? null,
+          },
+        ];
+      }),
+    [draft.layers, infoById, stylesById],
+  );
+
+  const styleUrl = mapStyleUrl(saved.slug, basemapParam(draft, baseline, defaultBasemap?.id));
+  const controllerRef = useRef<MapCanvasController | null>(null);
+
+  const update = (change: Partial<MapDraft>) => {
+    setNotice(null);
+    setDraft((current) => ({ ...current, ...change }));
+  };
+
+  async function save() {
+    setSaving(true);
+    setSaveError(null);
+    setSlugTaken(null);
+    setNotice(null);
+    try {
+      const result = await api<{ map: KartaMap }>(`/api/maps/${saved.id}`, {
+        method: "PUT",
+        body: saveBody(draft, saved.revision),
+      });
+      setSaved(result.map);
+      setDraft(draftFromMap(result.map));
+      onSaved(result.map);
+      void globalMutate("/api/maps");
+      setNotice("Saved.");
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "map_changed") setConflict("changed");
+      else if (error instanceof ApiError && DELETED_MEANWHILE.has(error.code))
+        setConflict("deleted");
+      else if (error instanceof ApiError && error.code === "map_slug_taken")
+        setSlugTaken(error.message || "Another map uses this slug.");
+      else setSaveError(toMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const fitToLayers = () => {
+    update({ view: null });
+    const extent = unionExtent(
+      draft.layers.flatMap((layer) => {
+        const info = infoById.get(layer.layerId);
+        return info ? [info] : [];
+      }),
+    );
+    if (extent) controllerRef.current?.fitExtent(extent);
+  };
+
+  const basemapOptions = [
+    {
+      value: "",
+      label: defaultBasemap ? `Instance default (${defaultBasemap.name})` : "Instance default",
+    },
+    ...(basemaps ?? []).map((basemap) => ({ value: basemap.id, label: basemap.name })),
+    { value: "none", label: "None" },
+  ];
+  const viewChanged = JSON.stringify(draft.view) !== JSON.stringify(saved.view);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      <div className="h-80 min-h-0 md:h-auto md:flex-1">
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center justify-center">
+              <Spinner label="Loading map" />
+            </div>
+          }
+        >
+          <MapCanvas
+            styleUrl={styleUrl}
+            title={draft.title || saved.title}
+            layers={overlayLayers}
+            controllerRef={controllerRef}
+          />
+        </Suspense>
+      </div>
+      <aside
+        aria-label="Map settings"
+        className="flex min-h-0 w-full flex-col border-gray-200 bg-white md:w-[26rem] md:border-l"
+      >
+        <header className="border-b border-gray-200 p-4">
+          <div className="mb-1 text-sm">
+            <Link href="/" className="text-blue-600 hover:underline">
+              Maps
+            </Link>
+          </div>
+          <div className="flex items-start justify-between gap-2">
+            <h1
+              className="min-w-0 truncate text-lg font-semibold text-gray-900"
+              title={draft.title}
+            >
+              {draft.title || "Untitled map"}
+            </h1>
+            {dirty && <Badge tone="amber">Unsaved changes</Badge>}
+          </div>
+          <div className="mt-3 flex gap-2">
+            <Button variant="primary" busy={saving} disabled={!dirty || !valid} onClick={save}>
+              {!saving && <LuSave className="size-4" aria-hidden />}
+              Save
+            </Button>
+            <Button
+              disabled={!dirty || saving}
+              onClick={() => {
+                setDraft(savedDraft);
+                setSaveError(null);
+                setSlugTaken(null);
+              }}
+            >
+              <LuUndo2 className="size-4" aria-hidden />
+              Discard
+            </Button>
+          </div>
+          {!valid && dirty && (
+            <p className="mt-2 text-xs text-red-600">Fix the details below to save.</p>
+          )}
+          {saveError && (
+            <div className="mt-3">
+              <Alert title="The map could not be saved">{saveError}</Alert>
+            </div>
+          )}
+          {notice && !dirty && (
+            <div className="mt-3">
+              <Alert tone="success">{notice}</Alert>
+            </div>
+          )}
+        </header>
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
+          <MapLayersPanel
+            layers={draft.layers}
+            infoById={infoById}
+            allLayers={layersData?.layers}
+            onChange={(layers) => update({ layers })}
+            onStyles={onStyles}
+            onZoomTo={(layerId) => {
+              const extent = unionExtent([{ extent: infoById.get(layerId)?.extent ?? null }]);
+              if (extent) controllerRef.current?.fitExtent(extent);
+            }}
+          />
+
+          <section aria-labelledby="map-basemap-heading" className="space-y-2">
+            <h2 id="map-basemap-heading" className="text-sm font-semibold text-gray-900">
+              Basemap
+            </h2>
+            <SelectField
+              label="Basemap"
+              value={basemapValue(draft)}
+              options={basemapOptions}
+              onChange={(event) =>
+                setDraft((current) => withBasemapValue(current, event.target.value))
+              }
+            />
+          </section>
+
+          <section aria-labelledby="map-view-heading" className="space-y-2">
+            <h2 id="map-view-heading" className="text-sm font-semibold text-gray-900">
+              Initial view
+            </h2>
+            <p className="text-sm text-gray-700" data-testid="map-view">
+              {describeView(draft.view)}
+            </p>
+            {viewChanged && (
+              <p className="text-xs text-gray-500">Saved: {describeView(saved.view)}</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={() => {
+                  const view = controllerRef.current?.getView();
+                  if (view) update({ view });
+                }}
+              >
+                <LuCrosshair className="size-4" aria-hidden />
+                Use current view
+              </Button>
+              <Button onClick={fitToLayers}>
+                <LuMaximize className="size-4" aria-hidden />
+                Fit to layers
+              </Button>
+            </div>
+            <p className="text-xs text-gray-500">
+              Viewers open the map at this view. “Fit to layers” follows the layers’ extent as it
+              changes.
+            </p>
+          </section>
+
+          <section aria-labelledby="map-details-heading" className="space-y-3">
+            <h2 id="map-details-heading" className="text-sm font-semibold text-gray-900">
+              Details
+            </h2>
+            <TextField
+              label="Title"
+              value={draft.title}
+              maxLength={200}
+              error={errors.title}
+              onChange={(event) => update({ title: event.target.value })}
+            />
+            <TextField
+              label="Slug"
+              value={draft.slug}
+              maxLength={100}
+              spellCheck={false}
+              className="font-mono"
+              error={errors.slug ?? slugTaken ?? undefined}
+              description={
+                draft.slug.trim() !== saved.slug
+                  ? `Links with the old slug (${saved.slug}) stop working once you save. There are no redirects.`
+                  : "Part of the map's address, e.g. its style URL."
+              }
+              onChange={(event) => {
+                setSlugTaken(null);
+                update({ slug: event.target.value });
+              }}
+            />
+            <TextArea
+              label="Description"
+              value={draft.description}
+              error={errors.description}
+              onChange={(event) => update({ description: event.target.value })}
+            />
+          </section>
+        </div>
+      </aside>
+
+      <ConfirmDialog
+        open={conflict !== null}
+        onOpenChange={(open) => !open && !reloading && setConflict(null)}
+        title={
+          conflict === "deleted"
+            ? "Something on this map was deleted"
+            : "Someone else saved this map"
+        }
+        confirmLabel="Reload"
+        cancelLabel="Keep editing"
+        tone="danger"
+        busy={reloading}
+        onConfirm={async () => {
+          setReloading(true);
+          try {
+            await onReload();
+          } catch (error) {
+            setSaveError(toMessage(error));
+            setConflict(null);
+            setReloading(false);
+          }
+        }}
+      >
+        {conflict === "deleted" ? (
+          <p>
+            A layer, style or basemap on this map was deleted meanwhile. Reload the map (your
+            changes are lost), or keep editing and remove or change what was deleted.
+          </p>
+        ) : (
+          <p>
+            Someone else saved this map. Reload it (your changes are lost) or keep editing. Your
+            changes cannot be saved over theirs.
+          </p>
+        )}
+      </ConfirmDialog>
+      {guardDialog}
+    </div>
+  );
+}
