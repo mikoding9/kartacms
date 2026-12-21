@@ -2,12 +2,14 @@
  * Mode 3 of docs/architecture/04-tile-request-flow.md: tiles of a published
  * layer, read by range from its current PMTiles build (D-079).
  *
- * A small PMTiles v3 reader over the storage module: the 127-byte header, the
+ * A small PMTiles v3 reader over a range source: the 127-byte header, the
  * root and leaf directories (varint-encoded, compressed with the archive's
  * internal compression) and the tile bytes, each by a range GET. Headers and
  * decoded directories are kept in an LRU bounded in bytes
  * (`KARTA_PMTILES_CACHE_BYTES`); tile bytes are never cached. A build's key is
- * never reused (rule 7), so a cached directory never goes stale.
+ * never reused (rule 7), so a cached directory never goes stale. The same
+ * reader serves proxied remote PMTiles (D-092) through another source, with
+ * a cache identity that changes when the layer is edited.
  *
  * Spec: https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md
  */
@@ -207,18 +209,29 @@ export function zxyToTileId(z: number, x: number, y: number): number {
   return acc + d;
 }
 
-/** Decompresses bytes stored with a PMTiles compression code. */
-export async function decompress(bytes: Uint8Array, code: number): Promise<Uint8Array> {
+/** Decoded directories larger than this are refused: a bound on decompression bombs. */
+const MAX_DIRECTORY_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Decompresses bytes stored with a PMTiles compression code. `maxOutputLength`
+ * bounds the result (a remote file may be hostile, D-092); beyond it, it throws.
+ */
+export async function decompress(
+  bytes: Uint8Array,
+  code: number,
+  maxOutputLength?: number,
+): Promise<Uint8Array> {
+  const opts = maxOutputLength !== undefined ? { maxOutputLength } : {};
   switch (code) {
     case Compression.unknown:
     case Compression.none:
       return bytes;
     case Compression.gzip:
-      return new Uint8Array(await gunzipAsync(bytes));
+      return new Uint8Array(await gunzipAsync(bytes, opts));
     case Compression.brotli:
-      return new Uint8Array(await brotliAsync(bytes));
+      return new Uint8Array(await brotliAsync(bytes, opts));
     case Compression.zstd:
-      return new Uint8Array(await zstdAsync(bytes));
+      return new Uint8Array(await zstdAsync(bytes, opts));
     default:
       throw new Error(`Unknown PMTiles compression ${code}`);
   }
@@ -273,36 +286,70 @@ export interface ArchiveTile {
   compression: number;
 }
 
+/**
+ * Where an archive's bytes come from: storage for published builds, the
+ * proxy fetcher for remote PMTiles (D-092). `key` is the archive's `key`.
+ */
+export interface RangeSource {
+  read(key: string, offset: number, length: number): Promise<Uint8Array>;
+}
+
+/**
+ * One archive: `key` is what the source reads; `etagKey` identifies its
+ * contents for the header and directory cache, so it must change whenever the
+ * file may have (a build id never does, rule 7).
+ */
+export interface ArchiveRef {
+  key: string;
+  etagKey: string;
+}
+
+/** Reads any PMTiles archive from any range source, with one shared cache. */
+export interface ArchiveReader {
+  header(source: RangeSource, archive: ArchiveRef): Promise<PmtilesHeader>;
+  /** The tile's bytes as stored; null when the archive has no such tile. */
+  tile(
+    source: RangeSource,
+    archive: ArchiveRef,
+    z: number,
+    x: number,
+    y: number,
+  ): Promise<ArchiveTile | null>;
+  /** The header and directory cache, for tests and metrics. */
+  readonly cache: ByteLru<unknown>;
+}
+
+/** Published builds, read from storage. */
 export interface PmtilesReader {
   header(build: CachedBuild): Promise<PmtilesHeader>;
   /** The tile's bytes as stored; null when the archive has no such tile. */
   tile(build: CachedBuild, z: number, x: number, y: number): Promise<ArchiveTile | null>;
   /** The header and directory cache, for tests and metrics. */
   readonly cache: ByteLru<unknown>;
+  /** The same reader and cache, for other sources (remote PMTiles). */
+  readonly archives: ArchiveReader;
 }
 
 /** Bytes counted for a cached header: its fields, roughly. */
 const HEADER_COST = 256;
 
 /**
- * A reader over the storage module. `cacheBytes` bounds the decoded headers
- * and directories it keeps (D-079); concurrent reads of the same directory
- * share one request.
+ * A reader over range sources. `cacheBytes` bounds the decoded headers and
+ * directories it keeps (D-079); concurrent reads of the same directory share
+ * one request.
  */
-export function createPmtilesReader(
-  storage: Pick<Storage, "get">,
-  options: { cacheBytes: number },
-): PmtilesReader {
+export function createArchiveReader(options: { cacheBytes: number }): ArchiveReader {
   const cache = new ByteLru<unknown>(options.cacheBytes);
   const pending = new Map<string, Promise<unknown>>();
 
-  /** One range read; tolerates a store that answers 200 with the whole object. */
-  async function read(key: string, offset: number, length: number): Promise<Uint8Array> {
+  async function read(
+    source: RangeSource,
+    archive: ArchiveRef,
+    offset: number,
+    length: number,
+  ): Promise<Uint8Array> {
     if (length <= 0) return new Uint8Array(0);
-    const got = await storage.get(key, { range: { start: offset, end: offset + length - 1 } });
-    if (!got) throw new Error(`The build file ${key} is missing from storage`);
-    const bytes = await got.bytes();
-    return got.status === 200 ? bytes.subarray(offset, offset + length) : bytes;
+    return source.read(archive.key, offset, length);
   }
 
   /** Cached, and shared while in flight. */
@@ -326,29 +373,32 @@ export function createPmtilesReader(
   }
 
   async function directory(
-    build: CachedBuild,
+    source: RangeSource,
+    archive: ArchiveRef,
     header: PmtilesHeader,
     offset: number,
     length: number,
     first?: Uint8Array,
   ): Promise<Directory> {
-    return cached(`${build.id}:${offset}`, async () => {
+    return cached(`${archive.etagKey}:${offset}`, async () => {
       const raw =
         first && offset + length <= first.byteLength
           ? first.subarray(offset, offset + length)
-          : await read(build.storageKey, offset, length);
-      const dir = decodeDirectory(await decompress(raw, header.internalCompression));
+          : await read(source, archive, offset, length);
+      const dir = decodeDirectory(
+        await decompress(raw, header.internalCompression, MAX_DIRECTORY_BYTES),
+      );
       return { value: dir, size: directoryBytes(dir) };
     });
   }
 
   /** The header, reading the root directory in the same request when it is cold. */
-  async function header(build: CachedBuild): Promise<PmtilesHeader> {
-    return cached(build.id, async () => {
-      const first = await read(build.storageKey, 0, FIRST_READ_BYTES);
+  async function header(source: RangeSource, archive: ArchiveRef): Promise<PmtilesHeader> {
+    return cached(archive.etagKey, async () => {
+      const first = await read(source, archive, 0, FIRST_READ_BYTES);
       const h = parseHeader(first);
       // Warm the root directory from the same bytes.
-      await directory(build, h, h.rootDirectoryOffset, h.rootDirectoryLength, first);
+      await directory(source, archive, h, h.rootDirectoryOffset, h.rootDirectoryLength, first);
       return { value: h, size: HEADER_COST };
     });
   }
@@ -356,20 +406,20 @@ export function createPmtilesReader(
   return {
     cache,
     header,
-    async tile(build, z, x, y) {
-      const h = await header(build);
+    async tile(source, archive, z, x, y) {
+      const h = await header(source, archive);
       if (z < h.minZoom || z > h.maxZoom) return null;
       const tileId = zxyToTileId(z, x, y);
       let offset = h.rootDirectoryOffset;
       let length = h.rootDirectoryLength;
       for (let depth = 0; depth < MAX_DEPTH; depth++) {
-        const dir = await directory(build, h, offset, length);
+        const dir = await directory(source, archive, h, offset, length);
         const i = findEntry(dir, tileId);
         if (i < 0) return null;
         const entryOffset = dir.offsets[i] ?? 0;
         const entryLength = dir.lengths[i] ?? 0;
         if ((dir.runLengths[i] ?? 0) > 0) {
-          const bytes = await read(build.storageKey, h.tileDataOffset + entryOffset, entryLength);
+          const bytes = await read(source, archive, h.tileDataOffset + entryOffset, entryLength);
           return { bytes, compression: h.tileCompression };
         }
         offset = h.leafDirectoryOffset + entryOffset;
@@ -377,6 +427,38 @@ export function createPmtilesReader(
       }
       throw new Error("PMTiles directories are nested too deep");
     },
+  };
+}
+
+/** Range reads from the storage module; tolerates a store that answers 200 with the whole object. */
+export function storageSource(storage: Pick<Storage, "get">): RangeSource {
+  return {
+    async read(key, offset, length) {
+      const got = await storage.get(key, { range: { start: offset, end: offset + length - 1 } });
+      if (!got) throw new Error(`The build file ${key} is missing from storage`);
+      const bytes = await got.bytes();
+      return got.status === 200 ? bytes.subarray(offset, offset + length) : bytes;
+    },
+  };
+}
+
+/** A build's archive: its storage key, and its id as the cache identity (rule 7). */
+export function buildArchiveRef(build: Pick<CachedBuild, "id" | "storageKey">): ArchiveRef {
+  return { key: build.storageKey, etagKey: build.id };
+}
+
+/** The reader for published builds, over the storage module (D-079). */
+export function createPmtilesReader(
+  storage: Pick<Storage, "get">,
+  options: { cacheBytes: number },
+): PmtilesReader {
+  const archives = createArchiveReader(options);
+  const source = storageSource(storage);
+  return {
+    cache: archives.cache,
+    archives,
+    header: (build) => archives.header(source, buildArchiveRef(build)),
+    tile: (build, z, x, y) => archives.tile(source, buildArchiveRef(build), z, x, y),
   };
 }
 

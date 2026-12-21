@@ -11,6 +11,7 @@ import { unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
+import type { RemoteService } from "../remote/service.js";
 import type { RoleService } from "../roles/service.js";
 import type { StyleService } from "../styles/service.js";
 import type { TileTokenService } from "../tiles/types.js";
@@ -23,6 +24,7 @@ import { itemRoutes } from "./items.js";
 import { jobRoutes } from "./jobs.js";
 import { layerReadGuard, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
+import { remoteRoutes } from "./remote.js";
 import { roleRoutes } from "./roles.js";
 import { styleRoutes } from "./styles.js";
 import { keyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
@@ -64,6 +66,8 @@ export interface ApiDeps {
    * it no layer has items, and no column can be picked as feature id or time.
    */
   data?: DataService | undefined;
+  /** Remote layers (D-091); without it, none can be added or changed. */
+  remote?: RemoteService | undefined;
   /** The clock for token expiries; tests set it. */
   now?: (() => Date) | undefined;
 }
@@ -98,7 +102,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.use("/layers/:id/styles/*", readable);
   // The item API (D-090): any signed-in user who reads the layer, row rule applied.
   api.route("/", itemRoutes({ data: deps.data, catalog: deps.catalog, now: deps.now }));
-  api.route("/", layerRoutes(deps.registry, deps.permissions, deps.data));
+  if (deps.remote) api.route("/", remoteRoutes(deps.remote));
+  api.route("/", layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote));
   api.route("/", styleRoutes(deps.styles));
   api.route("/", mapRoutes(deps.maps, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", apiKeyRoutes(deps.apiKeys));

@@ -3,10 +3,13 @@ import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
-import { type LayerStyleSpec, startingStyle } from "../registry/starting-styles.js";
+import { type LayerStyleSpec, startingStyleFor } from "../registry/starting-styles.js";
+import type { RemoteProxy } from "../remote/proxy.js";
+import { parseTile } from "../remote/upstream.js";
 import type { Storage } from "../storage/types.js";
 import { assembleStyle, ourLayerId } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
+import { isRemote, proxyTilesUrl, remoteSource } from "../styles/remote.js";
 import type { Basemap, BasemapStyleCache, BaseStyle, StyledLayer } from "../styles/types.js";
 import {
   canReadLayer,
@@ -36,6 +39,8 @@ export interface PubDeps {
   storage: Pick<Storage, "get" | "presignGet">;
   /** Lifetime of a published file's signed URL; 300 s by default (D-080). */
   signedUrlTtlSeconds?: number | undefined;
+  /** The remote-layer proxy (D-092); without it, proxied tiles are 404. */
+  remoteProxy?: RemoteProxy | undefined;
 }
 
 /** The files of one sprite build (D-063). */
@@ -69,11 +74,7 @@ function layerSpec(
     styleId !== null
       ? snapshot.stylesByLayer.get(layer.id)?.find((s) => s.id === styleId)?.spec
       : undefined;
-  return (
-    chosen ??
-    snapshot.defaultStyles.get(layer.id) ??
-    startingStyle(layer.geometryType ?? "Geometry")
-  );
+  return chosen ?? snapshot.defaultStyles.get(layer.id) ?? startingStyleFor(layer);
 }
 
 /** RFC 9110 §13.1.2: If-None-Match uses the weak comparison. */
@@ -99,7 +100,7 @@ export function pubRoutes(deps: PubDeps): Hono {
       origin: "*",
       // Range: PMTiles clients send it to the build redirect, then to storage.
       allowHeaders: ["Authorization", "If-None-Match", "Range"],
-      exposeHeaders: ["WWW-Authenticate", "ETag"],
+      exposeHeaders: ["WWW-Authenticate", "ETag", "Retry-After"],
     }),
   );
 
@@ -122,6 +123,23 @@ export function pubRoutes(deps: PubDeps): Hono {
    */
   function tilesUrl(layer: CachedLayer, query: string): string {
     return `${deps.ogcBaseUrl}/collections/${encodeURIComponent(layer.slug)}/tiles/WebMercatorQuad/{z}/{y}/{x}${query}`;
+  }
+
+  /**
+   * A layer to draw: kartaCMS's tiles on /ogc, or a remote layer's source,
+   * proxied through /pub or the remote address itself (D-095).
+   */
+  function styled(
+    layer: CachedLayer,
+    query: string,
+  ): Pick<StyledLayer, "layer" | "tilesUrl" | "source"> {
+    const url = tilesUrl(layer, query);
+    if (!isRemote(layer)) return { layer, tilesUrl: url };
+    return {
+      layer,
+      tilesUrl: url,
+      source: remoteSource(layer, proxyTilesUrl(pubBaseUrl, layer.slug, query)),
+    };
   }
 
   /** The caller, or a 401 response for a bad token or key. */
@@ -171,7 +189,7 @@ export function pubRoutes(deps: PubDeps): Hono {
       spec = snapshot.stylesByLayer.get(layer.id)?.find((s) => s.id === styleId)?.spec;
       if (!spec) return c.json({ error: "style_not_found" }, 404);
     }
-    spec ??= startingStyle(layer.geometryType ?? "Geometry");
+    spec ??= startingStyleFor(layer);
 
     const requested = c.req.query("basemap");
     const basemap =
@@ -187,9 +205,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     const style = assembleStyle({
       name: layer.title,
       base: await baseStyle(basemap),
-      layers: [
-        { layer, spec, tilesUrl: tilesUrl(layer, credentialQuery(new URL(c.req.url), via?.slug)) },
-      ],
+      layers: [{ ...styled(layer, credentialQuery(new URL(c.req.url), via?.slug)), spec }],
       assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
     });
     // A style edit changes the document, not the layer revision (D-062): clients
@@ -234,12 +250,12 @@ export function pubRoutes(deps: PubDeps): Hono {
     const layers: StyledLayer[] = [];
     for (const ml of map.layers) {
       const layer = snapshot.layersById.get(ml.layerId);
-      // Not served (raster, gone) or not readable by this caller: left out.
-      if (layer?.kind !== "vector" || !canReadLayer(who, layer, map, snapshot)) continue;
+      // Not served (gone) or not readable by this caller: left out. Raster
+      // and remote layers are drawn like the others, in the map's order (D-095).
+      if (!layer || !canReadLayer(who, layer, map, snapshot)) continue;
       layers.push({
-        layer,
+        ...styled(layer, query),
         spec: layerSpec(snapshot, layer, ml.styleId),
-        tilesUrl: tilesUrl(layer, query),
         visible: ml.visible,
         opacity: ml.opacity,
       });
@@ -274,6 +290,52 @@ export function pubRoutes(deps: PubDeps): Hono {
       c.header("Vary", "Authorization");
     }
     return styleResponse(c, style);
+  });
+
+  /**
+   * A proxied remote layer's tile (D-092). Access is checked as for other
+   * tiles (tokens, keys, `?map=`, public layers); unknown, unreadable, not
+   * proxied and out of range all look the same. Only the validated z/x/y
+   * reach the proxy: no path, query string or header of this request goes
+   * upstream.
+   */
+  pub.get("/layers/:slug/tiles/:z/:x/:y", async (c) => {
+    const who = await caller(c);
+    if (who instanceof Response) return who;
+    const snapshot = await deps.catalog.current();
+    const layer = snapshot.layersBySlug.get(c.req.param("slug"));
+    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    const tile = parseTile(c.req.param("z"), c.req.param("x"), c.req.param("y"));
+    const remote = layer?.sourceType === "remote" ? layer.remote : undefined;
+    // Row rules do not apply to remote layers (D-096): one would deny.
+    const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
+    if (
+      !deps.remoteProxy ||
+      !layer ||
+      !remote?.proxy ||
+      !tile ||
+      !access?.read ||
+      access.rowFilter !== null ||
+      tile.z < Math.max(layer.minZoom, remote.options.minZoom ?? 0) ||
+      tile.z > Math.min(layer.maxZoom, remote.options.maxZoom ?? Number.POSITIVE_INFINITY)
+    ) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const result = await deps.remoteProxy.tile({
+      layer: { id: layer.id, kind: layer.kind, updatedAt: layer.updatedAt },
+      remote,
+      secretCiphertext: snapshot.remoteSecrets.get(layer.id),
+      ...tile,
+      ifNoneMatch: c.req.header("If-None-Match"),
+      acceptEncoding: c.req.header("Accept-Encoding"),
+      publicRead: isPublicRead(layer, via),
+    });
+    const { status, headers, body } = result;
+    if (body === null) return c.body(null, status as 204 | 304, headers);
+    if (body instanceof Uint8Array) {
+      return c.body(body as Uint8Array<ArrayBuffer>, status as 200, headers);
+    }
+    return c.json(body, status as 404 | 502 | 503 | 504, headers);
   });
 
   /**

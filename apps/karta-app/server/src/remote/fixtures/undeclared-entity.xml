@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<WMS_Capabilities version="1.3.0">
+  <Capability>
+    <Layer><Name>&secret;</Name><Title>Leak</Title><CRS>EPSG:3857</CRS></Layer>
+  </Capability>
+</WMS_Capabilities>

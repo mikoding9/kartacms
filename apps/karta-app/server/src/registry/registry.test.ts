@@ -33,8 +33,14 @@ describe("starting styles (D-049)", () => {
   const dir = fileURLToPath(new URL("../../../../../packages/schemas/styles/", import.meta.url));
   const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
 
-  it("has one file per family", () => {
-    expect(files.sort()).toEqual(["geometry.json", "line.json", "point.json", "polygon.json"]);
+  it("has one file per family, and one for rasters", () => {
+    expect(files.sort()).toEqual([
+      "geometry.json",
+      "line.json",
+      "point.json",
+      "polygon.json",
+      "raster.json",
+    ]);
   });
 
   it.each(["Point", "LineString", "Polygon", "Geometry"])(

@@ -150,4 +150,58 @@ describe("loadConfig", () => {
       /KARTA_FEATURES_MAX_LIMIT/,
     );
   });
+
+  it("reads the proxy settings (D-092, D-094), with defaults", () => {
+    const d = loadConfig(base).proxy;
+    expect(d).toMatchObject({
+      timeoutMs: 10_000,
+      maxBytes: 8 * 1024 * 1024,
+      maxInFlight: 16,
+      queue: 64,
+      queueTimeoutMs: 2000,
+    });
+    expect(d.allowPrivate.entries).toEqual([]);
+    const set = loadConfig({
+      ...base,
+      KARTA_PROXY_ALLOW_PRIVATE: "geoserver.internal, 10.20.0.0/16",
+      KARTA_PROXY_TIMEOUT_MS: "5000",
+      KARTA_PROXY_QUEUE: "0",
+    }).proxy;
+    expect(set.allowPrivate.entries).toEqual(["geoserver.internal", "10.20.0.0/16"]);
+    expect(set.allowPrivate.allows("geoserver.internal", "10.0.0.1")).toBe(true);
+    expect(set.timeoutMs).toBe(5000);
+    expect(set.queue).toBe(0);
+    expect(() => loadConfig({ ...base, KARTA_PROXY_ALLOW_PRIVATE: "*.internal" })).toThrow(
+      /KARTA_PROXY_ALLOW_PRIVATE/,
+    );
+    expect(() => loadConfig({ ...base, KARTA_PROXY_MAX_IN_FLIGHT: "0" })).toThrow(
+      /KARTA_PROXY_MAX_IN_FLIGHT/,
+    );
+  });
+
+  it("reads the secrets keys (D-093); a malformed one stops the start without echoing it", () => {
+    expect(loadConfig(base).secrets).toEqual({ key: undefined, previousKey: undefined });
+    const key = Buffer.alloc(32, 7);
+    const old = Buffer.alloc(32, 9);
+    const config = loadConfig({
+      ...base,
+      KARTA_SECRETS_KEY: key.toString("base64"),
+      KARTA_SECRETS_PREVIOUS_KEY: old.toString("base64"),
+    });
+    expect(config.secrets.key?.equals(key)).toBe(true);
+    expect(config.secrets.previousKey?.equals(old)).toBe(true);
+    expect(loadConfig({ ...base, KARTA_SECRETS_KEY: "" }).secrets.key).toBeUndefined();
+    const short = Buffer.alloc(16, 3).toString("base64");
+    let message = "";
+    try {
+      loadConfig({ ...base, KARTA_SECRETS_KEY: short });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/KARTA_SECRETS_KEY/);
+    expect(message).not.toContain(short);
+    expect(() => loadConfig({ ...base, KARTA_SECRETS_PREVIOUS_KEY: "not base64!" })).toThrow(
+      /KARTA_SECRETS_PREVIOUS_KEY/,
+    );
+  });
 });

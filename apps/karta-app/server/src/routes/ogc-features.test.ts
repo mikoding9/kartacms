@@ -236,14 +236,15 @@ describe("feature collections", () => {
     );
   });
 
-  it("leaves the temporal extent out without a time attribute, and remote layers are not feature collections", async () => {
+  it("leaves the temporal extent out without a time attribute, and remote layers are not collections", async () => {
     const { get } = setup();
     const secret = await json(await get("/collections/secret", { Authorization: "Bearer admin" }));
     expect(secret.itemType).toBe("feature");
     expect(secret.extent.temporal).toBeUndefined();
-    const remote = await json(await get("/collections/remote"));
-    expect(remote.itemType).toBeUndefined();
-    expect(rel(remote.links, "items")).toEqual([]);
+    // D-091: /ogc neither lists nor serves remote layers.
+    expect((await get("/collections/remote")).status).toBe(404);
+    const all = await json(await get("/collections"));
+    expect(all.collections.map((c: { id: string }) => c.id)).not.toContain("remote");
     expect((await get("/collections/remote/items")).status).toBe(404);
     expect((await get("/collections/remote/queryables")).status).toBe(404);
   });

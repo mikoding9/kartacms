@@ -10,7 +10,8 @@ import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { type Layer, pgError } from "../registry/layers.js";
-import { startingStyle } from "../registry/starting-styles.js";
+import { startingStyleFor } from "../registry/starting-styles.js";
+import { RemoteOptions } from "../remote/options.js";
 import { glyphsUrl, spriteId, spriteUrl } from "./assets.js";
 import { invalidStyleMessage, validateLayerStyle } from "./validate.js";
 
@@ -175,6 +176,17 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     }
   }
 
+  /** A vector remote layer's source layers (D-091); undefined for other layers. */
+  async function sourceLayersOf(tx: Db | Tx, layer: Layer): Promise<string[] | undefined> {
+    if (layer.sourceType !== "remote" || layer.kind !== "vector") return undefined;
+    const [row] = await tx
+      .select({ options: schema.remoteSources.options })
+      .from(schema.remoteSources)
+      .where(eq(schema.remoteSources.layerId, layer.id));
+    const options = RemoteOptions.safeParse(row?.options ?? {});
+    return options.success ? (options.data.sourceLayers ?? []) : [];
+  }
+
   /** Validates a spec against the style the layer would be assembled into. */
   async function checkSpec(layer: Layer, spec: unknown): Promise<unknown> {
     const sets = await db
@@ -184,6 +196,8 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       .orderBy(asc(schema.spriteSets.slug));
     const result = validateLayerStyle(spec, {
       slug: layer.slug,
+      kind: layer.kind,
+      sourceLayers: await sourceLayersOf(db, layer),
       sprites: sets.map((s) => ({ id: spriteId(s.slug), url: spriteUrl(pubBaseUrl, s) })),
       glyphs: glyphsUrl(pubBaseUrl),
     });
@@ -228,7 +242,14 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
           spec ??
           (input.copyFrom !== undefined
             ? (await getStyle(tx, layerId, input.copyFrom)).spec
-            : startingStyle(locked.geometryType ?? "Geometry"));
+            : startingStyleFor({
+                kind: locked.kind,
+                geometryType: locked.geometryType,
+                remote:
+                  locked.sourceType === "remote"
+                    ? { options: { sourceLayers: await sourceLayersOf(tx, locked) } }
+                    : undefined,
+              }));
         const [row] = await tx
           .insert(schema.styles)
           .values({ layerId, name, spec: source })

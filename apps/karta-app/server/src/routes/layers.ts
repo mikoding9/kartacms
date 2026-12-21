@@ -9,6 +9,7 @@ import { ApiError, apiErrorResponse } from "../errors.js";
 import { jobToJson } from "../jobs/service.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { Layer, LayerRegistry } from "../registry/layers.js";
+import { type RemoteService, remoteJson } from "../remote/service.js";
 
 const RegisterBody = z.strictObject({
   schema: z.string().min(1),
@@ -86,7 +87,7 @@ const unknownLayer = (id: string) => ({ error: "not_found", message: `No layer w
 export type FeatureSettingsData = Pick<DataService, "featureIdCandidates" | "timeCandidates">;
 
 /** The layer JSON: the row, with the feature id the data service uses (D-089). */
-function layerJson<T extends Layer>(layer: T): T & { effectiveFeatureId: string | null } {
+export function layerJson<T extends Layer>(layer: T): T & { effectiveFeatureId: string | null } {
   return { ...layer, effectiveFeatureId: featureIdOf(layer) ?? null };
 }
 
@@ -138,10 +139,31 @@ export function layerRoutes(
   registry: LayerRegistry,
   permissionService?: PermissionService | undefined,
   features?: FeatureSettingsData | undefined,
+  remote?: Pick<RemoteService, "forLayers"> | undefined,
 ): Hono<AuthEnv> {
   // Without the service a non-admin reads no layer (fail closed).
   const permissions = permissionService ?? noPermissions;
   const routes = new Hono<AuthEnv>();
+
+  /**
+   * Layer JSON with `remote` for remote layers (D-091): the source for admins,
+   * only the protocol and the proxy flag for others. Never the secret (D-093).
+   */
+  async function withRemote<T extends Layer>(
+    layers: T[],
+    admin: boolean,
+  ): Promise<(ReturnType<typeof layerJson<T>> & { remote?: ReturnType<typeof remoteJson> })[]> {
+    const ids = layers.filter((l) => l.sourceType === "remote").map((l) => l.id);
+    const rows = remote && ids.length > 0 ? await remote.forLayers(ids) : new Map();
+    return layers.map((l) => {
+      const row = rows.get(l.id);
+      return row ? { ...layerJson(l), remote: remoteJson(row, admin) } : layerJson(l);
+    });
+  }
+  const one = async <T extends Layer>(layer: T, admin: boolean) => {
+    const [json] = await withRemote([layer], admin);
+    return json ?? layerJson(layer);
+  };
 
   routes.onError(apiErrorResponse);
 
@@ -157,14 +179,14 @@ export function layerRoutes(
     const user = c.var.user;
     const layers = await registry.list();
     if (user.isAdmin) {
-      return c.json({ layers: layers.map((l) => ({ ...layerJson(l), access: null })) });
+      return c.json({
+        layers: (await withRemote(layers, true)).map((l) => ({ ...l, access: null })),
+      });
     }
     const access = await permissions.readAccess(user, layers);
+    const readable = layers.filter((l) => access.has(l.id));
     return c.json({
-      layers: layers.flatMap((l) => {
-        const a = access.get(l.id);
-        return a ? [{ ...layerJson(l), access: a }] : [];
-      }),
+      layers: (await withRemote(readable, false)).map((l) => ({ ...l, access: access.get(l.id) })),
     });
   });
 
@@ -180,13 +202,13 @@ export function layerRoutes(
     const user = c.var.user;
     const id = c.req.param("id");
     if (user.isAdmin) {
-      return c.json({ layer: { ...layerJson(await registry.get(id)), access: null } });
+      return c.json({ layer: { ...(await one(await registry.get(id), true)), access: null } });
     }
     // Unknown and unreadable look the same (D-085).
     const layer = await findLayer(registry, id);
     const access = layer ? (await permissions.readAccess(user, [layer])).get(layer.id) : undefined;
     if (!layer || !access) return c.json(unknownLayer(id), 404);
-    return c.json({ layer: { ...layerJson(layer), access } });
+    return c.json({ layer: { ...(await one(layer, false)), access } });
   });
 
   routes.patch("/layers/:id", async (c) => {
@@ -233,7 +255,9 @@ export function layerRoutes(
         }
       }
     }
-    return c.json({ layer: layerJson(await registry.update(id, changes, c.var.user.id)) });
+    return c.json({
+      layer: await one(await registry.update(id, changes, c.var.user.id), c.var.user.isAdmin),
+    });
   });
 
   // The feature id and time attribute settings (D-088, D-089), admins only.
@@ -259,7 +283,9 @@ export function layerRoutes(
 
   // The refresh action (D-051): bumps the revision so clients and caches refetch.
   routes.post("/layers/:id/refresh", async (c) =>
-    c.json({ layer: await registry.refresh(c.req.param("id"), c.var.user.id) }),
+    c.json({
+      layer: await one(await registry.refresh(c.req.param("id"), c.var.user.id), true),
+    }),
   );
 
   // The tile cache (D-075, D-076). Admins only, reads included: the guard

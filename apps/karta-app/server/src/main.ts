@@ -18,10 +18,13 @@ import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
 import { createMapService } from "./maps/service.js";
-import { createSafeFetcher } from "./net/safe-fetch.js";
+import { createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
 import { createPermissionService } from "./permissions/service.js";
 import { createLayerRegistry } from "./registry/layers.js";
+import { createRemoteProxy } from "./remote/proxy.js";
+import { createRemoteService } from "./remote/service.js";
 import { createRoleService } from "./roles/service.js";
+import { createSecretBox } from "./secrets.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createStyleService } from "./styles/service.js";
@@ -101,6 +104,13 @@ async function main(): Promise<void> {
       accept,
     });
 
+  // Remote layers (D-092 to D-094): proxy secrets, and the proxy's own fetcher,
+  // pooled per upstream origin, limited per host, with the operator's allowlist.
+  const secrets = createSecretBox(config.secrets);
+  const proxyFetcher = createProxyFetcher(config.proxy);
+  // One PMTiles cache for published builds and proxied remote files (D-079).
+  const pmtiles = createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes });
+
   const app = createApp({
     serverRole: config.serverRole,
     webDist: config.webDist,
@@ -124,6 +134,8 @@ async function main(): Promise<void> {
       }),
       roles: createRoleService(db),
       permissions: createPermissionService(db),
+      // Remote layers (D-091): probes go through the guard's probe mode (D-094).
+      remote: createRemoteService(db, { fetcher: proxyFetcher.probe, secrets, log }),
       data,
       // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.
       catalog,
@@ -149,13 +161,20 @@ async function main(): Promise<void> {
       glyphs,
       storage,
       signedUrlTtlSeconds: config.signedUrlTtlSeconds,
+      remoteProxy: createRemoteProxy({
+        fetcher: proxyFetcher,
+        secrets,
+        pmtiles: pmtiles.archives,
+        maxBytes: config.proxy.maxBytes,
+        log,
+      }),
     },
     ogc: {
       catalog,
       // Live, from the tile cache or from the published build, by each layer's mode (D-074, D-079).
       tiles: createTileService(db, createLiveTileEngine(db), {
         log,
-        pmtiles: createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes }),
+        pmtiles,
       }),
       tokens,
       baseUrl: `${config.publicAppUrl}/ogc`,
@@ -170,6 +189,7 @@ async function main(): Promise<void> {
 
   const shutdown = () => {
     log("Shutting down.");
+    proxyFetcher.close();
     server.close(
       () => void Promise.all([catalog.stop(), db.$client.end()]).then(() => process.exit(0)),
     );

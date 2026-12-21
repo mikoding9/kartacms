@@ -222,7 +222,8 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     const layer = await deps.catalog.layerBySlug(c.req.param("collectionId") ?? "");
     const snapshot = await deps.catalog.current();
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
-    if (!layer) return notFound(c);
+    // Remote layers are not OGC collections: /ogc neither lists nor serves them (D-091).
+    if (!layer || layer.sourceType === "remote") return notFound(c);
     const access = layerAccess(who, layer, via, snapshot);
     if (!access.read) return notFound(c);
     return { layer, via, rowFilter: access.rowFilter };
@@ -270,8 +271,9 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     if (who instanceof Response) return who;
     const snapshot = await deps.catalog.current();
     // A map token or key also sees its map's layers; ?map= is not applied here (D-071).
+    // Remote layers are not OGC collections (D-091).
     const layers = [...snapshot.layersBySlug.values()]
-      .filter((l) => canReadLayer(who, l, undefined, snapshot))
+      .filter((l) => l.sourceType !== "remote" && canReadLayer(who, l, undefined, snapshot))
       .sort((a, b) => a.slug.localeCompare(b.slug));
     // The list depends on who asks.
     c.header("Cache-Control", "private, no-cache");

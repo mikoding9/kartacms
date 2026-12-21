@@ -16,6 +16,7 @@ export function snapshotOf(parts: Partial<CatalogSnapshot> = {}): CatalogSnapsho
     mapsBySlug: new Map(),
     apiKeysByHash: new Map(),
     permissionsByRole: new Map(),
+    remoteSecrets: new Map(),
     ...parts,
   };
 }

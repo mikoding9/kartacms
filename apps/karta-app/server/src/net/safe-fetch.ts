@@ -4,34 +4,47 @@
  *
  * - accepts only http: and https: URLs without credentials;
  * - refuses internal, private, link-local and otherwise special addresses
- *   (unless `allowPrivate`), checked on the address the socket actually
- *   connects to: host names are resolved inside the socket's `lookup` hook and
- *   every resolved address is checked there, so DNS rebinding between a check
- *   and the connect is not possible; literal IPs are checked before connecting;
+ *   (unless `allowPrivate`, or the proxy's allowlist, D-094), checked on the
+ *   address the socket actually connects to: host names are resolved inside
+ *   the socket's `lookup` hook and every resolved address is checked there, so
+ *   DNS rebinding between a check and the connect is not possible; literal IPs
+ *   are checked before connecting. Cloud metadata addresses are always refused;
  * - follows redirects by hand, re-checking every hop, and refuses
- *   https → http downgrades;
+ *   https → http downgrades; per-request headers are dropped on a redirect to
+ *   another origin;
  * - bounds the whole operation (all hops and the body) by one timeout;
  * - bounds the body, after decompression, by `maxBytes`.
  *
  * Any port is allowed: basemap and tile servers often run on 8080 and the
  * like, and the address checks are what protect internal services.
  *
- * Every failure is an OutboundError; no raw error escapes.
+ * Basemap fetches open a fresh socket per request. The remote-layer proxy
+ * (`createProxyFetcher`, D-092) pools keep-alive sockets per upstream origin;
+ * the lookup hook sits on the pooled agent, so every new connection is checked
+ * the same way and a reused socket was checked when it was made.
+ *
+ * Every failure is an OutboundError; no raw error escapes. Messages never
+ * hold the URL: callers may show them to admins.
  */
 
 import { promises as dnsPromises, type LookupAddress, type LookupOptions } from "node:dns";
 import http from "node:http";
 import https from "node:https";
-import { BlockList, isIP, type LookupFunction } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import zlib from "node:zlib";
+import { type AllowPrivate, isAllowedAddress, isMetadataAddress } from "./addresses.js";
+import { HostLimiter } from "./limiter.js";
 import {
   OutboundError,
   type SafeFetcher,
+  type SafeFetchInit,
   type SafeFetchOptions,
   type SafeResponse,
 } from "./types.js";
+
+export { isAllowedAddress, isMetadataAddress } from "./addresses.js";
 
 /** Resolves a host name to all its addresses. */
 export type HostResolver = (hostname: string) => Promise<LookupAddress[]>;
@@ -51,119 +64,68 @@ const USER_AGENT = "kartaCMS";
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 // ---------------------------------------------------------------------------
-// Address policy
+// Per-request headers
 
 /**
- * Cloud metadata endpoints: refused even with allowPrivate, because reaching
- * them from the server hands out the instance's credentials. (AWS, GCP, Azure
- * and most others use 169.254.169.254; AWS also fd00:ec2::254 over IPv6.)
+ * Header names the guard never sends from a caller: the ones it sets itself
+ * (Host, Range, Accept-Encoding), framing and hop-by-hop headers, and Cookie.
  */
-const ALWAYS_BLOCKED = new BlockList();
-ALWAYS_BLOCKED.addAddress("169.254.169.254", "ipv4");
-ALWAYS_BLOCKED.addAddress("fd00:ec2::254", "ipv6");
+const FORBIDDEN_HEADERS = new Set([
+  "host",
+  "content-length",
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "transfer-encoding",
+  "te",
+  "trailer",
+  "upgrade",
+  "expect",
+  "cookie",
+  "range",
+  "accept-encoding",
+]);
 
-const PRIVATE_V4 = new BlockList();
-for (const [net, prefix] of [
-  ["0.0.0.0", 8], // "this" network
-  ["10.0.0.0", 8], // private
-  ["100.64.0.0", 10], // carrier-grade NAT
-  ["127.0.0.0", 8], // loopback
-  ["169.254.0.0", 16], // link-local, cloud metadata
-  ["172.16.0.0", 12], // private
-  ["192.0.0.0", 24], // IETF protocol assignments
-  ["192.0.2.0", 24], // TEST-NET-1
-  ["192.168.0.0", 16], // private
-  ["198.18.0.0", 15], // benchmarking
-  ["198.51.100.0", 24], // TEST-NET-2
-  ["203.0.113.0", 24], // TEST-NET-3
-  ["224.0.0.0", 4], // multicast
-  ["240.0.0.0", 4], // reserved, includes 255.255.255.255 (broadcast)
-] as const) {
-  PRIVATE_V4.addSubnet(net, prefix, "ipv4");
-}
-PRIVATE_V4.addAddress("255.255.255.255", "ipv4");
+/** An RFC 9110 token. */
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
-const PRIVATE_V6 = new BlockList();
-for (const [net, prefix] of [
-  ["::", 128], // unspecified
-  ["::1", 128], // loopback
-  ["::", 96], // IPv4-compatible (deprecated); embedded v4 is checked first
-  ["::ffff:0:0", 96], // IPv4-mapped; embedded v4 is checked first
-  ["64:ff9b::", 96], // NAT64 well-known; embedded v4 is checked first
-  ["64:ff9b:1::", 48], // NAT64 local use
-  ["100::", 64], // discard-only
-  ["2001::", 32], // Teredo (embeds an obfuscated IPv4)
-  ["2001:db8::", 32], // documentation
-  ["fc00::", 7], // unique local
-  ["fe80::", 10], // link-local
-  ["ff00::", 8], // multicast
-] as const) {
-  PRIVATE_V6.addSubnet(net, prefix, "ipv6");
+/** Whether a caller may set this header on an outbound request. */
+export function isAllowedHeaderName(name: string): boolean {
+  return name.length <= 256 && TOKEN.test(name) && !FORBIDDEN_HEADERS.has(name.toLowerCase());
 }
 
-/** Parses an IPv6 address into its eight 16-bit groups. */
-function ipv6Groups(address: string): number[] | undefined {
-  let text = address;
-  // A dotted IPv4 tail (::ffff:1.2.3.4) becomes two hex groups.
-  const lastColon = text.lastIndexOf(":");
-  const tail = text.slice(lastColon + 1);
-  if (tail.includes(".")) {
-    if (isIP(tail) !== 4) return undefined;
-    const [a = 0, b = 0, c = 0, d = 0] = tail.split(".").map(Number);
-    text = `${text.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-  }
-  const halves = text.split("::");
-  if (halves.length > 2) return undefined;
-  const parse = (part: string | undefined): number[] =>
-    part ? part.split(":").map((g) => Number.parseInt(g, 16)) : [];
-  const head = parse(halves[0]);
-  const rest = parse(halves[1]);
-  const fill = halves.length === 2 ? 8 - head.length - rest.length : 0;
-  const groups = [...head, ...new Array<number>(Math.max(fill, 0)).fill(0), ...rest];
-  if (groups.length !== 8 || groups.some((g) => !Number.isInteger(g) || g < 0 || g > 0xffff)) {
-    return undefined;
-  }
-  return groups;
+/** No CR, LF, NUL or other control characters (a tab is fine), at most 8 KiB. */
+export function isAllowedHeaderValue(value: string): boolean {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the check.
+  return value.length <= 8192 && !/[\u0000-\u0008\u000a-\u001f\u007f]/.test(value);
 }
 
-function v4FromGroups(hi: number, lo: number): string {
-  return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+/** The caller's headers, checked; throws bad_header without echoing the value. */
+function checkedHeaders(headers: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers ?? {})) {
+    if (!isAllowedHeaderName(name)) {
+      throw new OutboundError("bad_header", "A request header name is not allowed.");
+    }
+    if (typeof value !== "string" || !isAllowedHeaderValue(value)) {
+      throw new OutboundError("bad_header", "A request header value is not allowed.");
+    }
+    out[name.toLowerCase()] = value;
+  }
+  return out;
 }
 
-/**
- * The IPv4 address an IPv6 address stands for, when it embeds one in a way
- * that routes to that IPv4 host: IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible
- * (::a.b.c.d), NAT64 well-known prefix (64:ff9b::a.b.c.d) and 6to4
- * (2002:aabb:ccdd::).
- */
-function embeddedIPv4(address: string): string | undefined {
-  const g = ipv6Groups(address);
-  if (!g) return undefined;
-  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = g;
-  const zeroMiddle = g2 === 0 && g3 === 0 && g4 === 0;
-  if (g0 === 0 && g1 === 0 && zeroMiddle && (g5 === 0xffff || g5 === 0)) {
-    return v4FromGroups(g6, g7);
+function checkedRange(
+  range: SafeFetchInit["range"],
+): { offset: number; length: number } | undefined {
+  if (range === undefined) return undefined;
+  const { offset, length } = range;
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length < 1) {
+    throw new OutboundError("bad_header", "The byte range is not valid.");
   }
-  if (g0 === 0x64 && g1 === 0xff9b && zeroMiddle && g5 === 0) return v4FromGroups(g6, g7);
-  if (g0 === 0x2002) return v4FromGroups(g1, g2);
-  return undefined;
-}
-
-/** Whether a connection to this IP address is allowed. Not for host names. */
-export function isAllowedAddress(address: string, allowPrivate: boolean): boolean {
-  const ip = (address.split("%")[0] ?? "").toLowerCase(); // drop an IPv6 zone id
-  const family = isIP(ip);
-  if (family === 4) {
-    if (ALWAYS_BLOCKED.check(ip, "ipv4")) return false;
-    return allowPrivate || !PRIVATE_V4.check(ip, "ipv4");
-  }
-  if (family === 6) {
-    const v4 = embeddedIPv4(ip);
-    if (v4 !== undefined) return isAllowedAddress(v4, allowPrivate);
-    if (ALWAYS_BLOCKED.check(ip, "ipv6")) return false;
-    return allowPrivate || !PRIVATE_V6.check(ip, "ipv6");
-  }
-  return false;
+  return { offset, length };
 }
 
 // ---------------------------------------------------------------------------
@@ -207,59 +169,119 @@ export function resolveRedirect(current: URL, location: string): URL {
 // ---------------------------------------------------------------------------
 // The fetcher
 
-export function createSafeFetcher(
-  options: SafeFetchOptions,
-  internals: SafeFetchInternals = {},
-): SafeFetcher {
-  const resolveHost: HostResolver =
-    internals.lookup ?? ((hostname) => dnsPromises.lookup(hostname, { all: true }));
-  const allowed = (address: string): boolean =>
-    internals.allowAddress?.(address) === true
-      ? !ALWAYS_BLOCKED.check(address.toLowerCase(), isIP(address) === 6 ? "ipv6" : "ipv4")
-      : isAllowedAddress(address, options.allowPrivate);
+/** What the shared core needs; the two public constructors fill it in. */
+interface CoreOptions {
+  timeoutMs: number;
+  maxBytes: number;
+  maxRedirects: number;
+  accept: string | undefined;
+  resolveHost: HostResolver;
+  /** Whether a connection to `address`, reached for `hostname`, is allowed. */
+  allowed: (address: string, hostname: string) => boolean;
+  /** Pooled agents (the proxy), or undefined for a fresh socket per request. */
+  agents?: AgentPool | undefined;
+  /** Per-host concurrency (the proxy). */
+  limiter?: HostLimiter | undefined;
+}
 
-  const blocked = () =>
-    new OutboundError("blocked_address", "The host resolves to an address that is not allowed.");
+const blocked = () =>
+  new OutboundError("blocked_address", "The host resolves to an address that is not allowed.");
+
+/**
+ * The socket lookup hook: resolves the name and refuses it unless every
+ * address is allowed. Errors are OutboundErrors; Node hands the same object
+ * to the request's error event.
+ */
+function guardedLookup(
+  resolveHost: HostResolver,
+  allowed: (address: string, hostname: string) => boolean,
+): LookupFunction {
+  return (hostname, lookupOptions: LookupOptions, callback) => {
+    resolveHost(hostname).then(
+      (all) => {
+        const family = lookupOptions.family;
+        const wanted = family === 4 || family === 6 ? all.filter((a) => a.family === family) : all;
+        const first = wanted[0];
+        if (!first) {
+          callback(new OutboundError("network", "The host name could not be resolved."), "", 0);
+          return;
+        }
+        // Every address must be allowed, not just the first: the socket may
+        // try them all (happy eyeballs).
+        if (!wanted.every((a) => allowed(a.address, hostname))) {
+          callback(blocked(), "", 0);
+          return;
+        }
+        if (lookupOptions.all) callback(null, wanted);
+        else callback(null, first.address, first.family);
+      },
+      () => callback(new OutboundError("network", "The host name could not be resolved."), "", 0),
+    );
+  };
+}
+
+/**
+ * Keep-alive agents, one per upstream origin, at most `maxAgents` (the least
+ * recently used is destroyed). Each agent's `lookup` is the guard's: Node
+ * applies agent options over request options, so no request can bypass it.
+ */
+class AgentPool {
+  private readonly agents = new Map<string, http.Agent>();
+
+  constructor(
+    private readonly lookup: LookupFunction,
+    private readonly options: { maxSockets: number; idleTimeoutMs: number; maxAgents: number },
+  ) {}
+
+  get(url: URL): http.Agent {
+    const origin = url.origin;
+    const hit = this.agents.get(origin);
+    if (hit) {
+      this.agents.delete(origin);
+      this.agents.set(origin, hit);
+      return hit;
+    }
+    const agentOptions = {
+      keepAlive: true,
+      maxSockets: this.options.maxSockets,
+      maxFreeSockets: this.options.maxSockets,
+      // Idle sockets are closed after this; active requests have their own timeout.
+      timeout: this.options.idleTimeoutMs,
+      scheduling: "lifo" as const,
+      lookup: this.lookup,
+    };
+    const agent =
+      url.protocol === "https:" ? new https.Agent(agentOptions) : new http.Agent(agentOptions);
+    this.agents.set(origin, agent);
+    for (const [key, old] of this.agents) {
+      if (this.agents.size <= this.options.maxAgents) break;
+      this.agents.delete(key);
+      old.destroy();
+    }
+    return agent;
+  }
+
+  destroy(): void {
+    for (const agent of this.agents.values()) agent.destroy();
+    this.agents.clear();
+  }
+}
+
+function createCore(core: CoreOptions): SafeFetcher {
+  const lookup = guardedLookup(core.resolveHost, core.allowed);
 
   /** Refuses a literal-IP host before any connection is attempted. */
   function checkLiteralHost(url: URL): void {
     const host = hostOf(url);
-    if (isIP(host) !== 0 && !allowed(host)) throw blocked();
+    if (isIP(host) !== 0 && !core.allowed(host, host)) throw blocked();
   }
 
-  function sendRequest(url: URL, signal: AbortSignal): Promise<http.IncomingMessage> {
+  function sendRequest(
+    url: URL,
+    headers: Record<string, string>,
+    signal: AbortSignal,
+  ): Promise<http.IncomingMessage> {
     return new Promise((resolve, reject) => {
-      let lookupError: OutboundError | undefined;
-
-      const lookup: LookupFunction = (hostname, lookupOptions: LookupOptions, callback) => {
-        resolveHost(hostname).then(
-          (all) => {
-            const family = lookupOptions.family;
-            const wanted =
-              family === 4 || family === 6 ? all.filter((a) => a.family === family) : all;
-            const first = wanted[0];
-            if (!first) {
-              lookupError = new OutboundError("network", "The host name could not be resolved.");
-              callback(lookupError, "", 0);
-              return;
-            }
-            // Every address must be allowed, not just the first: the socket may
-            // try them all (happy eyeballs).
-            if (!wanted.every((a) => allowed(a.address))) {
-              lookupError = blocked();
-              callback(lookupError, "", 0);
-              return;
-            }
-            if (lookupOptions.all) callback(null, wanted);
-            else callback(null, first.address, first.family);
-          },
-          () => {
-            lookupError = new OutboundError("network", "The host name could not be resolved.");
-            callback(lookupError, "", 0);
-          },
-        );
-      };
-
       const transport = url.protocol === "https:" ? https : http;
       let req: http.ClientRequest;
       try {
@@ -267,14 +289,12 @@ export function createSafeFetcher(
           url,
           {
             method: "GET",
-            agent: false, // a fresh socket per request: every hop runs `lookup`
+            // A fresh socket per request runs `lookup` every time; a pooled
+            // agent carries the same `lookup` for every socket it opens.
+            agent: core.agents ? core.agents.get(url) : false,
             lookup,
             signal,
-            headers: {
-              "User-Agent": USER_AGENT,
-              Accept: options.accept ?? "*/*",
-              "Accept-Encoding": "gzip, deflate, br",
-            },
+            headers,
           },
           resolve,
         );
@@ -282,18 +302,22 @@ export function createSafeFetcher(
         reject(new OutboundError("bad_url", "The URL cannot be requested."));
         return;
       }
-      req.on("error", (err) => reject(lookupError ?? err));
+      req.on("error", reject);
       req.end();
     });
   }
 
-  async function readBody(res: http.IncomingMessage, signal: AbortSignal): Promise<Uint8Array> {
+  async function readBody(
+    res: http.IncomingMessage,
+    signal: AbortSignal,
+    decode: boolean,
+  ): Promise<Uint8Array> {
     const chunks: Buffer[] = [];
     let total = 0;
     const sink = new Writable({
       write(chunk: Buffer, _encoding, callback) {
         total += chunk.length;
-        if (total > options.maxBytes) {
+        if (total > core.maxBytes) {
           callback(tooLarge());
           return;
         }
@@ -302,14 +326,15 @@ export function createSafeFetcher(
       },
     });
 
-    const encoding = (res.headers["content-encoding"] ?? "identity").trim().toLowerCase();
+    const encoding = decode
+      ? (res.headers["content-encoding"] ?? "identity").trim().toLowerCase()
+      : "identity";
     let decoder: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | undefined;
     if (encoding === "gzip" || encoding === "x-gzip") decoder = zlib.createGunzip();
     else if (encoding === "deflate") decoder = zlib.createInflate();
     else if (encoding === "br") decoder = zlib.createBrotliDecompress();
     else if (encoding !== "identity" && encoding !== "") {
-      res.destroy();
-      throw new OutboundError("bad_body", `Unsupported content encoding "${encoding}".`);
+      throw new OutboundError("bad_body", "The response has an unsupported content encoding.");
     }
 
     try {
@@ -330,7 +355,7 @@ export function createSafeFetcher(
   }
 
   const tooLarge = () =>
-    new OutboundError("too_large", `The response is larger than ${options.maxBytes} bytes.`);
+    new OutboundError("too_large", `The response is larger than ${core.maxBytes} bytes.`);
 
   function toHeaders(res: http.IncomingMessage, decoded: boolean): Headers {
     const headers = new Headers();
@@ -347,41 +372,87 @@ export function createSafeFetcher(
     return headers;
   }
 
-  async function fetchOnce(input: string): Promise<SafeResponse> {
+  /** The slice a range request asked for, from a 206 or a whole-body 200. */
+  function rangeBody(
+    res: http.IncomingMessage,
+    body: Uint8Array,
+    range: { offset: number; length: number },
+  ): Uint8Array {
+    if (res.statusCode === 206) {
+      const m = /^bytes\s+(\d+)-(\d+)\//i.exec(res.headers["content-range"] ?? "");
+      if (!m || Number(m[1]) !== range.offset) {
+        throw new OutboundError("bad_body", "The server answered with another byte range.");
+      }
+      return body.subarray(0, range.length);
+    }
+    return body.subarray(range.offset, range.offset + range.length);
+  }
+
+  async function fetchOnce(input: string, init: SafeFetchInit = {}): Promise<SafeResponse> {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
     const { signal } = controller;
+    const onAbort = () => controller.abort();
+    if (init.signal?.aborted) controller.abort();
+    init.signal?.addEventListener("abort", onAbort, { once: true });
+    let timer: NodeJS.Timeout | undefined;
     let res: http.IncomingMessage | undefined;
+    let consumed = false;
+    let release: (() => void) | undefined;
     try {
       let url = parseUrl(input);
+      const origin = url.origin;
+      const extra = checkedHeaders(init.headers);
+      const range = checkedRange(init.range);
+      if (core.limiter) release = await core.limiter.acquire(hostOf(url), signal);
+      // The timeout runs from when the request may start, not while queued.
+      timer = setTimeout(() => controller.abort(), core.timeoutMs);
       for (let redirects = 0; ; redirects++) {
         checkLiteralHost(url);
-        res = await sendRequest(url, signal);
+        const headers: Record<string, string> = {
+          "user-agent": USER_AGENT,
+          accept: init.accept ?? core.accept ?? "*/*",
+          "accept-encoding": range ? "identity" : "gzip, deflate, br",
+          // A secret in a header never follows a redirect to another origin.
+          ...(url.origin === origin ? extra : {}),
+        };
+        if (range) headers.range = `bytes=${range.offset}-${range.offset + range.length - 1}`;
+        res = await sendRequest(url, headers, signal);
         const status = res.statusCode ?? 0;
         const location = res.headers.location;
 
         if (REDIRECT_STATUSES.has(status) && location) {
           res.destroy();
           res = undefined;
-          if (redirects >= options.maxRedirects) {
+          if (redirects >= core.maxRedirects) {
             throw new OutboundError(
               "too_many_redirects",
-              `More than ${options.maxRedirects} redirects.`,
+              `More than ${core.maxRedirects} redirects.`,
             );
           }
           url = resolveRedirect(url, location);
+          if (init.sameOriginOnly && url.origin !== origin) {
+            throw new OutboundError("bad_url", "A redirect to another server is not allowed here.");
+          }
           continue;
         }
 
         if (status < 200 || status > 299) {
-          throw new OutboundError("bad_status", `The server answered with status ${status}.`);
+          throw new OutboundError(
+            "bad_status",
+            `The server answered with status ${status}.`,
+            status,
+          );
         }
 
         const declared = Number(res.headers["content-length"]);
-        if (Number.isFinite(declared) && declared > options.maxBytes) throw tooLarge();
+        if (Number.isFinite(declared) && declared > core.maxBytes) throw tooLarge();
 
-        const encoded = (res.headers["content-encoding"] ?? "identity").trim().toLowerCase();
-        const body = await readBody(res, signal);
+        const encoded = range
+          ? "identity"
+          : (res.headers["content-encoding"] ?? "identity").trim().toLowerCase();
+        let body = await readBody(res, signal, !range);
+        consumed = true;
+        if (range) body = rangeBody(res, body, range);
         return {
           url: url.href,
           status,
@@ -393,14 +464,17 @@ export function createSafeFetcher(
       throw toOutboundError(err, signal.aborted);
     } finally {
       clearTimeout(timer);
-      res?.destroy();
+      init.signal?.removeEventListener("abort", onAbort);
+      // A fully read body leaves a pooled socket free for the next request.
+      if (!consumed) res?.destroy();
+      release?.();
     }
   }
 
   return {
     fetch: fetchOnce,
-    async fetchJson(url) {
-      const response = await fetchOnce(url);
+    async fetchJson(url, init) {
+      const response = await fetchOnce(url, init);
       let json: unknown;
       try {
         json = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response.body));
@@ -412,8 +486,111 @@ export function createSafeFetcher(
   };
 }
 
+function defaultResolver(): HostResolver {
+  return (hostname) => dnsPromises.lookup(hostname, { all: true });
+}
+
+/** The basemap fetcher (D-070): a fresh socket per request. */
+export function createSafeFetcher(
+  options: SafeFetchOptions,
+  internals: SafeFetchInternals = {},
+): SafeFetcher {
+  return createCore({
+    timeoutMs: options.timeoutMs,
+    maxBytes: options.maxBytes,
+    maxRedirects: options.maxRedirects,
+    accept: options.accept,
+    resolveHost: internals.lookup ?? defaultResolver(),
+    allowed: (address) =>
+      internals.allowAddress?.(address) === true
+        ? !isMetadataAddress(address)
+        : isAllowedAddress(address, options.allowPrivate),
+  });
+}
+
+/** Settings of the remote-layer proxy's fetcher (D-092, D-094), from `KARTA_PROXY_*`. */
+export interface ProxyFetchOptions {
+  /** Whole request, including redirects and the body; not the queue wait. */
+  timeoutMs: number;
+  /** Largest tile, or largest range read. */
+  maxBytes: number;
+  /** Default 3. */
+  maxRedirects?: number | undefined;
+  /** Internal hosts the operator allows (KARTA_PROXY_ALLOW_PRIVATE). */
+  allowPrivate: AllowPrivate;
+  /** Requests in flight per upstream host; also the pooled sockets per origin. */
+  maxInFlight: number;
+  /** Requests waiting per host once `maxInFlight` are in flight. */
+  queue: number;
+  queueTimeoutMs: number;
+  /** Idle keep-alive sockets close after this; default 30 s. */
+  idleTimeoutMs?: number | undefined;
+  /** Upstream origins with a pool; default 256. */
+  maxAgents?: number | undefined;
+  /** Body limit of `probe` (documents: capabilities, TileJSON); default 2 MiB. */
+  probeMaxBytes?: number | undefined;
+}
+
+/** The proxy's fetcher, plus the fresh-socket one its probes use. */
+export interface ProxyFetcher extends SafeFetcher {
+  /**
+   * For the probes (D-091): same allowlist and timeout, a fresh socket per
+   * request, no per-host queue, and the smaller `probeMaxBytes`.
+   */
+  readonly probe: SafeFetcher;
+  /** The per-host limiter, for tests and metrics. */
+  readonly limiter: HostLimiter;
+  /** Closes the pooled sockets. */
+  close(): void;
+}
+
+/** The remote-layer proxy's fetcher (D-092): pooled per origin, limited per host. */
+export function createProxyFetcher(
+  options: ProxyFetchOptions,
+  internals: Pick<SafeFetchInternals, "lookup"> = {},
+): ProxyFetcher {
+  const resolveHost = internals.lookup ?? defaultResolver();
+  const allowed = (address: string, hostname: string): boolean =>
+    isAllowedAddress(address, false) || options.allowPrivate.allows(hostname, address);
+  const maxRedirects = options.maxRedirects ?? 3;
+  const agents = new AgentPool(guardedLookup(resolveHost, allowed), {
+    maxSockets: options.maxInFlight,
+    idleTimeoutMs: options.idleTimeoutMs ?? 30_000,
+    maxAgents: options.maxAgents ?? 256,
+  });
+  const limiter = new HostLimiter({
+    maxInFlight: options.maxInFlight,
+    queue: options.queue,
+    queueTimeoutMs: options.queueTimeoutMs,
+  });
+  const pooled = createCore({
+    timeoutMs: options.timeoutMs,
+    maxBytes: options.maxBytes,
+    maxRedirects,
+    accept: undefined,
+    resolveHost,
+    allowed,
+    agents,
+    limiter,
+  });
+  const probe = createCore({
+    timeoutMs: options.timeoutMs,
+    maxBytes: options.probeMaxBytes ?? 2 * 1024 * 1024,
+    maxRedirects,
+    accept: undefined,
+    resolveHost,
+    allowed,
+  });
+  return { ...pooled, probe, limiter, close: () => agents.destroy() };
+}
+
 function toOutboundError(err: unknown, aborted: boolean): OutboundError {
   if (err instanceof OutboundError) return err;
+  // Happy eyeballs may wrap the per-address errors.
+  if (err instanceof AggregateError) {
+    const inner = err.errors.find((e) => e instanceof OutboundError);
+    if (inner) return inner;
+  }
   if (aborted) return new OutboundError("timeout", "The request timed out.");
   const code = (err as { code?: unknown } | null)?.code;
   if (typeof code === "string" && code.startsWith("Z_")) {
@@ -421,6 +598,8 @@ function toOutboundError(err: unknown, aborted: boolean): OutboundError {
   }
   return new OutboundError(
     "network",
-    typeof code === "string" ? `The request failed (${code}).` : "The request failed.",
+    typeof code === "string" && /^[A-Z_]{1,40}$/.test(code)
+      ? `The request failed (${code}).`
+      : "The request failed.",
   );
 }

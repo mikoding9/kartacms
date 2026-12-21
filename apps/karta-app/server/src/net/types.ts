@@ -24,16 +24,46 @@ export type OutboundErrorCode =
   | "too_many_redirects"
   | "bad_status" // a final status outside 200-299
   | "bad_body" // e.g. not JSON when JSON was asked for
+  | "bad_header" // a per-request header the guard does not send
+  | "busy" // the proxy's per-host limit and queue are full (D-092)
   | "network";
 
 export class OutboundError extends Error {
   constructor(
     readonly code: OutboundErrorCode,
     message: string,
+    /** The final status, for bad_status. */
+    readonly status?: number,
   ) {
     super(message);
     this.name = "OutboundError";
   }
+}
+
+/** Per-request options. Nothing here comes from a client of kartaCMS (D-092). */
+export interface SafeFetchInit {
+  /**
+   * Extra request headers. Names are checked (`isAllowedHeaderName`), values
+   * may not hold control characters; a refused one is `bad_header`. They are
+   * dropped on a redirect to another origin, so a secret never follows one.
+   */
+  headers?: Record<string, string> | undefined;
+  /**
+   * One byte range: sent as `Range: bytes=offset-(offset+length-1)`. A 206 is
+   * taken as is, a 200 (a server that ignores ranges) is sliced. The body is
+   * never decompressed (`Accept-Encoding: identity`).
+   */
+  range?: { offset: number; length: number } | undefined;
+  /** Replaces the fetcher's Accept header for this request. */
+  accept?: string | undefined;
+  /** Aborts the request; reported as a timeout. */
+  signal?: AbortSignal | undefined;
+  /**
+   * Refuse a redirect to another origin (`bad_url`). Set when the request
+   * carries a secret, so one the upstream echoes into a Location (a query
+   * parameter, say) is never sent elsewhere (D-093).
+   */
+  sameOriginOnly?: boolean | undefined;
 }
 
 export interface SafeResponse {
@@ -45,7 +75,7 @@ export interface SafeResponse {
 }
 
 export interface SafeFetcher {
-  fetch(url: string): Promise<SafeResponse>;
+  fetch(url: string, init?: SafeFetchInit): Promise<SafeResponse>;
   /** fetch, then JSON.parse of the body as UTF-8; a parse failure is bad_body. */
-  fetchJson(url: string): Promise<{ url: string; json: unknown }>;
+  fetchJson(url: string, init?: SafeFetchInit): Promise<{ url: string; json: unknown }>;
 }

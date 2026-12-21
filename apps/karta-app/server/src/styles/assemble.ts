@@ -2,10 +2,11 @@
  * Assembles a MapLibre style document from a basemap and kartaCMS layers
  * (D-027, D-028, D-031). Pure: no I/O, the input is never mutated.
  *
- * Namespacing: each kartaCMS layer gets one vector source `karta:<slug>`, and
- * each of its style layers the id `karta:<slug>:<local id>`, reading the MVT
- * layer named after the slug. Our layers are drawn above the basemap, in the
- * order given.
+ * Namespacing: each kartaCMS layer gets one source `karta:<slug>`, and each of
+ * its style layers the id `karta:<slug>:<local id>`. Local layers read the MVT
+ * layer named after the slug; vector remote layers keep their own
+ * `source-layer`, and raster layers have none (D-095). Our layers are drawn
+ * above the basemap, in the order given.
  */
 import type {
   LayerSpecification,
@@ -273,34 +274,33 @@ export function ourLayerId(slug: string, localId: string): string {
 
 function buildOurs(layers: StyledLayer[]): Ours {
   const ours: Ours = { sources: {}, layers: [] };
-  for (const { layer, spec, tilesUrl, visible = true, opacity = 1 } of layers) {
+  for (const { layer, spec, tilesUrl, source, visible = true, opacity = 1 } of layers) {
     const sourceId = `${KARTA_PREFIX}${layer.slug}`;
-    // A published layer's zooms and bounds come from its build (D-079).
-    const { min, max } = zoomRange(layer);
-    const bounds = validExtent(servedExtent(layer));
-    const source: VectorSourceSpecification = {
-      type: "vector",
-      tiles: [tilesUrl],
-      minzoom: min,
-      maxzoom: max,
-      ...(bounds ? { bounds: clampBounds(bounds) } : {}),
-      ...(layer.attribution ? { attribution: layer.attribution } : {}),
-    };
-    ours.sources[sourceId] = source;
+    ours.sources[sourceId] = source ?? vectorSource(layer, tilesUrl);
+    const raster = layer.kind === "raster";
+    // A vector remote layer reads the layers its tiles hold; ours read the slug.
+    const sourceLayers = layer.remote ? (layer.remote.options.sourceLayers ?? []) : undefined;
 
     for (const styleLayer of spec.layers) {
       // Defensive: a layer style never names its source; ours always wins.
       const {
         source: _s,
-        "source-layer": _sl,
+        "source-layer": ownSourceLayer,
         ...rest
       } = structuredClone(styleLayer) as Record<string, unknown> & { id: string; type: string };
       const id = ourLayerId(layer.slug, rest.id);
-      // A background layer has no source; anything else reads our tiles.
+      let sourceLayer: string = layer.slug;
+      if (sourceLayers) {
+        sourceLayer =
+          typeof ownSourceLayer === "string" ? ownSourceLayer : (sourceLayers[0] ?? layer.slug);
+      }
+      // A background layer has no source; a raster layer no source-layer.
       let assembled: Record<string, unknown> & { type: string } =
         rest.type === "background"
           ? { ...rest, id }
-          : { ...rest, id, source: sourceId, "source-layer": layer.slug };
+          : raster
+            ? { ...rest, id, source: sourceId }
+            : { ...rest, id, source: sourceId, "source-layer": sourceLayer };
       // A hidden map layer stays in the style, switched off (D-068).
       if (!visible) {
         const layout = isPlainObject(assembled.layout) ? assembled.layout : {};
@@ -311,6 +311,21 @@ function buildOurs(layers: StyledLayer[]): Ours {
     }
   }
   return ours;
+}
+
+/** kartaCMS's own vector tiles of a layer. */
+function vectorSource(layer: StyledLayer["layer"], tilesUrl: string): VectorSourceSpecification {
+  // A published layer's zooms and bounds come from its build (D-079).
+  const { min, max } = zoomRange(layer);
+  const bounds = validExtent(servedExtent(layer));
+  return {
+    type: "vector",
+    tiles: [tilesUrl],
+    minzoom: min,
+    maxzoom: max,
+    ...(bounds ? { bounds: clampBounds(bounds) } : {}),
+    ...(layer.attribution ? { attribution: layer.attribution } : {}),
+  };
 }
 
 /** Renames basemap sources and layers whose ids are taken by ours. */
@@ -356,7 +371,7 @@ function renameCollisions(style: StyleSpecification, ours: Ours): void {
 
 type Extent = [number, number, number, number];
 
-function validExtent(extent: readonly number[] | null | undefined): Extent | undefined {
+export function validExtent(extent: readonly number[] | null | undefined): Extent | undefined {
   if (extent?.length !== 4) return undefined;
   if (!extent.every((v) => Number.isFinite(v))) return undefined;
   const [w, s, e, n] = extent as Extent;
@@ -364,7 +379,7 @@ function validExtent(extent: readonly number[] | null | undefined): Extent | und
   return [w, s, e, n];
 }
 
-function clampBounds([w, s, e, n]: Extent): Extent {
+export function clampBounds([w, s, e, n]: Extent): Extent {
   const lon = (v: number) => Math.max(-180, Math.min(180, v));
   const lat = (v: number) => Math.max(-90, Math.min(90, v));
   return [lon(w), lat(s), lon(e), lat(n)];

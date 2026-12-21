@@ -204,6 +204,7 @@ services:
       KARTA_TILE_TOKEN_TTL_SECONDS: ${KARTA_TILE_TOKEN_TTL_SECONDS:-300}
       KARTA_SIGNED_URL_TTL_SECONDS: ${KARTA_SIGNED_URL_TTL_SECONDS:-300}
       KARTA_PMTILES_CACHE_BYTES: ${KARTA_PMTILES_CACHE_BYTES:-67108864}
+      KARTA_FEATURES_MAX_LIMIT: ${KARTA_FEATURES_MAX_LIMIT:-10000}
       HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
       HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
       HATCHET_CLIENT_TLS_STRATEGY: none
@@ -212,6 +213,17 @@ services:
       # Optional: config rejects an empty value, so a name without a value
       # passes the variable only when it is set (in .env or the shell).
       KARTA_TILE_TOKEN_PREVIOUS_SECRET:
+      KARTA_FEATURES_EXTRA_CRS:
+      # Remote layers and the proxy (D-092 to D-094). The secrets key encrypts
+      # proxy secrets; the allowlist lets the proxy reach named internal hosts.
+      KARTA_SECRETS_KEY:
+      KARTA_SECRETS_PREVIOUS_KEY:
+      KARTA_PROXY_ALLOW_PRIVATE:
+      KARTA_PROXY_TIMEOUT_MS:
+      KARTA_PROXY_MAX_BYTES:
+      KARTA_PROXY_MAX_IN_FLIGHT:
+      KARTA_PROXY_QUEUE:
+      KARTA_PROXY_QUEUE_TIMEOUT_MS:
       KARTA_ADMIN_EMAIL:
       KARTA_ADMIN_PASSWORD:
       KARTA_UPLOAD_MAX_BYTES:

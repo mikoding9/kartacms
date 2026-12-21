@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { parseExtraCrsList } from "./data/crs.js";
+import { type AllowPrivate, parseAllowPrivate } from "./net/addresses.js";
+import { parseSecretsKey } from "./secrets.js";
 
 /** Which route groups this process serves (the role flag, D-053). */
 export type ServerRole = "all" | "api" | "tiles";
@@ -59,6 +61,21 @@ export interface Config {
   featuresExtraCrs: number[];
   /** Largest `limit` of an items request; a larger one is cut to it. */
   featuresMaxLimit: number;
+  /** Proxy secrets (D-093): 32-byte keys; without `key` no secret can be stored. */
+  secrets: { key: Buffer | undefined; previousKey: Buffer | undefined };
+  /** The remote-layer proxy and its probes (D-092, D-094). */
+  proxy: ProxySettings;
+}
+
+export interface ProxySettings {
+  /** Internal hosts and ranges the proxy may reach (KARTA_PROXY_ALLOW_PRIVATE). */
+  allowPrivate: AllowPrivate;
+  timeoutMs: number;
+  maxBytes: number;
+  /** Per upstream host. */
+  maxInFlight: number;
+  queue: number;
+  queueTimeoutMs: number;
 }
 
 export interface HatchetSettings {
@@ -84,6 +101,20 @@ const httpUrl = z
 const identifier = z
   .string()
   .regex(/^[a-z_][a-z0-9_]{0,62}$/, "must be a lower-case SQL identifier");
+
+/** A base64 32-byte key, or unset. The value never appears in an error. */
+const secretsKey = z
+  .string()
+  .optional()
+  .transform((v, ctx) => {
+    if (!v) return undefined;
+    try {
+      return parseSecretsKey(v);
+    } catch (error) {
+      ctx.addIssue({ code: "custom", message: (error as Error).message, input: undefined });
+      return z.NEVER;
+    }
+  });
 
 const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
@@ -169,6 +200,32 @@ const EnvSchema = z
         }
       }),
     KARTA_FEATURES_MAX_LIMIT: z.coerce.number().int().min(1).max(100_000).default(10_000),
+    // Proxy secrets (D-093). Empty counts as unset.
+    KARTA_SECRETS_KEY: secretsKey,
+    KARTA_SECRETS_PREVIOUS_KEY: secretsKey,
+    // Host names and CIDR ranges, comma- or space-separated (D-094).
+    KARTA_PROXY_ALLOW_PRIVATE: z
+      .string()
+      .default("")
+      .transform((v, ctx) => {
+        try {
+          return parseAllowPrivate(v);
+        } catch (error) {
+          ctx.addIssue({ code: "custom", message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
+    // D-092: 10 s, 8 MiB, 16 in flight per host, then 64 waiting up to 2 s.
+    KARTA_PROXY_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(10_000),
+    KARTA_PROXY_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1024)
+      .max(1024 ** 3)
+      .default(8 * 1024 ** 2),
+    KARTA_PROXY_MAX_IN_FLIGHT: z.coerce.number().int().min(1).max(1024).default(16),
+    KARTA_PROXY_QUEUE: z.coerce.number().int().min(0).max(100_000).default(64),
+    KARTA_PROXY_QUEUE_TIMEOUT_MS: z.coerce.number().int().min(0).max(60_000).default(2_000),
   })
   .refine((e) => e.KARTA_SERVER_ROLE === "tiles" || e.HATCHET_CLIENT_TOKEN !== undefined, {
     message: "is required for the api and all roles (deploy/hatchet/create-token.sh makes one)",
@@ -239,5 +296,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     pmtilesCacheBytes: e.KARTA_PMTILES_CACHE_BYTES,
     featuresExtraCrs: e.KARTA_FEATURES_EXTRA_CRS,
     featuresMaxLimit: e.KARTA_FEATURES_MAX_LIMIT,
+    secrets: { key: e.KARTA_SECRETS_KEY, previousKey: e.KARTA_SECRETS_PREVIOUS_KEY },
+    proxy: {
+      allowPrivate: e.KARTA_PROXY_ALLOW_PRIVATE,
+      timeoutMs: e.KARTA_PROXY_TIMEOUT_MS,
+      maxBytes: e.KARTA_PROXY_MAX_BYTES,
+      maxInFlight: e.KARTA_PROXY_MAX_IN_FLIGHT,
+      queue: e.KARTA_PROXY_QUEUE,
+      queueTimeoutMs: e.KARTA_PROXY_QUEUE_TIMEOUT_MS,
+    },
   };
 }

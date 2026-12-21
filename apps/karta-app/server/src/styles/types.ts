@@ -3,7 +3,7 @@
  * and kartaCMS layers (D-027, D-028). Implemented in src/styles/assemble.ts and
  * src/styles/basemap-cache.ts.
  */
-import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
+import type { SourceSpecification, StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
 
@@ -23,6 +23,11 @@ export interface StyledLayer {
   spec: LayerStyleSpec;
   /** Tile URL template in MapLibre form, {z}/{x}/{y} placeholders, credentials already added. */
   tilesUrl: string;
+  /**
+   * The source of a remote layer (src/styles/remote.ts), used instead of a
+   * vector source on `tilesUrl` (D-095).
+   */
+  source?: SourceSpecification | undefined;
   /** false: every style layer gets `layout.visibility: "none"` (D-068). Default true. */
   visible?: boolean | undefined;
   /** 0 to 1, multiplied into the opacity properties (src/styles/opacity.ts). Default 1. */

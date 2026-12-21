@@ -1,9 +1,10 @@
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
-import { and, asc, desc, eq, getTableColumns, isNotNull, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, isNotNull, isNull, or } from "drizzle-orm";
 import pg from "pg";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { LayerStyleSpec } from "../registry/starting-styles.js";
+import { RemoteOptions, type RemoteProtocol } from "../remote/options.js";
 import type { Basemap } from "../styles/types.js";
 import { CATALOG_CHANNEL } from "./notify.js";
 
@@ -18,7 +19,26 @@ export type CachedLayer = Omit<typeof schema.layers.$inferSelect, "revision"> & 
    * tile path reads the file without a lookup. Absent for other modes.
    */
   build?: CachedBuild | undefined;
+  /**
+   * A remote layer's source (D-091), from its `remote_sources` row. Never the
+   * secret: its ciphertext is in `CatalogSnapshot.remoteSecrets` (D-093).
+   */
+  remote?: CachedRemote | undefined;
 };
+
+/** A remote layer's source as the tile path and the styles need it (D-091, D-092). */
+export interface CachedRemote {
+  protocol: RemoteProtocol;
+  /** The address as entered: the TileJSON or PMTiles URL unproxied styles point at. */
+  url: string;
+  /** Tiles ({z}/{x}/{y}, {-y}, {bbox-epsg-3857}), or the PMTiles file URL. */
+  urlTemplate: string;
+  options: RemoteOptions;
+  proxy: boolean;
+  headerRules: readonly schema.RemoteRule[];
+  queryRules: readonly schema.RemoteRule[];
+  hasSecret: boolean;
+}
 
 /** The build a published layer serves (D-079). */
 export interface CachedBuild {
@@ -128,6 +148,11 @@ export interface CatalogSnapshot {
   apiKeysByHash: ReadonlyMap<string, CachedApiKey>;
   /** Read permissions of non-admin roles: role id → layer id → permission (D-083). */
   permissionsByRole: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
+  /**
+   * The encrypted secret of each proxied remote layer that has one, by layer
+   * id (D-093). Only the proxy reads it; nothing serialises it.
+   */
+  remoteSecrets: ReadonlyMap<string, Buffer>;
 }
 
 /** Four finite numbers, else null. */
@@ -171,13 +196,15 @@ export function permissionsByRole(
 }
 
 /** Reads the whole catalog. It is small: one row per layer, role and map. */
-export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
+export async function loadCatalog(
+  db: Db,
+  log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
+): Promise<CatalogSnapshot> {
   const { revision: _, ...columns } = getTableColumns(schema.layers);
-  const layerRows = await db
-    .select(columns)
-    .from(schema.layers)
-    // Only vector layers from tables are served in Milestone 1.
-    .where(eq(schema.layers.kind, "vector"));
+  // Vector layers, and remote layers of either kind (D-091). Other rasters
+  // (uploaded ones) do not exist yet.
+  const served = or(eq(schema.layers.kind, "vector"), eq(schema.layers.sourceType, "remote"));
+  const layerRows = await db.select(columns).from(schema.layers).where(served);
   // Each published layer's current build, joined through its pointer (D-079).
   const buildRows = await db
     .select({
@@ -194,10 +221,35 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
   const buildsById = new Map<string, CachedBuild>(
     buildRows.map((b) => [b.id, { ...b, bounds: buildBounds(b.bounds) }]),
   );
-  const rows: CachedLayer[] = layerRows.map((l) => {
+  const remoteRows = await db.select().from(schema.remoteSources);
+  const remotes = new Map(remoteRows.map((r) => [r.layerId, r]));
+  const remoteSecrets = new Map<string, Buffer>();
+  const rows: CachedLayer[] = layerRows.flatMap((l): CachedLayer[] => {
+    if (l.sourceType === "remote") {
+      const r = remotes.get(l.id);
+      const options = RemoteOptions.safeParse(r?.options ?? {});
+      if (!r || !options.success) {
+        // Fail closed: a remote layer without a usable source is not served.
+        log(`Remote layer ${l.id} has no usable source settings; it is not served.`);
+        return [];
+      }
+      if (r.proxy && r.secretCiphertext) remoteSecrets.set(l.id, r.secretCiphertext);
+      const remote: CachedRemote = {
+        protocol: r.protocol,
+        url: r.url,
+        urlTemplate: r.urlTemplate,
+        options: options.data,
+        proxy: r.proxy,
+        headerRules: r.proxy ? r.headerRules : [],
+        queryRules: r.proxy ? r.queryRules : [],
+        hasSecret: r.proxy && r.secretCiphertext !== null,
+      };
+      return [{ ...l, remote }];
+    }
     const build = l.currentBuildId ? buildsById.get(l.currentBuildId) : undefined;
-    return build ? { ...l, build } : l;
+    return [build ? { ...l, build } : l];
   });
+  const servedIds = new Set(rows.map((l) => l.id));
   const styles = await db
     .select({
       id: schema.styles.id,
@@ -208,11 +260,12 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
     })
     .from(schema.styles)
     .innerJoin(schema.layers, eq(schema.layers.id, schema.styles.layerId))
-    .where(eq(schema.layers.kind, "vector"))
+    .where(served)
     .orderBy(asc(schema.styles.name), asc(schema.styles.id));
   const defaultStyles = new Map<string, LayerStyleSpec>();
   const stylesByLayer = new Map<string, CachedStyle[]>();
   for (const s of styles) {
+    if (!servedIds.has(s.layerId)) continue;
     // A spec that is not a valid layer style is skipped; the style service
     // then falls back to the starting style for the geometry type.
     const parsed = LayerStyleSpec.safeParse(s.spec);
@@ -340,6 +393,7 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
     basemaps,
     spriteSets,
     fonts,
+    remoteSecrets,
   };
 }
 

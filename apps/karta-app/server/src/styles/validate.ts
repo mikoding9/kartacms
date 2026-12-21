@@ -21,6 +21,13 @@ export const MAX_STYLE_LAYERS = 200;
 export interface ValidationContext {
   /** The layer's slug: the source is `karta:<slug>`, the source-layer `<slug>`. */
   slug: string;
+  /** Raster layers take raster style layers only (D-095). Default vector. */
+  kind?: "vector" | "raster" | undefined;
+  /**
+   * A vector remote layer's source layers (D-091): each style layer names one
+   * of them as `source-layer`. Absent for kartaCMS's own layers, which may not.
+   */
+  sourceLayers?: readonly string[] | undefined;
   /** The sprite entries the assembled style would have. */
   sprites: SpriteEntry[];
   /** The glyph URL template the assembled style would have. */
@@ -34,17 +41,31 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Checks a style an admin sent; the problems read like `layers[2].paint.fill-color: ...`. */
+/** The paint properties a raster style layer may set (D-095). */
+export const RASTER_PAINT = new Set([
+  "raster-opacity",
+  "raster-brightness-min",
+  "raster-brightness-max",
+  "raster-contrast",
+  "raster-saturation",
+  "raster-hue-rotate",
+  "raster-resampling",
+]);
+
 export function validateLayerStyle(spec: unknown, ctx: ValidationContext): StyleValidation {
-  const problems = shapeProblems(spec);
+  const problems = shapeProblems(spec, ctx);
   if (problems.length > 0) return { ok: false, problems: problems.slice(0, MAX_PROBLEMS) };
   const style = spec as LayerStyleSpec;
 
   const sourceId = `${KARTA_PREFIX}${ctx.slug}`;
   const prefix = `${sourceId}:`;
+  const raster = ctx.kind === "raster";
   const wrapped: StyleSpecification = {
     version: 8,
     sources: {
-      [sourceId]: { type: "vector", tiles: ["https://karta.invalid/{z}/{x}/{y}"] },
+      [sourceId]: raster
+        ? { type: "raster", tiles: ["https://karta.invalid/{z}/{x}/{y}"], tileSize: 256 }
+        : { type: "vector", tiles: ["https://karta.invalid/{z}/{x}/{y}"] },
     },
     ...(ctx.sprites.length > 0 ? { sprite: ctx.sprites } : {}),
     glyphs: ctx.glyphs,
@@ -52,12 +73,14 @@ export function validateLayerStyle(spec: unknown, ctx: ValidationContext): Style
       (l) =>
         (l.type === "background"
           ? { ...l, id: `${prefix}${l.id}` }
-          : {
-              ...l,
-              id: `${prefix}${l.id}`,
-              source: sourceId,
-              "source-layer": ctx.slug,
-            }) as unknown as LayerSpecification,
+          : raster
+            ? { ...l, id: `${prefix}${l.id}`, source: sourceId }
+            : {
+                ...l,
+                id: `${prefix}${l.id}`,
+                source: sourceId,
+                "source-layer": ctx.sourceLayers ? l["source-layer"] : ctx.slug,
+              }) as unknown as LayerSpecification,
     ),
   };
   const errors = validateStyleMin(wrapped);
@@ -75,7 +98,7 @@ export function validateLayerStyle(spec: unknown, ctx: ValidationContext): Style
 }
 
 /** What MapLibre would not catch, or what kartaCMS adds itself. */
-function shapeProblems(spec: unknown): string[] {
+function shapeProblems(spec: unknown, ctx: ValidationContext): string[] {
   if (!isObject(spec)) return ['The style must be an object: { "layers": [...] }.'];
   const problems: string[] = [];
   for (const key of Object.keys(spec)) {
@@ -113,12 +136,45 @@ function shapeProblems(spec: unknown): string[] {
     if (typeof layer.type !== "string" || layer.type.length === 0) {
       problems.push(`layers[${i}].type: a non-empty string is required.`);
     }
-    for (const key of ["source", "source-layer"]) {
-      if (key in layer) {
-        problems.push(`layers[${i}].${key}: not allowed; kartaCMS adds the layer's own source.`);
+    if ("source" in layer) {
+      problems.push(`layers[${i}].source: not allowed; kartaCMS adds the layer's own source.`);
+    }
+    if (ctx.kind === "raster") problems.push(...rasterProblems(layer, i));
+    else if (ctx.sourceLayers && layer.type !== "background") {
+      const sl = layer["source-layer"];
+      if (typeof sl !== "string" || !ctx.sourceLayers.includes(sl)) {
+        problems.push(
+          `layers[${i}].source-layer: must be one of the source's layers (${ctx.sourceLayers.join(", ") || "none named"}).`,
+        );
       }
+    } else if ("source-layer" in layer) {
+      problems.push(
+        `layers[${i}].source-layer: not allowed; kartaCMS adds the layer's own source.`,
+      );
     }
   });
+  return problems;
+}
+
+/** A raster layer's style layers: type raster, the raster paint properties, visibility. */
+function rasterProblems(layer: Record<string, unknown>, i: number): string[] {
+  const problems: string[] = [];
+  if (layer.type !== "raster") {
+    problems.push(`layers[${i}].type: a raster layer's style has only "raster" layers.`);
+  }
+  if ("source-layer" in layer) {
+    problems.push(`layers[${i}].source-layer: not allowed on a raster layer.`);
+  }
+  if (layer.paint !== undefined && isObject(layer.paint)) {
+    for (const key of Object.keys(layer.paint)) {
+      if (!RASTER_PAINT.has(key)) problems.push(`layers[${i}].paint.${key}: not allowed here.`);
+    }
+  }
+  if (layer.layout !== undefined && isObject(layer.layout)) {
+    for (const key of Object.keys(layer.layout)) {
+      if (key !== "visibility") problems.push(`layers[${i}].layout.${key}: not allowed here.`);
+    }
+  }
   return problems;
 }
 
