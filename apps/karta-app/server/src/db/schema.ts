@@ -150,10 +150,10 @@ export const builds = karta.table(
   "builds",
   {
     id: uuid("id").primaryKey(),
-    // Deleting a layer deletes its rows; cleanup removes the files with no row.
-    layerId: uuid("layer_id")
-      .notNull()
-      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    // Null once the layer is deleted: the row outlives it, superseded at the
+    // deletion, so cleanup waits the full grace period before removing the file
+    // that replicas or signed URLs may still reach (D-081).
+    layerId: uuid("layer_id").references((): AnyPgColumn => layers.id, { onDelete: "set null" }),
     format: buildFormat("format").notNull(),
     // builds/<layer id>/<build id>.pmtiles, relative to the storage prefix; never reused (rule 7).
     storageKey: text("storage_key").notNull(),

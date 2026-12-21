@@ -23,6 +23,7 @@ import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createStyleService } from "./styles/service.js";
 import { createTileService } from "./tiles/cached.js";
 import { createLiveTileEngine } from "./tiles/live.js";
+import { createPmtilesReader } from "./tiles/pmtiles.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
 
@@ -128,11 +129,15 @@ async function main(): Promise<void> {
       pubBaseUrl,
       glyphs,
       storage,
+      signedUrlTtlSeconds: config.signedUrlTtlSeconds,
     },
     ogc: {
       catalog,
-      // Live or from the tile cache, by each layer's mode (D-074).
-      tiles: createTileService(db, createLiveTileEngine(db), { log }),
+      // Live, from the tile cache or from the published build, by each layer's mode (D-074, D-079).
+      tiles: createTileService(db, createLiveTileEngine(db), {
+        log,
+        pmtiles: createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes }),
+      }),
       tokens,
       baseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,

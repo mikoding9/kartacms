@@ -88,18 +88,27 @@ export function propertiesSchema(layer: CachedLayer): {
   return { type: "object", properties };
 }
 
-/** Zoom range clamped to the tile matrix set. */
+/**
+ * Zoom range clamped to the tile matrix set: a published layer's comes from
+ * its build, so clients overzoom past the build's maximum (D-079).
+ */
 export function zoomRange(layer: CachedLayer): { min: number; max: number } {
-  const min = Math.max(0, Math.min(MAX_TILE_MATRIX, layer.minZoom));
-  const max = Math.max(min, Math.min(MAX_TILE_MATRIX, layer.maxZoom));
+  const source = layer.build ?? layer;
+  const min = Math.max(0, Math.min(MAX_TILE_MATRIX, source.minZoom));
+  const max = Math.max(min, Math.min(MAX_TILE_MATRIX, source.maxZoom));
   return { min, max };
+}
+
+/** The extent tiles cover: a published layer's build bounds, else the layer's extent. */
+export function servedExtent(layer: CachedLayer): readonly number[] | null {
+  return (layer.build ? validExtent(layer.build.bounds) : undefined) ?? layer.extent;
 }
 
 const WORLD: [number, number, number, number] = [-180, -MAX_LATITUDE, 180, MAX_LATITUDE];
 
 /** The layer's WGS84 bounds, or the whole Web Mercator world. */
 function bounds(layer: CachedLayer): [number, number, number, number] {
-  return validExtent(layer.extent) ?? WORLD;
+  return validExtent(servedExtent(layer)) ?? WORLD;
 }
 
 function center(layer: CachedLayer): [number, number] {
@@ -242,7 +251,7 @@ export function tileset(baseUrl: string, layer: CachedLayer): Record<string, unk
     crs: EPSG_3857,
     tileMatrixSetURI: WEB_MERCATOR_QUAD_URI,
     mediaTypes: [MEDIA.mvt],
-    tileMatrixSetLimits: tileMatrixSetLimits(layer.extent, min, max),
+    tileMatrixSetLimits: tileMatrixSetLimits(servedExtent(layer), min, max),
     boundingBox: box,
     centerPoint: { coordinates: center(layer), crs: CRS84, tileMatrix: String(min) },
     layers: [

@@ -33,7 +33,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
       ogcBaseUrl: "http://localhost:5173/ogc",
       pubBaseUrl: "http://localhost:5173/pub",
       glyphs: noBundledGlyphs,
-      storage: { get: unused },
+      storage: { get: unused, presignGet: unused },
     },
     ogc: {
       catalog: {
@@ -57,6 +57,8 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
         refresh: unused,
         cacheStats: unused,
         emptyCache: unused,
+        publish: unused,
+        builds: unused,
       },
       uploads: {
         settings: () => {

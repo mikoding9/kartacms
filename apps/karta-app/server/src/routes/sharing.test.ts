@@ -126,7 +126,7 @@ app.route(
     ogcBaseUrl: OGC,
     pubBaseUrl: PUB,
     glyphs: noBundledGlyphs,
-    storage: { get: async () => null },
+    storage: { get: async () => null, presignGet: async () => "" },
   }),
 );
 

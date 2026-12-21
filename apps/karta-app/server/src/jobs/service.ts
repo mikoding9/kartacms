@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type {
+  CleanupJob,
   DropUploadedTableJob,
   GlyphBuildJob,
   NoopJob,
   SpriteBuildJob,
   TileCachePurgeJob,
   VectorIngestJob,
+  VectorTileBuildJob,
 } from "@karta/job-types";
 import { and, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client.js";
@@ -21,6 +23,8 @@ export interface JobPayloads {
   sprite_build: SpriteBuildJob;
   glyph_build: GlyphBuildJob;
   tile_cache_purge: TileCachePurgeJob;
+  vector_tile_build: VectorTileBuildJob;
+  cleanup: CleanupJob;
 }
 export type JobType = keyof JobPayloads;
 export const JOB_TYPES = [
@@ -30,9 +34,11 @@ export const JOB_TYPES = [
   "sprite_build",
   "glyph_build",
   "tile_cache_purge",
+  "vector_tile_build",
+  "cleanup",
 ] as const;
-/** Housekeeping the system starts on its own; the jobs list hides them by default (D-076). */
-export const MAINTENANCE_JOB_TYPES: readonly JobType[] = ["tile_cache_purge"];
+/** Housekeeping the system starts on its own; the jobs list hides them by default (D-076, D-081). */
+export const MAINTENANCE_JOB_TYPES: readonly JobType[] = ["tile_cache_purge", "cleanup"];
 export const JOB_STATUSES = schema.jobStatus.enumValues;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
@@ -215,6 +221,10 @@ export function createJobService(
         !(current.payload as { layer_id?: unknown } | null)?.layer_id
       ) {
         throw new ApiError(409, "not_retryable", "The next sweep runs on schedule.");
+      }
+      // Cleanup runs only on the worker's schedule (D-081).
+      if (current.type === "cleanup") {
+        throw new ApiError(409, "not_retryable", "The next cleanup runs on schedule.");
       }
       const reset = await db.transaction(async (tx) => {
         // Guarded: two retries at once start one run, not two.

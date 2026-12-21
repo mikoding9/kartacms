@@ -34,6 +34,9 @@ const UpdateBody = z.strictObject({
   cacheMaxAgeSeconds: z.number().optional(),
 });
 
+// Range and whole numbers are the registry's check (invalid_max_zoom).
+const PublishBody = z.strictObject({ maxZoom: z.number().optional() });
+
 /**
  * Admin routes for the schema registry, under /api. Reads need a signed-in
  * user; changes need an admin (the /api guards).
@@ -92,6 +95,33 @@ export function layerRoutes(registry: LayerRegistry): Hono<AuthEnv> {
   routes.delete("/layers/:id/cache", async (c) => {
     const job = await registry.emptyCache(c.req.param("id"), c.var.user.id);
     return c.json({ job: jobToJson(job) }, 202);
+  });
+
+  // Published mode (D-078): a build job publishes the layer when it succeeds.
+  routes.post("/layers/:id/publish", async (c) => {
+    const text = await c.req.text();
+    let raw: unknown = {};
+    if (text.trim() !== "") {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        raw = undefined;
+      }
+    }
+    const body = PublishBody.safeParse(raw);
+    if (!body.success) {
+      return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
+    }
+    const job = await registry.publish(c.req.param("id"), body.data, c.var.user.id);
+    return c.json({ job: jobToJson(job) }, 202);
+  });
+
+  // The layer's builds and the build job to show. Admins only, like the cache.
+  routes.get("/layers/:id/builds", async (c) => {
+    if (!c.var.user.isAdmin) {
+      return c.json({ error: "admin_required", message: "Only admins can see builds." }, 403);
+    }
+    return c.json(await registry.builds(c.req.param("id")));
   });
 
   return routes;

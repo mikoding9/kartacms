@@ -21,10 +21,15 @@ export function glyphsDir(fonts: string[], ranges = ["0-255", "256-511"]): strin
 export type FakeObjects = Map<string, string>;
 
 /** The storage module's `get`, over a map; records the keys asked for. */
-export function objectStore(objects: FakeObjects): Pick<Storage, "get"> & { asked: string[] } {
+export function objectStore(
+  objects: FakeObjects,
+): Pick<Storage, "get" | "presignGet"> & { asked: string[] } {
   const asked: string[] = [];
   return {
     asked,
+    async presignGet(key, { expiresIn }) {
+      return `https://storage.test/${key}?expires=${expiresIn}`;
+    },
     async get(key): Promise<GetResult | null> {
       asked.push(key);
       const text = objects.get(key);

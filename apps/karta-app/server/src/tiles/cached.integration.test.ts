@@ -416,7 +416,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
         if (res.status >= 400) expect(typeof payload.message).toBe("string");
         return `${res.status} ${payload.error ?? ""}`.trim();
       };
-      expect(await patch("other", { mode: "published" })).toBe("400 mode_not_available");
+      expect(await patch("other", { mode: "published" })).toBe("400 use_publish");
       expect(await patch("imagery", { mode: "cached" })).toBe("400 mode_not_supported");
       expect(await patch("other", { mode: "bogus" })).toBe("400 invalid_body");
       for (const bad of [59, 2_592_001, 90.5, 0, -60]) {

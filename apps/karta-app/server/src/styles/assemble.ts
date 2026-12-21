@@ -14,6 +14,7 @@ import type {
   StyleSpecification,
   VectorSourceSpecification,
 } from "@maplibre/maplibre-gl-style-spec";
+import { servedExtent, zoomRange } from "../ogc/tileset.js";
 import { applyOpacity } from "./opacity.js";
 import type { AssembleInput, BaseStyle, SpriteEntry, StyleAssets, StyledLayer } from "./types.js";
 
@@ -274,12 +275,14 @@ function buildOurs(layers: StyledLayer[]): Ours {
   const ours: Ours = { sources: {}, layers: [] };
   for (const { layer, spec, tilesUrl, visible = true, opacity = 1 } of layers) {
     const sourceId = `${KARTA_PREFIX}${layer.slug}`;
-    const bounds = validExtent(layer.extent);
+    // A published layer's zooms and bounds come from its build (D-079).
+    const { min, max } = zoomRange(layer);
+    const bounds = validExtent(servedExtent(layer));
     const source: VectorSourceSpecification = {
       type: "vector",
       tiles: [tilesUrl],
-      minzoom: layer.minZoom,
-      maxzoom: layer.maxZoom,
+      minzoom: min,
+      maxzoom: max,
       ...(bounds ? { bounds: clampBounds(bounds) } : {}),
       ...(layer.attribution ? { attribution: layer.attribution } : {}),
     };
@@ -353,7 +356,7 @@ function renameCollisions(style: StyleSpecification, ours: Ours): void {
 
 type Extent = [number, number, number, number];
 
-function validExtent(extent: number[] | null | undefined): Extent | undefined {
+function validExtent(extent: readonly number[] | null | undefined): Extent | undefined {
   if (extent?.length !== 4) return undefined;
   if (!extent.every((v) => Number.isFinite(v))) return undefined;
   const [w, s, e, n] = extent as Extent;

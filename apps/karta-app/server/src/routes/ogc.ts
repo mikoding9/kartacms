@@ -99,7 +99,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       origin: "*",
       allowMethods: ["GET", "HEAD", "OPTIONS"],
       allowHeaders: ["Authorization", "If-None-Match", "Accept"],
-      exposeHeaders: ["ETag", "WWW-Authenticate", "X-Karta-Cache"],
+      exposeHeaders: ["ETag", "WWW-Authenticate", "X-Karta-Cache", "X-Karta-Build"],
       maxAge: 86400,
     }),
   );
@@ -326,17 +326,30 @@ export function ogcRoutes(deps: OgcDeps): Hono {
         );
       }
 
-      const tile = await deps.tiles.tile(layer, z, x, y, c.req.header("If-None-Match"));
-      // Deleted since the catalog last loaded: as unknown as any other layer.
+      const tile = await deps.tiles.tile(
+        layer,
+        z,
+        x,
+        y,
+        c.req.header("If-None-Match"),
+        c.req.header("Accept-Encoding"),
+      );
+      // Deleted since the catalog last loaded, or published without a build:
+      // as unknown as any other layer.
       if (!tile) return notFound(c);
       const { bytes } = tile;
       const headers: Record<string, string> = {
         ETag: tile.etag,
-        // Cached tiles revalidate too, so a refresh is never hidden (D-074).
+        // Cached and published tiles revalidate too, so a refresh or a
+        // rebuild is never hidden (D-074, D-079).
         "Cache-Control": tileCacheControl(layer, via),
       };
-      if (!isPublicRead(layer, via)) headers.Vary = "Authorization";
+      const vary = isPublicRead(layer, via) ? [] : ["Authorization"];
+      // A published tile is sent gzipped or not by the request's Accept-Encoding.
+      if (tile.build) vary.push("Accept-Encoding");
+      if (vary.length) headers.Vary = vary.join(", ");
       if (tile.cache) headers["X-Karta-Cache"] = tile.cache;
+      if (tile.build) headers["X-Karta-Build"] = tile.build;
       // RFC 9110 §13.1.2: If-None-Match uses the weak comparison.
       if (tile.notModified) return c.body(null, 304, headers);
       // 20-057 /req/core/tc-error B: a tile with no content inside the limits
@@ -346,6 +359,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       return c.body(bytes as Uint8Array<ArrayBuffer>, 200, {
         ...headers,
         "Content-Type": MEDIA.mvt,
+        ...(tile.contentEncoding ? { "Content-Encoding": tile.contentEncoding } : {}),
       });
     },
   );

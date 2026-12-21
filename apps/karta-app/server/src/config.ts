@@ -50,6 +50,10 @@ export interface Config {
   hatchet: HatchetSettings | undefined;
   /** Largest file a browser may upload, in bytes (D-060). */
   uploadMaxBytes: number;
+  /** Lifetime of the signed URLs the build redirect answers with (D-080). */
+  signedUrlTtlSeconds: number;
+  /** Bound of the in-memory PMTiles header and directory cache, in bytes (D-079). */
+  pmtilesCacheBytes: number;
 }
 
 export interface HatchetSettings {
@@ -138,6 +142,15 @@ const EnvSchema = z
       .min(1)
       .max(5 * 1024 ** 4)
       .default(2 * 1024 ** 3),
+    // 5 minutes by default (D-080). The worker's grace period must not be shorter.
+    KARTA_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(300),
+    // 64 MiB by default (D-079).
+    KARTA_PMTILES_CACHE_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1024 * 1024)
+      .max(2 ** 40)
+      .default(64 * 1024 ** 2),
   })
   .refine((e) => e.KARTA_SERVER_ROLE === "tiles" || e.HATCHET_CLIENT_TOKEN !== undefined, {
     message: "is required for the api and all roles (deploy/hatchet/create-token.sh makes one)",
@@ -204,5 +217,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
           }
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
+    signedUrlTtlSeconds: e.KARTA_SIGNED_URL_TTL_SECONDS,
+    pmtilesCacheBytes: e.KARTA_PMTILES_CACHE_BYTES,
   };
 }

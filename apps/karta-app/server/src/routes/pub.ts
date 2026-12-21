@@ -28,8 +28,13 @@ export interface PubDeps {
   pubBaseUrl: string;
   /** The bundled fonts' glyphs, on disk (D-064). */
   glyphs: BundledGlyphs;
-  /** Sprite sheets and uploaded glyphs are streamed from storage (D-065). */
-  storage: Pick<Storage, "get">;
+  /**
+   * Sprite sheets and uploaded glyphs are streamed from storage (D-065);
+   * published files are reached through a signed URL (D-080).
+   */
+  storage: Pick<Storage, "get" | "presignGet">;
+  /** Lifetime of a published file's signed URL; 300 s by default (D-080). */
+  signedUrlTtlSeconds?: number | undefined;
 }
 
 /** The files of one sprite build (D-063). */
@@ -91,7 +96,8 @@ export function pubRoutes(deps: PubDeps): Hono {
     "*",
     cors({
       origin: "*",
-      allowHeaders: ["Authorization", "If-None-Match"],
+      // Range: PMTiles clients send it to the build redirect, then to storage.
+      allowHeaders: ["Authorization", "If-None-Match", "Range"],
       exposeHeaders: ["WWW-Authenticate", "ETag"],
     }),
   );
@@ -267,6 +273,35 @@ export function pubRoutes(deps: PubDeps): Hono {
       c.header("Vary", "Authorization");
     }
     return styleResponse(c, style);
+  });
+
+  /**
+   * A published layer's file (D-080): access is checked exactly as for its
+   * tiles (tokens, keys, `?map=`, public layers), then the client is sent to a
+   * short-lived pre-signed URL on the public storage host. The app handles no
+   * file bytes, and the address never goes stale across rebuilds.
+   */
+  pub.on(["GET", "HEAD"], "/layers/:slug/build.pmtiles", async (c) => {
+    const who = await caller(c);
+    if (who instanceof Response) return who;
+    const snapshot = await deps.catalog.current();
+    const layer = snapshot.layersBySlug.get(c.req.param("slug"));
+    const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
+    // Unknown, unreadable and not published look the same, as for tiles.
+    if (
+      !layer ||
+      !canReadLayer(who, layer, via, snapshot.mapsById) ||
+      layer.mode !== "published" ||
+      layer.build?.format !== "pmtiles"
+    ) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    const url = await deps.storage.presignGet(layer.build.storageKey, {
+      expiresIn: deps.signedUrlTtlSeconds ?? 300,
+    });
+    c.header("Cache-Control", "private, max-age=60");
+    if (!isPublicRead(layer, via)) c.header("Vary", "Authorization");
+    return c.redirect(url, 302);
   });
 
   /**

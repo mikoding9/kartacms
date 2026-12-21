@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { DatabaseError } from "pg";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
@@ -35,7 +35,7 @@ export interface LayerUpdate {
   visibility?: "public" | "private" | undefined;
   minZoom?: number | undefined;
   maxZoom?: number | undefined;
-  /** `published` is refused until published mode arrives (mode_not_available). */
+  /** `published` is refused: a layer is published by a build (use_publish, D-078). */
   mode?: "live" | "cached" | "published" | undefined;
   /** Seconds, MIN_CACHE_MAX_AGE..MAX_CACHE_MAX_AGE; may be set while live (D-074). */
   cacheMaxAgeSeconds?: number | undefined;
@@ -58,6 +58,54 @@ export interface LayerCacheStats {
   /** The newest tile_cache_purge job for this layer. */
   lastPurge: JobJson | null;
 }
+
+/** One build of a layer as the API returns it (D-078). */
+export interface BuildJson {
+  id: string;
+  format: "pmtiles" | "cog";
+  size: number;
+  minZoom: number;
+  maxZoom: number;
+  bounds: number[] | null;
+  jobId: string | null;
+  createdAt: Date;
+  supersededAt: Date | null;
+}
+
+/** A layer's builds, newest first, and the build job the panel should show. */
+export interface LayerBuilds {
+  builds: BuildJson[];
+  currentBuildId: string | null;
+  /**
+   * The newest vector_tile_build of the layer that is queued or running; else
+   * the newest one if it failed or was cancelled after the newest build; else null.
+   */
+  activeJob: JobJson | null;
+}
+
+/** The build list's length. */
+export const BUILD_LIST_LIMIT = 20;
+/** The highest maximum zoom an admin may choose for a build, and the default cap (D-078). */
+export const MAX_BUILD_ZOOM = 16;
+export const DEFAULT_BUILD_MAX_ZOOM = 14;
+
+/** The zoom range a build of this layer may have: min..max for the maximum zoom. */
+export function buildZoomLimits(layer: Pick<Layer, "minZoom" | "maxZoom">): {
+  min: number;
+  max: number;
+  default: number;
+} {
+  const max = Math.min(layer.maxZoom, MAX_BUILD_ZOOM);
+  return {
+    min: layer.minZoom,
+    max,
+    default: Math.max(layer.minZoom, Math.min(layer.maxZoom, DEFAULT_BUILD_MAX_ZOOM)),
+  };
+}
+
+/** Vector layers from a table or an upload can be published, like cached (D-077). */
+export const isPublishable = (layer: Pick<Layer, "kind" | "sourceType">): boolean =>
+  isCacheable(layer);
 
 /** Vector layers from a table or an upload can be cached (D-074). */
 export function isCacheable(layer: Pick<Layer, "kind" | "sourceType">): boolean {
@@ -86,6 +134,16 @@ export interface LayerRegistry {
    * the job, or the purge already queued that covers it (D-076).
    */
   emptyCache(id: string, userId?: string | null): Promise<JobRow>;
+  /**
+   * Starts a vector_tile_build of the layer (D-078), or returns the one already
+   * queued. `maxZoom` defaults to min(layer max zoom, 14).
+   */
+  publish(
+    id: string,
+    options?: { maxZoom?: number | undefined },
+    userId?: string | null,
+  ): Promise<JobRow>;
+  builds(id: string): Promise<LayerBuilds>;
 }
 
 /** Makes a URL-safe slug: lower case ASCII letters, digits and dashes. */
@@ -247,11 +305,11 @@ export function createLayerRegistry(
       if (changes.title !== undefined && !title) {
         throw new RegistryError(400, "invalid_title", "The title cannot be empty.");
       }
-      if (changes.mode === "published") {
+      if (changes.mode === "published" && current.mode !== "published") {
         throw new RegistryError(
           400,
-          "mode_not_available",
-          "Published mode is not available yet; choose live or cached.",
+          "use_publish",
+          "A layer is published by a build: use POST /api/layers/:id/publish.",
         );
       }
       if (changes.mode === "cached" && current.mode !== "cached" && !isCacheable(current)) {
@@ -279,6 +337,7 @@ export function createLayerRegistry(
       // The zoom range decides which tiles exist: a new revision, so caches miss (D-051).
       // The mode and the maximum age do not change tile contents (D-074).
       const altersTiles = minZoom !== current.minZoom || maxZoom !== current.maxZoom;
+      const leavesPublished = current.mode === "published" && mode !== "published";
       const { layer, purge } = await db.transaction(async (tx) => {
         const [layer] = await tx
           .update(schema.layers)
@@ -292,11 +351,23 @@ export function createLayerRegistry(
             maxZoom,
             mode,
             cacheMaxAgeSeconds,
+            // Leaving published mode drops the pointer in the same statement
+            // (the table's check ties them together); no revision bump (D-078).
+            ...(leavesPublished ? { currentBuildId: null } : {}),
             ...(altersTiles ? { revision: sql`${schema.layers.revision} + 1` } : {}),
           })
           .where(eq(schema.layers.id, id))
           .returning();
         if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        if (leavesPublished && current.currentBuildId) {
+          // Cleanup deletes the file after the grace period (D-081).
+          await tx
+            .update(schema.builds)
+            .set({ supersededAt: sql`now()` })
+            .where(
+              and(eq(schema.builds.id, current.currentBuildId), isNull(schema.builds.supersededAt)),
+            );
+        }
         await notifyCatalog(tx, { entity: "layer", id, action: "update" });
         // Old revisions of a cached layer, and every tile of a layer leaving
         // cached mode, only take space now: purge them (D-076).
@@ -313,6 +384,16 @@ export function createLayerRegistry(
 
     async remove(id, userId = null) {
       const layer = await get(id);
+      // The layer's builds outlive it (their layer_id becomes null), superseded
+      // now: cleanup removes the files only after the grace period from this
+      // moment, when no replica or signed URL can still reach them (D-081).
+      const deleteLayer = async (tx: Parameters<Parameters<Db["transaction"]>[0]>[0]) => {
+        await tx
+          .update(schema.builds)
+          .set({ supersededAt: sql`now()` })
+          .where(and(eq(schema.builds.layerId, id), isNull(schema.builds.supersededAt)));
+        await tx.delete(schema.layers).where(eq(schema.layers.id, id));
+      };
       // Only a table in the data schema is ever dropped; anything else keeps its table.
       const ownsTable =
         layer.sourceType === "upload" &&
@@ -321,7 +402,7 @@ export function createLayerRegistry(
       if (!ownsTable || layer.sourceTable === null) {
         // Removes kartaCMS's records only; the source table is never touched (rule 1).
         await db.transaction(async (tx) => {
-          await tx.delete(schema.layers).where(eq(schema.layers.id, id));
+          await deleteLayer(tx);
           await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
         });
         return;
@@ -331,7 +412,7 @@ export function createLayerRegistry(
       // transaction means the table is never orphaned without a job saying so.
       const table = layer.sourceTable;
       const job = await db.transaction(async (tx) => {
-        await tx.delete(schema.layers).where(eq(schema.layers.id, id));
+        await deleteLayer(tx);
         await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
         return options.jobs.record(tx, {
           type: "drop_uploaded_table",
@@ -407,6 +488,112 @@ export function createLayerRegistry(
       await get(id);
       const { job, created } = await db.transaction((tx) => recordPurge(tx, id, "all", userId));
       return created ? options.jobs.enqueue(job) : job;
+    },
+
+    async publish(id, publishOptions = {}, userId = null) {
+      const layer = await get(id);
+      if (!isPublishable(layer)) {
+        throw new RegistryError(
+          400,
+          "mode_not_supported",
+          "Only vector layers from a table or an upload can be published.",
+        );
+      }
+      const limits = buildZoomLimits(layer);
+      const maxZoom = publishOptions.maxZoom ?? limits.default;
+      if (!Number.isInteger(maxZoom) || maxZoom < limits.min || maxZoom > limits.max) {
+        throw new RegistryError(
+          400,
+          "invalid_max_zoom",
+          limits.min > limits.max
+            ? `This layer cannot be published: its minimum zoom is above ${MAX_BUILD_ZOOM}.`
+            : `The maximum zoom must be a whole number from ${limits.min} to ${limits.max}.`,
+        );
+      }
+      const { job, created } = await db.transaction(async (tx) => {
+        // Serialises publishes of the layer, so two at once record one job.
+        const [locked] = await tx
+          .select({ id: schema.layers.id })
+          .from(schema.layers)
+          .where(eq(schema.layers.id, id))
+          .for("update");
+        if (!locked) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        // A queued build will read the layer when it runs: return it (D-078).
+        // A running one does not block a new one; Hatchet runs them in turn.
+        const [queued] = await tx
+          .select()
+          .from(schema.jobs)
+          .where(
+            and(
+              eq(schema.jobs.type, "vector_tile_build"),
+              eq(schema.jobs.status, "queued"),
+              eq(schema.jobs.layerId, id),
+            ),
+          )
+          .orderBy(desc(schema.jobs.createdAt))
+          .limit(1);
+        if (queued) return { job: queued, created: false };
+        const job = await options.jobs.record(tx, {
+          type: "vector_tile_build",
+          payload: { layer_id: id, max_zoom: maxZoom },
+          layerId: id,
+          createdBy: userId,
+        });
+        return { job, created: true };
+      });
+      // After commit (D-061). A failure is recorded on the job, which can be retried.
+      return created ? options.jobs.enqueue(job) : job;
+    },
+
+    async builds(id) {
+      const layer = await get(id);
+      const rows = await db
+        .select()
+        .from(schema.builds)
+        .where(eq(schema.builds.layerId, id))
+        .orderBy(desc(schema.builds.createdAt), desc(schema.builds.id))
+        .limit(BUILD_LIST_LIMIT);
+      const buildJobs = and(eq(schema.jobs.type, "vector_tile_build"), eq(schema.jobs.layerId, id));
+      const [running] = await db
+        .select()
+        .from(schema.jobs)
+        .where(and(buildJobs, inArray(schema.jobs.status, ["queued", "running"])))
+        .orderBy(desc(schema.jobs.createdAt), desc(schema.jobs.id))
+        .limit(1);
+      let activeJob: JobRow | undefined = running;
+      if (!activeJob) {
+        const [newest] = await db
+          .select()
+          .from(schema.jobs)
+          .where(buildJobs)
+          .orderBy(desc(schema.jobs.createdAt), desc(schema.jobs.id))
+          .limit(1);
+        const newestBuild = rows[0];
+        const ended = newest ? (newest.finishedAt ?? newest.createdAt) : undefined;
+        if (
+          newest &&
+          ended &&
+          (newest.status === "failed" || newest.status === "cancelled") &&
+          (!newestBuild || ended > newestBuild.createdAt)
+        ) {
+          activeJob = newest;
+        }
+      }
+      return {
+        builds: rows.map((b) => ({
+          id: b.id,
+          format: b.format,
+          size: b.size,
+          minZoom: b.minZoom,
+          maxZoom: b.maxZoom,
+          bounds: b.bounds,
+          jobId: b.jobId,
+          createdAt: b.createdAt,
+          supersededAt: b.supersededAt,
+        })),
+        currentBuildId: layer.currentBuildId,
+        activeJob: activeJob ? jobToJson(activeJob) : null,
+      };
     },
   };
 }

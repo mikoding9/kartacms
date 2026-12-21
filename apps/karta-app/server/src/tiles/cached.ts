@@ -1,7 +1,7 @@
 /**
- * The tile path behind `/ogc`: mode 1 (live) and mode 2 (cached) of
- * docs/architecture/04-tile-request-flow.md, chosen by the layer's mode in the
- * catalog cache (D-014, D-074).
+ * The tile path behind `/ogc`: mode 1 (live), mode 2 (cached) and mode 3
+ * (published, src/tiles/pmtiles.ts) of docs/architecture/04-tile-request-flow.md,
+ * chosen by the layer's mode in the catalog cache (D-014, D-074, D-079).
  *
  * A cached tile costs one statement (rule 2, D-044): `lookupSql` reads the
  * layer's mode, revision and maximum age together with the tile stored at
@@ -25,6 +25,7 @@ import type { CachedLayer } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
 import { ifNoneMatchTags, matchesIfNoneMatch, tileEtag } from "./etag.js";
 import { type LiveTileOptions, liveTileSql } from "./live.js";
+import { type PmtilesReader, publishedTiles } from "./pmtiles.js";
 import type { TileCacheStatus, TileEngine, TileService } from "./types.js";
 
 /** SQLSTATE of a cancelled statement, which includes statement_timeout. */
@@ -128,12 +129,15 @@ export function liveTileService(engine: TileEngine): TileService {
 
 export interface TileServiceOptions extends LiveTileOptions {
   log?: ((message: string) => void) | undefined;
+  /** Reads published builds (src/tiles/pmtiles.ts); without it published layers answer 404. */
+  pmtiles?: PmtilesReader | undefined;
 }
 
 /**
  * The tile service of `karta-app`: live layers through `engine`, cached
- * layers through `karta.tile_cache`. `engine` must render the same bytes as
- * `liveTileSql` with the same options.
+ * layers through `karta.tile_cache`, published layers through
+ * `options.pmtiles`. `engine` must render the same bytes as `liveTileSql`
+ * with the same options.
  */
 export function createTileService(
   db: Db,
@@ -142,6 +146,7 @@ export function createTileService(
 ): TileService {
   const log = options.log ?? ((m: string) => console.warn(`[karta-app] ${m}`));
   const live = liveTileService(engine);
+  const published = options.pmtiles ? publishedTiles(options.pmtiles) : undefined;
   // One message per kind of failure, not one per tile.
   const warned = new Set<string>();
   const warnOnce = (kind: string, message: string) => {
@@ -182,7 +187,11 @@ export function createTileService(
   }
 
   return {
-    async tile(layer, z, x, y, ifNoneMatch) {
+    async tile(layer, z, x, y, ifNoneMatch, acceptEncoding) {
+      // Mode 3: the current build, from the catalog; no database round trip (D-079).
+      if (layer.mode === "published") {
+        return published?.(layer, z, x, y, ifNoneMatch, acceptEncoding);
+      }
       if (layer.mode !== "cached") return live.tile(layer, z, x, y, ifNoneMatch);
       const tags = ifNoneMatchTags(ifNoneMatch);
 

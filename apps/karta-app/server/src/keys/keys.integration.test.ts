@@ -97,7 +97,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
         ogcBaseUrl: `${APP}/ogc`,
         pubBaseUrl: `${APP}/pub`,
         glyphs: noBundledGlyphs,
-        storage: { get: async () => null },
+        storage: { get: async () => null, presignGet: async () => "" },
       },
       ogc: {
         catalog: cache,

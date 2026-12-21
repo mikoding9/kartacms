@@ -496,7 +496,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         ogcBaseUrl: `${APP}/ogc`,
         pubBaseUrl: `${APP}/pub`,
         glyphs: noBundledGlyphs,
-        storage: { get: async () => null },
+        storage: { get: async () => null, presignGet: async () => "" },
       },
       ogc: {
         catalog: cache,

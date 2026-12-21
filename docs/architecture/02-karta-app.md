@@ -80,10 +80,10 @@ Registering a PostGIS table (`POST /api/layers`) reads only the system catalogs 
 
 ## Layer modes and the tile cache (D-074 to D-076)
 
-Milestone 6 offers two modes: `live` and `cached`. `published` exists in the enum but is refused for now.
+Milestone 6 offers two modes: `live` and `cached`. Milestone 7 adds `published` (see below).
 
 - `PATCH /api/layers/:id` also takes `mode` (`live`, `cached`, `published`) and `cacheMaxAgeSeconds`, admin only like every layer change. The layer JSON carries both.
-  - `published` answers `mode_not_available` (400). `cached` on a layer that is not a vector layer from a table or an upload answers `mode_not_supported` (400).
+  - `published` answers `use_publish` (400) unless the layer is already published: a build publishes a layer (D-078). `cached` on a layer that is not a vector layer from a table or an upload answers `mode_not_supported` (400).
   - The maximum age is whole seconds from 60 to 2,592,000 (30 days), else `invalid_cache_max_age` (400). Switching to cached keeps the stored maximum age, or sets 1 hour. A maximum age may be set while live; it is kept for later.
   - Neither the mode nor the maximum age bumps the revision: tile contents do not change. A zoom change still does.
 - `GET /api/layers/:id/cache` (admins only, reads included) answers `{ cache: { tiles, bytes, currentTiles, oldest, newest, lastPurge } }`. It is counted from `karta.tile_cache` when asked, under `statement_timeout`; nothing is counted per tile request. `tiles`, `bytes`, `oldest` and `newest` cover every row of the layer; `currentTiles` counts the fresh rows at the current revision (0 when not cached). `lastPurge` is the newest `tile_cache_purge` job of the layer, or null.
@@ -93,6 +93,31 @@ Milestone 6 offers two modes: `live` and `cached`. `published` exists in the enu
   - If the database says the layer is no longer cached (the catalog lagged), the tile is rendered live and not stored. If the layer is gone, the answer is 404.
   - If only storing fails (a role without the grant, say), the tile is rendered alone and served, and the failure is logged once. Render errors are not hidden.
   - Responses for cached layers carry `X-Karta-Cache: hit | miss | stale` on 200, 204 and 304; live tiles carry none. `/ogc` exposes the header through CORS. `Cache-Control` stays `no-cache`.
+
+## Published mode (D-077 to D-081)
+
+A layer is published by a successful `vector_tile_build` job: the worker builds a PMTiles file with tippecanoe and, in the transaction that completes the job, inserts the `builds` row, points `layers.current_build_id` at it, sets `mode = 'published'`, supersedes the previous build and notifies the catalog. A failed or cancelled build changes nothing.
+
+- **Publish**: `POST /api/layers/:id/publish` (admins), body `{ maxZoom? }` or empty. Answers 202 `{ job }`.
+  - Only vector layers from a table or an upload: else `mode_not_supported` (400).
+  - The maximum zoom defaults to `min(layer.maxZoom, 14)` and must be a whole number with `layer.minZoom <= maxZoom <= min(layer.maxZoom, 16)`: else `invalid_max_zoom` (400). The minimum zoom is the layer's.
+  - A `vector_tile_build` of the layer that is still queued is returned instead of a new one; a running one does not block a new one (Hatchet runs one build per layer at a time). The check runs under a lock on the layer row, so two publishes at once record one job. The job is recorded with `layerId` and `createdBy`, and enqueued after commit.
+  - Rebuild is the same call.
+- **Builds**: `GET /api/layers/:id/builds` (admins only, like the cache statistics) answers `{ builds, currentBuildId, activeJob }`.
+  - `builds`: newest first, at most 20, each `{ id, format, size, minZoom, maxZoom, bounds, jobId, createdAt, supersededAt }`.
+  - `activeJob`: the newest `vector_tile_build` of the layer that is queued or running; else the newest one if it failed or was cancelled after the newest build was made (so its error can be shown); else null.
+- **Leaving published**: `PATCH` with `mode: "live"` or `"cached"` clears `current_build_id`, sets the mode and sets `superseded_at` on the old build, in one transaction. No revision bump. Cached gets its usual maximum age. The worker's cleanup deletes the file after the grace period (D-081).
+- The refresh action still bumps the revision but changes no published tiles. Deleting a layer cascades to its build rows; cleanup removes the files.
+- **Catalog**: each published layer carries its current build, `{ id, storageKey, format, minZoom, maxZoom, bounds }` (`CachedLayer.build`), loaded with the layers through the pointer. The worker's NOTIFY reloads it like any other catalog change.
+- **Tile path** (`src/tiles/pmtiles.ts`): the tile service sends published layers to a small PMTiles v3 reader over the storage module. It reads the header and root directory in one range read of the first 16 KiB, leaf directories and tiles by further range reads, and keeps headers and decoded directories in an LRU keyed by build id and bounded by `KARTA_PMTILES_CACHE_BYTES`; tile bytes are not cached. Nothing per tile touches the database (rule 2).
+  - ETag `W/"<build id>-<tile id>"`; a matching `If-None-Match` is answered 304 without reading storage.
+  - Gzipped tiles (tippecanoe's default) are sent as stored with `Content-Encoding: gzip` when `Accept-Encoding` accepts gzip, and gunzipped otherwise (also when the header is absent).
+  - `Cache-Control` as for the other modes (`no-cache`), `Vary` adds `Accept-Encoding`. `X-Karta-Build: <build id>` replaces `X-Karta-Cache`; `/ogc` exposes it through CORS.
+  - A tile absent from the archive inside its zooms: 204. Outside the build's zoom range: 404. Published without a build in the catalog: 404.
+- **TileJSON, tileset metadata and assembled styles**: a published layer's `minzoom`, `maxzoom` and `bounds` come from its build, so clients overzoom past it. Tile URLs stay the `/ogc` URLs (D-079).
+- **File redirect**: `GET` and `HEAD /pub/layers/:slug/build.pmtiles` check access exactly as the tile route (tokens, keys, `?map=`, public layers; 401 for a bad credential), then answer 302 to a pre-signed GET URL for the public storage host, valid `KARTA_SIGNED_URL_TTL_SECONDS` (300 s by default, 60 to 3600), with `Cache-Control: private, max-age=60`. Unknown, unreadable or not published: 404. `/pub` CORS allows the `Range` header (D-080).
+- Settings: `KARTA_SIGNED_URL_TTL_SECONDS` and `KARTA_PMTILES_CACHE_BYTES` (64 MiB by default, at least 1 MiB).
+- Jobs: `vector_tile_build` is a normal job (listed, retried and cancelled like an ingest). `cleanup` is a maintenance job, hidden by default like the purge; retrying it answers 409 `not_retryable`.
 
 ## Uploads and jobs
 

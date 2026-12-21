@@ -110,4 +110,26 @@ describe("loadConfig", () => {
     expect(tiles.hatchet).toBeUndefined();
     expect(loadConfig({ ...base, KARTA_SERVER_ROLE: "tiles" }).hatchet).toBeUndefined();
   });
+
+  it("reads the published-mode settings (D-079, D-080)", () => {
+    const config = loadConfig(base);
+    expect(config.signedUrlTtlSeconds).toBe(300);
+    expect(config.pmtilesCacheBytes).toBe(64 * 1024 ** 2);
+    const set = loadConfig({
+      ...base,
+      KARTA_SIGNED_URL_TTL_SECONDS: "600",
+      KARTA_PMTILES_CACHE_BYTES: "1048576",
+    });
+    expect(set.signedUrlTtlSeconds).toBe(600);
+    expect(set.pmtilesCacheBytes).toBe(1048576);
+    expect(() => loadConfig({ ...base, KARTA_SIGNED_URL_TTL_SECONDS: "30" })).toThrow(
+      /KARTA_SIGNED_URL_TTL_SECONDS/,
+    );
+    expect(() => loadConfig({ ...base, KARTA_SIGNED_URL_TTL_SECONDS: "7200" })).toThrow(
+      /KARTA_SIGNED_URL_TTL_SECONDS/,
+    );
+    expect(() => loadConfig({ ...base, KARTA_PMTILES_CACHE_BYTES: "1000" })).toThrow(
+      /KARTA_PMTILES_CACHE_BYTES/,
+    );
+  });
 });

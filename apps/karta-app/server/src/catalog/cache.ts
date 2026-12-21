@@ -11,7 +11,25 @@ import { CATALOG_CHANNEL } from "./notify.js";
  * purpose: where correctness depends on it, it is read in the same SQL
  * statement as the tile (D-044), never from this cache.
  */
-export type CachedLayer = Omit<typeof schema.layers.$inferSelect, "revision">;
+export type CachedLayer = Omit<typeof schema.layers.$inferSelect, "revision"> & {
+  /**
+   * A published layer's current build (D-078, D-079), from the same load: the
+   * tile path reads the file without a lookup. Absent for other modes.
+   */
+  build?: CachedBuild | undefined;
+};
+
+/** The build a published layer serves (D-079). */
+export interface CachedBuild {
+  id: string;
+  /** Relative to the storage prefix: builds/<layer id>/<build id>.pmtiles. */
+  storageKey: string;
+  format: "pmtiles" | "cog";
+  minZoom: number;
+  maxZoom: number;
+  /** [west, south, east, north] in WGS84, from the file's header; null if unknown. */
+  bounds: [number, number, number, number] | null;
+}
 
 /** One stored style of a layer (D-062). */
 export interface CachedStyle {
@@ -95,14 +113,41 @@ export interface CatalogSnapshot {
   apiKeysByHash: ReadonlyMap<string, CachedApiKey>;
 }
 
+/** Four finite numbers, else null. */
+function buildBounds(value: number[] | null): CachedBuild["bounds"] {
+  if (value?.length !== 4 || !value.every(Number.isFinite)) return null;
+  const [w = 0, s = 0, e = 0, n = 0] = value;
+  return [w, s, e, n];
+}
+
 /** Reads the whole catalog. It is small: one row per layer, role and map. */
 export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
   const { revision: _, ...columns } = getTableColumns(schema.layers);
-  const rows = await db
+  const layerRows = await db
     .select(columns)
     .from(schema.layers)
     // Only vector layers from tables are served in Milestone 1.
     .where(eq(schema.layers.kind, "vector"));
+  // Each published layer's current build, joined through its pointer (D-079).
+  const buildRows = await db
+    .select({
+      id: schema.builds.id,
+      storageKey: schema.builds.storageKey,
+      format: schema.builds.format,
+      minZoom: schema.builds.minZoom,
+      maxZoom: schema.builds.maxZoom,
+      bounds: schema.builds.bounds,
+    })
+    .from(schema.builds)
+    .innerJoin(schema.layers, eq(schema.layers.currentBuildId, schema.builds.id))
+    .where(eq(schema.layers.kind, "vector"));
+  const buildsById = new Map<string, CachedBuild>(
+    buildRows.map((b) => [b.id, { ...b, bounds: buildBounds(b.bounds) }]),
+  );
+  const rows: CachedLayer[] = layerRows.map((l) => {
+    const build = l.currentBuildId ? buildsById.get(l.currentBuildId) : undefined;
+    return build ? { ...l, build } : l;
+  });
   const styles = await db
     .select({
       id: schema.styles.id,

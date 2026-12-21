@@ -67,7 +67,10 @@ export type TileCacheStatus = "hit" | "miss" | "stale";
 
 /** One tile as the `/ogc` tile route answers it. */
 export interface TileResult {
-  /** Strong ETag, a hash of the tile bytes (D-042). */
+  /**
+   * Strong ETag, a hash of the tile bytes (D-042); for a published layer a
+   * weak one from the build and the tile id (D-079).
+   */
   etag: string;
   /** The request's If-None-Match matched: answer 304. `bytes` is then empty. */
   notModified: boolean;
@@ -75,16 +78,21 @@ export interface TileResult {
   bytes: Uint8Array;
   /** Cached layers only: hit, miss or stale (`X-Karta-Cache`). */
   cache?: TileCacheStatus | undefined;
+  /** Published layers only: the build the tile came from (`X-Karta-Build`). */
+  build?: string | undefined;
+  /** `bytes` are gzip-compressed as stored in the build (D-079). */
+  contentEncoding?: "gzip" | undefined;
 }
 
 /**
- * The tile path behind `/ogc` (src/tiles/cached.ts): renders live or serves
- * from the tile cache, by the layer's mode.
+ * The tile path behind `/ogc` (src/tiles/cached.ts): renders live, serves
+ * from the tile cache or reads the published build, by the layer's mode.
  */
 export interface TileService {
   /**
    * The tile, or undefined when the layer no longer exists (the catalog
-   * lagged behind a delete). `ifNoneMatch` is the request's header as sent.
+   * lagged behind a delete) or is published without a build. `ifNoneMatch`
+   * and `acceptEncoding` are the request's headers as sent.
    */
   tile(
     layer: CachedLayer,
@@ -92,6 +100,7 @@ export interface TileService {
     x: number,
     y: number,
     ifNoneMatch?: string | undefined,
+    acceptEncoding?: string | undefined,
   ): Promise<TileResult | undefined>;
 }
 

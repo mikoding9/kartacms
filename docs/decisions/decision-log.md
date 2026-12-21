@@ -567,7 +567,8 @@ Reason: one way to reach files keeps the bucket private and the storage settings
 <a id="d-081"></a>
 **D-081. Superseded and orphaned builds are removed by a scheduled cleanup. Extends [D-052](#d-052).**
 - The worker's `cleanup` task runs on `KARTA_CLEANUP_CRON` (hourly by default). It deletes a superseded build's file, then its row, once the build is older than `KARTA_BUILD_GRACE_PERIOD` (24 hours by default).
-- It also deletes files under `builds/` that have no row (a build that failed, was cancelled or crashed, or a deleted layer's builds), once they are older than the grace period.
+- A deleted layer's builds keep their rows, with `layer_id` set to null and superseded at the deletion, so their files also wait the full grace period from that moment.
+- It also deletes files under `builds/` that have no row (a build that failed, was cancelled or crashed), once they are older than the grace period.
 - The worker refuses to start if the grace period is shorter than the catalog-cache TTL or the signed-URL lifetime.
 - Each run is a maintenance job, like the tile-cache purge.
 
