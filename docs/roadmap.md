@@ -92,12 +92,21 @@ Admins invite users and grant roles read on layers, whole or by a row rule compi
 5. Admin panel: Access › Users and Roles, Layer detail › Permissions, the confirmation dialogs, Account, and the non-admin views.
 6. CI and the prod smoke test cover a non-admin user and a row rule.
 
+## Milestone 9: the data service and OGC API Features
+
+A read-only data service behind OGC API Features on `/ogc` and the item API on `/api`, with the same access rules as tiles, row rules included, and a data table in the admin panel (D-087 to D-090).
+
+1. The feature id column and the time attribute on layers.
+2. The data service: one SQL statement per page, keyset paging, bbox, datetime, attribute filters, CRS, row rules.
+3. OGC API Features (Part 1 Core, GeoJSON, OpenAPI; Part 2 CRS; Part 3 Queryables), with its conformance suite.
+4. The item API and the Data tab on Layer detail.
+5. CI and the prod smoke test cover features.
+
 ## Then, in rough order
 
 - Raster layers: raster upload and processing, COG, published COG (D-077).
 - Remote layers and the optional proxy.
 - Exports.
-- OGC API Features, with its conformance suite in CI.
 
 ## After version 1
 

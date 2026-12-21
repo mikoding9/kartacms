@@ -627,3 +627,44 @@ Reason: sharing widens access, so only admins do it; reading and composing withi
 - Switching back to live restores nothing.
 
 Reason: the safe direction for an interrupted change is less access.
+
+## Decisions from the Milestone 9 plan
+
+<a id="d-087"></a>
+**D-087. One read-only data service behind OGC API Features and the item API. Extends [D-051](#d-051).**
+- OGC API Features on `/ogc` and the item API on `/api` are two URL shapes over one data service.
+- Features always come from the layer's source table, in every mode. A cached or published layer's features can be newer than its tiles.
+- Access is decided exactly as for tiles (`layerAccess`): the same credentials, `?map=` ([D-071](#d-071)), and row rules compiled into the query ([D-084](#d-084)). A public map or a map key reads its layers' features whole, because tiles already carry the same attributes and geometry.
+- One SQL statement per page, built like the tile SQL: identifiers quoted, values bound, the bounding-box filter in the table's own SRID, and the response JSON built in PostgreSQL. `statement_timeout` bounds it.
+- Full geometries, not simplified, with coordinates rounded to 7 decimals in degrees and 3 in metres. Properties use PostgreSQL's own JSON conversion. `bigint` and `numeric` stay numbers; JavaScript clients lose precision past 2^53.
+
+Reason: one service keeps the panel, the API and the map telling the same story about who sees which rows.
+
+<a id="d-088"></a>
+**D-088. Which parts of OGC API Features version 1 serves.**
+- Part 1: Core, GeoJSON and OpenAPI 3.0. No HTML: the admin panel and the viewer are the human front end.
+- Part 2: CRS. CRS84 is the default. EPSG:4326 is offered in latitude/longitude axis order, plus EPSG:3857 and the layer's storage CRS. More can be added with `KARTA_FEATURES_EXTRA_CRS`, checked against `spatial_ref_sys` at startup. `bbox-crs` accepts the same list.
+- Part 3: Queryables, and Queryables as Query Parameters (equality on attributes, `?name=value`). CQL2 filtering comes after version 1.
+- `limit` defaults to 10 and is at most 10,000 (`KARTA_FEATURES_MAX_LIMIT`); a larger value is cut to the maximum. `numberMatched` is left out, because counting on every page is costly. Unknown query parameters get 400.
+- `datetime` filters on the layer's optional time attribute (a date or timestamp column chosen by an admin), which also gives the temporal extent. Without one, `datetime` matches every feature.
+- The OGC API Features Part 1 conformance suite runs with the same headless runner as the Tiles suite.
+
+Reason: these are the classes QGIS and common clients use. CQL2 is a language of its own, and row rules already cover what the panel needs.
+
+<a id="d-089"></a>
+**D-089. Feature ids and paging.**
+- A layer's feature id is its single-column primary key, unless an admin picks another column: integer, text or uuid, not null, with a unique index of its own. That is checked when the column is saved.
+- A layer without a feature id can be listed and paged through, but `/items/{featureId}` answers 404 and its features carry no `id`. The panel says why. `ctid` is never used: it is not stable.
+- Paging is by keyset on the feature id, with an opaque cursor in `next` and `prev` links, so deep pages stay fast. A layer without a feature id pages by offset, capped at 100,000.
+- There is no `sortby` in version 1.
+
+Reason: offset paging degrades with depth, and an id that can change between requests would break links.
+
+<a id="d-090"></a>
+**D-090. The data table in the admin panel.**
+- Layer detail has a Data tab, served by the item API (`/api/layers/:id/items`) with the session. Rows hold the registered attributes, with the geometry summarised as its type and a bounding box to zoom to; maps keep using tiles.
+- Paging uses the same cursor. Filters are equality and contains, per column. Columns cannot be sorted, because a sort on an unindexed column scans the whole table.
+- Counts are PostgreSQL's estimate ("about N rows"); an exact count runs only on request.
+- Non-admins see the Data tab on the layers they can read, with their row rules applied, and a note that says so.
+
+Reason: the panel needs to show the data behind a layer, and must not offer views that fall over on large tables.
