@@ -728,3 +728,49 @@ Reason: remote layers are the first rasters, and maps need them now.
 - Without the proxy, kartaCMS controls only where the layer is listed: in which styles and maps it appears. Anyone with the remote URL can still read the remote server. The permission screens say so for unproxied layers.
 
 Reason: kartaCMS can only guard what passes through it.
+
+## Decisions from the Milestone 11 plan
+
+<a id="d-097"></a>
+**D-097. Exports: one layer to one download file, made by the worker. Refines [D-019](#d-019) and [D-022](#d-022).**
+- An export reads the layer's source table (the user's table or the `karta_data` one) whatever the layer's mode, like OGC API Features ([D-087](#d-087)). It is a snapshot of the table when the job ran, and records the layer's revision.
+- Formats: GeoPackage (the default), GeoJSON, CSV (points as `x`, `y`; other geometry as `wkt`), Shapefile (zipped; one per geometry type when the column allows several; over 2 GB refused), FlatGeobuf and KML. GeoJSON and KML are always WGS84.
+- Coordinate systems: WGS84, Web Mercator, the layer's own, `KARTA_FEATURES_EXTRA_CRS`, or another EPSG code that PostGIS and GDAL both know. PostGIS reprojects in the `SELECT`; `ogr2ogr` only writes.
+- An export can be narrowed to an area, to rows (the Data tab's filters) and to a subset of the registered attributes. The feature id is always kept.
+- GeoPackage files carry the layer's title, description and attribution. Files are named `<layer slug>-<date>.<ext>`.
+- Remote layers cannot be exported. Several layers in one file (a whole map) may come later on the same task.
+
+Reason: one task, one GDAL tool, every common format; the source table is the only full copy of the data.
+
+<a id="d-098"></a>
+**D-098. Row rules and export filters reach the worker as JSON rules, never as SQL. Extends [D-084](#d-084) and rule 9.**
+- The export job's payload carries the requester's read rule, resolved when the export is created, and the export's own filters, written in the row-rule language: an area becomes `intersects`, and the Data tab's filters become `eq` and `contains`.
+- The worker compiles them with its own compiler (`karta_worker/rules.py`): quoted identifiers and parameters only.
+- Shared fixtures in `packages/schemas/rules/fixtures/` give rules and the rows each must match. The TypeScript and Python compilers both run them against PostgreSQL, so the two stay in step.
+
+Reason: SQL in a job payload would be a door for injection; one rule language keeps one meaning on both sides.
+
+<a id="d-099"></a>
+**D-099. Who may export. Extends [D-083](#d-083) and [D-085](#d-085).**
+- `permission_action` gains `export`, next to `read`. A role's export permission needs its read permission, and carries no rule of its own: the role's read row rule applies to its exports too. An export is made for one user, so row rules hold in every mode.
+- Admins export every exportable layer. Any signed-in user may export a public layer.
+- There are no anonymous exports in version 1. Public maps, map keys and personal API keys do not grant export.
+
+Reason: exporting is reading in bulk, so it follows the reader's rights, and it is granted separately because a copy leaves kartaCMS.
+
+<a id="d-100"></a>
+**D-100. Export files: storage, download, expiry and limits. Extends [D-015](#d-015) and [D-081](#d-081).**
+- Each export has an `exports` row and a new, never reused storage key, `exports/<export id>/<filename>` (rule 7).
+- `GET /api/exports/:id/download` checks that the caller made the export or is an admin, and that they may still export the layer. It then redirects to a signed URL that names the file.
+- An export is kept for `KARTA_EXPORT_TTL_HOURS` (168 by default, at least 1, and never shorter than the signed-URL lifetime). The scheduled `cleanup` deletes an expired file and then its row. Deleting an export, its layer or its user ends downloads at once; cleanup then deletes the file.
+- Limits: `KARTA_EXPORT_MAX_FEATURES` (1,000,000), `KARTA_EXPORT_TIMEOUT_SECONDS` (3,600), `KARTA_EXPORT_MAX_BYTES` (2 GiB), 3 unfinished exports per user, and at most `KARTA_EXPORT_CONCURRENCY` (2) running on the worker.
+- Users see their own exports, with status and progress, on My exports, and may cancel them. Admins see everyone's. The Jobs page stays admin-only.
+
+Reason: files leave on short-lived links, and never outlive the rights that made them.
+
+<a id="d-101"></a>
+**D-101. Admins can download the original file of an uploaded layer.**
+- The original upload, kept by [D-060](#d-060), is offered on the layer page through a signed URL with its own filename.
+- It is not an export: there is no job and no permission action, and only admins can do it, because the file may hold attributes that were never registered.
+
+Reason: the original is often what people want back, and it is already stored.

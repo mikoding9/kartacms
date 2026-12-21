@@ -20,7 +20,7 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 |---|---|
 | `users`, `sessions`, `accounts`, `verifications` | Managed by better-auth (D-045); the exact table set follows its schema and plugins. `users` adds kartaCMS's own columns: role_id → roles, status |
 | `roles` | id, name, is_admin |
-| `permissions` | id, role_id → roles (non-admin roles), layer_id → layers, action (read; export arrives with exports, write is reserved, D-051, D-083), row_filter (JSONB in the row-rule language of D-084, live mode only, never on a public layer); one per role, layer and action |
+| `permissions` | id, role_id → roles (non-admin roles), layer_id → layers, action (read, or export, which needs read and uses the read rule (D-099); write is reserved, D-051, D-083), row_filter (JSONB in the row-rule language of D-084, live mode only, never on a public layer); one per role, layer and action |
 | `invitations` | id, user_id → users, kind (invite, reset), token_hash (SHA-256), expires_at, used_at, created_by → users. One-time links an admin hands over (D-082) |
 | `api_keys` | id, name, kind (map, personal), map_id → maps (map keys), user_id → users (who made it; a personal key reads as this user), prefix, key_hash (SHA-256 of the whole key), expires_at, revoked_at. kartaCMS's own table, resolved from the catalog cache (D-072) |
 
@@ -85,7 +85,7 @@ The layer preview uses the same assembly with the default basemap and one layer.
 |---|---|
 | `jobs` | id, type, status (queued, running, succeeded, failed, cancelled), progress, layer_id → layers (optional), upload_id → uploads (optional), payload and result (JSONB), error, attempts, hatchet_run_id, created_by → users, created, started and finished times. The row is inserted before the job is enqueued (D-061) |
 | `uploads` | id, storage_key, filename, size, content type, status (pending, uploaded, processing, done, failed, aborted), multipart upload id, uploaded_by → users, created time. The original file is kept after ingest (D-060) |
-| `exports` | id, layer_id → layers, format, storage_key, expires_at |
+| `exports` | id, layer_id → layers (set null on delete), job_id → jobs, requested_by → users (set null on delete), format, crs, filters (a row rule, JSONB), attributes, layer_revision, storage_key (new for every export), filename, size_bytes, feature_count, expires_at, created_at (D-097, D-100) |
 | `tile_cache` (unlogged) | layer_id, revision, z, x, y (together the key), tile (bytes), etag (hash of the bytes), created_at. No foreign key to `layers` (D-075): the purge removes a deleted layer's tiles |
 
 The tile cache is unlogged because tiles can always be regenerated. It is emptied after a crash, which is acceptable for a cache. drizzle-kit cannot declare an unlogged table, so it is created in a hand-written SQL migration. A tile older than its layer's `cache_max_age_seconds` is rebuilt on its next request. A cached layer must have one, from 60 seconds to 30 days (D-074). The table has no size limit (D-075).

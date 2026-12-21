@@ -112,10 +112,19 @@ Register raster XYZ, WMS, vector tile, TileJSON and PMTiles sources as layers; s
 4. Admin panel: Add layer › Remote, the proxy settings, the raster style editor, raster and remote layers in maps and the viewer.
 5. CI and the prod smoke test cover remote layers and the proxy against a stub upstream.
 
+## Milestone 11: exports
+
+A layer to a download file, in a format and coordinate system the user picks, narrowed by area, rows and attributes, made by the worker and fetched through a signed URL (D-097 to D-101).
+
+1. `exports`, the `export` permission action, the export job schema, and shared row-rule fixtures.
+2. The worker's row-rule compiler and `export` task; cleanup of expired exports.
+3. The export API, permissions and limits; the original-upload download.
+4. Admin panel: the Export dialog, My exports, the Export column on permissions.
+5. CI and the prod smoke test cover exports.
+
 ## Then, in rough order
 
 - Raster layers: raster upload and processing, COG, published COG (D-077).
-- Exports.
 
 ## After version 1
 
