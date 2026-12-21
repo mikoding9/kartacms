@@ -14,6 +14,13 @@
 #                         are checked, and the layer is deleted again.
 #   KARTA_STORAGE_BUCKET  The bucket (default karta).
 #   SMOKE_READY_TIMEOUT   Seconds to wait for {app}/api/health (default 60).
+#   SMOKE_UPLOAD          `single` (default), `multipart`, `both` or `none`: upload
+#                         a generated GeoJSON straight to storage, wait for the
+#                         ingest job, fetch a tile of the new layer with a tile
+#                         token, delete the layer and wait for its table to be
+#                         dropped (M2). `multipart` uploads a file just over the
+#                         multipart threshold (about 70 MiB).
+#   SMOKE_JOB_TIMEOUT     Seconds to wait for each job (default 180).
 #
 # Prints one line per check (`ok`, `FAIL`, or `info` for what is only reported).
 # Exit status: 0 when every check passed, 1 otherwise, 2 on a usage error.
@@ -32,6 +39,9 @@ storage="${2%/}"
 [[ -n "${KARTA_ADMIN_PASSWORD:-}" ]] || die "set KARTA_ADMIN_PASSWORD"
 bucket="${KARTA_STORAGE_BUCKET:-karta}"
 smoke_table="${SMOKE_TABLE:-}"
+smoke_upload="${SMOKE_UPLOAD:-single}"
+job_timeout="${SMOKE_JOB_TIMEOUT:-180}"
+case "$smoke_upload" in single | multipart | both | none) ;; *) die "SMOKE_UPLOAD must be single, multipart, both or none" ;; esac
 ready_timeout="${SMOKE_READY_TIMEOUT:-60}"
 if [[ -n "$smoke_table" && "$smoke_table" != *.* ]]; then
   die "SMOKE_TABLE must be schema.table, not '$smoke_table'"
@@ -106,6 +116,7 @@ why() {
 
 layer_id=""
 layer_deleted=false
+upload_layers=() # layers made by the upload checks, deleted at the end if still there
 signed_in=false
 cleanup() {
   if [[ -n "$layer_id" && "$layer_deleted" != true ]]; then
@@ -114,6 +125,12 @@ cleanup() {
       "$app/api/layers/$layer_id" || true
     echo "info  cleanup: attempted to delete the smoke-test layer"
   fi
+  for id in "${upload_layers[@]+"${upload_layers[@]}"}"; do
+    [[ -n "$id" ]] || continue
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/layers/$id" || true
+    echo "info  cleanup: attempted to delete upload layer $id"
+  done
   if [[ "$signed_in" == true ]]; then
     curl -sS -o /dev/null -X POST -b "$jar" -c "$jar" -H "Origin: $app" \
       -H 'Content-Type: application/json' -d '{}' --max-time 20 \
@@ -407,6 +424,175 @@ if [[ "$code" =~ ^4 && -n "$s3_code" ]]; then
   ok "storage: anonymous GET / is an S3 error ($code $s3_code)"
 else
   fail "storage: anonymous GET / (HTTP $code, not an S3 XML error)"
+fi
+
+# --- 7. Upload a file, end to end (M2) -----------------------------------------------
+# wait_job ID: polls /api/jobs/ID until it is succeeded or failed (or the timeout);
+# prints the final status. The last response body stays in $body.
+wait_job() {
+  local id="$1" started=$SECONDS status=""
+  while ((SECONDS - started < job_timeout)); do
+    if [[ "$(req GET "$app/api/jobs/$id" -b "$jar")" == 200 ]]; then
+      status="$(json 'd["job"]["status"]' || true)"
+      [[ "$status" == succeeded || "$status" == failed || "$status" == cancelled ]] && break
+    fi
+    sleep 2
+  done
+  echo "${status:-unknown}"
+}
+
+# upload_check MODE: single or multipart.
+upload_check() {
+  local mode="$1" file="$tmp/smoke-upload.geojson" name size code method upload_id job_id
+  name="smoke_${mode}_$(date +%s).geojson"
+  # Generated points around Jakarta; the multipart file is padded past 64 MiB.
+  python3 -I - "$file" "$mode" <<'PY'
+import json, sys
+path, mode = sys.argv[1], sys.argv[2]
+count = 200 if mode == "single" else 70_000
+pad = "" if mode == "single" else "x" * 1000
+with open(path, "w", encoding="utf-8") as f:
+    f.write('{"type":"FeatureCollection","features":[')
+    for i in range(count):
+        if i:
+            f.write(",")
+        lon, lat = 106.7 + (i % 100) * 0.002, -6.3 + (i // 100 % 100) * 0.002
+        f.write(json.dumps({"type": "Feature", "properties": {"n": i, "pad": pad},
+                            "geometry": {"type": "Point", "coordinates": [lon, lat]}}))
+    f.write("]}")
+PY
+  size="$(wc -c <"$file" | tr -d ' ')"
+
+  code="$(req POST "$app/api/uploads" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"filename\":\"$name\",\"size\":$size,\"contentType\":\"application/geo+json\"}")"
+  method="$(json 'd["method"]' || true)"
+  upload_id="$(json 'd["upload"]["id"]' || true)"
+  if [[ "$code" != 201 || -z "$upload_id" ]]; then
+    fail "upload ($mode): POST /api/uploads ($(why "$code"))"
+    return
+  fi
+  if [[ "$method" != "$mode" ]]; then
+    fail "upload ($mode): server chose $method for $size bytes"
+    return
+  fi
+  ok "upload ($mode): POST /api/uploads 201 ($size bytes, $method)"
+
+  local complete='{}'
+  if [[ "$method" == single ]]; then
+    local url
+    url="$(json 'd["url"]')"
+    code="$(req PUT "$url" -H 'Content-Type: application/geo+json' --data-binary @"$file" --max-time 120)"
+    if [[ "$code" == 200 ]]; then
+      ok "upload ($mode): PUT to the pre-signed URL on $(python3 -I -c 'import sys,urllib.parse;print(urllib.parse.urlsplit(sys.argv[1]).netloc)' "$url") 200"
+    else
+      fail "upload ($mode): PUT to storage ($(why "$code"))"
+      return
+    fi
+  else
+    local part_size part_count numbers parts_json n etag
+    part_size="$(json 'd["partSize"]')"
+    part_count="$(json 'd["partCount"]')"
+    numbers="$(python3 -I -c 'import sys; print(",".join(str(i) for i in range(1, int(sys.argv[1]) + 1)))' "$part_count")"
+    code="$(req POST "$app/api/uploads/$upload_id/parts" -b "$jar" -H "Origin: $app" \
+      -H 'Content-Type: application/json' -d "{\"partNumbers\":[$numbers]}")"
+    if [[ "$code" != 200 ]]; then
+      fail "upload ($mode): part URLs ($(why "$code"))"
+      return
+    fi
+    cp "$body" "$tmp/parts.json"
+    split -b "$part_size" -a 3 "$file" "$tmp/part."
+    parts_json=""
+    n=0
+    for part in "$tmp"/part.*; do
+      n=$((n + 1))
+      local url
+      url="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["parts"][int(sys.argv[2]) - 1]["url"])' "$tmp/parts.json" "$n")"
+      code="$(req PUT "$url" --data-binary @"$part" --max-time 120)"
+      etag="$(header etag)"
+      if [[ "$code" != 200 || -z "$etag" ]]; then
+        fail "upload ($mode): part $n of $part_count (HTTP $code, ETag ${etag:-missing})"
+        rm -f "$tmp"/part.*
+        return
+      fi
+      etag="${etag//\"/}"
+      parts_json+="${parts_json:+,}{\"partNumber\":$n,\"etag\":\"$etag\"}"
+    done
+    rm -f "$tmp"/part.*
+    ok "upload ($mode): $n parts of $part_size bytes PUT to storage, ETags read"
+    complete="{\"parts\":[$parts_json]}"
+  fi
+
+  code="$(req POST "$app/api/uploads/$upload_id/complete" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d "$complete")"
+  job_id="$(json 'd["job"]["id"]' || true)"
+  if [[ "$code" == 200 && -n "$job_id" ]]; then
+    ok "upload ($mode): completed, ingest job queued"
+  else
+    fail "upload ($mode): complete ($(why "$code"))"
+    return
+  fi
+
+  local status layer slug token
+  status="$(wait_job "$job_id")"
+  layer="$(json 'd["job"]["result"]["layer_ids"][0]' || true)"
+  if [[ "$status" == succeeded && -n "$layer" ]]; then
+    upload_layers+=("$layer")
+    ok "ingest ($mode): job succeeded"
+  else
+    fail "ingest ($mode): job $status ($(json 'd["job"]["error"]' || echo 'no error'))"
+    return
+  fi
+
+  code="$(req GET "$app/api/layers/$layer" -b "$jar")"
+  slug="$(json 'd["layer"]["slug"]' || true)"
+  if [[ "$code" == 200 && "$(json 'd["layer"]["sourceType"] == "upload" and d["layer"]["visibility"] == "private" and d["layer"]["mode"] == "live"' || true)" == true ]]; then
+    ok "ingest ($mode): layer $slug is a private live upload layer"
+  else
+    fail "ingest ($mode): layer ($(why "$code"))"
+  fi
+
+  code="$(req GET "$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0")"
+  if [[ "$code" == 401 || "$code" == 404 ]]; then
+    ok "tile ($mode): anonymous z0 tile of the private layer refused ($code)"
+  else
+    fail "tile ($mode): anonymous z0 tile answered HTTP $code"
+  fi
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  : >"$body"
+  code="$(req GET "$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0" -H "Authorization: Bearer $token")"
+  unset token
+  local tsize
+  tsize="$(wc -c <"$body" | tr -d ' ')"
+  if [[ "$code" == 200 && "$(header content-type)" == application/vnd.mapbox-vector-tile* && "$tsize" -gt 0 ]]; then
+    ok "tile ($mode): z0 tile with a tile token, $tsize bytes"
+  else
+    fail "tile ($mode): z0 tile with a tile token (HTTP $code, $tsize bytes)"
+  fi
+
+  code="$(req DELETE "$app/api/layers/$layer" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" != 204 ]]; then
+    fail "delete ($mode): layer ($(why "$code"))"
+    return
+  fi
+  upload_layers=("${upload_layers[@]/$layer/}")
+  local drop_job=""
+  code="$(req GET "$app/api/uploads/$upload_id" -b "$jar")"
+  drop_job="$(json 'next(j["id"] for j in d["jobs"] if j["type"] == "drop_uploaded_table")' || true)"
+  if [[ -n "$drop_job" && "$(wait_job "$drop_job")" == succeeded ]]; then
+    ok "delete ($mode): layer deleted and its table dropped by the worker"
+  else
+    fail "delete ($mode): drop_uploaded_table job ${drop_job:-missing} did not succeed"
+  fi
+}
+
+if [[ "$smoke_upload" == none ]]; then
+  info "upload: SMOKE_UPLOAD=none, upload checks skipped"
+elif [[ "$signed_in" != true ]]; then
+  fail "upload: not signed in, upload checks skipped"
+else
+  [[ "$smoke_upload" == single || "$smoke_upload" == both ]] && upload_check single
+  [[ "$smoke_upload" == multipart || "$smoke_upload" == both ]] && upload_check multipart
 fi
 
 # --- Done ---------------------------------------------------------------------------
