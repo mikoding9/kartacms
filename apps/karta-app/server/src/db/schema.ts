@@ -91,6 +91,12 @@ export const layers = karta.table(
     geometryType: text("geometry_type"),
     srid: integer("srid"),
     primaryKey: text("primary_key"),
+    // The feature id for OGC API Features and the item API (D-089): null means
+    // the single-column primary key. Another column must be integer, text or
+    // uuid, not null, with a unique index of its own; checked when saved.
+    featureIdColumn: text("feature_id_column"),
+    // Optional date or timestamp attribute that `datetime` filters on (D-088).
+    timeAttribute: text("time_attribute"),
     // For upload layers: the upload the table was loaded from. One upload can
     // give several layers, one per table in the file (D-059).
     uploadId: uuid("upload_id").references((): AnyPgColumn => uploads.id, { onDelete: "set null" }),

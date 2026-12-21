@@ -31,6 +31,8 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     minZoom: 0,
     maxZoom: 22,
     currentBuildId: null,
+    featureIdColumn: null,
+    timeAttribute: null,
     defaultStyleId: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
