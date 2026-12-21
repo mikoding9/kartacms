@@ -799,7 +799,7 @@ raster_check() {
     location="$(header location)"
     if [[ "$code" == 302 && -n "$location" ]]; then
       code="$(curl -sS -o "$tmp/cog-head" -w '%{http_code}' -H 'Range: bytes=0-4095' --max-time 30 "$location" 2>/dev/null || echo 000)"
-      if [[ ("$code" == 206 || "$code" == 200) && "$(head -c 2 "$tmp/cog-head")" == II ]] && grep -aq "LAYOUT=COG" "$tmp/cog-head"; then
+      if [[ ("$code" == 206 || "$code" == 200) && "$(head -c 2 "$tmp/cog-head")" == II ]] && grep -aq "LAYOUT=IFDS_BEFORE_DATA" "$tmp/cog-head"; then
         ok "rasters: the COG downloads through a signed URL and is a Cloud-Optimized GeoTIFF"
       else
         fail "rasters: COG range read HTTP $code"
