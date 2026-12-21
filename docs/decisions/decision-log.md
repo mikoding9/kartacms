@@ -420,3 +420,41 @@ Reason: a shared map can be shown on any website. A redirect to storage would ne
 - Creating and editing styles through `/ogc` is not offered.
 
 Reason: OGC clients can discover a layer's styles in a standard shape, at little cost. Writing through OGC would duplicate the admin API.
+
+## Decisions from the Milestone 4 plan
+
+<a id="d-067"></a>
+**D-067. Maps arrive before sharing: in Milestone 4 a map is private and only admins create, edit and view it. Extends [D-026](#d-026) and [D-054](#d-054).**
+- Public maps, map-scoped tile tokens ([D-044](#d-044) item 9), API keys and the public viewer come together in the next milestone. They are one design: permission follows the map only if the tile path knows which map a request comes through.
+- `maps.visibility` exists from the start, but only `private` is accepted until then.
+- `owner_id` records who created a map. Editing is an admin action until roles and permissions arrive, as for styles ([D-062](#d-062)).
+
+Reason: composing maps is useful on its own, and sharing deserves a milestone of its own rather than a half-built version.
+
+<a id="d-068"></a>
+**D-068. How a map is composed and assembled. Extends [D-027](#d-027) and [D-028](#d-028).**
+- A layer appears at most once in a map. One style can already hold several MapLibre layers (a fill and its labels), and the source `karta:<slug>` stays unique.
+- Each map layer has a style (empty: the layer's default), a position, visibility and opacity.
+- **Opacity** is multiplied into every opacity property of the layer's style at assembly: a number is multiplied, an expression is wrapped in `["*", …]`, and a zoom `step` or `interpolate`, which must stay outermost, has each output multiplied instead. MapLibre has no group opacity.
+- **A hidden layer** stays in the assembled style with `visibility: none`, so a viewer can switch it on without another style.
+- **The initial view** is either saved (centre, zoom, bearing, pitch) or empty, in which case the style fits the layers' combined extent.
+- **The basemap** is a chosen one, the instance default (empty), or none. Deleting a basemap a map uses moves the map to the instance default. Deleting a style a map uses moves it to the layer's default. Deleting a layer removes it from its maps, and the admin panel names those maps first.
+- The assembled style is served on `/pub/maps/{slug}/style.json` from the catalog cache.
+
+Reason: the style a map client loads stays a plain MapLibre style, and nothing a map refers to can be deleted out from under it.
+
+<a id="d-069"></a>
+**D-069. The map editor saves a draft as a whole, checked against the revision it started from.**
+- Changes stay in the editor until Save, as in the style editor. Save replaces the map's fields and its ordered layer list in one transaction.
+- The request carries the map's revision. If someone saved in between, the save is refused (`409`) and the editor offers to reload.
+- Map slugs are made from the title and can be changed; the admin panel warns that links with the old slug stop working. There are no redirects in version 1.
+- There are no map thumbnails in version 1. Server-rendered images are out of scope ([D-033](#d-033)).
+
+Reason: one save means a map is never seen half-edited, and two admins cannot silently overwrite each other.
+
+<a id="d-070"></a>
+**D-070. Basemaps are managed in the admin panel. A key in a basemap URL is public.**
+- Admins add, edit, delete and choose the default basemap. A vector style URL is fetched through the guarded fetch and checked against the MapLibre style spec before it is saved. The last default cannot be removed ([D-031](#d-031)).
+- A URL that carries a provider key is stored as given. The form says plainly that the key reaches every map viewer's browser, as it must for the browser to fetch tiles; limiting the key, for example by referrer, is done at the provider. Basemaps through the proxy can come with remote layers.
+
+Reason: a basemap key cannot be kept secret from the browsers that use it, so kartaCMS does not pretend to.

@@ -38,9 +38,19 @@ Style a layer with a live preview, and serve the styles, icons and fonts to any 
 6. Admin panel: the visual and JSON style editor with live preview; Assets › Icons and Fonts.
 7. CI and the prod smoke test cover sprites and glyphs.
 
+## Milestone 4: maps, basemaps and the map editor
+
+Compose layers into saved maps over a chosen basemap, and serve each map as one MapLibre style (D-067 to D-070). Maps stay private and admin-only until sharing.
+
+1. Maps and map layers in the schema and the catalog cache.
+2. The basemaps API: add, edit, delete, choose the default, with a check of vector style URLs.
+3. The maps API, with whole-map saves checked against a revision.
+4. The assembled map style on `/pub/maps/{slug}/style.json`: order, chosen styles, opacity, visibility and the initial view.
+5. Admin panel: the Maps home screen, the map editor with live preview, and Settings › Basemaps.
+6. CI and the prod smoke test cover maps.
+
 ## Then, in rough order
 
-- Maps, basemaps and the map editor.
 - Sharing, API keys (including on the tile path) and the public viewer.
 - The cached mode with its maximum age, and the purge task.
 - Published mode: PMTiles builds, COG, signed URLs, cleanup with its grace period (D-052). Dropping row rules on the switch to cached or published, failing closed (D-043, D-055).

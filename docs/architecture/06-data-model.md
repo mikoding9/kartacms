@@ -49,8 +49,8 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 
 | Table | Key columns |
 |---|---|
-| `maps` | id, slug, title, description, owner_id → users, basemap_id → basemaps, visibility (public, private; private by default), view (centre, zoom) |
-| `map_layers` | map_id → maps, layer_id → layers, style_id → styles (empty: the layer's default), position, visible, opacity |
+| `maps` | id, slug (unique), title, description, owner_id → users, basemap_id → basemaps (empty: the instance default), no_basemap, visibility (public, private; private by default, and only private until sharing, D-067), view (centre, zoom, bearing, pitch; empty: fit to the layers), revision (for whole-map saves, D-069) |
+| `map_layers` | map_id → maps, layer_id → layers (a layer at most once per map), style_id → styles (empty: the layer's default), position, visible, opacity (D-068) |
 | `basemaps` | id, name, type (vector style, raster tiles), url, attribution, is_default |
 
 - A map is a first-class entity with an owner, like a project, and is what people share.
