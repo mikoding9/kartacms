@@ -29,12 +29,14 @@ const compile = (rule: RowRule, layer: RuleLayer = LAYER) => {
 describe("compileRowRule (D-084)", () => {
   it("compiles each comparison with a bound value and a cast by kind", () => {
     const cases: [RowRule, string, unknown[]][] = [
-      [{ attr: "pop", op: "eq", value: 5 }, '(t."pop" = $1::numeric)', [5]],
-      [{ attr: "pop", op: "ne", value: 5 }, '(t."pop" <> $1::numeric)', [5]],
+      [{ attr: "pop", op: "eq", value: 5 }, '(t."pop" = $1::bigint)', [5]],
+      [{ attr: "pop", op: "ne", value: 5 }, '(t."pop" <> $1::bigint)', [5]],
       [{ attr: "share", op: "lt", value: 1.5 }, '(t."share" < $1::numeric)', [1.5]],
-      [{ attr: "pop", op: "le", value: 5 }, '(t."pop" <= $1::numeric)', [5]],
-      [{ attr: "pop", op: "gt", value: 5 }, '(t."pop" > $1::numeric)', [5]],
-      [{ attr: "pop", op: "ge", value: 5 }, '(t."pop" >= $1::numeric)', [5]],
+      [{ attr: "pop", op: "le", value: 5 }, '(t."pop" <= $1::bigint)', [5]],
+      [{ attr: "pop", op: "gt", value: 5 }, '(t."pop" > $1::bigint)', [5]],
+      [{ attr: "pop", op: "ge", value: 5 }, '(t."pop" >= $1::bigint)', [5]],
+      // A fraction against an integer column keeps numeric, so 5 < 5.5 still holds.
+      [{ attr: "pop", op: "lt", value: 5.5 }, '(t."pop" < $1::numeric)', [5.5]],
       [{ attr: "region", op: "eq", value: "West" }, '(t."region" = $1::text)', ["West"]],
       [{ attr: "open", op: "eq", value: true }, '(t."open" = $1::boolean)', [true]],
       [{ attr: "since", op: "ge", value: "2024-01-01" }, '(t."since" >= $1::date)', ["2024-01-01"]],
@@ -65,7 +67,7 @@ describe("compileRowRule (D-084)", () => {
       params: [["West", "East"]],
     });
     expect(compile({ attr: "pop", op: "not_in", values: [1, 2] })).toEqual({
-      sql: '(t."pop" is not null and not (t."pop" = any($1::numeric[])))',
+      sql: '(t."pop" is not null and not (t."pop" = any($1::bigint[])))',
       params: [[1, 2]],
     });
     expect(
@@ -95,7 +97,7 @@ describe("compileRowRule (D-084)", () => {
       ],
     };
     expect(compile(rule)).toEqual({
-      sql: '((t."pop" > $1::numeric) and ((t."region" = $2::text) or (not (t."open" is null))))',
+      sql: '((t."pop" > $1::bigint) and ((t."region" = $2::text) or (not (t."open" is null))))',
       params: [10, "W"],
     });
   });

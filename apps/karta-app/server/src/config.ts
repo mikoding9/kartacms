@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseExtraCrsList } from "./data/crs.js";
 
 /** Which route groups this process serves (the role flag, D-053). */
 export type ServerRole = "all" | "api" | "tiles";
@@ -54,6 +55,10 @@ export interface Config {
   signedUrlTtlSeconds: number;
   /** Bound of the in-memory PMTiles header and directory cache, in bytes (D-079). */
   pmtilesCacheBytes: number;
+  /** OGC API Features (D-088): EPSG codes offered besides the defaults, checked against spatial_ref_sys at start. */
+  featuresExtraCrs: number[];
+  /** Largest `limit` of an items request; a larger one is cut to it. */
+  featuresMaxLimit: number;
 }
 
 export interface HatchetSettings {
@@ -151,6 +156,19 @@ const EnvSchema = z
       .min(1024 * 1024)
       .max(2 ** 40)
       .default(64 * 1024 ** 2),
+    // Comma-separated EPSG codes, bare or as EPSG:<n> (D-088).
+    KARTA_FEATURES_EXTRA_CRS: z
+      .string()
+      .default("")
+      .transform((v, ctx) => {
+        try {
+          return parseExtraCrsList(v);
+        } catch (error) {
+          ctx.addIssue({ code: "custom", message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
+    KARTA_FEATURES_MAX_LIMIT: z.coerce.number().int().min(1).max(100_000).default(10_000),
   })
   .refine((e) => e.KARTA_SERVER_ROLE === "tiles" || e.HATCHET_CLIENT_TOKEN !== undefined, {
     message: "is required for the api and all roles (deploy/hatchet/create-token.sh makes one)",
@@ -219,5 +237,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
     signedUrlTtlSeconds: e.KARTA_SIGNED_URL_TTL_SECONDS,
     pmtilesCacheBytes: e.KARTA_PMTILES_CACHE_BYTES,
+    featuresExtraCrs: e.KARTA_FEATURES_EXTRA_CRS,
+    featuresMaxLimit: e.KARTA_FEATURES_MAX_LIMIT,
   };
 }

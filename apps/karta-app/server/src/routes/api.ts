@@ -4,6 +4,7 @@ import type { SpriteSetService } from "../assets/sprites.js";
 import { type AuthEnv, guardApi, type ResolveUser, requireUser } from "../auth/guard.js";
 import type { BasemapService } from "../basemaps/service.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
+import type { DataService } from "../data/service.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
 import { unreadableLayers } from "../maps/readable.js";
@@ -18,6 +19,7 @@ import type { UserService } from "../users/service.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { basemapRoutes } from "./basemaps.js";
+import { itemRoutes } from "./items.js";
 import { jobRoutes } from "./jobs.js";
 import { layerReadGuard, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
@@ -57,6 +59,11 @@ export interface ApiDeps {
    * /pub and /ogc straight away; other replicas still learn of it by NOTIFY.
    */
   onChange?: (() => void) | undefined;
+  /**
+   * The data service (D-087): the item API and the feature settings. Without
+   * it no layer has items, and no column can be picked as feature id or time.
+   */
+  data?: DataService | undefined;
   /** The clock for token expiries; tests set it. */
   now?: (() => Date) | undefined;
 }
@@ -89,7 +96,9 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   const readable = layerReadGuard(deps.registry, deps.permissions);
   api.use("/layers/:id/styles", readable);
   api.use("/layers/:id/styles/*", readable);
-  api.route("/", layerRoutes(deps.registry, deps.permissions));
+  // The item API (D-090): any signed-in user who reads the layer, row rule applied.
+  api.route("/", itemRoutes({ data: deps.data, catalog: deps.catalog, now: deps.now }));
+  api.route("/", layerRoutes(deps.registry, deps.permissions, deps.data));
   api.route("/", styleRoutes(deps.styles));
   api.route("/", mapRoutes(deps.maps, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", apiKeyRoutes(deps.apiKeys));

@@ -31,6 +31,7 @@ for (const schemaDir of schemaDirs) {
   }
 }
 
+modules.sort();
 const index = `${banner}\n${modules.map((m) => `export type * from "./generated/${m}.ts";`).join("\n")}\n`;
 await writeFile(join(here, "../src/index.ts"), index);
 console.log(`Generated TypeScript types for ${modules.length} schema(s).`);

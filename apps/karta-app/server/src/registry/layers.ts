@@ -44,6 +44,14 @@ export interface LayerUpdate extends RowRuleDrop {
   mode?: "live" | "cached" | "published" | undefined;
   /** Seconds, MIN_CACHE_MAX_AGE..MAX_CACHE_MAX_AGE; may be set while live (D-074). */
   cacheMaxAgeSeconds?: number | undefined;
+  /**
+   * The feature id column (D-089); null: the primary key. Checked against the
+   * data service's candidates by the route (src/routes/layers.ts) before this.
+   * Tiles keep the integer primary key as MVT id: no revision bump.
+   */
+  featureIdColumn?: string | null | undefined;
+  /** The time attribute `datetime` filters on (D-088), checked by the route; no revision bump. */
+  timeAttribute?: string | null | undefined;
 }
 
 /** A cached layer's maximum age: 1 minute to 30 days, 1 hour by default (D-074). */
@@ -365,6 +373,12 @@ export function createLayerRegistry(
             ...(changes.attribution !== undefined ? { attribution: changes.attribution } : {}),
             ...(changes.licence !== undefined ? { licence: changes.licence } : {}),
             ...(changes.visibility !== undefined ? { visibility: changes.visibility } : {}),
+            ...(changes.featureIdColumn !== undefined
+              ? { featureIdColumn: changes.featureIdColumn }
+              : {}),
+            ...(changes.timeAttribute !== undefined
+              ? { timeAttribute: changes.timeAttribute }
+              : {}),
             minZoom,
             maxZoom,
             mode,

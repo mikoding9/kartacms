@@ -9,6 +9,8 @@ import { sessionResolver } from "./auth/guard.js";
 import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { loadConfig } from "./config.js";
+import { validateExtraCrs } from "./data/crs.js";
+import { createDataService } from "./data/service.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
@@ -46,6 +48,8 @@ async function main(): Promise<void> {
 
   const db = createDb(config.databaseUrl, config.statementTimeout);
   await db.$client.query("select 1"); // Fail fast if the runtime role cannot connect.
+  // An unknown EPSG code in KARTA_FEATURES_EXTRA_CRS stops the start (D-088).
+  await validateExtraCrs(db, config.featuresExtraCrs);
 
   const auth = createAuth({ db, secret: config.authSecret, publicAppUrl: config.publicAppUrl });
   if (config.serverRole !== "tiles") {
@@ -85,6 +89,8 @@ async function main(): Promise<void> {
   // Bundled fonts (D-064): read once; a missing dir only means no bundled fonts.
   const glyphs = loadBundledGlyphs(config.glyphsDir, log);
   const pubBaseUrl = `${config.publicAppUrl}/pub`;
+  // One read-only data service behind OGC API Features and the item API (D-087).
+  const data = createDataService(db);
   // Outbound requests to URLs an admin typed go through the guard (rule 13).
   const outbound = (accept: string, maxBytes: number) =>
     createSafeFetcher({
@@ -118,6 +124,7 @@ async function main(): Promise<void> {
       }),
       roles: createRoleService(db),
       permissions: createPermissionService(db),
+      data,
       // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.
       catalog,
       // Replicas without /pub and /ogc keep no catalog (see above).
@@ -154,6 +161,7 @@ async function main(): Promise<void> {
       baseUrl: `${config.publicAppUrl}/ogc`,
       pubBaseUrl,
       bundledFonts: glyphs.fonts,
+      features: { data, maxLimit: config.featuresMaxLimit, extraCrs: config.featuresExtraCrs },
     },
   });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {

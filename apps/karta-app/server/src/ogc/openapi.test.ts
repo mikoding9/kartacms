@@ -21,6 +21,9 @@ const PATHS = [
   "/collections/{collectionId}/tiles/{tileMatrixSetId}",
   "/collections/{collectionId}/styles",
   "/collections/{collectionId}/styles/{styleId}",
+  "/collections/{collectionId}/items",
+  "/collections/{collectionId}/items/{featureId}",
+  "/collections/{collectionId}/queryables",
   "/collections/{collectionId}/tiles/{tileMatrixSetId}/{tileMatrix}/{tileRow}/{tileCol}",
 ];
 
@@ -65,6 +68,43 @@ describe("openApiDocument", () => {
       const target = r.slice('"$ref":"'.length, -1);
       expect(resolve(target), target).toBeDefined();
     }
+  });
+
+  it("describes the Features parameters and responses (D-088)", () => {
+    const params = doc.components.parameters;
+    const names = (path: string) =>
+      (doc.paths[path]?.get?.parameters ?? []).map(
+        (p) => params[p.$ref.split("/").at(-1) ?? ""]?.name,
+      );
+    expect(names("/collections/{collectionId}/items")).toEqual(
+      expect.arrayContaining(["limit", "bbox", "bbox-crs", "datetime", "crs", "cursor", "f"]),
+    );
+    expect(names("/collections/{collectionId}/items/{featureId}")).toEqual(
+      expect.arrayContaining(["featureId", "crs"]),
+    );
+    // /req/core/fc-bbox-definition, as the conformance suite checks it.
+    expect(params.bbox).toMatchObject({
+      in: "query",
+      required: false,
+      style: "form",
+      explode: false,
+      schema: { type: "array", minItems: 4, maxItems: 6, items: { type: "number" } },
+    });
+    const schemas = (doc as unknown as { components: { schemas: Record<string, unknown> } })
+      .components.schemas;
+    for (const s of ["featureCollectionGeoJSON", "featureGeoJSON", "exception"]) {
+      expect(schemas[s], s).toBeDefined();
+    }
+  });
+
+  it("gives the configured limit maximum (D-088)", () => {
+    const limit = (d: Record<string, unknown>) =>
+      (d as typeof doc).components.parameters.limit as unknown as { schema: object };
+    expect(limit(doc).schema).toMatchObject({ minimum: 1, maximum: 10000, default: 10 });
+    expect(limit(openApiDocument(BASE, { maxLimit: 5 })).schema).toMatchObject({
+      maximum: 5,
+      default: 5,
+    });
   });
 
   it("is plain JSON", () => {

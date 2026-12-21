@@ -132,4 +132,22 @@ describe("loadConfig", () => {
       /KARTA_PMTILES_CACHE_BYTES/,
     );
   });
+
+  it("reads the OGC API Features settings (D-088)", () => {
+    expect(loadConfig(base).featuresExtraCrs).toEqual([]);
+    expect(loadConfig(base).featuresMaxLimit).toBe(10_000);
+    const set = loadConfig({
+      ...base,
+      KARTA_FEATURES_EXTRA_CRS: "2154, EPSG:25832",
+      KARTA_FEATURES_MAX_LIMIT: "500",
+    });
+    expect(set.featuresExtraCrs).toEqual([2154, 25832]);
+    expect(set.featuresMaxLimit).toBe(500);
+    expect(() => loadConfig({ ...base, KARTA_FEATURES_EXTRA_CRS: "2154,lambert" })).toThrow(
+      /KARTA_FEATURES_EXTRA_CRS/,
+    );
+    expect(() => loadConfig({ ...base, KARTA_FEATURES_MAX_LIMIT: "0" })).toThrow(
+      /KARTA_FEATURES_MAX_LIMIT/,
+    );
+  });
 });

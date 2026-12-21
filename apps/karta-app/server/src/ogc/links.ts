@@ -21,6 +21,8 @@ export const REL = {
   tilesetsVector: `${OGC_REL}/tilesets-vector`,
   /** OGC API - Styles: a collection's styles (D-066). */
   styles: `${OGC_REL}/styles`,
+  /** OGC API - Features Part 3: a collection's queryables (D-088). */
+  queryables: `${OGC_REL}/queryables`,
 } as const;
 
 export const MEDIA = {
@@ -30,6 +32,10 @@ export const MEDIA = {
   tilejson: "application/vnd.mapbox.tile+json",
   /** A MapLibre / Mapbox GL style (OGC API - Styles "mapbox-styles"). */
   mapboxStyle: "application/vnd.mapbox.style+json",
+  /** OGC API - Features items (GeoJSON, RFC 7946). */
+  geojson: "application/geo+json",
+  /** JSON Schema documents: queryables (OGC API - Features Part 3). */
+  schemaJson: "application/schema+json",
 } as const;
 
 /** Joins the public /ogc URL and a path; path segments from data are encoded. */

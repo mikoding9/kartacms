@@ -8,12 +8,20 @@
  * - /req/oas30/operation-id: the suite requires at least one GET whose
  *   operationId contains `.getTile` (Table 11 of OGC 20-057), so the tile
  *   operation is `collection.vector.getTile`.
+ *
+ * OGC API - Features (D-088): items, one item and queryables per collection,
+ * with the Part 1 parameters, `crs` and `bbox-crs` (Part 2) and `cursor`.
+ * Attribute filters (Part 3, `?name=value`) depend on the collection, so they
+ * are listed by each collection's queryables, not here.
  */
+import { DEFAULT_LIMIT, DEFAULT_MAX_LIMIT } from "./items-query.js";
 
 const MVT = "application/vnd.mapbox-vector-tile";
+const GEOJSON = "application/geo+json";
+const SCHEMA_JSON = "application/schema+json";
 const OPENAPI_JSON = "application/vnd.oai.openapi+json;version=3.0";
 
-const ref = (kind: "schemas" | "parameters" | "responses", name: string) => ({
+const ref = (kind: "schemas" | "parameters" | "responses" | "headers", name: string) => ({
   $ref: `#/components/${kind}/${name}`,
 });
 
@@ -22,16 +30,20 @@ const json = (schemaName: string) => ({
 });
 
 /** Anonymous access, or a tile token in either place. */
-const optionalAuth = [{}, { bearerToken: [] }, { tokenQuery: [] }];
+const optionalAuth = [{}, { bearerToken: [] }, { tokenQuery: [] }, { apiKeyQuery: [] }];
 
-export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
+export function openApiDocument(
+  ogcBaseUrl: string,
+  options: { maxLimit?: number | undefined } = {},
+): Record<string, unknown> {
+  const maxLimit = options.maxLimit ?? DEFAULT_MAX_LIMIT;
   return {
     openapi: "3.0.3",
     info: {
       title: "kartaCMS OGC API",
       version: "1.0.0",
       description:
-        "OGC API - Tiles 1.0 (vector tiles in WebMercatorQuad) for the layers published by this kartaCMS instance. Private layers need a tile token, sent as `Authorization: Bearer <token>` or as the `token` query parameter.",
+        "OGC API - Tiles 1.0 (vector tiles in WebMercatorQuad) and OGC API - Features 1.0 for the layers published by this kartaCMS instance. Private layers need a tile token or an API key, sent as `Authorization: Bearer <token>` or as the `token` or `api_key` query parameter.",
       license: { name: "AGPL-3.0", url: "https://www.gnu.org/licenses/agpl-3.0.html" },
     },
     servers: [{ url: ogcBaseUrl }],
@@ -41,6 +53,11 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
       { name: "Collections", description: "The layers available from this API." },
       { name: "Vector tiles", description: "Tilesets and tiles of each collection." },
       { name: "Styles", description: "The styles of each collection (read-only)." },
+      {
+        name: "Features",
+        description:
+          "The features of each vector collection from a table (OGC API - Features). They always come from the source table, so they can be newer than a cached or published layer's tiles.",
+      },
     ],
     paths: {
       "/": {
@@ -282,6 +299,101 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
           },
         },
       },
+      "/collections/{collectionId}/items": {
+        get: {
+          tags: ["Features"],
+          summary: "Features of a collection",
+          description:
+            "A page of features as GeoJSON. Follow the `next` link for the following page. Attributes listed by the collection's queryables can be used as equality filters, `?name=value`. Any other parameter is refused.",
+          operationId: "getFeatures",
+          security: optionalAuth,
+          parameters: [
+            ref("parameters", "collectionId"),
+            ref("parameters", "limit"),
+            ref("parameters", "bbox"),
+            ref("parameters", "bbox-crs"),
+            ref("parameters", "datetime"),
+            ref("parameters", "crs"),
+            ref("parameters", "cursor"),
+            ref("parameters", "f-features"),
+            ref("parameters", "map"),
+            ref("parameters", "token"),
+            ref("parameters", "api_key"),
+          ],
+          responses: {
+            "200": {
+              description: "The features.",
+              headers: {
+                "Content-Crs": ref("headers", "Content-Crs"),
+                ETag: { description: "A hash of the response.", schema: { type: "string" } },
+              },
+              content: { [GEOJSON]: { schema: ref("schemas", "featureCollectionGeoJSON") } },
+            },
+            "304": { description: "Not changed since the ETag in `If-None-Match`." },
+            "400": ref("responses", "BadRequest"),
+            "401": ref("responses", "Unauthorized"),
+            "404": ref("responses", "NotFound"),
+          },
+        },
+      },
+      "/collections/{collectionId}/items/{featureId}": {
+        get: {
+          tags: ["Features"],
+          summary: "A feature",
+          description: "One feature by its id. A collection without a feature id has none.",
+          operationId: "getFeature",
+          security: optionalAuth,
+          parameters: [
+            ref("parameters", "collectionId"),
+            ref("parameters", "featureId"),
+            ref("parameters", "crs"),
+            ref("parameters", "f-features"),
+            ref("parameters", "map"),
+            ref("parameters", "token"),
+            ref("parameters", "api_key"),
+          ],
+          responses: {
+            "200": {
+              description: "The feature.",
+              headers: {
+                "Content-Crs": ref("headers", "Content-Crs"),
+                ETag: { description: "A hash of the response.", schema: { type: "string" } },
+              },
+              content: { [GEOJSON]: { schema: ref("schemas", "featureGeoJSON") } },
+            },
+            "304": { description: "Not changed since the ETag in `If-None-Match`." },
+            "400": ref("responses", "BadRequest"),
+            "401": ref("responses", "Unauthorized"),
+            "404": ref("responses", "NotFound"),
+          },
+        },
+      },
+      "/collections/{collectionId}/queryables": {
+        get: {
+          tags: ["Features"],
+          summary: "Queryables of a collection",
+          description:
+            "The attributes that can be used as equality filters on the items, as a JSON Schema.",
+          operationId: "getQueryables",
+          security: optionalAuth,
+          parameters: [
+            ref("parameters", "collectionId"),
+            ref("parameters", "f-metadata"),
+            ref("parameters", "map"),
+            ref("parameters", "token"),
+            ref("parameters", "api_key"),
+          ],
+          responses: {
+            "200": {
+              description: "The queryables.",
+              content: { [SCHEMA_JSON]: { schema: { type: "object" } } },
+            },
+            "400": ref("responses", "BadRequest"),
+            "401": ref("responses", "Unauthorized"),
+            "404": ref("responses", "NotFound"),
+          },
+        },
+      },
     },
     components: {
       securitySchemes: {
@@ -296,6 +408,18 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
           name: "token",
           description:
             "A tile token from `POST /api/tile-tokens`, for clients that cannot set headers.",
+        },
+        apiKeyQuery: {
+          type: "apiKey",
+          in: "query",
+          name: "api_key",
+          description: "An API key, for clients that cannot set headers.",
+        },
+      },
+      headers: {
+        "Content-Crs": {
+          description: "The CRS of the geometries in the response, as `<URI>`.",
+          schema: { type: "string" },
         },
       },
       parameters: {
@@ -373,6 +497,97 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
           description: "A tile token, as an alternative to `Authorization: Bearer`.",
           schema: { type: "string" },
         },
+        api_key: {
+          name: "api_key",
+          in: "query",
+          required: false,
+          description: "An API key, as an alternative to `Authorization: Bearer`.",
+          schema: { type: "string" },
+        },
+        map: {
+          name: "map",
+          in: "query",
+          required: false,
+          description: "The slug of a map the collection is read through.",
+          schema: { type: "string" },
+        },
+        featureId: {
+          name: "featureId",
+          in: "path",
+          required: true,
+          description: "The feature id.",
+          schema: { type: "string" },
+        },
+        limit: {
+          name: "limit",
+          in: "query",
+          required: false,
+          style: "form",
+          explode: false,
+          description:
+            "The most features in the response. Larger values are cut to the server's maximum.",
+          // The configured maximum (KARTA_FEATURES_MAX_LIMIT, D-088).
+          schema: {
+            type: "integer",
+            minimum: 1,
+            maximum: maxLimit,
+            default: Math.min(DEFAULT_LIMIT, maxLimit),
+          },
+        },
+        bbox: {
+          name: "bbox",
+          in: "query",
+          required: false,
+          style: "form",
+          explode: false,
+          description:
+            "Only features that intersect the box: west, south, east, north (or 6 numbers with heights), in `bbox-crs`, CRS84 by default. West greater than east crosses the antimeridian.",
+          // As Part 1 defines it (/req/core/fc-bbox-definition), which the
+          // conformance suite checks: 4 to 6 items, not a oneOf of 4 or 6.
+          schema: { type: "array", minItems: 4, maxItems: 6, items: { type: "number" } },
+        },
+        "bbox-crs": {
+          name: "bbox-crs",
+          in: "query",
+          required: false,
+          style: "form",
+          explode: false,
+          description: "The CRS of `bbox`, one of the collection's `crs`.",
+          schema: { type: "string", format: "uri" },
+        },
+        datetime: {
+          name: "datetime",
+          in: "query",
+          required: false,
+          style: "form",
+          explode: false,
+          description:
+            "An instant or an interval (RFC 3339, `..` for open ends) on the collection's time attribute. Without one, every feature matches.",
+          schema: { type: "string" },
+        },
+        crs: {
+          name: "crs",
+          in: "query",
+          required: false,
+          style: "form",
+          explode: false,
+          description: "The CRS of the geometries in the response, one of the collection's `crs`.",
+          schema: { type: "string", format: "uri" },
+        },
+        cursor: {
+          name: "cursor",
+          in: "query",
+          required: false,
+          description: "Where the page starts; taken from a `next` or `prev` link.",
+          schema: { type: "string" },
+        },
+        "f-features": {
+          name: "f",
+          in: "query",
+          required: false,
+          description: "The format of the response. Only GeoJSON is offered.",
+          schema: { type: "string", enum: ["json", "geojson"] },
+        },
       },
       responses: {
         BadRequest: { description: "A parameter is invalid.", content: json("exception") },
@@ -407,6 +622,49 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
           },
         },
         links: { type: "array", items: ref("schemas", "link") },
+        geometryGeoJSON: {
+          type: "object",
+          nullable: true,
+          required: ["type"],
+          properties: {
+            type: {
+              type: "string",
+              enum: [
+                "Point",
+                "MultiPoint",
+                "LineString",
+                "MultiLineString",
+                "Polygon",
+                "MultiPolygon",
+                "GeometryCollection",
+              ],
+            },
+            coordinates: { type: "array", items: {} },
+            geometries: { type: "array", items: { type: "object" } },
+          },
+        },
+        featureGeoJSON: {
+          type: "object",
+          required: ["type", "geometry", "properties"],
+          properties: {
+            type: { type: "string", enum: ["Feature"] },
+            id: { oneOf: [{ type: "string" }, { type: "number" }] },
+            geometry: ref("schemas", "geometryGeoJSON"),
+            properties: { type: "object", nullable: true },
+            links: ref("schemas", "links"),
+          },
+        },
+        featureCollectionGeoJSON: {
+          type: "object",
+          required: ["type", "features"],
+          properties: {
+            type: { type: "string", enum: ["FeatureCollection"] },
+            features: { type: "array", items: ref("schemas", "featureGeoJSON") },
+            links: ref("schemas", "links"),
+            timeStamp: { type: "string", format: "date-time" },
+            numberReturned: { type: "integer", minimum: 0 },
+          },
+        },
         landingPage: {
           type: "object",
           required: ["links"],
@@ -491,6 +749,21 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
                 crs: { type: "string" },
               },
             },
+            temporal: {
+              type: "object",
+              properties: {
+                interval: {
+                  type: "array",
+                  items: {
+                    type: "array",
+                    items: { type: "string", format: "date-time", nullable: true },
+                    minItems: 2,
+                    maxItems: 2,
+                  },
+                },
+                trs: { type: "string" },
+              },
+            },
           },
         },
         collectionInfo: {
@@ -502,6 +775,9 @@ export function openApiDocument(ogcBaseUrl: string): Record<string, unknown> {
             description: { type: "string" },
             extent: ref("schemas", "extent"),
             dataType: { type: "string", enum: ["vector"] },
+            itemType: { type: "string", enum: ["feature"] },
+            crs: { type: "array", items: { type: "string" } },
+            storageCrs: { type: "string" },
             links: ref("schemas", "links"),
           },
         },

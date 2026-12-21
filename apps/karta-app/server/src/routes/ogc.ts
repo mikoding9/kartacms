@@ -1,8 +1,29 @@
+import { createHash } from "node:crypto";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { basePath } from "hono/route";
 import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
+import { featureCrs } from "../data/crs.js";
+import { ParamError } from "../data/params.js";
+import type { DataService } from "../data/service.js";
+import {
+  featureCollectionFields,
+  featureCollectionText,
+  featureText,
+  isFeatureCollection,
+  itemLinks,
+  itemsLinks,
+  queryables,
+  withFeatures,
+} from "../ogc/features.js";
+import {
+  DEFAULT_MAX_LIMIT,
+  InvalidParameter,
+  itemRequest,
+  itemsRequest,
+  metadataRequest,
+} from "../ogc/items-query.js";
 import { conformance, landingPage, tileMatrixSets } from "../ogc/landing.js";
 import { MEDIA } from "../ogc/links.js";
 import { openApiDocument } from "../ogc/openapi.js";
@@ -55,6 +76,20 @@ export interface OgcDeps {
   pubBaseUrl: string;
   /** Names of the bundled fonts (D-064). */
   bundledFonts: readonly string[];
+  /**
+   * OGC API - Features (D-087, D-088). Without it, no collection offers
+   * features and the items routes answer 404.
+   */
+  features?: OgcFeatures | undefined;
+}
+
+/** What the Features routes need from the data service and the configuration. */
+export interface OgcFeatures {
+  data: Pick<DataService, "features" | "feature" | "temporalExtent" | "knowCrs">;
+  /** The most features a page holds (KARTA_FEATURES_MAX_LIMIT); 10,000 by default. */
+  maxLimit?: number | undefined;
+  /** EPSG codes offered beside the standard list (KARTA_FEATURES_EXTRA_CRS). */
+  extraCrs?: readonly number[] | undefined;
 }
 
 /** OGC-style exception report (OGC API Common Part 1, /req/core/http-status-codes). */
@@ -86,6 +121,19 @@ function acceptQ(accept: string | undefined, mediaType: string): number {
   return q;
 }
 
+/** A weak ETag over a response body (RFC 9110 §8.8.3). */
+function weakEtag(text: string): string {
+  return `W/"${createHash("sha256").update(text).digest("base64url").slice(0, 27)}"`;
+}
+
+/** Whether If-None-Match holds the ETag, by the weak comparison (RFC 9110 §13.1.2). */
+function matches(ifNoneMatch: string | undefined, etag: string): boolean {
+  if (!ifNoneMatch) return false;
+  if (ifNoneMatch.trim() === "*") return true;
+  const opaque = (t: string) => t.trim().replace(/^W\//, "");
+  return ifNoneMatch.split(",").some((t) => opaque(t) === opaque(etag));
+}
+
 /** A non-negative decimal integer as written in a path segment, else undefined. */
 function pathInteger(s: string): number | undefined {
   if (!/^\d{1,10}$/.test(s)) return undefined;
@@ -99,6 +147,9 @@ function pathInteger(s: string): number | undefined {
  * caller only from the token's signature and expiry or the cached API key: no
  * database round trip besides the tile itself (rule 2, D-044). `?map=<slug>`
  * on a collection's routes names the map the request comes through (D-071).
+ * OGC API - Features (D-087, D-088) serves the vector layers from a table:
+ * those requests read their features from the source table through the data
+ * service, one SQL statement per page.
  */
 export function ogcRoutes(deps: OgcDeps): Hono {
   const base = deps.baseUrl.replace(/\/+$/, "");
@@ -112,7 +163,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
       origin: "*",
       allowMethods: ["GET", "HEAD", "OPTIONS"],
       allowHeaders: ["Authorization", "If-None-Match", "Accept"],
-      exposeHeaders: ["ETag", "WWW-Authenticate", "X-Karta-Cache", "X-Karta-Build"],
+      exposeHeaders: ["ETag", "WWW-Authenticate", "X-Karta-Cache", "X-Karta-Build", "Content-Crs"],
       maxAge: 86400,
     }),
   );
@@ -187,8 +238,25 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   const echo = (c: Context, via: CachedMap | undefined) =>
     credentialQuery(new URL(c.req.url), via?.slug);
 
+  const features = deps.features;
+
+  /** The CRS a feature collection offers (OGC API - Features Part 2). */
+  const crsList = (layer: CachedLayer) => featureCrs(layer, features?.extraCrs ?? []);
+
+  /** The collection document; a feature collection adds its Features fields and links. */
+  async function collectionDocument(layer: CachedLayer): Promise<Record<string, unknown>> {
+    const doc = collection(base, layer);
+    if (!features || !isFeatureCollection(layer)) return doc;
+    const temporal = layer.timeAttribute ? await features.data.temporalExtent(layer) : null;
+    return withFeatures(doc, featureCollectionFields(base, layer, crsList(layer), temporal));
+  }
+
   ogc.get("/", (c) => c.json(landingPage(base)));
-  ogc.get("/api", (c) => c.json(openApiDocument(base), 200, { "Content-Type": MEDIA.openapi }));
+  ogc.get("/api", (c) =>
+    c.json(openApiDocument(base, { maxLimit: features?.maxLimit }), 200, {
+      "Content-Type": MEDIA.openapi,
+    }),
+  );
   ogc.get("/conformance", (c) => c.json(conformance()));
   ogc.get("/tileMatrixSets", (c) => c.json(tileMatrixSets(base)));
   ogc.get("/tileMatrixSets/:tileMatrixSetId", (c) =>
@@ -210,7 +278,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     c.header("Vary", "Authorization");
     return c.json({
       links: [{ href: `${base}/collections`, rel: "self", type: MEDIA.json, title: "Collections" }],
-      collections: layers.map((l) => collection(base, l)),
+      collections: await Promise.all(layers.map(collectionDocument)),
     });
   });
 
@@ -218,7 +286,117 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     const read = await readableLayer(c);
     if (read instanceof Response) return read;
     layerHeaders(c, read);
-    return c.json(collection(base, read.layer));
+    return c.json(await collectionDocument(read.layer));
+  });
+
+  // OGC API - Features (D-087, D-088): the layer is read as for its tiles, and
+  // the caller's row rule narrows the features in the same SQL statement.
+
+  /** The readable feature collection, or the response to send. */
+  async function featureLayer(
+    c: Context,
+  ): Promise<(Readable & { features: OgcFeatures }) | Response> {
+    const read = await readableLayer(c);
+    if (read instanceof Response) return read;
+    if (!features || !isFeatureCollection(read.layer)) return notFound(c);
+    return { ...read, features };
+  }
+
+  /** Cached like the layer's tiles; never shared across callers when private. */
+  function featureHeaders(read: Readable, extra: Record<string, string>): Record<string, string> {
+    return {
+      "Cache-Control": tileCacheControl(read.layer, read.via),
+      Vary: "Authorization",
+      ...extra,
+    };
+  }
+
+  const invalid = (c: Context, e: unknown) => {
+    if (e instanceof InvalidParameter) {
+      return exception(c, 400, "InvalidParameterValue", e.message);
+    }
+    throw e;
+  };
+
+  ogc.get("/collections/:collectionId/items", async (c) => {
+    const read = await featureLayer(c);
+    if (read instanceof Response) return read;
+    const { layer, via, rowFilter } = read;
+    const url = new URL(c.req.url);
+    // Axis order of the layer's own CRS must be known before parameters are checked.
+    if (layer.srid) await read.features.data.knowCrs([layer.srid]);
+    let request: ReturnType<typeof itemsRequest>;
+    try {
+      request = itemsRequest(layer, url.searchParams, {
+        crsList: crsList(layer),
+        maxLimit: read.features.maxLimit ?? DEFAULT_MAX_LIMIT,
+      });
+    } catch (e) {
+      return invalid(c, e);
+    }
+    let page: Awaited<ReturnType<OgcFeatures["data"]["features"]>>;
+    try {
+      page = await read.features.data.features({
+        layer,
+        rowFilter,
+        filters: request.filters,
+        ...(request.bbox ? { bbox: request.bbox } : {}),
+        limit: request.limit,
+        ...(request.cursor ? { cursor: request.cursor } : {}),
+        crs: request.crs,
+      });
+    } catch (e) {
+      // An offset past the cap, or a cursor that does not fit the layer.
+      if (e instanceof ParamError) return exception(c, 400, "InvalidParameterValue", e.message);
+      throw e;
+    }
+    const links = itemsLinks(base, layer, url.searchParams, page, echo(c, via));
+    const text = featureCollectionText(page.featuresJson, page.numberReturned, links);
+    const etag = weakEtag(text.stable);
+    const headers = featureHeaders(read, { ETag: etag, "Content-Crs": `<${request.crsUri}>` });
+    if (matches(c.req.header("If-None-Match"), etag)) return c.body(null, 304, headers);
+    return c.body(text.body(new Date().toISOString()), 200, {
+      ...headers,
+      "Content-Type": MEDIA.geojson,
+    });
+  });
+
+  ogc.get("/collections/:collectionId/items/:featureId", async (c) => {
+    const read = await featureLayer(c);
+    if (read instanceof Response) return read;
+    const { layer, via, rowFilter } = read;
+    const url = new URL(c.req.url);
+    // Axis order of the layer's own CRS must be known before parameters are checked.
+    if (layer.srid) await read.features.data.knowCrs([layer.srid]);
+    let request: ReturnType<typeof itemRequest>;
+    try {
+      request = itemRequest(url.searchParams, { crsList: crsList(layer) });
+    } catch (e) {
+      return invalid(c, e);
+    }
+    const featureId = c.req.param("featureId");
+    const feature = await read.features.data.feature(layer, rowFilter, featureId, request.crs);
+    if (feature === undefined) return notFound(c);
+    const body = featureText(
+      feature,
+      itemLinks(base, layer, featureId, url.searchParams, echo(c, via)),
+    );
+    const etag = weakEtag(body);
+    const headers = featureHeaders(read, { ETag: etag, "Content-Crs": `<${request.crsUri}>` });
+    if (matches(c.req.header("If-None-Match"), etag)) return c.body(null, 304, headers);
+    return c.body(body, 200, { ...headers, "Content-Type": MEDIA.geojson });
+  });
+
+  ogc.get("/collections/:collectionId/queryables", async (c) => {
+    const read = await featureLayer(c);
+    if (read instanceof Response) return read;
+    try {
+      metadataRequest(new URL(c.req.url).searchParams);
+    } catch (e) {
+      return invalid(c, e);
+    }
+    layerHeaders(c, read);
+    return c.json(queryables(base, read.layer), 200, { "Content-Type": MEDIA.schemaJson });
   });
 
   ogc.get("/collections/:collectionId/tiles", async (c) => {

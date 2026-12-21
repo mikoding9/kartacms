@@ -46,8 +46,30 @@ const CAST: Record<Exclude<AttributeKind, "other">, { one: SQL; many: SQL }> = {
 };
 
 /** Compiles a rule that `validateRowRule` accepted for this layer. */
+const INTEGER_TYPES = new Set(["smallint", "integer", "bigint"]);
+const INTEGER_TEXT = /^[+-]?\d{1,18}$/;
+const BIGINT = { one: sql.raw("::bigint"), many: sql.raw("::bigint[]") };
+
+/** A whole number that fits a bigint, given as a number or as text. */
+function isInteger(value: unknown): boolean {
+  if (typeof value === "number") return Number.isSafeInteger(value);
+  return typeof value === "string" && INTEGER_TEXT.test(value);
+}
+
 export function compileRowRule(rule: RowRule, layer: RuleLayer): SQL {
   const kinds = new Map(layer.attributes.map((a) => [a.name, attributeKind(a.type)]));
+  const integerColumns = new Set(
+    layer.attributes
+      .filter((a) => INTEGER_TYPES.has(a.type.trim().toLowerCase()))
+      .map((a) => a.name),
+  );
+
+  /**
+   * Whole numbers against an integer column are cast to bigint, so the
+   * column's own btree index can be used; numeric would prevent that.
+   */
+  const numberCast = (attr: string, values: readonly unknown[]) =>
+    integerColumns.has(attr) && values.every(isInteger) ? BIGINT : CAST.number;
 
   const column = (attr: string): { ref: SQL; kind: AttributeKind } => {
     const kind = kinds.get(attr);
@@ -87,7 +109,8 @@ export function compileRowRule(rule: RowRule, layer: RuleLayer): SQL {
       case "not_in": {
         const { ref, kind } = column(node.attr);
         // One array parameter, not one per value.
-        const values = sql`${sql.param([...node.values])}${cast(kind, node.op).many}`;
+        const casts = kind === "number" ? numberCast(node.attr, node.values) : cast(kind, node.op);
+        const values = sql`${sql.param([...node.values])}${casts.many}`;
         return node.op === "in"
           ? sql`(${ref} = any(${values}))`
           : sql`(${ref} is not null and not (${ref} = any(${values})))`;
@@ -96,7 +119,8 @@ export function compileRowRule(rule: RowRule, layer: RuleLayer): SQL {
         const operator = Object.hasOwn(COMPARE, node.op) ? COMPARE[node.op] : undefined;
         if (!operator) throw new RowRuleCompileError("Unknown operator.");
         const { ref, kind } = column(node.attr);
-        return sql`(${ref} ${operator} ${node.value}${cast(kind, node.op).one})`;
+        const casts = kind === "number" ? numberCast(node.attr, [node.value]) : cast(kind, node.op);
+        return sql`(${ref} ${operator} ${node.value}${casts.one})`;
       }
     }
   };

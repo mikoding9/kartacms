@@ -68,11 +68,11 @@ const OPEN_CHANGES = [
 /**
  * Reads only admins may make (D-085): jobs, uploads, a layer's cache, builds,
  * permissions and maps, registration sources, attribute statistics (unfiltered
- * by row rules), users and roles.
+ * by row rules), feature settings (D-089), users and roles.
  */
 const ADMIN_READS = [
   /^\/api\/(jobs|uploads|users|roles|sources)(\/|$)/,
-  new RegExp(`^/api/layers/${ID}/(cache|builds|permissions|maps|attributes)(/|$)`),
+  new RegExp(`^/api/layers/${ID}/(cache|builds|permissions|maps|attributes|feature-settings)(/|$)`),
 ];
 
 /** Requires a signed-in, active user; answers 401 otherwise. */

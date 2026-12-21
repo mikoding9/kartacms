@@ -29,6 +29,14 @@ export const CONFORMS_TO = [
   "http://www.opengis.net/spec/tms/2.0/conf/json-tilesetmetadata",
   "http://www.opengis.net/spec/tms/2.0/conf/tilematrixsetlimits",
   "http://www.opengis.net/spec/tms/2.0/conf/json-tilematrixsetlimits",
+  // OGC API - Features (D-088): Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2
+  // CRS; Part 3 Queryables and Queryables as Query Parameters. No HTML.
+  "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/core",
+  "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson",
+  "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/oas30",
+  "http://www.opengis.net/spec/ogcapi-features-2/1.0/conf/crs",
+  "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/queryables",
+  "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/queryables-query-parameters",
   // OGC API - Styles (draft), read-only, per collection (D-066).
   "http://www.opengis.net/spec/ogcapi-styles-1/0.0/conf/core",
   "http://www.opengis.net/spec/ogcapi-styles-1/0.0/conf/mapbox-styles",
@@ -41,7 +49,7 @@ export function landingPage(baseUrl: string): Record<string, unknown> {
   return {
     title: "kartaCMS",
     description:
-      "Vector tiles of the layers published by this kartaCMS instance (OGC API - Tiles).",
+      "Vector tiles and features of the layers published by this kartaCMS instance (OGC API - Tiles and Features).",
     links: [
       { href: root, rel: "self", type: MEDIA.json, title: "This document" },
       {

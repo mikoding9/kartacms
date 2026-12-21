@@ -1,11 +1,14 @@
+import { attributeKind } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
+import { featureIdOf } from "../data/query.js";
+import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { jobToJson } from "../jobs/service.js";
 import type { PermissionService } from "../permissions/service.js";
-import type { LayerRegistry } from "../registry/layers.js";
+import type { Layer, LayerRegistry } from "../registry/layers.js";
 
 const RegisterBody = z.strictObject({
   schema: z.string().min(1),
@@ -37,6 +40,9 @@ const UpdateBody = z.strictObject({
   // D-086: a switch to cached or public removes row rules only when allowed.
   dropRowRules: z.boolean().optional(),
   wholeLayerRead: z.array(z.uuid()).max(1000).optional(),
+  // D-089, D-088: checked against the data service's candidates below.
+  featureIdColumn: z.string().min(1).max(63).nullable().optional(),
+  timeAttribute: z.string().min(1).max(63).nullable().optional(),
 });
 
 // Range and whole numbers are the registry's check (invalid_max_zoom).
@@ -76,6 +82,33 @@ async function findLayer(registry: Pick<LayerRegistry, "get">, id: string) {
 
 const unknownLayer = (id: string) => ({ error: "not_found", message: `No layer with id ${id}.` });
 
+/** What the feature settings need from the data service (D-089, D-088). */
+export type FeatureSettingsData = Pick<DataService, "featureIdCandidates" | "timeCandidates">;
+
+/** The layer JSON: the row, with the feature id the data service uses (D-089). */
+function layerJson<T extends Layer>(layer: T): T & { effectiveFeatureId: string | null } {
+  return { ...layer, effectiveFeatureId: featureIdOf(layer) ?? null };
+}
+
+const ID_KINDS = new Set(["number", "text", "uuid"]);
+const INTEGER_TYPES = new Set(["smallint", "integer", "bigint"]);
+
+/** Why a column cannot be the feature id; the candidates passed the database checks. */
+function featureIdProblem(layer: Layer, column: string, candidates: readonly string[]): string {
+  const attr = layer.attributes.find((a) => a.name === column);
+  const options =
+    candidates.length > 0 ? ` Columns that can: ${candidates.join(", ")}.` : " No column can.";
+  if (!attr || column === layer.geometryColumn) {
+    return `“${column}” is not a registered attribute of the layer.${options}`;
+  }
+  const type = attr.type.trim().toLowerCase();
+  const kind = attributeKind(type);
+  if (!ID_KINDS.has(kind) || (kind === "number" && !INTEGER_TYPES.has(type))) {
+    return `“${column}” is ${attr.type}: a feature id must be an integer, text or uuid.${options}`;
+  }
+  return `“${column}” must be NOT NULL and have a unique index of its own.${options}`;
+}
+
 /**
  * GET and HEAD of one layer and what hangs off it (its styles) answer 404 to
  * a non-admin who cannot read the layer, as if it did not exist (D-085).
@@ -104,6 +137,7 @@ export function layerReadGuard(
 export function layerRoutes(
   registry: LayerRegistry,
   permissionService?: PermissionService | undefined,
+  features?: FeatureSettingsData | undefined,
 ): Hono<AuthEnv> {
   // Without the service a non-admin reads no layer (fail closed).
   const permissions = permissionService ?? noPermissions;
@@ -122,12 +156,14 @@ export function layerRoutes(
   routes.get("/layers", async (c) => {
     const user = c.var.user;
     const layers = await registry.list();
-    if (user.isAdmin) return c.json({ layers: layers.map((l) => ({ ...l, access: null })) });
+    if (user.isAdmin) {
+      return c.json({ layers: layers.map((l) => ({ ...layerJson(l), access: null })) });
+    }
     const access = await permissions.readAccess(user, layers);
     return c.json({
       layers: layers.flatMap((l) => {
         const a = access.get(l.id);
-        return a ? [{ ...l, access: a }] : [];
+        return a ? [{ ...layerJson(l), access: a }] : [];
       }),
     });
   });
@@ -137,18 +173,20 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    return c.json({ layer: await registry.registerTable(body.data) }, 201);
+    return c.json({ layer: layerJson(await registry.registerTable(body.data)) }, 201);
   });
 
   routes.get("/layers/:id", async (c) => {
     const user = c.var.user;
     const id = c.req.param("id");
-    if (user.isAdmin) return c.json({ layer: { ...(await registry.get(id)), access: null } });
+    if (user.isAdmin) {
+      return c.json({ layer: { ...layerJson(await registry.get(id)), access: null } });
+    }
     // Unknown and unreadable look the same (D-085).
     const layer = await findLayer(registry, id);
     const access = layer ? (await permissions.readAccess(user, [layer])).get(layer.id) : undefined;
     if (!layer || !access) return c.json(unknownLayer(id), 404);
-    return c.json({ layer: { ...layer, access } });
+    return c.json({ layer: { ...layerJson(layer), access } });
   });
 
   routes.patch("/layers/:id", async (c) => {
@@ -156,7 +194,62 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    return c.json({ layer: await registry.update(c.req.param("id"), body.data, c.var.user.id) });
+    const id = c.req.param("id");
+    const changes = { ...body.data };
+    const { featureIdColumn, timeAttribute } = changes;
+    if (featureIdColumn !== undefined || timeAttribute !== undefined) {
+      // Admins only, as every layer change (the /api guards); checked here too.
+      if (!c.var.user.isAdmin) return c.json(adminRequired("change feature settings"), 403);
+      const layer = await registry.get(id);
+      if (featureIdColumn !== undefined && featureIdColumn !== null) {
+        if (featureIdColumn === layer.primaryKey) {
+          // The default: stored as null, so it follows the primary key (D-089).
+          changes.featureIdColumn = null;
+        } else {
+          const candidates = features ? await features.featureIdCandidates(layer) : [];
+          if (!candidates.includes(featureIdColumn)) {
+            return c.json(
+              {
+                error: "invalid_feature_id_column",
+                message: featureIdProblem(layer, featureIdColumn, candidates),
+              },
+              400,
+            );
+          }
+        }
+      }
+      if (timeAttribute !== undefined && timeAttribute !== null) {
+        const candidates = features ? await features.timeCandidates(layer) : [];
+        if (!candidates.includes(timeAttribute)) {
+          return c.json(
+            {
+              error: "invalid_time_attribute",
+              message:
+                `“${timeAttribute}” cannot be the time attribute: it must be a registered date or timestamp attribute.` +
+                (candidates.length > 0 ? ` Attributes that can: ${candidates.join(", ")}.` : ""),
+            },
+            400,
+          );
+        }
+      }
+    }
+    return c.json({ layer: layerJson(await registry.update(id, changes, c.var.user.id)) });
+  });
+
+  // The feature id and time attribute settings (D-088, D-089), admins only.
+  routes.get("/layers/:id/feature-settings", async (c) => {
+    if (!c.var.user.isAdmin) return c.json(adminRequired("see feature settings"), 403);
+    const layer = await registry.get(c.req.param("id"));
+    const [idCandidates, timeCandidates] = features
+      ? await Promise.all([features.featureIdCandidates(layer), features.timeCandidates(layer)])
+      : [[], []];
+    return c.json({
+      featureIdColumn: layer.featureIdColumn,
+      timeAttribute: layer.timeAttribute,
+      effectiveFeatureId: featureIdOf(layer) ?? null,
+      idCandidates,
+      timeCandidates,
+    });
   });
 
   routes.delete("/layers/:id", async (c) => {
