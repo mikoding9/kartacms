@@ -317,6 +317,26 @@ Three OpenAPI documents describe what clients can call. All are public:
 - **Version** (D-110): the root `package.json` `version` (`src/version.ts`). It is `info.version` of the documents, and `GET /api/health` reports it. The API is not stable before 1.0.0.
 - **The reference page** is `/docs/api` in the SPA (see `07-admin-panel.md`).
 
+### Errors and shapes (D-111)
+
+Every error on `/api` and `/pub` is JSON, `{error, message, …details}`. `error` is a stable code; `message` is for people. The codes follow one pattern:
+
+| Case | Status | Code |
+|---|---|---|
+| The request doesn't match the schema | 400 | `invalid_body`, `invalid_query` |
+| No session; an invalid or expired token or key | 401 | `unauthenticated`, `invalid_token`, `expired_token`, `invalid_key` |
+| Not allowed | 403 | `admin_required`, `cross_origin_request_refused`, … |
+| The resource in the path doesn't exist, or the caller can't read it | 404 | `<entity>_not_found` |
+| A conflict with a name or slug | 409 | `<entity>_<field>_taken` |
+| The resource is in the wrong state | 409 | `<entity>_not_<state>` |
+| A JSON body or a file is too large | 413 | `body_too_large`, `file_too_large` |
+| The body or query names something that doesn't exist | 422 | `<entity>_not_found` |
+| A database or upstream limit was hit | 503 | `<thing>_timed_out`, `unavailable` |
+
+- A layer appears in one shape everywhere: the `Layer` of `GET /api/layers/:id`, for the caller. Where only a reference is needed, it's a `LayerRef` (`id`, `slug`, `title`).
+- A map's owner is `owner: {id, name} | null`.
+- `/ogc` follows the OGC standards instead.
+
 ## Route groups and the service behind each
 
 | Routes | Service | What the service does |
