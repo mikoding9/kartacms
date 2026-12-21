@@ -268,7 +268,10 @@ describe("ViewerApp", () => {
 
   it.each([401, 404])("shows the not-available page when the style answers %i", async (status) => {
     const { fetch } = fakeFetch({
-      "GET /pub/maps/secret/style.json": { status, body: { error: "not_found" } },
+      "GET /pub/maps/secret/style.json": {
+        status,
+        body: { error: "map_not_found", message: "No map." },
+      },
     });
     render(<ViewerApp location={at("/m/secret")} fetch={fetch} />);
     expect(await notAvailable()).toBeInTheDocument();

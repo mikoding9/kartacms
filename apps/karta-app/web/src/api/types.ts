@@ -520,10 +520,18 @@ export interface CompleteUploadResponse {
   job: Job;
 }
 
+/** A reference to a layer: where only a link is needed (D-111). */
+export interface LayerRef {
+  id: string;
+  slug: string;
+  title: string;
+}
+
 export interface UploadDetail {
   upload: Upload;
   jobs: Job[];
-  layers: Layer[];
+  /** The layers made from the upload, as references (D-111). */
+  layers: LayerRef[];
 }
 
 /**
@@ -652,10 +660,8 @@ export interface KartaMap {
   activeKeyCount: number;
   view: MapView | null;
   revision: number;
+  /** The owner; null once the owner was deleted (D-111). */
   owner: { id: string; name: string } | null;
-  /** The owner's id and name (M8); null once the owner was deleted. */
-  ownerId?: string | null;
-  ownerName?: string | null;
   /** Whether the caller may edit the map (D-085): admins always, others their own maps. */
   canEdit?: boolean;
   layers: MapLayer[];

@@ -354,7 +354,10 @@ describe("LayerDetailPage", () => {
     });
     const routes = {
       [`GET ${PATH}`]: { body: { layer: uploaded } },
-      "GET /api/uploads/up1": { status: 404, body: { error: "not_found" } },
+      "GET /api/uploads/up1": {
+        status: 404,
+        body: { error: "upload_not_found", message: "No upload." },
+      },
     };
     renderDetail(routes);
     await screen.findByRole("heading", { name: "Country borders" });
