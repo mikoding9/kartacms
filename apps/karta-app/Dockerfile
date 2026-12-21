@@ -7,6 +7,32 @@
 
 # Node from .node-version (multi-arch index digest: amd64 and arm64).
 ARG NODE_IMAGE=node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
+# The worker's base image (apps/karta-worker/Dockerfile): build_pbf_glyphs is
+# built and run on it, for the bundled fonts' glyphs only.
+ARG GDAL_IMAGE=ghcr.io/osgeo/gdal:ubuntu-small-3.13.4@sha256:8e046b5a136714258d371e3b6b56a231832654ed05bf101a116d92db1effa1bf
+
+# build_pbf_glyphs, built the way the worker image builds it (same base, Rust
+# and tool versions). Only the glyphs it makes reach the runtime image.
+FROM ${GDAL_IMAGE} AS glyph-tool
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl git pkg-config libsqlite3-dev zlib1g-dev \
+ && rm -rf /var/lib/apt/lists/*
+ARG RUST_VERSION=1.100.1
+ARG BUILD_PBF_GLYPHS_VERSION=1.5.1
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+      | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
+ && cargo install --locked --root /opt/tools "build_pbf_glyphs@${BUILD_PBF_GLYPHS_VERSION}"
+
+# The bundled fonts' glyphs (D-064): the TTFs pinned in deploy/fonts/fonts.json,
+# downloaded and checked against their sha256, then built into
+# /glyphs/<Font Name>/<start>-<end>.pbf.
+FROM ${GDAL_IMAGE} AS glyphs
+COPY --from=glyph-tool /opt/tools/bin/build_pbf_glyphs /usr/local/bin/
+COPY deploy/fonts/fonts.json deploy/fonts/build_glyphs.py /fonts/
+RUN python3 -I /fonts/build_glyphs.py --cache /tmp/fonts --out /glyphs --download \
+ && rm -rf /tmp/fonts
 
 # pnpm and the workspace manifests: shared by the build and prod-deps stages.
 FROM ${NODE_IMAGE} AS pnpm-base
@@ -69,6 +95,9 @@ COPY --from=build /app/apps/karta-app/server/migrations migrations
 COPY --from=build /app/apps/karta-app/server/seed seed
 COPY --from=build /app/packages/schemas/styles /app/packages/schemas/styles
 COPY --from=build /app/apps/karta-app/web/dist /app/apps/karta-app/web/dist
+# The bundled fonts' glyphs (KARTA_GLYPHS_DIR's default) and the fonts' licence.
+COPY --from=glyphs /glyphs /app/apps/karta-app/server/glyphs
+COPY deploy/fonts/OFL.txt /app/deploy/fonts/OFL.txt
 USER karta
 EXPOSE 3000
 # Role-aware: tiles-only replicas have no /api, so they report on /pub/health.

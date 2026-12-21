@@ -6,6 +6,10 @@ One image based on the official GDAL image, with three tools added: tippecanoe (
 
 The image has two targets: a dev target, run with the source mounted and auto-reload, and the production image (D-040).
 
+Pinned versions: tippecanoe 2.79.0, spreet 0.14.0, build_pbf_glyphs 1.5.1. `python -m karta_worker --check-tools` prints each tool's version, the GDAL drivers ingest needs, and the bundled font names.
+
+The image also holds `deploy/fonts/fonts.json` (`KARTA_FONTS_FILE`): the list of bundled fonts, which `glyph_build` needs to refuse clashing names. The fonts themselves are only in the `karta-app` image.
+
 Geospatial work runs as subprocesses (`ogr2ogr`, the GDAL raster tools) that stream between object storage and PostGIS, so data does not pass through Python memory.
 
 ## Object storage
@@ -27,6 +31,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 
 - read/write on `jobs`, `builds`, `exports` and `tile_cache`;
 - INSERT and UPDATE on `layers`, `styles` and `uploads`;
+- SELECT and UPDATE on `sprite_sets` and `fonts`, SELECT on `icons`;
 - SELECT on registered user tables;
 - DDL only in the `karta_data` schema.
 
@@ -40,7 +45,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
   - complete: in the caller's transaction, after the catalog writes. If the job is no longer `running`, the whole transaction rolls back.
   - fail: a short message for people, without credentials, at most 500 characters.
 - The worker never overwrites a `cancelled` job.
-- Payloads are validated with the models generated from `packages/schemas/jobs`. `vector_ingest` and `drop_uploaded_table` have Hatchet retries off; a retry is a new run started from the API.
+- Payloads are validated with the models generated from `packages/schemas/jobs`. All tasks have Hatchet retries off; a retry is a new run started from the API.
 
 ## Catalog writes
 
@@ -48,6 +53,8 @@ The worker writes the catalog rows for what it produces, in the same transaction
 
 - **Ingest**: inserts the layer (private, live mode) and its starting style through the shared SQL function `karta.register_layer(...)` (D-058), and marks the upload done. A re-ingest bumps the layer's revision instead; it comes in a later milestone (D-061).
 - **Build**: inserts the `builds` row and swaps `layers.current_build_id`.
+- **Sprite build**: sets the sprite set's `storage_prefix` and bumps its `revision`. NOTIFY `{"entity": "sprite_set", "id": ..., "action": "update"}`.
+- **Glyph build**: sets the font's `name`, `status = 'ready'` and `storage_prefix`. NOTIFY `{"entity": "font", "id": ..., "action": "update"}`.
 - The starting styles, one per geometry type, are JSON files in the shared schemas package, the same files `karta-app` reads.
 - After creating a table in `karta_data`, the worker grants SELECT on it to `karta_app` if that role exists (D-050).
 
@@ -89,7 +96,22 @@ Notes:
 - Cleanup deletes a superseded build only after a grace period: 24 hours by default, configurable, and never shorter than the catalog-cache TTL or the signed-URL lifetime (D-052). A `karta-app` replica may still point at the old build until its cache is invalidated, and a signed URL stays valid for its lifetime.
 - There are nine tasks in version 1: the eight of D-022 and dropping an uploaded table (D-049).
 - Raster processing keeps the original upload for download, and writes a Web Mercator-aligned COG for display.
-- Sprite build should produce a high-DPI sheet as well.
+- Sprite build (D-063, Milestone 3):
+  - It reads the set's icons and downloads each SVG into a temp dir as `<icon name>.svg`. The name is checked again (`[a-z0-9_-]`, 1 to 64 characters), so no file is written outside that dir.
+  - spreet runs twice, `spreet --minify-index-file <dir> <out>/sprite` and the same with `--retina` for `sprite@2x`. Each index must list exactly the set's icons.
+  - spreet refuses an empty dir, so a set without icons gets `{}` and a 1x1 transparent PNG at both ratios.
+  - The four files go to `sprites/<set id>/builds/<new uuid>/`, and `storage_prefix` is that dir without a trailing slash. Old builds stay for the cleanup task (rule 7).
+  - The result is `{revision, icons}`. Hatchet runs one build per set at a time (a concurrency key on the set id), in order, so an older build never replaces a newer one.
+  - Timeout 10 minutes. On a failure or cancel the files of that run are deleted.
+- Glyph build (D-064, Milestone 3):
+  - It downloads the font as `source.ttf` or `source.otf` and runs `build_pbf_glyphs <font dir> <out dir>`.
+  - build_pbf_glyphs 1.5.1 names its output dir after the file, not the font. The font-stack name (family and style, such as `Open Sans Semibold`) is read from the PBFs; all 256 ranges must exist and name the same font.
+  - The name must not contain characters a font stack cannot carry (comma, slash, backslash, control characters), and has at most 200 characters.
+  - Name clashes: a bundled font (from `deploy/fonts/fonts.json`) or another `ready` font with the same name fails the job: `A font named "<name>" already exists.` The unique index on `fonts.name` catches a race between two builds.
+  - The ranges go to `fonts/<font id>/builds/<new uuid>/<range>.pbf`, eight uploads at a time. The result is `{name, ranges}`.
+  - Any failure sets the font `failed` with the job's message; a font that is already `ready` keeps its build. A corrupt font fails with "The font file could not be read".
+  - Timeout 15 minutes.
+- spreet and build_pbf_glyphs run like the GDAL tools: a timeout, their own process group, and an environment built from scratch.
 
 ## Diagram: components
 
@@ -142,3 +164,4 @@ flowchart TB
   ```
 
 - The fixtures in `tests/fixtures` are a few KB each; `tests/fixtures/make_fixtures.sh` rebuilds them.
+- The sprite and glyph integration tests (`test_assets_integration.py`) use the same flag and need spreet and build_pbf_glyphs. Their fixtures are two small SVG icons and three tiny TrueType fonts written by `tests/fixtures/make_test_fonts.py`: "Karta Test Regular", one named "Noto Sans Regular" for the clash, and a corrupt one.

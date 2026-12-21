@@ -3,6 +3,8 @@
 import shutil
 import subprocess
 
+from karta_worker import fonts
+
 # Each tool and the arguments that print its version.
 TOOLS: dict[str, list[str]] = {
     "ogr2ogr": ["--version"],
@@ -45,4 +47,12 @@ def check() -> bool:
         present = driver in available
         ok = ok and present
         print(f"{'ok' if present else 'MISSING':7}  GDAL driver {driver}")
+
+    # glyph_build refuses uploaded fonts named like a bundled one (D-064).
+    try:
+        names = sorted(fonts.bundled_font_names())
+        print(f"ok       bundled fonts: {', '.join(names)}")
+    except (OSError, ValueError) as e:
+        ok = False
+        print(f"MISSING  bundled font list: {e}")
     return ok

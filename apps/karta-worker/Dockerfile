@@ -54,6 +54,10 @@ COPY packages/schemas/python/pyproject.toml packages/schemas/python/
 # karta.register_layer, the same files karta-app reads.
 COPY packages/schemas/styles packages/schemas/styles
 ENV KARTA_STYLES_DIR=/app/packages/schemas/styles
+# The bundled fonts' names (D-064): glyph_build refuses uploaded fonts named
+# like one of them. Only the list; the fonts are in the karta-app image.
+COPY deploy/fonts/fonts.json deploy/fonts/fonts.json
+ENV KARTA_FONTS_FILE=/app/deploy/fonts/fonts.json
 
 FROM runtime-base AS dev
 RUN uv sync --locked --package karta-worker --no-install-workspace

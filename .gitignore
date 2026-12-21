@@ -25,3 +25,6 @@ __pycache__/
 
 # Graphify knowledge graph: built locally, not committed
 graphify-out/
+
+# Bundled font glyphs, built by scripts/build-glyphs.sh (D-064)
+apps/karta-app/server/glyphs/

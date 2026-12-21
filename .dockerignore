@@ -15,3 +15,5 @@
 .env.*
 docs
 graphify-out
+# Built locally by scripts/build-glyphs.sh; the image builds its own (D-064).
+apps/karta-app/server/glyphs
