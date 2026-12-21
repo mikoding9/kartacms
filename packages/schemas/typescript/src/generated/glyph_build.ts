@@ -1,4 +1,4 @@
-// Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.
+// Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
  * Payload of the glyph build task: turn one uploaded font into glyph PBFs with build_pbf_glyphs, under a new storage key, and record its name and build on the font (D-064). Carries ids only (D-061).

@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "row_rule.schema.json",
+  "title": "RowRule",
+  "description": "A row rule (D-084): which rows of a layer a role may read. It tests the layer's registered attributes, or whether the geometry intersects a polygon, and combines tests with all, any and not. Values are constants. A rule has at most 50 conditions and 1,000 polygon vertices; those limits, and that each attribute exists with a type that suits its operator, are checked when the rule is saved.",
+  "$ref": "#/$defs/rule",
+  "$defs": {
+    "rule": {
+      "oneOf": [
+        { "$ref": "#/$defs/all" },
+        { "$ref": "#/$defs/any" },
+        { "$ref": "#/$defs/not" },
+        { "$ref": "#/$defs/compare" },
+        { "$ref": "#/$defs/membership" },
+        { "$ref": "#/$defs/nullCheck" },
+        { "$ref": "#/$defs/contains" },
+        { "$ref": "#/$defs/intersects" }
+      ]
+    },
+    "all": {
+      "title": "RowRuleAll",
+      "description": "Every rule must hold.",
+      "type": "object",
+      "properties": {
+        "all": { "type": "array", "items": { "$ref": "#/$defs/rule" }, "minItems": 1 }
+      },
+      "required": ["all"],
+      "additionalProperties": false
+    },
+    "any": {
+      "title": "RowRuleAny",
+      "description": "At least one rule must hold.",
+      "type": "object",
+      "properties": {
+        "any": { "type": "array", "items": { "$ref": "#/$defs/rule" }, "minItems": 1 }
+      },
+      "required": ["any"],
+      "additionalProperties": false
+    },
+    "not": {
+      "title": "RowRuleNot",
+      "description": "The rule must not hold.",
+      "type": "object",
+      "properties": { "not": { "$ref": "#/$defs/rule" } },
+      "required": ["not"],
+      "additionalProperties": false
+    },
+    "attr": {
+      "description": "The name of one of the layer's registered attributes.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63
+    },
+    "scalar": {
+      "description": "A constant: a string, a finite number or a boolean.",
+      "type": ["string", "number", "boolean"]
+    },
+    "compare": {
+      "title": "RowRuleCompare",
+      "description": "Compares an attribute with a constant. A row whose attribute is null does not match.",
+      "type": "object",
+      "properties": {
+        "attr": { "$ref": "#/$defs/attr" },
+        "op": { "enum": ["eq", "ne", "lt", "le", "gt", "ge"] },
+        "value": { "$ref": "#/$defs/scalar" }
+      },
+      "required": ["attr", "op", "value"],
+      "additionalProperties": false
+    },
+    "membership": {
+      "title": "RowRuleMembership",
+      "description": "The attribute is (or is not) one of the values.",
+      "type": "object",
+      "properties": {
+        "attr": { "$ref": "#/$defs/attr" },
+        "op": { "enum": ["in", "not_in"] },
+        "values": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/scalar" },
+          "minItems": 1,
+          "maxItems": 200
+        }
+      },
+      "required": ["attr", "op", "values"],
+      "additionalProperties": false
+    },
+    "nullCheck": {
+      "title": "RowRuleNullCheck",
+      "description": "The attribute is (or is not) null.",
+      "type": "object",
+      "properties": {
+        "attr": { "$ref": "#/$defs/attr" },
+        "op": { "enum": ["is_null", "not_null"] }
+      },
+      "required": ["attr", "op"],
+      "additionalProperties": false
+    },
+    "contains": {
+      "title": "RowRuleContains",
+      "description": "A text attribute contains the value, ignoring case.",
+      "type": "object",
+      "properties": {
+        "attr": { "$ref": "#/$defs/attr" },
+        "op": { "const": "contains" },
+        "value": { "type": "string", "minLength": 1, "maxLength": 200 }
+      },
+      "required": ["attr", "op", "value"],
+      "additionalProperties": false
+    },
+    "intersects": {
+      "title": "RowRuleIntersects",
+      "description": "The row's geometry intersects the polygon, given in WGS84 (EPSG:4326) longitude and latitude.",
+      "type": "object",
+      "properties": {
+        "op": { "const": "intersects" },
+        "geometry": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "type": { "const": "Polygon" },
+                "coordinates": { "$ref": "#/$defs/polygonCoordinates" }
+              },
+              "required": ["type", "coordinates"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "type": { "const": "MultiPolygon" },
+                "coordinates": {
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/polygonCoordinates" },
+                  "minItems": 1
+                }
+              },
+              "required": ["type", "coordinates"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["op", "geometry"],
+      "additionalProperties": false
+    },
+    "polygonCoordinates": {
+      "description": "Linear rings: the outer ring first, then holes. Each ring is closed and has at least 4 positions.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "minItems": 4
+      },
+      "minItems": 1
+    }
+  }
+}

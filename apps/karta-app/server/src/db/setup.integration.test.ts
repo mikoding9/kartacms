@@ -36,13 +36,13 @@ describe.skipIf(!adminUrl)("setupDatabase (integration)", () => {
     const roles = await asApp("select name, is_admin from karta.roles order by name");
     expect(roles.rows).toEqual([
       { name: "Admin", is_admin: true },
-      { name: "Editor", is_admin: false },
+      { name: "Viewer", is_admin: false },
     ]);
   });
 
   it("seeds only an empty table", async () => {
     await asApp("delete from karta.basemaps where name = 'OpenFreeMap Dark'");
-    await asApp("delete from karta.roles where name = 'Editor'");
+    await asApp("delete from karta.roles where name = 'Viewer'");
     await setupDatabase({
       migrationDatabaseUrl: db.urlFor("karta_owner"),
       dataSchema: "karta_data",

@@ -1,4 +1,4 @@
-// Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.
+// Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
  * Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059). Carries ids only; the worker reads the upload's key, name and type from the database (D-061).

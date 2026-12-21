@@ -1,4 +1,4 @@
-// Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.
+// Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
  * Payload of the task that drops the table of a deleted upload layer (D-049). The layer row is already gone, so the table is named here; the worker drops it only if it is in the data schema.

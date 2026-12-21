@@ -147,7 +147,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     // An editor, created the way admins will create users in the admin API.
     const { rows } = await testDb.query(
       "karta_app",
-      "select id from karta.roles where name = 'Editor'",
+      "select id from karta.roles where name = 'Viewer'",
     );
     const ctx = await auth.$context;
     const hash = await ctx.password.hash("editor password 1");

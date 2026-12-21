@@ -6,26 +6,29 @@ import { fileURLToPath } from "node:url";
 import { compileFromFile } from "json-schema-to-typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const schemaDir = join(here, "../../jobs");
+// Job payloads (rule 9) and the row-rule language (D-084).
+const schemaDirs = ["jobs", "rules"].map((d) => join(here, "../..", d));
 const outDir = join(here, "../src/generated");
-const banner = "// Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.";
+const banner = "// Generated from packages/schemas. Do not edit; run `pnpm codegen`.";
 
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
 
-const schemas = (await readdir(schemaDir)).filter((f) => f.endsWith(".schema.json")).sort();
 const modules = [];
-for (const file of schemas) {
-  const name = basename(file, ".schema.json");
-  const ts = await compileFromFile(join(schemaDir, file), {
-    bannerComment: banner,
-    additionalProperties: false,
-    cwd: schemaDir,
-    format: true,
-    style: { printWidth: 100, singleQuote: false, semi: true, trailingComma: "all" },
-  });
-  await writeFile(join(outDir, `${name}.ts`), ts);
-  modules.push(name);
+for (const schemaDir of schemaDirs) {
+  const schemas = (await readdir(schemaDir)).filter((f) => f.endsWith(".schema.json")).sort();
+  for (const file of schemas) {
+    const name = basename(file, ".schema.json");
+    const ts = await compileFromFile(join(schemaDir, file), {
+      bannerComment: banner,
+      additionalProperties: false,
+      cwd: schemaDir,
+      format: true,
+      style: { printWidth: 100, singleQuote: false, semi: true, trailingComma: "all" },
+    });
+    await writeFile(join(outDir, `${name}.ts`), ts);
+    modules.push(name);
+  }
 }
 
 const index = `${banner}\n${modules.map((m) => `export type * from "./generated/${m}.ts";`).join("\n")}\n`;

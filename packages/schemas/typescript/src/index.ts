@@ -1,4 +1,4 @@
-// Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.
+// Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 export type * from "./generated/cleanup.ts";
 export type * from "./generated/drop_uploaded_table.ts";
 export type * from "./generated/glyph_build.ts";
@@ -7,3 +7,4 @@ export type * from "./generated/sprite_build.ts";
 export type * from "./generated/tile_cache_purge.ts";
 export type * from "./generated/vector_ingest.ts";
 export type * from "./generated/vector_tile_build.ts";
+export type * from "./generated/row_rule.ts";

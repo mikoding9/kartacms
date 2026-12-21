@@ -49,7 +49,7 @@ export async function setupDatabase(options: SetupOptions): Promise<void> {
       await ensureDataSchema(client, options.dataSchema);
       const seeded = await seedBasemaps(db, options.basemapSeedFile ?? DEFAULT_SEED_FILE);
       if (seeded > 0) log(`Seeded ${seeded} basemaps.`);
-      if (await seedRoles(db)) log("Seeded the Admin and Editor roles.");
+      if (await seedRoles(db)) log("Seeded the Admin and Viewer roles.");
     } finally {
       await client.query("select pg_advisory_unlock($1)", [SETUP_LOCK_KEY]);
     }
@@ -138,7 +138,7 @@ async function seedBasemaps(db: NodePgDatabase<typeof schema>, file: string): Pr
 
 /**
  * Seeds the starting roles when the table is empty: Admin (is_admin) and
- * Editor. One role per user (D-032); admins can add more later.
+ * Viewer. One role per user (D-032, D-083); admins can add more later.
  */
 async function seedRoles(db: NodePgDatabase<typeof schema>): Promise<boolean> {
   const [{ count } = { count: 0 }] = await db
@@ -147,7 +147,7 @@ async function seedRoles(db: NodePgDatabase<typeof schema>): Promise<boolean> {
   if (count > 0) return false;
   await db.insert(schema.roles).values([
     { name: "Admin", isAdmin: true },
-    { name: "Editor", isAdmin: false },
+    { name: "Viewer", isAdmin: false },
   ]);
   return true;
 }

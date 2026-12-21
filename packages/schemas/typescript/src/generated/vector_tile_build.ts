@@ -1,4 +1,4 @@
-// Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.
+// Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
  * Payload of the task that publishes a vector layer as PMTiles (D-078). The worker exports the layer's registered attributes in EPSG:4326, runs tippecanoe with the fixed preset, uploads the file under a new key, and in the transaction that completes the job inserts the build, points the layer at it, sets its mode to published and supersedes the previous build. A failed or cancelled build changes nothing.

@@ -113,6 +113,20 @@
       "when": 1797840379081,
       "tag": "0015_builds_outlive_layers",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797841320698,
+      "tag": "0016_permissions_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797841321148,
+      "tag": "0017_permissions_grants_viewer",
+      "breakpoints": true
     }
   ]
 }

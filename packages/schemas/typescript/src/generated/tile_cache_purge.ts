@@ -1,4 +1,4 @@
-// Generated from packages/schemas/jobs. Do not edit; run `pnpm codegen`.
+// Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
  * Payload of the task that deletes tiles from the tile cache (D-076). With a layer, it purges that layer; without one, it is the sweep over all layers, which also removes tiles of deleted layers. Purging only reclaims space: it is never needed for correctness (rule 4).

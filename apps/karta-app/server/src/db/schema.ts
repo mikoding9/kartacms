@@ -57,6 +57,9 @@ export const uploadStatus = karta.enum("upload_status", [
 export const apiKeyKind = karta.enum("api_key_kind", ["map", "personal"]);
 export const fontStatus = karta.enum("font_status", ["pending", "ready", "failed"]);
 export const buildFormat = karta.enum("build_format", ["pmtiles", "cog"]);
+// export arrives with exports; write is reserved for after version 1 (D-051, D-083).
+export const permissionAction = karta.enum("permission_action", ["read"]);
+export const invitationKind = karta.enum("invitation_kind", ["invite", "reset"]);
 export const jobStatus = karta.enum("job_status", [
   "queued",
   "running",
@@ -411,6 +414,57 @@ export const roles = karta.table(
     ...timestamps,
   },
   (t) => [uniqueIndex("roles_name_key").on(t.name)],
+);
+
+/**
+ * What a non-admin role may do with a layer (D-083): one row per role, layer
+ * and action. row_filter is a row rule (D-084, packages/schemas/rules), set
+ * only while the layer is live and private (D-086); null means the whole layer.
+ */
+export const permissions = karta.table(
+  "permissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    roleId: uuid("role_id")
+      .notNull()
+      .references((): AnyPgColumn => roles.id, { onDelete: "cascade" }),
+    layerId: uuid("layer_id")
+      .notNull()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    action: permissionAction("action").notNull(),
+    rowFilter: jsonb("row_filter"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("permissions_role_layer_action_key").on(t.roleId, t.layerId, t.action),
+    index("permissions_layer_idx").on(t.layerId),
+  ],
+);
+
+/**
+ * One-time links an admin hands over (D-082): an invite sets the first
+ * password, a reset a new one. Only the SHA-256 of the token is stored.
+ */
+export const invitations = karta.table(
+  "invitations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+    kind: invitationKind("kind").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("invitations_token_hash_key").on(t.tokenHash),
+    index("invitations_user_idx").on(t.userId),
+  ],
 );
 
 export const users = karta.table(
