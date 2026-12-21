@@ -122,6 +122,8 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         maps: unusedService(),
         basemaps: unusedService(),
         apiKeys: unusedService(),
+        users: unusedService(),
+        roles: unusedService(),
       }),
     );
     return (method: string, url: string, body?: unknown, who = "admin") =>
@@ -656,6 +658,29 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         expect((await hono.request(`${path}?map=pub-map`)).status).toBe(302);
         await testDb.query("superuser", "delete from karta.maps where id = $1", [rows[0].id]);
         expect((await hono.request(`${path}?map=pub-map`)).status).toBe(404);
+
+        // A role's whole-layer read opens the file; a row rule cannot apply
+        // to a file read whole, so it never does (D-043, D-086).
+        const viewer = (
+          await testDb.query("superuser", "select id from karta.roles where name = 'Viewer'")
+        ).rows[0].id;
+        const asViewer = (await tokens.issue({ sub: "u", role: viewer, admin: false })).token;
+        await testDb.query(
+          "superuser",
+          "insert into karta.permissions (role_id, layer_id, action) values ($1, $2, 'read')",
+          [viewer, id("secret")],
+        );
+        expect((await hono.request(`${path}?token=${asViewer}`)).status).toBe(302);
+        await testDb.query(
+          "superuser",
+          `update karta.permissions set row_filter = '{"attr":"id","op":"eq","value":1}'
+           where layer_id = $1`,
+          [id("secret")],
+        );
+        expect((await hono.request(`${path}?token=${asViewer}`)).status).toBe(404);
+        await testDb.query("superuser", "delete from karta.permissions where layer_id = $1", [
+          id("secret"),
+        ]);
         await reset("secret");
       });
     });

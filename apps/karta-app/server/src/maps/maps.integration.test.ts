@@ -520,6 +520,8 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         maps,
         basemaps,
         apiKeys: unusedService(),
+        users: unusedService(),
+        roles: unusedService(),
       },
     });
     const api = (path: string, method = "GET", body?: unknown) =>

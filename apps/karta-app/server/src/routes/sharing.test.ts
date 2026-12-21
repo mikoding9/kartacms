@@ -51,6 +51,7 @@ const mapOf = (
   noBasemap: true,
   visibility,
   view: null,
+  ownerId: null,
   layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
 });
 
@@ -72,6 +73,7 @@ const cached = (over: Partial<CachedApiKey>): CachedApiKey => ({
   kind: "personal",
   mapId: null,
   userId: "u1",
+  userRoleId: "role-admin",
   userIsAdmin: true,
   userActive: true,
   expiresAt: null,

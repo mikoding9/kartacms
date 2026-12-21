@@ -1,3 +1,4 @@
+import type { RowRule } from "@karta/job-types/row-rule";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { basePath } from "hono/route";
@@ -16,7 +17,13 @@ import {
 import { MAX_TILE_MATRIX, WEB_MERCATOR_QUAD_ID, webMercatorQuad } from "../ogc/tms.js";
 import { assembleStyle } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
-import { canReadLayer, isPublicRead, mapFromQuery, tileCacheControl } from "../tiles/access.js";
+import {
+  canReadLayer,
+  isPublicRead,
+  layerAccess,
+  mapFromQuery,
+  tileCacheControl,
+} from "../tiles/access.js";
 import { credentialQuery } from "../tiles/query.js";
 import type { TileCaller, TileCatalog, TileService, TileTokenService } from "../tiles/types.js";
 
@@ -26,7 +33,13 @@ export interface OgcCatalog {
   current(): Promise<
     Pick<
       CatalogSnapshot,
-      "layersBySlug" | "stylesByLayer" | "spriteSets" | "fonts" | "mapsById" | "mapsBySlug"
+      | "layersBySlug"
+      | "stylesByLayer"
+      | "spriteSets"
+      | "fonts"
+      | "mapsById"
+      | "mapsBySlug"
+      | "permissionsByRole"
     >
   >;
 }
@@ -144,6 +157,8 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     layer: CachedLayer;
     /** The map named by `?map=` (D-071), if the cache knows it. */
     via: CachedMap | undefined;
+    /** The caller's row rule on the layer (D-084); null: the whole layer. */
+    rowFilter: RowRule | null;
   }
 
   /**
@@ -156,8 +171,10 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     const layer = await deps.catalog.layerBySlug(c.req.param("collectionId") ?? "");
     const snapshot = await deps.catalog.current();
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
-    if (!layer || !canReadLayer(who, layer, via, snapshot.mapsById)) return notFound(c);
-    return { layer, via };
+    if (!layer) return notFound(c);
+    const access = layerAccess(who, layer, via, snapshot);
+    if (!access.read) return notFound(c);
+    return { layer, via, rowFilter: access.rowFilter };
   }
 
   /** Metadata about one layer: cached like its tiles, never shared across callers when private. */
@@ -183,10 +200,10 @@ export function ogcRoutes(deps: OgcDeps): Hono {
   ogc.get("/collections", async (c) => {
     const who = await caller(c);
     if (who instanceof Response) return who;
-    const { layersBySlug, mapsById } = await deps.catalog.current();
+    const snapshot = await deps.catalog.current();
     // A map token or key also sees its map's layers; ?map= is not applied here (D-071).
-    const layers = [...layersBySlug.values()]
-      .filter((l) => canReadLayer(who, l, undefined, mapsById))
+    const layers = [...snapshot.layersBySlug.values()]
+      .filter((l) => canReadLayer(who, l, undefined, snapshot))
       .sort((a, b) => a.slug.localeCompare(b.slug));
     // The list depends on who asks.
     c.header("Cache-Control", "private, no-cache");
@@ -289,7 +306,7 @@ export function ogcRoutes(deps: OgcDeps): Hono {
     async (c) => {
       const read = await readableLayer(c);
       if (read instanceof Response) return read;
-      const { layer, via } = read;
+      const { layer, via, rowFilter } = read;
       if (c.req.param("tileMatrixSetId") !== WEB_MERCATOR_QUAD_ID) return notFound(c);
 
       const f = c.req.query("f");
@@ -333,6 +350,8 @@ export function ogcRoutes(deps: OgcDeps): Hono {
         y,
         c.req.header("If-None-Match"),
         c.req.header("Accept-Encoding"),
+        // Narrowed by the caller's row rule: live, never the tile cache (D-084).
+        rowFilter ?? undefined,
       );
       // Deleted since the catalog last loaded, or published without a build:
       // as unknown as any other layer.

@@ -105,7 +105,7 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
       resolveUser: async (h) => {
         const who = h.get("x-test-user");
         if (who === "admin") return ADMIN;
-        if (who === "editor") return { ...ADMIN, roleName: "Editor", isAdmin: false };
+        if (who === "editor") return { ...ADMIN, roleName: "Viewer", isAdmin: false };
         return null;
       },
       publicAppUrl: APP_URL,
@@ -119,6 +119,8 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
       maps: unusedService(),
       basemaps: unusedService(),
       apiKeys: unusedService(),
+      users: unusedService(),
+      roles: unusedService(),
     }),
   );
   return app;
@@ -153,8 +155,8 @@ beforeEach(() => {
 });
 
 describe("upload routes", () => {
-  it("answers the settings to any signed-in user", async () => {
-    const res = await req(make(), "GET", "/api/uploads/settings", { who: "editor" });
+  it("answers the settings", async () => {
+    const res = await req(make(), "GET", "/api/uploads/settings");
     expect(res.status).toBe(200);
     expect(await json(res)).toEqual({
       maxBytes: 100,
@@ -285,23 +287,40 @@ describe("upload routes", () => {
 
   it("lists, reads and aborts", async () => {
     const app = make();
-    expect(await json(await req(app, "GET", "/api/uploads", { who: "editor" }))).toMatchObject({
+    expect(await json(await req(app, "GET", "/api/uploads"))).toMatchObject({
       uploads: [{ id: UPLOAD.id }],
     });
-    expect(
-      await json(await req(app, "GET", `/api/uploads/${UPLOAD.id}`, { who: "editor" })),
-    ).toMatchObject({ upload: { id: UPLOAD.id }, jobs: [], layers: [] });
+    expect(await json(await req(app, "GET", `/api/uploads/${UPLOAD.id}`))).toMatchObject({
+      upload: { id: UPLOAD.id },
+      jobs: [],
+      layers: [],
+    });
     const aborted = await req(app, "POST", `/api/uploads/${UPLOAD.id}/abort`);
     expect(await json(aborted)).toMatchObject({ upload: { status: "aborted" } });
+  });
+});
+
+describe("who may read uploads and jobs (D-085)", () => {
+  it("is admin-only, reads included", async () => {
+    const app = make();
+    for (const path of [
+      "/api/uploads/settings",
+      "/api/uploads",
+      "/api/jobs",
+      `/api/jobs/${JOB.id}`,
+    ]) {
+      const res = await req(app, "GET", path, { who: "editor" });
+      expect(res.status, path).toBe(403);
+      expect((await json(res)).error).toBe("admin_required");
+    }
+    expect(calls).toEqual([]);
   });
 });
 
 describe("job routes", () => {
   it("lists with filters and a bounded limit, without payload or run id", async () => {
     const app = make();
-    const res = await req(app, "GET", "/api/jobs?status=failed&type=vector_ingest&limit=10", {
-      who: "editor",
-    });
+    const res = await req(app, "GET", "/api/jobs?status=failed&type=vector_ingest&limit=10");
     expect(res.status).toBe(200);
     const body = await json(res);
     expect(Object.keys(body.jobs[0]).sort()).toEqual(
@@ -326,17 +345,17 @@ describe("job routes", () => {
       type: "vector_ingest",
       limit: 10,
     });
-    expect((await req(app, "GET", "/api/jobs?status=", { who: "editor" })).status).toBe(200);
+    expect((await req(app, "GET", "/api/jobs?status=")).status).toBe(200);
     expect(calls[1]?.args[0]).toEqual({});
     for (const q of ["status=done", "limit=0", "limit=201", "limit=x", "page=2"]) {
-      const bad = await req(app, "GET", `/api/jobs?${q}`, { who: "editor" });
+      const bad = await req(app, "GET", `/api/jobs?${q}`);
       expect(bad.status, q).toBe(400);
       expect((await json(bad)).error).toBe("invalid_query");
     }
   });
 
   it("reads one job", async () => {
-    const res = await req(make(), "GET", `/api/jobs/${JOB.id}`, { who: "editor" });
+    const res = await req(make(), "GET", `/api/jobs/${JOB.id}`);
     expect(await json(res)).toMatchObject({ job: { id: JOB.id, status: "failed" } });
     const missing = await req(
       make({ jobs: { get: fail(404, "job_not_found") } }),

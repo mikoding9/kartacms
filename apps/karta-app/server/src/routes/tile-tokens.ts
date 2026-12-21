@@ -5,13 +5,18 @@ import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { KEY_MARKER } from "../keys/key.js";
 import type { ApiKeyService } from "../keys/service.js";
+import type { PermissionService } from "../permissions/service.js";
 import type { IssueOptions, TileTokenClaims, TileTokenService } from "../tiles/types.js";
 
 const ExchangeBody = z.strictObject({
   layers: z.array(z.uuid()).max(500).optional(),
+  /** "View as <role>" (D-084): an admin's session only, with exactly one layer. */
+  asRole: z.uuid().optional(),
 });
 
-type Parsed = { ok: true; layers: string[] | undefined } | { ok: false; response: Response };
+type Parsed =
+  | { ok: true; layers: string[] | undefined; asRole: string | undefined }
+  | { ok: false; response: Response };
 
 /** The optional `{ layers }` body, or a 400 response. */
 async function parseBody(c: Context): Promise<Parsed> {
@@ -34,8 +39,8 @@ async function parseBody(c: Context): Promise<Parsed> {
       response: c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400),
     };
   }
-  const { layers } = body.data;
-  return { ok: true, layers: layers === undefined ? undefined : [...new Set(layers)] };
+  const { layers, asRole } = body.data;
+  return { ok: true, layers: layers === undefined ? undefined : [...new Set(layers)], asRole };
 }
 
 /** Issues the token and answers `{ token, expiresAt, expiresIn }`, never cached. */
@@ -83,6 +88,12 @@ export function keyTileTokens(
     if (!key) return refuse();
     const body = await parseBody(c);
     if (!body.ok) return body.response;
+    if (body.asRole !== undefined) {
+      return c.json(
+        { error: "invalid_body", message: "asRole is for an admin's session, not an API key." },
+        400,
+      );
+    }
     const limit = body.layers === undefined ? {} : { layers: body.layers };
     let claims: TileTokenClaims;
     if (key.kind === "map" && key.mapId) {
@@ -105,6 +116,7 @@ export function keyTileTokens(
 export function tileTokenRoutes(
   tokens: TileTokenService,
   now: () => Date = () => new Date(),
+  roles?: Pick<PermissionService, "role"> | undefined,
 ): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
 
@@ -112,6 +124,34 @@ export function tileTokenRoutes(
     const body = await parseBody(c);
     if (!body.ok) return body.response;
     const user = c.var.user;
+    if (body.asRole !== undefined) {
+      // "View as <role>" (D-084): the role's read of one layer, rules included.
+      if (!user.isAdmin) {
+        return c.json(
+          { error: "admin_required", message: "Only admins can view a layer as a role." },
+          403,
+        );
+      }
+      if (body.layers?.length !== 1) {
+        return c.json(
+          { error: "invalid_body", message: "asRole needs exactly one layer in layers." },
+          400,
+        );
+      }
+      const role = await roles?.role(body.asRole);
+      if (!role || role.isAdmin) {
+        return c.json(
+          { error: "invalid_role", message: "asRole must name a role that is not an admin role." },
+          400,
+        );
+      }
+      return issueResponse(
+        c,
+        tokens,
+        { sub: user.id, role: role.id, admin: false, layers: body.layers },
+        now(),
+      );
+    }
     const claims: TileTokenClaims = { sub: user.id, role: user.roleId, admin: user.isAdmin };
     if (body.layers !== undefined) claims.layers = body.layers;
     return issueResponse(c, tokens, claims, now());

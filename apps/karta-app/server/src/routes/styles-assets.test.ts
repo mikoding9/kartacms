@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { FontService } from "../assets/fonts.js";
 import type { SpriteSetService } from "../assets/sprites.js";
 import type { CurrentUser } from "../auth/guard.js";
+import { ApiError } from "../errors.js";
+import type { PermissionService } from "../permissions/service.js";
+import type { Layer, LayerRegistry } from "../registry/layers.js";
 import type { StyleService } from "../styles/service.js";
 import { unusedService } from "../testing/catalog.js";
 import { createTileTokenService } from "../tiles/token.js";
@@ -51,11 +54,23 @@ function make() {
       resolveUser: async (h) => {
         const who = h.get("x-test-user");
         if (who === "admin") return ADMIN;
-        if (who === "editor") return { ...ADMIN, roleName: "Editor", isAdmin: false };
+        if (who === "editor") return { ...ADMIN, roleName: "Viewer", isAdmin: false };
         return null;
       },
       publicAppUrl: "http://localhost:5173",
-      registry: unusedService(),
+      // Layer L is readable by the editor's role; M exists but is not (D-085).
+      registry: {
+        ...unusedService<LayerRegistry>(),
+        get: async (id: string) => {
+          if (id === "L" || id === "M") return { id } as Layer;
+          throw new ApiError(404, "layer_not_found", "No layer.");
+        },
+      },
+      permissions: {
+        ...unusedService<PermissionService>(),
+        readAccess: async (_user, layers) =>
+          new Map(layers.filter((l) => l.id === "L").map((l) => [l.id, "whole" as const])),
+      },
       uploads: unusedService(),
       jobs: unusedService(),
       tokens: createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 }),
@@ -65,6 +80,8 @@ function make() {
       maps: unusedService(),
       basemaps: unusedService(),
       apiKeys: unusedService(),
+      users: unusedService(),
+      roles: unusedService(),
     }),
   );
   return app;
@@ -108,6 +125,12 @@ describe("style routes", () => {
       (await send("/api/layers/L/styles", jsonBody("POST", { name: "A" }, "editor"))).status,
     ).toBe(403);
     expect((await send("/api/layers/L/styles", { who: "editor" })).status).toBe(200);
+    // A layer the role cannot read, and an unknown one, look the same.
+    for (const path of ["/api/layers/M/styles", "/api/layers/M/styles/S", "/api/layers/X/styles"]) {
+      const res = await send(path, { who: "editor" });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ error: "not_found" });
+    }
     const huge = await send(
       "/api/layers/L/styles/S",
       jsonBody("PATCH", { spec: { layers: [{ id: "x".repeat(3 * 1024 * 1024) }] } }),

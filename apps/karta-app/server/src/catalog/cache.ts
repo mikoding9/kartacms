@@ -1,3 +1,4 @@
+import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
 import { and, asc, desc, eq, getTableColumns, isNotNull, isNull } from "drizzle-orm";
 import pg from "pg";
 import type { Db } from "../db/client.js";
@@ -73,6 +74,8 @@ export interface CachedMap {
   visibility: "public" | "private";
   /** Null: fit to the layers. */
   view: schema.MapView | null;
+  /** The user who made it; null once that user is deleted (D-085). */
+  ownerId: string | null;
   layers: readonly CachedMapLayer[];
 }
 
@@ -87,11 +90,23 @@ export interface CachedApiKey {
   mapId: string | null;
   /** Null once the user is deleted: a personal key then reads nothing. */
   userId: string | null;
+  /** The user's role: a personal key reads as it (D-085). Null once the user is deleted. */
+  userRoleId: string | null;
   userIsAdmin: boolean;
   userActive: boolean;
   expiresAt: Date | null;
   /** Always null here: revoked keys are left out of the snapshot. */
   revokedAt: Date | null;
+}
+
+/**
+ * A role's read permission on a layer (D-083). `rowFilter` is the row rule
+ * (D-084), null for the whole layer, or "invalid" when the stored rule no
+ * longer checks against the layer's attributes: that denies (fail closed).
+ */
+export interface CachedPermission {
+  id: string;
+  rowFilter: RowRule | null | "invalid";
 }
 
 export interface CatalogSnapshot {
@@ -111,6 +126,8 @@ export interface CatalogSnapshot {
   mapsBySlug: ReadonlyMap<string, CachedMap>;
   /** Keys that are not revoked, by the hex SHA-256 of the whole key (D-072). */
   apiKeysByHash: ReadonlyMap<string, CachedApiKey>;
+  /** Read permissions of non-admin roles: role id → layer id → permission (D-083). */
+  permissionsByRole: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
 }
 
 /** Four finite numbers, else null. */
@@ -118,6 +135,39 @@ function buildBounds(value: number[] | null): CachedBuild["bounds"] {
   if (value?.length !== 4 || !value.every(Number.isFinite)) return null;
   const [w = 0, s = 0, e = 0, n = 0] = value;
   return [w, s, e, n];
+}
+
+/**
+ * The permissions by role, each stored rule checked again against its layer's
+ * current attributes: a re-ingest may have dropped an attribute a rule tests.
+ * Such a rule becomes "invalid", which denies (D-086: fail closed).
+ */
+export function permissionsByRole(
+  rows: readonly { id: string; roleId: string; layerId: string; rowFilter: unknown }[],
+  layersById: ReadonlyMap<string, Pick<CachedLayer, "attributes">>,
+  log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
+): Map<string, Map<string, CachedPermission>> {
+  const byRole = new Map<string, Map<string, CachedPermission>>();
+  for (const p of rows) {
+    const layer = layersById.get(p.layerId);
+    if (!layer) continue; // Not served by the tile path (raster).
+    let rowFilter: CachedPermission["rowFilter"] = null;
+    if (p.rowFilter !== null && p.rowFilter !== undefined) {
+      const check = validateRowRule(p.rowFilter, layer.attributes);
+      if (check.ok) rowFilter = check.rule;
+      else {
+        rowFilter = "invalid";
+        log(
+          `Permission ${p.id}: the row rule no longer fits layer ${p.layerId} ` +
+            `(${check.errors[0]?.path || "rule"} ${check.errors[0]?.message ?? ""}); the role reads nothing of it.`,
+        );
+      }
+    }
+    const forRole = byRole.get(p.roleId) ?? new Map<string, CachedPermission>();
+    forRole.set(p.layerId, { id: p.id, rowFilter });
+    byRole.set(p.roleId, forRole);
+  }
+  return byRole;
 }
 
 /** Reads the whole catalog. It is small: one row per layer, role and map. */
@@ -223,6 +273,7 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
       noBasemap: schema.maps.noBasemap,
       visibility: schema.maps.visibility,
       view: schema.maps.view,
+      ownerId: schema.maps.ownerId,
     })
     .from(schema.maps);
   const mapLayerRows = await db
@@ -250,6 +301,7 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
       userId: schema.apiKeys.userId,
       keyHash: schema.apiKeys.keyHash,
       userStatus: schema.users.status,
+      userRoleId: schema.users.roleId,
       roleIsAdmin: schema.roles.isAdmin,
       expiresAt: schema.apiKeys.expiresAt,
       revokedAt: schema.apiKeys.revokedAt,
@@ -264,11 +316,24 @@ export async function loadCatalog(db: Db): Promise<CatalogSnapshot> {
       { ...k, userIsAdmin: roleIsAdmin === true, userActive: userStatus === "active" },
     ]),
   );
+  const permissionRows = await db
+    .select({
+      id: schema.permissions.id,
+      roleId: schema.permissions.roleId,
+      layerId: schema.permissions.layerId,
+      rowFilter: schema.permissions.rowFilter,
+    })
+    .from(schema.permissions)
+    .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
+    // Admin roles read everything; a stray row for one changes nothing.
+    .where(and(eq(schema.permissions.action, "read"), eq(schema.roles.isAdmin, false)));
+  const layersById = new Map(rows.map((l) => [l.id, l]));
   return {
     apiKeysByHash,
+    permissionsByRole: permissionsByRole(permissionRows, layersById),
     mapsById: new Map(maps.map((m) => [m.id, m])),
     mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
-    layersById: new Map(rows.map((l) => [l.id, l])),
+    layersById,
     layersBySlug: new Map(rows.map((l) => [l.slug, l])),
     defaultStyles,
     stylesByLayer,

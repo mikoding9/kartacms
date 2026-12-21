@@ -84,7 +84,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
       resolveUser: async (h) => {
         const who = h.get("x-test-user");
         if (who === "admin") return ADMIN;
-        if (who === "editor") return { ...ADMIN, roleName: "Editor", isAdmin: false };
+        if (who === "editor") return { ...ADMIN, roleName: "Viewer", isAdmin: false };
         return null;
       },
       publicAppUrl: "http://localhost:5173",
@@ -95,6 +95,8 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
       maps: unusedService(),
       basemaps: unusedService(),
       apiKeys: unusedService(),
+      users: unusedService(),
+      roles: unusedService(),
     },
   });
 }

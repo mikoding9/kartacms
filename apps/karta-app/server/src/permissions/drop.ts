@@ -1,0 +1,81 @@
+/**
+ * Removing row rules fails closed (D-055, D-086). Switching a layer with row
+ * rules to cached, publishing it, or making it public removes the rules in
+ * the same transaction as the change, and only when the request says so.
+ */
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { notifyCatalog } from "../catalog/notify.js";
+import * as schema from "../db/schema.js";
+import { ApiError } from "../errors.js";
+import type { DbOrTx } from "../jobs/service.js";
+
+/** What a request says about the layer's row rules (D-086). */
+export interface RowRuleDrop {
+  /** The rules may be removed. Harmless when there are none. */
+  dropRowRules?: boolean | undefined;
+  /** Of the roles with a rule, those that get whole-layer read instead. */
+  wholeLayerRead?: readonly string[] | undefined;
+}
+
+/**
+ * Removes the layer's row rules for a change that cannot keep them. Call it
+ * in the change's transaction, after the layer row is locked (`for update`),
+ * so no rule can be added in between (the permission PUT locks it too).
+ *
+ * - `cached` (a switch to cached, or publish): the roles in `wholeLayerRead`
+ *   keep a permission without a rule; the others lose theirs. Each must be
+ *   one of the roles with a rule (400 invalid_body).
+ * - `public`: a public layer is read whole by everyone (D-083), so every
+ *   rule-bearing permission is deleted and `wholeLayerRead` is ignored.
+ *
+ * Without `dropRowRules: true` it refuses with 409 row_rules_present and the
+ * roles concerned. Returns whether anything changed.
+ */
+export async function dropRowRules(
+  tx: DbOrTx,
+  layerId: string,
+  change: "cached" | "public",
+  drop: RowRuleDrop,
+): Promise<boolean> {
+  const ruled = await tx
+    .select({ id: schema.permissions.id, roleId: schema.roles.id, roleName: schema.roles.name })
+    .from(schema.permissions)
+    .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
+    .where(and(eq(schema.permissions.layerId, layerId), isNotNull(schema.permissions.rowFilter)))
+    .orderBy(schema.roles.name);
+  if (ruled.length === 0) return false;
+  if (drop.dropRowRules !== true) {
+    throw new ApiError(
+      409,
+      "row_rules_present",
+      change === "public"
+        ? "A public layer is read whole by everyone: making it public removes its row rules."
+        : "Cached and published layers have no row rules: the change removes them, and the roles lose access unless given whole-layer read.",
+      { roles: ruled.map((r) => ({ id: r.roleId, name: r.roleName })) },
+    );
+  }
+  const keep = new Set(change === "public" ? [] : (drop.wholeLayerRead ?? []));
+  const affected = new Set(ruled.map((r) => r.roleId));
+  const stray = [...keep].filter((id) => !affected.has(id));
+  if (stray.length > 0) {
+    throw new ApiError(
+      400,
+      "invalid_body",
+      "wholeLayerRead may name only roles that have a row rule on this layer.",
+      { roleIds: stray },
+    );
+  }
+  const widened = ruled.filter((r) => keep.has(r.roleId)).map((r) => r.id);
+  const removed = ruled.filter((r) => !keep.has(r.roleId)).map((r) => r.id);
+  if (widened.length > 0) {
+    await tx
+      .update(schema.permissions)
+      .set({ rowFilter: sql`null` })
+      .where(inArray(schema.permissions.id, widened));
+  }
+  if (removed.length > 0) {
+    await tx.delete(schema.permissions).where(inArray(schema.permissions.id, removed));
+  }
+  await notifyCatalog(tx, { entity: "permission", id: layerId, action: "update" });
+  return true;
+}

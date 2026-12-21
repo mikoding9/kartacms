@@ -17,7 +17,9 @@ import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
 import { createMapService } from "./maps/service.js";
 import { createSafeFetcher } from "./net/safe-fetch.js";
+import { createPermissionService } from "./permissions/service.js";
 import { createLayerRegistry } from "./registry/layers.js";
+import { createRoleService } from "./roles/service.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createStyleService } from "./styles/service.js";
@@ -26,6 +28,7 @@ import { createLiveTileEngine } from "./tiles/live.js";
 import { createPmtilesReader } from "./tiles/pmtiles.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
+import { createUserService } from "./users/service.js";
 
 const log = (message: string) => console.log(`[karta-app] ${message}`);
 
@@ -108,6 +111,15 @@ async function main(): Promise<void> {
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
       maps: createMapService(db),
       apiKeys: createApiKeyService(db),
+      users: createUserService(db, {
+        publicAppUrl: config.publicAppUrl,
+        // better-auth's hasher, as for the first admin (D-082).
+        hashPassword: async (password) => (await auth.$context).password.hash(password),
+      }),
+      roles: createRoleService(db),
+      permissions: createPermissionService(db),
+      // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.
+      catalog,
       // Replicas without /pub and /ogc keep no catalog (see above).
       onChange: config.serverRole !== "api" ? () => catalog.invalidate() : undefined,
       // The check fetches a style or tile 0/0/0 before a basemap is saved (D-070).

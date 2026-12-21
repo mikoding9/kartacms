@@ -121,6 +121,8 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
         maps,
         basemaps: unusedService(),
         apiKeys: keys,
+        users: unusedService(),
+        roles: unusedService(),
         // No onChange: the cache must follow by NOTIFY alone.
       },
     });

@@ -220,7 +220,9 @@ export function validateRowRule(
       fail(path, "must be a list of rings");
       return;
     }
-    coords.forEach((ring, i) => checkRing(ring, join(path, i)));
+    coords.forEach((ring, i) => {
+      checkRing(ring, join(path, i));
+    });
   };
 
   const checkGeometry = (geometry: unknown, path: string) => {
@@ -237,7 +239,9 @@ export function validateRowRule(
       if (!Array.isArray(polygons) || polygons.length === 0) {
         fail(coordsPath, "must be a list of polygons");
       } else {
-        polygons.forEach((p, i) => checkPolygon(p, join(coordsPath, i)));
+        polygons.forEach((p, i) => {
+          checkPolygon(p, join(coordsPath, i));
+        });
       }
     } else {
       fail(join(path, "type"), "must be Polygon or MultiPolygon");
@@ -317,7 +321,9 @@ export function validateRowRule(
           fail(join(path, group), "must hold at least one condition");
           return;
         }
-        items.forEach((item, i) => walk(item, join(join(path, group), i), depth + 1));
+        items.forEach((item, i) => {
+          walk(item, join(join(path, group), i), depth + 1);
+        });
         return;
       }
     }

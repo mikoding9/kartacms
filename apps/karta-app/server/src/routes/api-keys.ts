@@ -1,7 +1,6 @@
 import { Hono } from "hono";
-import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import type { AuthEnv } from "../auth/guard.js";
+import { type AuthEnv, adminOnly } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import type { ApiKeyService } from "../keys/service.js";
 
@@ -17,12 +16,6 @@ const ListQuery = z.strictObject({
   kind: z.enum(["map", "personal"]).optional(),
   mapId: z.string().min(1).max(100).optional(),
   status: z.enum(["active", "expired", "revoked"]).optional(),
-});
-
-/** Keys are admin-only, reads included (D-072). */
-const adminOnly = createMiddleware<AuthEnv>(async (c, next) => {
-  if (!c.var.user.isAdmin) return c.json({ error: "admin_required" }, 403);
-  await next();
 });
 
 /** The expiry as a Date: in the future, at most five years ahead. */
@@ -44,14 +37,18 @@ export function parseExpiry(value: string | null | undefined, now: Date): Date |
   return at;
 }
 
-/** API keys (D-072) under /api: list, create (shown once), revoke. */
+/**
+ * API keys (D-072) under /api: list, create (shown once), revoke. Every user
+ * lists, makes and revokes their own personal keys; map keys and other
+ * users' keys are for admins (D-085).
+ */
 export function apiKeyRoutes(
   keys: ApiKeyService,
   now: () => Date = () => new Date(),
 ): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
-  for (const path of ["/api-keys", "/api-keys/*", "/maps/:id/keys"]) routes.use(path, adminOnly);
+  routes.use("/maps/:id/keys", adminOnly);
 
   async function body(c: { req: { json(): Promise<unknown> } }) {
     const parsed = CreateBody.safeParse(await c.req.json().catch(() => undefined));
@@ -67,7 +64,9 @@ export function apiKeyRoutes(
     if (!parsed.success) {
       return c.json({ error: "invalid_query", message: z.prettifyError(parsed.error) }, 400);
     }
-    return c.json({ keys: await keys.list(parsed.data) });
+    const user = c.var.user;
+    const filter = user.isAdmin ? parsed.data : { ...parsed.data, ownerId: user.id };
+    return c.json({ keys: await keys.list(filter) });
   });
 
   routes.post("/api-keys", async (c) => {
@@ -76,7 +75,9 @@ export function apiKeyRoutes(
   });
 
   routes.post("/api-keys/:id/revoke", async (c) =>
-    c.json({ key: await keys.revoke(c.req.param("id")) }),
+    c.json({
+      key: await keys.revoke(c.req.param("id"), c.var.user.isAdmin ? undefined : c.var.user.id),
+    }),
   );
 
   routes.post("/maps/:id/keys", async (c) => {

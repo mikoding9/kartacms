@@ -28,10 +28,10 @@ const record =
 let changes = 0;
 let checkResult: Awaited<ReturnType<BasemapService["check"]>> = { ok: true, name: "Streets" };
 
-function make() {
+function make(over: { get?: object } = {}) {
   const maps: MapService = {
     list: record("list", []),
-    get: record("get", { id: "m" }) as MapService["get"],
+    get: record("get", over.get ?? { id: "m" }) as MapService["get"],
     create: record("create", { id: "m" }) as MapService["create"],
     replace: record("replace", { id: "m" }) as MapService["replace"],
     update: record("update", { id: "m" }) as MapService["update"],
@@ -62,7 +62,7 @@ function make() {
       resolveUser: async (h) => {
         const who = h.get("x-test-user");
         if (who === "admin") return ADMIN;
-        if (who === "editor") return { ...ADMIN, roleName: "Editor", isAdmin: false };
+        if (who === "editor") return { ...ADMIN, roleName: "Viewer", isAdmin: false };
         return null;
       },
       publicAppUrl: "http://localhost:5173",
@@ -76,6 +76,8 @@ function make() {
       maps,
       basemaps,
       apiKeys: unusedService(),
+      users: unusedService(),
+      roles: unusedService(),
       onChange: () => {
         changes++;
       },
@@ -128,7 +130,7 @@ describe("map routes", () => {
   it("parses a save, ignores read-only fields, and passes the document on", async () => {
     const res = await send("/api/maps/M", jsonBody("PUT", doc()));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ map: { id: "m" } });
+    expect(await res.json()).toEqual({ map: { id: "m", canEdit: true } });
     expect(calls).toEqual([
       {
         name: "replace",
@@ -147,6 +149,8 @@ describe("map routes", () => {
               { layerId: L2, styleId: L1, visible: false, opacity: 0.25 },
             ],
           },
+          // No actor: an admin edits every map.
+          undefined,
         ],
       },
     ]);
@@ -206,7 +210,7 @@ describe("map routes", () => {
   it("sets the visibility, admins only, and refuses anything but public or private", async () => {
     const res = await send("/api/maps/M/visibility", jsonBody("POST", { visibility: "public" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ map: { id: "m" } });
+    expect(await res.json()).toEqual({ map: { id: "m", canEdit: true } });
     expect(calls).toEqual([{ name: "setVisibility", args: ["M", "public"] }]);
     expect(changes).toBe(1);
     for (const body of [{}, { visibility: "shared" }, { visibility: "public", x: 1 }]) {
@@ -238,21 +242,59 @@ describe("map routes", () => {
     expect((await send("/api/maps/M/duplicate", jsonBody("POST", { title: "" }))).status).toBe(400);
     expect((await send("/api/maps/M", { method: "DELETE" })).status).toBe(204);
     expect(calls).toEqual([
-      { name: "create", args: [{ title: "City", layerIds: [L1] }, ADMIN.id] },
-      { name: "update", args: ["M", { title: "B", slug: "b", description: null }] },
-      { name: "duplicate", args: ["M", undefined, ADMIN.id] },
-      { name: "duplicate", args: ["M", "Copy", ADMIN.id] },
-      { name: "remove", args: ["M"] },
+      { name: "create", args: [{ title: "City", layerIds: [L1] }, ADMIN.id, undefined] },
+      { name: "update", args: ["M", { title: "B", slug: "b", description: null }, undefined] },
+      { name: "duplicate", args: ["M", undefined, ADMIN.id, undefined] },
+      { name: "duplicate", args: ["M", "Copy", ADMIN.id, undefined] },
+      { name: "remove", args: ["M", undefined] },
     ]);
   });
 
-  it("is admin-only, reads included (D-067)", async () => {
-    for (const path of ["/api/maps", "/api/maps/M", "/api/layers/L/maps"]) {
-      expect((await send(path, { who: "editor" })).status, path).toBe(403);
-      expect((await send(path, { who: "nobody" })).status, path).toBe(401);
+  it("passes a non-admin on as the actor, with what their role reads (D-085)", async () => {
+    const viewer = "editor";
+    expect((await send("/api/maps", { who: viewer })).status).toBe(200);
+    expect((await send("/api/maps/M", { who: viewer })).status).toBe(200);
+    expect((await send("/api/maps", jsonBody("POST", { title: "Mine" }, viewer))).status).toBe(201);
+    expect((await send("/api/maps/M", jsonBody("PUT", doc(), viewer))).status).toBe(200);
+    expect((await send("/api/maps/M", jsonBody("PATCH", { title: "B" }, viewer))).status).toBe(200);
+    expect((await send("/api/maps/M/duplicate", { method: "POST", who: viewer })).status).toBe(201);
+    expect((await send("/api/maps/M", { method: "DELETE", who: viewer })).status).toBe(204);
+    expect(calls.map((c) => c.name)).toEqual([
+      "list",
+      "get",
+      "create",
+      "replace",
+      "update",
+      "duplicate",
+      "remove",
+    ]);
+    for (const call of calls) {
+      const actor = call.args.at(-1) as { id: string; isAdmin: boolean; unreadable: unknown };
+      expect(actor).toMatchObject({ id: ADMIN.id, isAdmin: false });
+      // No catalog in this app: fail closed, no layer is readable.
+      expect(await (actor.unreadable as (ids: string[]) => Promise<string[]>)([L1])).toEqual([L1]);
     }
+  });
+
+  it("answers canEdit for the caller: admins, or the owner of a private map", async () => {
+    const answer = async (map: object, who: string) => {
+      const app = make({ get: map });
+      const res = await app.request("/api/maps/M", { headers: { "x-test-user": who } });
+      return ((await res.json()) as { map: { canEdit: boolean } }).map.canEdit;
+    };
+    const own = { id: "m", ownerId: ADMIN.id, visibility: "private" };
+    expect(await answer(own, "editor")).toBe(true);
+    expect(await answer({ ...own, visibility: "public" }, "editor")).toBe(false);
+    expect(await answer({ ...own, ownerId: "someone" }, "editor")).toBe(false);
+    expect(await answer({ ...own, ownerId: null, visibility: "public" }, "admin")).toBe(true);
+  });
+
+  it("keeps sharing, map keys and the layer's map list for admins", async () => {
+    expect((await send("/api/layers/L/maps", { who: "editor" })).status).toBe(403);
+    expect((await send("/api/layers/L/maps", { who: "nobody" })).status).toBe(401);
     const res = await send("/api/layers/L/maps");
     expect(await res.json()).toEqual({ maps: [{ id: "m", slug: "m", title: "M" }] });
+    expect((await send("/api/maps", { who: "nobody" })).status).toBe(401);
   });
 });
 
@@ -329,7 +371,8 @@ describe("catalog reload after changes", () => {
     // Refused: no reload.
     expect((await send("/api/basemaps/b", { method: "DELETE" })).status).toBe(409);
     expect((await send("/api/maps", jsonBody("POST", { title: "" }))).status).toBe(400);
-    expect((await send("/api/maps", jsonBody("POST", { title: "X" }, "editor"))).status).toBe(403);
+    const basemap = { name: "OSM", type: "raster_tiles", url: "https://t.example/{z}/{x}/{y}.png" };
+    expect((await send("/api/basemaps", jsonBody("POST", basemap, "editor"))).status).toBe(403);
     expect(changes).toBe(1);
     // The tile-token exchange changes nothing in the catalog.
     expect((await send("/api/tile-tokens", jsonBody("POST", {}))).status).toBe(200);

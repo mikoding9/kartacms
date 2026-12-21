@@ -12,6 +12,7 @@ import {
   canReadLayer,
   canReadMap,
   isPublicRead,
+  layerAccess,
   mapFromQuery,
   tileCacheControl,
 } from "../tiles/access.js";
@@ -160,7 +161,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     // `?map=<slug>`: the layer is read through that map (D-071).
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
     // Unknown and unreadable look the same, so private layers do not leak.
-    if (!layer || !canReadLayer(who, layer, via, snapshot.mapsById)) {
+    if (!layer || !canReadLayer(who, layer, via, snapshot)) {
       return c.json({ error: "not_found" }, 404);
     }
 
@@ -202,8 +203,8 @@ export function pubRoutes(deps: PubDeps): Hono {
    * The assembled style of a saved map (D-068): its basemap, then its layers
    * in order with their chosen styles, visibility and opacity, and its saved
    * view (or a fit to the layers). A public map is anyone's; a private one
-   * needs an admin token, a token or key for the map, or an admin's personal
-   * key (D-071, D-072). Every tile URL carries `?map=<slug>`, so the tiles are
+   * needs an admin token, a token or key for the map, an admin's personal
+   * key, or its owner's token or personal key (D-071, D-072, D-085). Every tile URL carries `?map=<slug>`, so the tiles are
    * read through the map. `?basemap=<id>|none` overrides the map's basemap,
    * for the editor.
    */
@@ -234,7 +235,7 @@ export function pubRoutes(deps: PubDeps): Hono {
     for (const ml of map.layers) {
       const layer = snapshot.layersById.get(ml.layerId);
       // Not served (raster, gone) or not readable by this caller: left out.
-      if (layer?.kind !== "vector" || !canReadLayer(who, layer, map, snapshot.mapsById)) continue;
+      if (layer?.kind !== "vector" || !canReadLayer(who, layer, map, snapshot)) continue;
       layers.push({
         layer,
         spec: layerSpec(snapshot, layer, ml.styleId),
@@ -287,10 +288,13 @@ export function pubRoutes(deps: PubDeps): Hono {
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersBySlug.get(c.req.param("slug"));
     const via = mapFromQuery(c.req.query("map"), snapshot.mapsBySlug);
-    // Unknown, unreadable and not published look the same, as for tiles.
+    // Unknown, unreadable and not published look the same, as for tiles. The
+    // file is read whole: a row rule cannot apply to it, so it denies (D-043).
+    const access = layer ? layerAccess(who, layer, via, snapshot) : undefined;
     if (
       !layer ||
-      !canReadLayer(who, layer, via, snapshot.mapsById) ||
+      !access?.read ||
+      access.rowFilter !== null ||
       layer.mode !== "published" ||
       layer.build?.format !== "pmtiles"
     ) {

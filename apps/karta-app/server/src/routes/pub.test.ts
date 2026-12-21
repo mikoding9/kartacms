@@ -350,6 +350,7 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
     noBasemap: false,
     visibility: "private",
     view: null,
+    ownerId: null,
     layers: [
       { layerId: "id-secret", styleId: null, visible: true, opacity: 1 },
       { layerId: "id-parks", styleId: "s-label", visible: false, opacity: 0.5 },

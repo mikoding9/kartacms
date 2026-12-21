@@ -58,8 +58,8 @@ COPY tsconfig.base.json ./
 COPY apps/karta-app/server apps/karta-app/server
 COPY apps/karta-app/web apps/karta-app/web
 COPY packages/schemas/styles packages/schemas/styles
-# Job payload types generated from packages/schemas/jobs (rule 9); type-only, so
-# they are needed to compile, not at runtime.
+# Types generated from packages/schemas (rule 9), and the row-rule validator
+# (D-084), which the server also runs: Node strips its types at runtime.
 COPY packages/schemas/typescript/src packages/schemas/typescript/src
 RUN pnpm --filter @karta/server build \
  && pnpm --filter @karta/web build
@@ -94,6 +94,9 @@ COPY --from=build /app/apps/karta-app/server/dist dist
 COPY --from=build /app/apps/karta-app/server/migrations migrations
 COPY --from=build /app/apps/karta-app/server/seed seed
 COPY --from=build /app/packages/schemas/styles /app/packages/schemas/styles
+# @karta/job-types is a workspace link to this folder (see above).
+COPY --from=build /app/packages/schemas/typescript/package.json /app/packages/schemas/typescript/package.json
+COPY --from=build /app/packages/schemas/typescript/src /app/packages/schemas/typescript/src
 COPY --from=build /app/apps/karta-app/web/dist /app/apps/karta-app/web/dist
 # The bundled fonts' glyphs (KARTA_GLYPHS_DIR's default) and the fonts' licence.
 COPY --from=glyphs /glyphs /app/apps/karta-app/server/glyphs

@@ -1,16 +1,19 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import type { AuthEnv } from "../auth/guard.js";
+import { type AuthEnv, adminOnly, type CurrentUser } from "../auth/guard.js";
 import { apiErrorResponse } from "../errors.js";
+import type { UnreadableLayers } from "../maps/readable.js";
 import {
+  canEditMap,
   MAP_SLUG,
   MAX_MAP_DESCRIPTION,
   MAX_MAP_LAYERS,
   MAX_MAP_SLUG,
   MAX_MAP_TITLE,
+  type MapActor,
   type MapService,
+  type MapVisibility,
 } from "../maps/service.js";
 
 /** Web Mercator's latitude limit, as the contract rounds it. */
@@ -80,45 +83,74 @@ const invalidBody = (error: z.ZodError) => ({
   message: z.prettifyError(error),
 });
 
-/** Maps are admin-only in Milestone 4, reads included (D-067). */
-const adminOnly = createMiddleware<AuthEnv>(async (c, next) => {
-  if (!c.var.user.isAdmin) return c.json({ error: "admin_required" }, 403);
-  await next();
-});
+/** With `canEdit` for the caller (D-085). */
+function forCaller<T extends { ownerId: string | null; visibility: MapVisibility }>(
+  map: T,
+  user: CurrentUser,
+): T & { canEdit: boolean } {
+  return { ...map, canEdit: canEditMap(map, user) };
+}
 
-/** Saved maps (D-026, D-067 to D-069), under /api. */
-export function mapRoutes(maps: MapService): Hono<AuthEnv> {
+/**
+ * Saved maps (D-026, D-067 to D-069), under /api. Non-admins read their own
+ * maps and public ones, and make, edit and delete their own private maps from
+ * layers their role reads (D-085). Sharing stays admin-only.
+ */
+export function mapRoutes(
+  maps: MapService,
+  unreadable: UnreadableLayers = async (_, ids) => [...ids],
+): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
   const limit = bodyLimit({
     maxSize: 1024 * 1024,
     onError: (c) => c.json({ error: "invalid_body", message: "The map is larger than 1 MB." }, 413),
   });
-  for (const path of ["/maps", "/maps/*", "/layers/:id/maps"]) routes.use(path, adminOnly);
+  routes.use("/maps/:id/visibility", adminOnly);
+  routes.use("/layers/:id/maps", adminOnly);
   routes.use("/maps", limit);
   routes.use("/maps/*", limit);
 
-  routes.get("/maps", async (c) => c.json({ maps: await maps.list() }));
+  /** Admins as before; a non-admin with the owner rules (D-085). */
+  const actorOf = (user: CurrentUser): MapActor | undefined =>
+    user.isAdmin
+      ? undefined
+      : { id: user.id, isAdmin: false, unreadable: (ids) => unreadable(user, ids) };
+
+  routes.get("/maps", async (c) => {
+    const user = c.var.user;
+    const list = await maps.list(actorOf(user));
+    return c.json({ maps: list.map((m) => forCaller(m, user)) });
+  });
 
   routes.post("/maps", async (c) => {
     const body = CreateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json({ map: await maps.create(body.data, c.var.user.id) }, 201);
+    const user = c.var.user;
+    const map = await maps.create(body.data, user.id, actorOf(user));
+    return c.json({ map: forCaller(map, user) }, 201);
   });
 
-  routes.get("/maps/:id", async (c) => c.json({ map: await maps.get(c.req.param("id")) }));
+  routes.get("/maps/:id", async (c) => {
+    const user = c.var.user;
+    return c.json({ map: forCaller(await maps.get(c.req.param("id"), actorOf(user)), user) });
+  });
 
   routes.put("/maps/:id", async (c) => {
     const body = ReplaceBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
     const { visibility: _, description = null, ...doc } = body.data;
-    return c.json({ map: await maps.replace(c.req.param("id"), { ...doc, description }) });
+    const user = c.var.user;
+    const map = await maps.replace(c.req.param("id"), { ...doc, description }, actorOf(user));
+    return c.json({ map: forCaller(map, user) });
   });
 
   routes.patch("/maps/:id", async (c) => {
     const body = PatchBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json({ map: await maps.update(c.req.param("id"), body.data) });
+    const user = c.var.user;
+    const map = await maps.update(c.req.param("id"), body.data, actorOf(user));
+    return c.json({ map: forCaller(map, user) });
   });
 
   routes.post("/maps/:id/duplicate", async (c) => {
@@ -132,19 +164,21 @@ export function mapRoutes(maps: MapService): Hono<AuthEnv> {
     }
     const body = DuplicateBody.safeParse(json);
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const map = await maps.duplicate(c.req.param("id"), body.data.title, c.var.user.id);
-    return c.json({ map }, 201);
+    const user = c.var.user;
+    const map = await maps.duplicate(c.req.param("id"), body.data.title, user.id, actorOf(user));
+    return c.json({ map: forCaller(map, user) }, 201);
   });
 
   // Sharing (D-071): not part of the editor's draft, so no revision check.
   routes.post("/maps/:id/visibility", async (c) => {
     const body = VisibilityBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json({ map: await maps.setVisibility(c.req.param("id"), body.data.visibility) });
+    const map = await maps.setVisibility(c.req.param("id"), body.data.visibility);
+    return c.json({ map: forCaller(map, c.var.user) });
   });
 
   routes.delete("/maps/:id", async (c) => {
-    await maps.remove(c.req.param("id"));
+    await maps.remove(c.req.param("id"), actorOf(c.var.user));
     return c.body(null, 204);
   });
 

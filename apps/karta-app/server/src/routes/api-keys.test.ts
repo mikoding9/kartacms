@@ -132,13 +132,30 @@ describe("API key routes (D-072)", () => {
     expect(await res.json()).toEqual({ key: { id: "k" } });
   });
 
-  it("is admin-only, reads included", async () => {
-    const editor = { ...ADMIN, isAdmin: false };
-    expect((await send("/api/api-keys", {}, editor)).status).toBe(403);
-    expect((await post("/api/api-keys", { name: "a" }, editor)).status).toBe(403);
-    expect((await post("/api/maps/M/keys", { name: "a" }, editor)).status).toBe(403);
-    expect((await post("/api/api-keys/K/revoke", "", editor)).status).toBe(403);
+  it("lets a non-admin list, make and revoke only their own personal keys (D-085)", async () => {
+    const viewer = { ...ADMIN, id: "user-2", isAdmin: false };
+    expect((await send("/api/api-keys?kind=personal", {}, viewer)).status).toBe(200);
+    expect((await post("/api/api-keys", { name: "a" }, viewer)).status).toBe(201);
+    expect((await post("/api/api-keys/K/revoke", "", viewer)).status).toBe(200);
+    expect(calls).toEqual([
+      { name: "list", args: [{ kind: "personal", ownerId: "user-2" }] },
+      { name: "createPersonalKey", args: [{ name: "a", expiresAt: null }, "user-2"] },
+      { name: "revoke", args: ["K", "user-2"] },
+    ]);
+    calls.length = 0;
+    const res = await post("/api/maps/M/keys", { name: "a" }, viewer);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "admin_required" });
     expect(calls).toEqual([]);
+  });
+
+  it("lets an admin list and revoke every key", async () => {
+    await send("/api/api-keys");
+    await post("/api/api-keys/K/revoke", "");
+    expect(calls).toEqual([
+      { name: "list", args: [{}] },
+      { name: "revoke", args: ["K", undefined] },
+    ]);
   });
 });
 

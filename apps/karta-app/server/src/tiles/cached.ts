@@ -119,8 +119,8 @@ function sqlState(error: unknown): string | undefined {
 /** Mode 1 only: every tile rendered, the ETag hashed from the bytes. */
 export function liveTileService(engine: TileEngine): TileService {
   return {
-    async tile(layer, z, x, y, ifNoneMatch) {
-      const bytes = await engine.render(layer, z, x, y);
+    async tile(layer, z, x, y, ifNoneMatch, _acceptEncoding, rowFilter) {
+      const bytes = await engine.render(layer, z, x, y, rowFilter);
       const etag = tileEtag(bytes);
       return { etag, bytes, notModified: matchesIfNoneMatch(ifNoneMatchTags(ifNoneMatch), etag) };
     },
@@ -187,7 +187,14 @@ export function createTileService(
   }
 
   return {
-    async tile(layer, z, x, y, ifNoneMatch, acceptEncoding) {
+    async tile(layer, z, x, y, ifNoneMatch, acceptEncoding, rowFilter) {
+      // A row rule (D-084): live only, never the tile cache, whose tiles are
+      // shared by every caller. Access never allows a rule on a published
+      // layer, whose file is read whole (D-043); refuse it all the same.
+      if (rowFilter) {
+        if (layer.mode === "published") return undefined;
+        return live.tile(layer, z, x, y, ifNoneMatch, acceptEncoding, rowFilter);
+      }
       // Mode 3: the current build, from the catalog; no database round trip (D-079).
       if (layer.mode === "published") {
         return published?.(layer, z, x, y, ifNoneMatch, acceptEncoding);

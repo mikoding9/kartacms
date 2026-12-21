@@ -54,6 +54,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
+import { compileRowRule } from "../permissions/compile.js";
 import type { TileEngine } from "./types.js";
 
 export interface LiveTileOptions {
@@ -80,13 +81,18 @@ export function featureIdColumn(layer: CachedLayer): string | undefined {
   return attr && INTEGER_TYPES.has(attr.type) ? pk : undefined;
 }
 
-/** The single SQL statement that renders one tile; exported so tests can EXPLAIN it. */
+/**
+ * The single SQL statement that renders one tile; exported so tests can
+ * EXPLAIN it. `rowFilter` is a compiled row rule on the alias `t`
+ * (src/permissions/compile.ts), ANDed into the filter (D-084).
+ */
 export function liveTileSql(
   layer: CachedLayer,
   z: number,
   x: number,
   y: number,
   options: LiveTileOptions = {},
+  rowFilter?: SQL | undefined,
 ): SQL {
   const extent = options.extent ?? 4096;
   const buffer = options.buffer ?? 64;
@@ -138,6 +144,7 @@ export function liveTileSql(
       : sql`${column}`;
   });
   const idColumn = featureIdColumn(layer);
+  const where = [filter, rowFilter].filter((f): f is SQL => f !== undefined);
 
   return sql`
     with tile as (
@@ -151,7 +158,7 @@ export function liveTileSql(
       select ST_AsMVTGeom(${clipped}, tile.env, ${extent}::integer, ${buffer}::integer, true) as ${sql.identifier(GEOM)}
         ${properties.length ? sql`, ${sql.join(properties, sql`, `)}` : sql``}
       from ${from}
-      ${filter ? sql`where ${filter}` : sql``}
+      ${where.length ? sql`where ${sql.join(where, sql` and `)}` : sql``}
     )
     select coalesce(ST_AsMVT(features.*, ${layer.slug}::text, ${extent}::integer, ${GEOM}::text${
       idColumn ? sql`, ${idColumn}::text` : sql``
@@ -163,9 +170,10 @@ export function liveTileSql(
 
 export function createLiveTileEngine(db: Db, options: LiveTileOptions = {}): TileEngine {
   return {
-    async render(layer, z, x, y) {
+    async render(layer, z, x, y, rowFilter) {
+      const filter = rowFilter ? compileRowRule(rowFilter, layer) : undefined;
       const result = await db.execute<{ tile: Buffer | null }>(
-        liveTileSql(layer, z, x, y, options),
+        liveTileSql(layer, z, x, y, options, filter),
       );
       const tile = result.rows[0]?.tile;
       if (!tile || tile.length === 0) return new Uint8Array(0);

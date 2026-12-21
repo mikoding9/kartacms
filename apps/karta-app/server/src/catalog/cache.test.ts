@@ -14,6 +14,7 @@ function snapshotWith(...slugs: string[]): CatalogSnapshot {
     mapsById: new Map(),
     mapsBySlug: new Map(),
     apiKeysByHash: new Map(),
+    permissionsByRole: new Map(),
   };
 }
 

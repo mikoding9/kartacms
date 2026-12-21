@@ -45,11 +45,35 @@ export function sessionResolver(auth: Auth, db: Db): ResolveUser {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+const ID = "[^/]+";
+const route = (method: string, path: string) => ({ method, path: new RegExp(`^/api${path}$`) });
+
 /**
- * Changes open to any signed-in user, not only admins: exchanging one's own
- * session for a tile token (D-044) changes nothing in the catalog.
+ * Changes open to any signed-in user (D-085). Each route checks the rest:
+ * that the key or map is the user's own, and that a map stays private.
+ * Exchanging a session for a tile token (D-044) changes nothing in the catalog.
  */
-const OPEN_TO_ANY_USER = new Set(["POST /api/tile-tokens"]);
+const OPEN_CHANGES = [
+  route("POST", "/tile-tokens"),
+  route("PATCH", "/me"),
+  route("POST", "/api-keys"),
+  route("POST", `/api-keys/${ID}/revoke`),
+  route("POST", "/maps"),
+  route("PUT", `/maps/${ID}`),
+  route("PATCH", `/maps/${ID}`),
+  route("DELETE", `/maps/${ID}`),
+  route("POST", `/maps/${ID}/duplicate`),
+];
+
+/**
+ * Reads only admins may make (D-085): jobs, uploads, a layer's cache, builds,
+ * permissions and maps, registration sources, attribute statistics (unfiltered
+ * by row rules), users and roles.
+ */
+const ADMIN_READS = [
+  /^\/api\/(jobs|uploads|users|roles|sources)(\/|$)/,
+  new RegExp(`^/api/layers/${ID}/(cache|builds|permissions|maps|attributes)(/|$)`),
+];
 
 /** Requires a signed-in, active user; answers 401 otherwise. */
 export const requireUser = (resolveUser: ResolveUser) =>
@@ -60,19 +84,35 @@ export const requireUser = (resolveUser: ResolveUser) =>
     await next();
   });
 
+/** Whether a non-admin may make this request at all; the route may still refuse it. */
+export function openToAnyUser(method: string, path: string): boolean {
+  if (SAFE_METHODS.has(method)) return !ADMIN_READS.some((r) => r.test(path));
+  return OPEN_CHANGES.some((r) => r.method === method && r.path.test(path));
+}
+
 /**
- * Every /api route that changes anything requires an admin (D-045, Milestone 1).
- * Cross-site requests that change anything are refused: the session cookie is
- * SameSite=Lax, and an Origin other than the app's is rejected here as well.
+ * Who may change what (D-085): a non-admin may make only the changes in
+ * OPEN_CHANGES, and none of the reads in ADMIN_READS; everything else needs
+ * an admin (403 admin_required). Cross-site requests that change anything are
+ * refused: the session cookie is SameSite=Lax, and an Origin other than the
+ * app's is rejected here as well.
  */
-export const requireAdminForChanges = (publicAppUrl: string) =>
+export const guardApi = (publicAppUrl: string) =>
   createMiddleware<AuthEnv>(async (c, next) => {
-    if (SAFE_METHODS.has(c.req.method)) return next();
-    const origin = c.req.header("origin");
-    if (origin !== undefined && origin !== publicAppUrl) {
-      return c.json({ error: "cross_origin_request_refused" }, 403);
+    if (!SAFE_METHODS.has(c.req.method)) {
+      const origin = c.req.header("origin");
+      if (origin !== undefined && origin !== publicAppUrl) {
+        return c.json({ error: "cross_origin_request_refused" }, 403);
+      }
     }
-    if (OPEN_TO_ANY_USER.has(`${c.req.method} ${c.req.path}`)) return next();
-    if (!c.var.user.isAdmin) return c.json({ error: "admin_required" }, 403);
+    if (!c.var.user.isAdmin && !openToAnyUser(c.req.method, c.req.path)) {
+      return c.json({ error: "admin_required" }, 403);
+    }
     await next();
   });
+
+/** For route groups that are admin-only as a whole, reads included. */
+export const adminOnly = createMiddleware<AuthEnv>(async (c, next) => {
+  if (!c.var.user.isAdmin) return c.json({ error: "admin_required" }, 403);
+  await next();
+});

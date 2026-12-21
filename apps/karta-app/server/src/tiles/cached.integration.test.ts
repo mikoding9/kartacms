@@ -377,6 +377,8 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
           maps: unusedService(),
           basemaps: unusedService(),
           apiKeys: unusedService(),
+          users: unusedService(),
+          roles: unusedService(),
         }),
       );
       return (method: string, url: string, body?: unknown, who = "admin") =>

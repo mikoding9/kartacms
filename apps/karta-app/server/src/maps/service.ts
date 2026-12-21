@@ -10,6 +10,9 @@
  *   own (D-071), outside the editor's draft, so it does not bump the revision.
  * - Deleting a layer, style or basemap needs nothing here: the foreign keys
  *   cascade or set null, and the catalog reloads on any NOTIFY.
+ * - A non-admin actor (D-085) reads their own maps and public ones, and edits
+ *   and deletes only their own private maps, with layers their role can read.
+ *   Without an actor, or with an admin, every map.
  */
 import { and, asc, desc, eq, inArray, like, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -63,6 +66,9 @@ export interface MapSummaryJson {
   view: schema.MapView | null;
   revision: number;
   owner: { id: string; name: string } | null;
+  /** Null once the owner is deleted (D-082). */
+  ownerId: string | null;
+  ownerName: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -100,16 +106,37 @@ export interface MapChanges {
 
 export type MapVisibility = "public" | "private";
 
+/** Who asks, for the owner rules of D-085. */
+export interface MapActor {
+  id: string;
+  isAdmin: boolean;
+  /** Of the given layers, those the actor's role cannot read. */
+  unreadable(layerIds: readonly string[]): Promise<string[]>;
+}
+
+/** Whether the actor may edit or delete the map: an admin, or the owner of a private map (D-085). */
+export function canEditMap(
+  map: { ownerId: string | null; visibility: MapVisibility },
+  actor: Pick<MapActor, "id" | "isAdmin">,
+): boolean {
+  return actor.isAdmin || (map.ownerId === actor.id && map.visibility === "private");
+}
+
 export interface MapService {
-  list(): Promise<MapListItem[]>;
-  get(id: string): Promise<MapJson>;
-  create(input: NewMap, ownerId: string | null): Promise<MapJson>;
-  replace(id: string, doc: MapDocument): Promise<MapJson>;
-  update(id: string, changes: MapChanges): Promise<MapJson>;
-  duplicate(id: string, title: string | undefined, ownerId: string | null): Promise<MapJson>;
+  list(actor?: MapActor): Promise<MapListItem[]>;
+  get(id: string, actor?: MapActor): Promise<MapJson>;
+  create(input: NewMap, ownerId: string | null, actor?: MapActor): Promise<MapJson>;
+  replace(id: string, doc: MapDocument, actor?: MapActor): Promise<MapJson>;
+  update(id: string, changes: MapChanges, actor?: MapActor): Promise<MapJson>;
+  duplicate(
+    id: string,
+    title: string | undefined,
+    ownerId: string | null,
+    actor?: MapActor,
+  ): Promise<MapJson>;
   /** Public or private (D-071). Not part of the editor's draft: no revision bump. */
   setVisibility(id: string, visibility: MapVisibility): Promise<MapJson>;
-  remove(id: string): Promise<void>;
+  remove(id: string, actor?: MapActor): Promise<void>;
   /** The maps a layer is in, for the layer's delete dialog. */
   usingLayer(layerId: string): Promise<{ id: string; slug: string; title: string }[]>;
 }
@@ -117,6 +144,8 @@ export interface MapService {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const mapNotFound = (id: string) => new ApiError(404, "map_not_found", `No map with id ${id}.`);
+const adminRequired = () =>
+  new ApiError(403, "admin_required", "Only admins change a map that is public or not yours.");
 const slugTaken = (slug: string) =>
   new ApiError(409, "map_slug_taken", `Another map already uses the slug "${slug}".`);
 
@@ -191,11 +220,35 @@ export function createMapService(db: Db): MapService {
   }
 
   function toSummary(r: Awaited<ReturnType<typeof summary>>[number]): MapSummaryJson {
-    const { ownerId, ownerName, ...rest } = r;
+    const { ownerId, ownerName } = r;
     return {
-      ...rest,
+      ...r,
       owner: ownerId && ownerName !== null ? { id: ownerId, name: ownerName } : null,
     };
+  }
+
+  /** A non-admin reads their own maps and public ones (D-085). */
+  function readableBy(actor: MapActor | undefined): SQL | undefined {
+    if (!actor || actor.isAdmin) return undefined;
+    return or(eq(schema.maps.ownerId, actor.id), eq(schema.maps.visibility, "public"));
+  }
+
+  /** 404 for a map the actor cannot read; 403 for one they read but may not change. */
+  function checkEditable(row: MapRow, actor: MapActor | undefined): void {
+    if (!actor || canEditMap(row, actor)) return;
+    if (row.ownerId !== actor.id && row.visibility !== "public") throw mapNotFound(row.id);
+    throw adminRequired();
+  }
+
+  /** 422 layer_not_readable, with the layers, for those the actor's role cannot read. */
+  async function checkReadable(actor: MapActor | undefined, layerIds: readonly string[]) {
+    if (!actor || actor.isAdmin || layerIds.length === 0) return;
+    const unreadable = await actor.unreadable(layerIds);
+    if (unreadable.length > 0) {
+      throw new ApiError(422, "layer_not_readable", "Your role cannot read some of these layers.", {
+        layerIds: unreadable,
+      });
+    }
   }
 
   async function layersOf(tx: Db | Tx, mapId: string): Promise<MapLayerJson[]> {
@@ -237,9 +290,9 @@ export function createMapService(db: Db): MapService {
     }));
   }
 
-  async function getIn(tx: Db | Tx, id: string): Promise<MapJson> {
+  async function getIn(tx: Db | Tx, id: string, actor?: MapActor): Promise<MapJson> {
     if (!UUID.test(id)) throw mapNotFound(id);
-    const [row] = await summary(tx, eq(schema.maps.id, id));
+    const [row] = await summary(tx, and(eq(schema.maps.id, id), readableBy(actor)));
     if (!row) throw mapNotFound(id);
     return { ...toSummary(row), layers: await layersOf(tx, id) };
   }
@@ -346,11 +399,16 @@ export function createMapService(db: Db): MapService {
   async function insertMap(
     values: Omit<typeof schema.maps.$inferInsert, "slug"> & { title: string },
     layers: readonly MapLayerInput[],
+    actor?: MapActor,
   ): Promise<MapJson> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await db.transaction(async (tx) => {
           await checkLayers(tx, layers);
+          await checkReadable(
+            actor,
+            layers.map((l) => l.layerId),
+          );
           await checkBasemap(tx, values.basemapId ?? null);
           const slug = await freeSlug(tx, values.title);
           const [row] = await tx
@@ -371,8 +429,8 @@ export function createMapService(db: Db): MapService {
   }
 
   return {
-    async list() {
-      const rows = await summary(db, undefined);
+    async list(actor) {
+      const rows = await summary(db, readableBy(actor));
       const counts = await db
         .select({ mapId: schema.mapLayers.mapId, n: sql<number>`count(*)::int` })
         .from(schema.mapLayers)
@@ -398,9 +456,9 @@ export function createMapService(db: Db): MapService {
       }));
     },
 
-    get: (id) => getIn(db, id),
+    get: (id, actor) => getIn(db, id, actor),
 
-    async create(input, ownerId) {
+    async create(input, ownerId, actor) {
       const layers = (input.layerIds ?? []).map((layerId) => ({
         layerId,
         styleId: null,
@@ -408,13 +466,15 @@ export function createMapService(db: Db): MapService {
         opacity: 1,
       }));
       checkLayerList(layers.map((l) => l.layerId));
+      // A non-admin's map is always private at first (D-085); so is everyone's.
       return insertMap(
         { title: input.title, description: input.description ?? null, ownerId },
         layers,
+        actor,
       );
     },
 
-    async replace(id, doc) {
+    async replace(id, doc, actor) {
       checkLayerList(doc.layers.map((l) => l.layerId));
       if (doc.noBasemap && doc.basemapId !== null) {
         throw new ApiError(400, "invalid_body", "noBasemap and a basemapId cannot go together.");
@@ -422,6 +482,7 @@ export function createMapService(db: Db): MapService {
       try {
         return await db.transaction(async (tx) => {
           const current = await lockMap(tx, id);
+          checkEditable(current, actor);
           if (current.revision !== doc.revision) {
             throw new ApiError(
               409,
@@ -432,6 +493,16 @@ export function createMapService(db: Db): MapService {
           await ensureSlugFree(tx, doc.slug, id);
           await checkBasemap(tx, doc.basemapId);
           await checkLayers(tx, doc.layers);
+          // Only the layers added: one already in the map stays, even if the role lost it.
+          const before = await tx
+            .select({ layerId: schema.mapLayers.layerId })
+            .from(schema.mapLayers)
+            .where(eq(schema.mapLayers.mapId, id));
+          const had = new Set(before.map((b) => b.layerId));
+          await checkReadable(
+            actor,
+            doc.layers.map((l) => l.layerId).filter((l) => !had.has(l)),
+          );
           await tx
             .update(schema.maps)
             .set({
@@ -454,10 +525,10 @@ export function createMapService(db: Db): MapService {
       }
     },
 
-    async update(id, changes) {
+    async update(id, changes, actor) {
       try {
         return await db.transaction(async (tx) => {
-          await lockMap(tx, id);
+          checkEditable(await lockMap(tx, id), actor);
           if (changes.slug !== undefined) await ensureSlugFree(tx, changes.slug, id);
           await tx
             .update(schema.maps)
@@ -477,8 +548,8 @@ export function createMapService(db: Db): MapService {
       }
     },
 
-    async duplicate(id, title, ownerId) {
-      const source = await getIn(db, id);
+    async duplicate(id, title, ownerId, actor) {
+      const source = await getIn(db, id, actor);
       return insertMap(
         {
           title: title ?? copyTitle(source.title),
@@ -494,6 +565,7 @@ export function createMapService(db: Db): MapService {
           visible,
           opacity,
         })),
+        actor,
       );
     },
 
@@ -509,9 +581,10 @@ export function createMapService(db: Db): MapService {
       });
     },
 
-    async remove(id) {
+    async remove(id, actor) {
       if (!UUID.test(id)) throw mapNotFound(id);
       await db.transaction(async (tx) => {
+        checkEditable(await lockMap(tx, id), actor);
         const [row] = await tx
           .delete(schema.maps)
           .where(eq(schema.maps.id, id))

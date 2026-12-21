@@ -1,6 +1,6 @@
 /**
  * API keys (D-072): map keys share one map, personal keys read as their
- * admin owner. Every write sends the catalog NOTIFY (entity `api_key`) in its
+ * user, with that user's role (D-085). Every write sends the catalog NOTIFY (entity `api_key`) in its
  * transaction, so the tile path's key cache follows within seconds (D-044).
  * The whole key is returned once, at creation; only its hash is stored.
  */
@@ -20,6 +20,8 @@ export interface ApiKeyJson {
   kind: ApiKeyKind;
   map: { id: string; slug: string; title: string } | null;
   user: { id: string; name: string; email: string } | null;
+  /** The user's name, for the list; null once the user is deleted. */
+  userName: string | null;
   prefix: string;
   status: KeyStatus;
   createdAt: Date;
@@ -36,6 +38,8 @@ export interface ApiKeyFilter {
   kind?: ApiKeyKind | undefined;
   mapId?: string | undefined;
   status?: KeyStatus | undefined;
+  /** Only this user's personal keys: what a non-admin lists (D-085). */
+  ownerId?: string | undefined;
 }
 
 /** What the token exchange needs about a presented key that is usable. */
@@ -56,7 +60,8 @@ export interface ApiKeyService {
     issuerId: string | null,
   ): Promise<{ key: ApiKeyJson; secret: string }>;
   createPersonalKey(input: NewApiKey, userId: string): Promise<{ key: ApiKeyJson; secret: string }>;
-  revoke(id: string): Promise<ApiKeyJson>;
+  /** With `ownerId`, only that user's personal key; any other is 404 (D-085). */
+  revoke(id: string, ownerId?: string): Promise<ApiKeyJson>;
   /**
    * The key behind a presented string, if it is well formed, known, not
    * revoked and not expired: for the token exchange, which may look it up
@@ -109,6 +114,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
         r.userId && r.userName !== null && r.userEmail !== null
           ? { id: r.userId, name: r.userName, email: r.userEmail }
           : null,
+      userName: r.userName,
       prefix: r.prefix,
       status: keyStatus(r, at),
       createdAt: r.createdAt,
@@ -170,6 +176,12 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
         conditions.push(eq(schema.apiKeys.mapId, filter.mapId));
       }
       if (filter.status) conditions.push(statusWhere(filter.status));
+      if (filter.ownerId !== undefined) {
+        conditions.push(
+          eq(schema.apiKeys.kind, "personal"),
+          eq(schema.apiKeys.userId, filter.ownerId),
+        );
+      }
       return select(db, conditions.length > 0 ? and(...conditions) : undefined);
     },
 
@@ -200,8 +212,12 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
       });
     },
 
-    async revoke(id) {
+    async revoke(id, ownerId) {
       if (!UUID.test(id)) throw keyNotFound(id);
+      const own =
+        ownerId === undefined
+          ? undefined
+          : and(eq(schema.apiKeys.kind, "personal"), eq(schema.apiKeys.userId, ownerId));
       return db.transaction(async (tx) => {
         // Revoking twice keeps the first time.
         const [row] = await tx
@@ -210,7 +226,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
             revokedAt: sql`coalesce(${schema.apiKeys.revokedAt}, now())`,
             updatedAt: new Date(),
           })
-          .where(eq(schema.apiKeys.id, id))
+          .where(and(eq(schema.apiKeys.id, id), own))
           .returning({ id: schema.apiKeys.id });
         if (!row) throw keyNotFound(id);
         await notifyCatalog(tx, { entity: "api_key", id, action: "update" });

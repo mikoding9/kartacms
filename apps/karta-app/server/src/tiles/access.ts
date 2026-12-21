@@ -1,14 +1,27 @@
-import type { CachedApiKey, CachedLayer, CachedMap } from "../catalog/cache.js";
+import type { RowRule } from "@karta/job-types/row-rule";
+import type {
+  CachedLayer,
+  CachedMap,
+  CachedPermission,
+  CatalogSnapshot,
+} from "../catalog/cache.js";
 import type { TileCaller } from "./types.js";
+
+/** What the access check reads from the catalog cache. */
+export type AccessCatalog = Pick<CatalogSnapshot, "mapsById" | "permissionsByRole">;
+
+/**
+ * Whether a caller may read a layer, and how much of it: the whole layer, or
+ * the rows a row rule allows (D-084). The rule is compiled into the tile SQL.
+ */
+export type LayerAccess = { read: false } | { read: true; rowFilter: RowRule | null };
+
+const NONE: LayerAccess = { read: false };
+const WHOLE: LayerAccess = { read: true, rowFilter: null };
 
 /** Whether the cached map lists the layer (D-026): cached membership, no lookup. */
 export function mapHasLayer(map: CachedMap, layerId: string): boolean {
   return map.layers.some((l) => l.layerId === layerId);
-}
-
-/** A personal key reads as its user: only while the user exists, is active and is an admin. */
-function personalKeyReads(key: CachedApiKey): boolean {
-  return key.kind === "personal" && key.userId !== null && key.userActive && key.userIsAdmin;
 }
 
 /** The map a map token or map key is for; undefined for every other caller. */
@@ -26,58 +39,110 @@ function withinLimit(caller: TileCaller, layerId: string): boolean {
 }
 
 /**
- * Layer-level read check for the tile path, from the caller and cached catalog
- * data alone: no database round trip (D-044). `via` is the map named by
- * `?map=` (D-071); `maps` is the cached maps by id, for map tokens and map keys
- * read without that map.
- *
- * 1. A public layer: anyone.
- * 2. Through `via`, when the layer is in it: if the map is public, or the
- *    token or map key names it.
- * 3. An admin token without a map: every layer, within its layer limit.
- * 4. A map token or map key, without `via` or through another map: the layers
- *    of its own map (D-072: QGIS reads them directly).
- * 5. A personal key: everything, while its user is an active admin. Role
- *    permissions come later.
+ * A role's permission as access. A row rule holds in live mode only (D-043):
+ * on a cached or published layer it denies, as does a rule that no longer
+ * fits the layer's attributes (D-086: fail closed).
  */
+function permissionAccess(
+  permission: CachedPermission | undefined,
+  layer: CachedLayer,
+): LayerAccess {
+  if (!permission) return NONE;
+  const { rowFilter } = permission;
+  if (rowFilter === null) return WHOLE;
+  if (rowFilter === "invalid" || layer.mode !== "live") return NONE;
+  return { read: true, rowFilter };
+}
+
+/** What a non-admin role may read of the layer (D-083). */
+export function roleAccess(
+  roleId: string,
+  layer: CachedLayer,
+  catalog: Pick<AccessCatalog, "permissionsByRole">,
+): LayerAccess {
+  return permissionAccess(catalog.permissionsByRole.get(roleId)?.get(layer.id), layer);
+}
+
+/**
+ * Read check for the tile path, from the caller and cached catalog data
+ * alone: no database round trip (D-044). `via` is the map named by `?map=`
+ * (D-071).
+ *
+ * 1. A public layer: anyone, whole.
+ * 2. Through `via`, when the layer is in it: whole if the map is public, or
+ *    the token or map key names it (within a token's layer limit).
+ * 3. A token that names no map: an admin's reads every layer whole, within
+ *    its limit; any other reads what its role's permission allows (D-083),
+ *    within its limit.
+ * 4. A map token or map key, without `via` or through another map: the layers
+ *    of its own map, whole (D-072: QGIS reads them directly).
+ * 5. A personal key, while its user is active: an admin's reads every layer
+ *    whole; any other reads as its user's role (D-085).
+ * 6. A row rule on a layer that is not live, or one that no longer fits the
+ *    layer, reads nothing (D-086).
+ */
+export function layerAccess(
+  caller: TileCaller,
+  layer: CachedLayer,
+  via: CachedMap | undefined,
+  snapshot: AccessCatalog,
+): LayerAccess {
+  if (layer.visibility === "public") return WHOLE;
+  const ownMap = callerMapId(caller);
+  if (via && mapHasLayer(via, layer.id)) {
+    if (via.visibility === "public") return WHOLE;
+    if (ownMap !== undefined && ownMap === via.id && withinLimit(caller, layer.id)) return WHOLE;
+  }
+  if (caller.kind === "token" && caller.claims.map === undefined) {
+    if (!withinLimit(caller, layer.id)) return NONE;
+    return caller.claims.admin ? WHOLE : roleAccess(caller.claims.role, layer, snapshot);
+  }
+  if (ownMap !== undefined) {
+    const own = snapshot.mapsById.get(ownMap);
+    return own !== undefined && mapHasLayer(own, layer.id) && withinLimit(caller, layer.id)
+      ? WHOLE
+      : NONE;
+  }
+  if (caller.kind === "key" && caller.key.kind === "personal") {
+    const { userId, userActive, userIsAdmin, userRoleId } = caller.key;
+    if (userId === null || !userActive) return NONE;
+    if (userIsAdmin) return WHOLE;
+    return userRoleId ? roleAccess(userRoleId, layer, snapshot) : NONE;
+  }
+  return NONE;
+}
+
+/** Layer-level read check: `layerAccess(...).read`, whole or by a row rule. */
 export function canReadLayer(
   caller: TileCaller,
   layer: CachedLayer,
-  via?: CachedMap,
-  maps?: ReadonlyMap<string, CachedMap>,
+  via: CachedMap | undefined,
+  snapshot: AccessCatalog,
 ): boolean {
-  if (layer.visibility === "public") return true;
-  const ownMap = callerMapId(caller);
-  if (via && mapHasLayer(via, layer.id)) {
-    if (via.visibility === "public") return true;
-    if (ownMap === via.id && withinLimit(caller, layer.id)) return true;
-  }
-  if (caller.kind === "token") {
-    const { admin, map } = caller.claims;
-    // Non-admin roles get no private layers yet: role permissions arrive with
-    // the permissions table in a later milestone.
-    if (admin && map === undefined) return withinLimit(caller, layer.id);
-  }
-  if (ownMap !== undefined) {
-    const own = maps?.get(ownMap);
-    return own !== undefined && mapHasLayer(own, layer.id) && withinLimit(caller, layer.id);
-  }
-  if (caller.kind === "key") return personalKeyReads(caller.key);
-  return false;
+  return layerAccess(caller, layer, via, snapshot).read;
 }
 
 /**
  * Map-level read check for /pub/maps, from the caller and the cached map
- * alone (D-044, D-071): a public map is anyone's; a private one is read by an
- * admin token, a token or key naming the map, or an active admin's personal
- * key. The map's layers are then checked one by one with canReadLayer, with
- * the map as `via`.
+ * alone (D-044, D-071, D-085). A public map is anyone's. A private one is read
+ * by an admin token, a token or key naming the map, an active admin's personal
+ * key, and its owner: a non-admin token whose subject is the owner, or the
+ * owner's personal key while they are active. The map's layers are then
+ * checked one by one with `layerAccess`, with the map as `via`: an owner's
+ * private map is not sharing, so they read its layers as their role.
  */
 export function canReadMap(caller: TileCaller, map: CachedMap): boolean {
   if (map.visibility === "public") return true;
   if (callerMapId(caller) === map.id) return true;
-  if (caller.kind === "token") return caller.claims.admin && caller.claims.map === undefined;
-  if (caller.kind === "key") return personalKeyReads(caller.key);
+  if (caller.kind === "token") {
+    if (caller.claims.map !== undefined) return false;
+    return caller.claims.admin || (map.ownerId !== null && caller.claims.sub === map.ownerId);
+  }
+  if (caller.kind === "key" && caller.key.kind === "personal") {
+    const { userId, userActive, userIsAdmin } = caller.key;
+    if (userId === null || !userActive) return false;
+    return userIsAdmin || userId === map.ownerId;
+  }
   return false;
 }
 

@@ -16,6 +16,7 @@
   "dependencies": {
     "@hatchet-dev/typescript-sdk": "^1.52.0",
     "@hono/node-server": "^2.1.13",
+    "@karta/job-types": "workspace:*",
     "@maplibre/maplibre-gl-style-spec": "^27.6.0",
     "better-auth": "^1.7.31",
     "drizzle-orm": "^0.45.4",
@@ -27,7 +28,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@karta/job-types": "workspace:*",
     "@mapbox/vector-tile": "^3.0.0",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",

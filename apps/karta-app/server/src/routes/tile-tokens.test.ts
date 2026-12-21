@@ -170,6 +170,8 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
       maps: unusedService(),
       basemaps: unusedService(),
       apiKeys: keys,
+      users: unusedService(),
+      roles: unusedService(),
       now: () => T0,
     }),
   );

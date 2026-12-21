@@ -264,6 +264,7 @@ describe("tile token service", () => {
       kind: "map",
       mapId: "map-1",
       userId: "u1",
+      userRoleId: "role-admin",
       userIsAdmin: true,
       userActive: true,
       expiresAt: null,

@@ -1,29 +1,31 @@
 import { Hono } from "hono";
 import type { FontService } from "../assets/fonts.js";
 import type { SpriteSetService } from "../assets/sprites.js";
-import {
-  type AuthEnv,
-  type ResolveUser,
-  requireAdminForChanges,
-  requireUser,
-} from "../auth/guard.js";
+import { type AuthEnv, guardApi, type ResolveUser, requireUser } from "../auth/guard.js";
 import type { BasemapService } from "../basemaps/service.js";
+import type { CatalogSnapshot } from "../catalog/cache.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
+import { unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
+import type { PermissionService } from "../permissions/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
+import type { RoleService } from "../roles/service.js";
 import type { StyleService } from "../styles/service.js";
 import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
+import type { UserService } from "../users/service.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
 import { basemapRoutes } from "./basemaps.js";
 import { jobRoutes } from "./jobs.js";
-import { layerRoutes } from "./layers.js";
+import { layerReadGuard, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
+import { roleRoutes } from "./roles.js";
 import { styleRoutes } from "./styles.js";
 import { keyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
 import { uploadRoutes } from "./uploads.js";
+import { invitationRoutes, meRoutes, userRoutes } from "./users.js";
 
 export interface ApiDeps {
   /** better-auth's request handler, mounted on /api/auth/*. */
@@ -40,6 +42,15 @@ export interface ApiDeps {
   maps: MapService;
   basemaps: BasemapService;
   apiKeys: ApiKeyService;
+  users: UserService;
+  roles: RoleService;
+  /** Layer permissions (D-083); without it a non-admin reads no layer. */
+  permissions?: PermissionService | undefined;
+  /**
+   * The catalog, for what a non-admin's role reads (D-085), judged as on the
+   * tile path. Without one, a non-admin reads no private layer.
+   */
+  catalog?: { current(): Promise<CatalogSnapshot> } | undefined;
   /**
    * Called after a successful change through /api. This replica then reloads its
    * catalog at once, so a client that has just made a map or style can use it on
@@ -61,27 +72,35 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   // `Authorization: Bearer karta_…` the key decides; without one, the request
   // goes on through the guards to the session exchange below (D-072).
   api.post("/tile-tokens", keyTileTokens(deps.tokens, deps.apiKeys, deps.now));
+  // Invite and reset links: the user has no session yet (D-082).
+  api.route("/", invitationRoutes(deps.users));
 
-  // Everything below needs a signed-in user; changes need an admin.
+  // Everything below needs a signed-in user; who may change what is in guardApi (D-085).
   api.use("*", requireUser(deps.resolveUser));
-  api.use("*", requireAdminForChanges(deps.publicAppUrl));
+  api.use("*", guardApi(deps.publicAppUrl));
   api.use("*", async (c, next) => {
     await next();
     const change = c.req.method !== "GET" && c.req.method !== "HEAD";
     if (change && c.res.status < 400 && !c.req.path.endsWith("/tile-tokens")) deps.onChange?.();
   });
 
-  api.get("/me", (c) => c.json({ user: c.var.user }));
-  api.route("/", layerRoutes(deps.registry));
+  api.route("/", meRoutes(deps.users));
+  // A layer a non-admin cannot read, and its styles, answer 404 (D-085).
+  const readable = layerReadGuard(deps.registry, deps.permissions);
+  api.use("/layers/:id/styles", readable);
+  api.use("/layers/:id/styles/*", readable);
+  api.route("/", layerRoutes(deps.registry, deps.permissions));
   api.route("/", styleRoutes(deps.styles));
-  api.route("/", mapRoutes(deps.maps));
+  api.route("/", mapRoutes(deps.maps, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", apiKeyRoutes(deps.apiKeys));
   api.route("/", basemapRoutes(deps.basemaps));
   api.route("/", assetRoutes(deps.spriteSets, deps.fonts));
   api.route("/", uploadRoutes(deps.uploads));
   api.route("/", jobRoutes(deps.jobs));
+  api.route("/", userRoutes(deps.users));
+  api.route("/", roleRoutes(deps.roles));
   // Exchange a session for a short-lived tile token (D-044); open to any signed-in user.
-  api.route("/", tileTokenRoutes(deps.tokens, deps.now));
+  api.route("/", tileTokenRoutes(deps.tokens, deps.now, deps.permissions));
 
   return api;
 }

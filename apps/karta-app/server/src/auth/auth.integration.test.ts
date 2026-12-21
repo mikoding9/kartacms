@@ -74,6 +74,8 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
         maps: unusedService(),
         basemaps: unusedService(),
         apiKeys: unusedService(),
+        users: unusedService(),
+        roles: unusedService(),
       },
     });
   });
@@ -144,7 +146,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
   });
 
   it("requires an admin for changes, and refuses cross-origin changes", async () => {
-    // An editor, created the way admins will create users in the admin API.
+    // A viewer, inserted directly; the users API is tested in src/users.
     const { rows } = await testDb.query(
       "karta_app",
       "select id from karta.roles where name = 'Viewer'",

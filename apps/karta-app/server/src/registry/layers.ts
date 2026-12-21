@@ -10,6 +10,7 @@ import {
   type JobService,
   jobToJson,
 } from "../jobs/service.js";
+import { dropRowRules, type RowRuleDrop } from "../permissions/drop.js";
 import { RegistryError, type RegistryStatus } from "./errors.js";
 import { listSourceTables, type SourceTable } from "./introspect.js";
 import { allStartingStyles } from "./starting-styles.js";
@@ -26,8 +27,12 @@ export interface RegisterTableInput {
   title?: string | undefined;
 }
 
-/** Fields an admin can change. Zoom range changes alter tile contents (rule 4). */
-export interface LayerUpdate {
+/**
+ * Fields an admin can change. Zoom range changes alter tile contents (rule 4).
+ * A switch from live to cached, or to public, removes the layer's row rules
+ * only with `dropRowRules` (D-086).
+ */
+export interface LayerUpdate extends RowRuleDrop {
   title?: string | undefined;
   description?: string | null | undefined;
   attribution?: string | null | undefined;
@@ -140,7 +145,7 @@ export interface LayerRegistry {
    */
   publish(
     id: string,
-    options?: { maxZoom?: number | undefined },
+    options?: { maxZoom?: number | undefined } & RowRuleDrop,
     userId?: string | null,
   ): Promise<JobRow>;
   builds(id: string): Promise<LayerBuilds>;
@@ -339,6 +344,19 @@ export function createLayerRegistry(
       const altersTiles = minZoom !== current.minZoom || maxZoom !== current.maxZoom;
       const leavesPublished = current.mode === "published" && mode !== "published";
       const { layer, purge } = await db.transaction(async (tx) => {
+        // Locked first, so a row rule added meanwhile is either seen here or
+        // refused for the new mode or visibility (D-086).
+        const [locked] = await tx
+          .select({ mode: schema.layers.mode, visibility: schema.layers.visibility })
+          .from(schema.layers)
+          .where(eq(schema.layers.id, id))
+          .for("update");
+        if (!locked) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        const toPublic = changes.visibility === "public" && locked.visibility !== "public";
+        const toCached = locked.mode === "live" && mode === "cached";
+        if (toPublic || toCached) {
+          await dropRowRules(tx, id, toPublic ? "public" : "cached", changes);
+        }
         const [layer] = await tx
           .update(schema.layers)
           .set({
@@ -518,6 +536,10 @@ export function createLayerRegistry(
           .where(eq(schema.layers.id, id))
           .for("update");
         if (!locked) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        // A published file is read whole: the rules go now, with the request
+        // that starts the build. A build that fails leaves the layer live
+        // without them, so access stays narrower (D-086).
+        await dropRowRules(tx, id, "cached", publishOptions);
         // A queued build will read the layer when it runs: return it (D-078).
         // A running one does not block a new one; Hatchet runs them in turn.
         const [queued] = await tx

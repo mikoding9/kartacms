@@ -4,7 +4,8 @@
  * engine (src/tiles/live.ts), the tile cache (src/tiles/cached.ts) and the OGC
  * routes (src/routes/ogc.ts).
  */
-import type { CachedApiKey, CachedLayer, CachedMap } from "../catalog/cache.js";
+import type { RowRule } from "@karta/job-types/row-rule";
+import type { CachedApiKey, CachedLayer, CachedMap, CachedPermission } from "../catalog/cache.js";
 
 /** Claims of a tile token. Verified by signature and expiry only: no lookup. */
 export interface TileTokenClaims {
@@ -57,9 +58,18 @@ export interface TileTokenService {
   authenticate(request: Request): Promise<TileAuthResult>;
 }
 
-/** Renders one Web Mercator tile. Empty tiles come back as a zero-length array. */
+/**
+ * Renders one Web Mercator tile. Empty tiles come back as a zero-length array.
+ * A row rule narrows the rows to those it allows (D-084).
+ */
 export interface TileEngine {
-  render(layer: CachedLayer, z: number, x: number, y: number): Promise<Uint8Array>;
+  render(
+    layer: CachedLayer,
+    z: number,
+    x: number,
+    y: number,
+    rowFilter?: RowRule | undefined,
+  ): Promise<Uint8Array>;
 }
 
 /** Where a cached layer's tile came from (D-074); live tiles have none. */
@@ -93,6 +103,10 @@ export interface TileService {
    * The tile, or undefined when the layer no longer exists (the catalog
    * lagged behind a delete) or is published without a build. `ifNoneMatch`
    * and `acceptEncoding` are the request's headers as sent.
+   *
+   * With a row rule (D-084) the tile is always rendered live with the rule
+   * compiled in, and never read from or written to the tile cache; on a
+   * published layer, which access never allows, it is refused (undefined).
    */
   tile(
     layer: CachedLayer,
@@ -101,6 +115,7 @@ export interface TileService {
     y: number,
     ifNoneMatch?: string | undefined,
     acceptEncoding?: string | undefined,
+    rowFilter?: RowRule | undefined,
   ): Promise<TileResult | undefined>;
 }
 
@@ -111,5 +126,6 @@ export interface TileCatalog {
     layersBySlug: ReadonlyMap<string, CachedLayer>;
     mapsById: ReadonlyMap<string, CachedMap>;
     mapsBySlug: ReadonlyMap<string, CachedMap>;
+    permissionsByRole: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
   }>;
 }
