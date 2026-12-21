@@ -38,6 +38,12 @@
 #                         the uploaded layer as PMTiles, read a tile and a 304 from
 #                         the build, check TileJSON zooms and the signed-URL redirect
 #                         with a range read, rebuild, and switch back to live (M7).
+#   SMOKE_ROLES           `true` (default) or `false`: with an upload check, make a
+#                         role and invite a user, set their password through the
+#                         invite link, check the user reads the private layer only
+#                         with a permission and only the rows a row rule allows,
+#                         that switching to cached is refused until the rules are
+#                         dropped, and that a disabled user is signed out (M8).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -68,6 +74,8 @@ smoke_maps="${SMOKE_MAPS:-true}"
 smoke_share="${SMOKE_SHARE:-true}"
 smoke_cache="${SMOKE_CACHE:-true}"
 smoke_publish="${SMOKE_PUBLISH:-true}"
+smoke_roles="${SMOKE_ROLES:-true}"
+case "$smoke_roles" in true | false) ;; *) die "SMOKE_ROLES must be true or false" ;; esac
 case "$smoke_publish" in true | false) ;; *) die "SMOKE_PUBLISH must be true or false" ;; esac
 case "$smoke_cache" in true | false) ;; *) die "SMOKE_CACHE must be true or false" ;; esac
 case "$smoke_share" in true | false) ;; *) die "SMOKE_SHARE must be true or false" ;; esac
@@ -152,6 +160,8 @@ map_id="" # the map made by the map check
 sprite_set_id="" # the sprite set made by the asset checks
 sprite_set_slug=""
 upload_layers=() # layers made by the upload checks, deleted at the end if still there
+role_id=""        # the role made by the roles check
+user_id=""        # the user made by the roles check
 signed_in=false
 cleanup() {
   if [[ -n "$layer_id" && "$layer_deleted" != true ]]; then
@@ -175,6 +185,16 @@ cleanup() {
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
       "$app/api/sprite-sets/$sprite_set_id" || true
     echo "info  cleanup: attempted to delete the smoke-test sprite set"
+  fi
+  if [[ -n "$user_id" ]]; then
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/users/$user_id" || true
+    echo "info  cleanup: attempted to delete the smoke-test user"
+  fi
+  if [[ -n "$role_id" ]]; then
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/roles/$role_id" || true
+    echo "info  cleanup: attempted to delete the smoke-test role"
   fi
   if [[ "$signed_in" == true ]]; then
     curl -sS -o /dev/null -X POST -b "$jar" -c "$jar" -H "Origin: $app" \
@@ -617,6 +637,7 @@ PY
 
   [[ "$mode" == single && "$smoke_assets" == true ]] && style_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_maps" == true ]] && map_check "$layer" "$slug"
+  [[ "$mode" == single && "$smoke_roles" == true ]] && roles_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_cache" == true ]] && cache_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_publish" == true ]] && publish_check "$layer" "$slug"
 
@@ -881,6 +902,189 @@ share_check() {
 }
 
 # --- 9. Maps (M4) ---------------------------------------------------------------------
+# tile_size TOKEN URL: the status and byte size of a tile read with TOKEN, as "code size".
+tile_size() {
+  local code
+  code="$(req GET "$2" -H "Authorization: Bearer $1")"
+  echo "$code $(wc -c <"$body" | tr -d ' ')"
+}
+
+# roles_check LAYER_ID SLUG: users, roles, permissions and row rules (M8). The
+# uploaded features carry n = 0..199; the row rule n < 10 keeps 10 of them.
+roles_check() {
+  local layer="$1" slug="$2" code suffix link invite admin_token user_token
+  local full narrowed whole r
+  local tile="$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0"
+  local ujar="$tmp/user-cookies"
+  suffix="$(python3 -I -c 'import secrets; print(secrets.token_hex(4))')"
+
+  code="$(req POST "$app/api/roles" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"smoke-role-$suffix\"}")"
+  role_id="$(json 'd["role"]["id"]' || true)"
+  if [[ "$code" == 201 && -n "$role_id" && "$(json 'd["role"]["isAdmin"]' || true)" == false ]]; then
+    ok "roles: non-admin role created"
+  else
+    fail "roles: create a role ($(why "$code"))"
+    role_id=""
+    return
+  fi
+
+  code="$(req POST "$app/api/users" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"Smoke User\",\"email\":\"smoke-$suffix@example.test\",\"roleId\":\"$role_id\"}")"
+  user_id="$(json 'd["user"]["id"]' || true)"
+  link="$(json 'd["link"]["url"]' || true)"
+  : >"$body"
+  if [[ "$code" == 201 && -n "$user_id" && "$link" == "$app/invite/"* ]]; then
+    ok "users: user created with an invite link (link not shown)"
+  else
+    fail "users: create a user (HTTP $code)"
+    user_id=""
+    return
+  fi
+  invite="${link##*/}"
+  unset link
+
+  code="$(req GET "$app/api/invitations/$invite")"
+  if [[ "$code" == 200 && "$(json 'd["kind"] == "invite" and d["email"] == a[0]' "smoke-$suffix@example.test" || true)" == true ]]; then
+    ok "users: the invite link names the user"
+  else
+    fail "users: GET the invite link ($(why "$code"))"
+  fi
+  # The password is made here and never printed; it reaches curl through stdin.
+  local password
+  password="$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(18))')"
+  code="$(req POST "$app/api/invitations/$invite" -H "Origin: $app" -H 'Content-Type: application/json' \
+    --data-binary @- <<<"{\"password\":\"$password\"}")"
+  if [[ "$code" == 204 ]]; then
+    ok "users: password set through the invite link"
+  else
+    fail "users: set the password ($(why "$code"))"
+  fi
+  code="$(req POST "$app/api/invitations/$invite" -H "Origin: $app" -H 'Content-Type: application/json' \
+    --data-binary @- <<<"{\"password\":\"$password\"}")"
+  if [[ "$code" == 404 ]]; then
+    ok "users: the invite link works only once"
+  else
+    fail "users: a used invite link answered HTTP $code, expected 404"
+  fi
+  unset invite
+
+  code="$(req POST "$app/api/auth/sign-in/email" -c "$ujar" -b "$ujar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' --data-binary @- \
+    <<<"{\"email\":\"smoke-$suffix@example.test\",\"password\":\"$password\"}")"
+  unset password
+  if [[ "$code" == 200 ]]; then
+    ok "users: the invited user signs in"
+  else
+    fail "users: sign in as the invited user (HTTP $code)"
+    return
+  fi
+  code="$(req GET "$app/api/me" -b "$ujar")"
+  if [[ "$code" == 200 && "$(json 'd["user"]["isAdmin"]' || true)" == false ]]; then
+    ok "users: /api/me says the user is not an admin"
+  else
+    fail "users: /api/me as the user ($(why "$code"))"
+  fi
+  code="$(req POST "$app/api/layers/$layer/refresh" -b "$ujar" -H "Origin: $app")"
+  if [[ "$code" == 403 ]]; then
+    ok "users: a non-admin cannot refresh a layer (403)"
+  else
+    fail "users: a non-admin refresh answered HTTP $code, expected 403"
+  fi
+
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  admin_token="$(json 'd["token"]' || true)"
+  code="$(req POST "$app/api/tile-tokens" -b "$ujar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  user_token="$(json 'd["token"]' || true)"
+  : >"$body"
+  read -r code full <<<"$(tile_size "$admin_token" "$tile")"
+  r="$(tile_size "$user_token" "$tile")"
+  if [[ "$code" == 200 && "${r%% *}" == 404 ]]; then
+    ok "permissions: without a permission the user gets 404 for the private layer"
+  else
+    fail "permissions: admin tile HTTP $code, user tile HTTP ${r%% *} (expected 200 and 404)"
+  fi
+
+  code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"rowFilter":null}')"
+  read -r r whole <<<"$(tile_size "$user_token" "$tile")"
+  if [[ "$code" == 200 && "$r" == 200 && "$whole" == "$full" ]]; then
+    ok "permissions: with whole-layer read the user's tile matches the admin's ($full bytes)"
+  else
+    fail "permissions: whole-layer read (PUT HTTP $code, tile HTTP $r, $whole vs $full bytes)"
+  fi
+
+  code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"rowFilter":{"attr":"n","op":"lt","value":10}}')"
+  local words
+  words="$(json 'd["permission"]["rowFilterText"]' || true)"
+  read -r r narrowed <<<"$(tile_size "$user_token" "$tile")"
+  if [[ "$code" == 200 && "$r" == 200 && "$narrowed" -gt 0 && "$narrowed" -lt "$full" ]]; then
+    ok "row rules: \"$words\" narrows the user's tile ($narrowed of $full bytes)"
+  else
+    fail "row rules: PUT HTTP $code, tile HTTP $r, $narrowed vs $full bytes"
+  fi
+  read -r r whole <<<"$(tile_size "$admin_token" "$tile")"
+  if [[ "$r" == 200 && "$whole" == "$full" ]]; then
+    ok "row rules: the admin still reads the whole layer"
+  else
+    fail "row rules: admin tile HTTP $r, $whole vs $full bytes"
+  fi
+  code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"rowFilter":{"attr":"missing","op":"eq","value":1}}')"
+  if [[ "$code" == 400 && "$(json 'd["error"]' || true)" == invalid_row_rule ]]; then
+    ok "row rules: a rule on an unknown attribute is refused"
+  else
+    fail "row rules: an unknown attribute answered HTTP $code"
+  fi
+
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"mode":"cached","cacheMaxAgeSeconds":3600}')"
+  if [[ "$code" == 409 && "$(json 'd["error"] == "row_rules_present" and a[0] in [r["id"] for r in d["roles"]]' "$role_id" || true)" == true ]]; then
+    ok "fail closed: switching to cached is refused while the layer has row rules"
+  else
+    fail "fail closed: switch to cached with rules ($(why "$code"))"
+  fi
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"mode\":\"cached\",\"cacheMaxAgeSeconds\":3600,\"dropRowRules\":true,\"wholeLayerRead\":[\"$role_id\"]}")"
+  local switched=$code
+  code="$(req GET "$app/api/layers/$layer/permissions" -b "$jar")"
+  if [[ "$switched" == 200 && "$(json '[p["rowFilter"] for p in d["permissions"] if p["roleId"] == a[0]] == [None] and d["rowRules"]["allowed"] is False' "$role_id" || true)" == true ]]; then
+    ok "fail closed: with dropRowRules the rule became whole-layer read, and rules are now refused"
+  else
+    fail "fail closed: switch with dropRowRules (HTTP $switched, permissions HTTP $code)"
+  fi
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"mode":"live"}')"
+  [[ "$code" == 200 ]] || fail "fail closed: switch back to live ($(why "$code"))"
+
+  code="$(req PATCH "$app/api/users/$user_id" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"status":"disabled"}')"
+  local me
+  me="$(req GET "$app/api/me" -b "$ujar")"
+  if [[ "$code" == 200 && "$me" == 401 ]]; then
+    ok "users: disabling the user ends their session"
+  else
+    fail "users: disable (HTTP $code, /api/me afterwards HTTP $me)"
+  fi
+  unset admin_token user_token
+
+  code="$(req DELETE "$app/api/users/$user_id" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" == 204 ]]; then
+    user_id=""
+    ok "users: smoke-test user deleted"
+  else
+    fail "users: delete ($(why "$code"))"
+  fi
+  code="$(req DELETE "$app/api/roles/$role_id" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" == 204 ]]; then
+    role_id=""
+    ok "roles: smoke-test role deleted, with its permissions"
+  else
+    fail "roles: delete ($(why "$code"))"
+  fi
+}
+
 # cache_check LAYER_ID SLUG: cached mode, the tile cache and its purge (M6).
 cache_check() {
   local layer="$1" slug="$2" code token etag status job

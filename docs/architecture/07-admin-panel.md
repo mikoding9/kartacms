@@ -16,10 +16,10 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 - **Layers list**
 - **Add layer**: from a PostGIS table, an upload, or a remote source. The PostGIS list shows only the tables kartaCMS's database roles can read, and when it finds none it says that the database owner must grant access (D-047).
-- **Layer detail**: metadata; data table; styles and style editor, with a live preview over the default basemap; publishing (mode, builds, cache and its maximum age); permissions; exports.
+- **Layer detail**: metadata; data table; styles and style editor, with a live preview over the default basemap; publishing (mode, builds, cache and its maximum age); permissions (per role: none, whole layer, or a row rule built in a form and shown in plain words, with a preview "View as <role>"); exports.
   - A **Refresh** button bumps the layer's revision after data was changed outside kartaCMS (D-042).
-  - Switching a layer that has row rules to cached or published asks for confirmation and fails closed (D-055). The dialog lists the affected roles: each loses access to the layer, unless the admin grants it whole-layer read in the same dialog. Only admins can do it.
-  - While a layer is cached or published, adding a row rule is disabled, with the reason shown.
+  - Switching a layer that has row rules to cached, or publishing it, asks for confirmation and fails closed (D-055, D-086). The dialog lists the affected roles: each loses access to the layer, unless the admin grants it whole-layer read in the same dialog. Making such a layer public removes its rules, after the same kind of confirmation. Only admins can do it.
+  - While a layer is cached, published, public or being built, adding a row rule is disabled, with the reason shown.
 
 ## Assets
 
@@ -32,11 +32,16 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 - **Jobs**: status, progress, errors, retry.
 - **Uploads**
 
-## Access (admins only)
+## Access
 
-- **Users**
-- **Roles and permissions**: per layer, with row rules for layers in live mode.
-- **API keys**. Where a key is revoked, the screen states that it stops working within about 5 minutes at worst, usually within seconds (D-044).
+- **Users** (admins): add a user with a name, email and role, then copy the invite link kartaCMS shows; kartaCMS sends no email (D-082). Change a role, disable, issue a new invite or reset link, delete. The last active admin cannot be disabled, demoted or deleted, and admins cannot do these to themselves.
+- **Roles** (admins): create, rename, delete when unused. A role page lists its layer permissions. Permissions themselves are set on each layer's Permissions tab: none, the whole layer, or the rows matching a row rule (D-083, D-084).
+- **API keys**. Admins see every key; other users see and make only their own personal keys (D-085). Where a key is revoked, the screen states that it stops working within about 5 minutes at worst, usually within seconds (D-044).
+- **Account** (everyone): name and password. The invite and password-reset pages (`/invite/:token`, `/reset-password/:token`) are outside the signed-in shell.
+
+## What non-admin users see (D-085)
+
+Maps (their own and public ones), Layers they can read (read-only, with the preview), their personal API keys and Account. They create and edit their own private maps from layers they can read; making a map public and map keys stay with admins.
 
 ## Settings (admins only)
 
@@ -174,3 +179,15 @@ Milestone 7 adds published mode to the admin panel: a layer's tiles built into o
 - **Layer overview**: on a published layer, **Refresh** becomes **Rebuild**, which publishes again with the current build's maximum zoom and links to the new job. Its note: "Edits made outside kartaCMS show after a rebuild."
 - **Layers list**: a "Published" badge, like "Cached".
 - **Activity › Jobs**: the types are labelled "Vector tile build" and "Cleanup". Cleanup is a maintenance job, hidden by default like the purge. A build's job page shows its layer and "Built N features, X MB, zooms a–b"; a cleanup's shows "Deleted N builds and M orphaned files (X MB)".
+
+### Milestone 8
+
+Milestone 8 adds users, roles, permissions and row rules (D-082 to D-086).
+
+- **Access › Users** (admins): name, email, role, status, and "Invite pending" or "No password yet". **Add user** asks for a name, email and role, then shows the invite link to copy, with its expiry and "kartaCMS doesn't send email: copy the link and send it to them." Row actions: change role, a new invite or reset link, disable or enable, delete (its dialog offers "Disable instead"). The server's refusals for the last admin and for yourself are shown in plain words. The page states that role changes reach map tiles within about 5 minutes.
+- **Access › Roles** (admins): roles with user and permission counts; create (with an admin checkbox and a warning), rename, delete (disabled with the reason while users have the role). A role's page lists its layer permissions, each linking to the layer's Permissions tab.
+- **Layer detail › Permissions** (admins): each non-admin role with no access, the whole layer, or the rows a rule allows, shown in words. The rule builder has all and any groups, "not", conditions whose operators and value inputs follow the attribute's type, and an area condition from pasted GeoJSON drawn on a small map. It validates as you type with the shared validator and shows the server's errors at the same places. Where rules are not allowed the option is disabled with the reason. **View as a role** draws the layer with a tile token for that role.
+- **Fail-closed dialogs**: switching to cached, Publish and Rebuild list the roles whose row rules would be removed, each with "Give whole-layer read instead"; making the layer public explains that its rules are removed. The Make public map confirmation also lists the row rules of the map's private layers.
+- **Invite and reset pages** (`/invite/:token`, `/reset-password/:token`): set a password, then sign in. **Account**: name, password, role, and a link to API keys.
+- **Non-admin users** see Maps, Layers, Access › API keys and Account. Layers are read-only, with "Rows limited" where a rule applies. They make and edit their own private maps; others' public maps open read-only. Admin pages reached by address say "Only admins can see this."
+

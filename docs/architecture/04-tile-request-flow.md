@@ -17,7 +17,7 @@ Revocation is bounded: a revoked key or changed permission takes effect within t
 
 - An assembled map style (`/pub/maps/{slug}/style.json`) adds `map=<slug>` to every tile URL. Its tiles are then read through the map.
 - **A public map** needs no credential. Its private layers become readable through it, and only through it: a tile request without `?map=` still gets 404.
-- **A private map** is read with a map token, a map key, an admin token, or an active admin's personal key.
+- **A private map** is read with a map token, a map key, an admin token, or an active admin's personal key. Its owner reads it too (D-085), with a token or personal key, but then its layers are read through the owner's role, row rules included: an owner's map is not sharing.
 - **The viewer** (`/m/{slug}`) exchanges a key from the link's fragment for a map token at `POST /api/tile-tokens`. The token's expiry is the earlier of the token lifetime and the key's expiry.
 
 ## Endpoints and responses on `/ogc`
@@ -38,15 +38,18 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
   - Two different credentials in one request are refused.
   - TileJSON and styles repeat `?map=`, `?token=` and `?api_key=` from their own URL in their tile URLs. A header credential is never written into a document.
   - Any signed-in user gets a token from `POST /api/tile-tokens` (body optionally `{"layers": [ids]}` to narrow it). An API key gets one there too, without a session.
+  - An admin can ask for `{"asRole": <role id>, "layers": [one id]}`: a token that reads that layer as a non-admin role, for the "View as" preview (D-084).
 - **`?map=<slug>`** (D-071) is read on `/ogc/collections/{slug}` and every route under it (tiles, tileset metadata, styles), and on `/pub/layers/{slug}/style.json`. One helper, `mapFromQuery`, resolves it for all of them. It is not applied to the `/ogc/collections` list.
-- **Who reads what**, all in `canReadLayer` (`src/tiles/access.ts`):
-  1. A public layer: anyone.
-  2. Through `?map=`, when the map holds the layer: anyone if the map is public; else a token or map key for that map.
-  3. An admin token without a map: every layer, within its layer list.
+- **Who reads what**, all in `layerAccess` (`src/tiles/access.ts`), which answers no, the whole layer, or the rows a rule allows:
+  1. A public layer: anyone, whole.
+  2. Through `?map=`, when the map holds the layer: anyone if the map is public; else a token or map key for that map. Whole: sharing a map shares its layers (D-071).
+  3. A token without a map: an admin role reads every layer whole; another role reads the layers it has a read permission on, whole or by its row rule (D-083). Either way within the token's layer list.
   4. A map token or map key, without `?map=` or through another map: the layers of its own map. QGIS reads them this way.
-  5. A personal key: every layer, while its user is active and an admin.
-  6. Nothing else, until role permissions arrive.
-- **The collections list** shows public layers to everyone, every layer to admin tokens and active admins' personal keys, and also its map's layers to a map token or map key.
+  5. A personal key, while its user is active: as the user's role, as in 3.
+  6. Nothing else.
+  - A row rule on a layer that is not live, or one that no longer fits the layer's attributes, reads nothing (fail closed, D-086).
+  - Permissions and their parsed rules come from the catalog cache, so this adds no database round trip (D-044).
+- **The collections list** shows the layers the caller can read by these rules, except through a map.
 - **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204.
 - **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for a public layer, or a private layer read through a public map that holds it. Otherwise it is `private, no-cache` plus `Vary: Authorization`. Either way clients revalidate and see edits made outside kartaCMS.
 - **CORS**: `Access-Control-Allow-Origin: *`. Tokens and keys are bearer credentials, never cookies.
@@ -55,6 +58,7 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
 ## Mode 1: live from PostGIS
 
 1. The tile engine builds one SQL query: tile envelope transformed into the table's coordinate system, zoom rules, the role's row filter.
+   - A row rule (D-084) is compiled into the same statement (`src/permissions/compile.ts`): attribute names quoted as identifiers, values bound as parameters with a fixed cast per type family, a polygon transformed once into the table's SRID. A tile narrowed by a rule is never stored in the tile cache and is `private, no-cache`.
    - The bounding-box filter runs in the table's own SRID, so its GiST index is used. For other SRIDs the envelope is densified before it is transformed; at zoom 0 there is no filter.
    - Geometries are clipped to the buffered tile in the source SRID before the transform to Web Mercator, so data reaching the poles does not break the transform.
 2. PostGIS runs `ST_AsMVT` on the user table. The MVT layer name is the layer slug. An integer primary key becomes the feature id (and is not repeated as a property). Other key types are properties. json and jsonb columns are sent as JSON text. Timestamps are rendered in UTC.
