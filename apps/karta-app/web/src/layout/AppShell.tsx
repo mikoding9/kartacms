@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import type { IconType } from "react-icons";
 import {
+  LuBookOpen,
   LuDownload,
   LuFileUp,
   LuGlobe,
@@ -123,6 +124,12 @@ const NAV: NavSection[] = [
   },
   {
     items: [{ label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") }],
+  },
+  {
+    // Public, outside the shell (D-108); it opens in the same tab and links back.
+    items: [
+      { label: "API reference", href: "/docs/api", icon: LuBookOpen, isActive: under("/docs/api") },
+    ],
   },
 ];
 

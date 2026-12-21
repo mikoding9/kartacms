@@ -14,6 +14,7 @@
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@karta/job-types": "workspace:*",
+    "@scalar/api-reference-react": "^0.9.107",
     "maplibre-gl": "^6.23.0",
     "pmtiles": "^4.5.0",
     "react": "^19.3.1",

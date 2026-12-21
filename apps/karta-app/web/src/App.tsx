@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { SWRConfig } from "swr";
 import { Route, Switch } from "wouter";
 import { AdminOnly } from "./access/AdminOnly.tsx";
@@ -23,10 +24,15 @@ import { MapEditorPage } from "./maps/MapEditorPage.tsx";
 import { MapsHomePage } from "./maps/MapsHomePage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { BasemapsPage } from "./settings/BasemapsPage.tsx";
+import { Spinner } from "./ui/index.tsx";
+
+/** The API reference brings Scalar; it loads only when someone opens it (D-108). */
+const ApiReferencePage = lazy(() => import("./docs/ApiReferencePage.tsx"));
 
 /**
  * Routes of the admin panel (docs/architecture/07-admin-panel.md). Admin-only
  * screens are wrapped in AdminOnly, for non-admins who reach them by URL (D-085).
+ * The API reference is public, outside the session guard and the shell (D-108).
  */
 export function App() {
   return (
@@ -38,6 +44,17 @@ export function App() {
         </Route>
         <Route path="/reset-password/:token">
           {(params) => <InvitePage token={params.token} kind="reset" />}
+        </Route>
+        <Route path="/docs/api">
+          <Suspense
+            fallback={
+              <div className="flex min-h-screen items-center justify-center">
+                <Spinner label="Loading" />
+              </div>
+            }
+          >
+            <ApiReferencePage />
+          </Suspense>
         </Route>
         <Route>
           <RequireSession>

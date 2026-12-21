@@ -71,7 +71,7 @@ describe("AppShell", () => {
     );
   });
 
-  it("shows other users Maps, Layers, My exports, API keys and Account only (D-085)", async () => {
+  it("shows other users Maps, Layers, My exports, API keys, Account and API reference only (D-085)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: EDITOR } } });
     renderAt("/", app);
     const nav = await screen.findByRole("navigation", { name: "Main" });
@@ -79,7 +79,7 @@ describe("AppShell", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Maps", "Layers", "My exports", "API keys", "Account"]);
+    ).toEqual(["Maps", "Layers", "My exports", "API keys", "Account", "API reference"]);
     expect(within(nav).getByRole("list", { name: "Access" })).toBeInTheDocument();
   });
 
@@ -98,6 +98,17 @@ describe("AppShell", () => {
       "page",
     );
     expect(within(nav).getByRole("link", { name: "Account" })).toHaveAttribute("href", "/account");
+  });
+
+  it("ends with the API reference, opening /docs/api in the same tab (D-108)", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const links = within(nav).getAllByRole("link");
+    const last = links[links.length - 1];
+    expect(last).toHaveTextContent("API reference");
+    expect(last).toHaveAttribute("href", "/docs/api");
+    expect(last).not.toHaveAttribute("target");
   });
 
   it("has an Access section with API keys for admins", async () => {
