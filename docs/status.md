@@ -76,6 +76,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The admin panel and the map viewer use the Karta brand: logo, favicon, brand colours through a shared Tailwind theme, and self-hosted Inter and Space Grotesk. Logo files and guidelines are in [`brand/`](brand/README.md).
 - A dark theme (D-115): System, Light or Dark, chosen per browser on the Account page or from the sidebar. The public viewer stays light.
 
+**Milestone 16: replace a layer's data** (D-116 to D-118)
+- Admins replace an uploaded vector or raster layer's data with a new file; the layer keeps its styles, permissions, maps and URLs. Layer detail shows the files its data came from.
+- A vector replace loads beside the old table and swaps in one transaction. A different geometry family is refused; row rules, the feature-id column or time attribute that no longer fit are refused unless the admin allows removing them (fail closed). Style columns that are gone are reported.
+- A published layer is rebuilt automatically; the old table is dropped by cleanup after the grace period.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -85,7 +90,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A column the table owner adds later never reaches tiles; there is no action to capture the columns again, and Refresh only bumps the revision. [`server/registry/layers.ts:506-523`]
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
-- Re-ingest (replacing an upload layer's data from a new file) is not built; the worker refuses it. [`worker/tasks/vector_ingest.py:458`; D-061; `packages/schemas/jobs/vector_ingest.schema.json:19`]
+- A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. [D-116, D-117]
 - Vector upload formats are GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile only; KML and CSV with coordinates were left for later. [`worker/tasks/vector_ingest.py:61-67`]
 - Abandoned uploads (never completed, never aborted) are never swept; their multipart parts stay in storage. [D-060; `worker/tasks/cleanup.py:1-23` covers builds and exports only]
 - Original upload files are kept forever, even after their layer is deleted; there is no API to delete an upload. [D-060; `server/routes/uploads.ts` has no DELETE]
@@ -162,7 +167,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 - The CLA bot is configured (`.github/workflows/cla.yml`, pointing at `CLA.md`) but has not run yet; it runs on the first pull request from an outside contributor.
 - The API is not stable before 1.0.0. [`README.md:5`; D-110]
-- No changelog yet.
+- Changes are listed in [`CHANGELOG.md`](../CHANGELOG.md).
 - `main` is protected: the nine CI checks must pass and force pushes are refused. The maintainer can still push directly, and pull-request reviews aren't required while there is one maintainer. GitHub secret scanning with push protection is on, and gitleaks also scans every push and pull request, and the full history weekly. [`.github/workflows/secrets.yml`]
 
 ## Out of scope for version 1
