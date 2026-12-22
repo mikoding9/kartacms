@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KartaMap, MapSummary } from "../api/types.ts";
 import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
-import { MapsHomePage } from "./MapsHomePage.tsx";
+import { MapsHomePage, sharingLabel } from "./MapsHomePage.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
@@ -225,3 +225,22 @@ function renderAtHome(routes: Parameters<typeof stubFetch>[0]) {
   const rendered = renderAt("/", <MapsHomePage />);
   return { ...stub, ...rendered };
 }
+
+describe("sharingLabel (D-133)", () => {
+  const role = (name: string) => ({ id: `r-${name}`, name, grants: false });
+  it("names up to two roles, counts more, and adds the keys", () => {
+    const base = { visibility: "private" as const, activeKeyCount: 0 };
+    expect(sharingLabel({ ...base, roles: [] })).toBeNull();
+    expect(sharingLabel({ ...base, roles: [role("Planning")] })).toBe("Shared with Planning");
+    expect(sharingLabel({ ...base, roles: [role("Field"), role("Planning")] })).toBe(
+      "Shared with Field and Planning",
+    );
+    expect(
+      sharingLabel({ ...base, activeKeyCount: 2, roles: [role("A"), role("B"), role("C")] }),
+    ).toBe("Shared with 3 roles · 2 keys");
+    expect(sharingLabel({ ...base, activeKeyCount: 1 })).toBe("Shared · 1 key");
+    expect(sharingLabel({ visibility: "public", activeKeyCount: 0, roles: [role("A")] })).toBe(
+      "Public",
+    );
+  });
+});

@@ -517,13 +517,19 @@ describe("MapEditorPage", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Town");
   });
 
-  it("lets non-admins edit their own map, without Share (D-085)", async () => {
+  it("lets non-admins edit their own map, and share it with roles only (D-085, D-133)", async () => {
     user.isAdmin = false;
-    renderEditor({}, makeMap({ owner: { id: "u1", name: "A" }, canEdit: true }));
+    renderEditor(
+      { "GET /api/maps/m1/roles": { body: { roles: [] } } },
+      makeMap({ owner: { id: "u1", name: "A" }, canEdit: true }),
+    );
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("City");
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Title" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    const share = await screen.findByRole("dialog", { name: /Share/ });
+    expect(within(share).getByRole("region", { name: "Roles" })).toBeInTheDocument();
+    expect(within(share).queryByRole("region", { name: "Visibility" })).not.toBeInTheDocument();
   });
 
   it("opens someone else's public map read-only", async () => {

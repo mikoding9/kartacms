@@ -1,6 +1,7 @@
 /**
- * Map editor › Share (D-071 to D-073): the map's visibility, its viewer link,
- * its map keys and an embed snippet. Visibility is changed at once with its
+ * Map editor › Share (D-071 to D-073, D-133): the roles it is shared with, the
+ * map's visibility, its viewer link, its map keys and an embed snippet. A
+ * non-admin owner sees the roles and the link only. Visibility is changed at once with its
  * own request; it is not part of the editor's draft. Links use the saved
  * slug, since an unsaved one does not work yet.
  */
@@ -22,7 +23,13 @@ import {
 } from "../access/keys.tsx";
 import { useLayerPermissions } from "../api/access.ts";
 import { type ApiError, api } from "../api/client.ts";
-import type { ApiKey, CreatedApiKey, KartaMap, MapVisibility } from "../api/types.ts";
+import type {
+  ApiKey,
+  CreatedApiKey,
+  KartaMap,
+  MapRoleChoice,
+  MapVisibility,
+} from "../api/types.ts";
 import { cx } from "../layers/shared.tsx";
 import { Alert, Button, ConfirmDialog, CopyField, Spinner } from "../ui/index.tsx";
 import { embedSnippet, keyLink, viewerUrl } from "./share.ts";
@@ -36,8 +43,11 @@ export function ShareDialog({
   map,
   draftSlug,
   onMapChange,
+  isAdmin = true,
   origin = window.location.origin,
 }: {
+  /** Admins share every way; a non-admin owner only with roles (D-133). */
+  isAdmin?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The saved map. */
@@ -67,7 +77,9 @@ export function ShareDialog({
                 Share “{map.title}”
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-sm text-gray-600">
-                Make the map public, or give out keys for it. Viewers see the saved map.
+                {isAdmin
+                  ? "Share it with roles, make it public, or give out keys for it. Viewers see the saved map."
+                  : "Share it with roles that can read every layer on it. Viewers see the saved map."}
               </Dialog.Description>
             </div>
             <Dialog.Close render={<Button variant="ghost" aria-label="Close" />}>
@@ -84,10 +96,15 @@ export function ShareDialog({
             </div>
           )}
           <div className="mt-5 space-y-6">
-            <VisibilitySection map={map} onMapChange={onMapChange} />
+            <RolesSection map={map} isAdmin={isAdmin} open={open} onMapChange={onMapChange} />
+            {isAdmin && <VisibilitySection map={map} onMapChange={onMapChange} />}
             <LinkSection map={map} origin={origin} />
-            <KeysSection map={map} origin={origin} created={created} onCreated={setCreated} />
-            <EmbedSection map={map} origin={origin} created={created} />
+            {isAdmin && (
+              <>
+                <KeysSection map={map} origin={origin} created={created} onCreated={setCreated} />
+                <EmbedSection map={map} origin={origin} created={created} />
+              </>
+            )}
           </div>
         </Dialog.Popup>
       </Dialog.Portal>
@@ -104,6 +121,148 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       </h3>
       {children}
     </section>
+  );
+}
+
+const titles = (layers: readonly { title: string }[]) =>
+  layers.map((l) => `“${l.title}”`).join(", ");
+
+/**
+ * Roles (D-133): a switch per non-admin role. An admin sharing with a role that
+ * can't read some layers confirms first, since the role then reads them whole
+ * through the map; a non-admin owner can share only with roles that read them all.
+ */
+function RolesSection({
+  map,
+  isAdmin,
+  open,
+  onMapChange,
+}: {
+  map: KartaMap;
+  isAdmin: boolean;
+  open: boolean;
+  onMapChange: (map: KartaMap) => void;
+}) {
+  const { mutate } = useSWRConfig();
+  const key = open ? `/api/maps/${encodeURIComponent(map.id)}/roles` : null;
+  const {
+    data,
+    error: loadError,
+    mutate: reload,
+  } = useSWR<{ roles: MapRoleChoice[] }, ApiError>(key);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<MapRoleChoice | null>(null);
+
+  async function change(role: MapRoleChoice, share: boolean, grantLayers = false) {
+    setBusy(role.id);
+    setError(null);
+    try {
+      const path = `/api/maps/${encodeURIComponent(map.id)}/roles/${encodeURIComponent(role.id)}`;
+      const result = await api<{ map: KartaMap }>(
+        path,
+        share
+          ? { method: "PUT", body: grantLayers ? { grantLayers: true } : {} }
+          : { method: "DELETE" },
+      );
+      onMapChange(result.map);
+      void mutate("/api/maps");
+      await reload();
+      setConfirm(null);
+    } catch (caught) {
+      setError(toMessage(caught));
+      setConfirm(null);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Section title="Roles">
+      <p className="text-xs text-gray-600">
+        Members of a role see the map in their list and open it with their own account. They read
+        each layer as their role allows, row rules included.
+      </p>
+      {loadError && <Alert>{loadError.message}</Alert>}
+      {!data && !loadError && (
+        <p className="flex items-center gap-2 text-xs text-gray-500">
+          <Spinner className="size-3.5 text-gray-500" /> Loading roles…
+        </p>
+      )}
+      {data && data.roles.length === 0 && (
+        <p className="text-sm text-gray-600">There are no roles besides Admin yet.</p>
+      )}
+      {data && data.roles.length > 0 && (
+        <ul
+          aria-label="Roles"
+          className="divide-y divide-gray-200 rounded-md border border-gray-200"
+        >
+          {data.roles.map((role) => {
+            const shared = role.shared !== null;
+            const blocked = !shared && !isAdmin && role.unreadable.length > 0;
+            const id = `map-role-${role.id}`;
+            return (
+              <li key={role.id} className="flex items-start gap-3 p-3">
+                <input
+                  id={id}
+                  type="checkbox"
+                  checked={shared}
+                  disabled={busy !== null || blocked}
+                  onChange={() => {
+                    if (shared) void change(role, false);
+                    else if (isAdmin && role.unreadable.length > 0) setConfirm(role);
+                    else void change(role, true);
+                  }}
+                  aria-describedby={`${id}-help`}
+                  className="mt-0.5 accent-blue-600"
+                />
+                <div className="min-w-0 text-sm">
+                  <label htmlFor={id} className="font-medium text-gray-900">
+                    {role.name}
+                  </label>
+                  <p id={`${id}-help`} className="text-xs text-gray-600">
+                    {shared && role.shared?.grants && role.unreadable.length > 0
+                      ? `Reads ${titles(role.unreadable)} through this map, which its role can't on its own.`
+                      : shared
+                        ? "Shared. Reads the layers as its role allows."
+                        : blocked
+                          ? `Can't read ${titles(role.unreadable)}. Only an admin can share the map with this role.`
+                          : role.unreadable.length > 0
+                            ? `Can't read ${titles(role.unreadable)} on its own.`
+                            : "Reads every layer on this map."}
+                  </p>
+                </div>
+                {busy === role.id && <Spinner className="size-3.5 text-gray-500" />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {error && <Alert>{error}</Alert>}
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(next) => !next && busy === null && setConfirm(null)}
+        title={`Share with ${confirm?.name ?? "this role"}?`}
+        confirmLabel="Share and grant these layers"
+        tone="danger"
+        busy={busy !== null}
+        onConfirm={() => confirm && void change(confirm, true, true)}
+      >
+        <p>
+          {confirm?.name} can't read these layers now. Through this map, its members will read them
+          whole:
+        </p>
+        <ul aria-label="Layers the share grants" className="mt-2 list-disc space-y-1 pl-5">
+          {confirm?.unreadable.map((layer) => (
+            <li key={layer.id}>{layer.title}</li>
+          ))}
+        </ul>
+        <p className="mt-2">
+          Only admins can change the map while it is shared this way. Layers the role already reads
+          keep its row rules.
+        </p>
+      </ConfirmDialog>
+    </Section>
   );
 }
 
@@ -256,7 +415,7 @@ function LinkSection({ map, origin }: { map: KartaMap; origin: string }) {
         description={
           map.visibility === "public"
             ? "Anyone with this link can open the map."
-            : "While the map is private, this link works only with a key: use a key link below."
+            : "While the map is private, this link works only with a key, or for signed-in members of the roles above."
         }
       />
       {map.visibility === "public" && (

@@ -232,6 +232,40 @@ describe("ViewerApp", () => {
     expect(map.options.transformRequest("https://tiles.example.com/ogc/x")).toBeUndefined();
   });
 
+  it("opens a private map shared with the signed-in user's role with a session token (D-133)", async () => {
+    const { fetch, calls } = fakeFetch({
+      "POST /api/tile-tokens": tokenRoute(),
+      "GET /pub/maps/city/style.json": (call) =>
+        call.headers.authorization === "Bearer token-1"
+          ? { status: 200, body: STYLE }
+          : { status: 404, body: { error: "map_not_found" } },
+    });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      "GET /pub/maps/city/style.json",
+      "POST /api/tile-tokens",
+      "GET /pub/maps/city/style.json",
+    ]);
+    // The session goes as its cookie, never as a header.
+    expect(calls[1]?.credentials).toBe("same-origin");
+    expect(calls[1]?.headers.authorization).toBeUndefined();
+    expect(map.options.transformRequest(`${window.location.origin}/ogc/x`)?.headers).toEqual({
+      Authorization: "Bearer token-1",
+    });
+  });
+
+  it("shows the not-available page for a private map when nobody is signed in", async () => {
+    const { fetch, calls } = fakeFetch({
+      "GET /pub/maps/city/style.json": { status: 404, body: { error: "map_not_found" } },
+      "POST /api/tile-tokens": { status: 401, body: { error: "unauthenticated" } },
+    });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    expect(await notAvailable()).toBeInTheDocument();
+    expect(calls).toHaveLength(2);
+    expect(fake.maps).toHaveLength(0);
+  });
+
   it("refreshes the map token a minute before it expires", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { fetch, calls } = fakeFetch({
