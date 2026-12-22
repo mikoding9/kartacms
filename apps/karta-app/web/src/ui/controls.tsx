@@ -72,7 +72,7 @@ export function Input({ className, ...props }: ComponentProps<typeof BaseInput>)
 export interface SelectOption<V extends string = string> {
   value: V;
   label: string;
-  disabled?: boolean;
+  disabled?: boolean | undefined;
 }
 
 /** Lists longer than this are searchable (Base UI Combobox) instead of a plain Select. */
@@ -83,12 +83,12 @@ export interface SelectProps<V extends string> extends AriaProps {
   onValueChange: (value: V) => void;
   options: SelectOption<V>[];
   /** Shown while `value` is not one of the options. */
-  placeholder?: string;
-  disabled?: boolean;
-  invalid?: boolean;
+  placeholder?: string | undefined;
+  disabled?: boolean | undefined;
+  invalid?: boolean | undefined;
   /** Overrides the length rule: force a plain select (false) or a combobox (true). */
-  searchable?: boolean;
-  className?: string;
+  searchable?: boolean | undefined;
+  className?: string | undefined;
 }
 
 export function Select<V extends string>(props: SelectProps<V>) {
@@ -244,7 +244,7 @@ export function SelectField<V extends string>({
   ...select
 }: Omit<SelectProps<V>, "id" | "aria-label" | "aria-describedby" | "invalid"> & {
   label: string;
-  description?: ReactNode;
+  description?: ReactNode | undefined;
   error?: string | undefined;
 }) {
   const id = useId();
@@ -283,12 +283,12 @@ export interface CheckboxProps extends AriaProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   /** Text beside the box; the whole row is clickable. Leave out for a bare box with `aria-label`. */
-  label?: ReactNode;
+  label?: ReactNode | undefined;
   /** A line under the label, read with it. */
-  description?: ReactNode;
-  disabled?: boolean;
-  indeterminate?: boolean;
-  className?: string;
+  description?: ReactNode | undefined;
+  disabled?: boolean | undefined;
+  indeterminate?: boolean | undefined;
+  className?: string | undefined;
 }
 
 export function Checkbox({
@@ -351,9 +351,9 @@ export function Checkbox({
 export interface SwitchProps extends AriaProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
-  label?: ReactNode;
-  disabled?: boolean;
-  className?: string;
+  label?: ReactNode | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
 }
 
 export function Switch({
@@ -408,8 +408,8 @@ export function RadioGroup<V extends string>({
 }: AriaProps & {
   value: V;
   onValueChange: (value: V) => void;
-  disabled?: boolean;
-  className?: string;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
   children: ReactNode;
 }) {
   return (
@@ -446,11 +446,11 @@ export function Radio({
 }: {
   value: string;
   label: ReactNode;
-  description?: ReactNode;
-  icon?: ReactNode;
-  disabled?: boolean;
-  variant?: "plain" | "card" | "segment";
-  className?: string;
+  description?: ReactNode | undefined;
+  icon?: ReactNode | undefined;
+  disabled?: boolean | undefined;
+  variant?: "plain" | "card" | "segment" | undefined;
+  className?: string | undefined;
 }) {
   const descriptionId = useId();
   const labelId = useId();
@@ -528,8 +528,8 @@ export function ToggleGroup({
 }: AriaProps & {
   value: string[];
   onValueChange: (value: string[]) => void;
-  multiple?: boolean;
-  className?: string;
+  multiple?: boolean | undefined;
+  className?: string | undefined;
   children: ReactNode;
 }) {
   return (
@@ -566,16 +566,19 @@ export function Slider({
   max = 100,
   step = 1,
   disabled,
+  valueText,
   className,
   ...aria
 }: AriaProps & {
   value: number;
   onValueChange: (value: number) => void;
-  min?: number;
-  max?: number;
-  step?: number;
-  disabled?: boolean;
-  className?: string;
+  min?: number | undefined;
+  max?: number | undefined;
+  step?: number | undefined;
+  disabled?: boolean | undefined;
+  /** What a screen reader says for a value, e.g. "60 %"; the bare number otherwise. */
+  valueText?: ((value: number) => string) | undefined;
+  className?: string | undefined;
 }) {
   return (
     <BaseSlider.Root
@@ -592,6 +595,7 @@ export function Slider({
           <BaseSlider.Indicator className="rounded-full bg-primary-600" />
           <BaseSlider.Thumb
             {...aria}
+            getAriaValueText={valueText ? (_formatted, raw) => valueText(raw) : undefined}
             className={cx(
               "size-4 rounded-full border-2 border-primary-600 bg-surface shadow",
               "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary-600",
@@ -606,16 +610,16 @@ export function Slider({
 export interface NumberFieldProps extends AriaProps {
   value: number | null;
   onValueChange: (value: number | null) => void;
-  min?: number;
-  max?: number;
-  step?: number;
-  disabled?: boolean;
-  required?: boolean;
-  placeholder?: string;
-  invalid?: boolean;
+  min?: number | undefined;
+  max?: number | undefined;
+  step?: number | undefined;
+  disabled?: boolean | undefined;
+  required?: boolean | undefined;
+  placeholder?: string | undefined;
+  invalid?: boolean | undefined;
   /** Thousands separators: off by default (zoom levels, codes, ports). */
-  grouping?: boolean;
-  className?: string;
+  grouping?: boolean | undefined;
+  className?: string | undefined;
 }
 
 /** A number with − and + steppers (Base UI NumberField). Arrow keys step too. */
@@ -690,9 +694,9 @@ export function Fieldset({
   children,
   ...rest
 }: Omit<ComponentProps<typeof BaseFieldset.Root>, "className"> & {
-  legend?: ReactNode;
-  legendClassName?: string;
-  className?: string;
+  legend?: ReactNode | undefined;
+  legendClassName?: string | undefined;
+  className?: string | undefined;
 }) {
   return (
     <BaseFieldset.Root className={className} {...rest}>
@@ -713,9 +717,9 @@ export function Collapsible({
   children,
 }: {
   summary: ReactNode;
-  defaultOpen?: boolean;
-  className?: string;
-  triggerClassName?: string;
+  defaultOpen?: boolean | undefined;
+  className?: string | undefined;
+  triggerClassName?: string | undefined;
   children: ReactNode;
 }) {
   return (
@@ -750,8 +754,8 @@ export function Tooltip({
   children,
 }: {
   label: ReactNode;
-  side?: "top" | "bottom" | "left" | "right";
-  disabled?: boolean;
+  side?: "top" | "bottom" | "left" | "right" | undefined;
+  disabled?: boolean | undefined;
   children: ReactElement;
 }) {
   if (disabled) return children;
@@ -782,8 +786,8 @@ export function IconButton({
   ...rest
 }: Omit<ComponentProps<typeof BaseButton>, "className" | "aria-label"> & {
   label: string;
-  tooltipSide?: "top" | "bottom" | "left" | "right";
-  className?: string;
+  tooltipSide?: "top" | "bottom" | "left" | "right" | undefined;
+  className?: string | undefined;
 }) {
   return (
     <Tooltip label={label} side={tooltipSide}>
