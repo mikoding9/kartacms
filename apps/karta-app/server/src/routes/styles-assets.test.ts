@@ -65,6 +65,7 @@ function make() {
           if (id === "L" || id === "M") return { id } as Layer;
           throw new ApiError(404, "layer_not_found", "No layer.");
         },
+        editBlocks: async (layers) => new Map(layers.map((l) => [l.id, "not_upload" as const])),
       },
       permissions: {
         ...unusedService<PermissionService>(),

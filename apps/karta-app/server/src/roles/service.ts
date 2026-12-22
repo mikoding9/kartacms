@@ -29,11 +29,16 @@ export interface PermissionJson {
   layerId: string;
   layerSlug: string;
   layerTitle: string;
-  /** Always read: the export permission shows as `export` on its read row (D-099). */
-  action: "read" | "export";
+  /**
+   * Always read: the export and write permissions show as `export` and
+   * `write` on the read row (D-099, D-125).
+   */
+  action: "read" | "export" | "write";
   rowFilter: RowRule | null;
   /** The role may also export the layer, with the same row rule (D-099). */
   export: boolean;
+  /** The role may also edit the layer's features, within the same row rule (D-125). */
+  write: boolean;
   rowFilterText: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -83,7 +88,7 @@ export function createRoleService(db: Db): RoleService {
     const permissions = await tx
       .select({ roleId: schema.permissions.roleId, n: sql<number>`count(*)::int` })
       .from(schema.permissions)
-      // Layers the role reads; an export row only adds to a read row (D-099).
+      // Layers the role reads; export and write rows only add to a read row (D-099, D-125).
       .where(eq(schema.permissions.action, "read"))
       .groupBy(schema.permissions.roleId);
     const userCount = new Map(users.map((u) => [u.roleId, u.n]));
@@ -203,12 +208,14 @@ export function createRoleService(db: Db): RoleService {
         .where(eq(schema.permissions.roleId, id))
         .orderBy(asc(schema.layers.title), asc(schema.layers.id));
       const exported = new Set(rows.filter((r) => r.action === "export").map((r) => r.layerId));
+      const written = new Set(rows.filter((r) => r.action === "write").map((r) => r.layerId));
       return rows
         .filter((r) => r.action === "read")
         .map((r) => ({
           ...r,
           rowFilter: (r.rowFilter ?? null) as RowRule | null,
           export: exported.has(r.layerId),
+          write: written.has(r.layerId),
           rowFilterText: rowFilterText(r.rowFilter),
         }));
     },

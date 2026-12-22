@@ -5,24 +5,72 @@ import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { CRS84, parseCrs } from "../data/crs.js";
 import { decodeCursor } from "../data/cursor.js";
+import { parseIfMatch } from "../data/edit-input.js";
 import { containsRule, equalityRule, ParamError } from "../data/params.js";
 import { type FeatureQuery, featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
+import { type FeatureEditService, itemNotFound } from "../data/write.js";
+import { ApiError, apiErrorResponse } from "../errors.js";
 import { isFeatureCollection } from "../ogc/features.js";
-import type { RouteDoc } from "../openapi/types.js";
+import { Timestamp, Uuid } from "../openapi/schemas.js";
+import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { layerAccess } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
 
 export const ITEMS_DEFAULT_LIMIT = 50;
 export const ITEMS_MAX_LIMIT = 200;
+export const EDITS_DEFAULT_LIMIT = 50;
+export const EDITS_MAX_LIMIT = 100;
 
 export interface ItemRoutesDeps {
   /** Without it, no layer has items: 404 (fail closed). */
   data?: Pick<DataService, "items" | "count" | "estimateCount"> | undefined;
   /** The catalog, for the layer and who reads it, as on the tile path (D-087). */
   catalog?: { current(): Promise<CatalogSnapshot> } | undefined;
+  /** Feature editing and the edit log (D-125, D-128); without it, nothing can be edited. */
+  edits?: FeatureEditService | undefined;
   now?: (() => Date) | undefined;
 }
+
+/** A GeoJSON geometry in WGS84; checked by the edit service (invalid_geometry). */
+const GeometryInput = z.unknown().meta({
+  description:
+    "A GeoJSON geometry in WGS84 (longitude, latitude), or null for none. It is transformed to the table's SRID, made Multi when the column is, and checked with PostGIS.",
+});
+
+/** Attribute values by name; PostgreSQL coerces each to its column's type. */
+const PropertiesInput = z.record(z.string(), z.unknown());
+
+const InsertBody = z.strictObject({
+  properties: PropertiesInput.optional().meta({
+    description: "Attribute values by name. Attributes left out get the column's default.",
+  }),
+  geometry: GeometryInput.refine((v) => v !== undefined, "geometry is required; null for none."),
+});
+
+const PatchBody = z
+  .strictObject({
+    properties: PropertiesInput.optional().meta({
+      description: "Only these attributes change.",
+    }),
+    geometry: GeometryInput.optional(),
+  })
+  .refine((b) => b.properties !== undefined || b.geometry !== undefined, {
+    message: "Send properties, a geometry, or both.",
+  });
+
+const EditsQuery = z.strictObject({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(EDITS_MAX_LIMIT)
+    .optional()
+    .meta({
+      description: `Edits per page, 1 to ${EDITS_MAX_LIMIT}; ${EDITS_DEFAULT_LIMIT} by default.`,
+    }),
+  cursor: z.string().optional().meta({ description: "`next` of an earlier page." }),
+});
 
 class QueryError extends Error {
   constructor(
@@ -77,7 +125,27 @@ function parseLimit(text: string | null): number {
  */
 export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
+  routes.onError(apiErrorResponse);
   const now = deps.now ?? (() => new Date());
+
+  /** The edit service, or 503 where it is not served. */
+  function editing(): FeatureEditService {
+    if (!deps.edits) throw new ApiError(503, "unavailable", "Editing is not served here.");
+    return deps.edits;
+  }
+
+  /** The JSON body, parsed by `schema`; 400 invalid_body otherwise. */
+  async function bodyOf<T extends z.ZodType>(
+    c: Context,
+    schema: T,
+  ): Promise<{ data: z.infer<T>; raw: Record<string, unknown> }> {
+    const raw: unknown = await c.req.json().catch(() => undefined);
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) {
+      throw new ApiError(400, "invalid_body", z.prettifyError(parsed.error));
+    }
+    return { data: parsed.data, raw: raw as Record<string, unknown> };
+  }
 
   /** The layer and the user's row rule, or undefined when unreadable or without features. */
   async function readable(
@@ -173,6 +241,70 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     }
   });
 
+  // After /count, so "count" is not taken for a feature id.
+  routes.get("/layers/:id/items/:fid", async (c) => {
+    const id = c.req.param("id");
+    const fid = c.req.param("fid");
+    const read = await readable(c.var.user, id);
+    if (!read) return notFound(c, id);
+    const item = await editing().item(read.layer, read.rowFilter, fid);
+    if (!item) throw itemNotFound(fid);
+    return c.json({ item });
+  });
+
+  // Editing (D-125): open to any signed-in user; the service checks write.
+  routes.post("/layers/:id/items", async (c) => {
+    const { data } = await bodyOf(c, InsertBody);
+    const result = await editing().insert(c.var.user, c.req.param("id"), {
+      properties: data.properties,
+      geometry: data.geometry,
+    });
+    return c.json(result, 201);
+  });
+
+  routes.patch("/layers/:id/items/:fid", async (c) => {
+    const { data, raw } = await bodyOf(c, PatchBody);
+    const result = await editing().update(
+      c.var.user,
+      c.req.param("id"),
+      c.req.param("fid"),
+      parseIfMatch(c.req.header("if-match")),
+      {
+        properties: data.properties,
+        // Present, even as null, changes the geometry; absent leaves it.
+        ...("geometry" in raw ? { geometry: raw.geometry } : {}),
+      },
+    );
+    return c.json(result);
+  });
+
+  routes.delete("/layers/:id/items/:fid", async (c) => {
+    const result = await editing().remove(
+      c.var.user,
+      c.req.param("id"),
+      c.req.param("fid"),
+      parseIfMatch(c.req.header("if-match")),
+    );
+    return c.json(result);
+  });
+
+  // The edit log (D-128): admins only.
+  routes.get("/layers/:id/edits", async (c) => {
+    if (!c.var.user.isAdmin) {
+      return c.json({ error: "admin_required", message: "Only admins can see the edit log." }, 403);
+    }
+    const query = EditsQuery.safeParse(c.req.query());
+    if (!query.success) {
+      return c.json({ error: "invalid_query", message: z.prettifyError(query.error) }, 400);
+    }
+    return c.json(
+      await editing().edits(c.req.param("id"), {
+        limit: query.data.limit ?? EDITS_DEFAULT_LIMIT,
+        cursor: query.data.cursor,
+      }),
+    );
+  });
+
   return routes;
 }
 
@@ -212,6 +344,105 @@ const notReadable = {
   when: "No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
 } as const;
 
+const ITEM_PARAMS = { id: "The layer's id.", fid: "The feature id." };
+
+/** One feature for editing (`Item`, D-125). */
+const ItemSchema = z.strictObject({
+  id: z.union([z.string(), z.number()]).meta({ description: "The feature id." }),
+  properties: z.record(z.string(), z.unknown()).meta({
+    description: "The registered attributes, without the geometry column.",
+  }),
+  geometry: z.record(z.string(), z.unknown()).nullable().meta({
+    description: "GeoJSON geometry in WGS84; null when the feature has none.",
+  }),
+  etag: z.string().meta({ description: "A hash of the whole row, for `If-Match`." }),
+});
+
+const Saved = z.strictObject({
+  item: ItemSchema,
+  revision: z.number().int().meta({ description: "The layer's revision after the edit." }),
+});
+
+/** A feature in the edit log: GeoJSON in WGS84. */
+const LoggedFeatureSchema = z.strictObject({
+  type: z.literal("Feature"),
+  id: z.union([z.string(), z.number()]),
+  properties: z.record(z.string(), z.unknown()),
+  geometry: z.record(z.string(), z.unknown()).nullable(),
+});
+
+const EditSchema = z.strictObject({
+  id: Uuid,
+  featureId: z.string().meta({ description: "The feature id, as text." }),
+  action: z.enum(["insert", "update", "delete"]),
+  user: z
+    .strictObject({ id: Uuid, name: z.string(), email: z.string() })
+    .nullable()
+    .meta({ description: "Who saved it; null once that user is deleted." }),
+  createdAt: Timestamp,
+  before: LoggedFeatureSchema.nullable().meta({ description: "Null for an insert." }),
+  after: LoggedFeatureSchema.nullable().meta({ description: "Null for a delete." }),
+});
+
+const AFTER_EDIT =
+  "Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).";
+
+const writeErrors: ErrorDoc[] = [
+  {
+    status: 400,
+    code: "invalid_body",
+    when: "The body's shape, an unknown attribute, or an attempt to write the feature id or geometry column through `properties`.",
+  },
+  {
+    status: 403,
+    code: "write_required",
+    when: "The caller's role does not have the write permission on the layer.",
+  },
+  {
+    status: 404,
+    code: "layer_not_found",
+    when: "No such layer, or one the caller cannot read.",
+  },
+  {
+    status: 409,
+    code: "not_editable",
+    when: "The layer is not from an upload or has no feature id.",
+  },
+  {
+    status: 409,
+    code: "replace_active",
+    when: "The layer's data is being replaced (a re-ingest is queued or running).",
+  },
+];
+
+const matchErrors: ErrorDoc[] = [
+  { status: 404, code: "item_not_found", when: "The id cannot be a feature id of this layer." },
+  {
+    status: 412,
+    code: "edit_conflict",
+    when: "The feature changed since the etag was read, or is gone. `current` holds it as it is now, or null when it is gone or outside the caller's row rule.",
+  },
+  { status: 428, code: "etag_required", when: "No `If-Match` header." },
+];
+
+const valueErrors: ErrorDoc[] = [
+  {
+    status: 400,
+    code: "invalid_value",
+    when: "PostgreSQL refused a value for its column (type, empty, length, uniqueness); `attribute` names it.",
+  },
+  {
+    status: 400,
+    code: "invalid_geometry",
+    when: "The geometry is not valid GeoJSON, is outside WGS84's range, is of another family than the layer's, is missing where the layer needs one, or PostGIS finds it invalid; `reason` says which.",
+  },
+  {
+    status: 403,
+    code: "out_of_scope",
+    when: "The new values are outside the rows the caller's role may edit.",
+  },
+];
+
 export const itemDocs: RouteDoc[] = [
   {
     method: "get",
@@ -239,6 +470,10 @@ export const itemDocs: RouteDoc[] = [
                 .tuple([z.number(), z.number(), z.number(), z.number()])
                 .nullable()
                 .meta({ description: "[west, south, east, north] in WGS84." }),
+              etag: z.string().meta({
+                description:
+                  "A hash of the whole row: send it in `If-Match` to change or delete the feature.",
+              }),
             }),
           ),
           next: z.string().nullable().meta({ description: "The cursor of the next page." }),
@@ -280,5 +515,112 @@ export const itemDocs: RouteDoc[] = [
       },
     },
     errors: [...queryErrors, notReadable],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/items/:fid",
+    operationId: "getLayerItem",
+    tag: "Items",
+    summary: "Get one feature",
+    description:
+      "One feature with its full geometry in WGS84 and its etag, under the caller's row rule.",
+    auth: "user",
+    internal: true,
+    params: ITEM_PARAMS,
+    responses: {
+      200: { description: "The feature.", schema: z.strictObject({ item: ItemSchema }) },
+    },
+    errors: [
+      notReadable,
+      {
+        status: 404,
+        code: "item_not_found",
+        when: "No feature with this id, one outside the caller's row rule, or a layer without a feature id.",
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/layers/:id/items",
+    operationId: "createLayerItem",
+    tag: "Items",
+    summary: "Add a feature",
+    description: `Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the \`write\` permission (admins always); the new feature must be inside the caller's row rule. ${AFTER_EDIT}`,
+    auth: "user",
+    internal: true,
+    params: { id: "The layer's id." },
+    body: InsertBody,
+    bodyExamples: {
+      point: {
+        properties: { name: "New school", capacity: 300 },
+        geometry: { type: "Point", coordinates: [106.82, -6.2] },
+      },
+    },
+    responses: {
+      201: { description: "The new feature and the layer's new revision.", schema: Saved },
+    },
+    errors: [...writeErrors, ...valueErrors],
+  },
+  {
+    method: "patch",
+    path: "/layers/:id/items/:fid",
+    operationId: "updateLayerItem",
+    tag: "Items",
+    summary: "Change a feature",
+    description: `Changes the attributes sent, the geometry if sent, or both (D-125). Send the feature's etag in \`If-Match\`: the change is made only if the feature is unchanged since. ${AFTER_EDIT}`,
+    auth: "user",
+    internal: true,
+    params: ITEM_PARAMS,
+    body: PatchBody,
+    bodyExamples: { attributes: { properties: { capacity: 320 } } },
+    responses: {
+      200: { description: "The feature and the layer's new revision.", schema: Saved },
+    },
+    errors: [...writeErrors, ...matchErrors, ...valueErrors],
+  },
+  {
+    method: "delete",
+    path: "/layers/:id/items/:fid",
+    operationId: "deleteLayerItem",
+    tag: "Items",
+    summary: "Delete a feature",
+    description: `Deletes the feature if it is unchanged since the etag in \`If-Match\` (D-125). ${AFTER_EDIT}`,
+    auth: "user",
+    internal: true,
+    params: ITEM_PARAMS,
+    responses: {
+      200: {
+        description: "The layer's new revision.",
+        schema: z.strictObject({ revision: z.number().int() }),
+      },
+    },
+    errors: [...writeErrors, ...matchErrors],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/edits",
+    operationId: "listLayerEdits",
+    tag: "Items",
+    summary: "List a layer's edits",
+    description:
+      "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.",
+    auth: "admin",
+    internal: true,
+    params: { id: "The layer's id." },
+    query: EditsQuery,
+    responses: {
+      200: {
+        description: "A page of edits.",
+        schema: z.strictObject({
+          edits: z.array(EditSchema),
+          next: z.string().nullable().meta({ description: "The cursor of the next page." }),
+        }),
+      },
+    },
+    errors: [
+      { status: 400, code: "invalid_query", when: "An unknown parameter or a limit out of range." },
+      { status: 400, code: "invalid_cursor", when: "The cursor is not valid." },
+      { status: 404, code: "layer_not_found", when: "No such layer." },
+    ],
   },
 ];

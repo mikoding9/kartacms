@@ -33,7 +33,7 @@
     },
     {
       "name": "Items",
-      "description": "A layer's features as JSON, with the caller's row rules applied."
+      "description": "A layer's features as JSON, with the caller's row rules applied; editing them, and the edit log."
     },
     {
       "name": "Remote sources",
@@ -3574,6 +3574,283 @@
         ]
       }
     },
+    "/layers/{id}/edits": {
+      "get": {
+        "operationId": "listLayerEdits",
+        "tags": [
+          "Items"
+        ],
+        "summary": "List a layer's edits",
+        "description": "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Edits per page, 1 to 100; 50 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "`next` of an earlier page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of edits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "edits": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "featureId": {
+                            "type": "string",
+                            "description": "The feature id, as text."
+                          },
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "insert",
+                              "update",
+                              "delete"
+                            ]
+                          },
+                          "user": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "email": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "email"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Who saved it; null once that user is deleted."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "before": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "Feature"
+                                  },
+                                  "id": {
+                                    "type": [
+                                      "string",
+                                      "number"
+                                    ]
+                                  },
+                                  "properties": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "geometry": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {}
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "id",
+                                  "properties",
+                                  "geometry"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null for an insert."
+                          },
+                          "after": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "const": "Feature"
+                                  },
+                                  "id": {
+                                    "type": [
+                                      "string",
+                                      "number"
+                                    ]
+                                  },
+                                  "properties": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "geometry": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "propertyNames": {
+                                          "type": "string"
+                                        },
+                                        "additionalProperties": {}
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "id",
+                                  "properties",
+                                  "geometry"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Null for a delete."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "featureId",
+                          "action",
+                          "user",
+                          "createdAt",
+                          "before",
+                          "after"
+                        ]
+                      }
+                    },
+                    "next": {
+                      "description": "The cursor of the next page.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "edits",
+                    "next"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown parameter or a limit out of range.\n\n`invalid_cursor`: The cursor is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/layers/{id}/exports": {
       "post": {
         "operationId": "createExport",
@@ -4468,13 +4745,18 @@
                               }
                             ],
                             "description": "[west, south, east, north] in WGS84."
+                          },
+                          "etag": {
+                            "type": "string",
+                            "description": "A hash of the whole row: send it in `If-Match` to change or delete the feature."
                           }
                         },
                         "required": [
                           "id",
                           "properties",
                           "geometryType",
-                          "bbox"
+                          "bbox",
+                          "etag"
                         ]
                       }
                     },
@@ -4552,6 +4834,644 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createLayerItem",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Add a feature",
+        "description": "Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the `write` permission (admins always); the new feature must be inside the caller's row rule. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "properties": {
+                    "description": "Attribute values by name. Attributes left out get the column's default.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "geometry": {
+                    "description": "A GeoJSON geometry in WGS84 (longitude, latitude), or null for none. It is transformed to the table's SRID, made Multi when the column is, and checked with PostGIS."
+                  }
+                },
+                "required": [
+                  "geometry"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "point": {
+                  "value": {
+                    "properties": {
+                      "name": "New school",
+                      "capacity": 300
+                    },
+                    "geometry": {
+                      "type": "Point",
+                      "coordinates": [
+                        106.82,
+                        -6.2
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new feature and the layer's new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "description": "The feature id.",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        },
+                        "properties": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {},
+                          "description": "The registered attributes, without the geometry column."
+                        },
+                        "geometry": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "GeoJSON geometry in WGS84; null when the feature has none."
+                        },
+                        "etag": {
+                          "type": "string",
+                          "description": "A hash of the whole row, for `If-Match`."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "properties",
+                        "geometry",
+                        "etag"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The layer's revision after the edit."
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "revision"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape, an unknown attribute, or an attempt to write the feature id or geometry column through `properties`.\n\n`invalid_value`: PostgreSQL refused a value for its column (type, empty, length, uniqueness); `attribute` names it.\n\n`invalid_geometry`: The geometry is not valid GeoJSON, is outside WGS84's range, is of another family than the layer's, is missing where the layer needs one, or PostGIS finds it invalid; `reason` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller's role does not have the write permission on the layer.\n\n`out_of_scope`: The new values are outside the rows the caller's role may edit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/items/{fid}": {
+      "get": {
+        "operationId": "getLayerItem",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Get one feature",
+        "description": "One feature with its full geometry in WGS84 and its etag, under the caller's row rule.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The feature.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "description": "The feature id.",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        },
+                        "properties": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {},
+                          "description": "The registered attributes, without the geometry column."
+                        },
+                        "geometry": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "GeoJSON geometry in WGS84; null when the feature has none."
+                        },
+                        "etag": {
+                          "type": "string",
+                          "description": "A hash of the whole row, for `If-Match`."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "properties",
+                        "geometry",
+                        "etag"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "item"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, one the caller cannot read, or one without features (a raster or remote layer).\n\n`item_not_found`: No feature with this id, one outside the caller's row rule, or a layer without a feature id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "updateLayerItem",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Change a feature",
+        "description": "Changes the attributes sent, the geometry if sent, or both (D-125). Send the feature's etag in `If-Match`: the change is made only if the feature is unchanged since. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "properties": {
+                    "description": "Only these attributes change.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {}
+                  },
+                  "geometry": {
+                    "description": "A GeoJSON geometry in WGS84 (longitude, latitude), or null for none. It is transformed to the table's SRID, made Multi when the column is, and checked with PostGIS."
+                  }
+                },
+                "additionalProperties": false
+              },
+              "examples": {
+                "attributes": {
+                  "value": {
+                    "properties": {
+                      "capacity": 320
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The feature and the layer's new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "description": "The feature id.",
+                          "type": [
+                            "string",
+                            "number"
+                          ]
+                        },
+                        "properties": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {},
+                          "description": "The registered attributes, without the geometry column."
+                        },
+                        "geometry": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "GeoJSON geometry in WGS84; null when the feature has none."
+                        },
+                        "etag": {
+                          "type": "string",
+                          "description": "A hash of the whole row, for `If-Match`."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "properties",
+                        "geometry",
+                        "etag"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The layer's revision after the edit."
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "revision"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. The body's shape, an unknown attribute, or an attempt to write the feature id or geometry column through `properties`.\n\n`invalid_value`: PostgreSQL refused a value for its column (type, empty, length, uniqueness); `attribute` names it.\n\n`invalid_geometry`: The geometry is not valid GeoJSON, is outside WGS84's range, is of another family than the layer's, is missing where the layer needs one, or PostGIS finds it invalid; `reason` says which.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller's role does not have the write permission on the layer.\n\n`out_of_scope`: The new values are outside the rows the caller's role may edit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`item_not_found`: The id cannot be a feature id of this layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`edit_conflict`: The feature changed since the etag was read, or is gone. `current` holds it as it is now, or null when it is gone or outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`etag_required`: No `If-Match` header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteLayerItem",
+        "tags": [
+          "Items"
+        ],
+        "summary": "Delete a feature",
+        "description": "Deletes the feature if it is unchanged since the etag in `If-Match` (D-125). Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fid",
+            "in": "path",
+            "required": true,
+            "description": "The feature id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The layer's new revision.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "revision"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The body's shape, an unknown attribute, or an attempt to write the feature id or geometry column through `properties`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller's role does not have the write permission on the layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer, or one the caller cannot read.\n\n`item_not_found`: The id cannot be a feature id of this layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_editable`: The layer is not from an upload or has no feature id.\n\n`replace_active`: The layer's data is being replaced (a re-ingest is queued or running).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`edit_conflict`: The feature changed since the etag was read, or is gone. `current` holds it as it is now, or null when it is gone or outside the caller's row rule.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "`etag_required`: No `If-Match` header.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4866,7 +5786,7 @@
           "Layers"
         ],
         "summary": "Let a role read a layer",
-        "description": "Gives the role read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.",
+        "description": "Gives the role read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -4896,6 +5816,9 @@
                 "properties": {
                   "rowFilter": {},
                   "export": {
+                    "type": "boolean"
+                  },
+                  "write": {
                     "type": "boolean"
                   }
                 },
@@ -4927,7 +5850,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_row_rule`: The rule does not fit the layer's attributes; `errors` says why.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_row_rule`: The rule does not fit the layer's attributes; `errors` says why.\n\n`not_editable`: `write: true` on a layer that is not from an upload or has no feature id.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4989,7 +5912,7 @@
           "Layers"
         ],
         "summary": "Stop a role reading a layer",
-        "description": "Removes the role's read permission and, with it, its export permission.\n\nAdmins only.",
+        "description": "Removes the role's read permission and, with it, its export and write permissions.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -9446,6 +10369,10 @@
                             "type": "boolean",
                             "description": "The role may also export the layer, with the same row rule."
                           },
+                          "write": {
+                            "type": "boolean",
+                            "description": "The role may also edit the layer's features, within the same row rule."
+                          },
                           "rowFilterText": {
                             "description": "The row rule in plain words.",
                             "type": [
@@ -9472,6 +10399,7 @@
                           "action",
                           "rowFilter",
                           "export",
+                          "write",
                           "rowFilterText",
                           "createdAt",
                           "updatedAt"
@@ -13284,6 +14212,26 @@
           },
           "canExport": {
             "type": "boolean"
+          },
+          "canEdit": {
+            "type": "boolean",
+            "description": "The caller may edit the layer's features now: an admin, or a role with `write`, and `editBlock` is null (D-125)."
+          },
+          "editBlock": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "not_upload",
+                  "no_feature_id",
+                  "replace_active"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the layer cannot be edited now: `not_upload` (a registered table, a remote or raster layer), `no_feature_id`, or `replace_active` (its data is being replaced). Null when it can."
           }
         },
         "required": [
@@ -13322,9 +14270,11 @@
           "effectiveFeatureId",
           "thumbnailUrl",
           "access",
-          "canExport"
+          "canExport",
+          "canEdit",
+          "editBlock"
         ],
-        "description": "A layer, as the caller sees it: with how much of it they read and whether they may export it. Every response holding a layer holds this object."
+        "description": "A layer, as the caller sees it: with how much of it they read and whether they may export and edit it. Every response holding a layer holds this object."
       },
       "LayerPermission": {
         "type": "object",
@@ -13354,9 +14304,10 @@
             "type": "string",
             "enum": [
               "read",
-              "export"
+              "export",
+              "write"
             ],
-            "description": "Always `read`: the export permission shows as `export` (D-099)."
+            "description": "Always `read`: the export and write permissions show as `export` and `write` (D-099, D-125)."
           },
           "rowFilter": {
             "anyOf": [
@@ -13376,6 +14327,10 @@
           },
           "export": {
             "type": "boolean"
+          },
+          "write": {
+            "type": "boolean",
+            "description": "The role may also edit the layer's features, within the same row rule (D-125)."
           },
           "rowFilterText": {
             "description": "The rule in plain words.",
@@ -13403,11 +14358,12 @@
           "action",
           "rowFilter",
           "export",
+          "write",
           "rowFilterText",
           "createdAt",
           "updatedAt"
         ],
-        "description": "A role's permission to read a layer, with its row rule and whether the role may also export it."
+        "description": "A role's permission to read a layer, with its row rule and whether the role may also export and edit it."
       },
       "LayerRef": {
         "type": "object",

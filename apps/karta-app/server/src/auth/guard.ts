@@ -71,19 +71,23 @@ const OPEN_CHANGES = [
   route("POST", `/layers/${ID}/exports/estimate`),
   route("POST", `/exports/${ID}/cancel`),
   route("DELETE", `/exports/${ID}`),
+  // Feature edits (D-125): the edit service checks the write permission.
+  route("POST", `/layers/${ID}/items`),
+  route("PATCH", `/layers/${ID}/items/${ID}`),
+  route("DELETE", `/layers/${ID}/items/${ID}`),
 ];
 
 /**
  * Reads only admins may make (D-085): jobs, uploads, a layer's cache, builds,
  * files (D-116), permissions and maps, registration sources, attribute statistics (unfiltered
- * by row rules), feature settings (D-089), the original upload (D-101), users
- * and roles.
+ * by row rules), feature settings (D-089), the original upload (D-101), the
+ * edit log (D-128), users and roles.
  */
 const ADMIN_READS = [
   /^\/api\/(jobs|uploads|users|roles|sources|settings)(\/|$)/,
   // The original upload (D-101) may hold attributes that were never registered.
   new RegExp(
-    `^/api/layers/${ID}/(cache|builds|files|permissions|maps|attributes|feature-settings|upload)(/|$)`,
+    `^/api/layers/${ID}/(cache|builds|files|permissions|maps|attributes|feature-settings|upload|edits)(/|$)`,
   ),
 ];
 

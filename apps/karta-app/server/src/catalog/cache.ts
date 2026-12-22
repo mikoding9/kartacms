@@ -141,13 +141,15 @@ export interface CachedApiKey {
  * A role's read permission on a layer (D-083). `rowFilter` is the row rule
  * (D-084), null for the whole layer, or "invalid" when the stored rule no
  * longer checks against the layer's attributes: that denies (fail closed).
- * `export` is true when the role also has the export permission (D-099); an
- * export row without a read row means nothing, so it is not kept.
+ * `export` is true when the role also has the export permission (D-099), and
+ * `write` when it has the write permission (D-125); an export or write row
+ * without a read row means nothing, so it is not kept.
  */
 export interface CachedPermission {
   id: string;
   rowFilter: RowRule | null | "invalid";
   export: boolean;
+  write: boolean;
 }
 
 export interface CatalogSnapshot {
@@ -167,7 +169,7 @@ export interface CatalogSnapshot {
   mapsBySlug: ReadonlyMap<string, CachedMap>;
   /** Keys that are not revoked, by the hex SHA-256 of the whole key (D-072). */
   apiKeysByHash: ReadonlyMap<string, CachedApiKey>;
-  /** Read permissions of non-admin roles, with export: role id → layer id → permission (D-083, D-099). */
+  /** Read permissions of non-admin roles, with export and write: role id → layer id → permission (D-083, D-099, D-125). */
   permissionsByRole: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
   /**
    * The encrypted secret of each proxied remote layer that has one, by layer
@@ -195,18 +197,19 @@ export function permissionsByRole(
     layerId: string;
     rowFilter: unknown;
     /** Read when absent. */
-    action?: "read" | "export";
+    action?: "read" | "export" | "write";
   }[],
   layersById: ReadonlyMap<string, Pick<CachedLayer, "attributes">>,
   log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
 ): Map<string, Map<string, CachedPermission>> {
   const byRole = new Map<string, Map<string, CachedPermission>>();
-  // Export rows only mark the read row of the same role and layer (D-099).
-  const exports = new Set(
-    rows.filter((p) => p.action === "export").map((p) => `${p.roleId}/${p.layerId}`),
-  );
+  // Export and write rows only mark the read row of the same role and layer (D-099, D-125).
+  const marked = (action: "export" | "write") =>
+    new Set(rows.filter((p) => p.action === action).map((p) => `${p.roleId}/${p.layerId}`));
+  const exports = marked("export");
+  const writes = marked("write");
   for (const p of rows) {
-    if (p.action === "export") continue;
+    if (p.action === "export" || p.action === "write") continue;
     const layer = layersById.get(p.layerId);
     if (!layer) continue; // Not served by the tile path.
     let rowFilter: CachedPermission["rowFilter"] = null;
@@ -235,6 +238,7 @@ export function permissionsByRole(
       id: p.id,
       rowFilter,
       export: exports.has(`${p.roleId}/${p.layerId}`),
+      write: writes.has(`${p.roleId}/${p.layerId}`),
     });
     byRole.set(p.roleId, forRole);
   }
@@ -452,7 +456,7 @@ export async function loadCatalog(
     })
     .from(schema.permissions)
     .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
-    // Admin roles read and export everything; a stray row for one changes nothing.
+    // Admin roles read, export and edit everything; a stray row for one changes nothing.
     .where(eq(schema.roles.isAdmin, false));
   const layersById = new Map(rows.map((l) => [l.id, l]));
   return {

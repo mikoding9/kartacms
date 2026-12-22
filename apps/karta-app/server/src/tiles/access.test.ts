@@ -167,13 +167,13 @@ describe("layerAccess (D-083 to D-086)", () => {
   const UNGRANTED = withMode("bbbbbbbb-0000-4000-8000-000000000007", "live", "private");
   const VIEWER = "role-viewer";
   const perms = new Map<string, CachedPermission>([
-    [LIVE.id, { id: "p1", rowFilter: RULE, export: false }],
+    [LIVE.id, { id: "p1", rowFilter: RULE, export: false, write: false }],
     // Rules left on layers that are not live (they cannot be, but if they were).
-    [CACHED.id, { id: "p2", rowFilter: RULE, export: false }],
-    [PUBLISHED.id, { id: "p3", rowFilter: RULE, export: false }],
-    [WHOLE_LAYER.id, { id: "p4", rowFilter: null, export: false }],
-    [BROKEN.id, { id: "p5", rowFilter: "invalid", export: false }],
-    [OPEN_LIVE.id, { id: "p6", rowFilter: RULE, export: false }],
+    [CACHED.id, { id: "p2", rowFilter: RULE, export: false, write: false }],
+    [PUBLISHED.id, { id: "p3", rowFilter: RULE, export: false, write: false }],
+    [WHOLE_LAYER.id, { id: "p4", rowFilter: null, export: false, write: false }],
+    [BROKEN.id, { id: "p5", rowFilter: "invalid", export: false, write: false }],
+    [OPEN_LIVE.id, { id: "p6", rowFilter: RULE, export: false, write: false }],
   ]);
   const owned = { ...mapOf("map-own", "private", [LIVE, UNGRANTED]), ownerId: "u1" };
   const shared = mapOf("map-shared", "public", [LIVE]);

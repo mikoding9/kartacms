@@ -561,7 +561,12 @@ describe("styles for a caller under a row rule (D-113)", () => {
             new Map([
               [
                 ruled.id,
-                { id: "p", rowFilter: { attr: "name", op: "eq", value: "A" }, export: false },
+                {
+                  id: "p",
+                  rowFilter: { attr: "name", op: "eq", value: "A" },
+                  export: false,
+                  write: false,
+                },
               ],
             ]),
           ],

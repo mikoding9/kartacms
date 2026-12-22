@@ -14,6 +14,7 @@ import { createThumbnailService } from "./catalogue/thumbnails.js";
 import { loadConfig, redactSmtpUrl } from "./config.js";
 import { validateExtraCrs } from "./data/crs.js";
 import { createDataService } from "./data/service.js";
+import { createFeatureEditService } from "./data/write.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
 import { createExportService } from "./exports/service.js";
@@ -119,7 +120,7 @@ async function main(): Promise<void> {
   const pmtiles = createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes });
   // Uploaded rasters' display tiles, from the same reader and cache (D-102).
   const rasters = rasterTiles(pmtiles);
-  const permissions = createPermissionService(db);
+  const permissions = createPermissionService(db, { dataSchema: config.dataSchema });
   // The public catalogue (D-122 to D-124): one setting, read by /api, /pub and the viewer pages.
   const settings = createSettingsService(db);
   const catalogue = createCatalogueService(db);
@@ -183,6 +184,8 @@ async function main(): Promise<void> {
       // Remote layers (D-091): probes go through the guard's probe mode (D-094).
       remote: createRemoteService(db, { fetcher: proxyFetcher.probe, secrets, log }),
       data,
+      // Feature editing (D-125 to D-128): upload layers only, through the item API.
+      edits: createFeatureEditService(db, { dataSchema: config.dataSchema, jobs, log }),
       // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.
       catalog,
       // Replicas without /pub and /ogc keep no catalog (see above).
