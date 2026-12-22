@@ -1,0 +1,48 @@
+# Changelog
+
+Notable changes to kartaCMS. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Before 1.0.0 the API is not stable: a minor version may change it, and its entry says how.
+
+Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log.md). What is missing or limited is listed in [`docs/status.md`](docs/status.md).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-22
+
+The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.
+
+### Added
+
+- **Layers from PostGIS:** register an existing table or view as a layer without altering it, and serve it as live vector tiles through OGC API Tiles. Tile requests are checked against an in-memory catalog cache, with no extra database round trip.
+- **Uploads:** GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile go straight to object storage. The worker loads each into the `karta_data` schema and registers a layer.
+- **Raster layers:** GeoTIFF, JPEG 2000, Erdas Imagine and ASCII grid uploads become a Web Mercator COG and raster PMTiles. Imagery is served as OGC map tiles. Data rasters are coloured in the browser (colour relief, hillshade) with a value readout.
+- **Remote layers:** raster XYZ, WMS, vector tile, TileJSON and PMTiles sources. An optional proxy adds an encrypted upstream secret and kartaCMS permissions, and refuses internal and private addresses.
+- **Three serving modes per layer:**
+  - live;
+  - cached in PostgreSQL, with a maximum age and scheduled purging;
+  - published as a PMTiles build, with signed download URLs and builds that are never overwritten.
+- **Styles:** several MapLibre styles per layer, edited visually or as JSON, plus sprite sheets from icon sets, bundled and uploaded fonts built into glyphs, and read-only styles shaped like the OGC API Styles draft.
+- **Maps:** several layers over a chosen basemap, served as one MapLibre style. A map can be public or shared with a map key, and opens in an embeddable viewer at `/m/{slug}`.
+- **Users and permissions:** invite links, roles, and layer-level read access. Row rules narrow live layers and are compiled into the tile and feature SQL. Switching a layer with row rules to cached or published fails closed.
+- **API keys:** personal and map keys read tiles and can be exchanged for short-lived tile tokens.
+- **OGC API Features:** read-only features per layer (Core, CRS, Queryables) under the same access rules as tiles. The admin panel has a Data tab.
+- **Exports:** GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf and KML. Choose the coordinate system, and narrow by area, rows and attributes. Exports need their own `export` permission, and files are fetched through signed URLs.
+- **Jobs:** kartaCMS keeps the job record, and Hatchet runs the work. Activity › Jobs shows progress, with retry and cancel. The `cleanup` and `tile_cache_sweep` schedules can be switched off, which also removes them on Hatchet's side (D-112).
+- **API reference:**
+  - `/api/openapi.json` and `/pub/openapi.json` are generated from the routes and checked against real responses;
+  - one set of error codes and response shapes (D-111);
+  - a `/docs/api` page in the panel.
+- **Deployment:** one Compose file. The `dev` profile runs the worker against host dev servers; the `prod` profile runs the built images behind Caddy. Database roles are not superusers, and all configuration comes from the environment.
+- **Conformance:** the official OGC API Tiles and Features test suites run in CI. One suite defect is an allowed failure (see `docs/status.md`).
+
+### Security
+
+- Access-control review fixes before release (D-113):
+  - a map with an active map key is edited only by admins;
+  - an export can be downloaded only under the access rule it was made with (admins are exempt);
+  - callers under a row rule get no whole-table counts or extents;
+  - row-rule validation never throws;
+  - an unreadable layer looks the same as a missing one when a map is saved.
+- Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
+
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mikoding9/kartacms/releases/tag/v0.1.0

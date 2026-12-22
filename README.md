@@ -24,6 +24,7 @@ It runs as two containers of its own, `karta-app` (Hono server and the React adm
 - Decisions and their reasons: [`docs/decisions/decision-log.md`](docs/decisions/decision-log.md)
 - Roadmap: [`docs/roadmap.md`](docs/roadmap.md)
 - Status and known limitations: [`docs/status.md`](docs/status.md)
+- Changes per release: [`CHANGELOG.md`](CHANGELOG.md)
 - The API: `/docs/api` on a running instance, or the OpenAPI documents in [`apps/karta-app/server/openapi/`](apps/karta-app/server/openapi/)
 - Instructions for coding agents: [`AGENTS.md`](AGENTS.md)
 

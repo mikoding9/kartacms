@@ -30,7 +30,7 @@ Follow **Development** in the [`README`](README.md). You need Docker, Node (the 
 - **Tests:** add or update tests with the change. Server integration tests run against PostgreSQL when `KARTA_TEST_ADMIN_DATABASE_URL` is set (it is in `.env.example`).
 - **The API:** every `/api` and `/pub` route has an OpenAPI description next to its handler. A new or changed route needs its description, its error codes (following the rules in [`docs/architecture/02-karta-app.md`](docs/architecture/02-karta-app.md#errors-and-shapes-d-111)) and `pnpm openapi`, which rewrites the committed documents in `apps/karta-app/server/openapi/`. Their diff shows the change to reviewers.
 - **Job payloads** are JSON Schemas in `packages/schemas/jobs`. After changing one, run `pnpm codegen`; never edit the generated files.
-- **Docs:** update the architecture page your change affects.
+- **Docs:** update the architecture page your change affects, and add a line under *Unreleased* in [`CHANGELOG.md`](CHANGELOG.md) for anything a user or operator would notice.
 - **Before you push**, run what CI runs:
 
   ```sh
