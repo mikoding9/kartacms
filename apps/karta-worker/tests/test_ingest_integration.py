@@ -20,11 +20,13 @@ creates is removed at the end.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import secrets
 import shutil
 import uuid
+import zipfile
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -62,6 +64,9 @@ CONTENT_TYPES = {
     ".geojson": "application/geo+json",
     ".fgb": "application/octet-stream",
     ".zip": "application/zip",
+    ".csv": "text/csv",
+    ".kml": "application/vnd.google-earth.kml+xml",
+    ".kmz": "application/vnd.google-earth.kmz",
 }
 
 
@@ -151,11 +156,14 @@ class Env:
         allow: bool | None = None,
         run_task: RunTask | None = None,
         created_by: str | None = None,
+        source_srid: int | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """A re-ingest job as karta-app records it, run. Returns (job id, result)."""
         payload: dict[str, Any] = {"upload_id": upload_id, "layer_id": layer_id}
         if source_table is not None:
             payload["source_table"] = source_table
+        if source_srid is not None:
+            payload["source_srid"] = source_srid
         if allow is not None:
             payload["allow_dropped_columns"] = allow
         job_id = self.new_job("vector_ingest", payload, upload_id=upload_id)
@@ -209,8 +217,12 @@ class Env:
         self.jobs.append(job_id)
         return job_id
 
-    def ingest(self, upload_id: str, job_id: str, **kw: Any) -> dict[str, Any]:
-        payload = VectorIngestJob(job_id=uuid.UUID(job_id), upload_id=uuid.UUID(upload_id))
+    def ingest(
+        self, upload_id: str, job_id: str, source_srid: int | None = None, **kw: Any
+    ) -> dict[str, Any]:
+        payload = VectorIngestJob(
+            job_id=uuid.UUID(job_id), upload_id=uuid.UUID(upload_id), source_srid=source_srid
+        )
         result = vector_ingest.run(payload, deps=self.deps(), **kw)
         self.tables.update(result.get("tables", []))
         return result
@@ -1000,3 +1012,254 @@ def test_replace_refuses_a_layer_that_is_not_an_uploaded_vector_layer(env: Env) 
     job = env.job(env.jobs[-1])
     assert job["error"] == "Only an uploaded vector layer can have its data replaced."
     assert env.layer(str(layer["id"]))["source_table"] == layer["source_table"]
+
+
+# --- CSV and KML (D-119) -------------------------------------------------------------------
+
+
+def load_file(
+    env: Env, data: bytes, filename: str, source_srid: int | None = None
+) -> tuple[str, str, dict[str, Any]]:
+    """A new upload of bytes, ingested. Returns (upload id, job id, result)."""
+    upload_id = env.upload_data(data, filename)
+    payload: dict[str, Any] = {"upload_id": upload_id}
+    if source_srid is not None:
+        payload["source_srid"] = source_srid
+    job_id = env.new_job("vector_ingest", payload, upload_id=upload_id)
+    return upload_id, job_id, env.ingest(upload_id, job_id, source_srid=source_srid)
+
+
+def load_fails(
+    env: Env, data: bytes, filename: str, source_srid: int | None = None
+) -> tuple[str, str]:
+    upload_id = env.upload_data(data, filename)
+    job_id = env.new_job("vector_ingest", {"upload_id": upload_id}, upload_id=upload_id)
+    with pytest.raises(IngestError):
+        env.ingest(upload_id, job_id, source_srid=source_srid)
+    return upload_id, job_id
+
+
+def rows(env: Env, table: str, columns: str = "*") -> list[dict[str, Any]]:
+    return env.q(
+        sql.SQL("SELECT {} FROM {} ORDER BY karta_fid").format(
+            sql.SQL(columns), sql.Identifier(env.schema, table)
+        )
+    )
+
+
+def column_names(env: Env, table: str) -> list[str]:
+    return [
+        r["attname"]
+        for r in env.q(
+            "SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(%s) AND attnum > 0 "
+            "AND NOT attisdropped ORDER BY attnum",
+            sql.Identifier(env.schema, table).as_string(env.admin),
+        )
+    ]
+
+
+SITES_CSV = (
+    "\ufeffname;Latitude;LONGITUDE;visitors;opened\n"
+    "Monas;-6,1754;106,8272;1200;1975-07-12\n"
+    "Kota Tua;-6,1352;106,8133;800;\n"
+    "Café Batavia;-6,1345;106,8130;;2001-01-01\n"
+).encode()
+
+
+def test_csv_with_lat_lon(env: Env) -> None:
+    upload_id, job_id, result = load_file(env, SITES_CSV, "Jakarta sites.csv")
+    (table,) = result["tables"]
+    assert table.startswith("jakarta_sites_")
+    assert result == {"layer_ids": result["layer_ids"], "tables": [table], "skipped_features": 0}
+    assert env.job(job_id)["result"] == result
+    assert_table_shape(env, table, "Point", 4326)
+    # The coordinate columns are not kept; types are detected; empty text is null.
+    assert column_names(env, table) == ["karta_fid", "name", "visitors", "opened", "geom"]
+    got = rows(env, table, "name, visitors, opened::text, ST_X(geom) AS x, ST_Y(geom) AS y")
+    assert got[0] == {
+        "name": "Monas",
+        "visitors": 1200,
+        "opened": "1975-07-12",
+        "x": 106.8272,
+        "y": -6.1754,
+    }
+    assert got[1]["opened"] is None and got[2]["visitors"] is None
+    assert got[2]["name"] == "Café Batavia"
+    (layer,) = layer_rows(env, upload_id)
+    assert layer["title"] == "Jakarta sites"
+    assert layer["style"] == load_starting_styles()["point"]
+
+
+XY_3857 = b"name,x,y\nMonas,11891853.4,-692226.3\nKota Tua,11890309.0,-687668.2\n"
+
+
+def test_csv_with_x_y_in_a_chosen_coordinate_system(env: Env) -> None:
+    _upload, _job, result = load_file(env, XY_3857, "sites_xy.csv", source_srid=3857)
+    (table,) = result["tables"]
+    assert_table_shape(env, table, "Point", 3857)
+    (first, _second) = rows(env, table, "ST_X(geom) AS x, ST_Y(geom) AS y")
+    assert first == {"x": 11891853.4, "y": -692226.3}
+
+
+def test_csv_with_projected_coordinates_and_the_default_is_refused(env: Env) -> None:
+    upload_id, job_id = load_fails(env, XY_3857, "sites_xy.csv")
+    error = assert_failed(env, upload_id, job_id)
+    assert error == (
+        "The coordinates look projected, not longitude and latitude. Upload the file again and "
+        "choose its coordinate system."
+    )
+
+
+def test_csv_with_an_srid_postgis_does_not_know(env: Env) -> None:
+    upload_id, job_id = load_fails(env, XY_3857, "sites_xy.csv", source_srid=999999)
+    error = assert_failed(env, upload_id, job_id)
+    assert error == "PostGIS does not know the coordinate system with SRID 999999."
+
+
+def test_csv_with_wkt(env: Env) -> None:
+    data = (
+        b'id,WKT,kind\n1,"LINESTRING (106.8 -6.2, 106.9 -6.1)",road\n'
+        b'2,"MULTILINESTRING ((106.7 -6.3, 106.75 -6.25))",road\n'
+    )
+    upload_id, _job, result = load_file(env, data, "roads.csv")
+    (table,) = result["tables"]
+    assert_table_shape(env, table, "MultiLineString", 4326)
+    assert column_names(env, table) == ["karta_fid", "id", "kind", "geom"]
+    assert result["skipped_features"] == 0
+    (layer,) = layer_rows(env, upload_id)
+    assert layer["geometry_type"] == "MultiLineString"
+    assert layer["style"] == load_starting_styles()["line"]
+
+    # WKT points stay points; mixed families stay a mixed layer.
+    _upload, _job, result = load_file(env, b'wkt\n"POINT (106.8 -6.2)"\n', "spots.csv")
+    assert_table_shape(env, result["tables"][0], "Point", 4326)
+    data = b'wkt\n"POINT (106.8 -6.2)"\n"LINESTRING (106.8 -6.2, 106.9 -6.1)"\n'
+    _upload, _job, result = load_file(env, data, "mixed.csv")
+    assert_table_shape(env, result["tables"][0], "Geometry", 4326)
+
+
+def test_csv_without_coordinate_columns_is_refused(env: Env) -> None:
+    upload_id, job_id = load_fails(env, b"name,city\nMonas,Jakarta\n", "names.csv")
+    error = assert_failed(env, upload_id, job_id)
+    assert error == (
+        'No coordinate columns were found in "names.csv". Name them lat and lon (or '
+        "latitude/longitude, x/y, easting/northing), or put WKT geometries in a column named wkt."
+    )
+
+
+def test_csv_rows_without_coordinates_are_skipped_and_counted(env: Env) -> None:
+    data = b"name,lat,lon\nA,-6.2,106.8\nB,,\nC,-6.1,106.9\nD,,\n"
+    upload_id, job_id, result = load_file(env, data, "partial.csv")
+    (table,) = result["tables"]
+    assert result["skipped_features"] == 2
+    assert [r["name"] for r in rows(env, table, "name")] == ["A", "C"]
+    assert env.job(job_id)["result"]["skipped_features"] == 2
+    assert env.upload_row(upload_id)["status"] == "done"
+
+
+def test_csv_where_no_row_has_coordinates_is_refused(env: Env) -> None:
+    upload_id, job_id = load_fails(env, b"name,lat,lon\nA,,\nB,,\n", "empty.csv")
+    error = assert_failed(env, upload_id, job_id)
+    assert error == "No row of the file has coordinates."
+
+
+def test_csv_in_latin1_is_refused_with_a_message(env: Env) -> None:
+    data = "name,lat,lon\nCafé Batavia,-6.13,106.81\n".encode("latin-1")
+    upload_id, job_id = load_fails(env, data, "latin1.csv")
+    error = assert_failed(env, upload_id, job_id)
+    assert error == (
+        "The file is not UTF-8 text. Save it as UTF-8 (in Excel: CSV UTF-8) and upload it again."
+    )
+
+
+def kml(network_link: str = "") -> bytes:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Trip</name>
+{network_link}
+<Folder><name>Sites</name>
+<Placemark><name>Monas</name><description>The monument</description>
+<ExtendedData><Data name="visitors"><value>1200</value></Data></ExtendedData>
+<Point><coordinates>106.8272,-6.1754,30</coordinates></Point></Placemark>
+<Placemark><name>Kota Tua</name><Point><coordinates>106.8133,-6.1352</coordinates></Point>
+</Placemark>
+</Folder>
+<Folder><name>Routes</name>
+<Placemark><name>Walk</name><LineString><coordinates>106.8272,-6.1754,0 106.8133,-6.1352,0
+</coordinates></LineString></Placemark>
+</Folder>
+<Folder><name>Notes</name></Folder>
+</Document></kml>
+""".encode()
+
+
+def check_two_folders(env: Env, upload_id: str, result: dict[str, Any]) -> None:
+    assert len(result["tables"]) == 2  # the empty folder is skipped
+    assert "skipped_features" not in result
+    by_table = {r["source_table"]: r for r in layer_rows(env, upload_id)}
+    sites = next(t for t in result["tables"] if t.startswith("sites_"))
+    routes = next(t for t in result["tables"] if t.startswith("routes_"))
+    assert (by_table[sites]["title"], by_table[routes]["title"]) == ("Sites", "Routes")
+    assert_table_shape(env, sites, "Point", 4326)  # 2D (-dim XY), not promoted
+    assert_table_shape(env, routes, "MultiLineString", 4326)
+    assert column_names(env, sites)[:3] == ["karta_fid", "name", "description"]
+    assert "visitors" not in column_names(env, sites)  # ExtendedData is not read
+    assert [r["name"] for r in rows(env, sites, "name")] == ["Monas", "Kota Tua"]
+    assert rows(env, sites, "ST_NDims(geom) AS d")[0] == {"d": 2}
+
+
+def test_kml_with_two_folders(env: Env) -> None:
+    upload_id, _job, result = load_file(env, kml(), "Trip.kml")
+    check_two_folders(env, upload_id, result)
+
+
+def kmz(members: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in members.items():
+            z.writestr(name, data)
+    return buffer.getvalue()
+
+
+def test_kmz(env: Env) -> None:
+    data = kmz({"doc.kml": kml(), "files/icon.png": b"\x89PNG", "files/other.kml": b"<kml/>"})
+    upload_id, _job, result = load_file(env, data, "Trip.kmz")
+    check_two_folders(env, upload_id, result)
+
+
+def test_kmz_without_a_kml_document_is_refused(env: Env) -> None:
+    data = kmz({"files/doc.kml": kml(), "a.txt": b"x"})
+    upload_id, job_id = load_fails(env, data, "Trip.kmz")
+    error = assert_failed(env, upload_id, job_id)
+    assert error == "The KMZ file has no KML document (doc.kml) in it."
+
+
+def test_kml_network_link_is_not_followed(env: Env) -> None:
+    link = (
+        "<NetworkLink><name>remote</name><Link>"
+        "<href>http://10.255.255.1/remote.kml</href></Link></NetworkLink>"
+    )
+    upload_id, job_id, result = load_file(env, kml(link), "Linked.kml")
+    check_two_folders(env, upload_id, result)
+    assert env.job(job_id)["status"] == "succeeded"
+
+
+def test_csv_replacing_a_csv_made_layer(env: Env) -> None:
+    _upload, _job, first = load_file(env, SITES_CSV, "sites.csv")
+    layer_id = first["layer_ids"][0]
+    old_table = first["tables"][0]
+    data = b"name;lat;lon;visitors;opened\nMonas;-6.1754;106.8272;1300;\nX;;;5;\nY;;;6;\n"
+    other = env.upload_data(data, "sites v2.csv")
+    _job, result = env.replace(layer_id, other)
+    (table,) = result["tables"]
+    assert result["replaced_table"] == old_table
+    assert result["skipped_features"] == 2
+    assert (result["features_before"], result["features_after"]) == (3, 1)
+    assert (result["columns_added"], result["columns_removed"]) == ([], [])
+    layer = env.layer(layer_id)
+    assert layer["source_table"] == table and layer["srid"] == 4326
+
+    # With a chosen coordinate system, from x/y.
+    other = env.upload_data(XY_3857, "sites_xy.csv")
+    _job, result = env.replace(layer_id, other, source_srid=3857, allow=True)
+    assert result["skipped_features"] == 0
+    assert env.layer(layer_id)["srid"] == 3857

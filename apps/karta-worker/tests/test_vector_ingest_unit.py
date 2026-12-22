@@ -66,6 +66,9 @@ def test_readable_title(text: str, expected: str) -> None:
         ("a.json", "GeoJSON"),
         ("a.fgb", "FlatGeobuf"),
         ("roads.zip", "ESRI Shapefile"),
+        ("Sites.CSV", "CSV"),
+        ("a.kml", "KML"),
+        ("a.KMZ", "KML"),
     ],
 )
 def test_input_driver_allow_list(filename: str, driver: str) -> None:
@@ -73,7 +76,8 @@ def test_input_driver_allow_list(filename: str, driver: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "filename", ["a.vrt", "a.shp", "a.csv", "a.kml", "a.gpkg.vrt", "a", "a.sqlite", "a.xml"]
+    "filename",
+    ["a.vrt", "a.shp", "a.xlsx", "a.tsv", "a.gpkg.vrt", "a", "a.sqlite", "a.xml", "a.csvt"],
 )
 def test_input_driver_refuses_the_rest(filename: str) -> None:
     with pytest.raises(IngestError, match="cannot load"):
@@ -82,7 +86,20 @@ def test_input_driver_refuses_the_rest(filename: str) -> None:
 
 def test_drivers_never_include_vrt() -> None:
     assert "VRT" not in vi.INPUT_DRIVERS.values()
-    assert set(vi.INPUT_DRIVERS.values()) == {"GPKG", "GeoJSON", "FlatGeobuf", "ESRI Shapefile"}
+    assert "LIBKML" not in vi.INPUT_DRIVERS.values()  # it can follow NetworkLinks (D-119)
+    assert set(vi.INPUT_DRIVERS.values()) == {
+        "GPKG",
+        "GeoJSON",
+        "FlatGeobuf",
+        "ESRI Shapefile",
+        "CSV",
+        "KML",
+    }
+
+
+def test_unsupported_format_lists_csv_and_kml() -> None:
+    for ext in (".csv", ".kml", ".kmz"):
+        assert ext in vi.UNSUPPORTED_FORMAT
 
 
 def test_zip_shapefiles() -> None:
@@ -311,3 +328,221 @@ def test_starting_styles_load() -> None:
     assert set(styles) == set(FAMILIES)
     for spec in styles.values():
         assert spec["layers"]
+
+
+# --- CSV and KML (D-119) -------------------------------------------------------------------
+
+
+def csv_layer(extent: list[float] | None = None, geom: bool = True) -> dict:
+    field: dict = {"name": "", "type": "Point", "nullable": True, "coordinateSystem": None}
+    if extent is not None:
+        field["extent"] = extent
+    return {"name": "sites", "featureCount": 3, "geometryFields": [field] if geom else []}
+
+
+def test_csv_open_options_on_both_tools() -> None:
+    expected = [
+        "-oo",
+        "X_POSSIBLE_NAMES=lon*,lng,long*,x,easting",
+        "-oo",
+        "Y_POSSIBLE_NAMES=lat*,y,northing",
+        "-oo",
+        "GEOM_POSSIBLE_NAMES=wkt,geom*,the_geom",
+        "-oo",
+        "KEEP_GEOM_COLUMNS=NO",
+        "-oo",
+        "AUTODETECT_TYPE=YES",
+        "-oo",
+        "EMPTY_STRING_AS_NULL=YES",
+    ]
+    info_args = vi.ogrinfo_args("/vsis3/b/k.csv", "CSV", {})
+    assert info_args[info_args.index("-if") + 2 : info_args.index("-ro")] == expected
+    load = vi.ogr2ogr_args(
+        plan(driver="CSV", source="/vsis3/b/k.csv", source_layer="k", geometry_type="Point"),
+        config={},
+        conninfo="dbname=karta",
+        schema="karta_data",
+        comment="c",
+    )
+    # Input open options, before the output format.
+    assert load[load.index("-if") + 2 : load.index("-f")] == expected
+    assert "-dim" not in load
+    assert "-oo" not in vi.ogrinfo_args("/vsis3/b/k.gpkg", "GPKG", {})
+
+
+def test_kml_is_loaded_in_2d() -> None:
+    args = vi.ogr2ogr_args(
+        plan(driver="KML", source="/vsis3/b/k.kml", source_layer="Routes"),
+        config={},
+        conninfo="dbname=karta",
+        schema="karta_data",
+        comment="c",
+    )
+    assert args[args.index("-dim") + 1] == "XY"
+    assert "-oo" not in args
+
+
+@pytest.mark.parametrize(
+    ("geometry_type", "flat"),
+    [
+        ("PointZ", "Point"),
+        ("Point Z", "Point"),
+        ("LineString25D", "LineString"),
+        ("MultiPolygonZM", "MultiPolygon"),
+        ("PolygonM", "Polygon"),
+        ("MultiPolygon", "MultiPolygon"),
+        ("Unknown (any)", "Unknown (any)"),
+    ],
+)
+def test_flat_geometry_type(geometry_type: str, flat: str) -> None:
+    assert vi.flat_geometry_type(geometry_type) == flat
+
+
+def test_plan_layers_kml_folders_in_2d() -> None:
+    plans = vi.plan_layers(
+        info("KML", layer("Sites", "PointZ"), layer("Routes", "LineStringZ")),
+        source="/vsizip//vsis3/b/k.kmz/doc.kml",
+        driver="KML",
+    )
+    assert [(p.name, p.source_layer, p.geometry_type, p.assign_srs) for p in plans] == [
+        ("Sites", "Sites", "Point", None),
+        ("Routes", "Routes", "LineString", None),
+    ]
+    assert not vi.promote_to_multi(plans[0].geometry_type)
+
+
+def test_plan_layers_csv_without_coordinates() -> None:
+    with pytest.raises(IngestError) as e:
+        vi.plan_layers(
+            info("CSV", csv_layer(geom=False)), source="s", driver="CSV", filename="Sites.csv"
+        )
+    assert str(e.value) == (
+        'No coordinate columns were found in "Sites.csv". Name them lat and lon (or '
+        "latitude/longitude, x/y, easting/northing), or put WKT geometries in a column named wkt."
+    )
+
+
+def test_plan_layers_csv_defaults_to_wgs84() -> None:
+    (p,) = vi.plan_layers(
+        info("CSV", csv_layer([106.8, -6.2, 107.0, -6.0])), source="s", driver="CSV"
+    )
+    assert (p.assign_srs, p.source_layer, p.geometry_type) == ("EPSG:4326", "sites", "Point")
+    # No extent (every row without coordinates): nothing to check here.
+    (p,) = vi.plan_layers(info("CSV", csv_layer()), source="s", driver="CSV")
+    assert p.assign_srs == "EPSG:4326"
+
+
+def test_plan_layers_csv_projected_coordinates() -> None:
+    projected = csv_layer([11887000.0, -690000.0, 11890000.0, -680000.0])
+    with pytest.raises(IngestError) as e:
+        vi.plan_layers(info("CSV", projected), source="s", driver="CSV")
+    assert str(e.value) == (
+        "The coordinates look projected, not longitude and latitude. Upload the file again and "
+        "choose its coordinate system."
+    )
+    (p,) = vi.plan_layers(info("CSV", projected), source="s", driver="CSV", csv_srs="EPSG:3857")
+    assert p.assign_srs == "EPSG:3857"
+
+
+@pytest.mark.parametrize(
+    ("extent", "projected"),
+    [
+        ([-180, -90, 180, 90], False),
+        ([106.8, -6.2, 106.9, -6.1], False),
+        ([-181, 0, 0, 0], True),
+        ([0, 0, 0, 91], True),
+        ([500000, 9300000, 510000, 9310000], True),
+        (None, False),
+        ([1, 2], False),
+    ],
+)
+def test_looks_projected(extent: list[float] | None, projected: bool) -> None:
+    assert vi.looks_projected(extent) is projected
+
+
+def test_kmz_document() -> None:
+    assert vi.kmz_document(["files/icon.png", "doc.kml", "other.kml"]) == "doc.kml"
+    assert vi.kmz_document(["DOC.KML", "x.kml"]) == "DOC.KML"
+    assert vi.kmz_document(["places.kml", "files/inner.kml"]) == "places.kml"
+    for names in (
+        ["a.kml", "b.kml"],
+        ["files/doc.kml"],
+        ["../doc.kml"],
+        ["__MACOSX/doc.kml"],
+        ["._doc.kml"],
+        [],
+    ):
+        with pytest.raises(IngestError, match=r"no KML document \(doc.kml\)"):
+            vi.kmz_document(names)
+
+
+def test_vsis3_object_of_a_kmz() -> None:
+    assert vi._vsis3_object("/vsizip//vsis3/b/up/a.kmz/doc.kml") == "/vsis3/b/up/a.kmz"
+    assert vi._vsis3_object("/vsizip//vsis3/b/up/a.KMZ/x.kml") == "/vsis3/b/up/a.KMZ"
+
+
+def test_skipped_result_only_for_csv() -> None:
+    assert vi.skipped_result([plan()]) == {}
+    csv = plan(driver="CSV")
+    csv.skipped = 2
+    assert vi.skipped_result([csv]) == {"skipped_features": 2}
+    assert vi.skipped_result([plan(driver="CSV")]) == {"skipped_features": 0}
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        'ERROR 1: COPY statement failed.\nERROR:  invalid byte sequence for encoding "UTF8": 0xe9',
+        "ERROR 1: Non UTF-8 content found when writing feature -1 of layer x_ab12: 0101 Caf\\xe9",
+    ],
+)
+def test_not_utf8_is_recognised(stderr: str) -> None:
+    assert vi._NOT_UTF8.search(stderr)
+    assert not vi._NOT_UTF8.search("ERROR 1: Unable to write feature 1 from layer x.")
+
+
+def test_csv_wkt_is_not_promoted_before_the_load() -> None:
+    args = vi.ogr2ogr_args(
+        plan(
+            driver="CSV", source="/vsis3/b/k.csv", source_layer="k", geometry_type="Unknown (any)"
+        ),
+        config={},
+        conninfo="dbname=karta",
+        schema="karta_data",
+        comment="c",
+    )
+    assert "PROMOTE_TO_MULTI" not in args
+    # Other files with an unknown type are promoted as before.
+    args = vi.ogr2ogr_args(
+        plan(geometry_type="Unknown (any)"),
+        config={},
+        conninfo="dbname=karta",
+        schema="karta_data",
+        comment="c",
+    )
+    assert "PROMOTE_TO_MULTI" in args
+
+
+@pytest.mark.parametrize(
+    ("found", "target"),
+    [
+        (["POINT"], "Point"),
+        (["POINT", "MULTIPOINT"], "MultiPoint"),
+        (["LINESTRING"], "MultiLineString"),
+        (["LINESTRING", "MULTILINESTRING"], "MultiLineString"),
+        (["MULTIPOLYGON", "POLYGON"], "MultiPolygon"),
+        (["POINT", "POLYGON"], None),
+        (["GEOMETRYCOLLECTION"], None),
+        ([], None),
+    ],
+)
+def test_narrowed_type(found: list[str], target: str | None) -> None:
+    assert vi.narrowed_type(found) == target
+
+
+@pytest.mark.parametrize(
+    ("geometry_type", "generic"),
+    [("Unknown (any)", True), ("Geometry", True), ("Point", False), ("MultiLineString", False)],
+)
+def test_generic_geometry(geometry_type: str, generic: bool) -> None:
+    assert vi.generic_geometry(geometry_type) is generic
