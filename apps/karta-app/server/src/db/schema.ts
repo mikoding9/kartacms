@@ -224,6 +224,26 @@ export const builds = karta.table(
 );
 
 /**
+ * A data-schema table a re-ingest replaced (D-117). The worker records it in
+ * the transaction that swaps the layer to its new table; `cleanup` drops it
+ * once it is older than the grace period and no layer points at it. No
+ * foreign keys: the row outlives its layer and job, as the table does.
+ */
+export const retiredTables = karta.table(
+  "retired_tables",
+  {
+    schemaName: text("schema_name").notNull(),
+    tableName: text("table_name").notNull(),
+    /** The layer it belonged to, for the log; it may be gone. */
+    layerId: uuid("layer_id"),
+    /** The re-ingest job that replaced it. */
+    jobId: uuid("job_id"),
+    retiredAt: timestamp("retired_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.schemaName, t.tableName] })],
+);
+
+/**
  * One layer written to a download file by the worker (D-097, D-100). The row
  * outlives its layer and its user (both set null), so cleanup still finds
  * the file; an export without either can no longer be downloaded.

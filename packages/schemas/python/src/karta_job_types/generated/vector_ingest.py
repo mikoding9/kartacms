@@ -15,5 +15,15 @@ class VectorIngestJob(BaseModel):
     upload_id: UUID = Field(..., description="The id of the row in karta.uploads to load.")
     layer_id: UUID | None = Field(
         None,
-        description="Reserved for re-ingest (a later milestone): the layer whose data the upload replaces. Absent for a new upload.",
+        description="Re-ingest: the upload layer whose data this upload replaces (D-116). Absent for a new upload.",
+    )
+    source_table: str | None = Field(
+        None,
+        description="Re-ingest: the table of the file to load, by its name in the file, when the file holds several (D-117). Absent: the file's only table.",
+        max_length=1000,
+        min_length=1,
+    )
+    allow_dropped_columns: bool | None = Field(
+        None,
+        description="Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.",
     )

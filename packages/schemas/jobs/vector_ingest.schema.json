@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "vector_ingest.schema.json",
   "title": "VectorIngestJob",
-  "description": "Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059). Carries ids only; the worker reads the upload's key, name and type from the database (D-061).",
+  "description": "Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059), or, with layer_id, replace that upload layer's data with one table of the file (re-ingest, D-116, D-117). Carries ids and the admin's choices only; the worker reads the upload's key, name and type from the database (D-061).",
   "type": "object",
   "properties": {
     "job_id": {
@@ -16,9 +16,19 @@
       "format": "uuid"
     },
     "layer_id": {
-      "description": "Reserved for re-ingest (a later milestone): the layer whose data the upload replaces. Absent for a new upload.",
+      "description": "Re-ingest: the upload layer whose data this upload replaces (D-116). Absent for a new upload.",
       "type": "string",
       "format": "uuid"
+    },
+    "source_table": {
+      "description": "Re-ingest: the table of the file to load, by its name in the file, when the file holds several (D-117). Absent: the file's only table.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "allow_dropped_columns": {
+      "description": "Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.",
+      "type": "boolean"
     }
   },
   "required": ["job_id", "upload_id"],
