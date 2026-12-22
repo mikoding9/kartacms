@@ -224,7 +224,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
           >
             <LuFileUp className="size-8 text-neutral-400" aria-hidden />
             <span className="text-sm font-medium text-neutral-900">
-              Drop a file here, or <span className="text-link underline">choose a file</span>
+              Drop a file here, or <span className="link-inline">choose a file</span>
             </span>
             <span id={helpId} className="text-xs text-neutral-500">
               {formats}, up to {formatBytes(settings.maxBytes)}. A Shapefile goes in a .zip with its

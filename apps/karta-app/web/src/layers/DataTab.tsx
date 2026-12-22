@@ -494,7 +494,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
             {isAdmin ? (
               <>
                 Rows have no id: pick a feature id column in{" "}
-                <Link href={`/layers/${layer.id}`} className="text-link hover:underline">
+                <Link href={`/layers/${layer.id}`} className="link-inline">
                   Settings
                 </Link>{" "}
                 to link to single features.

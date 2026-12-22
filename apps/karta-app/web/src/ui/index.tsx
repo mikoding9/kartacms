@@ -15,7 +15,7 @@ const cx = (...classes: (string | false | null | undefined)[]) => classes.filter
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 const BUTTON: Record<ButtonVariant, string> = {
-  primary: "bg-primary-600 text-white hover:bg-primary-700 disabled:bg-primary-300",
+  primary: "bg-primary-600 text-on-primary hover:bg-primary-700 disabled:bg-primary-300",
   secondary:
     "border border-neutral-300 bg-surface text-neutral-800 hover:bg-neutral-50 disabled:text-neutral-400",
   danger: "bg-danger text-white hover:bg-danger-strong disabled:bg-red-300",

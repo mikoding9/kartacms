@@ -405,7 +405,7 @@ function JobView({
     );
   }
   const jobLink = (
-    <Link href={`/activity/jobs/${job.id}`} className="text-link hover:underline">
+    <Link href={`/activity/jobs/${job.id}`} className="link-inline">
       Open the job
     </Link>
   );

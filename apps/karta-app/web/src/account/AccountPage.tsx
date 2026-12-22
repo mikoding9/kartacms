@@ -54,7 +54,7 @@ export function AccountPage() {
         <Card title="API keys">
           <p className="text-sm text-neutral-700">
             Personal keys let QGIS and scripts read what you can read.{" "}
-            <Link href="/access/api-keys" className="text-link hover:underline">
+            <Link href="/access/api-keys" className="link-inline">
               Your API keys
             </Link>
           </p>

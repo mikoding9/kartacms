@@ -99,7 +99,7 @@ export const PANEL_THEME_CSS = `
   --scalar-border-color: var(--color-neutral-200);
   --scalar-button-1: var(--color-primary-600);
   --scalar-button-1-hover: var(--color-primary-700);
-  --scalar-button-1-color: #fff;
+  --scalar-button-1-color: var(--color-on-primary);
   --scalar-sidebar-background-1: var(--color-neutral-100);
   --scalar-sidebar-color-1: var(--color-neutral-900);
   --scalar-sidebar-color-2: var(--color-neutral-700);

@@ -134,7 +134,7 @@ function RasterExport({ layer, onDone }: { layer: Layer; onDone: () => void }) {
         <a
           href={cogDownloadUrl(layer.id)}
           onClick={onDone}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-700"
+          className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700"
         >
           <LuDownload className="size-4" aria-hidden />
           Download

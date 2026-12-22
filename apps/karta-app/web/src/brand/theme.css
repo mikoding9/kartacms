@@ -1,70 +1,86 @@
 /*
- * The Karta brand as a Tailwind theme (D-114), shared by the admin panel and
- * the map viewer. Values from docs/brand/brand-guidelines.md.
+ * The Karta brand as a Tailwind theme (D-139), shared by the admin panel, the
+ * map viewer and the public catalogue. Values from docs/brand/.
  *
- * Two brand-derived scales: `primary-*` (primary-600 is the primary colour)
- * and `neutral-*` (text, surfaces and lines). Tailwind's own blue and gray are
- * left alone. Red, green and amber stay Tailwind's, for status.
+ * Two brand-derived scales, named by role so a rebrand never renames them:
+ * `primary-*` (600 Moss, 400 Sage) and `neutral-*` (50 Paper, 100 Sand,
+ * 200 Line, 600 Stone, 900 Ink). Tailwind's own blue and gray are left alone.
+ * Red, green and amber stay Tailwind's, for status. Things drawn on a map use
+ * map-draw and map-highlight (brand/colors.ts), never the brand colours.
  *
- * Contrast (WCAG): white on primary-600 4.9:1, primary-600 on white 4.9:1,
- * primary-700 on white 6.7:1, neutral-500 on white 5.7:1 and on Cloud 5.2:1. Signal Orange
- * and Layer Blue are never text on a light background.
+ * Contrast (WCAG): white on primary-600 9.4:1 (hover 11.8:1), links on white,
+ * Paper and Sand 9.4, 8.8 and 7.8:1, neutral-500 on white, Paper and Sand
+ * 6.5, 6.1 and 5.4:1, the Clay active-menu bar on Sand 5.6:1. Moss against
+ * Ink text is only 1.45:1, so links in running text are underlined
+ * (`link-inline`); menu items, buttons and row actions are not.
  *
- * Dark theme (D-115): the `dark` class on <html> (set by index.html's inline
- * script and the theme store) swaps the variables below, so screens need no
- * `dark:` classes. Where one colour has two jobs, use the semantic tokens:
- * `bg-surface` for cards, panels and inputs (not bg-white), `text-link` and
- * `text-link-strong` for link text (not text-primary-600/700), `bg-danger` and
- * `bg-danger-strong` for filled danger buttons (not bg-red-600/700). In dark:
- * neutral-500 on a surface 6.6:1, links 6.7:1, red-600 text 5.8:1.
+ * Dark theme (D-115, colours D-139): the `dark` class on <html> (set by
+ * index.html's inline script and the theme store) swaps the variables below,
+ * so screens need no `dark:` classes. Where one colour has two jobs, use the
+ * semantic tokens: `bg-surface` for cards, panels and inputs (not bg-white),
+ * `text-link` and `text-link-strong` for link text, `text-on-primary` on a
+ * primary fill (not text-white), `bg-danger` and `bg-danger-strong` for filled
+ * danger buttons. In dark, on a card: text 14.3:1, neutral-500 6.6:1,
+ * neutral-400 4.5:1, links 8.9:1, Ink on the primary 6.0:1 (hover 7.5:1),
+ * red-600 text 5.9:1; the Ochre active-menu bar on the sidebar 7.8:1.
  */
 @import "@fontsource-variable/inter";
-@import "@fontsource/space-grotesk/500.css";
-@import "@fontsource/space-grotesk/600.css";
-@import "@fontsource/space-grotesk/700.css";
+@import "@fontsource-variable/plus-jakarta-sans";
 
 @theme {
-  --color-primary: #1463ff;
-  --color-accent: #ff7a1a;
-  --color-layer: #7da6ff;
-  --color-ink: #0e1726;
-  --color-slate: #4a5568;
-  --color-cloud: #f3f5f9;
-  --color-line: #d5dbe5;
+  /* The six colours of the mark and the five neutrals. */
+  --color-soil: #4a2e1f;
+  --color-clay: #8c4a26;
+  --color-ochre: #d9a441;
+  --color-wheat: #e8c98a;
+  --color-moss: #3f4a2a;
+  --color-sage: #7c8a4e;
+  --color-ink: #3b2a20;
+  --color-stone: #5a4636;
+  --color-paper: #fbf7ef;
+  --color-sand: #f1e9da;
+  --color-line: #e3d8c6;
+
+  /* Not brand colours: drawing tools and highlights must stand out on any basemap. */
+  --color-map-draw: #1463ff;
+  --color-map-highlight: #ff7a1a;
 
   /* Semantic tokens (light values; dark ones under .dark below). */
   --color-surface: #ffffff;
-  --color-link: #1463ff;
-  --color-link-strong: #0f50d6;
+  --color-link: #3f4a2a;
+  --color-link-strong: #323b21;
+  --color-on-primary: #ffffff;
+  --color-nav-active: #8c4a26;
   --color-danger: #dc2626;
   --color-danger-strong: #b91c1c;
 
-  --color-primary-50: #eef4ff;
-  --color-primary-100: #dce7ff;
-  --color-primary-200: #bcd1ff;
-  --color-primary-300: #9cbcff;
-  --color-primary-400: #7da6ff;
-  --color-primary-500: #4a84ff;
-  --color-primary-600: #1463ff;
-  --color-primary-700: #0f50d6;
-  --color-primary-800: #0e42aa;
-  --color-primary-900: #0f3580;
-  --color-primary-950: #0b2152;
+  --color-primary-50: #f3f5ea;
+  --color-primary-100: #e4e9d2;
+  --color-primary-200: #cbd4ad;
+  --color-primary-300: #a9b67f;
+  --color-primary-400: #7c8a4e;
+  --color-primary-500: #5a6838;
+  --color-primary-600: #3f4a2a;
+  --color-primary-700: #323b21;
+  --color-primary-800: #262d19;
+  --color-primary-900: #1b2012;
+  --color-primary-950: #11140b;
 
-  --color-neutral-50: #f3f5f9;
-  --color-neutral-100: #e8ecf2;
-  --color-neutral-200: #d5dbe5;
-  --color-neutral-300: #bac3d1;
-  --color-neutral-400: #8b95a7;
-  --color-neutral-500: #5c677a;
-  --color-neutral-600: #4a5568;
-  --color-neutral-700: #364153;
-  --color-neutral-800: #212c3d;
-  --color-neutral-900: #0e1726;
-  --color-neutral-950: #070c15;
+  --color-neutral-50: #fbf7ef;
+  --color-neutral-100: #f1e9da;
+  --color-neutral-200: #e3d8c6;
+  --color-neutral-300: #cdbea6;
+  --color-neutral-400: #9a8670;
+  --color-neutral-500: #6e5a48;
+  --color-neutral-600: #5a4636;
+  --color-neutral-700: #4d3a2c;
+  --color-neutral-800: #433125;
+  --color-neutral-900: #3b2a20;
+  --color-neutral-950: #2a1d16;
 
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-heading:
+    "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 
   /* Controls 10 px, cards and dialogs 16 px. */
   --radius-md: 0.625rem;
@@ -72,6 +88,18 @@
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* A link inside running text: Moss is too close to Ink to mark a link by colour alone. */
+@utility link-inline {
+  color: var(--color-link);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+
+  &:hover {
+    color: var(--color-link-strong);
+  }
+}
 
 :root {
   color-scheme: light;
@@ -81,33 +109,41 @@
 .dark {
   color-scheme: dark;
 
-  --color-surface: #172133;
-  --color-link: #7da6ff;
-  --color-link-strong: #9cbcff;
+  --color-surface: #271f19;
+  --color-link: #b8c68a;
+  --color-link-strong: #cfd9aa;
+  --color-on-primary: #3b2a20;
+  --color-nav-active: #d9a441;
   --color-danger: #dc2626;
   --color-danger-strong: #b91c1c;
 
-  /* Page, sidebar and lines on an Ink base; text from muted to near-white. */
-  --color-neutral-50: #0b1220;
-  --color-neutral-100: #111a29;
-  --color-neutral-200: #273246;
-  --color-neutral-300: #3e4a63;
-  --color-neutral-400: #7a869b;
-  --color-neutral-500: #9ba6b8;
-  --color-neutral-600: #b2bbca;
-  --color-neutral-700: #c9d0db;
-  --color-neutral-800: #dde3eb;
-  --color-neutral-900: #eef2f7;
-  --color-neutral-950: #f8fafc;
+  /* Page, sidebar and lines are brown-blacks from Soil and Ink; text runs from
+     muted to Paper. */
+  --color-neutral-50: #17120e;
+  --color-neutral-100: #1e1813;
+  --color-neutral-200: #3a2f26;
+  --color-neutral-300: #54463a;
+  --color-neutral-400: #958571;
+  --color-neutral-500: #b3a38e;
+  --color-neutral-600: #c7b9a5;
+  --color-neutral-700: #d9cdbb;
+  --color-neutral-800: #e9e0d1;
+  --color-neutral-900: #f6f0e5;
+  --color-neutral-950: #fbf7ef;
 
-  /* Tints become dark blue; 600/700 stay Karta Blue (buttons, rings, checkboxes);
-     800/900 are text only, so they turn light. */
-  --color-primary-50: #14244a;
-  --color-primary-100: #1a2d5a;
-  --color-primary-200: #24407a;
-  --color-primary-300: #2f4f8f;
-  --color-primary-800: #bcd1ff;
-  --color-primary-900: #dce7ff;
+  /* Tints become dark green. Moss is too dark for a button here, so 600 is the
+     lighter green of the on-dark logo, with Ink text (on-primary); 700 is its
+     hover, lighter still. 800/900 are text only, so they turn light. */
+  --color-primary-50: #262d19;
+  --color-primary-100: #2e3720;
+  --color-primary-200: #3d4829;
+  --color-primary-300: #5d6740;
+  --color-primary-400: #7c8a4e;
+  --color-primary-500: #94a265;
+  --color-primary-600: #a6b276;
+  --color-primary-700: #bac591;
+  --color-primary-800: #d3dcb2;
+  --color-primary-900: #e6ecd2;
 
   /* Status: dark tints behind, light tones for text. */
   --color-red-50: #2a1518;

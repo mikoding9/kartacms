@@ -342,7 +342,7 @@ function KeywordFilter({
               className={cx(
                 "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors",
                 active
-                  ? "border-primary-600 bg-primary-600 text-white"
+                  ? "border-primary-600 bg-primary-600 text-on-primary"
                   : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50",
                 FOCUS_RING,
               )}

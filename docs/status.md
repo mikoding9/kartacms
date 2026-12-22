@@ -72,9 +72,9 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Switching a schedule (`cleanup`, `tile_cache_sweep`) to `off` also removes it on Hatchet's side and cancels its waiting runs.
 - A map with an active map key is edited only by admins; an export is downloadable only under the access rule it was made with; callers under a row rule get no whole-table counts or extents; row-rule validation never throws; an unreadable layer looks missing when a map is saved.
 
-**Brand** (D-114)
-- The admin panel and the map viewer use the Karta brand: logo, favicon, brand colours through a shared Tailwind theme, and self-hosted Inter and Space Grotesk. Logo files and guidelines are in [`brand/`](brand/README.md).
-- A dark theme (D-115): System, Light or Dark, chosen per browser on the Account page or from the sidebar. The public viewer stays light.
+**Brand** (D-114, D-139)
+- The admin panel, the map viewer and the public catalogue use the Karta brand: the tiled k logo, favicon, earth colours with Moss as the primary through a shared Tailwind theme (scales `primary-*` and `neutral-*`), and self-hosted Inter and Plus Jakarta Sans. Logo files and guidelines are in [`brand/`](brand/README.md). Map drawing tools stay blue and the feature highlight orange.
+- A dark theme (D-115, colours D-139): System, Light or Dark, chosen per browser on the Account page or from the sidebar. The public viewer and catalogue stay light.
 
 **Milestone 16: replace a layer's data** (D-116 to D-118)
 - Admins replace an uploaded vector or raster layer's data with a new file; the layer keeps its styles, permissions, maps and URLs. Layer detail shows the files its data came from.

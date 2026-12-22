@@ -214,7 +214,7 @@ function ToolButton({
       className={cx(
         "inline-flex size-8 items-center justify-center rounded",
         "focus-visible:outline-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:text-neutral-400",
-        pressed ? "bg-primary-600 text-white" : "text-neutral-700 hover:bg-neutral-100",
+        pressed ? "bg-primary-600 text-on-primary" : "text-neutral-700 hover:bg-neutral-100",
       )}
     >
       {children}

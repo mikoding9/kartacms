@@ -17,7 +17,7 @@
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
 import type { Geometry, Position } from "../api/types.ts";
-import { SIGNAL_ORANGE } from "../brand/colors.ts";
+import { MAP_HIGHLIGHT } from "../brand/colors.ts";
 import type { BBox } from "./highlight.ts";
 
 export type GeometryFamily = "point" | "line" | "polygon" | "any";
@@ -238,7 +238,7 @@ export interface EditorOptions {
   onState?: (state: { mode: EditorMode; selected: boolean }) => void;
 }
 
-const COLOR = SIGNAL_ORANGE as `#${string}`;
+const COLOR = MAP_HIGHLIGHT as `#${string}`;
 const WHITE = "#ffffff" as const;
 
 /**

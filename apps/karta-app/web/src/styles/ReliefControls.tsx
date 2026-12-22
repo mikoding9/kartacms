@@ -137,7 +137,7 @@ function ReliefSection({
               className={
                 "cursor-pointer rounded px-3 py-1 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-600 " +
                 (model.mode === mode
-                  ? "bg-primary-600 text-white"
+                  ? "bg-primary-600 text-on-primary"
                   : "text-neutral-700 hover:bg-neutral-100")
               }
             >

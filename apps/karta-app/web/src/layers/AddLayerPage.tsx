@@ -182,7 +182,7 @@ function GrantHelp() {
         {APP_NAME} only sees tables its database role can read. The database owner must grant USAGE
         on the schema and SELECT on the table, for example:
       </p>
-      <pre className="overflow-x-auto rounded-md bg-ink p-3 font-mono text-xs text-cloud">
+      <pre className="overflow-x-auto rounded-md bg-ink p-3 font-mono text-xs text-paper">
         {GRANT_SQL}
       </pre>
       <p>A table also needs a geometry column to be listed.</p>

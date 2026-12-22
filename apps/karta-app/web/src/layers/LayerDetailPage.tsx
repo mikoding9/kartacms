@@ -1096,7 +1096,7 @@ function UploadedFrom({ uploadId }: { uploadId: string | null }) {
   return (
     <>
       Uploaded file{" "}
-      <Link href={`/activity/uploads/${uploadId}`} className="text-link hover:underline">
+      <Link href={`/activity/uploads/${uploadId}`} className="link-inline">
         {data ? data.upload.filename : "(open the upload)"}
       </Link>
     </>

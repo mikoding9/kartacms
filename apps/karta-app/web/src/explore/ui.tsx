@@ -163,7 +163,7 @@ export const BUTTON_SECONDARY = cx(
 );
 
 export const BUTTON_PRIMARY = cx(
-  "inline-flex items-center justify-center gap-1.5 rounded-md bg-primary-600 px-3.5 py-2 text-sm font-medium text-white shadow-xs hover:bg-primary-700",
+  "inline-flex items-center justify-center gap-1.5 rounded-md bg-primary-600 px-3.5 py-2 text-sm font-medium text-on-primary shadow-xs hover:bg-primary-700",
   FOCUS_RING,
 );
 

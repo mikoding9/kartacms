@@ -438,7 +438,7 @@ function NavLink({
             collapsed ? "justify-center px-0" : "px-3",
             "focus-visible:outline-2 focus-visible:outline-primary-600",
             active
-              ? "bg-surface text-link-strong shadow-sm before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent"
+              ? "bg-surface text-link-strong shadow-sm before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-nav-active"
               : "text-neutral-700 hover:bg-neutral-200 hover:text-neutral-900",
           )}
         >
