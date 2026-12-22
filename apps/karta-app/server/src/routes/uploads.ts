@@ -30,6 +30,19 @@ const CompleteBody = z.strictObject({
     .optional(),
   // D-106: a zip is vector unless the panel says raster; raster extensions are raster.
   kind: z.enum(["vector", "raster"]).optional(),
+  // Re-ingest (D-116, D-117): the upload replaces this layer's data.
+  replaceLayerId: Uuid.optional().meta({
+    description:
+      "Replace this layer's data with the file (D-116). The layer must be an uploaded layer of the file's kind, with no replace or build of it queued or running. Its id, styles, permissions and maps stay.",
+  }),
+  sourceTable: z.string().min(1).max(1000).optional().meta({
+    description:
+      "With `replaceLayerId`, vector only: the table of the file to load, by its name in the file, when the file holds several (D-117).",
+  }),
+  allowDroppedColumns: z.boolean().optional().meta({
+    description:
+      "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the roles concerned lose access, and the settings reset to none (D-117).",
+  }),
 });
 
 const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
@@ -71,9 +84,20 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
     }
     const body = CompleteBody.safeParse(json);
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json(
-      await uploads.complete(c.req.param("id"), body.data.parts, c.var.user.id, body.data.kind),
-    );
+    const { parts, kind, replaceLayerId, sourceTable, allowDroppedColumns } = body.data;
+    if (!replaceLayerId && (sourceTable !== undefined || allowDroppedColumns)) {
+      return c.json(
+        errorJson(
+          "invalid_body",
+          "`sourceTable` and `allowDroppedColumns` go with `replaceLayerId` only.",
+        ),
+        400,
+      );
+    }
+    const replace = replaceLayerId
+      ? { layerId: replaceLayerId, sourceTable, allowDroppedColumns }
+      : undefined;
+    return c.json(await uploads.complete(c.req.param("id"), parts, c.var.user.id, kind, replace));
   });
 
   routes.post("/uploads/:id/abort", async (c) =>
@@ -270,8 +294,11 @@ export const uploadDocs: RouteDoc[] = [
     operationId: "completeUpload",
     tag: "Uploads",
     summary: "Complete an upload",
-    description:
+    description: [
       "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.",
+      "",
+      "With `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).",
+    ].join("\n"),
     bodyOptional: true,
     auth: "admin",
     params: UPLOAD_ID,
@@ -282,15 +309,48 @@ export const uploadDocs: RouteDoc[] = [
         schema: z.strictObject({ upload: UploadSchema, job: JobSchema }),
       },
     },
+    bodyExamples: {
+      "A multipart upload": {
+        parts: [
+          { partNumber: 1, etag: '"9b2cf535f27731c974343645a3985328"' },
+          { partNumber: 2, etag: '"6f1ed002ab5595859014ebf0951522d9"' },
+        ],
+      },
+      "Replace a layer's data with one table of a file": {
+        replaceLayerId: "0b9c4f0e-7d1a-4c3e-9a51-2f6d8e4b7c10",
+        sourceTable: "parcels_2026",
+      },
+    },
     errors: [
+      {
+        status: 400,
+        code: "invalid_body",
+        when: "`sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster.",
+      },
       { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
+      {
+        status: 400,
+        code: "kind_mismatch",
+        when: "The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
+      },
       uploadNotFound,
       notPending,
+      {
+        status: 409,
+        code: "layer_not_replaceable",
+        when: "The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.",
+      },
+      {
+        status: 409,
+        code: "replace_active",
+        when: "A replace or build of the `replaceLayerId` layer is queued or running.",
+      },
       {
         status: 409,
         code: "upload_incomplete",
         when: "Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
       },
+      { status: 422, code: "layer_not_found", when: "No layer with the `replaceLayerId` id." },
     ],
   },
   {

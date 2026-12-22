@@ -67,6 +67,6 @@ class RasterBuildJob(BaseModel):
     )
     layer_id: UUID | None = Field(
         None,
-        description="For a reprocess: the raster layer to rebuild from its upload. Absent for a new upload.",
+        description="The raster layer to rebuild: from its own upload (reprocess), or from a new upload that replaces its file (re-ingest, D-116). Absent for a new upload.",
     )
     settings: Settings | None = None

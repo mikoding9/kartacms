@@ -1,7 +1,7 @@
 // Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
- * Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059). Carries ids only; the worker reads the upload's key, name and type from the database (D-061).
+ * Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059), or, with layer_id, replace that upload layer's data with one table of the file (re-ingest, D-116, D-117). Carries ids and the admin's choices only; the worker reads the upload's key, name and type from the database (D-061).
  */
 export interface VectorIngestJob {
   /**
@@ -13,7 +13,15 @@ export interface VectorIngestJob {
    */
   upload_id: string;
   /**
-   * Reserved for re-ingest (a later milestone): the layer whose data the upload replaces. Absent for a new upload.
+   * Re-ingest: the upload layer whose data this upload replaces (D-116). Absent for a new upload.
    */
   layer_id?: string;
+  /**
+   * Re-ingest: the table of the file to load, by its name in the file, when the file holds several (D-117). Absent: the file's only table.
+   */
+  source_table?: string;
+  /**
+   * Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.
+   */
+  allow_dropped_columns?: boolean;
 }

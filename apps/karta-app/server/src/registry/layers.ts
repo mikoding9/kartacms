@@ -197,6 +197,76 @@ export interface LayerRegistry {
    * (D-103), checked against its inspection. 409 while one is unfinished.
    */
   reprocess(id: string, settings: RasterSettingsInput, userId?: string | null): Promise<JobRow>;
+  /** The files the layer's data came from, newest first (D-116). */
+  files(id: string): Promise<LayerFile[]>;
+}
+
+/** The longest file list of a layer. */
+export const FILE_LIST_LIMIT = 50;
+
+/** A file a layer's data came from: one succeeded ingest or build job (D-116). */
+export interface LayerFile {
+  jobId: string;
+  type: "vector_ingest" | "raster_build";
+  /** load: the first load; replace: a new file; reprocess: the same raster file again. */
+  action: "load" | "replace" | "reprocess";
+  /** The payload's upload; its name and size are null once the upload is gone. */
+  uploadId: string | null;
+  filename: string | null;
+  size: number | null;
+  finishedAt: Date;
+  /** The newest entry whose upload is the layer's current one. */
+  current: boolean;
+}
+
+interface FileJobRow {
+  jobId: string;
+  type: string;
+  payload: unknown;
+  finishedAt: Date;
+  uploadId: string | null;
+  filename: string | null;
+  size: number | null;
+}
+
+/**
+ * Names each job's action from the one before it (oldest first). Rows are
+ * newest first; one row more than the list may hold is only "the one before".
+ */
+export function layerFiles(
+  rows: readonly FileJobRow[],
+  currentUploadId: string | null,
+  limit = FILE_LIST_LIMIT,
+): LayerFile[] {
+  const files: LayerFile[] = [];
+  for (let i = 0; i < Math.min(rows.length, limit); i++) {
+    const row = rows[i] as FileJobRow;
+    const payload = (row.payload ?? {}) as { layer_id?: unknown; settings?: unknown };
+    const previous = rows[i + 1];
+    const type = row.type === "raster_build" ? "raster_build" : "vector_ingest";
+    let action: LayerFile["action"] = "replace";
+    if (!payload.layer_id) action = "load";
+    else if (type === "raster_build") {
+      // Without the job before it, a reprocess is the one that carries settings.
+      const sameFile = previous
+        ? previous.uploadId === row.uploadId
+        : payload.settings !== undefined;
+      if (sameFile) action = "reprocess";
+    }
+    files.push({
+      jobId: row.jobId,
+      type,
+      action,
+      uploadId: row.uploadId,
+      filename: row.filename,
+      size: row.size,
+      finishedAt: row.finishedAt,
+      current: false,
+    });
+  }
+  const current = currentUploadId ? files.find((f) => f.uploadId === currentUploadId) : undefined;
+  if (current) current.current = true;
+  return files;
 }
 
 /** Makes a URL-safe slug: lower case ASCII letters, digits and dashes. */
@@ -779,6 +849,44 @@ export function createLayerRegistry(
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
       return options.jobs.enqueue(job);
+    },
+
+    async files(id) {
+      const layer = await get(id);
+      // A multi-table first load links only its first layer through layer_id;
+      // the others are in its result's layer_ids.
+      const result = await db.execute<{
+        job_id: string;
+        type: string;
+        payload: unknown;
+        finished_at: Date | string;
+        upload_id: string | null;
+        filename: string | null;
+        size: string | number | null;
+      }>(sql`
+        select j.id as job_id, j.type, j.payload,
+               coalesce(j.finished_at, j.updated_at) as finished_at,
+               j.payload ->> 'upload_id' as upload_id, u.filename, u.size
+          from karta.jobs j
+          left join karta.uploads u on u.id::text = j.payload ->> 'upload_id'
+         where j.status = 'succeeded'
+           and j.type in ('vector_ingest', 'raster_build')
+           and (j.layer_id = ${id}
+                or coalesce(j.result -> 'layer_ids', '[]'::jsonb) @> jsonb_build_array(${id}::text))
+         order by coalesce(j.finished_at, j.updated_at) desc, j.created_at desc, j.id desc
+         limit ${FILE_LIST_LIMIT + 1}`);
+      return layerFiles(
+        result.rows.map((r) => ({
+          jobId: r.job_id,
+          type: r.type,
+          payload: r.payload,
+          finishedAt: new Date(r.finished_at),
+          uploadId: r.upload_id,
+          filename: r.filename,
+          size: r.size === null ? null : Number(r.size),
+        })),
+        layer.uploadId,
+      );
     },
   };
 }

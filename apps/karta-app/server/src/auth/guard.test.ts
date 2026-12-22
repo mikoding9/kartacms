@@ -74,6 +74,7 @@ describe("who may change what (D-085)", () => {
       "/api/sources/postgis",
       `/api/layers/${ID}/cache`,
       `/api/layers/${ID}/builds`,
+      `/api/layers/${ID}/files`,
       `/api/layers/${ID}/permissions`,
       `/api/layers/${ID}/maps`,
       `/api/layers/${ID}/attributes/name/stats`,

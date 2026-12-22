@@ -239,4 +239,40 @@ describe("uploadFile", () => {
     );
     expect(calls.at(-1)?.path).toBe("/api/uploads/up1/abort");
   });
+
+  it("sends a replace's layer, table and flag to /complete, and leaves out what is absent", async () => {
+    const routes = {
+      "POST /api/uploads": {
+        status: 201,
+        body: { upload: UPLOAD, method: "single", url: "https://s3.test/o", headers: {} },
+      },
+      "POST /api/uploads/up1/complete": { body: { upload: UPLOAD, job: JOB } },
+    } as const;
+    let stub = stubFetch(routes);
+    await uploadFile(file(10, "roads.zip"), {
+      createXhr: createFakeXhr().createXhr,
+      kind: "vector",
+      replaceLayerId: "layer-1",
+      sourceTable: "roads",
+      allowDroppedColumns: true,
+    });
+    expect(stub.calls.at(-1)).toMatchObject({
+      path: "/api/uploads/up1/complete",
+      body: {
+        kind: "vector",
+        replaceLayerId: "layer-1",
+        sourceTable: "roads",
+        allowDroppedColumns: true,
+      },
+    });
+
+    stub = stubFetch(routes);
+    await uploadFile(file(10), {
+      createXhr: createFakeXhr().createXhr,
+      replaceLayerId: "layer-1",
+      sourceTable: "",
+      allowDroppedColumns: false,
+    });
+    expect(stub.calls.at(-1)?.body).toEqual({ replaceLayerId: "layer-1" });
+  });
 });

@@ -70,6 +70,11 @@
 #                         processing, read imagery tiles on /ogc and data tiles on /pub,
 #                         check the styles, the COG download, a reprocess and the export
 #                         refusal, then delete them (M12). Needs Hatchet and a worker.
+#   SMOKE_REPLACE         `true` (default) or `false`: with an upload check, publish
+#                         the uploaded layer, replace its data with a new file (an extra
+#                         column), wait for the re-ingest and the automatic rebuild, check
+#                         the layer's file history, and check that a file with another
+#                         geometry type is refused (M16).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -104,6 +109,8 @@ smoke_roles="${SMOKE_ROLES:-true}"
 smoke_features="${SMOKE_FEATURES:-true}"
 smoke_exports="${SMOKE_EXPORTS:-true}"
 smoke_rasters="${SMOKE_RASTERS:-true}"
+smoke_replace="${SMOKE_REPLACE:-true}"
+case "$smoke_replace" in true | false) ;; *) die "SMOKE_REPLACE must be true or false" ;; esac
 case "$smoke_rasters" in true | false) ;; *) die "SMOKE_RASTERS must be true or false" ;; esac
 case "$smoke_exports" in true | false) ;; *) die "SMOKE_EXPORTS must be true or false" ;; esac
 case "$smoke_features" in true | false) ;; *) die "SMOKE_FEATURES must be true or false" ;; esac
@@ -725,7 +732,11 @@ PY
   [[ "$mode" == single && "$smoke_roles" == true ]] && roles_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_cache" == true ]] && cache_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_publish" == true ]] && publish_check "$layer" "$slug"
+  [[ "$mode" == single && "$smoke_replace" == true ]] && replace_check "$layer" "$slug"
 
+  # After a replace (M16) the layer's data, and its drop job, belong to the newer upload.
+  code="$(req GET "$app/api/layers/$layer" -b "$jar")"
+  upload_id="$(json 'd["layer"]["uploadId"] or a[0]' "$upload_id" || echo "$upload_id")"
   code="$(req DELETE "$app/api/layers/$layer" -b "$jar" -H "Origin: $app")"
   if [[ "$code" != 204 ]]; then
     fail "delete ($mode): layer ($(why "$code"))"
@@ -739,6 +750,120 @@ PY
     ok "delete ($mode): layer deleted and its table dropped by the worker"
   else
     fail "delete ($mode): drop_uploaded_table job ${drop_job:-missing} did not succeed"
+  fi
+}
+
+# --- Replace a layer's data (M16) ------------------------------------------------------
+# put_upload FILE NAME COMPLETE_JSON: one single-PUT upload, completed with COMPLETE_JSON;
+# prints the job id, or nothing (the reason on stderr).
+put_upload() {
+  local file="$1" name="$2" complete="$3" size code upload_id url
+  size="$(wc -c <"$file" | tr -d ' ')"
+  code="$(req POST "$app/api/uploads" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"filename\":\"$name\",\"size\":$size,\"contentType\":\"application/geo+json\"}")"
+  upload_id="$(json 'd["upload"]["id"]' || true)"
+  url="$(json 'd["url"]' || true)"
+  if [[ "$code" != 201 || -z "$url" ]]; then
+    echo "POST /api/uploads: $(why "$code")" >&2
+    return 0
+  fi
+  code="$(req PUT "$url" -H 'Content-Type: application/geo+json' --data-binary @"$file" --max-time 120)"
+  if [[ "$code" != 200 ]]; then
+    echo "PUT to storage: HTTP $code" >&2
+    return 0
+  fi
+  code="$(req POST "$app/api/uploads/$upload_id/complete" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d "$complete")"
+  if [[ "$code" != 200 ]]; then
+    echo "complete: $(why "$code")" >&2
+    return 0
+  fi
+  json 'd["job"]["id"]' || true
+}
+
+# replace_check LAYER_ID SLUG: re-ingest of a published upload layer (D-116 to D-118).
+replace_check() {
+  local layer="$1" slug="$2" code build job status rebuild new_build token file="$tmp/smoke-replace.geojson"
+  build="$(publish_build "$layer")"
+  if [[ -z "$build" ]]; then
+    fail "replace: publishing the layer first ($(json 'd["job"]["error"] if "job" in d else d' || echo 'no job'))"
+    return
+  fi
+  python3 -I - "$file" Point <<'PY'
+import json, sys
+path, kind = sys.argv[1], sys.argv[2]
+features = []
+for i in range(250):
+    lon, lat = 106.7 + (i % 50) * 0.003, -6.3 + (i // 50) * 0.003
+    coords = [lon, lat] if kind == "Point" else [[lon, lat], [lon + 0.001, lat + 0.001]]
+    features.append({"type": "Feature", "properties": {"n": i, "pad": "", "extra": f"v{i}"},
+                     "geometry": {"type": kind, "coordinates": coords}})
+with open(path, "w", encoding="utf-8") as f:
+    json.dump({"type": "FeatureCollection", "features": features}, f)
+PY
+  job="$(put_upload "$file" "smoke_replace_$(date +%s).geojson" "{\"replaceLayerId\":\"$layer\"}")"
+  if [[ -z "$job" ]]; then
+    fail "replace: upload and complete with replaceLayerId"
+    return
+  fi
+  status="$(wait_job "$job")"
+  if [[ "$status" == succeeded && "$(json '"extra" in d["job"]["result"]["columns_added"] and d["job"]["result"]["features_after"] == 250 and d["job"]["result"]["layer_ids"] == a[:1]' "$layer" || true)" == true ]]; then
+    ok "replace: re-ingest succeeded, column extra added, 250 features"
+  else
+    fail "replace: re-ingest job $status ($(json 'd["job"]["error"] or d["job"]["result"]' || echo 'no job'))"
+    return
+  fi
+  rebuild="$(json 'd["job"]["result"]["rebuild_job_id"] or ""' || true)"
+  if [[ -n "$rebuild" && "$(wait_job "$rebuild")" == succeeded ]]; then
+    new_build="$(json 'd["job"]["result"]["build_id"]' || true)"
+    ok "replace: the published layer was rebuilt automatically"
+  else
+    fail "replace: rebuild job ${rebuild:-missing} did not succeed"
+    return
+  fi
+  code="$(req GET "$app/api/layers/$layer" -b "$jar")"
+  if [[ "$(json '(d["layer"]["mode"], d["layer"]["currentBuildId"]) == ("published", a[0]) and a[0] != a[1] and any(c["name"] == "extra" for c in d["layer"]["attributes"])' "$new_build" "$build" || true)" == true ]]; then
+    ok "replace: the layer points at the new build and lists the new column"
+  else
+    fail "replace: layer after the rebuild (HTTP $code)"
+  fi
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  code="$(req GET "$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0" -H "Authorization: Bearer $token")"
+  unset token
+  if [[ "$code" == 200 && "$(header x-karta-build)" == "$new_build" ]]; then
+    ok "replace: tiles come from the new build"
+  else
+    fail "replace: tile (HTTP $code, X-Karta-Build $(header x-karta-build))"
+  fi
+  code="$(req GET "$app/api/layers/$layer/files" -b "$jar")"
+  if [[ "$code" == 200 && "$(json '[(f["action"], f["current"]) for f in d["files"]][:2] == [("replace", True), ("load", False)]' || true)" == true ]]; then
+    ok "replace: the file history lists the replace (current) and the first load"
+  else
+    fail "replace: GET /api/layers/$layer/files ($(why "$code"))"
+  fi
+
+  python3 -I - "$file" LineString <<'PY'
+import json, sys
+path, kind = sys.argv[1], sys.argv[2]
+features = [{"type": "Feature", "properties": {"n": i},
+             "geometry": {"type": kind, "coordinates": [[106.7, -6.3 + i * 0.01], [106.8, -6.3 + i * 0.01]]}}
+            for i in range(5)]
+with open(path, "w", encoding="utf-8") as f:
+    json.dump({"type": "FeatureCollection", "features": features}, f)
+PY
+  job="$(put_upload "$file" "smoke_replace_lines_$(date +%s).geojson" "{\"replaceLayerId\":\"$layer\"}")"
+  status="$([[ -n "$job" ]] && wait_job "$job" || echo none)"
+  if [[ "$status" == failed && "$(json '"geometries" in (d["job"]["error"] or "")' || true)" == true ]]; then
+    ok "replace: a file with line geometries is refused for a point layer"
+  else
+    fail "replace: line file for a point layer ended $status"
+  fi
+  code="$(req GET "$app/api/layers/$layer" -b "$jar")"
+  if [[ "$(json 'd["layer"]["currentBuildId"] == a[0] and d["layer"]["geometryType"].lower().endswith("point")' "$new_build" || true)" == true ]]; then
+    ok "replace: the refused replace left the layer untouched"
+  else
+    fail "replace: layer after the refused replace (HTTP $code)"
   fi
 }
 

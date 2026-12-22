@@ -26,6 +26,7 @@ import secrets
 import shutil
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -38,9 +39,10 @@ from psycopg.rows import dict_row
 from karta_job_types import DropUploadedTableJob, VectorIngestJob
 from karta_worker import gdal
 from karta_worker.db import Database
+from karta_worker.queue import JobQueue, RunTask
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
-from karta_worker.tasks import drop_uploaded_table, vector_ingest
+from karta_worker.tasks import cleanup, drop_uploaded_table, vector_ingest
 from karta_worker.tasks.vector_ingest import IngestDeps, IngestError
 
 pytestmark = [
@@ -76,13 +78,15 @@ class Env:
         self.uploads: list[str] = []
         self.jobs: list[str] = []
         self.tables: set[str] = set()
+        self.roles: list[str] = []
 
-    def deps(self, timeout: float = 600) -> IngestDeps:
+    def deps(self, timeout: float = 600, run_task: RunTask | None = None) -> IngestDeps:
         return IngestDeps(
             db=self.db,
             storage=self.storage,
             styles=load_starting_styles(),
             timeout_seconds=timeout,
+            queue=JobQueue(lambda: self.db.connect(), run_task),
         )
 
     def q(self, query: str, *params: Any) -> list[dict[str, Any]]:
@@ -118,6 +122,73 @@ class Env:
         self.uploads.append(upload_id)
         self.new_job("vector_ingest", {"upload_id": upload_id}, job_id, upload_id=upload_id)
         return upload_id, job_id
+
+    def upload_data(self, data: bytes, filename: str) -> str:
+        """Store bytes as an upload (status uploaded), without a job."""
+        key = f"{self.base}{secrets.token_hex(4)}/{filename}"
+        content_type = CONTENT_TYPES.get(Path(filename).suffix, "application/octet-stream")
+        self.storage.put(key, data, content_type)
+        self.keys.append(key)
+        upload_id = str(uuid.uuid4())
+        self.q(
+            "INSERT INTO karta.uploads (id, storage_key, filename, size, content_type, status) "
+            "VALUES (%s, %s, %s, %s, %s, 'uploaded')",
+            upload_id,
+            key,
+            filename,
+            len(data),
+            content_type,
+        )
+        self.uploads.append(upload_id)
+        return upload_id
+
+    def replace(
+        self,
+        layer_id: str,
+        upload_id: str,
+        *,
+        source_table: str | None = None,
+        allow: bool | None = None,
+        run_task: RunTask | None = None,
+        created_by: str | None = None,
+    ) -> tuple[str, dict[str, Any]]:
+        """A re-ingest job as karta-app records it, run. Returns (job id, result)."""
+        payload: dict[str, Any] = {"upload_id": upload_id, "layer_id": layer_id}
+        if source_table is not None:
+            payload["source_table"] = source_table
+        if allow is not None:
+            payload["allow_dropped_columns"] = allow
+        job_id = self.new_job("vector_ingest", payload, upload_id=upload_id)
+        self.q(
+            "UPDATE karta.jobs SET layer_id = (SELECT id FROM karta.layers WHERE id = %s), "
+            "created_by = %s WHERE id = %s",
+            layer_id,
+            created_by,
+            job_id,
+        )
+        model = VectorIngestJob.model_validate({"job_id": job_id, **payload})
+        result = vector_ingest.run(model, deps=self.deps(run_task=run_task))
+        self.tables.update(result.get("tables", []))
+        if result.get("replaced_table"):
+            self.tables.add(result["replaced_table"])
+        if result.get("rebuild_job_id"):
+            self.jobs.append(result["rebuild_job_id"])
+        return job_id, result
+
+    def layer(self, layer_id: str) -> dict[str, Any]:
+        row = self.one("SELECT * FROM karta.layers WHERE id = %s", layer_id)
+        assert row is not None
+        return row
+
+    def role(self) -> str:
+        role_id = str(uuid.uuid4())
+        self.q(
+            "INSERT INTO karta.roles (id, name) VALUES (%s, %s)",
+            role_id,
+            f"test-reingest-{role_id[:8]}",
+        )
+        self.roles.append(role_id)
+        return role_id
 
     def new_job(
         self,
@@ -174,7 +245,22 @@ class Env:
         for upload_id in self.uploads:
             self.tables.update(self.tables_of(upload_id))
         if self.uploads:
+            # Published test layers: unpoint and remove their (fake) builds first.
+            self.q(
+                "UPDATE karta.layers SET current_build_id = NULL, mode = 'live' "
+                "WHERE upload_id = ANY(%s::uuid[])",
+                self.uploads,
+            )
+            self.q(
+                "DELETE FROM karta.builds WHERE layer_id IN "
+                "(SELECT id FROM karta.layers WHERE upload_id = ANY(%s::uuid[]))",
+                self.uploads,
+            )
             self.q("DELETE FROM karta.layers WHERE upload_id = ANY(%s::uuid[])", self.uploads)
+        if self.jobs:
+            self.q("DELETE FROM karta.retired_tables WHERE job_id = ANY(%s::uuid[])", self.jobs)
+        if self.roles:
+            self.q("DELETE FROM karta.roles WHERE id = ANY(%s::uuid[])", self.roles)
         for name in self.tables:
             self.q(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(self.schema, name)))
         if self.jobs:
@@ -560,3 +646,357 @@ def test_gdal_may_open_only_the_upload_being_read(env: Env) -> None:
     # /vsicurl/ to any URL is refused the same way, without a request.
     args = ["ogrinfo", *gdal.config_args(config), "-ro", "-so", "/vsicurl/http://rustfs:9000/"]
     assert gdal.run_tool(args, env=tool_env, timeout=60, check=False).returncode != 0
+
+
+# --- Re-ingest (D-116 to D-118) ------------------------------------------------------------
+
+
+def geojson(features: list[tuple[dict[str, Any], dict[str, Any]]]) -> bytes:
+    """A FeatureCollection from (properties, geometry) pairs."""
+    return json.dumps(
+        {
+            "type": "FeatureCollection",
+            "features": [{"type": "Feature", "properties": p, "geometry": g} for p, g in features],
+        }
+    ).encode()
+
+
+def point(lon: float, lat: float) -> dict[str, Any]:
+    return {"type": "Point", "coordinates": [lon, lat]}
+
+
+def points(n: int, **extra: Any) -> bytes:
+    """n points with name, district, observed (a date) and any extra properties."""
+    base = {"district": "North", "observed": "2024-05-01"}
+    return geojson(
+        [
+            ({"name": f"P{i}", **base, **extra}, point(106.8 + i / 100, -6.2 + i / 100))
+            for i in range(n)
+        ]
+    )
+
+
+def load_points(env: Env, data: bytes, filename: str = "sites.geojson") -> dict[str, Any]:
+    """A new layer from GeoJSON bytes; returns its row."""
+    upload_id = env.upload_data(data, filename)
+    job_id = env.new_job("vector_ingest", {"upload_id": upload_id}, upload_id=upload_id)
+    result = env.ingest(upload_id, job_id)
+    return env.layer(result["layer_ids"][0])
+
+
+def notifications(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    return [json.loads(n.payload) for n in conn.notifies(timeout=1.0, stop_after=50)]
+
+
+def names(attributes: list[dict[str, Any]]) -> list[str]:
+    return [a["name"] for a in attributes]
+
+
+def test_replace_with_the_same_columns(env: Env) -> None:
+    before = load_points(env, points(3))
+    layer_id, old_table = str(before["id"]), before["source_table"]
+    upload_id = env.upload_data(points(5), "sites v2.geojson")
+    listener = listen(env)
+    try:
+        job_id, result = env.replace(layer_id, upload_id)
+        notified = notifications(listener)
+    finally:
+        listener.close()
+
+    (table,) = result["tables"]
+    assert table != old_table and table.startswith("sites_v2_")
+    assert result == {
+        "layer_ids": [layer_id],
+        "tables": [table],
+        "replaced_table": old_table,
+        "columns_added": [],
+        "columns_removed": [],
+        "features_before": 3,
+        "features_after": 5,
+        "removed_permissions": [],
+        "reset": [],
+        "style_warnings": [],
+        "rebuild_job_id": None,
+    }
+    job = env.job(job_id)
+    assert (job["status"], job["result"], str(job["layer_id"])) == ("succeeded", result, layer_id)
+    assert env.upload_row(upload_id)["status"] == "done"
+
+    after = env.layer(layer_id)
+    assert after["source_table"] == table
+    assert str(after["upload_id"]) == upload_id
+    assert after["revision"] == before["revision"] + 1
+    assert (after["slug"], after["title"]) == (before["slug"], before["title"])
+    assert after["default_style_id"] == before["default_style_id"]
+    assert after["attributes"] == before["attributes"]
+    assert after["geometry_type"] == "Point" and after["srid"] == 4326
+    assert after["extent"] != before["extent"]  # five points reach further
+    assert_table_shape(env, table, "Point", 4326)
+    assert {"entity": "layer", "id": layer_id, "action": "update"} in notified
+
+    # The old table stays until cleanup, recorded as retired.
+    assert env.table_exists(old_table)
+    retired = env.one(
+        "SELECT * FROM karta.retired_tables WHERE schema_name = %s AND table_name = %s",
+        env.schema,
+        old_table,
+    )
+    assert retired is not None
+    assert (str(retired["layer_id"]), str(retired["job_id"])) == (layer_id, job_id)
+
+
+def test_replace_with_an_added_column(env: Env) -> None:
+    before = load_points(env, points(2))
+    upload_id = env.upload_data(points(2, zone="A"), "sites.geojson")
+    _job, result = env.replace(str(before["id"]), upload_id)
+    assert (result["columns_added"], result["columns_removed"]) == (["zone"], [])
+    after = env.layer(str(before["id"]))
+    assert names(after["attributes"]) == [*names(before["attributes"]), "zone"]
+
+
+def test_removed_columns_are_refused_then_allowed(env: Env) -> None:
+    before = load_points(env, points(3))
+    layer_id, old_table = str(before["id"]), before["source_table"]
+    assert {"district", "observed"} <= set(names(before["attributes"]))
+    # What depends on the columns: a row rule, the time attribute and a style.
+    role_id = env.role()
+    rule = {"attr": "district", "op": "eq", "value": "North"}
+    permission = env.one(
+        "INSERT INTO karta.permissions (role_id, layer_id, action, row_filter) "
+        "VALUES (%s, %s, 'read', %s::jsonb) RETURNING id",
+        role_id,
+        layer_id,
+        json.dumps(rule),
+    )
+    assert permission is not None
+    permission_id = str(permission["id"])
+    kept = env.one(
+        "INSERT INTO karta.permissions (role_id, layer_id, action, row_filter) "
+        "VALUES (%s, %s, 'export', %s::jsonb) RETURNING id",
+        role_id,
+        layer_id,
+        json.dumps({"attr": "name", "op": "eq", "value": "P1"}),
+    )
+    assert kept is not None
+    env.q("UPDATE karta.layers SET time_attribute = 'observed' WHERE id = %s", layer_id)
+    style = env.one(
+        "INSERT INTO karta.styles (layer_id, name, spec) VALUES (%s, 'By district', %s::jsonb) "
+        "RETURNING id",
+        layer_id,
+        json.dumps(
+            {
+                "layers": [{"type": "circle", "paint": {"circle-color": ["get", "district"]}}],
+                "metadata": {"karta:editor": {"label": {"attribute": "name"}}},
+            }
+        ),
+    )
+    assert style is not None
+    data = geojson([({"name": "Q"}, point(106.9, -6.3))])
+
+    # Refused: the layer and its permissions stay; the new table goes.
+    upload_id = env.upload_data(data, "slim.geojson")
+    with pytest.raises(IngestError):
+        env.replace(layer_id, upload_id)
+    error = assert_failed(env, upload_id, env.jobs[-1])
+    assert '"district", "observed"' in error
+    assert "1 row rule no longer fits." in error
+    assert 'The time attribute "observed" is gone.' in error
+    assert error.endswith(vector_ingest.REPLACE_HINT)
+    layer = env.layer(layer_id)
+    assert (layer["source_table"], layer["revision"]) == (old_table, before["revision"])
+    assert layer["time_attribute"] == "observed"
+    assert env.one("SELECT id FROM karta.permissions WHERE id = %s", permission_id) is not None
+    assert (
+        env.one("SELECT 1 AS x FROM karta.retired_tables WHERE table_name = %s", old_table) is None
+    )
+
+    # Allowed: the permission goes, the time attribute resets, the style is a warning.
+    upload_id = env.upload_data(data, "slim.geojson")
+    listener = listen(env)
+    try:
+        _job, result = env.replace(layer_id, upload_id, allow=True)
+        notified = notifications(listener)
+    finally:
+        listener.close()
+    assert result["removed_permissions"] == [
+        {"id": permission_id, "role_id": role_id, "action": "read"}
+    ]
+    assert result["reset"] == ["time_attribute"]
+    assert result["columns_removed"] == ["district", "observed"]
+    assert result["style_warnings"] == [
+        {"style_id": str(style["id"]), "style_name": "By district", "columns": ["district"]}
+    ]
+    assert env.one("SELECT id FROM karta.permissions WHERE id = %s", permission_id) is None
+    assert env.one("SELECT id FROM karta.permissions WHERE id = %s", str(kept["id"])) is not None
+    layer = env.layer(layer_id)
+    assert layer["time_attribute"] is None
+    assert layer["revision"] == before["revision"] + 1
+    assert {"entity": "permission", "id": permission_id, "action": "delete"} in notified
+
+
+def test_a_geometry_family_change_is_refused(env: Env) -> None:
+    before = load_points(env, points(2))
+    line = {"type": "LineString", "coordinates": [[106.8, -6.2], [106.9, -6.3]]}
+    upload_id = env.upload_data(geojson([({"name": "L"}, line)]), "lines.geojson")
+    with pytest.raises(IngestError):
+        env.replace(str(before["id"]), upload_id)
+    error = assert_failed(env, upload_id, env.jobs[-1])
+    assert error == (
+        "The new data has line geometries; this layer draws points. Upload a file with point "
+        "geometries, or add the file as a new layer."
+    )
+    after = env.layer(str(before["id"]))
+    assert after["source_table"] == before["source_table"]
+    assert after["revision"] == before["revision"]
+
+
+def test_replace_from_a_file_with_several_tables(env: Env) -> None:
+    upload_id, job_id = env.upload("two_layers.gpkg")
+    env.ingest(upload_id, job_id)
+    parks = next(r for r in layer_rows(env, upload_id) if r["geometry_type"] == "MultiPolygon")
+    layer_id = str(parks["id"])
+
+    # Without source_table: refused, naming the tables.
+    other = env.upload_data((FIXTURES / "two_layers.gpkg").read_bytes(), "update.gpkg")
+    with pytest.raises(IngestError):
+        env.replace(layer_id, other)
+    error = assert_failed(env, other, env.jobs[-1])
+    assert error == "The file holds several tables (rivers, Parks Area). Choose the one to load."
+
+    # A table the file does not hold.
+    other = env.upload_data((FIXTURES / "two_layers.gpkg").read_bytes(), "update.gpkg")
+    with pytest.raises(IngestError):
+        env.replace(layer_id, other, source_table="lakes")
+    assert_failed(env, other, env.jobs[-1], 'no table named "lakes"', "rivers, Parks Area")
+
+    # Named, ignoring case.
+    other = env.upload_data((FIXTURES / "two_layers.gpkg").read_bytes(), "update.gpkg")
+    _job, result = env.replace(layer_id, other, source_table="parks area")
+    (table,) = result["tables"]
+    assert table.startswith("parks_area_")
+    layer = env.layer(layer_id)
+    assert layer["source_table"] == table and str(layer["upload_id"]) == other
+    assert env.tables_of(other) == [table]  # only the chosen table was loaded
+
+
+def publish(env: Env, layer_id: str, max_zoom: int = 9) -> str:
+    """A (fake) build for the layer, made current, as a vector_tile_build would."""
+    build_id = str(uuid.uuid4())
+    env.q(
+        "INSERT INTO karta.builds (id, layer_id, format, storage_key, size, min_zoom, max_zoom) "
+        "VALUES (%s, %s, 'pmtiles', %s, 1, 0, %s)",
+        build_id,
+        layer_id,
+        f"builds/{layer_id}/{build_id}.pmtiles",
+        max_zoom,
+    )
+    env.q(
+        "UPDATE karta.layers SET current_build_id = %s, mode = 'published' WHERE id = %s",
+        build_id,
+        layer_id,
+    )
+    return build_id
+
+
+def test_replace_of_a_published_layer_records_and_enqueues_a_rebuild(env: Env) -> None:
+    before = load_points(env, points(2))
+    layer_id = str(before["id"])
+    build_id = publish(env, layer_id, max_zoom=9)
+    user = env.one("SELECT id FROM karta.users LIMIT 1")
+    created_by = str(user["id"]) if user else None
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def fake_run(task: str, payload: Any) -> str:
+        calls.append((task, dict(payload)))
+        return "run-fake-1"
+
+    upload_id = env.upload_data(points(3), "sites.geojson")
+    _job, result = env.replace(layer_id, upload_id, run_task=fake_run, created_by=created_by)
+    rebuild_id = result["rebuild_job_id"]
+    assert rebuild_id is not None
+    rebuild = env.job(rebuild_id)
+    payload = {"job_id": rebuild_id, "layer_id": layer_id, "max_zoom": 9}
+    assert (rebuild["type"], rebuild["status"]) == ("vector_tile_build", "queued")
+    assert rebuild["payload"] == payload
+    assert str(rebuild["layer_id"]) == layer_id
+    assert (str(rebuild["created_by"]) if rebuild["created_by"] else None) == created_by
+    assert rebuild["hatchet_run_id"] == "run-fake-1"
+    assert calls == [("vector_tile_build", payload)]
+    # The current build keeps serving until the rebuild swaps in.
+    layer = env.layer(layer_id)
+    assert (layer["mode"], str(layer["current_build_id"])) == ("published", build_id)
+
+    # A rebuild already queued is the rebuild: nothing new is recorded or enqueued.
+    upload_id = env.upload_data(points(4), "sites.geojson")
+    _job, result = env.replace(layer_id, upload_id, run_task=fake_run)
+    assert result["rebuild_job_id"] == rebuild_id
+    assert len(calls) == 1
+
+    # Enqueueing fails: the rebuild is marked failed, the replace still succeeds.
+    env.q("UPDATE karta.jobs SET status = 'cancelled' WHERE id = %s", rebuild_id)
+
+    def failing_run(task: str, payload: Any) -> str:
+        raise ConnectionError("Hatchet is unreachable")
+
+    upload_id = env.upload_data(points(5), "sites.geojson")
+    job_id, result = env.replace(layer_id, upload_id, run_task=failing_run)
+    assert env.job(job_id)["status"] == "succeeded"
+    failed = env.job(result["rebuild_job_id"])
+    assert failed["status"] == "failed"
+    assert failed["error"] == "Could not enqueue the job: Hatchet is unreachable"
+
+
+def test_retired_table_is_dropped_by_cleanup_after_the_grace_period(env: Env) -> None:
+    before = load_points(env, points(2))
+    layer_id, old_table = str(before["id"]), before["source_table"]
+    upload_id = env.upload_data(points(2), "sites.geojson")
+    _job, result = env.replace(layer_id, upload_id)
+    assert result["replaced_table"] == old_table
+
+    # Within the grace period: stays.
+    counts = cleanup.cleanup(env.db, env.storage, grace=timedelta(hours=1), only_layers=[layer_id])
+    assert counts["dropped_tables"] == 0 and env.table_exists(old_table)
+
+    # A retired table a layer points at again is never dropped.
+    env.q(
+        "INSERT INTO karta.retired_tables (schema_name, table_name, layer_id) VALUES (%s, %s, %s)",
+        env.schema,
+        result["tables"][0],
+        layer_id,
+    )
+    try:
+        counts = cleanup.cleanup(env.db, env.storage, grace=timedelta(0), only_layers=[layer_id])
+    finally:
+        env.q(
+            "DELETE FROM karta.retired_tables WHERE schema_name = %s AND table_name = %s",
+            env.schema,
+            result["tables"][0],
+        )
+    assert counts["dropped_tables"] == 1
+    assert not env.table_exists(old_table)
+    assert env.table_exists(result["tables"][0])
+    assert (
+        env.one("SELECT 1 AS x FROM karta.retired_tables WHERE table_name = %s", old_table) is None
+    )
+    assert env.layer(layer_id)["source_table"] == result["tables"][0]
+
+
+def test_replace_refuses_a_layer_that_is_not_an_uploaded_vector_layer(env: Env) -> None:
+    upload_id = env.upload_data(points(1), "sites.geojson")
+    with pytest.raises(IngestError):
+        env.replace(str(uuid.uuid4()), upload_id)
+    job = env.job(env.jobs[-1])
+    assert (job["status"], job["error"]) == ("failed", "The layer no longer exists.")
+
+    # A layer whose table is outside the data schema (a registered table, say).
+    layer = load_points(env, points(1))
+    env.q("UPDATE karta.layers SET source_type = 'postgis_table' WHERE id = %s", layer["id"])
+    try:
+        upload_id = env.upload_data(points(1), "sites.geojson")
+        with pytest.raises(IngestError):
+            env.replace(str(layer["id"]), upload_id)
+    finally:
+        env.q("UPDATE karta.layers SET source_type = 'upload' WHERE id = %s", layer["id"])
+    job = env.job(env.jobs[-1])
+    assert job["error"] == "Only an uploaded vector layer can have its data replaced."
+    assert env.layer(str(layer["id"]))["source_table"] == layer["source_table"]

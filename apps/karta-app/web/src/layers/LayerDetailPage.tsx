@@ -29,6 +29,7 @@ import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { RasterFileSection, RasterProcessingSection } from "../raster/RasterSections.tsx";
 import { isDataRaster, isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
 import { StylesTab } from "../styles/StylesTab.tsx";
+import { DataSourceSection, isReplaceable } from "./DataSourceSection.tsx";
 import { DataTab } from "./DataTab.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
@@ -253,6 +254,9 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           )}
         </div>
         <div className="space-y-6">
+          {isAdmin && isReplaceable(layer) && (
+            <DataSourceSection key={`data-source-${layer.id}`} layer={layer} />
+          )}
           {remote ? (
             <>
               <RemoteSourceSection layer={layer} isAdmin={isAdmin} />

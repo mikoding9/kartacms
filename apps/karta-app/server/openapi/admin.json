@@ -2289,7 +2289,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one). `message` says which.",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4146,6 +4146,156 @@
                     "effectiveFeatureId",
                     "idCandidates",
                     "timeCandidates"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/layers/{id}/files": {
+      "get": {
+        "operationId": "listLayerFiles",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "List the files of a layer's data",
+        "description": "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The files.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "jobId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "vector_ingest",
+                              "raster_build"
+                            ]
+                          },
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "load",
+                              "replace",
+                              "reprocess"
+                            ],
+                            "description": "load: the first load; replace: a new file replaced the data; reprocess: a raster built again from the same file."
+                          },
+                          "uploadId": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "filename": {
+                            "description": "The name as given; null once the upload is gone.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "size": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Bytes; null once the upload is gone."
+                          },
+                          "finishedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "current": {
+                            "type": "boolean",
+                            "description": "The file the layer's data comes from now: the newest entry with the layer's upload."
+                          }
+                        },
+                        "required": [
+                          "jobId",
+                          "type",
+                          "action",
+                          "uploadId",
+                          "filename",
+                          "size",
+                          "finishedAt",
+                          "current"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "files"
                   ]
                 }
               }
@@ -10377,7 +10527,7 @@
           "Uploads"
         ],
         "summary": "Complete an upload",
-        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nAdmins only.",
+        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -10426,9 +10576,46 @@
                       "vector",
                       "raster"
                     ]
+                  },
+                  "replaceLayerId": {
+                    "description": "Replace this layer's data with the file (D-116). The layer must be an uploaded layer of the file's kind, with no replace or build of it queued or running. Its id, styles, permissions and maps stay.",
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "sourceTable": {
+                    "description": "With `replaceLayerId`, vector only: the table of the file to load, by its name in the file, when the file holds several (D-117).",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "allowDroppedColumns": {
+                    "description": "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the roles concerned lose access, and the settings reset to none (D-117).",
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
+              },
+              "examples": {
+                "A multipart upload": {
+                  "value": {
+                    "parts": [
+                      {
+                        "partNumber": 1,
+                        "etag": "\"9b2cf535f27731c974343645a3985328\""
+                      },
+                      {
+                        "partNumber": 2,
+                        "etag": "\"6f1ed002ab5595859014ebf0951522d9\""
+                      }
+                    ]
+                  }
+                },
+                "Replace a layer's data with one table of a file": {
+                  "value": {
+                    "replaceLayerId": "0b9c4f0e-7d1a-4c3e-9a51-2f6d8e4b7c10",
+                    "sourceTable": "parcels_2026"
+                  }
+                }
               }
             }
           }
@@ -10457,7 +10644,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_kind`: `kind` does not fit the file's extension.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster.\n\n`invalid_kind`: `kind` does not fit the file's extension.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10497,7 +10684,17 @@
             }
           },
           "409": {
-            "description": "`upload_not_pending`: The upload is no longer pending.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "description": "`upload_not_pending`: The upload is no longer pending.\n\n`layer_not_replaceable`: The `replaceLayerId` layer is not made from an upload: a registered table has Refresh instead.\n\n`replace_active`: A replace or build of the `replaceLayerId` layer is queued or running.\n\n`upload_incomplete`: Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`layer_not_found`: No layer with the `replaceLayerId` id.",
             "content": {
               "application/json": {
                 "schema": {

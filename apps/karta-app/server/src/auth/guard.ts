@@ -73,7 +73,7 @@ const OPEN_CHANGES = [
 
 /**
  * Reads only admins may make (D-085): jobs, uploads, a layer's cache, builds,
- * permissions and maps, registration sources, attribute statistics (unfiltered
+ * files (D-116), permissions and maps, registration sources, attribute statistics (unfiltered
  * by row rules), feature settings (D-089), the original upload (D-101), users
  * and roles.
  */
@@ -81,7 +81,7 @@ const ADMIN_READS = [
   /^\/api\/(jobs|uploads|users|roles|sources)(\/|$)/,
   // The original upload (D-101) may hold attributes that were never registered.
   new RegExp(
-    `^/api/layers/${ID}/(cache|builds|permissions|maps|attributes|feature-settings|upload)(/|$)`,
+    `^/api/layers/${ID}/(cache|builds|files|permissions|maps|attributes|feature-settings|upload)(/|$)`,
   ),
 ];
 

@@ -415,6 +415,12 @@ export function layerRoutes(
     return c.json({ job: jobToJson(job) }, 202);
   });
 
+  // The files the layer's data came from (D-116). Admins only, like the builds.
+  routes.get("/layers/:id/files", async (c) => {
+    if (!c.var.user.isAdmin) return c.json(adminRequired("see a layer's files"), 403);
+    return c.json({ files: await registry.files(c.req.param("id")) });
+  });
+
   // The layer's builds and the build job to show. Admins only, like the cache.
   routes.get("/layers/:id/builds", async (c) => {
     if (!c.var.user.isAdmin) {
@@ -953,6 +959,50 @@ export const layerDocs: RouteDoc[] = [
           ),
           currentBuildId: Uuid.nullable(),
           activeJob: JobSchema.nullable(),
+        }),
+      },
+    },
+    errors: [layerNotFound],
+  },
+  {
+    method: "get",
+    path: "/layers/:id/files",
+    operationId: "listLayerFiles",
+    tag: "Layers",
+    summary: "List the files of a layer's data",
+    description:
+      "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.",
+    auth: "admin",
+    params: LAYER_ID,
+    responses: {
+      200: {
+        description: "The files.",
+        schema: z.strictObject({
+          files: z.array(
+            z.strictObject({
+              jobId: Uuid,
+              type: z.enum(["vector_ingest", "raster_build"]),
+              action: z.enum(["load", "replace", "reprocess"]).meta({
+                description:
+                  "load: the first load; replace: a new file replaced the data; reprocess: a raster built again from the same file.",
+              }),
+              uploadId: Uuid.nullable(),
+              filename: z
+                .string()
+                .nullable()
+                .meta({ description: "The name as given; null once the upload is gone." }),
+              size: z
+                .number()
+                .int()
+                .nullable()
+                .meta({ description: "Bytes; null once the upload is gone." }),
+              finishedAt: Timestamp,
+              current: z.boolean().meta({
+                description:
+                  "The file the layer's data comes from now: the newest entry with the layer's upload.",
+              }),
+            }),
+          ),
         }),
       },
     },

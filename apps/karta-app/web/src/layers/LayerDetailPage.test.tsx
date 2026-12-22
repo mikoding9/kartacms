@@ -345,6 +345,35 @@ describe("LayerDetailPage", () => {
     expect(dialog).not.toHaveTextContent("itself is not touched");
   });
 
+  it("has a Data source section for admins on an upload layer only (D-116)", async () => {
+    const uploaded = makeLayer({
+      sourceType: "upload",
+      sourceTable: "roads_ab12",
+      uploadId: "up1",
+    });
+    renderDetail({
+      [`GET ${PATH}`]: { body: { layer: uploaded } },
+      [`GET ${PATH}/files`]: { body: { files: [] } },
+      "GET /api/uploads/up1": { status: 404, body: { error: "upload_not_found", message: "No." } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(
+      within(section("Data source")).getByRole("button", { name: /Replace data/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("has no Data source section for a registered table or a non-admin", async () => {
+    renderDetail();
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("region", { name: "Data source" })).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+    user.isAdmin = false;
+    renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("region", { name: "Data source" })).not.toBeInTheDocument();
+  });
+
   it("offers admins the original file of an uploaded layer, and nobody else (D-101)", async () => {
     const uploaded = makeLayer({
       sourceType: "upload",

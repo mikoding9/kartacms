@@ -238,6 +238,37 @@ export function createJobService(
         throw new ApiError(409, "job_not_retryable", "Start a new export instead.");
       }
       const reset = await db.transaction(async (tx) => {
+        // A replace or reprocess of a layer (D-116) runs one at a time: the
+        // layer is locked as the upload completion locks it, then checked.
+        const layerId = (current.payload as { layer_id?: unknown } | null)?.layer_id;
+        if (
+          (current.type === "vector_ingest" || current.type === "raster_build") &&
+          typeof layerId === "string"
+        ) {
+          await tx
+            .select({ id: schema.layers.id })
+            .from(schema.layers)
+            .where(eq(schema.layers.id, layerId))
+            .for("update");
+          const [active] = await tx
+            .select({ id: schema.jobs.id })
+            .from(schema.jobs)
+            .where(
+              and(
+                inArray(schema.jobs.type, ["vector_ingest", "raster_build"]),
+                eq(schema.jobs.layerId, layerId),
+                inArray(schema.jobs.status, ["queued", "running"]),
+              ),
+            )
+            .limit(1);
+          if (active) {
+            throw new ApiError(
+              409,
+              "replace_active",
+              "Data for this layer is already being replaced or built. Wait until it ends.",
+            );
+          }
+        }
         // Guarded: two retries at once start one run, not two.
         const [job] = await tx
           .update(schema.jobs)

@@ -595,13 +595,61 @@ def test_reprocess_swaps_builds_and_cleanup_deletes_both_keys(env: Env) -> None:
     assert env.storage.exists(current["tiles_key"])
 
 
-def test_reprocess_refuses_another_upload(env: Env) -> None:
+def test_replace_with_a_new_upload(env: Env) -> None:
+    """A different upload with layer_id is a replace (D-116): settings kept when they fit."""
     first = env.run(env.upload(make("palette", env.tmp / "classes.tif")))
-    other = env.upload(make("palette", env.tmp / "other.tif"))
-    with pytest.raises(RasterError, match="not made from this upload"):
-        env.run(other, layer_id=first["layer_id"])
-    # A reprocess never marks the upload failed.
-    assert env.one("SELECT status FROM karta.uploads WHERE id = %s", other)["status"] == "uploaded"
+    layer_id = first["layer_id"]
+    before = env.layer(layer_id)
+
+    # Imagery settings fit the new RGB file: kept.
+    other = env.upload(make("rgb", env.tmp / "ortho.tif"))
+    second = env.run(other, layer_id=layer_id)
+    assert second["layer_ids"] == [layer_id] and second["kind"] == "imagery"
+    assert (second["upload_id"], second["settings_source"]) == (other, "kept")
+    assert env.job()["status"] == "succeeded"
+    after = env.layer(layer_id)
+    assert str(after["upload_id"]) == other
+    assert str(after["current_build_id"]) == second["build_id"]
+    assert after["revision"] == before["revision"] + 1
+    assert (after["slug"], after["title"]) == (before["slug"], before["title"])
+    assert after["raster"]["inspection"]["bands"][0]["hasColorTable"] is False
+    assert env.build(first["build_id"])["superseded_at"] is not None
+    assert env.one("SELECT status FROM karta.uploads WHERE id = %s", other)["status"] == "done"
+
+    # Imagery does not fit a float raster: the proposal, and the data style.
+    values = env.upload(make("float", env.tmp / "rain.tif"))
+    third = env.run(values, layer_id=layer_id)
+    assert (third["kind"], third["settings_source"]) == ("data", "proposed")
+    after = env.layer(layer_id)
+    assert str(after["upload_id"]) == values
+    assert after["default_style_id"] == before["default_style_id"]
+    spec = env.one("SELECT spec FROM karta.styles WHERE id = %s", after["default_style_id"])["spec"]
+    assert spec["layers"][0]["type"] == "color-relief"
+
+    # Given settings win.
+    again = env.upload(make("multiband", env.tmp / "scene.tif"))
+    fourth = env.run(again, layer_id=layer_id, settings={"kind": "data", "band": 2})
+    assert (fourth["kind"], fourth["settings_source"]) == ("data", "given")
+
+    # A reprocess (same upload) has no settings_source and keeps the upload.
+    fifth = env.run(again, layer_id=layer_id)
+    assert "settings_source" not in fifth and "upload_id" not in fifth
+    assert str(env.layer(layer_id)["upload_id"]) == again
+
+
+def test_replace_that_fails_leaves_the_layer(env: Env) -> None:
+    first = env.run(env.upload(make("palette", env.tmp / "classes.tif")))
+    layer_id = first["layer_id"]
+    before = env.layer(layer_id)
+    other = env.upload(make("nogeo", env.tmp / "plain.tif"))
+    with pytest.raises(RasterError, match="no georeferencing"):
+        env.run(other, layer_id=layer_id)
+    assert env.job()["status"] == "failed"
+    assert env.one("SELECT status FROM karta.uploads WHERE id = %s", other)["status"] == "failed"
+    after = env.layer(layer_id)
+    assert after["upload_id"] == before["upload_id"]
+    assert after["revision"] == before["revision"]
+    assert after["current_build_id"] == before["current_build_id"]
 
 
 def test_cancel_after_upload_deletes_the_files(env: Env) -> None:

@@ -126,6 +126,11 @@ export const jobDocs: RouteDoc[] = [
         code: "job_not_retryable",
         when: "The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one). `message` says which.",
       },
+      {
+        status: 409,
+        code: "replace_active",
+        when: "The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).",
+      },
     ],
   },
   {

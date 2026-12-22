@@ -142,6 +142,8 @@ Routes under `/api` (`src/routes/uploads.ts`, `src/routes/jobs.ts`). Reads need 
   - Errors: `file_too_large` (413), `unsupported_format` (415), `empty_file` and `invalid_body` (400).
 - `POST /api/uploads/:id/parts` signs up to 100 part URLs per call.
 - `POST /api/uploads/:id/complete` completes the multipart upload, checks the object's size with HEAD, marks the upload `uploaded` and records a `vector_ingest` job in one transaction, then enqueues it. A wrong size or missing parts answer `upload_incomplete` (409). A multipart upload whose completed size is wrong is marked failed, because it cannot be resumed.
+  - With `replaceLayerId` (and, for vector, `sourceTable` and `allowDroppedColumns`) the job replaces that upload layer's data instead (D-116): `vector_ingest` or `raster_build` with `layer_id`, recorded against the layer. Refused with `layer_not_found` (422, D-111: a reference in the body), `layer_not_replaceable` (409, not an upload layer), `kind_mismatch` (400) or `replace_active` (409, a load or build of the layer is queued or running).
+- `GET /api/layers/:id/files` (admins): the files the layer's data came from, newest first, with the action (`load`, `replace`, `reprocess`) and which one is current.
 - `POST /api/uploads/:id/abort` aborts the multipart upload, or deletes the single object, and marks the upload `aborted`.
 - `GET /api/uploads` (newest 200) and `GET /api/uploads/:id` (with its jobs and layers).
 - Upload URLs live 1 hour. The storage key is `uploads/<upload id>/<cleaned file name>`: `[A-Za-z0-9._-]` only, no leading dot, at most 100 characters, extension kept. The original name is stored as given and never used as a path.

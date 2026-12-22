@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import type { JobJson, JobService } from "../jobs/service.js";
+import type { DbOrTx, JobJson, JobService } from "../jobs/service.js";
 import { jobToJson } from "../jobs/service.js";
 import type { Storage } from "../storage/types.js";
 
@@ -198,6 +198,72 @@ export type CreatedUpload =
     }
   | { upload: UploadJson; method: "multipart"; partSize: number; partCount: number };
 
+/** Completing an upload to replace a layer's data (re-ingest, D-116). */
+export interface ReplaceTarget {
+  /** The uploaded vector or raster layer whose data the file replaces. */
+  layerId: string;
+  /** Vector only: the table of the file to load, when it holds several (D-117). */
+  sourceTable?: string | undefined;
+  /** Vector only: go ahead when row rules or settings use columns the new data lacks (D-117). */
+  allowDroppedColumns?: boolean | undefined;
+}
+
+/** The jobs that replace or build a layer's data: one at a time per layer (D-116). */
+const REPLACE_JOB_TYPES = ["vector_ingest", "raster_build"];
+
+/**
+ * Whether an upload of this kind may replace the layer's data (D-116): 422
+ * when there is no such layer, 409 when it is not an uploaded layer or a
+ * replace or build of it is queued or running, 400 when the kinds differ.
+ * With `lock`, the layer row is locked for the rest of the transaction, so
+ * two completes at once record one job.
+ */
+export async function checkReplace(
+  tx: DbOrTx,
+  layerId: string,
+  kind: UploadKind,
+  options: { lock?: boolean } = {},
+): Promise<void> {
+  const query = tx
+    .select({ kind: schema.layers.kind, sourceType: schema.layers.sourceType })
+    .from(schema.layers)
+    .where(eq(schema.layers.id, layerId));
+  const [layer] = options.lock ? await query.for("update") : await query;
+  if (!layer) throw new ApiError(422, "layer_not_found", `No layer with id ${layerId}.`);
+  if (layer.sourceType !== "upload") {
+    throw new ApiError(
+      409,
+      "layer_not_replaceable",
+      "Only a layer made from an upload can have its data replaced. Use Refresh for a registered table.",
+    );
+  }
+  if (layer.kind !== kind) {
+    throw new ApiError(
+      400,
+      "kind_mismatch",
+      `This layer is a ${layer.kind} layer; the file is ${kind === "raster" ? "a raster" : "vector data"}.`,
+    );
+  }
+  const [active] = await tx
+    .select({ id: schema.jobs.id })
+    .from(schema.jobs)
+    .where(
+      and(
+        eq(schema.jobs.layerId, layerId),
+        inArray(schema.jobs.type, REPLACE_JOB_TYPES),
+        inArray(schema.jobs.status, ["queued", "running"]),
+      ),
+    )
+    .limit(1);
+  if (active) {
+    throw new ApiError(
+      409,
+      "replace_active",
+      "Data for this layer is already being replaced or built. Wait until it ends.",
+    );
+  }
+}
+
 export interface UploadService {
   settings(): UploadSettings;
   create(input: NewUpload, userId: string | null): Promise<CreatedUpload>;
@@ -205,12 +271,14 @@ export interface UploadService {
   /**
    * Completes the upload and records its job: `vector_ingest`, or
    * `raster_build` for a raster (by extension, or a zip with kind raster).
+   * With `replace`, the job replaces that layer's data (D-116).
    */
   complete(
     id: string,
     parts: { partNumber: number; etag: string }[] | undefined,
     userId: string | null,
     kind?: UploadKind | undefined,
+    replace?: ReplaceTarget | undefined,
   ): Promise<{ upload: UploadJson; job: JobJson }>;
   abort(id: string): Promise<UploadJson>;
   list(): Promise<UploadJson[]>;
@@ -336,11 +404,27 @@ export function createUploadService(
       );
     },
 
-    async complete(id, parts, userId, askedKind) {
+    async complete(id, parts, userId, askedKind, replace) {
       const upload = await load(id);
       if (upload.status !== "pending") throw notPending(upload);
-      // Checked before storage is touched: a wrong kind changes nothing.
+      // Checked before storage is touched: a wrong kind or target changes nothing.
       const kind = uploadKind(upload.filename, askedKind);
+      if (replace) {
+        if (
+          kind === "raster" &&
+          (replace.sourceTable !== undefined || replace.allowDroppedColumns)
+        ) {
+          throw new ApiError(
+            400,
+            "invalid_body",
+            "`sourceTable` and `allowDroppedColumns` are for vector data only.",
+          );
+        }
+        if (!UUID.test(replace.layerId)) {
+          throw new ApiError(422, "layer_not_found", `No layer with id ${replace.layerId}.`);
+        }
+        await checkReplace(db, replace.layerId, kind);
+      }
 
       if (upload.multipartUploadId) {
         const count = partCountOf(upload);
@@ -396,31 +480,59 @@ export function createUploadService(
       }
 
       // Mark it uploaded and record the ingest in one transaction; enqueue after commit (D-061).
-      const recorded = await db.transaction(async (tx) => {
-        const [done] = await tx
-          .update(schema.uploads)
-          .set({ status: "uploaded", multipartUploadId: null, error: null })
-          .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
-          .returning();
-        if (!done) return undefined;
-        // A raster is inspected and processed by one job; the worker creates
-        // the layer, published, when it completes (D-103, D-105).
-        const job =
-          kind === "raster"
-            ? await jobs.record(tx, {
-                type: "raster_build",
-                payload: { upload_id: id },
-                uploadId: id,
-                createdBy: userId,
-              })
-            : await jobs.record(tx, {
-                type: "vector_ingest",
-                payload: { upload_id: id },
-                uploadId: id,
-                createdBy: userId,
-              });
-        return { done, job };
-      });
+      const recorded = await db
+        .transaction(async (tx) => {
+          // Checked again under the layer's lock: one replace per layer at a time (D-116).
+          if (replace) await checkReplace(tx, replace.layerId, kind, { lock: true });
+          const [done] = await tx
+            .update(schema.uploads)
+            .set({ status: "uploaded", multipartUploadId: null, error: null })
+            .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
+            .returning();
+          if (!done) return undefined;
+          const layerId = replace?.layerId;
+          // A raster is inspected and processed by one job; the worker creates
+          // the layer, published, when it completes (D-103, D-105), or swaps
+          // the replaced layer's build (D-116).
+          const job =
+            kind === "raster"
+              ? await jobs.record(tx, {
+                  type: "raster_build",
+                  payload: layerId ? { upload_id: id, layer_id: layerId } : { upload_id: id },
+                  uploadId: id,
+                  layerId: layerId ?? null,
+                  createdBy: userId,
+                })
+              : await jobs.record(tx, {
+                  type: "vector_ingest",
+                  payload: {
+                    upload_id: id,
+                    // Optional fields only when given: no nulls, no false (D-117).
+                    ...(layerId ? { layer_id: layerId } : {}),
+                    ...(replace?.sourceTable !== undefined
+                      ? { source_table: replace.sourceTable }
+                      : {}),
+                    ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
+                  },
+                  uploadId: id,
+                  layerId: layerId ?? null,
+                  createdBy: userId,
+                });
+          return { done, job };
+        })
+        .catch(async (e: unknown) => {
+          // Refused (say, under the layer's lock): the stored file is whole and
+          // the multipart upload is gone, so the upload stays pending as a
+          // single object and can be completed again.
+          if (upload.multipartUploadId) {
+            await db
+              .update(schema.uploads)
+              .set({ multipartUploadId: null })
+              .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
+              .catch(() => {});
+          }
+          throw e;
+        });
       if (!recorded) throw notPending(await load(id));
       const job = await jobs.enqueue(recorded.job);
       return { upload: uploadToJson(await load(id)), job: jobToJson(job) };

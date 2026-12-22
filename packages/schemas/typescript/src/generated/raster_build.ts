@@ -13,7 +13,7 @@ export interface RasterBuildJob {
    */
   upload_id: string;
   /**
-   * For a reprocess: the raster layer to rebuild from its upload. Absent for a new upload.
+   * The raster layer to rebuild: from its own upload (reprocess), or from a new upload that replaces its file (re-ingest, D-116). Absent for a new upload.
    */
   layer_id?: string;
   settings?: RasterSettings;

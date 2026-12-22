@@ -61,6 +61,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
         builds: unused,
         rasterBuilds: unused,
         reprocess: unused,
+        files: unused,
       },
       uploads: {
         settings: () => {
