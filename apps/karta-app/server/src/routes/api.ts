@@ -4,6 +4,9 @@ import type { SpriteSetService } from "../assets/sprites.js";
 import { type AuthEnv, guardApi, type ResolveUser, requireUser } from "../auth/guard.js";
 import type { BasemapService } from "../basemaps/service.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
+import type { CatalogueService } from "../catalogue/service.js";
+import type { SettingsService } from "../catalogue/settings.js";
+import type { ThumbnailService } from "../catalogue/thumbnails.js";
 import type { DataService } from "../data/service.js";
 import { apiErrorResponse } from "../errors.js";
 import type { ExportService } from "../exports/service.js";
@@ -33,7 +36,9 @@ import { layerPresenter, layerReadGuard, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
 import { roleRoutes } from "./roles.js";
+import { settingsRoutes } from "./settings.js";
 import { styleRoutes } from "./styles.js";
+import { thumbnailRoutes } from "./thumbnails.js";
 import { keyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
 import { uploadRoutes } from "./uploads.js";
 import { invitationRoutes, meRoutes, passwordResetRoutes, userRoutes } from "./users.js";
@@ -90,6 +95,12 @@ export interface ApiDeps {
   clientAddress?: ClientAddress | undefined;
   /** For work done after the answer, such as forgot password's email. */
   log?: ((message: string) => void) | undefined;
+  /** Instance settings (D-122); without them, the settings routes answer 503. */
+  settings?: SettingsService | undefined;
+  /** For the catalogue setting's counts of public items (D-122). */
+  catalogue?: Pick<CatalogueService, "publicCounts"> | undefined;
+  /** Thumbnails of maps and layers (D-123); without it, they answer 503. */
+  thumbnails?: ThumbnailService | undefined;
 }
 
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
@@ -151,6 +162,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   const present = layerPresenter(deps.registry, deps.permissions, deps.remote);
   if (deps.remote) api.route("/", remoteRoutes(deps.remote, present));
   if (deps.exports) api.route("/", exportRoutes(deps.exports));
+  // Before the map routes: the thumbnail's own body limit applies first (D-123).
+  api.route("/", thumbnailRoutes(deps.thumbnails, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote));
   api.route("/", styleRoutes(deps.styles, present));
   api.route("/", mapRoutes(deps.maps, unreadableLayers(deps.catalog, deps.now)));
@@ -161,6 +174,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", jobRoutes(deps.jobs));
   api.route("/", userRoutes(deps.users));
   api.route("/", roleRoutes(deps.roles));
+  api.route("/", settingsRoutes({ settings: deps.settings, catalogue: deps.catalogue }));
   // Exchange a session for a short-lived tile token (D-044); open to any signed-in user.
   api.route("/", tileTokenRoutes(deps.tokens, deps.now, deps.permissions));
 

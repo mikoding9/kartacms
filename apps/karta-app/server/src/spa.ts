@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import type { Context, Hono } from "hono";
+import { injectHead, type ViewerPageResolver } from "./catalogue/pages.js";
 
 /** Vite's hashed build output: the name changes whenever the content does. */
 const HASHED_ASSETS = "/assets/";
@@ -14,6 +15,8 @@ const looksLikeFile = (path: string) => /\.[^/]+$/.test(path);
 
 /** The shared map viewer's routes (D-073): `/m/<slug>`. */
 const VIEWER_PREFIX = "/m/";
+/** The public catalogue's pages (D-122), part of the viewer page too. */
+const EXPLORE = "/explore";
 
 /**
  * Framing (D-073): only the viewer may be embedded by other sites; the admin
@@ -31,15 +34,23 @@ function setHeaders(c: Context, headers: Record<string, string>): void {
 
 /**
  * Serves the built admin SPA, with index.html as the fallback for client-side
- * routes, and the shared map viewer, viewer.html for `/m/*` (D-073). Mounted
- * last on `/*` (rule 11). In development both come from Vite's dev server
- * instead, and this answers 404.
+ * routes, and the shared map viewer, viewer.html for `/m/*` (D-073) and the
+ * catalogue's `/explore` and `/explore/*` (D-122). Mounted last on `/*`
+ * (rule 11). In development both come from Vite's dev server instead, and
+ * this answers 404.
+ *
+ * With `pages`, viewer.html gets its head tags and status per page (D-124):
+ * `/explore*` is 404 while the catalogue is off, and an unknown layer is 404.
  *
  * A missing file gets a 404, never index.html: after a deploy, a browser still
  * holding an old page asks for chunks that are gone, and HTML in their place
  * fails as a confusing script error.
  */
-export function mountSpa(app: Hono, webDist: string | undefined): void {
+export function mountSpa(
+  app: Hono,
+  webDist: string | undefined,
+  pages?: ViewerPageResolver | undefined,
+): void {
   const indexFile = webDist ? join(webDist, "index.html") : undefined;
   if (!webDist || !indexFile || !existsSync(indexFile)) {
     app.get("*", (c) =>
@@ -70,6 +81,12 @@ export function mountSpa(app: Hono, webDist: string | undefined): void {
     if (looksLikeFile(c.req.path)) return c.text("Not found", 404);
     return viewer(c, c.req.path === VIEWER_PREFIX ? 404 : 200);
   });
+  // The catalogue's pages; without `pages` (tests) they are served as found.
+  app.get(EXPLORE, (c) => viewer(c, 200));
+  app.get(`${EXPLORE}/*`, (c) => {
+    if (looksLikeFile(c.req.path)) return c.text("Not found", 404);
+    return viewer(c, 200);
+  });
   app.get("*", (c) => {
     if (looksLikeFile(c.req.path)) return c.text("Not found", 404);
     c.header("Cache-Control", REVALIDATE);
@@ -77,12 +94,15 @@ export function mountSpa(app: Hono, webDist: string | undefined): void {
     return c.html(indexHtml);
   });
 
-  function viewer(c: Context, status: 200 | 404) {
+  async function viewer(c: Context, status: 200 | 404) {
     if (viewerHtml === undefined) {
       return c.text("The map viewer is not built here.", 404);
     }
     c.header("Cache-Control", REVALIDATE);
     setHeaders(c, VIEWER_FRAMING);
-    return c.html(viewerHtml, status);
+    if (!pages) return c.html(viewerHtml, status);
+    const page = await pages(c.req.path);
+    // /m and /m/ stay 404 whatever the page says.
+    return c.html(injectHead(viewerHtml, page.head), status === 404 ? 404 : page.status);
   }
 }

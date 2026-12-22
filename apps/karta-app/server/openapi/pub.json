@@ -3,7 +3,7 @@
   "info": {
     "title": "Karta public delivery",
     "version": "0.1.0",
-    "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects and the remote-layer proxy.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
+    "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy and the public catalogue.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -34,9 +34,437 @@
     {
       "name": "Files",
       "description": "Published files: a redirect to a signed storage URL."
+    },
+    {
+      "name": "Catalogue",
+      "description": "The public catalogue of public maps and layers, while an admin has it on, and their thumbnails."
     }
   ],
   "paths": {
+    "/catalogue": {
+      "get": {
+        "operationId": "searchCatalogue",
+        "tags": [
+          "Catalogue"
+        ],
+        "summary": "Search the public catalogue",
+        "description": "Public maps and public layers (D-122), never private ones, whoever asks. Only while an admin has turned the catalogue on.\n\n`q` matches the title, description and keywords; `keyword` keeps items with that keyword; both ignore case. The answer also has the most used keywords, for filters.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Words to find in the title, description or keywords, ignoring case.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "description": "Only maps, or only layers.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "map",
+                "layer"
+              ]
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "description": "Only items with this keyword, ignoring case.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "`updated` (the default): most recently changed first; `title`: A to Z.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "updated",
+                "title"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Items per page, 1 to 48; 24 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 48
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Items to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of matches.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "description": "The catalogue's title; \"Explore\" unless an admin set one."
+                    },
+                    "intro": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Items that match, before paging."
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogueItem"
+                      }
+                    },
+                    "keywords": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "keyword": {
+                            "type": "string"
+                          },
+                          "count": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "keyword",
+                          "count"
+                        ]
+                      },
+                      "description": "The 30 most used keywords over every listed item (not only the matches), for filters."
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "intro",
+                    "total",
+                    "items",
+                    "keywords"
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "`public, no-cache`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`catalogue_off`: The catalogue is off (D-122).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/catalogue/layers/{slug}": {
+      "get": {
+        "operationId": "getCatalogueLayer",
+        "tags": [
+          "Catalogue"
+        ],
+        "summary": "A public layer's catalogue page",
+        "description": "A listed layer's metadata, its links for developers (style, TileJSON, OGC API) and the public maps that use it. Only while the catalogue is on.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The layer's slug.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "layer": {
+                      "type": "object",
+                      "properties": {
+                        "slug": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "keywords": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "contact": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "attribution": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "licence": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "vector",
+                            "raster"
+                          ]
+                        },
+                        "geometryType": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sourceType": {
+                          "type": "string",
+                          "enum": [
+                            "postgis_table",
+                            "upload",
+                            "remote"
+                          ]
+                        },
+                        "extent": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 4,
+                              "maxItems": 4
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "[west, south, east, north] in WGS84."
+                        },
+                        "minZoom": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "maxZoom": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "thumbnailUrl": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "attributes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "type"
+                            ]
+                          },
+                          "description": "A vector layer's attributes; empty for others."
+                        }
+                      },
+                      "required": [
+                        "slug",
+                        "title",
+                        "description",
+                        "keywords",
+                        "contact",
+                        "attribution",
+                        "licence",
+                        "kind",
+                        "geometryType",
+                        "sourceType",
+                        "extent",
+                        "minZoom",
+                        "maxZoom",
+                        "updatedAt",
+                        "thumbnailUrl",
+                        "attributes"
+                      ]
+                    },
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rel": {
+                            "type": "string",
+                            "enum": [
+                              "style",
+                              "tilejson",
+                              "ogc-collection",
+                              "ogc-tiles",
+                              "ogc-items"
+                            ]
+                          },
+                          "href": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "rel",
+                          "href",
+                          "title"
+                        ]
+                      },
+                      "description": "Absolute URLs for developers, only those the layer has: `style` always; `tilejson`, `ogc-collection` and `ogc-tiles` (a URL template) for layers on /ogc; `ogc-items` for a vector layer from a table; a data raster's `tilejson` is on /pub."
+                    },
+                    "maps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "slug",
+                          "title",
+                          "url"
+                        ]
+                      },
+                      "description": "Public maps that use the layer, by title; `url` is `/m/<slug>`."
+                    }
+                  },
+                  "required": [
+                    "layer",
+                    "links",
+                    "maps"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`catalogue_off`: The catalogue is off (D-122).\n\n`layer_not_found`: No such layer, or it is not public.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/fonts/{fontstack}/{file}": {
       "get": {
         "operationId": "getGlyphs",
@@ -1201,10 +1629,157 @@
         },
         "security": []
       }
+    },
+    "/thumbnails/{id}": {
+      "get": {
+        "operationId": "getThumbnail",
+        "tags": [
+          "Catalogue"
+        ],
+        "summary": "A thumbnail",
+        "description": "The picture of a public map or layer, captured in the browser (D-123). Served while a public map or layer points at it, whatever the catalogue setting; Karta renders nothing itself. A new picture gets a new id, so this one never changes.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The thumbnail's id, from `thumbnailUrl`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "`image/png`, `image/jpeg` or `image/webp`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`public, max-age=31536000, immutable`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`thumbnail_not_found`: No public map or layer points at this id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
     }
   },
   "components": {
     "schemas": {
+      "CatalogueItem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "map",
+              "layer"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "thumbnailUrl": {
+            "description": "`/pub/thumbnails/<id>`, relative to the app's URL; null when there is none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "The item's page, relative to the app's URL: `/m/<slug>` for a map, `/explore/layers/<slug>` for a layer."
+          },
+          "layer": {
+            "description": "Layers only.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "vector",
+                  "raster"
+                ]
+              },
+              "geometryType": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sourceType": {
+                "type": "string",
+                "enum": [
+                  "postgis_table",
+                  "upload",
+                  "remote"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "geometryType",
+              "sourceType"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "slug",
+          "title",
+          "description",
+          "keywords",
+          "updatedAt",
+          "thumbnailUrl",
+          "url"
+        ],
+        "description": "A public map or layer, as the catalogue lists it."
+      },
       "DataRasterTileJson": {
         "type": "object",
         "properties": {

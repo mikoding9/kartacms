@@ -263,6 +263,94 @@ describe("createApp: the shared map viewer (D-073)", () => {
   });
 });
 
+describe("createApp: the catalogue's pages and root files (D-124)", () => {
+  const dist = mkdtempSync(join(tmpdir(), "karta-web-"));
+  writeFileSync(join(dist, "index.html"), "<!doctype html><title>kartaCMS</title>");
+  writeFileSync(
+    join(dist, "viewer.html"),
+    "<!doctype html><html><head>\n<title>Map</title>\n<!--karta:head-->\n</head><body></body></html>",
+  );
+  let enabled = false;
+  const pages: AppOptions["pages"] = {
+    publicAppUrl: "http://localhost:5173",
+    settings: { catalogue: async () => ({ enabled, title: null, intro: null }) },
+    catalogue: {
+      mapPage: async (slug) =>
+        slug === "city"
+          ? {
+              title: `<script>alert("x")</script>`,
+              description: "Parks & 'rec'",
+              thumbnailId: "t1",
+            }
+          : undefined,
+      layerPage: async (slug) =>
+        slug === "trees" ? { title: "Trees", description: null, thumbnailId: null } : undefined,
+      sitemap: async () => [
+        { type: "layer", slug: "trees", updatedAt: "2026-12-01T00:00:00.000Z" },
+        { type: "map", slug: "city", updatedAt: "2026-12-02T00:00:00.000Z" },
+      ],
+    },
+  };
+  const app = make({ serverRole: "all", webDist: dist, pages });
+
+  it("serves viewer.html with escaped tags for a public map, noindex while off", async () => {
+    enabled = false;
+    const res = await app.request("/m/city");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<title>Map</title>");
+    expect(html).not.toContain("karta:head");
+    expect(html).toContain("<title>&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;</title>");
+    expect(html).toContain('content="Parks &amp; &#39;rec&#39;"');
+    expect(html).toContain("http://localhost:5173/pub/thumbnails/t1");
+    expect(html).toContain('<meta name="robots" content="noindex" />');
+    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors *");
+  });
+
+  it("answers /explore pages with viewer.html: 404 while off, filled in while on", async () => {
+    enabled = false;
+    for (const path of ["/explore", "/explore/", "/explore/layers/trees"]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(404);
+      expect(await res.text(), path).toContain("<title>Map</title>");
+    }
+    enabled = true;
+    const explore = await app.request("/explore");
+    expect(explore.status).toBe(200);
+    const html = await explore.text();
+    expect(html).toContain("<title>Explore</title>");
+    expect(html).not.toContain("noindex");
+    const layer = await app.request("/explore/layers/trees");
+    expect(layer.status).toBe(200);
+    expect(await layer.text()).toContain("<title>Trees · Explore</title>");
+    expect((await app.request("/explore/layers/secret")).status).toBe(404);
+    expect((await app.request("/explore/app.js")).status).toBe(404);
+  });
+
+  it("serves robots.txt and sitemap.xml by the setting, also without a built SPA", async () => {
+    for (const target of [app, make({ serverRole: "api", pages })]) {
+      enabled = false;
+      const robotsOff = await target.request("/robots.txt");
+      expect(robotsOff.status).toBe(200);
+      expect(await robotsOff.text()).toBe("User-agent: *\nDisallow: /\n");
+      expect(await (await target.request("/sitemap.xml")).text()).not.toContain("<url>");
+      enabled = true;
+      expect(await (await target.request("/robots.txt")).text()).toContain(
+        "Sitemap: http://localhost:5173/sitemap.xml",
+      );
+      const sitemap = await target.request("/sitemap.xml");
+      expect(sitemap.headers.get("content-type")).toContain("application/xml");
+      const xml = await sitemap.text();
+      expect(xml).toContain("<loc>http://localhost:5173/explore</loc>");
+      expect(xml).toContain("<loc>http://localhost:5173/explore/layers/trees</loc>");
+      expect(xml).toContain("<loc>http://localhost:5173/m/city</loc>");
+    }
+    // The tiles role serves no SPA, so neither file.
+    expect((await make({ serverRole: "tiles", pages }).request("/robots.txt")).status).toBe(404);
+  });
+});
+
 describe("createApp: /api guards (D-045)", () => {
   const app = make({ serverRole: "all" });
   const as = (who: string | undefined, method = "GET", origin?: string) =>

@@ -1,0 +1,293 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createDb, type Db } from "../db/client.js";
+import { setupDatabase } from "../db/setup.js";
+import { ApiError } from "../errors.js";
+import { createJobService } from "../jobs/service.js";
+import { createMapService, type MapActor, type MapService } from "../maps/service.js";
+import { createLayerRegistry, type Layer, type LayerRegistry } from "../registry/layers.js";
+import { fakeQueue } from "../testing/fakes.js";
+import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { type CatalogueService, createCatalogueService } from "./service.js";
+import { createSettingsService } from "./settings.js";
+import { createThumbnailService } from "./thumbnails.js";
+
+const USER_TABLES = `
+  create schema city;
+  create table city.parks (id integer primary key, name text, geom geometry(Point, 4326));
+  insert into city.parks values (1, 'A', ST_SetSRID(ST_MakePoint(10, 50), 4326));
+  create table city.roads (id integer primary key, geom geometry(LineString, 4326));
+  insert into city.roads values (1, ST_GeomFromText('LINESTRING(10 50, 11 51)', 4326));
+  create table city.zones (id integer primary key, geom geometry(Polygon, 4326));
+  insert into city.zones values (1, ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))', 4326));
+  grant usage on schema city to karta_app;
+  grant select on all tables in schema city to karta_app;
+`;
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+
+describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
+  let testDb: TestDatabase;
+  let db: Db;
+  let registry: LayerRegistry;
+  let maps: MapService;
+  let catalogue: CatalogueService;
+  let parks: Layer;
+  let roads: Layer;
+  let zones: Layer;
+  let ownerId: string;
+  let otherId: string;
+  const objects = new Map<string, { type: string | undefined; size: number }>();
+  const storage = {
+    async put(key: string, body: unknown, options?: { contentType?: string }) {
+      objects.set(key, { type: options?.contentType, size: (body as Uint8Array).byteLength });
+      return { etag: "e" };
+    },
+  };
+
+  const actor = (id: string): MapActor => ({ id, isAdmin: false, unreadable: async () => [] });
+  const failure = (p: Promise<unknown>) =>
+    p.then(
+      () => "no error",
+      (e: unknown) => {
+        if (!(e instanceof ApiError)) throw e;
+        return `${e.status} ${e.code}`;
+      },
+    );
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    await setupDatabase({
+      migrationDatabaseUrl: testDb.urlFor("karta_owner"),
+      dataSchema: "karta_data",
+    });
+    await testDb.query("superuser", USER_TABLES);
+    const users = await testDb.query(
+      "superuser",
+      `insert into karta.users (name, email, role_id)
+       select n, n || '@example.test', id from karta.roles, (values ('ada'), ('bob')) v(n)
+       where is_admin order by n returning id`,
+    );
+    [ownerId, otherId] = users.rows.map((r) => r.id);
+    db = createDb(testDb.urlFor("karta_app"), "5s");
+    registry = createLayerRegistry(db, {
+      dataSchema: "karta_data",
+      jobs: createJobService(db, fakeQueue()),
+    });
+    maps = createMapService(db);
+    catalogue = createCatalogueService(db);
+    parks = await registry.registerTable({ schema: "city", table: "parks", title: "City parks" });
+    roads = await registry.registerTable({ schema: "city", table: "roads", title: "Roads" });
+    zones = await registry.registerTable({ schema: "city", table: "zones", title: "Zones" });
+    parks = await registry.update(parks.id, {
+      visibility: "public",
+      description: "Green 100% spaces",
+      keywords: ["Nature", "Leisure"],
+      contact: "gis@example.test",
+    });
+    zones = await registry.update(zones.id, {
+      visibility: "public",
+      keywords: ["nature", "Planning"],
+    });
+    // Roads stay private, with a keyword that must never show.
+    roads = await registry.update(roads.id, { keywords: ["Secret"], description: "Nature" });
+  });
+  afterAll(async () => {
+    await db?.$client.end();
+    await testDb?.drop();
+  });
+
+  it("changes keywords and contact without a new revision", async () => {
+    const before = await registry.get(parks.id);
+    const after = await registry.update(parks.id, { contact: "maps@example.test" });
+    expect(after.revision).toBe(before.revision);
+    expect(after).toMatchObject({ keywords: ["Nature", "Leisure"], contact: "maps@example.test" });
+  });
+
+  it("keeps map keywords on save and changes them alone without a new revision", async () => {
+    const map = await maps.create({ title: "Town map", layerIds: [parks.id, roads.id] }, ownerId);
+    expect(map).toMatchObject({ keywords: [], thumbnailUrl: null });
+    const patched = await maps.update(map.id, { keywords: ["Nature", "City"] });
+    expect(patched).toMatchObject({ keywords: ["Nature", "City"], revision: map.revision });
+    const saved = await maps.replace(map.id, {
+      revision: patched.revision,
+      slug: patched.slug,
+      title: "Town map",
+      description: "The whole town",
+      basemapId: null,
+      noBasemap: false,
+      view: null,
+      layers: patched.layers,
+    });
+    expect(saved).toMatchObject({ keywords: ["Nature", "City"], revision: map.revision + 1 });
+    const withKeywords = await maps.replace(map.id, {
+      revision: saved.revision,
+      slug: saved.slug,
+      title: "Town map",
+      description: "The whole town",
+      keywords: ["Nature", "Town"],
+      basemapId: null,
+      noBasemap: false,
+      view: null,
+      layers: saved.layers,
+    });
+    expect(withKeywords.keywords).toEqual(["Nature", "Town"]);
+    await maps.setVisibility(map.id, "public");
+    await maps.create({ title: "Private plans" }, ownerId);
+  });
+
+  it("lists public maps and layers only, with filters, sort and paging", async () => {
+    const all = await catalogue.search({});
+    expect(all.items.map((i) => `${i.type} ${i.slug}`)).toEqual([
+      // Most recently changed first: the parks' contact changed after the zones.
+      "map town-map",
+      "layer city-parks",
+      "layer zones",
+    ]);
+    expect(all.total).toBe(3);
+    expect(all.items[0]).toMatchObject({
+      title: "Town map",
+      url: "/m/town-map",
+      thumbnailUrl: null,
+      keywords: ["Nature", "Town"],
+    });
+    expect(all.items[0]).not.toHaveProperty("layer");
+    expect(all.items[1]).toMatchObject({
+      url: "/explore/layers/city-parks",
+      layer: { kind: "vector", geometryType: "Point", sourceType: "postgis_table" },
+    });
+    expect(new Date(all.items[0]?.updatedAt ?? "").toISOString()).toBe(all.items[0]?.updatedAt);
+    // Keywords across every listed item, counted once per item, case ignored.
+    expect(all.keywords).toEqual([
+      { keyword: "nature", count: 3 },
+      { keyword: "Leisure", count: 1 },
+      { keyword: "Planning", count: 1 },
+      { keyword: "Town", count: 1 },
+    ]);
+
+    const slugs = async (q: Parameters<CatalogueService["search"]>[0]) =>
+      (await catalogue.search(q)).items.map((i) => i.slug);
+    expect(await slugs({ q: "PARK" })).toEqual(["city-parks"]);
+    expect(await slugs({ q: "whole town" })).toEqual(["town-map"]);
+    expect(await slugs({ q: "plann" })).toEqual(["zones"]);
+    expect(await slugs({ q: "100%" })).toEqual(["city-parks"]);
+    expect(await slugs({ q: "%" })).toEqual(["city-parks"]);
+    expect(await slugs({ q: "secret" })).toEqual([]);
+    expect(await slugs({ q: "roads" })).toEqual([]);
+    expect(await slugs({ keyword: "NATURE", type: "layer" })).toEqual(["city-parks", "zones"]);
+    expect(await slugs({ keyword: "Secret" })).toEqual([]);
+    expect(await slugs({ keyword: "natur" })).toEqual([]);
+    expect(await slugs({ type: "map" })).toEqual(["town-map"]);
+    expect(await slugs({ sort: "title" })).toEqual(["city-parks", "town-map", "zones"]);
+    const page = await catalogue.search({ sort: "title", limit: 1, offset: 1 });
+    expect(page.total).toBe(3);
+    expect(page.items.map((i) => i.slug)).toEqual(["town-map"]);
+    expect((await catalogue.search({ offset: 10 })).items).toEqual([]);
+  });
+
+  it("answers a listed layer's page, never a private one", async () => {
+    const layer = await catalogue.layer("city-parks");
+    expect(layer).toMatchObject({
+      slug: "city-parks",
+      title: "City parks",
+      contact: "maps@example.test",
+      kind: "vector",
+      sourceType: "postgis_table",
+      hasFeatures: true,
+      tileEncoding: null,
+      attributes: [
+        { name: "id", type: "integer" },
+        { name: "name", type: "text" },
+      ],
+      maps: [{ slug: "town-map", title: "Town map" }],
+    });
+    expect(layer?.extent?.map((v) => Math.round(v))).toEqual([10, 50, 10, 50]);
+    expect((await catalogue.layer("zones"))?.maps).toEqual([]);
+    expect(await catalogue.layer("roads")).toBeUndefined();
+    expect(await catalogue.layer("nope")).toBeUndefined();
+    expect(await catalogue.layerPage("roads")).toBeUndefined();
+    expect(await catalogue.layerPage("city-parks")).toMatchObject({ title: "City parks" });
+    expect(await catalogue.mapPage("town-map")).toMatchObject({ title: "Town map" });
+    expect(await catalogue.mapPage("private-plans")).toBeUndefined();
+  });
+
+  it("stores each thumbnail under a new key and serves it only while public", async () => {
+    const thumbnails = createThumbnailService(db, storage, maps);
+    const first = await thumbnails.forLayer(parks.id, "image/png", PNG);
+    const second = await thumbnails.forLayer(parks.id, "image/png", PNG);
+    expect(first).not.toBe(second);
+    const id = second.split("/").pop() ?? "";
+    expect(objects.get(`thumbnails/${id}`)).toEqual({ type: "image/png", size: PNG.byteLength });
+    expect(objects.size).toBe(2);
+    expect(await catalogue.thumbnailType(id)).toBe("image/png");
+    // The superseded one is no longer pointed at.
+    expect(await catalogue.thumbnailType(first.split("/").pop() ?? "")).toBeUndefined();
+    expect((await registry.get(parks.id)).revision).toBe(parks.revision);
+
+    const roadsThumb = await thumbnails.forLayer(roads.id, "image/png", PNG);
+    expect(await catalogue.thumbnailType(roadsThumb.split("/").pop() ?? "")).toBeUndefined();
+    expect(await catalogue.thumbnailType("not-a-uuid")).toBeUndefined();
+    expect(
+      await failure(thumbnails.forLayer("00000000-0000-4000-8000-000000000000", "image/png", PNG)),
+    ).toBe("404 layer_not_found");
+
+    const [map] = (await maps.list()).filter((m) => m.slug === "town-map");
+    const mapThumb = await thumbnails.forMap(map?.id ?? "", "image/png", PNG, undefined);
+    const after = await maps.get(map?.id ?? "");
+    expect(after.thumbnailUrl).toBe(mapThumb);
+    expect(after.revision).toBe(map?.revision);
+    expect(await catalogue.thumbnailType(mapThumb.split("/").pop() ?? "")).toBe("image/png");
+    expect((await catalogue.search({ type: "map" })).items[0]?.thumbnailUrl).toBe(mapThumb);
+
+    // Another user's private map: refused before anything is stored.
+    const plans = (await maps.list()).find((m) => m.slug === "private-plans");
+    const count = objects.size;
+    expect(
+      await failure(thumbnails.forMap(plans?.id ?? "", "image/png", PNG, actor(otherId))),
+    ).toBe("404 map_not_found");
+    expect(objects.size).toBe(count);
+    // The owner of a private map may.
+    expect(
+      await failure(thumbnails.forMap(plans?.id ?? "", "image/png", PNG, actor(ownerId))),
+    ).toBe("no error");
+    await maps.setVisibility(plans?.id ?? "", "public");
+    expect(
+      await failure(thumbnails.forMap(plans?.id ?? "", "image/png", PNG, actor(ownerId))),
+    ).toBe("403 admin_required");
+    await maps.setVisibility(plans?.id ?? "", "private");
+  });
+
+  it("lists the same items in the sitemap and the counts", async () => {
+    expect((await catalogue.sitemap()).map((e) => `${e.type} ${e.slug}`)).toEqual([
+      "layer city-parks",
+      "layer zones",
+      "map town-map",
+    ]);
+    expect(await catalogue.publicCounts()).toEqual({ maps: 1, layers: 2 });
+  });
+
+  it("keeps the setting off until changed, merging changes into one row", async () => {
+    const settings = createSettingsService(db);
+    const elsewhere = createSettingsService(db, { ttlMs: 0 });
+    expect(await settings.catalogue()).toEqual({ enabled: false, title: null, intro: null });
+    expect(await settings.updateCatalogue({ title: "Open data" })).toEqual({
+      enabled: false,
+      title: "Open data",
+      intro: null,
+    });
+    expect(await settings.updateCatalogue({ enabled: true, intro: "Hello" })).toEqual({
+      enabled: true,
+      title: "Open data",
+      intro: "Hello",
+    });
+    expect(await settings.catalogue()).toMatchObject({ enabled: true });
+    expect(await elsewhere.catalogue()).toEqual({
+      enabled: true,
+      title: "Open data",
+      intro: "Hello",
+    });
+    await settings.updateCatalogue({ title: null, enabled: false });
+    expect(await elsewhere.catalogue()).toEqual({ enabled: false, title: null, intro: "Hello" });
+    const rows = await testDb.query("superuser", "select key from karta.instance_settings");
+    expect(rows.rows).toEqual([{ key: "catalogue" }]);
+  });
+});

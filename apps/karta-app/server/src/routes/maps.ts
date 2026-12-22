@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { type AuthEnv, adminOnly, type CurrentUser } from "../auth/guard.js";
+import { Keywords } from "../catalogue/keywords.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
 import type { UnreadableLayers } from "../maps/readable.js";
 import {
@@ -58,6 +59,8 @@ export const ReplaceBody = z
     slug,
     title,
     description: description.optional(),
+    // Absent: the map keeps its keywords (D-122).
+    keywords: Keywords.optional(),
     basemapId: id.nullable(),
     noBasemap: z.boolean(),
     // Ignored: visibility is set on its own, POST /maps/:id/visibility (D-071).
@@ -74,6 +77,7 @@ export const PatchBody = z.strictObject({
   title: title.optional(),
   description: description.optional(),
   slug: slug.optional(),
+  keywords: Keywords.optional(),
 });
 
 const DuplicateBody = z.strictObject({ title: title.optional() });
@@ -211,6 +215,11 @@ const mapSummaryFields = {
   slug: z.string().meta({ description: "In the map's /pub style URL." }),
   title: z.string(),
   description: z.string().nullable(),
+  keywords: z.array(z.string()).meta({ description: "For search and the catalogue (D-122)." }),
+  thumbnailUrl: z.string().nullable().meta({
+    description:
+      "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the map is public (D-123).",
+  }),
   basemapId: Uuid.nullable().meta({
     description: "The chosen basemap; null for the instance default (or none, see `noBasemap`).",
   }),
@@ -222,7 +231,8 @@ const mapSummaryFields = {
   }),
   view: MapViewSchema.nullable(),
   revision: z.number().int().meta({
-    description: "Bumped by every change but visibility. `PUT` names the revision it started from.",
+    description:
+      "Bumped by every change but visibility, keywords alone and the thumbnail. `PUT` names the revision it started from.",
   }),
   owner: z
     .strictObject({ id: Uuid, name: z.string() })
@@ -351,7 +361,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Save a whole map",
     description: [
-      "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision.",
+      "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.",
       "",
       "`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.",
       "",
@@ -365,7 +375,7 @@ export const mapDocs: RouteDoc[] = [
       {
         status: 400,
         code: "invalid_body",
-        when: "`noBasemap` is true and `basemapId` is set, or more than 100 layers.",
+        when: "`noBasemap` is true and `basemapId` is set, more than 100 layers, or more than 20 keywords or one longer than 50 characters.",
       },
       duplicateLayer,
       notEditable,
@@ -391,14 +401,19 @@ export const mapDocs: RouteDoc[] = [
     path: "/maps/:id",
     operationId: "updateMap",
     tag: "Maps",
-    summary: "Change a map's title, description or slug",
+    summary: "Change a map's title, description, slug or keywords",
     description:
-      "Bumps the revision, so an editor open on the map must reload before saving. A new slug changes the map's /pub style URL.",
+      "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.",
     auth: "user",
     params: { id: "The map's id." },
     body: PatchBody,
     responses: { 200: { description: "The map.", schema: OneMap } },
     errors: [
+      {
+        status: 400,
+        code: "invalid_body",
+        when: "A field is invalid, e.g. more than 20 keywords or one longer than 50 characters.",
+      },
       notEditable,
       mapNotFound,
       { status: 409, code: "map_slug_taken", when: "Another map uses the slug." },

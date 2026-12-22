@@ -40,6 +40,9 @@ export interface LayerUpdate extends RowRuleDrop {
   description?: string | null | undefined;
   attribution?: string | null | undefined;
   licence?: string | null | undefined;
+  /** Catalogue metadata (D-122): no revision bump. */
+  keywords?: string[] | undefined;
+  contact?: string | null | undefined;
   visibility?: "public" | "private" | undefined;
   minZoom?: number | undefined;
   maxZoom?: number | undefined;
@@ -489,6 +492,8 @@ export function createLayerRegistry(
             ...(changes.description !== undefined ? { description: changes.description } : {}),
             ...(changes.attribution !== undefined ? { attribution: changes.attribution } : {}),
             ...(changes.licence !== undefined ? { licence: changes.licence } : {}),
+            ...(changes.keywords !== undefined ? { keywords: changes.keywords } : {}),
+            ...(changes.contact !== undefined ? { contact: changes.contact } : {}),
             ...(changes.visibility !== undefined ? { visibility: changes.visibility } : {}),
             ...(changes.featureIdColumn !== undefined
               ? { featureIdColumn: changes.featureIdColumn }

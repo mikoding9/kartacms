@@ -9,6 +9,7 @@ import { APP_NAME } from "../brand.js";
 import { apiKeyDocs } from "../routes/api-keys.js";
 import { assetDocs } from "../routes/assets.js";
 import { basemapDocs } from "../routes/basemaps.js";
+import { catalogueDocs } from "../routes/catalogue.js";
 import { exportDocs } from "../routes/exports.js";
 import { itemDocs } from "../routes/items.js";
 import { jobDocs } from "../routes/jobs.js";
@@ -17,7 +18,9 @@ import { mapDocs } from "../routes/maps.js";
 import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
 import { roleDocs } from "../routes/roles.js";
+import { settingsDocs } from "../routes/settings.js";
 import { styleDocs } from "../routes/styles.js";
+import { thumbnailDocs } from "../routes/thumbnails.js";
 import { tileTokenDocs } from "../routes/tile-tokens.js";
 import { uploadDocs } from "../routes/uploads.js";
 import { userDocs } from "../routes/users.js";
@@ -124,6 +127,10 @@ export const API_GROUP: DocGroup = {
     },
     { name: "Users", description: "Users, invitations and password resets. Admins only." },
     { name: "Roles", description: "Roles, which layer permissions and row rules are given to." },
+    {
+      name: "Settings",
+      description: "Instance settings, such as the public catalogue. Admins only.",
+    },
   ],
   // A getter: routes/pub.ts imports this module, so the lists are read on first use.
   get routes(): RouteDoc[] {
@@ -145,6 +152,8 @@ export const API_GROUP: DocGroup = {
       ...apiKeyDocs,
       ...tileTokenDocs,
       ...roleDocs,
+      ...settingsDocs,
+      ...thumbnailDocs,
     ];
   },
 };
@@ -153,7 +162,7 @@ export const PUB_GROUP: DocGroup = {
   prefix: "/pub",
   title: `${APP_NAME} public delivery`,
   description: [
-    `${APP_NAME}'s own delivery endpoints, beside the OGC API on \`/ogc\`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects and the remote-layer proxy.`,
+    `${APP_NAME}'s own delivery endpoints, beside the OGC API on \`/ogc\`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy and the public catalogue.`,
     "",
     "Public layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
   ].join("\n"),
@@ -169,9 +178,14 @@ export const PUB_GROUP: DocGroup = {
       description: "Tiles of data rasters, with their values encoded in RGB.",
     },
     { name: "Files", description: "Published files: a redirect to a signed storage URL." },
+    {
+      name: "Catalogue",
+      description:
+        "The public catalogue of public maps and layers, while an admin has it on, and their thumbnails.",
+    },
   ],
   get routes(): RouteDoc[] {
-    return [healthDoc("/pub"), documentDoc("/pub"), ...pubDocs];
+    return [healthDoc("/pub"), documentDoc("/pub"), ...pubDocs, ...catalogueDocs];
   },
 };
 

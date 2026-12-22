@@ -4,6 +4,7 @@ import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
+import { Keywords } from "../catalogue/keywords.js";
 import { featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
@@ -39,6 +40,9 @@ const UpdateBody = z.strictObject({
   description: nullableText(5000),
   attribution: nullableText(1000),
   licence: nullableText(200),
+  // Catalogue metadata (D-122): no revision bump.
+  keywords: Keywords.optional(),
+  contact: nullableText(300),
   visibility: z.enum(["public", "private"]).optional(),
   minZoom: z.number().int().optional(),
   maxZoom: z.number().int().optional(),
@@ -101,9 +105,22 @@ const unknownLayer = (id: string) => errorJson("layer_not_found", `No layer with
 /** What the feature settings need from the data service (D-089, D-088). */
 export type FeatureSettingsData = Pick<DataService, "featureIdCandidates" | "timeCandidates">;
 
-/** The layer JSON: the row, with the feature id the data service uses (D-089). */
-export function layerJson<T extends Layer>(layer: T): T & { effectiveFeatureId: string | null } {
-  return { ...layer, effectiveFeatureId: featureIdOf(layer) ?? null };
+/**
+ * The layer JSON: the row, with the feature id the data service uses (D-089),
+ * and the thumbnail's URL in place of its id and type (D-123).
+ */
+export function layerJson<T extends Layer>(
+  layer: T,
+): Omit<T, "thumbnailId" | "thumbnailType"> & {
+  effectiveFeatureId: string | null;
+  thumbnailUrl: string | null;
+} {
+  const { thumbnailId, thumbnailType: _, ...rest } = layer;
+  return {
+    ...rest,
+    effectiveFeatureId: featureIdOf(layer) ?? null,
+    thumbnailUrl: thumbnailId ? `/pub/thumbnails/${thumbnailId}` : null,
+  };
 }
 
 /** A layer as every /api response holding one has it (D-111): `GET /api/layers/:id`. */
@@ -516,6 +533,8 @@ const layerRowShape = {
   description: z.string().nullable(),
   attribution: z.string().nullable(),
   licence: z.string().nullable(),
+  keywords: z.array(z.string()).meta({ description: "For search and the catalogue (D-122)." }),
+  contact: z.string().nullable().meta({ description: "Who to ask about the data (D-122)." }),
   extent: z.array(z.number()).nullable().meta({
     description:
       "[west, south, east, north] in WGS84. Null for a caller under a row rule: it covers every row (D-113).",
@@ -539,6 +558,10 @@ const layerShape = {
   ...layerRowShape,
   effectiveFeatureId: z.string().nullable().meta({
     description: "The column OGC API Features and the item API use as feature id; null: none.",
+  }),
+  thumbnailUrl: z.string().nullable().meta({
+    description:
+      "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the layer is public (D-123).",
   }),
   remote: z.union([RemoteSourceSchema, RemoteSourceSummarySchema]).optional().meta({
     description:
@@ -763,6 +786,7 @@ export const layerDocs: RouteDoc[] = [
       "- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).",
       "- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.",
       "- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.",
+      "- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.",
     ].join("\n"),
     auth: "admin",
     params: LAYER_ID,

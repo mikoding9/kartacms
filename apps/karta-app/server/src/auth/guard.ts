@@ -64,6 +64,8 @@ const OPEN_CHANGES = [
   route("PATCH", `/maps/${ID}`),
   route("DELETE", `/maps/${ID}`),
   route("POST", `/maps/${ID}/duplicate`),
+  // A map's thumbnail (D-123): the service checks the map as for an edit.
+  route("PUT", `/maps/${ID}/thumbnail`),
   // Exports (D-099, D-100): the service checks the layer and that an export is one's own.
   route("POST", `/layers/${ID}/exports`),
   route("POST", `/layers/${ID}/exports/estimate`),
@@ -78,7 +80,7 @@ const OPEN_CHANGES = [
  * and roles.
  */
 const ADMIN_READS = [
-  /^\/api\/(jobs|uploads|users|roles|sources)(\/|$)/,
+  /^\/api\/(jobs|uploads|users|roles|sources|settings)(\/|$)/,
   // The original upload (D-101) may hold attributes that were never registered.
   new RegExp(
     `^/api/layers/${ID}/(cache|builds|files|permissions|maps|attributes|feature-settings|upload)(/|$)`,
