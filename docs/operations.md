@@ -65,7 +65,7 @@ On a fresh machine, or to roll back on the same one:
    - marks jobs that were queued or running at backup time as failed ("Interrupted by a restore. Retry it."), since Hatchet starts without them. Retry them on the Jobs page;
    - copies the files into the storage prefix;
    - starts Hatchet and writes a new `HATCHET_CLIENT_TOKEN` to `.env`.
-5. Start kartaCMS: `docker compose --profile prod up -d`. The worker grants itself what it needs again and re-creates its schedules.
+5. Start kartaCMS: `docker compose --profile prod up -d`. The worker grants itself what it needs again and re-creates its schedules. Start it from a shell that has not exported `.env`: Compose takes a variable from the shell before `.env`, and would hand out the old token.
 
 The restore refuses:
 
