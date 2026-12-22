@@ -378,6 +378,23 @@ if [[ "$code" == 200 && -n "$version" && "$version" != None ]]; then
 else
   fail "health: /api/health (HTTP $code, version=${version:-?})"
 fi
+# Single sign-on (D-137): health names the provider, or says null. Off, starting
+# it is refused; on, it answers the provider's sign-in URL.
+sso="$(json '"off" if d.get("sso", 1) is None else (d["sso"]["name"] if isinstance(d.get("sso"), dict) else "missing")' || true)"
+code="$(req POST "$app/api/auth/sign-in/social" -H 'content-type: application/json' -H "Origin: $app" \
+  --data '{"provider":"oidc","callbackURL":"/","errorCallbackURL":"/login"}')"
+if [[ "$sso" == off ]]; then
+  if [[ "$code" =~ ^4 ]]; then
+    ok "sso: off in health, and starting it is refused ($code)"
+  else
+    fail "sso: off in health, but sign-in/social answered $(why "$code")"
+  fi
+elif [[ -n "$sso" && "$sso" != missing && "$code" == 200 ]] &&
+  [[ "$(json '"code_challenge=" in d.get("url","")' || true)" == true ]]; then
+  ok "sso: \"$sso\" in health, sign-in/social answers the provider's URL with PKCE"
+else
+  fail "sso: health sso=${sso:-?}, sign-in/social $(why "$code")"
+fi
 
 # --- 2b. The API reference (D-108 to D-110) ---------------------------------------
 # Both generated documents are public, OpenAPI 3.1, carry the release version and
