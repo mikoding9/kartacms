@@ -1,0 +1,24 @@
+/* The explore pages' styles: Tailwind, scanning the explore files only, so
+   neither the admin panel's nor the viewer's classes come along. Light only. */
+@import "tailwindcss" source(none);
+@import "../brand/theme.css";
+@source "./";
+
+html,
+body,
+#viewer {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--color-gray-900);
+  background: #ffffff;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The search box has its own clear button; hide the browser's. */
+input[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
+}

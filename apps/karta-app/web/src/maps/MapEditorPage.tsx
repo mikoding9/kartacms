@@ -3,9 +3,10 @@
  * basemap, initial view and details. Changes stay in a draft until Save, which
  * sends the whole draft with the revision it started from (D-069). Non-admins
  * edit their own maps without Share, and open other people's public maps
- * read-only (D-085).
+ * read-only (D-085). Each successful Save also takes a thumbnail of the canvas
+ * for the catalogue (D-123); that never holds up or fails the save.
  */
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LuCrosshair, LuMaximize, LuSave, LuShare2, LuUndo2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
@@ -13,6 +14,7 @@ import { ApiError, api } from "../api/client.ts";
 import type { Basemap, KartaMap, Layer, Style } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SelectField } from "../layers/shared.tsx";
+import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import {
   Alert,
   Badge,
@@ -23,6 +25,7 @@ import {
   TextArea,
   TextField,
 } from "../ui/index.tsx";
+import { KeywordsField } from "../ui/KeywordsField.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   basemapParam,
@@ -190,6 +193,30 @@ function MapEditor({
   const styleUrl = mapStyleUrl(saved.slug, basemapParam(draft, baseline, defaultBasemap?.id));
   const controllerRef = useRef<MapCanvasController | null>(null);
 
+  /** The thumbnail taken at the last save, shown until the page is left (an object URL). */
+  const [localThumbnail, setLocalThumbnail] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      if (localThumbnail) URL.revokeObjectURL(localThumbnail);
+    },
+    [localThumbnail],
+  );
+  const thumbnail =
+    localThumbnail ?? (saved.visibility === "public" ? (saved.thumbnailUrl ?? null) : null);
+
+  /** Uploads the picture taken at Save. Any failure only warns: the map is saved already. */
+  async function saveThumbnail(mapId: string, shot: Promise<Blob>) {
+    try {
+      const image = await shot;
+      const thumbnailUrl = await uploadThumbnail({ kind: "map", id: mapId }, image);
+      setSaved((current) => (current.id === mapId ? { ...current, thumbnailUrl } : current));
+      void globalMutate("/api/maps");
+      setLocalThumbnail(previewUrl(image));
+    } catch (error) {
+      console.warn("The map's thumbnail was not saved.", error);
+    }
+  }
+
   const update = (change: Partial<MapDraft>) => {
     setNotice(null);
     setDraft((current) => ({ ...current, ...change }));
@@ -200,6 +227,18 @@ function MapEditor({
     setSaveError(null);
     setSlugTaken(null);
     setNotice(null);
+    // Taken now, while the canvas shows the draft; sent only once the save succeeds.
+    const capture = controllerRef.current?.captureThumbnail;
+    let shot: Promise<Blob> | null = null;
+    if (typeof capture === "function") {
+      try {
+        shot = capture();
+        // Never an unhandled rejection when the save fails and the picture is dropped.
+        shot.catch(() => {});
+      } catch (error) {
+        console.warn("The map's thumbnail could not be taken.", error);
+      }
+    }
     try {
       const result = await api<{ map: KartaMap }>(`/api/maps/${saved.id}`, {
         method: "PUT",
@@ -210,6 +249,7 @@ function MapEditor({
       onSaved(result.map);
       void globalMutate("/api/maps");
       setNotice("Saved.");
+      if (shot) void saveThumbnail(result.map.id, shot);
     } catch (error) {
       if (error instanceof ApiError && error.code === "map_changed") setConflict("changed");
       else if (error instanceof ApiError && DELETED_MEANWHILE.has(error.code))
@@ -425,6 +465,30 @@ function MapEditor({
               error={errors.description}
               onChange={(event) => update({ description: event.target.value })}
             />
+            <KeywordsField
+              value={draft.keywords}
+              disabled={readOnly}
+              description="Help people find the map in the catalogue. Press Enter or type a comma after each."
+              onChange={(keywords) => update({ keywords })}
+            />
+            {(thumbnail || !readOnly) && (
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-gray-800">Thumbnail</p>
+                {thumbnail && (
+                  <img
+                    src={thumbnail}
+                    alt="Thumbnail of the map"
+                    className="aspect-[16/10] w-40 rounded-md border border-gray-200 object-cover"
+                  />
+                )}
+                {!readOnly && (
+                  <p className="text-xs text-gray-500">
+                    Taken from the map each time you save. The catalogue shows it while the map is
+                    public.
+                  </p>
+                )}
+              </div>
+            )}
           </section>
         </fieldset>
       </aside>

@@ -24,6 +24,7 @@ import { MapEditorPage } from "./maps/MapEditorPage.tsx";
 import { MapsHomePage } from "./maps/MapsHomePage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { BasemapsPage } from "./settings/BasemapsPage.tsx";
+import { CataloguePage } from "./settings/CataloguePage.tsx";
 import { ThemeSync } from "./theme/theme.ts";
 import { Spinner } from "./ui/index.tsx";
 
@@ -146,6 +147,11 @@ export function App() {
                 <Route path="/settings/basemaps">
                   <AdminOnly>
                     <BasemapsPage />
+                  </AdminOnly>
+                </Route>
+                <Route path="/settings/catalogue">
+                  <AdminOnly>
+                    <CataloguePage />
                   </AdminOnly>
                 </Route>
                 <Route component={NotFoundPage} />

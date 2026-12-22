@@ -17,6 +17,8 @@
  *   just created may not be in the server's catalog cache yet), then an error.
  *   Tile 401 on a karta source: new token and reload those sources, at most
  *   once per 30 s.
+ * - `captureThumbnail` copies one frame inside its `render` event (map/thumbnail.ts),
+ *   so the map does not need `preserveDrawingBuffer`.
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
@@ -33,6 +35,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { MapView, StyleLayer } from "../api/types.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
+import { captureMap } from "../map/thumbnail.ts";
 import { clearTileToken, currentTileToken, getTileToken, useTileToken } from "../map/tileToken.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { Alert, Spinner } from "../ui/index.tsx";
@@ -58,6 +61,8 @@ export interface MapCanvasController {
   getView(): MapView | null;
   /** Fit the camera to an extent (west, south, east, north). */
   fitExtent(extent: Extent): void;
+  /** A thumbnail of what the map shows now (D-123); rejects before the map is ready. */
+  captureThumbnail(): Promise<Blob>;
 }
 
 type Status =
@@ -274,6 +279,8 @@ export function MapCanvas({
         },
         fitExtent: (extent) =>
           map.fitBounds(extent as unknown as LngLatBoundsLike, { padding: 40, maxZoom: 14 }),
+        captureThumbnail: () =>
+          state.styleLoaded ? captureMap(map) : Promise.reject(new Error("The map is not ready.")),
       };
     }
 

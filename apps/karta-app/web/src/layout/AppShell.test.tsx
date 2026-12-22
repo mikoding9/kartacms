@@ -157,7 +157,7 @@ describe("AppShell", () => {
     );
   });
 
-  it("puts Account under Settings, after Basemaps, for admins", async () => {
+  it("puts Account under Settings, after Basemaps and Catalogue, for admins", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/account", app);
     const nav = await screen.findByRole("navigation", { name: "Main" });
@@ -166,7 +166,7 @@ describe("AppShell", () => {
       within(settings)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Basemaps", "Account"]);
+    ).toEqual(["Basemaps", "Catalogue", "Account"]);
   });
 
   it("gives other users a Settings section with Account only", async () => {

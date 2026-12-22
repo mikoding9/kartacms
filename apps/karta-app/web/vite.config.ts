@@ -3,19 +3,23 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { type Connect, defineConfig, type Plugin } from "vite";
 import { APP_NAME } from "./src/brand/name.ts";
+import { isExplorePath } from "./src/explore/paths.ts";
 
 // The Hono dev server runs on the host; Vite forwards the three route prefixes to it.
 // Storage is never proxied: a signed URL includes the host in its signature.
 const target = `http://127.0.0.1:${process.env.KARTA_PORT ?? 3000}`;
 
-/** A viewer route: /m or /m/… without a file extension (as karta-app's src/spa.ts serves it). */
+/**
+ * A viewer-page route without a file extension (as karta-app's src/spa.ts
+ * serves it): /m or /m/… (D-073), and /explore or /explore/… (D-122).
+ */
 export const isViewerPath = (path: string) =>
-  /^\/m(\/|$)/.test(path) && !/\/[^/]*\.[^/]*$/.test(path);
+  (/^\/m(\/|$)/.test(path) || isExplorePath(path)) && !/\/[^/]*\.[^/]*$/.test(path);
 
 /**
- * Serves viewer.html for /m/* on the Vite dev and preview servers, as karta-app
- * does in production (D-073). The query string is kept; the fragment never
- * reaches a server.
+ * Serves viewer.html for /m/* and /explore* on the Vite dev and preview
+ * servers, as karta-app does in production (D-073, D-122). The query string is
+ * kept; the fragment never reaches a server.
  */
 function viewerRoutes(): Plugin {
   const rewrite: Connect.NextHandleFunction = (req, _res, next) => {
@@ -71,6 +75,9 @@ export default defineConfig({
       "/api": target,
       "/ogc": target,
       "/pub": target,
+      // The root files follow the catalogue setting (D-124).
+      "/robots.txt": target,
+      "/sitemap.xml": target,
     },
   },
 });

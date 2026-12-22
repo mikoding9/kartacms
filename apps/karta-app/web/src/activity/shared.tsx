@@ -158,9 +158,11 @@ export function cleanupResultText(result: Job["result"]): string | null {
   if (!result || typeof result.deleted_builds !== "number") return null;
   const orphans = result.deleted_orphans ?? 0;
   const tables = result.dropped_tables ?? 0;
+  const thumbnails = result.deleted_thumbnails ?? 0;
   return (
     `Deleted ${plural(result.deleted_builds, "build", "builds")} and ` +
     `${plural(orphans, "orphaned file", "orphaned files")} (${formatBytes(result.bytes ?? 0)})` +
+    (thumbnails > 0 ? `, ${plural(thumbnails, "unused thumbnail", "unused thumbnails")}` : "") +
     (tables > 0 ? `, and dropped ${plural(tables, "replaced table", "replaced tables")}` : "")
   );
 }

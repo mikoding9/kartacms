@@ -16,8 +16,20 @@ vi.mock("../auth/RequireSession.tsx", () => ({
     isAdmin: user.isAdmin,
   }),
 }));
+const preview = vi.hoisted(() => ({
+  capture: (async () => new Blob()) as () => Promise<Blob>,
+}));
 vi.mock("../map/LayerMap.tsx", () => ({
-  LayerMap: ({ slug }: { slug: string }) => <div data-testid="layer-map">map {slug}</div>,
+  LayerMap: ({
+    slug,
+    captureRef,
+  }: {
+    slug: string;
+    captureRef?: { current: (() => Promise<Blob>) | null };
+  }) => {
+    if (captureRef) captureRef.current = () => preview.capture();
+    return <div data-testid="layer-map">map {slug}</div>;
+  },
 }));
 
 const layer = makeLayer();
@@ -28,6 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function section(name: string): HTMLElement {
@@ -144,6 +157,68 @@ describe("LayerDetailPage", () => {
     expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
       { attribution: "© Survey" },
     ]);
+  });
+
+  it("saves keywords and the contact (D-122)", async () => {
+    const { calls } = renderDetail({ [`PATCH ${PATH}`]: patched({}) });
+    await screen.findByRole("heading", { name: "Country borders" });
+    const details = within(section("Details"));
+    await userEvent.type(details.getByLabelText("Keywords"), "borders{Enter}Admin, borders,");
+    await userEvent.type(details.getByLabelText("Contact"), "gis@example.org");
+    await userEvent.click(details.getByRole("button", { name: "Save" }));
+    expect(await details.findByText("Saved")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+      { contact: "gis@example.org", keywords: ["borders", "Admin"] },
+    ]);
+    const chips = within(details.getByRole("list", { name: "Keywords added" }));
+    expect(chips.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "borders",
+      "Admin",
+    ]);
+  });
+
+  it("saves the preview as the thumbnail (D-123)", async () => {
+    const image = new Blob(["png"], { type: "image/png" });
+    preview.capture = async () => image;
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:layer-thumb");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const { calls } = renderDetail({
+      [`PUT ${PATH}/thumbnail`]: { body: { thumbnailUrl: "/pub/thumbnails/t-9" } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(
+      screen.getByText("The catalogue shows it once the layer is public."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Use this view as the thumbnail" }));
+    expect(await screen.findByText("Thumbnail saved")).toBeInTheDocument();
+    const upload = calls.find((call) => call.path === `${PATH}/thumbnail`);
+    expect(upload?.method).toBe("PUT");
+    expect(upload?.body).toBe(image);
+    expect(screen.getByRole("img", { name: "Thumbnail of the layer" })).toHaveAttribute(
+      "src",
+      "blob:layer-thumb",
+    );
+  });
+
+  it("shows a public layer's current thumbnail, and why a capture failed", async () => {
+    preview.capture = async () => {
+      throw new DOMException("Tainted canvases may not be exported.", "SecurityError");
+    };
+    const { calls } = renderDetail({
+      [`GET ${PATH}`]: {
+        body: { layer: { ...layer, visibility: "public", thumbnailUrl: "/pub/thumbnails/t-1" } },
+      },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.getByRole("img", { name: "Thumbnail of the layer" })).toHaveAttribute(
+      "src",
+      "/pub/thumbnails/t-1",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Use this view as the thumbnail" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The basemap does not allow taking a picture of the map.",
+    );
+    expect(calls.some((call) => call.path.endsWith("/thumbnail"))).toBe(false);
   });
 
   it("shows a server error when saving fails", async () => {

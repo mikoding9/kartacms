@@ -1,9 +1,10 @@
-import { type FormEvent, lazy, type ReactNode, Suspense, useState } from "react";
+import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import {
   LuCheck,
   LuCopy,
   LuDownload,
   LuHammer,
+  LuImage,
   LuMap,
   LuRefreshCw,
   LuTrash2,
@@ -24,6 +25,7 @@ import type {
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { layerExportable } from "../exports/formats.ts";
+import { captureErrorMessage, previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import { RasterFileSection, RasterProcessingSection } from "../raster/RasterSections.tsx";
@@ -53,6 +55,7 @@ import {
   TextArea,
   TextField,
 } from "../ui/index.tsx";
+import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
 import {
   Card,
   cx,
@@ -225,9 +228,15 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
 function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const remote = isRemote(layer);
   const raster = isUploadedRaster(layer);
+  const captureRef = useRef<(() => Promise<Blob>) | null>(null);
   return (
     <div>
-      <div className="mb-6 h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-surface">
+      <div
+        className={cx(
+          "h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-surface",
+          isAdmin ? "mb-2" : "mb-6",
+        )}
+      >
         <Suspense
           fallback={
             <div className="flex h-full items-center justify-center">
@@ -238,9 +247,13 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <LayerMap
             slug={layer.slug}
             valueEncoding={isDataRaster(layer) ? (layer.build?.encoding ?? undefined) : undefined}
+            captureRef={captureRef}
           />
         </Suspense>
       </div>
+      {isAdmin && (
+        <ThumbnailBar key={`thumbnail-${layer.id}`} layer={layer} captureRef={captureRef} />
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-6">
           <DetailsSection key={`details-${layer.id}`} layer={layer} isAdmin={isAdmin} />
@@ -588,6 +601,79 @@ function SaveStatus({ saved, error }: { saved: boolean; error: string | null }) 
   return null;
 }
 
+/**
+ * Under the preview (admins): "Use this view as the thumbnail" takes a picture of
+ * the preview and uploads it (D-123). The current thumbnail shows beside it while
+ * the layer is public (the route serves only public items), and the new one right
+ * after it is taken.
+ */
+function ThumbnailBar({
+  layer,
+  captureRef,
+}: {
+  layer: Layer;
+  captureRef: { current: (() => Promise<Blob>) | null };
+}) {
+  const storeLayer = useStoreLayer();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [local, setLocal] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      if (local) URL.revokeObjectURL(local);
+    },
+    [local],
+  );
+  const shown = local ?? (layer.visibility === "public" ? (layer.thumbnailUrl ?? null) : null);
+
+  async function take() {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const capture = captureRef.current;
+      if (!capture) throw new Error("The map is not ready.");
+      const image = await capture();
+      const thumbnailUrl = await uploadThumbnail({ kind: "layer", id: layer.id }, image);
+      await storeLayer({ ...layer, thumbnailUrl });
+      setLocal(previewUrl(image));
+      setStatus({ tone: "success", text: "Thumbnail saved" });
+    } catch (error) {
+      setStatus({ tone: "error", text: captureErrorMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3">
+      {shown && (
+        <img
+          src={shown}
+          alt="Thumbnail of the layer"
+          className="aspect-[16/10] w-24 rounded-md border border-gray-200 object-cover"
+        />
+      )}
+      <Button className="px-2 py-1 text-xs" busy={busy} onClick={take}>
+        {!busy && <LuImage className="size-3.5" aria-hidden />}
+        Use this view as the thumbnail
+      </Button>
+      {status?.tone === "success" && (
+        <p role="status" className="flex items-center gap-1 text-sm text-green-700">
+          <LuCheck className="size-4" aria-hidden /> {status.text}
+        </p>
+      )}
+      {status?.tone === "error" && (
+        <p role="alert" className="text-sm text-red-600">
+          {status.text}
+        </p>
+      )}
+      {!status && layer.visibility !== "public" && (
+        <p className="text-xs text-gray-500">The catalogue shows it once the layer is public.</p>
+      )}
+    </div>
+  );
+}
+
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
 
 function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
@@ -597,7 +683,9 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     description: layer.description ?? "",
     attribution: layer.attribution ?? "",
     licence: layer.licence ?? "",
+    contact: layer.contact ?? "",
   });
+  const [keywords, setKeywords] = useState<string[]>(layer.keywords ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | undefined>();
@@ -610,6 +698,8 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   if (optional(form.attribution) !== layer.attribution)
     changes.attribution = optional(form.attribution);
   if (optional(form.licence) !== layer.licence) changes.licence = optional(form.licence);
+  if (optional(form.contact) !== (layer.contact ?? null)) changes.contact = optional(form.contact);
+  if (!sameKeywords(keywords, layer.keywords ?? [])) changes.keywords = keywords;
   const dirty = Object.keys(changes).length > 0;
 
   const set = (field: keyof typeof form) => (event: { target: { value: string } }) => {
@@ -624,6 +714,10 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
       setTitleError("Enter a title.");
       return;
     }
+    if (changes.contact && changes.contact.length > 300) {
+      setError("The contact has at most 300 characters.");
+      return;
+    }
     setBusy(true);
     setError(null);
     setTitleError(undefined);
@@ -634,7 +728,9 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
         description: updated.description ?? "",
         attribution: updated.attribution ?? "",
         licence: updated.licence ?? "",
+        contact: updated.contact ?? "",
       });
+      setKeywords(updated.keywords ?? []);
       setSaved(true);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "invalid_title") {
@@ -648,7 +744,10 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   }
 
   return (
-    <Card title="Details" description="Shown in the OGC collection metadata and in map legends.">
+    <Card
+      title="Details"
+      description="Shown in the OGC collection metadata, in map legends and in the catalogue."
+    >
       <form className="space-y-4" onSubmit={save} noValidate>
         <TextField
           label="Title"
@@ -675,6 +774,23 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
           description="e.g. CC BY 4.0"
           value={form.licence}
           onChange={set("licence")}
+          disabled={!isAdmin}
+        />
+        <KeywordsField
+          value={keywords}
+          disabled={!isAdmin}
+          description="Help people find the layer in the catalogue. Press Enter or type a comma after each."
+          onChange={(next) => {
+            setSaved(false);
+            setKeywords(next);
+          }}
+        />
+        <TextField
+          label="Contact"
+          description="Who to ask about the data, e.g. a team or an email address."
+          value={form.contact}
+          maxLength={300}
+          onChange={set("contact")}
           disabled={!isAdmin}
         />
         <SaveStatus saved={saved} error={error} />

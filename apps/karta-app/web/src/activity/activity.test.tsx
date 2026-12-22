@@ -101,6 +101,9 @@ describe("jobsRefreshInterval", () => {
     expect(
       cleanupResultText({ deleted_builds: 0, deleted_orphans: 0, bytes: 0, dropped_tables: 2 }),
     ).toBe("Deleted 0 builds and 0 orphaned files (0 B), and dropped 2 replaced tables");
+    expect(
+      cleanupResultText({ deleted_builds: 1, deleted_orphans: 0, bytes: 0, deleted_thumbnails: 3 }),
+    ).toBe("Deleted 1 build and 0 orphaned files (0 B), 3 unused thumbnails");
     expect(cleanupResultText({ deleted: 3 })).toBeNull();
   });
 
