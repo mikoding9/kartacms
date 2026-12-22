@@ -8086,6 +8086,31 @@
                             ],
                             "description": "Who made the map; null once they are deleted."
                           },
+                          "roles": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "grants": {
+                                  "type": "boolean",
+                                  "description": "An admin shared it: the role reads the map's layers it has no permission on, whole, through the map. An owner's share grants nothing."
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "grants"
+                              ]
+                            },
+                            "description": "The roles the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own role."
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -8096,7 +8121,7 @@
                           },
                           "canEdit": {
                             "type": "boolean",
-                            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113)."
+                            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113) and no share an admin made (D-133)."
                           },
                           "layerCount": {
                             "type": "integer",
@@ -8125,6 +8150,7 @@
                           "view",
                           "revision",
                           "owner",
+                          "roles",
                           "createdAt",
                           "updatedAt",
                           "canEdit",
@@ -9064,6 +9090,341 @@
           },
           "404": {
             "description": "`map_not_found`: No such map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/maps/{id}/roles": {
+      "get": {
+        "operationId": "listMapRoleChoices",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "List the roles a map can be shared with",
+        "description": "Every non-admin role, whether the map is shared with it (and whether that share grants), and the map's layers the role can't read on its own (D-133). An owner can share only with roles whose `unreadable` is empty. Admins and the map's owner.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The roles, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "shared": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "grants": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "grants"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "unreadable": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "title": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "title"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "shared",
+                          "unreadable"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "roles"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/maps/{id}/roles/{roleId}": {
+      "put": {
+        "operationId": "shareMapWithRole",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Share a map with a role",
+        "description": "Members of the role then see the map and open it read-only (D-133). Through the map they read each layer as their role's permission allows, row rules included. An admin's share also lets them read, whole, the layers the role has no permission on: it is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a role that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "roleId",
+            "in": "path",
+            "required": true,
+            "description": "The role's id; not an admin role.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "grantLayers": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "map": {
+                      "$ref": "#/components/schemas/Map"
+                    }
+                  },
+                  "required": [
+                    "map"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`admin_role`: The role is an admin role: admins read every map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`role_not_found`: No such role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`share_grants_layers`: An admin's share would let the role read `layers` it can't read now, and `grantLayers` is not true.\n\n`role_cannot_read`: A non-admin owner shares with a role that can't read `layers` on the map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "unshareMapWithRole",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Stop sharing a map with a role",
+        "description": "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the role doesn't have changes nothing.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "roleId",
+            "in": "path",
+            "required": true,
+            "description": "The role's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "map": {
+                      "$ref": "#/components/schemas/Map"
+                    }
+                  },
+                  "required": [
+                    "map"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).",
             "content": {
               "application/json": {
                 "schema": {
@@ -14642,6 +15003,31 @@
             ],
             "description": "Who made the map; null once they are deleted."
           },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "grants": {
+                  "type": "boolean",
+                  "description": "An admin shared it: the role reads the map's layers it has no permission on, whole, through the map. An owner's share grants nothing."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "grants"
+              ]
+            },
+            "description": "The roles the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own role."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -14652,7 +15038,7 @@
           },
           "canEdit": {
             "type": "boolean",
-            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113)."
+            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113) and no share an admin made (D-133)."
           },
           "layers": {
             "type": "array",
@@ -14675,6 +15061,7 @@
           "view",
           "revision",
           "owner",
+          "roles",
           "createdAt",
           "updatedAt",
           "canEdit",

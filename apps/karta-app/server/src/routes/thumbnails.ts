@@ -39,7 +39,12 @@ export function thumbnailRoutes(
   const actorOf = (user: CurrentUser): MapActor | undefined =>
     user.isAdmin
       ? undefined
-      : { id: user.id, isAdmin: false, unreadable: (ids) => unreadable(user, ids) };
+      : {
+          id: user.id,
+          isAdmin: false,
+          roleId: user.roleId,
+          unreadable: (ids) => unreadable(user, ids),
+        };
 
   routes.put("/layers/:id/thumbnail", limit, async (c) => {
     const bytes = new Uint8Array(await c.req.arrayBuffer());

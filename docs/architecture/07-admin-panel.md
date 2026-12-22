@@ -135,11 +135,12 @@ Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps
 
 - **Map editor › Share** opens a dialog with four parts. It uses the saved map: if the slug was changed in the draft but not saved, the dialog uses the saved slug and says so.
   - **Visibility**: private or public. It is sent at once with `POST /api/maps/:id/visibility`, apart from the draft and Save. Making a map public first lists its private layers, which become readable through the map at every zoom and over their whole extent, and asks to confirm. Making it private does not ask.
-  - **Link**: the viewer address `<origin>/m/<slug>`, with Copy. For a private map it works only with a key.
+  - **Roles** (D-133), first: a checkbox per non-admin role, with what it reads. Checking a role shares the map with it at once (`PUT /api/maps/:id/roles/:roleId`). When the role can't read some of the map's layers, an admin confirms in a dialog that lists them, since the role then reads them whole through the map; a non-admin owner sees those roles disabled with the reason. Unchecking stops the share. A non-admin owner opens Share too, and sees only Roles and Link.
+  - **Link**: the viewer address `<origin>/m/<slug>`, with Copy. For a private map it works with a key, or for a signed-in member of a role it is shared with.
   - **Keys for this map**: name, prefix, status and expiry. New key asks for a name and an expiry (never, 30 days, 90 days, 1 year, or a date, which ends at the end of that day). The full key is shown once, with the key link `<origin>/m/<slug>#key=<key>`; closing the dialog or Done forgets it. Revoke asks first and says that a key stops working within about 5 minutes at worst, usually within seconds.
   - **Embed**: an `<iframe>` snippet for `<origin>/m/<slug>?embed=1`, for public maps. Right after a key is created, the snippet uses the key link instead.
   - Copy uses the Clipboard API. Where it is missing or refused, the text is selected so it can be copied by hand.
-- **Maps home**: a card shows "Public", or "Shared · N keys" for a private map with active keys.
+- **Maps home**: a card shows "Public", or for a private map what it is shared with: "Shared with Planning" (up to two roles by name, then "Shared with N roles") and "N keys", or "Shared · N keys" with keys alone. Members of a role see the maps shared with it, read-only.
 - **Access › API keys** (`/access/api-keys`, admins only): every key, newest first, with its kind, map (a link) or owner, prefix, status, creation date and expiry. Filters for kind and status show active keys by default.
   - New personal key asks for a name and an expiry, then shows the key once with how to use it in QGIS: the `/ogc` address and the header `Authorization: Bearer <key>`, or `?api_key=` where a client cannot set headers.
   - A personal key whose owner was deleted is marked as reading nothing. Revoke works as in the Share dialog.

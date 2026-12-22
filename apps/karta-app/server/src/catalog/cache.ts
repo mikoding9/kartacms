@@ -115,6 +115,11 @@ export interface CachedMap {
   /** The user who made it; null once that user is deleted (D-085). */
   ownerId: string | null;
   layers: readonly CachedMapLayer[];
+  /**
+   * The roles it is shared with (D-133): role id → `grants`, true when an admin
+   * shared it, so the role reads the map's layers it has no permission on.
+   */
+  roles: ReadonlyMap<string, boolean>;
 }
 
 /**
@@ -422,7 +427,24 @@ export async function loadCatalog(
     list.push(ml);
     layersOfMap.set(mapId, list);
   }
-  const maps: CachedMap[] = mapRows.map((m) => ({ ...m, layers: layersOfMap.get(m.id) ?? [] }));
+  const roleRows = await db
+    .select({
+      mapId: schema.mapRoles.mapId,
+      roleId: schema.mapRoles.roleId,
+      grants: schema.mapRoles.grants,
+    })
+    .from(schema.mapRoles);
+  const rolesOfMap = new Map<string, Map<string, boolean>>();
+  for (const r of roleRows) {
+    const roles = rolesOfMap.get(r.mapId) ?? new Map<string, boolean>();
+    roles.set(r.roleId, r.grants);
+    rolesOfMap.set(r.mapId, roles);
+  }
+  const maps: CachedMap[] = mapRows.map((m) => ({
+    ...m,
+    layers: layersOfMap.get(m.id) ?? [],
+    roles: rolesOfMap.get(m.id) ?? new Map(),
+  }));
   const keyRows = await db
     .select({
       id: schema.apiKeys.id,

@@ -13,7 +13,7 @@ import { apiErrorResponse } from "../errors.js";
 import type { ExportService } from "../exports/service.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
-import { unreadableLayers } from "../maps/readable.js";
+import { roleUnreadableLayers, unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
@@ -173,7 +173,14 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", thumbnailRoutes(deps.thumbnails, unreadableLayers(deps.catalog, deps.now)));
   api.route("/", layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote));
   api.route("/", styleRoutes(deps.styles, present));
-  api.route("/", mapRoutes(deps.maps, unreadableLayers(deps.catalog, deps.now)));
+  api.route(
+    "/",
+    mapRoutes(
+      deps.maps,
+      unreadableLayers(deps.catalog, deps.now),
+      roleUnreadableLayers(deps.catalog, deps.now),
+    ),
+  );
   api.route("/", apiKeyRoutes(deps.apiKeys));
   api.route("/", basemapRoutes(deps.basemaps));
   api.route("/", assetRoutes(deps.spriteSets, deps.fonts));

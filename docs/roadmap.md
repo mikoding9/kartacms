@@ -204,6 +204,15 @@ People with the `write` permission fix and maintain the data of upload layers in
 5. Permissions: "Can edit" per role; Edit history on Layer detail.
 6. The prod smoke test edits an attribute and reads it back from the feature and the tile.
 
+## Milestone 22b: share maps with roles
+
+A map can be shared with roles, so a team opens it with their own accounts (D-133).
+
+1. `karta.map_roles`, in the catalog cache; the tile path, features and the viewer honour it through `?map=`.
+2. API: share with a role and stop sharing; an admin's share that grants layers asks first; a non-admin shares only with roles that read every layer.
+3. Share dialog: a Roles section; the maps list shows maps shared with the user's role; the viewer opens a private shared map with the session.
+4. The prod smoke shares a map with the smoke role and reads it as that user.
+
 ## Milestone 22a: refresh a registered table's columns
 
 Refresh reads a table's columns again, so a column the owner adds later reaches the layer (D-132).

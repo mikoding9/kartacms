@@ -14,6 +14,9 @@
  *   and deletes only their own private maps with no active map key (D-113),
  *   with layers their role can read. Without an actor, or with an admin,
  *   every map.
+ * - A map can be shared with non-admin roles (D-133), which then read it. An
+ *   admin's share grants the map's layers, so like a map key it leaves the
+ *   map to admins; an owner shares only with roles that read every layer.
  * - Map keys and owner edits are ordered by the map row: a save locks it
  *   `FOR UPDATE` and then counts the active keys; creating a map key locks it
  *   `FOR SHARE` in the insert's transaction. So a key is either committed
@@ -58,6 +61,24 @@ export interface MapLayerJson extends MapLayerInput {
   styleName: string | null;
 }
 
+/** A role a map is shared with (D-133). */
+export interface MapRoleJson {
+  id: string;
+  name: string;
+  /** An admin shared it: the role reads the map's layers it has no permission on. */
+  grants: boolean;
+}
+
+/** A role the map may be shared with, for the Share dialog (D-133). */
+export interface MapRoleChoice {
+  id: string;
+  name: string;
+  /** Null: not shared with it; else whether the share grants (an admin made it). */
+  shared: { grants: boolean } | null;
+  /** The map's layers the role can't read on its own, in map order. */
+  unreadable: { id: string; title: string }[];
+}
+
 export interface MapSummaryJson {
   id: string;
   slug: string;
@@ -76,6 +97,8 @@ export interface MapSummaryJson {
   revision: number;
   /** Null once the owner is deleted (D-082). */
   owner: { id: string; name: string } | null;
+  /** The roles it is shared with, by name (D-133). */
+  roles: MapRoleJson[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -121,24 +144,38 @@ export type MapVisibility = "public" | "private";
 export interface MapActor {
   id: string;
   isAdmin: boolean;
+  /** Maps shared with this role are readable (D-133); null: none. */
+  roleId: string | null;
   /** Of the given layers, those the actor's role cannot read. */
   unreadable(layerIds: readonly string[]): Promise<string[]>;
 }
 
 /**
  * Whether the actor may edit or delete the map: an admin, or the owner of a
- * private map (D-085) that has no active map key (D-113). A key an admin made
- * exposes the map's layers, so its owner may no longer change them.
+ * private map (D-085) that has no active map key (D-113) and no share an admin
+ * made (D-133). Both expose the map's layers, so its owner may no longer
+ * change them.
  */
 export function canEditMap(
-  map: { ownerId: string | null; visibility: MapVisibility; activeKeyCount: number },
+  map: {
+    ownerId: string | null;
+    visibility: MapVisibility;
+    activeKeyCount: number;
+    adminShared?: boolean | undefined;
+  },
   actor: Pick<MapActor, "id" | "isAdmin">,
 ): boolean {
   return (
     actor.isAdmin ||
-    (map.ownerId === actor.id && map.visibility === "private" && map.activeKeyCount === 0)
+    (map.ownerId === actor.id &&
+      map.visibility === "private" &&
+      map.activeKeyCount === 0 &&
+      !map.adminShared)
   );
 }
+
+/** Of the given layers, those the role cannot read (D-133). */
+export type RoleUnreadable = (roleId: string, layerIds: readonly string[]) => Promise<string[]>;
 
 export interface MapService {
   list(actor?: MapActor): Promise<MapListItem[]>;
@@ -152,6 +189,29 @@ export interface MapService {
     ownerId: string | null,
     actor?: MapActor,
   ): Promise<MapJson>;
+  /**
+   * Shares the map with a non-admin role (D-133); not part of the draft, no
+   * revision bump. An admin's share grants the layers the role can't read,
+   * only with `grantLayers`; an owner's needs a role that reads them all.
+   */
+  shareWithRole(
+    id: string,
+    roleId: string,
+    options: { grantLayers?: boolean | undefined; userId?: string | null | undefined },
+    roleUnreadable: RoleUnreadable,
+    actor?: MapActor,
+  ): Promise<MapJson>;
+  /**
+   * Every non-admin role, whether the map is shared with it, and the map's
+   * layers it can't read (D-133): for the Share dialog. Admins and the owner.
+   */
+  roleChoices(
+    id: string,
+    roleUnreadable: RoleUnreadable,
+    actor?: MapActor,
+  ): Promise<MapRoleChoice[]>;
+  /** Stops sharing with the role: an admin, or the map's owner. Narrows only. */
+  unshareRole(id: string, roleId: string, actor?: MapActor): Promise<MapJson>;
   /** Public or private (D-071). Not part of the editor's draft: no revision bump. */
   setVisibility(id: string, visibility: MapVisibility): Promise<MapJson>;
   remove(id: string, actor?: MapActor): Promise<void>;
@@ -180,6 +240,12 @@ const keyedMap = () =>
     403,
     "admin_required",
     "Only admins change this map: an admin made a map key for this map.",
+  );
+const adminShared = () =>
+  new ApiError(
+    403,
+    "admin_required",
+    "Only admins change this map: an admin shared it with roles.",
   );
 const slugTaken = (slug: string) =>
   new ApiError(409, "map_slug_taken", `Another map already uses the slug "${slug}".`);
@@ -252,6 +318,12 @@ export function createMapService(db: Db): MapService {
         revision: schema.maps.revision,
         ownerId: schema.users.id,
         ownerName: schema.users.name,
+        roles: sql<MapRoleJson[]>`coalesce((
+          select json_agg(json_build_object('id', r.id, 'name', r.name, 'grants', mr.grants)
+            order by r.name, r.id)
+          from ${schema.mapRoles} mr join ${schema.roles} r on r.id = mr.role_id
+          where mr.map_id = ${schema.maps.id}
+        ), '[]'::json)`,
         createdAt: schema.maps.createdAt,
         updatedAt: schema.maps.updatedAt,
       })
@@ -271,10 +343,30 @@ export function createMapService(db: Db): MapService {
     };
   }
 
-  /** A non-admin reads their own maps and public ones (D-085). */
+  /** Whether the map is shared with the role (D-133). */
+  function sharedWith(mapId: SQL | typeof schema.maps.id, roleId: string): SQL {
+    return sql`exists (select 1 from ${schema.mapRoles} mr
+      where mr.map_id = ${mapId} and mr.role_id = ${roleId}::uuid)`;
+  }
+
+  /** A non-admin reads their own maps, public ones and those shared with their role (D-085, D-133). */
   function readableBy(actor: MapActor | undefined): SQL | undefined {
     if (!actor || actor.isAdmin) return undefined;
-    return or(eq(schema.maps.ownerId, actor.id), eq(schema.maps.visibility, "public"));
+    return or(
+      eq(schema.maps.ownerId, actor.id),
+      eq(schema.maps.visibility, "public"),
+      ...(actor.roleId ? [sharedWith(schema.maps.id, actor.roleId)] : []),
+    );
+  }
+
+  /** Whether the actor reads the map without owning it: public or shared with their role. */
+  async function readsWithoutOwning(tx: Tx, row: MapRow, actor: MapActor): Promise<boolean> {
+    if (row.visibility === "public") return true;
+    if (!actor.roleId) return false;
+    const shared = await tx.execute<{ shared: boolean }>(
+      sql`select ${sharedWith(sql`${row.id}::uuid`, actor.roleId)} as shared`,
+    );
+    return shared.rows[0]?.shared === true;
   }
 
   /**
@@ -284,12 +376,18 @@ export function createMapService(db: Db): MapService {
    */
   async function checkEditable(tx: Tx, row: MapRow, actor: MapActor | undefined): Promise<void> {
     if (!actor || actor.isAdmin) return;
-    if (row.ownerId !== actor.id && row.visibility !== "public") throw mapNotFound(row.id);
-    if (row.ownerId !== actor.id || row.visibility !== "private") throw adminRequired();
-    const keys = await tx.execute<{ n: number }>(
-      sql`select ${activeKeys(sql`${row.id}::uuid`)} as n`,
+    if (row.ownerId !== actor.id) {
+      throw (await readsWithoutOwning(tx, row, actor)) ? adminRequired() : mapNotFound(row.id);
+    }
+    if (row.visibility !== "private") throw adminRequired();
+    const counts = await tx.execute<{ keys: number; shares: number }>(
+      sql`select ${activeKeys(sql`${row.id}::uuid`)} as keys,
+        (select count(*)::int from ${schema.mapRoles} mr
+          where mr.map_id = ${row.id}::uuid and mr.grants) as shares`,
     );
-    if (!canEditMap({ ...row, activeKeyCount: keys.rows[0]?.n ?? 0 }, actor)) throw keyedMap();
+    const { keys = 0, shares = 0 } = counts.rows[0] ?? {};
+    if (keys > 0) throw keyedMap();
+    if (shares > 0) throw adminShared();
   }
 
   /**
@@ -629,6 +727,121 @@ export function createMapService(db: Db): MapService {
         })),
         actor,
       );
+    },
+
+    async shareWithRole(id, roleId, options, roleUnreadable, actor) {
+      return db.transaction(async (tx) => {
+        const row = await lockMap(tx, id);
+        await checkEditable(tx, row, actor);
+        const role = UUID.test(roleId)
+          ? (
+              await tx
+                .select({ id: schema.roles.id, isAdmin: schema.roles.isAdmin })
+                .from(schema.roles)
+                .where(eq(schema.roles.id, roleId))
+            )[0]
+          : undefined;
+        if (!role) throw new ApiError(404, "role_not_found", `No role with id ${roleId}.`);
+        if (role.isAdmin) {
+          throw new ApiError(
+            400,
+            "admin_role",
+            "Admins already read every map: choose another role.",
+          );
+        }
+        const layers = await tx
+          .select({ id: schema.layers.id, title: schema.layers.title })
+          .from(schema.mapLayers)
+          .innerJoin(schema.layers, eq(schema.layers.id, schema.mapLayers.layerId))
+          .where(eq(schema.mapLayers.mapId, id))
+          .orderBy(asc(schema.mapLayers.position));
+        const unreadable = new Set(
+          await roleUnreadable(
+            roleId,
+            layers.map((l) => l.id),
+          ),
+        );
+        const ungranted = layers.filter((l) => unreadable.has(l.id));
+        const grants = !actor || actor.isAdmin;
+        if (ungranted.length > 0 && !grants) {
+          throw new ApiError(
+            409,
+            "role_cannot_read",
+            `The role can't read ${ungranted.length === 1 ? "a layer" : `${ungranted.length} layers`} on this map. Only an admin can share it with that role.`,
+            { layers: ungranted },
+          );
+        }
+        if (ungranted.length > 0 && !options.grantLayers) {
+          throw new ApiError(
+            409,
+            "share_grants_layers",
+            `The role can't read ${ungranted.length === 1 ? "a layer" : `${ungranted.length} layers`} on this map; sharing lets it read ${ungranted.length === 1 ? "that layer" : "them"} whole through the map. Send grantLayers: true to go ahead.`,
+            { layers: ungranted },
+          );
+        }
+        await tx
+          .insert(schema.mapRoles)
+          .values({ mapId: id, roleId, grants, createdBy: options.userId ?? null })
+          .onConflictDoUpdate({
+            target: [schema.mapRoles.mapId, schema.mapRoles.roleId],
+            set: { grants, createdBy: options.userId ?? null, createdAt: new Date() },
+          });
+        await notifyCatalog(tx, { entity: "map", id, action: "update" });
+        return getIn(tx, id, actor);
+      });
+    },
+
+    async roleChoices(id, roleUnreadable, actor) {
+      if (!UUID.test(id)) throw mapNotFound(id);
+      const [row] = await db.select().from(schema.maps).where(eq(schema.maps.id, id));
+      if (!row) throw mapNotFound(id);
+      if (actor && !actor.isAdmin && row.ownerId !== actor.id) {
+        const readable = await db.transaction((tx) => readsWithoutOwning(tx, row, actor));
+        throw readable ? adminRequired() : mapNotFound(id);
+      }
+      const layers = await db
+        .select({ id: schema.layers.id, title: schema.layers.title })
+        .from(schema.mapLayers)
+        .innerJoin(schema.layers, eq(schema.layers.id, schema.mapLayers.layerId))
+        .where(eq(schema.mapLayers.mapId, id))
+        .orderBy(asc(schema.mapLayers.position));
+      const roles = await db
+        .select({ id: schema.roles.id, name: schema.roles.name, grants: schema.mapRoles.grants })
+        .from(schema.roles)
+        .leftJoin(
+          schema.mapRoles,
+          and(eq(schema.mapRoles.roleId, schema.roles.id), eq(schema.mapRoles.mapId, id)),
+        )
+        .where(eq(schema.roles.isAdmin, false))
+        .orderBy(asc(schema.roles.name), asc(schema.roles.id));
+      const ids = layers.map((l) => l.id);
+      return Promise.all(
+        roles.map(async (r) => {
+          const unreadable = new Set(await roleUnreadable(r.id, ids));
+          return {
+            id: r.id,
+            name: r.name,
+            shared: r.grants === null ? null : { grants: r.grants },
+            unreadable: layers.filter((l) => unreadable.has(l.id)),
+          };
+        }),
+      );
+    },
+
+    async unshareRole(id, roleId, actor) {
+      return db.transaction(async (tx) => {
+        const row = await lockMap(tx, id);
+        if (actor && !actor.isAdmin && row.ownerId !== actor.id) {
+          throw (await readsWithoutOwning(tx, row, actor)) ? adminRequired() : mapNotFound(id);
+        }
+        if (UUID.test(roleId)) {
+          await tx
+            .delete(schema.mapRoles)
+            .where(and(eq(schema.mapRoles.mapId, id), eq(schema.mapRoles.roleId, roleId)));
+        }
+        await notifyCatalog(tx, { entity: "map", id, action: "update" });
+        return getIn(tx, id, actor);
+      });
     },
 
     async setVisibility(id, visibility) {

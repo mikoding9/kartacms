@@ -44,7 +44,12 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     },
   };
 
-  const actor = (id: string): MapActor => ({ id, isAdmin: false, unreadable: async () => [] });
+  const actor = (id: string): MapActor => ({
+    id,
+    isAdmin: false,
+    roleId: null,
+    unreadable: async () => [],
+  });
   const failure = (p: Promise<unknown>) =>
     p.then(
       () => "no error",

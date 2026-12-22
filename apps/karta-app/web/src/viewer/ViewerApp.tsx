@@ -79,14 +79,14 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
     }
     let cancelled = false;
     setPhase({ kind: "loading" });
-    const source = key
-      ? startMapToken(key, {
-          fetch: fetchImpl,
-          onRejected: () => {
-            if (!cancelled) setPhase({ kind: "unavailable" });
-          },
-        })
-      : null;
+    const start = (credential: string | null) =>
+      startMapToken(credential, {
+        fetch: fetchImpl,
+        onRejected: () => {
+          if (!cancelled) setPhase({ kind: "unavailable" });
+        },
+      });
+    let source = key ? start(key) : null;
     tokenRef.current = source;
 
     (async () => {
@@ -104,8 +104,29 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
           return;
         }
       }
-      const result = await fetchMapStyle(slug, token, fetchImpl);
+      let result = await fetchMapStyle(slug, token, fetchImpl);
       if (cancelled) return;
+      // A private map without a key may be shared with the signed-in user's role
+      // (D-133): try again with a token for their session. Without one, it stays
+      // unavailable, exactly as before.
+      if (result.kind === "unavailable" && !key) {
+        const session = start(null);
+        try {
+          token = await session.ready;
+        } catch {
+          session.stop();
+          if (!cancelled) setPhase({ kind: "unavailable" });
+          return;
+        }
+        if (cancelled) {
+          session.stop();
+          return;
+        }
+        source = session;
+        tokenRef.current = session;
+        result = await fetchMapStyle(slug, token, fetchImpl);
+        if (cancelled) return;
+      }
       if (result.kind === "ok") {
         setPhase({ kind: "ready", style: result.style, meta: readViewerMeta(result.style) });
       } else if (result.kind === "unavailable") {

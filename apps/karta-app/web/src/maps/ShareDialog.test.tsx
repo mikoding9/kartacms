@@ -73,10 +73,12 @@ function Harness({
   initial,
   draftSlug,
   onMapChange,
+  isAdmin = true,
 }: {
   initial: KartaMap;
   draftSlug?: string;
   onMapChange?: (map: KartaMap) => void;
+  isAdmin?: boolean;
 }) {
   const [map, setMap] = useState(initial);
   const [open, setOpen] = useState(true);
@@ -87,6 +89,7 @@ function Harness({
       map={map}
       draftSlug={draftSlug ?? map.slug}
       origin={ORIGIN}
+      isAdmin={isAdmin}
       onMapChange={(next) => {
         setMap(next);
         onMapChange?.(next);
@@ -97,7 +100,12 @@ function Harness({
 
 function renderDialog(
   routes: StubRoutes = {},
-  props: { initial?: KartaMap; draftSlug?: string; onMapChange?: (map: KartaMap) => void } = {},
+  props: {
+    initial?: KartaMap;
+    draftSlug?: string;
+    onMapChange?: (map: KartaMap) => void;
+    isAdmin?: boolean;
+  } = {},
 ) {
   const stub = stubFetch({
     "GET /api/api-keys": { body: { keys: [] } },
@@ -110,12 +118,95 @@ function renderDialog(
       initial={props.initial ?? makeMap()}
       {...(props.draftSlug !== undefined ? { draftSlug: props.draftSlug } : {})}
       {...(props.onMapChange ? { onMapChange: props.onMapChange } : {})}
+      {...(props.isAdmin !== undefined ? { isAdmin: props.isAdmin } : {})}
     />,
   );
   return { ...stub, ...result };
 }
 
 const dialog = () => screen.getByRole("dialog", { name: "Share “City”" });
+
+const ROLE_CHOICES = {
+  roles: [
+    { id: "r-field", name: "Field", shared: null, unreadable: [] },
+    {
+      id: "r-planning",
+      name: "Planning",
+      shared: null,
+      unreadable: [{ id: "l-roads", title: "Roads" }],
+    },
+  ],
+};
+
+describe("ShareDialog › Roles (D-133)", () => {
+  it("shares with a role that reads every layer at once", async () => {
+    const onMapChange = vi.fn();
+    const shared = makeMap({ roles: [{ id: "r-field", name: "Field", grants: true }] });
+    const { calls } = renderDialog(
+      {
+        "GET /api/maps/m1/roles": { body: ROLE_CHOICES },
+        "PUT /api/maps/m1/roles/r-field": { body: { map: shared } },
+      },
+      { onMapChange },
+    );
+    const roles = within(dialog()).getByRole("region", { name: "Roles" });
+    const field = await within(roles).findByRole("checkbox", { name: "Field" });
+    expect(field).toHaveAccessibleDescription("Reads every layer on this map.");
+    await userEvent.click(field);
+    await waitFor(() => expect(onMapChange).toHaveBeenCalledWith(shared));
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({});
+  });
+
+  it("asks an admin before a share grants layers the role can't read", async () => {
+    const { calls } = renderDialog({
+      "GET /api/maps/m1/roles": { body: ROLE_CHOICES },
+      "PUT /api/maps/m1/roles/r-planning": { body: { map: makeMap() } },
+    });
+    const roles = within(dialog()).getByRole("region", { name: "Roles" });
+    const planning = await within(roles).findByRole("checkbox", { name: "Planning" });
+    expect(planning).toHaveAccessibleDescription("Can't read “Roads” on its own.");
+    await userEvent.click(planning);
+    const confirm = await screen.findByRole("dialog", { name: "Share with Planning?" });
+    expect(
+      within(confirm).getByRole("list", { name: "Layers the share grants" }),
+    ).toHaveTextContent("Roads");
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    await userEvent.click(
+      within(confirm).getByRole("button", { name: "Share and grant these layers" }),
+    );
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ grantLayers: true }),
+    );
+  });
+
+  it("lets an owner share only with roles that read every layer, and shows only roles and the link", async () => {
+    const { calls } = renderDialog(
+      {
+        "GET /api/maps/m1/roles": {
+          body: {
+            roles: [{ ...ROLE_CHOICES.roles[0], shared: { grants: false } }, ROLE_CHOICES.roles[1]],
+          },
+        },
+        "DELETE /api/maps/m1/roles/r-field": { body: { map: makeMap() } },
+      },
+      { isAdmin: false },
+    );
+    const roles = within(dialog()).getByRole("region", { name: "Roles" });
+    const planning = await within(roles).findByRole("checkbox", { name: "Planning" });
+    expect(planning).toBeDisabled();
+    expect(planning).toHaveAccessibleDescription(
+      "Can't read “Roads”. Only an admin can share the map with this role.",
+    );
+    expect(within(dialog()).queryByRole("region", { name: "Visibility" })).not.toBeInTheDocument();
+    expect(
+      within(dialog()).queryByRole("region", { name: "Keys for this map" }),
+    ).not.toBeInTheDocument();
+    const field = within(roles).getByRole("checkbox", { name: "Field" });
+    expect(field).toBeChecked();
+    await userEvent.click(field);
+    await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
+  });
+});
 
 describe("ShareDialog", () => {
   it("lists the private layers before making the map public", async () => {
@@ -196,7 +287,7 @@ describe("ShareDialog", () => {
     renderDialog();
     const link = within(dialog()).getByRole("textbox", { name: "Viewer link" });
     expect(link).toHaveValue(`${ORIGIN}/m/city`);
-    expect(dialog()).toHaveTextContent(/works only with a key/);
+    expect(dialog()).toHaveTextContent(/works only with a key, or for signed-in members/);
     const user = userEvent.setup();
     await user.click(within(dialog()).getByRole("button", { name: "Copy viewer link" }));
     await expect(navigator.clipboard.readText()).resolves.toBe(`${ORIGIN}/m/city`);

@@ -18,7 +18,8 @@ Revocation is bounded: a revoked key or changed permission takes effect within t
 - An assembled map style (`/pub/maps/{slug}/style.json`) adds `map=<slug>` to every tile URL. Its tiles are then read through the map.
 - **A public map** needs no credential. Its private layers become readable through it, and only through it: a tile request without `?map=` still gets 404.
 - **A private map** is read with a map token, a map key, an admin token, or an active admin's personal key. Its owner reads it too (D-085), with a token or personal key, but then its layers are read through the owner's role, row rules included: an owner's map is not sharing.
-- **The viewer** (`/m/{slug}`) exchanges a key from the link's fragment for a map token at `POST /api/tile-tokens`. The token's expiry is the earlier of the token lifetime and the key's expiry.
+- **A private map shared with a role** (D-133) is read by that role's members, with a token or personal key. Through the map, a layer the role has a permission on reads as that permission, row rule included; a layer it has none on reads whole when an admin made the share, and not at all when the owner did. The shares come from the cached map (role id → grants), so the check needs no lookup (D-044).
+- **The viewer** (`/m/{slug}`) exchanges a key from the link's fragment for a map token at `POST /api/tile-tokens`. Without a key, when the map isn't public, it exchanges the signed-in user's session instead, for a map shared with their role (D-133). The token's expiry is the earlier of the token lifetime and the key's expiry.
 
 ## Endpoints and responses on `/ogc`
 

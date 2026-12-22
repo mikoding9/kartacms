@@ -64,6 +64,28 @@ export function roleAccess(
 }
 
 /**
+ * What a role reads of a layer through a map shared with it (D-133): its own
+ * permission when it has one, row rule included, so a misfit or a rule on a
+ * layer that isn't live still denies; otherwise the whole layer when an admin
+ * shared the map (`grants`), and nothing when its owner did.
+ */
+function sharedAccess(
+  roleId: string,
+  grants: boolean,
+  layer: CachedLayer,
+  catalog: Pick<AccessCatalog, "permissionsByRole">,
+): LayerAccess {
+  const permission = catalog.permissionsByRole.get(roleId)?.get(layer.id);
+  if (permission) return permissionAccess(permission, layer);
+  return grants ? WHOLE : NONE;
+}
+
+/** The share of `via` for the role, when the map holds the layer (D-133). */
+function shareOf(via: CachedMap | undefined, layerId: string, roleId: string): boolean | undefined {
+  return via && mapHasLayer(via, layerId) ? via.roles.get(roleId) : undefined;
+}
+
+/**
  * Read check for the tile path, from the caller and cached catalog data
  * alone: no database round trip (D-044). `via` is the map named by `?map=`
  * (D-071).
@@ -73,11 +95,12 @@ export function roleAccess(
  *    the token or map key names it (within a token's layer limit).
  * 3. A token that names no map: an admin's reads every layer whole, within
  *    its limit; any other reads what its role's permission allows (D-083),
- *    within its limit.
+ *    within its limit, or through `via` shared with its role (D-133).
  * 4. A map token or map key, without `via` or through another map: the layers
  *    of its own map, whole (D-072: QGIS reads them directly).
  * 5. A personal key, while its user is active: an admin's reads every layer
- *    whole; any other reads as its user's role (D-085).
+ *    whole; any other reads as its user's role (D-085), through `via` shared
+ *    with that role too (D-133).
  * 6. A row rule on a layer that is not live, or one that no longer fits the
  *    layer, reads nothing (D-086).
  */
@@ -95,7 +118,12 @@ export function layerAccess(
   }
   if (caller.kind === "token" && caller.claims.map === undefined) {
     if (!withinLimit(caller, layer.id)) return NONE;
-    return caller.claims.admin ? WHOLE : roleAccess(caller.claims.role, layer, snapshot);
+    if (caller.claims.admin) return WHOLE;
+    const role = caller.claims.role;
+    const grants = shareOf(via, layer.id, role);
+    return grants === undefined
+      ? roleAccess(role, layer, snapshot)
+      : sharedAccess(role, grants, layer, snapshot);
   }
   if (ownMap !== undefined) {
     const own = snapshot.mapsById.get(ownMap);
@@ -107,7 +135,11 @@ export function layerAccess(
     const { userId, userActive, userIsAdmin, userRoleId } = caller.key;
     if (userId === null || !userActive) return NONE;
     if (userIsAdmin) return WHOLE;
-    return userRoleId ? roleAccess(userRoleId, layer, snapshot) : NONE;
+    if (!userRoleId) return NONE;
+    const grants = shareOf(via, layer.id, userRoleId);
+    return grants === undefined
+      ? roleAccess(userRoleId, layer, snapshot)
+      : sharedAccess(userRoleId, grants, layer, snapshot);
   }
   return NONE;
 }
@@ -127,7 +159,8 @@ export function canReadLayer(
  * alone (D-044, D-071, D-085). A public map is anyone's. A private one is read
  * by an admin token, a token or key naming the map, an active admin's personal
  * key, and its owner: a non-admin token whose subject is the owner, or the
- * owner's personal key while they are active. The map's layers are then
+ * owner's personal key while they are active, and a member of a role it is
+ * shared with, by token or personal key (D-133). The map's layers are then
  * checked one by one with `layerAccess`, with the map as `via`: an owner's
  * private map is not sharing, so they read its layers as their role.
  */
@@ -136,12 +169,18 @@ export function canReadMap(caller: TileCaller, map: CachedMap): boolean {
   if (callerMapId(caller) === map.id) return true;
   if (caller.kind === "token") {
     if (caller.claims.map !== undefined) return false;
-    return caller.claims.admin || (map.ownerId !== null && caller.claims.sub === map.ownerId);
+    return (
+      caller.claims.admin ||
+      (map.ownerId !== null && caller.claims.sub === map.ownerId) ||
+      map.roles.has(caller.claims.role)
+    );
   }
   if (caller.kind === "key" && caller.key.kind === "personal") {
-    const { userId, userActive, userIsAdmin } = caller.key;
+    const { userId, userActive, userIsAdmin, userRoleId } = caller.key;
     if (userId === null || !userActive) return false;
-    return userIsAdmin || userId === map.ownerId;
+    return (
+      userIsAdmin || userId === map.ownerId || (userRoleId !== null && map.roles.has(userRoleId))
+    );
   }
   return false;
 }

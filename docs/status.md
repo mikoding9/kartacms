@@ -29,7 +29,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Basemaps can be added, checked and set as the default.
 
 **Milestone 5: sharing, API keys and the public viewer** (D-071 to D-073)
-- A map can be made public or shared with a map key; it opens in the viewer page at `/m/{slug}`, which can be embedded.
+- A map can be made public, shared with a map key, or shared with roles; it opens in the viewer page at `/m/{slug}`, which can be embedded.
 - Personal and map API keys read tiles on `/ogc` and `/pub`, and can be exchanged for tile tokens.
 
 **Milestone 6: cached mode** (D-074 to D-076)
@@ -96,6 +96,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Keywords on layers and maps, and a contact on layers. Thumbnails are captured in the browser when a map is saved, or from Layer detail, and served on `/pub/thumbnails/{id}` while the item is public; `cleanup` removes those nothing points at.
 - The served pages carry titles, descriptions and link-preview tags; `robots.txt` and `sitemap.xml` follow the catalogue setting.
 
+**Milestone 22b: share maps with roles** (D-133)
+- A map can be shared with non-admin roles. Members see it in their maps list and open it read-only, in the panel and in the viewer with their session. Through the map they read each layer as their role allows, row rules included; an admin's share also grants the layers the role has no permission on, after a confirmation, and leaves the map to admins. A non-admin owner shares only with roles that read every layer, and grants nothing.
+- The prod smoke shares a map with the smoke role and reads its private layer through it, and not without it.
+
 **Milestone 22a: refresh a registered table's columns** (D-132)
 - Refresh reads the table's columns, geometry type, SRID and extent again and reports what changed; a row rule, feature-id column or time attribute that uses a gone column is refused, or removed when the admin allows it (fail closed). A published layer's Rebuild refreshes first; a remote layer can't be refreshed.
 - The permissions lists mark a row rule that no longer fits the table's live columns.
@@ -152,7 +156,6 @@ Each item says what is missing and where to look. None is a known security hole;
 - `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
-- Maps cannot be shared with roles, only made public or shared with a key.
 - API keys work on the tile path and the tile-token exchange only, not on the rest of `/api`; a personal key cannot request an export. [`server/routes/api.ts:96`]
 - kartaCMS sends no email: invite and reset links are copied and sent by the admin. [D-082]
 - Uploaded fonts cannot be used with a vector basemap, which brings its own glyphs. [D-028; roadmap "After version 1"]

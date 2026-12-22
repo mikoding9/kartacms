@@ -41,12 +41,25 @@ export function basemapLabel(map: MapSummary): string {
   return map.basemapName ?? "Default basemap";
 }
 
-/** "Public", or "Shared · N keys" for a private map with active keys; null otherwise. */
-export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCount">) {
+/**
+ * "Public"; for a private map, what it is shared with: roles by name (D-133)
+ * and the number of active keys, joined by " · "; null when neither.
+ */
+export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCount" | "roles">) {
   if (map.visibility === "public") return "Public";
+  const parts: string[] = [];
+  const roles = map.roles ?? [];
+  if (roles.length > 0) {
+    parts.push(
+      roles.length <= 2
+        ? `Shared with ${roles.map((r) => r.name).join(" and ")}`
+        : `Shared with ${roles.length} roles`,
+    );
+  }
   const count = map.activeKeyCount ?? 0;
-  if (count > 0) return `Shared · ${count === 1 ? "1 key" : `${count} keys`}`;
-  return null;
+  if (count > 0) parts.push(`${count === 1 ? "1 key" : `${count} keys`}`);
+  if (parts.length === 0) return null;
+  return roles.length > 0 ? parts.join(" · ") : `Shared · ${parts.join("")}`;
 }
 
 export function MapsHomePage() {

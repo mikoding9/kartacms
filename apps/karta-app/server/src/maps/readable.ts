@@ -33,3 +33,27 @@ export function unreadableLayers(
     });
   };
 }
+
+/**
+ * Of the given layers, those a role cannot read, judged as the tile path
+ * judges a token for that role (D-133): the check for an owner's share.
+ * Without a catalog, none is readable (fail closed).
+ */
+export function roleUnreadableLayers(
+  catalog: { current(): Promise<CatalogSnapshot> } | undefined,
+  now: () => Date = () => new Date(),
+): (roleId: string, layerIds: readonly string[]) => Promise<string[]> {
+  return async (roleId, layerIds) => {
+    if (!catalog) return [...layerIds];
+    const snapshot = await catalog.current();
+    const caller: TileCaller = {
+      kind: "token",
+      claims: { sub: "", role: roleId, admin: false },
+      expiresAt: new Date(now().getTime() + 60_000),
+    };
+    return layerIds.filter((id) => {
+      const layer = snapshot.layersById.get(id);
+      return layer === undefined || !layerAccess(caller, layer, undefined, snapshot).read;
+    });
+  };
+}

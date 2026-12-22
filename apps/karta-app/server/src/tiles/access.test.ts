@@ -33,6 +33,7 @@ const mapOf = (id: string, visibility: "public" | "private", layers: CachedLayer
   visibility,
   view: null,
   ownerId: null,
+  roles: new Map(),
   layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
 });
 
@@ -231,6 +232,62 @@ describe("layerAccess (D-083 to D-086)", () => {
     expect(canReadMap(viewerToken(), owned)).toBe(true);
     expect(access(viewerToken(), LIVE, owned)).toEqual({ read: true, rowFilter: RULE });
     expect(access(viewerToken(), UNGRANTED, owned)).toEqual({ read: false });
+  });
+
+  describe("through a map shared with the role (D-133)", () => {
+    const team = (grants: boolean) => ({
+      ...mapOf("map-team", "private", [LIVE, UNGRANTED, BROKEN, CACHED]),
+      ownerId: "u-other",
+      roles: new Map([[VIEWER, grants]]),
+    });
+    const ADMIN_SHARE = team(true);
+    const OWNER_SHARE = team(false);
+
+    it("lets members of the role open the map, by token or personal key, and no one else", () => {
+      expect(canReadMap(viewerToken(), ADMIN_SHARE)).toBe(true);
+      expect(canReadMap(viewerKey(), OWNER_SHARE)).toBe(true);
+      expect(canReadMap(token({ role: "role-other" }), ADMIN_SHARE)).toBe(false);
+      expect(canReadMap(viewerKey({ userActive: false }), ADMIN_SHARE)).toBe(false);
+      expect(canReadMap(anonymous, ADMIN_SHARE)).toBe(false);
+    });
+
+    it("keeps the role's own rule: a signed-in role, not anonymous", () => {
+      for (const map of [ADMIN_SHARE, OWNER_SHARE]) {
+        expect(access(viewerToken(), LIVE, map)).toEqual({ read: true, rowFilter: RULE });
+        expect(access(viewerKey(), LIVE, map)).toEqual({ read: true, rowFilter: RULE });
+      }
+    });
+
+    it("grants a layer without a permission whole only when an admin shared the map", () => {
+      expect(access(viewerToken(), UNGRANTED, ADMIN_SHARE)).toEqual({
+        read: true,
+        rowFilter: null,
+      });
+      expect(access(viewerKey(), UNGRANTED, ADMIN_SHARE)).toEqual({ read: true, rowFilter: null });
+      expect(access(viewerToken(), UNGRANTED, OWNER_SHARE)).toEqual({ read: false });
+      // Not through the map, and not for another role.
+      expect(access(viewerToken(), UNGRANTED)).toEqual({ read: false });
+      expect(access(token({ role: "role-other" }), UNGRANTED, ADMIN_SHARE)).toEqual({
+        read: false,
+      });
+    });
+
+    it("still fails closed for a rule that doesn't fit or a layer that isn't live (D-086)", () => {
+      expect(access(viewerToken(), BROKEN, ADMIN_SHARE)).toEqual({ read: false });
+      expect(access(viewerToken(), CACHED, ADMIN_SHARE)).toEqual({ read: false });
+    });
+
+    it("grants nothing for a layer the map doesn't hold, and keeps a token's layer limit", () => {
+      expect(access(viewerToken(), WHOLE_LAYER, ADMIN_SHARE)).toEqual({
+        read: true,
+        rowFilter: null,
+      });
+      const outside = withMode("bbbbbbbb-0000-4000-8000-000000000009", "live", "private");
+      expect(access(viewerToken(), outside, ADMIN_SHARE)).toEqual({ read: false });
+      expect(access(viewerToken({ layers: [LIVE.id] }), UNGRANTED, ADMIN_SHARE)).toEqual({
+        read: false,
+      });
+    });
   });
 
   it("lets an admin token read whole, within its limit", () => {

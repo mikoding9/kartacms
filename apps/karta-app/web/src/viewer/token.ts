@@ -28,18 +28,25 @@ export interface ExchangedToken {
 
 type Fetch = typeof fetch;
 
-/** POST /api/tile-tokens with the key as a bearer. Throws KeyRejectedError on 401. */
-export async function exchangeKey(key: string, fetchImpl: Fetch = fetch): Promise<ExchangedToken> {
+/**
+ * POST /api/tile-tokens with the key as a bearer, or, for `null`, with the
+ * session cookie of a signed-in user (D-133: a map shared with their role).
+ * Throws KeyRejectedError on 401.
+ */
+export async function exchangeKey(
+  key: string | null,
+  fetchImpl: Fetch = fetch,
+): Promise<ExchangedToken> {
   let response: Response;
   try {
     response = await fetchImpl("/api/tile-tokens", {
       method: "POST",
-      credentials: "omit",
+      credentials: key === null ? "same-origin" : "omit",
       cache: "no-store",
       headers: {
         accept: "application/json",
         "content-type": "application/json",
-        authorization: `Bearer ${key}`,
+        ...(key === null ? {} : { authorization: `Bearer ${key}` }),
       },
       body: "{}",
     });
@@ -73,12 +80,12 @@ export interface MapTokenSource {
 }
 
 /**
- * Exchanges `key` and keeps the token fresh until `stop()`. A refusal at any
+ * Exchanges `key` (or the session, for `null`) and keeps the token fresh until `stop()`. A refusal at any
  * time calls `onRejected` and stops. Any other failure of a background refresh
  * is retried after RETRY_MS; a failed first exchange is left to the caller.
  */
 export function startMapToken(
-  key: string,
+  key: string | null,
   options: { fetch?: Fetch; onRejected?: () => void } = {},
 ): MapTokenSource {
   const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));

@@ -769,6 +769,11 @@ export interface KartaMap {
   owner: { id: string; name: string } | null;
   /** Whether the caller may edit the map (D-085): admins always, others their own maps. */
   canEdit?: boolean;
+  /**
+   * The roles it is shared with (D-133): all of them for admins and the owner,
+   * only the caller's own for another reader. Absent from older servers: [].
+   */
+  roles?: MapRoleRef[];
   /** Catalogue keywords (D-122). Absent from older servers: read as []. */
   keywords?: string[];
   /** "/pub/thumbnails/<id>", only while the map is public; else null (D-123). */
@@ -776,6 +781,24 @@ export interface KartaMap {
   layers: MapLayer[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** A role a map is shared with (D-133). */
+export interface MapRoleRef {
+  id: string;
+  name: string;
+  /** An admin shared it: the role reads the map's layers it has no permission on, through the map. */
+  grants: boolean;
+}
+
+/** GET /api/maps/:id/roles: a role the map may be shared with (D-133). */
+export interface MapRoleChoice {
+  id: string;
+  name: string;
+  /** Null: not shared; else whether the share grants (an admin made it). */
+  shared: { grants: boolean } | null;
+  /** The map's layers the role can't read on its own. */
+  unreadable: { id: string; title: string }[];
 }
 
 export type MapSummary = Omit<KartaMap, "layers"> & {

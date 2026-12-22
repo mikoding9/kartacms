@@ -326,7 +326,7 @@ function MapEditor({
           {readOnly ? (
             <p className="mt-2 text-sm text-gray-600">
               {ownMap
-                ? "Your map is shared with a map key, or public, so only admins can change it."
+                ? "Your map is public, shared with a map key, or shared with roles by an admin, so only admins can change it."
                 : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
             </p>
           ) : (
@@ -346,7 +346,7 @@ function MapEditor({
                 <LuUndo2 className="size-4" aria-hidden />
                 Discard
               </Button>
-              {isAdmin && (
+              {(isAdmin || ownMap) && (
                 <Button className="ml-auto" onClick={() => setSharing(true)}>
                   <LuShare2 className="size-4" aria-hidden />
                   Share
@@ -528,8 +528,9 @@ function MapEditor({
           </p>
         )}
       </ConfirmDialog>
-      {isAdmin && (
+      {(isAdmin || ownMap) && (
         <ShareDialog
+          isAdmin={isAdmin}
           open={sharing}
           onOpenChange={setSharing}
           map={saved}
@@ -541,6 +542,7 @@ function MapEditor({
               ...saved,
               visibility: map.visibility,
               activeKeyCount: map.activeKeyCount,
+              ...(map.roles ? { roles: map.roles } : {}),
             };
             setSaved(next);
             onSaved(next);

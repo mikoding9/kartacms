@@ -695,6 +695,27 @@ export const users = karta.table(
   (t) => [uniqueIndex("users_email_key").on(t.email), index("users_role_id_idx").on(t.roleId)],
 );
 
+// A map shared with a role (D-133). `grants`: an admin made it, so the role reads
+// the map's layers it has no permission on; an owner's share grants nothing.
+export const mapRoles = karta.table(
+  "map_roles",
+  {
+    mapId: uuid("map_id")
+      .notNull()
+      .references(() => maps.id, { onDelete: "cascade" }),
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "cascade" }),
+    grants: boolean("grants").notNull(),
+    createdBy: uuid("created_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.mapId, t.roleId] }),
+    index("map_roles_role_id_idx").on(t.roleId),
+  ],
+);
+
 export const sessions = karta.table(
   "sessions",
   {
