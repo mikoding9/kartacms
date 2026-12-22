@@ -1,7 +1,10 @@
-import type { ReactNode } from "react";
-import { useState } from "react";
+import { Dialog } from "@base-ui/react/dialog";
+import { Tooltip } from "@base-ui/react/tooltip";
+import type { ReactElement, ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 import type { IconType } from "react-icons";
 import {
+  LuArrowUpRight,
   LuBookOpen,
   LuDownload,
   LuFileUp,
@@ -11,19 +14,24 @@ import {
   LuListChecks,
   LuLogOut,
   LuMap,
+  LuMenu,
+  LuPanelLeftClose,
+  LuPanelLeftOpen,
   LuShapes,
   LuShieldCheck,
   LuType,
   LuUserRound,
   LuUsers,
+  LuX,
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
-import { Badge, Button } from "../ui/index.tsx";
+import { Button } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
+import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
 
 interface NavItem {
   label: string;
@@ -31,6 +39,8 @@ interface NavItem {
   icon: IconType;
   isActive: (path: string) => boolean;
   adminOnly?: boolean;
+  /** Opens a page outside the signed-in shell (the API reference). */
+  leavesShell?: boolean;
 }
 
 interface NavSection {
@@ -38,6 +48,8 @@ interface NavSection {
   label?: string;
   items: NavItem[];
   adminOnly?: boolean;
+  /** Pushed to the bottom of the sidebar. */
+  atBottom?: boolean;
 }
 
 const under = (prefix: string) => (path: string) =>
@@ -45,8 +57,9 @@ const under = (prefix: string) => (path: string) =>
 
 /**
  * Sidebar items in the order of docs/architecture/07-admin-panel.md; only screens
- * that exist. Non-admins get Maps, Layers, My exports, Access › API keys and Account
- * (D-085, D-100).
+ * that exist. Non-admins get Maps, Layers, My exports, Access › API keys, Settings ›
+ * Account and the API reference (D-085, D-100). A section with no item left for the
+ * user is not shown.
  */
 const NAV: NavSection[] = [
   {
@@ -114,23 +127,29 @@ const NAV: NavSection[] = [
   },
   {
     label: "Settings",
-    adminOnly: true,
     items: [
       {
         label: "Basemaps",
         href: "/settings/basemaps",
         icon: LuGlobe,
         isActive: under("/settings/basemaps"),
+        adminOnly: true,
       },
+      { label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") },
     ],
   },
   {
-    items: [{ label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") }],
-  },
-  {
     // Public, outside the shell (D-108); it opens in the same tab and links back.
+    // Kept at the bottom, just above Sign out.
+    atBottom: true,
     items: [
-      { label: "API reference", href: "/docs/api", icon: LuBookOpen, isActive: under("/docs/api") },
+      {
+        label: "API reference",
+        href: "/docs/api",
+        icon: LuBookOpen,
+        isActive: under("/docs/api"),
+        leavesShell: true,
+      },
     ],
   },
 ];
@@ -138,13 +157,104 @@ const NAV: NavSection[] = [
 /** Screens that fill the content area edge to edge (the map editor), without padding or scrolling. */
 const isFullBleed = (path: string) => /^\/maps\/[^/]+$/.test(path);
 
-/** The signed-in frame: sidebar (a top bar below md) and the scrolling content area. */
+const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
+
+/**
+ * The signed-in frame: the sidebar and the scrolling content area. From md up the
+ * sidebar collapses to icons (remembered, Ctrl/Cmd+B); below md it is a drawer
+ * opened from a top bar.
+ */
 export function AppShell({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  const fullBleed = isFullBleed(location);
+  const collapsed = useSidebar((state) => (fullBleed ? state.editorCollapsed : state.collapsed));
+  const toggle = useSidebar((state) => state.toggle);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // A link followed in the drawer closes it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the location changes
+  useEffect(() => setDrawerOpen(false), [location]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "b" || !(event.metaKey || event.ctrlKey)) return;
+      if (event.altKey || event.shiftKey || isTyping(event.target)) return;
+      event.preventDefault();
+      toggle(fullBleed);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggle, fullBleed]);
+
+  return (
+    <Tooltip.Provider delay={300}>
+      <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 md:h-screen md:flex-row">
+        <header className="flex shrink-0 items-center gap-2 border-b border-gray-200 bg-gray-100 px-3 py-2 md:hidden">
+          <IconButton label="Open menu" onClick={() => setDrawerOpen(true)}>
+            <LuMenu className="size-5" aria-hidden />
+          </IconButton>
+          <Link
+            href="/"
+            aria-label={`${APP_NAME} home`}
+            className="rounded-md focus-visible:outline-2 focus-visible:outline-blue-600"
+          >
+            <Logo className="h-7 w-auto" />
+          </Link>
+        </header>
+        <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 bg-black/30 md:hidden" />
+            <Dialog.Popup
+              aria-label="Menu"
+              className="fixed inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-gray-100 text-sm text-gray-900 shadow-xl md:hidden"
+            >
+              <SidebarContent collapsed={false} onClose={() => setDrawerOpen(false)} />
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+        <aside
+          className={cx(
+            "hidden shrink-0 flex-col border-r border-gray-200 bg-gray-100 transition-[width] duration-150 md:flex",
+            collapsed ? "w-16" : "w-56",
+          )}
+        >
+          <SidebarContent collapsed={collapsed} onToggle={() => toggle(fullBleed)} />
+        </aside>
+        {/* relative: absolutely positioned content (sr-only labels, overlays) stays
+            inside this scroll area instead of stretching the whole page. */}
+        {fullBleed ? (
+          <main className="relative flex min-h-0 min-w-0 flex-1 flex-col md:overflow-hidden">
+            {children}
+          </main>
+        ) : (
+          <main className="relative min-w-0 flex-1 overflow-y-auto">
+            <div className="p-6 md:p-8">{children}</div>
+          </main>
+        )}
+        <Toaster />
+      </div>
+    </Tooltip.Provider>
+  );
+}
+
+/** The logo, the sections and Sign out; icons only when collapsed. */
+function SidebarContent({
+  collapsed,
+  onToggle,
+  onClose,
+}: {
+  collapsed: boolean;
+  /** The desktop sidebar's collapse button. */
+  onToggle?: () => void;
+  /** The drawer's close button. */
+  onClose?: () => void;
+}) {
   const [location] = useLocation();
   const user = useCurrentUser();
   const { signOut } = useSession();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
+  const idPrefix = useId();
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -157,110 +267,197 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   };
 
+  const sections = NAV.filter((section) => !section.adminOnly || user.isAdmin)
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => !item.adminOnly || user.isAdmin),
+    }))
+    .filter((section) => section.items.length > 0);
+
   return (
-    <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 md:h-screen md:flex-row">
-      <aside className="flex shrink-0 flex-row items-center gap-4 border-b border-gray-200 bg-gray-100 px-4 py-2 md:w-56 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:p-0">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div
+        className={cx(
+          "flex shrink-0 gap-1 px-3 pt-4 pb-3",
+          collapsed ? "flex-col items-center" : "items-center justify-between",
+        )}
+      >
         <Link
           href="/"
           aria-label={`${APP_NAME} home`}
-          className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-blue-600 md:mx-3 md:mt-4 md:mb-3 md:px-2"
+          className="rounded-md px-1 focus-visible:outline-2 focus-visible:outline-blue-600"
         >
-          <LogoMark label="" className="size-8 md:hidden" />
-          <Logo className="hidden h-8 w-auto md:block" />
+          {collapsed ? <LogoMark label="" className="size-8" /> : <Logo className="h-8 w-auto" />}
         </Link>
-        <nav aria-label="Main" className="flex-1 md:px-3">
-          <ul className="flex flex-row gap-1 md:flex-col">
-            {NAV.filter((section) => !section.adminOnly || user.isAdmin).map((section, index) => (
+        {onToggle && (
+          <IconButton
+            label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            hint={toggleShortcutLabel()}
+            keyShortcuts="Meta+B Control+B"
+            onClick={onToggle}
+          >
+            {collapsed ? (
+              <LuPanelLeftOpen className="size-4" aria-hidden />
+            ) : (
+              <LuPanelLeftClose className="size-4" aria-hidden />
+            )}
+          </IconButton>
+        )}
+        {onClose && (
+          <IconButton label="Close menu" onClick={onClose}>
+            <LuX className="size-5" aria-hidden />
+          </IconButton>
+        )}
+      </div>
+      <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-2">
+        <ul className="flex flex-1 flex-col">
+          {sections.map((section, index) => {
+            const headingId = section.label ? `${idPrefix}-${section.label}` : undefined;
+            return (
               <li
                 key={section.label ?? `section-${index}`}
-                className={`contents md:block ${!section.label && index > 0 ? "md:pt-4" : ""}`}
+                className={cx(
+                  section.atBottom ? "mt-auto pt-4" : index > 0 && "pt-4",
+                  collapsed && index > 0 && !section.atBottom && "mt-4 border-t border-gray-200",
+                )}
               >
                 {section.label && (
                   <p
-                    id={`nav-${section.label}`}
-                    className="hidden px-3 pt-4 pb-1 text-xs font-medium tracking-wide text-gray-500 uppercase md:block"
+                    id={headingId}
+                    className={
+                      collapsed
+                        ? "sr-only"
+                        : "px-3 pb-1 text-xs font-medium tracking-wide text-gray-500 uppercase"
+                    }
                   >
                     {section.label}
                   </p>
                 )}
-                <ul
-                  className="contents md:flex md:flex-col md:gap-1"
-                  aria-labelledby={section.label ? `nav-${section.label}` : undefined}
-                >
-                  {section.items
-                    .filter((item) => !item.adminOnly || user.isAdmin)
-                    .map((item) => (
-                      <NavLink key={item.href} item={item} active={item.isActive(location)} />
-                    ))}
+                <ul className="flex flex-col gap-1" aria-labelledby={headingId}>
+                  {section.items.map((item) => (
+                    <NavLink
+                      key={item.href}
+                      item={item}
+                      active={item.isActive(location)}
+                      collapsed={collapsed}
+                    />
+                  ))}
                 </ul>
               </li>
-            ))}
-          </ul>
-        </nav>
-        <div className="flex items-center gap-2 md:flex-col md:items-stretch md:gap-2 md:border-t md:border-gray-200 md:p-4">
-          <div className="hidden min-w-0 md:block">
-            <p className="truncate font-medium text-gray-900" title={user.name}>
-              {user.name || user.email}
-            </p>
-            {user.name && (
-              <p className="truncate text-xs text-gray-500" title={user.email}>
-                {user.email}
-              </p>
-            )}
-            <div className="mt-1.5">
-              <Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>
-            </div>
-          </div>
-          {signOutFailed && (
-            <p role="alert" className="text-xs text-red-600">
-              Signing out failed. Try again.
-            </p>
-          )}
+            );
+          })}
+        </ul>
+      </nav>
+      <div className="shrink-0 border-t border-gray-200 p-3">
+        {signOutFailed && (
+          <p role="alert" className="mb-2 text-xs text-red-600">
+            Signing out failed. Try again.
+          </p>
+        )}
+        <WithTooltip label="Sign out" show={collapsed}>
           <Button
             variant="ghost"
             busy={signingOut}
             onClick={handleSignOut}
-            className="md:justify-start"
+            aria-label={collapsed ? "Sign out" : undefined}
+            className={cx("w-full", collapsed ? "justify-center px-0" : "justify-start")}
           >
             {!signingOut && <LuLogOut className="size-4" aria-hidden />}
-            Sign out
+            {!collapsed && "Sign out"}
           </Button>
-        </div>
-      </aside>
-      {/* relative: absolutely positioned content (sr-only labels, overlays) stays
-          inside this scroll area instead of stretching the whole page. */}
-      {isFullBleed(location) ? (
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col md:overflow-hidden">
-          {children}
-        </main>
-      ) : (
-        <main className="relative min-w-0 flex-1 overflow-y-auto">
-          <div className="p-6 md:p-8">{children}</div>
-        </main>
-      )}
-      <Toaster />
+        </WithTooltip>
+      </div>
     </div>
   );
 }
 
-function NavLink({ item, active }: { item: NavItem; active: boolean }) {
+function NavLink({
+  item,
+  active,
+  collapsed,
+}: {
+  item: NavItem;
+  active: boolean;
+  collapsed: boolean;
+}) {
   const Icon = item.icon;
   return (
     <li>
-      <Link
-        href={item.href}
-        aria-current={active ? "page" : undefined}
-        className={
-          "relative flex items-center gap-2 rounded-md px-3 py-1.5 font-medium " +
-          "focus-visible:outline-2 focus-visible:outline-blue-600 " +
-          (active
-            ? "bg-white text-blue-700 shadow-sm before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent"
-            : "text-gray-700 hover:bg-gray-200 hover:text-gray-900")
-        }
-      >
-        <Icon className="size-4 shrink-0" aria-hidden />
-        {item.label}
-      </Link>
+      <WithTooltip label={item.label} show={collapsed}>
+        <Link
+          href={item.href}
+          aria-current={active ? "page" : undefined}
+          className={cx(
+            "relative flex items-center gap-2 rounded-md py-1.5 font-medium",
+            collapsed ? "justify-center px-0" : "px-3",
+            "focus-visible:outline-2 focus-visible:outline-blue-600",
+            active
+              ? "bg-white text-blue-700 shadow-sm before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent"
+              : "text-gray-700 hover:bg-gray-200 hover:text-gray-900",
+          )}
+        >
+          <Icon className="size-4 shrink-0" aria-hidden />
+          <span className={collapsed ? "sr-only" : "truncate"}>{item.label}</span>
+          {item.leavesShell && !collapsed && (
+            <LuArrowUpRight className="ml-auto size-3.5 shrink-0 text-gray-400" aria-hidden />
+          )}
+        </Link>
+      </WithTooltip>
     </li>
+  );
+}
+
+/** A small square button with an accessible name and a tooltip. */
+function IconButton({
+  label,
+  hint,
+  keyShortcuts,
+  onClick,
+  children,
+}: {
+  label: string;
+  /** Shown after the label in the tooltip, e.g. a shortcut. */
+  hint?: string;
+  keyShortcuts?: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <WithTooltip label={hint ? `${label} (${hint})` : label} show>
+      <button
+        type="button"
+        aria-label={label}
+        aria-keyshortcuts={keyShortcuts}
+        onClick={onClick}
+        className="inline-flex size-8 items-center justify-center rounded-md text-gray-600 hover:bg-gray-200 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+      >
+        {children}
+      </button>
+    </WithTooltip>
+  );
+}
+
+/** Wraps a link or button in a tooltip to its right when `show`; otherwise renders it as is. */
+function WithTooltip({
+  label,
+  show,
+  children,
+}: {
+  label: string;
+  show: boolean;
+  children: ReactElement;
+}) {
+  if (!show) return children;
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={children} />
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="right" sideOffset={8}>
+          <Tooltip.Popup className="rounded-md bg-gray-900 px-2 py-1 text-xs font-medium text-white shadow-md">
+            {label}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
   );
 }
