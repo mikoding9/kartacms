@@ -151,6 +151,8 @@ Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps
   - The page is a full-screen map with a header: the title, the description (it can be hidden) and a layer switcher with a checkbox per layer, from `metadata["karta:layers"]`. The switcher shows and hides each layer's style layers.
   - Zoom buttons, attribution and a Fit button, which goes back to the style's camera: the map's saved view, or the server's fit to the layers.
   - A click shows the clicked kartaCMS feature's properties in a popup: at most 50, written as text, never as HTML.
+  - **Search** (D-134, D-135), under the title when `karta:search` offers it: one box for the map's features and for places. Typing pauses 300 ms, then `/pub/maps/{slug}/search` (with the map token) and `/pub/geocode` run together. Results are a listbox (arrows, Enter, Escape): a feature shows its matched value with the layer and attribute, a place its label. Picking one fits its box (or flies to a point at zoom 16) and opens a popup: a feature's properties come from `/ogc/collections/{layer}/items/{id}?map=<slug>`, so they are what a click would show.
+  - **Map tools** (D-136), under the zoom and Fit buttons: Measure distance, Measure area and Download PNG. While measuring, clicks add points instead of opening popups, a line or polygon follows the pointer, and a panel at the bottom shows the great-circle length, or the spherical area with its perimeter. A double-click or Enter ends it, Escape clears it, and a click after the end starts again. Download PNG saves the view with the map's title and the attribution drawn on it, as `<slug>.png`; a basemap whose tiles forbid it shows a notice.
   - `?embed=1` hides the description and makes the header compact, with the layer list closed.
   - In development, a small Vite plugin serves `viewer.html` for `/m/*`. The build has two entries.
 
@@ -201,7 +203,7 @@ Milestone 8 adds users, roles, permissions and row rules (D-082 to D-086).
 Milestone 9 adds the data table (D-090) and the feature settings (D-089, D-088).
 
 - **Layer detail › Data** (everyone who can read the layer; vector layers from a table or upload): a preview above a paged table of the registered attributes, 50 rows a page, with the feature id first and the geometry type with a zoom-to button. A filter row under the headers (contains or equals for text; equality for numbers, dates, timestamps and uuids; true or false for booleans) applies after typing stops, shown as removable chips, with the server's message inline when a value is refused. "About N rows" is PostgreSQL's estimate; **Count rows** runs an exact count and shows its time. Clicking a row outlines its bounding box on the preview and zooms to it. Under a row rule the tab says "Showing only the rows your role can read." Without a feature id it says single features cannot be linked, and points admins to the setting. **Features URL** gives `<origin>/ogc/collections/<slug>/items` to copy for QGIS and other clients.
-- **Layer overview › Features** (admins): the feature id column (the primary key by default, or a unique column the server offers) and the optional time attribute, each with the reason when there is no choice.
+- **Layer overview › Features** (admins): the feature id column (the primary key by default, or a unique column the server offers) and the optional time attribute, each with the reason when there is no choice. Milestone 22c adds **Searchable in the map viewer**: a checkbox per text attribute, up to 10 (D-134).
 
 ### Milestone 12
 

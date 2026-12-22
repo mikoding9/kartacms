@@ -96,6 +96,12 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Keywords on layers and maps, and a contact on layers. Thumbnails are captured in the browser when a map is saved, or from Layer detail, and served on `/pub/thumbnails/{id}` while the item is public; `cleanup` removes those nothing points at.
 - The served pages carry titles, descriptions and link-preview tags; `robots.txt` and `sitemap.xml` follow the catalogue setting.
 
+**Milestone 22c: viewer search, measure and PNG** (D-134 to D-136)
+- An admin marks a layer's text attributes searchable (Features settings). The shared map viewer's search box finds features of a map's searchable layers, through the map and under the reader's access, row rules included, and opens the found feature's popup.
+- With `KARTA_GEOCODER_URL` set (Nominatim, Photon or Pelias, answering GeoJSON), the same box finds places. karta-app calls the geocoder itself, through its outbound guard. Unset, the default, there is no place search.
+- The viewer measures distances and areas, and saves the view as a PNG with the title and attribution; both in the browser.
+- Search matches a substring in each searchable column with no index: on a large table the operator may add one (Karta never alters user tables). The search and place limits are per process, like the sign-in limits.
+
 **Milestone 22b: share maps with roles** (D-133)
 - A map can be shared with non-admin roles. Members see it in their maps list and open it read-only, in the panel and in the viewer with their session. Through the map they read each layer as their role allows, row rules included; an admin's share also grants the layers the role has no permission on, after a confirmation, and leaves the map to admins. A non-admin owner shares only with roles that read every layer, and grants nothing.
 - The prod smoke shares a map with the smoke role and reads its private layer through it, and not without it.
