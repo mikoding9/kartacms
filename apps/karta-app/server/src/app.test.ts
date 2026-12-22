@@ -1,11 +1,16 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type AppOptions, createApp } from "./app.js";
 import type { CurrentUser } from "./auth/guard.js";
+import { clientAddress } from "./net/client-address.js";
+import { createRateLimits } from "./net/rate-limit.js";
+import type { ApiDeps } from "./routes/api.js";
 import { noBundledGlyphs, snapshotOf, unusedService } from "./testing/catalog.js";
+import { expectDocumented } from "./testing/openapi.js";
 import { createTileTokenService } from "./tiles/token.js";
+import type { Delivery, UserService } from "./users/service.js";
 
 const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
 
@@ -19,7 +24,7 @@ const ADMIN: CurrentUser = {
 };
 
 /** App with a fake session: `x-test-user: admin|editor`, or none. */
-function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
+function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<ApiDeps> = {}) {
   const unused = () => Promise.reject(new Error("not used in these tests"));
   return createApp({
     ...options,
@@ -100,6 +105,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">) {
       apiKeys: unusedService(),
       users: unusedService(),
       roles: unusedService(),
+      ...api,
     },
   });
 }
@@ -321,5 +327,152 @@ describe("createApp: /ogc mounted, both landing forms", () => {
   it.each(["/ogc", "/ogc/"])("answers %s", async (path) => {
     const res = await app.request(path, { headers: { accept: "application/json" } });
     expect(res.status).toBe(200);
+  });
+});
+
+describe("createApp: health says whether email is on (D-120)", () => {
+  it.each([
+    [false, undefined],
+    [true, true],
+  ])("email: %s", async (email, setting) => {
+    const app = make({ serverRole: "all" }, setting === undefined ? {} : { email: setting });
+    const body = await (await app.request("/api/health")).json();
+    expect(body).toMatchObject({ status: "ok", email });
+    expectDocumented("apiHealth", 200, body);
+  });
+});
+
+describe("createApp: forgot password (D-120)", () => {
+  const APP = "http://localhost:5173";
+  /** A users service that records forgot-password requests. */
+  const recording = (delivery: Delivery = { status: "sent", to: "x" }) => {
+    const asked: string[] = [];
+    const users = {
+      requestPasswordReset: async (email: string) => {
+        asked.push(email);
+        return delivery;
+      },
+    } as unknown as UserService;
+    return { asked, users };
+  };
+  const ask = (app: ReturnType<typeof createApp>, body: unknown, headers = {}) =>
+    app.request("/api/password-resets", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: APP, ...headers },
+      body: JSON.stringify(body),
+    });
+
+  it("answers 404 email_off when email is off, and asks for nothing", async () => {
+    const { asked, users } = recording();
+    const res = await ask(make({ serverRole: "all" }, { users }), { email: "a@example.test" });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({
+      error: "email_off",
+      message: "Email is not set up on this server.",
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it("answers 202 accepted, then asks the service, with the address in lower case", async () => {
+    const { asked, users } = recording();
+    const app = make({ serverRole: "all" }, { users, email: true });
+    const res = await ask(app, { email: " Ada@Example.TEST " });
+    expect(res.status).toBe(202);
+    const body = await res.json();
+    expect(body).toEqual({ status: "accepted" });
+    expectDocumented("requestPasswordReset", 202, body);
+    await vi.waitFor(() => expect(asked).toEqual(["ada@example.test"]));
+  });
+
+  it("refuses a bad body with 400 invalid_body", async () => {
+    const app = make({ serverRole: "all" }, { users: recording().users, email: true });
+    for (const body of [{}, { email: "nope" }, { email: "a@b.test", extra: 1 }]) {
+      const res = await ask(app, body);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("invalid_body");
+    }
+  });
+
+  it("logs a failed send without the full address", async () => {
+    const { users } = recording({ status: "failed", to: "ada@example.test", error: "Nope" });
+    const log = vi.fn();
+    const app = make({ serverRole: "all" }, { users, email: true, log });
+    expect((await ask(app, { email: "ada@example.test" })).status).toBe(202);
+    await vi.waitFor(() => expect(log).toHaveBeenCalledOnce());
+    const line = String(log.mock.calls[0]?.[0]);
+    expect(line).toContain("ad***@example.test");
+    expect(line).toContain("Nope");
+    expect(line).not.toContain("ada@example.test");
+  });
+
+  it("limits each client address to 10 an hour (429), each email to 3 an hour (silent 202)", async () => {
+    const { asked, users } = recording();
+    const app = make(
+      { serverRole: "all" },
+      { users, email: true, rateLimits: createRateLimits(), clientAddress: clientAddress(true) },
+    );
+    const from = (ip: string) => ({ "x-forwarded-for": ip });
+    for (let i = 0; i < 5; i++) {
+      expect((await ask(app, { email: "ada@example.test" }, from(`10.0.0.${i}`))).status).toBe(202);
+    }
+    // Five accepted, three acted on.
+    await vi.waitFor(() => expect(asked).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toHaveLength(3);
+
+    for (let i = 0; i < 10; i++) {
+      expect((await ask(app, { email: `u${i}@example.test` }, from("192.0.2.1"))).status).toBe(202);
+    }
+    const res = await ask(app, { email: "other@example.test" }, from("192.0.2.1"));
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(3500);
+    expect(await res.json()).toEqual({
+      error: "rate_limited",
+      message: "Too many attempts. Try again in 60 minutes.",
+    });
+    // Another address is not limited.
+    expect((await ask(app, { email: "other@example.test" }, from("192.0.2.2"))).status).toBe(202);
+  });
+});
+
+describe("createApp: auth rate limits (D-121)", () => {
+  const post = (app: ReturnType<typeof createApp>, path: string, ip: string) =>
+    app.request(`/api/auth/${path}`, {
+      method: "POST",
+      headers: { origin: "http://localhost:5173", "x-forwarded-for": ip },
+    });
+  const make429 = () =>
+    make(
+      { serverRole: "all" },
+      { rateLimits: createRateLimits(), clientAddress: clientAddress(true) },
+    );
+
+  it("lets 10 sign-ins a minute through per address", async () => {
+    const app = make429();
+    for (let i = 0; i < 10; i++)
+      expect((await post(app, "sign-in/email", "1.1.1.1")).status).toBe(200);
+    const res = await post(app, "sign-in/email", "1.1.1.1");
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("60");
+    expect(((await res.json()) as { error: string }).error).toBe("rate_limited");
+    // Another address, and the other auth endpoints, are counted apart.
+    expect((await post(app, "sign-in/email", "2.2.2.2")).status).toBe(200);
+    expect((await post(app, "sign-out", "1.1.1.1")).status).toBe(200);
+  });
+
+  it("lets 60 other auth requests a minute through per address; reads are not limited", async () => {
+    const app = make429();
+    for (let i = 0; i < 60; i++) expect((await post(app, "sign-out", "3.3.3.3")).status).toBe(200);
+    expect((await post(app, "change-password", "3.3.3.3")).status).toBe(429);
+    expect((await post(app, "sign-in/email", "3.3.3.3")).status).toBe(200);
+    for (let i = 0; i < 70; i++) {
+      expect((await app.request("/api/auth/get-session")).status).toBe(200);
+    }
+  });
+
+  it("limits nothing without the limits (tests and integration suites)", async () => {
+    const app = make({ serverRole: "all" });
+    for (let i = 0; i < 20; i++)
+      expect((await post(app, "sign-in/email", "4.4.4.4")).status).toBe(200);
   });
 });

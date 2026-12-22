@@ -9,6 +9,9 @@
  * - An admin cannot disable, delete or change the role of themselves.
  * - Every change notifies the catalog (entity `user`): personal keys carry
  *   their user's role and active flag (D-085).
+ * - With a mailer (D-120), a new link is also emailed, after the transaction
+ *   commits. A failed send never fails the request or undoes the link: the
+ *   admin gets the link and the delivery's outcome.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
@@ -17,6 +20,8 @@ import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import type { Mailer } from "../mail/mailer.js";
+import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { pgError } from "../registry/layers.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -45,6 +50,10 @@ export interface LinkJson {
   expiresAt: Date;
 }
 
+/** What happened to a link's email (D-120); null when email is off. */
+export type Delivery =
+  { status: "sent"; to: string } | { status: "failed"; to: string; error: string } | null;
+
 export interface InvitationJson {
   kind: LinkKind;
   name: string;
@@ -66,11 +75,21 @@ export interface UserChanges {
 
 export interface UserService {
   list(): Promise<UserJson[]>;
-  /** Active, with no password; answers the invite link to hand over. */
-  create(input: NewUser, actorId: string): Promise<{ user: UserJson; link: LinkJson }>;
+  /** Active, with no password; answers the invite link to hand over, and its email's delivery. */
+  create(
+    input: NewUser,
+    actorId: string,
+  ): Promise<{ user: UserJson; link: LinkJson; delivery: Delivery }>;
   update(id: string, changes: UserChanges, actorId: string): Promise<UserJson>;
   /** A new invite or reset link; earlier unused links of the user stop working. */
-  createLink(id: string, actorId: string): Promise<LinkJson>;
+  createLink(id: string, actorId: string): Promise<{ link: LinkJson; delivery: Delivery }>;
+  /**
+   * Forgot password (D-120): for an active user with this email, a link as
+   * createLink makes it, with no actor, then its email. Nothing for an unknown
+   * or disabled address. Throws only if the database fails; a failed send is
+   * returned.
+   */
+  requestPasswordReset(email: string): Promise<Delivery>;
   remove(id: string, actorId: string): Promise<void>;
   /** The user's own name (PATCH /api/me). */
   rename(id: string, name: string): Promise<void>;
@@ -84,6 +103,8 @@ export interface UserServiceOptions {
   publicAppUrl: string;
   /** better-auth's hasher, as bootstrap uses it. */
   hashPassword: (password: string) => Promise<string>;
+  /** Emails new links (D-120); without one, email is off and `delivery` is null. */
+  mailer?: Mailer | null | undefined;
   now?: () => Date;
 }
 
@@ -213,13 +234,60 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     return { kind, url: `${appUrl}/${path}/${token}`, expiresAt };
   }
 
+  async function nameAndEmail(tx: Tx, id: string) {
+    const [row] = await tx
+      .select({ name: schema.users.name, email: schema.users.email })
+      .from(schema.users)
+      .where(eq(schema.users.id, id));
+    if (!row) throw notFound(id);
+    return row;
+  }
+
+  /** The admin's name, for the invite's "who invited you". */
+  async function nameOf(tx: Tx, id: string): Promise<string | undefined> {
+    const [row] = await tx
+      .select({ name: schema.users.name })
+      .from(schema.users)
+      .where(eq(schema.users.id, id));
+    return row?.name;
+  }
+
+  /** Whether the user has a credential account: a reset link, else an invite. */
+  async function linkKindOf(tx: Tx, id: string): Promise<LinkKind> {
+    const [credential] = await tx
+      .select({ id: schema.accounts.id })
+      .from(schema.accounts)
+      .where(and(eq(schema.accounts.userId, id), eq(schema.accounts.providerId, "credential")))
+      .limit(1);
+    return credential ? "reset" : "invite";
+  }
+
+  function contentOf(link: LinkJson, invitedBy: string | undefined): MailContent {
+    return link.kind === "invite"
+      ? inviteMail({ invitedBy, url: link.url, expiresAt: link.expiresAt })
+      : resetMail({ url: link.url, expiresAt: link.expiresAt });
+  }
+
+  /** Sends a link's email, after the commit; the outcome, never a throw. */
+  async function deliver(to: string, content: MailContent): Promise<Delivery> {
+    const mailer = options.mailer;
+    if (!mailer) return null;
+    try {
+      await mailer.send({ to, ...content });
+      return { status: "sent", to };
+    } catch (e) {
+      const error = e instanceof Error && e.message ? e.message : "Sending failed";
+      return { status: "failed", to, error };
+    }
+  }
+
   return {
     list: () => select(db),
 
     async create(input, actorId) {
       const email = input.email.trim().toLowerCase();
       try {
-        return await db.transaction(async (tx) => {
+        const created = await db.transaction(async (tx) => {
           await roleOf(tx, input.roleId);
           const [taken] = await tx
             .select({ id: schema.users.id })
@@ -234,8 +302,13 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
           if (!row) throw new Error("Inserting the user returned no row.");
           const link = await insertLink(tx, row.id, "invite", actorId);
           await notifyCatalog(tx, { entity: "user", id: row.id, action: "insert" });
-          return { user: await one(tx, row.id), link };
+          const user = await one(tx, row.id);
+          const mail = options.mailer ? contentOf(link, await nameOf(tx, actorId)) : undefined;
+          return { user, link, mail };
         });
+        const { user, link, mail } = created;
+        const delivery = mail ? await deliver(user.email, mail) : null;
+        return { user, link, delivery };
       } catch (e) {
         const err = pgError(e);
         if (err?.code === "23505" && err.constraint === "users_email_key") {
@@ -273,19 +346,42 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       });
     },
 
-    createLink(id, actorId) {
-      return db.transaction(async (tx) => {
+    async createLink(id, actorId) {
+      const { link, email, mail } = await db.transaction(async (tx) => {
         const { target } = await lock(tx, id);
         if (target.status !== "active") {
           throw new ApiError(409, "user_disabled", "Enable the user before making a link.");
         }
-        const [credential] = await tx
-          .select({ id: schema.accounts.id })
-          .from(schema.accounts)
-          .where(and(eq(schema.accounts.userId, id), eq(schema.accounts.providerId, "credential")))
-          .limit(1);
-        return insertLink(tx, id, credential ? "reset" : "invite", actorId);
+        const link = await insertLink(tx, id, await linkKindOf(tx, id), actorId);
+        const email = (await nameAndEmail(tx, id)).email;
+        const mail = options.mailer ? contentOf(link, await nameOf(tx, actorId)) : undefined;
+        return { link, email, mail };
       });
+      const delivery = mail ? await deliver(email, mail) : null;
+      return { link, delivery };
+    },
+
+    async requestPasswordReset(email) {
+      // Without email nobody could receive the link: make none.
+      if (!options.mailer) return null;
+      const address = email.trim().toLowerCase();
+      const made = await db.transaction(async (tx) => {
+        const [user] = await tx
+          .select({ id: schema.users.id })
+          .from(schema.users)
+          .where(
+            and(sql`lower(${schema.users.email}) = ${address}`, eq(schema.users.status, "active")),
+          );
+        if (!user) return undefined;
+        // The same locks and checks as createLink; the status is read again under the lock.
+        const { target } = await lock(tx, user.id);
+        if (target.status !== "active") return undefined;
+        // No actor: the user asked for it themselves.
+        const link = await insertLink(tx, user.id, await linkKindOf(tx, user.id), null);
+        return { link, email: (await nameAndEmail(tx, user.id)).email };
+      });
+      if (!made) return null;
+      return deliver(made.email, contentOf(made.link, undefined));
     },
 
     async remove(id, actorId) {

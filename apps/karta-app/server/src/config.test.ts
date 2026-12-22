@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "./config.js";
+import { loadConfig, redactSmtpUrl } from "./config.js";
 
 const base = {
   KARTA_PUBLIC_APP_URL: "http://localhost:5173/",
@@ -226,5 +226,60 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, KARTA_EXPORT_MAX_FEATURES: "lots" })).toThrow(
       /KARTA_EXPORT_MAX_FEATURES/,
     );
+  });
+
+  it("turns email on with both mail settings, off with neither (D-120)", () => {
+    expect(loadConfig(base).mail).toBeUndefined();
+    // Compose passes unset values as empty strings.
+    expect(loadConfig({ ...base, KARTA_SMTP_URL: "", KARTA_MAIL_FROM: "" }).mail).toBeUndefined();
+    const url = "smtps://user%40example.org:p%40ss@mail.example.org:465";
+    expect(
+      loadConfig({ ...base, KARTA_SMTP_URL: url, KARTA_MAIL_FROM: " Karta <karta@x.org> " }).mail,
+    ).toEqual({
+      smtpUrl: url,
+      from: "Karta <karta@x.org>",
+    });
+    const plain = { KARTA_SMTP_URL: "smtp://localhost:1025", KARTA_MAIL_FROM: "karta@localhost" };
+    expect(loadConfig({ ...base, ...plain }).mail?.from).toBe("karta@localhost");
+  });
+
+  it("refuses one mail setting without the other, a bad URL or a bad sender", () => {
+    expect(() => loadConfig({ ...base, KARTA_SMTP_URL: "smtp://localhost:1025" })).toThrow(
+      /set both KARTA_SMTP_URL and KARTA_MAIL_FROM/,
+    );
+    expect(() => loadConfig({ ...base, KARTA_MAIL_FROM: "karta@localhost" })).toThrow(
+      /KARTA_MAIL_FROM/,
+    );
+    const from = { KARTA_MAIL_FROM: "karta@localhost" };
+    for (const bad of ["http://mail.example.org", "smtp://", "mail.example.org:25", "smtp:/x"]) {
+      expect(() => loadConfig({ ...base, ...from, KARTA_SMTP_URL: bad })).toThrow(/KARTA_SMTP_URL/);
+    }
+    for (const bad of ["karta", "Karta <karta>", "<a@b> trailing", "a@b c@d"]) {
+      expect(() =>
+        loadConfig({ ...base, KARTA_SMTP_URL: "smtp://localhost", KARTA_MAIL_FROM: bad }),
+      ).toThrow(/KARTA_MAIL_FROM/);
+    }
+  });
+
+  it("never puts the SMTP password in an error or a summary", () => {
+    const secret = "hunter2-very-secret";
+    let message = "";
+    try {
+      loadConfig({ ...base, KARTA_SMTP_URL: `ftp://me:${secret}@host`, KARTA_MAIL_FROM: "a@b" });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/KARTA_SMTP_URL/);
+    expect(message).not.toContain(secret);
+    expect(redactSmtpUrl(`smtp://me:${secret}@mail.example.org:587`)).toBe(
+      "smtp://me:***@mail.example.org:587",
+    );
+    expect(redactSmtpUrl("smtp://mail.example.org")).toBe("smtp://mail.example.org");
+  });
+
+  it("trusts X-Forwarded-For only when told to (D-121)", () => {
+    expect(loadConfig(base).trustProxy).toBe(false);
+    expect(loadConfig({ ...base, KARTA_TRUST_PROXY: "true" }).trustProxy).toBe(true);
+    expect(() => loadConfig({ ...base, KARTA_TRUST_PROXY: "yes" })).toThrow(/KARTA_TRUST_PROXY/);
   });
 });

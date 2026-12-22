@@ -28,6 +28,9 @@ export function createAuth({ db, secret, publicAppUrl }: AuthOptions) {
     basePath: "/api/auth",
     secret,
     trustedOrigins: [publicAppUrl],
+    // Off: Karta limits /api/auth/* itself, keyed on its own client-address rule
+    // (D-121). better-auth's limiter trusts X-Forwarded-For whatever the deployment.
+    rateLimit: { enabled: false },
     database: drizzleAdapter(db, {
       provider: "pg",
       usePlural: true,

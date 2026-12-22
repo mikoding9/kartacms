@@ -462,7 +462,7 @@
           "Authentication"
         ],
         "summary": "Sign in",
-        "description": "Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.",
+        "description": "Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. Over a limit the answer is `429` with `Retry-After` and the usual error body, `{\"error\": \"rate_limited\", \"message\": …}`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1777,7 +1777,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "Answers while the server runs. `version` is the release version (D-110).",
+        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\".",
         "responses": {
           "200": {
             "description": "The server is up.",
@@ -1792,11 +1792,15 @@
                     },
                     "version": {
                       "type": "string"
+                    },
+                    "email": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "status",
-                    "version"
+                    "version",
+                    "email"
                   ]
                 }
               }
@@ -8116,6 +8120,95 @@
         "security": []
       }
     },
+    "/password-resets": {
+      "post": {
+        "operationId": "requestPasswordReset",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Forgot password",
+        "description": "Asks for a link to set a new password, sent by email. Needs no session. The answer is the same whether or not the address belongs to a user, and the email goes out after it. Only an active user gets one: a reset link (one day) if they have a password, otherwise an invite link (seven days); their earlier unused links stop working. At most three emails an hour go to one address; beyond that the answer is the same and nothing is sent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 320
+                  }
+                },
+                "required": [
+                  "email"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "Forgot password": {
+                  "value": {
+                    "email": "ada@example.org"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted. If an active user has this email, a link is on its way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "accepted"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`email_off`: Email is not set up on this server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: More than 10 requests in an hour from one address. `Retry-After` gives the seconds to wait.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/remote/probe": {
       "post": {
         "operationId": "probeRemoteSource",
@@ -11017,7 +11110,7 @@
           "Users"
         ],
         "summary": "Add a user",
-        "description": "Adds an active user with no password, and makes an invite link, valid for seven days, to hand over. There is no email: the admin passes the link on. The email is stored in lower case.\n\nAdmins only.",
+        "description": "Adds an active user with no password, and makes an invite link, valid for seven days. With email on (D-120), the link is emailed to the user once it is stored; `delivery` says whether that worked. The link is always returned, so the admin can pass it on. The email is stored in lower case.\n\nAdmins only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11051,7 +11144,7 @@
         },
         "responses": {
           "201": {
-            "description": "The user and their invite link.",
+            "description": "The user, their invite link and the email's delivery.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11086,11 +11179,15 @@
                         "url",
                         "expiresAt"
                       ]
+                    },
+                    "delivery": {
+                      "$ref": "#/components/schemas/Delivery"
                     }
                   },
                   "required": [
                     "user",
-                    "link"
+                    "link",
+                    "delivery"
                   ]
                 }
               }
@@ -11366,7 +11463,7 @@
           "Users"
         ],
         "summary": "Make an invite or reset link",
-        "description": "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working.\n\nAdmins only.",
+        "description": "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working. With email on (D-120), the link is also emailed; `delivery` says whether that worked.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -11380,7 +11477,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The link.",
+            "description": "The link and the email's delivery.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11412,10 +11509,14 @@
                         "url",
                         "expiresAt"
                       ]
+                    },
+                    "delivery": {
+                      "$ref": "#/components/schemas/Delivery"
                     }
                   },
                   "required": [
-                    "link"
+                    "link",
+                    "delivery"
                   ]
                 }
               }
@@ -11796,6 +11897,55 @@
           "usedBy"
         ],
         "description": "A background map: a MapLibre style URL or a raster tile URL template."
+      },
+      "Delivery": {
+        "anyOf": [
+          {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "const": "sent"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status",
+                  "to"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "const": "failed"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "error": {
+                    "type": "string",
+                    "description": "A short reason, e.g. \"Connection timed out\" or the mail server's answer."
+                  }
+                },
+                "required": [
+                  "status",
+                  "to",
+                  "error"
+                ]
+              }
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Whether the link was emailed to the user (D-120). `null` when email is off on this server. A failed send leaves the link valid: copy it and send it yourself."
       },
       "Error": {
         "type": "object",

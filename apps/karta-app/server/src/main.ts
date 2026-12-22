@@ -8,7 +8,7 @@ import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
 import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, redactSmtpUrl } from "./config.js";
 import { validateExtraCrs } from "./data/crs.js";
 import { createDataService } from "./data/service.js";
 import { createDb } from "./db/client.js";
@@ -18,7 +18,10 @@ import { createHatchetQueue } from "./jobs/hatchet.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
+import { createMailer } from "./mail/mailer.js";
 import { createMapService } from "./maps/service.js";
+import { clientAddress } from "./net/client-address.js";
+import { createRateLimits } from "./net/rate-limit.js";
 import { createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
 import { createPermissionService } from "./permissions/service.js";
 import { createLayerRegistry } from "./registry/layers.js";
@@ -114,6 +117,15 @@ async function main(): Promise<void> {
   // Uploaded rasters' display tiles, from the same reader and cache (D-102).
   const rasters = rasterTiles(pmtiles);
   const permissions = createPermissionService(db);
+  // Email (D-120): off unless both mail settings are set. The URL is logged without its password.
+  const mailer = createMailer(config.mail);
+  if (config.serverRole !== "tiles") {
+    log(
+      config.mail
+        ? `Email is on, through ${redactSmtpUrl(config.mail.smtpUrl)}.`
+        : "Email is off: admins copy invite and reset links themselves.",
+    );
+  }
 
   const app = createApp({
     serverRole: config.serverRole,
@@ -135,7 +147,13 @@ async function main(): Promise<void> {
         publicAppUrl: config.publicAppUrl,
         // better-auth's hasher, as for the first admin (D-082).
         hashPassword: async (password) => (await auth.$context).password.hash(password),
+        mailer,
       }),
+      email: mailer !== null,
+      // In memory, per replica (D-121); the client address follows KARTA_TRUST_PROXY.
+      rateLimits: createRateLimits(),
+      clientAddress: clientAddress(config.trustProxy),
+      log,
       roles: createRoleService(db),
       permissions,
       // Exports (D-097 to D-101): rights from the database, files through signed URLs.

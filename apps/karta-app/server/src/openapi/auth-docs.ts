@@ -42,7 +42,7 @@ export const authDocs: RouteDoc[] = [
     tag: "Authentication",
     summary: "Sign in",
     description:
-      "Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.",
+      'Signs in with email and password and sets the session cookie. There is no sign-up: an admin invites users. A disabled user cannot sign in.\n\nRate-limited per client address (D-121): sign-in 10 times a minute, the other `POST /api/auth/*` routes 60 times a minute. Over a limit the answer is `429` with `Retry-After` and the usual error body, `{"error": "rate_limited", "message": …}`.',
     auth: "public",
     body: SignInBody,
     bodyExamples: {

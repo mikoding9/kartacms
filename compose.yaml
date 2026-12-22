@@ -1,7 +1,8 @@
 # kartaCMS: one Compose file, two profiles (D-040).
 #
 #   No profile (always start): postgres, rustfs, hatchet-lite, rustfs-init.
-#   dev:  karta-worker-dev (source mounted, reloads) and sample-data.
+#   dev:  karta-worker-dev (source mounted, reloads), sample-data and mailpit
+#         (catches the email the host dev server sends, D-120).
 #         The karta-app dev servers run on the host (`pnpm dev`).
 #   prod: karta-app and karta-worker (built images) and Caddy, which alone
 #         publishes ports (80 and 443) and serves both public URLs.
@@ -242,6 +243,12 @@ services:
       KARTA_ADMIN_EMAIL:
       KARTA_ADMIN_PASSWORD:
       KARTA_UPLOAD_MAX_BYTES:
+      # Email (D-120): both set, or both empty (email off). Empty counts as unset.
+      KARTA_SMTP_URL: ${KARTA_SMTP_URL:-}
+      KARTA_MAIL_FROM: ${KARTA_MAIL_FROM:-}
+      # Caddy is in front, so the client address is the last X-Forwarded-For
+      # entry (D-121). Set it to false only if clients reach karta-app directly.
+      KARTA_TRUST_PROXY: ${KARTA_TRUST_PROXY:-true}
     # Health: the image's role-aware HEALTHCHECK (/api/health, or /pub/health
     # when KARTA_SERVER_ROLE=tiles); Caddy waits for it.
     # init: signals reach node, and nothing is left as a zombie.
@@ -268,6 +275,17 @@ services:
       - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:80:80
       - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:443:443
       - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:443:443/udp
+    restart: unless-stopped
+
+  # Development only: catches the email the host dev server sends (D-120).
+  # Point KARTA_SMTP_URL at smtp://localhost:1025 and read the mail at
+  # http://localhost:8025. It keeps messages in memory only.
+  mailpit:
+    profiles: [dev]
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_MAILPIT_SMTP_PORT:-1025}:1025
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_MAILPIT_UI_PORT:-8025}:8025
     restart: unless-stopped
 
   # Development only: loads Natural Earth sample tables into the `sample` schema.
