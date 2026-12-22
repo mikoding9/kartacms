@@ -16,6 +16,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Email** (D-120, D-121): with `KARTA_SMTP_URL` and `KARTA_MAIL_FROM` set, invite and reset links are emailed (the admin still gets the link, and sees whether sending worked), and the sign-in page offers "Forgot password?". Sign-in, the auth endpoints and forgot password are rate-limited per client address; set `KARTA_TRUST_PROXY=true` behind a proxy (Compose's `prod` profile does). Mailpit joins the `dev` profile.
 
+- **Public catalogue** (D-122 to D-124): `/explore` lists public maps and layers, with search, keyword filters, thumbnails captured in the browser and a preview page per layer, once an admin turns it on in Settings › Catalogue. Layers and maps gain keywords, layers a contact. Pages carry preview tags for search engines and chat apps, and `robots.txt` and `sitemap.xml` follow the setting.
+
 ## [0.1.0] - 2026-12-22
 
 The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.
