@@ -154,7 +154,7 @@ Jobs (`src/jobs/`):
 
 - Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
 - A job is inserted as `queued` with its own id in the payload, committed, then enqueued. The Hatchet run id is stored afterwards. If enqueueing fails or takes more than 15 s, the job is marked failed with `Could not enqueue the job: <reason>`.
-- `GET /api/jobs?status=&type=&maintenance=&limit=` (newest first, 50 by default, at most 200) and `GET /api/jobs/:id`. Maintenance jobs (`tile_cache_purge`) are left out unless `maintenance=true`, or `type` names them (D-076).
+- `GET /api/jobs` (paged, sorted and searched as in [List queries](#list-queries-d-143)) and `GET /api/jobs/:id`. Maintenance jobs (`tile_cache_purge`) are left out unless `maintenance=true`, or `type` names them (D-076).
 - `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`. A sweep run (a `tile_cache_purge` without `layer_id`) answers `not_retryable` (409): the next sweep runs on schedule.
 - `POST /api/jobs/:id/cancel`: only a queued or running job (`job_not_cancellable`, 409, otherwise). It marks the job cancelled, then asks Hatchet to cancel the run; a failure there is only logged. The worker stands down through its guarded updates.
 - Retry and cancel are single guarded `UPDATE ... WHERE status IN (...)` statements, so two at once cannot both succeed.
