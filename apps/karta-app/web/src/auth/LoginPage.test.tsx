@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Route, Switch } from "wouter";
 import { ADMIN, renderAt, type StubReply, stubFetch } from "../test/utils.tsx";
-import { LoginPage } from "./LoginPage.tsx";
+import { LoginPage, RESET_REQUESTED } from "./LoginPage.tsx";
 import { safeNextPath } from "./session.ts";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -98,6 +98,64 @@ describe("LoginPage", () => {
     renderAt("/login", app);
     expect(await screen.findByText(/Accounts are created by an admin\./)).toBeVisible();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+});
+
+describe("LoginPage, forgot password (D-120)", () => {
+  const health = (email: boolean) => ({ body: { status: "ok", version: "0.1.0", email } });
+
+  it("has no forgot-password link when email is off", async () => {
+    stubFetch({ "GET /api/me": { status: 401, body: {} }, "GET /api/health": health(false) });
+    renderAt("/login", app);
+    expect(await screen.findByText(/Ask an admin for a reset link/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Forgot password?" })).not.toBeInTheDocument();
+  });
+
+  it("asks for a reset link and always gives the same answer", async () => {
+    const { calls } = stubFetch({
+      "GET /api/me": { status: 401, body: {} },
+      "GET /api/health": health(true),
+      "POST /api/password-resets": { status: 202, body: { status: "accepted" } },
+    });
+    renderAt("/login", app);
+    await userEvent.type(await screen.findByLabelText("Email"), "ada@example.org");
+    await userEvent.click(await screen.findByRole("button", { name: "Forgot password?" }));
+    expect(screen.getByRole("heading", { name: "Forgot password" })).toBeVisible();
+    expect(screen.queryByText(/Ask an admin for a reset link/)).not.toBeInTheDocument();
+    const field = screen.getByLabelText("Email");
+    expect(field).toHaveValue("ada@example.org");
+    await userEvent.clear(field);
+    await userEvent.type(field, " who@example.org ");
+    await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(RESET_REQUESTED);
+    expect(RESET_REQUESTED).toBe(
+      "If an account uses that address, a link to set a new password is on its way. The email says how long it works.",
+    );
+    const post = calls.find((call) => call.path === "/api/password-resets");
+    expect(post?.method).toBe("POST");
+    expect(post?.body).toEqual({ email: "who@example.org" });
+    await userEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  });
+
+  it("shows the rate limit's message", async () => {
+    stubFetch({
+      "GET /api/me": { status: 401, body: {} },
+      "GET /api/health": health(true),
+      "POST /api/password-resets": {
+        status: 429,
+        body: { error: "rate_limited", message: "Too many attempts. Try again in 42 minutes." },
+      },
+    });
+    renderAt("/login", app);
+    await userEvent.click(await screen.findByRole("button", { name: "Forgot password?" }));
+    await userEvent.type(screen.getByLabelText("Email"), "ada@example.org");
+    await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Too many attempts. Try again in 42 minutes.",
+    );
+    expect(screen.queryByText(RESET_REQUESTED)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send reset link" })).toBeEnabled();
   });
 });
 

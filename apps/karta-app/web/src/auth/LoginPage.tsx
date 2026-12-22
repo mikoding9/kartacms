@@ -1,7 +1,8 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { Redirect, useSearch } from "wouter";
-import { ApiError } from "../api/client.ts";
+import { ApiError, api } from "../api/client.ts";
+import { useEmailEnabled } from "../api/health.ts";
 import { Logo } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
@@ -26,6 +27,20 @@ export function signInErrorMessage(error: unknown): string {
   return "Signing in failed. Please try again.";
 }
 
+/** What the forgot-password form always says after the server accepted it (D-120). */
+export const RESET_REQUESTED =
+  "If an account uses that address, a link to set a new password is on its way. The email says how long it works.";
+
+/** A human message for a failed forgot-password request; 429 and 404 carry the server's message. */
+export function resetRequestErrorMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) return "Something went wrong. Please try again.";
+  if (error.status === 0)
+    return `${APP_NAME} cannot be reached. Check your connection and try again.`;
+  if (error.code === "rate_limited") return error.message;
+  if (error.code === "email_off") return "Email is not set up on this server.";
+  return "Sending the link failed. Please try again.";
+}
+
 export function LoginPage() {
   const { user, isLoading, signIn } = useSession();
   const params = new URLSearchParams(useSearch());
@@ -36,6 +51,8 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const emailEnabled = useEmailEnabled() === true;
+  const [forgot, setForgot] = useState(false);
 
   // Signed in already, or just now: go where the user was heading.
   if (user) return <Redirect to={next} replace />;
@@ -59,8 +76,12 @@ export function LoginPage() {
           <Logo className="h-11 w-auto" />
         </div>
         <div className="rounded-lg border border-gray-200 bg-surface p-6 shadow-sm">
-          <h1 className="mb-4 text-base font-semibold text-gray-900">Sign in</h1>
-          {user === undefined && isLoading ? (
+          <h1 className="mb-4 text-base font-semibold text-gray-900">
+            {forgot && emailEnabled ? "Forgot password" : "Sign in"}
+          </h1>
+          {forgot && emailEnabled ? (
+            <ForgotPasswordForm initialEmail={email} onBack={() => setForgot(false)} />
+          ) : user === undefined && isLoading ? (
             <div className="flex justify-center py-8">
               <Spinner label="Loading" />
             </div>
@@ -96,13 +117,97 @@ export function LoginPage() {
               >
                 Sign in
               </Button>
+              {emailEnabled && (
+                <button
+                  type="button"
+                  className="self-center text-sm text-link hover:underline"
+                  onClick={() => {
+                    setError(null);
+                    setForgot(true);
+                  }}
+                >
+                  Forgot password?
+                </button>
+              )}
             </form>
           )}
         </div>
         <p className="mt-4 text-center text-xs text-gray-500">
-          Accounts are created by an admin. Forgot your password? Ask an admin for a reset link.
+          {emailEnabled
+            ? "Accounts are created by an admin."
+            : "Accounts are created by an admin. Forgot your password? Ask an admin for a reset link."}
         </p>
       </div>
     </main>
+  );
+}
+
+/** Asks for a reset link by email (POST /api/password-resets, D-120). */
+function ForgotPasswordForm({
+  initialEmail,
+  onBack,
+}: {
+  initialEmail: string;
+  onBack: () => void;
+}) {
+  const [email, setEmail] = useState(initialEmail.trim());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/api/password-resets", { method: "POST", body: { email: email.trim() } });
+      setSent(true);
+    } catch (caught) {
+      setError(resetRequestErrorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const back = (
+    <button
+      type="button"
+      className="self-center text-sm text-link hover:underline"
+      onClick={onBack}
+    >
+      Back to sign in
+    </button>
+  );
+
+  if (sent) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Alert tone="success">{RESET_REQUESTED}</Alert>
+        {back}
+      </div>
+    );
+  }
+
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+      <p className="text-sm text-gray-600">
+        Enter the email you sign in with. {APP_NAME} emails you a link to set a new password.
+      </p>
+      {error && <Alert>{error}</Alert>}
+      <TextField
+        label="Email"
+        name="email"
+        type="email"
+        autoComplete="username"
+        required
+        autoFocus
+        value={email}
+        onChange={(event) => setEmail(event.target.value)}
+      />
+      <Button type="submit" variant="primary" busy={busy} disabled={!email.trim()}>
+        Send reset link
+      </Button>
+      {back}
+    </form>
   );
 }
