@@ -20,6 +20,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Feature editing** (D-125 to D-129): edit the attributes and geometry of upload layers on the Data tab, add and delete features, and draw points, lines and polygons on the map. Admins can always edit; a role gets "Can edit" per layer, limited to the rows its row rule reads. Conflicting edits are refused, every edit is logged in the Edit history, and tiles follow: a saved edit bumps the revision, and published layers are rebuilt. The worker now grants the app row access to the tables it creates (and, at start, to older ones).
 
+- **Backup, restore and upgrade** (D-130, D-131): `scripts/backup.sh` backs up the database, the storage prefix and `.env`; `scripts/restore.sh` restores them onto a fresh or rolled-back machine. [`docs/operations.md`](docs/operations.md) covers both and how to upgrade between versions. CI proves the round trip on every change.
+
 ## [0.1.0] - 2026-12-22
 
 The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.

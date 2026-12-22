@@ -96,6 +96,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Keywords on layers and maps, and a contact on layers. Thumbnails are captured in the browser when a map is saved, or from Layer detail, and served on `/pub/thumbnails/{id}` while the item is public; `cleanup` removes those nothing points at.
 - The served pages carry titles, descriptions and link-preview tags; `robots.txt` and `sitemap.xml` follow the catalogue setting.
 
+**Milestone 21: backup, restore and upgrade** (D-130, D-131)
+- `scripts/backup.sh` dumps the `karta` database (or only kartaCMS's schemas) and copies the storage prefix and `.env`; `scripts/restore.sh` replaces the database, fills the storage prefix and starts a fresh Hatchet with a new token. [`docs/operations.md`](operations.md) describes backup, restore and upgrades.
+- CI backs up, removes every volume and `.env`, restores, and checks that a published layer and a public map still serve.
+
 **Milestone 20: feature editing** (D-125 to D-129)
 - People with the `write` permission (admins always; a role per layer, limited by its row rule) edit the features of upload layers on the Data tab: attributes in a form, add and delete, and draw or reshape points, lines and polygons on the map.
 - Each change is one checked SQL statement: the etag in `If-Match` refuses a stale edit, the row rule refuses new values outside it, and geometries must match the layer's type and be valid.
@@ -172,8 +176,8 @@ Each item says what is missing and where to look. None is a known security hole;
 - The Compose setup gives the app and worker RustFS's root credentials; a key limited to the bucket prefix would be safer. [`compose.yaml:92-93` with `.env.example:136`]
 - Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]
 - Published images (GHCR, from 0.1.0) are not signed, and carry no SBOM: only BuildKit's default provenance. [`.github/workflows/release.yml`]
-- No documented backup, restore or upgrade procedure. [`docs/architecture/05-deployment.md`]
-- Database passwords in `.env` take effect only when the Postgres volume is first created.
+- Database passwords in `.env` take effect only when the Postgres volume is first created; changing one later needs `ALTER ROLE` as well as `.env` ([`docs/operations.md`](operations.md#restore)).
+- Backups are scripted for the Compose deployment only: a database outside Compose is dumped by hand, the scripts do not upload, rotate or encrypt backups, and there is no point-in-time recovery. [`scripts/backup.sh`, D-130]
 - The OGC conformance images are amd64-only; on arm64 they run under emulation. [`scripts/ogc-conformance.sh:62, 120`]
 - Concurrent changes can each record a tile-cache purge or publish job (check-then-insert); the effect is one extra run.
 
