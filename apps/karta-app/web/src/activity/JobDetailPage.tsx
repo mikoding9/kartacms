@@ -31,7 +31,7 @@ import {
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
-/** Activity › Jobs › one job: status, times, the full error, results, retry and cancel. */
+/** Jobs › one job: status, times, the full error, results, retry and cancel. */
 export function JobDetailPage({ id }: { id: string }) {
   const isAdmin = useCurrentUser()?.isAdmin === true;
   const { data, error, isLoading } = usePolledSWR<{ job: Job }>(
@@ -51,7 +51,7 @@ export function JobDetailPage({ id }: { id: string }) {
       <EmptyState
         title="Job not found"
         action={
-          <Link href="/activity/jobs" className="text-sm text-link hover:underline">
+          <Link href="/jobs" className="text-sm text-link hover:underline">
             Back to jobs
           </Link>
         }
@@ -105,7 +105,7 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
   return (
     <div>
       <div className="mb-1 text-sm">
-        <Link href="/activity/jobs" className="text-link hover:underline">
+        <Link href="/jobs" className="text-link hover:underline">
           Jobs
         </Link>
       </div>
@@ -251,7 +251,7 @@ function JobResult({ job }: { job: Job }) {
       <dl className="divide-y divide-neutral-100 text-sm">
         {job.uploadId && (
           <Row label="Upload">
-            <Link href={`/activity/uploads/${job.uploadId}`} className="text-link hover:underline">
+            <Link href={`/files/uploads/${job.uploadId}`} className="text-link hover:underline">
               {upload.data?.upload.filename ?? "Open the upload"}
             </Link>
           </Row>

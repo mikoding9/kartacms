@@ -403,7 +403,7 @@ function JobView({
     );
   }
   const jobLink = (
-    <Link href={`/activity/jobs/${job.id}`} className="link-inline">
+    <Link href={`/jobs/${job.id}`} className="link-inline">
       Open the job
     </Link>
   );

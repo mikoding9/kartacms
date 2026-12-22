@@ -1,7 +1,7 @@
 /**
  * The Export dialog (D-097 to D-100): format, coordinate system, area, filters
  * and attributes, with a feature estimate against the limit. Exporting starts a
- * job; the file shows up on My exports. An uploaded raster offers only its
+ * job; the file shows up in Files › Exports. An uploaded raster offers only its
  * Web Mercator COG, downloaded at once without a job (D-105).
  */
 import { Dialog } from "@base-ui/react/dialog";
@@ -58,7 +58,7 @@ export const ESTIMATE_DELAY_MS = 400;
 
 const MESSAGES: Record<string, string> = {
   too_many_exports:
-    "You have 3 exports still running. Wait for one to finish, or cancel one in My exports.",
+    "You have 3 exports still running. Wait for one to finish, or cancel one in Files.",
   export_not_allowed: "You may not export this layer.",
   not_exportable: "This layer cannot be exported.",
 };
@@ -208,8 +208,8 @@ function ExportForm({
       showToast(
         <>
           Export started. You'll find it in{" "}
-          <Link href="/exports" className="font-medium underline">
-            My exports
+          <Link href="/files/exports" className="font-medium underline">
+            Files
           </Link>
           .
         </>,

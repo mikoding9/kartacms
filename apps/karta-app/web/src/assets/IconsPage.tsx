@@ -203,11 +203,7 @@ function BuildStatus({ set }: { set: SpriteSet }) {
       {job ? (
         <>
           <span className="text-neutral-600">Build</span>
-          <Link
-            href={`/activity/jobs/${job.id}`}
-            className="inline-flex"
-            aria-label="Open the build job"
-          >
+          <Link href={`/jobs/${job.id}`} className="inline-flex" aria-label="Open the build job">
             <JobStatusBadge status={job.status} />
           </Link>
         </>

@@ -61,6 +61,25 @@ describe("exportsRefreshInterval", () => {
 });
 
 describe("MyExportsPage", () => {
+  it("is the Exports tab of Files for admins, with no tab row for others (D-141)", async () => {
+    stubFetch({ "GET /api/exports": { body: { exports: [] } } });
+    const { unmount } = renderAt("/files/exports", <MyExportsPage />);
+    expect(await screen.findByRole("heading", { name: "Files", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Files sections" })).toBeNull();
+    unmount();
+    user.isAdmin = true;
+    renderAt("/files/exports", <MyExportsPage />);
+    const tabs = await screen.findByRole("navigation", { name: "Files sections" });
+    expect(within(tabs).getByRole("link", { name: "Exports" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(tabs).getByRole("link", { name: "Uploads" })).toHaveAttribute(
+      "href",
+      "/files/uploads",
+    );
+  });
+
   it("shows each state: done, running, failed, stale, deleted layer", async () => {
     stubFetch({
       "GET /api/exports": {
@@ -91,7 +110,7 @@ describe("MyExportsPage", () => {
         },
       },
     });
-    renderAt("/exports", <MyExportsPage />);
+    renderAt("/files/exports", <MyExportsPage />);
     await screen.findByRole("table", { name: "Exports" });
 
     const done = within(row("roads-20261221.gpkg"));
@@ -126,7 +145,7 @@ describe("MyExportsPage", () => {
 
   it("says when there are none", async () => {
     stubFetch({ "GET /api/exports": { body: { exports: [] } } });
-    renderAt("/exports", <MyExportsPage />);
+    renderAt("/files/exports", <MyExportsPage />);
     expect(await screen.findByText("No exports yet")).toBeInTheDocument();
   });
 
@@ -141,7 +160,7 @@ describe("MyExportsPage", () => {
         };
       },
     });
-    renderAt("/exports", <MyExportsPage />);
+    renderAt("/files/exports", <MyExportsPage />);
     await screen.findByText("Running");
     await act(() => vi.advanceTimersByTimeAsync(2100));
     expect(await screen.findByText("Succeeded")).toBeInTheDocument();
@@ -168,7 +187,7 @@ describe("MyExportsPage", () => {
         return { body: { export: makeExport({ status: "cancelled" }) } };
       },
     });
-    renderAt("/exports", <MyExportsPage />);
+    renderAt("/files/exports", <MyExportsPage />);
     await userEvent.click(
       await screen.findByRole("button", { name: "Cancel roads-20261221.gpkg" }),
     );
@@ -185,7 +204,7 @@ describe("MyExportsPage", () => {
         return { status: 204 };
       },
     });
-    renderAt("/exports", <MyExportsPage />);
+    renderAt("/files/exports", <MyExportsPage />);
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete roads-20261221.gpkg" }),
     );
@@ -214,7 +233,7 @@ describe("MyExportsPage", () => {
             }
           : { body: { exports: [makeExport()] } },
     });
-    renderAt("/exports", <MyExportsPage />);
+    renderAt("/files/exports", <MyExportsPage />);
     await screen.findByRole("row", { name: "roads-20261221.gpkg" });
     expect(screen.queryByRole("columnheader", { name: "Requested by" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox", { name: "Everyone" }));

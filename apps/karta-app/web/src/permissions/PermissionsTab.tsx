@@ -130,7 +130,7 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
         )}
         {others.length === 0 ? (
           <p className="text-sm text-neutral-600">
-            There are no roles besides admin roles. Create one under Access › Roles.
+            There are no roles besides admin roles. Create one under People › Roles.
           </p>
         ) : (
           <table className="w-full text-left text-sm">

@@ -1,9 +1,10 @@
 /**
- * My exports (/exports, every signed-in user, D-100): the caller's exports with
+ * Files › Exports (/files/exports, every signed-in user, D-100, D-141): the caller's exports with
  * status and progress, polled while any is unfinished. Admins can show
  * everyone's. Download is a plain link to the API, which checks the caller and
  * redirects to a signed URL that names the file.
  */
+
 import { useState } from "react";
 import { LuCircleStop, LuDownload, LuTrash2 } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -12,6 +13,7 @@ import { excerpt, JobStatusBadge, Time, usePolledSWR } from "../activity/shared.
 import { ApiError, api } from "../api/client.ts";
 import type { ExportJson } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { FilesTabs } from "../files/FilesTabs.tsx";
 import {
   Alert,
   Badge,
@@ -92,9 +94,10 @@ export function MyExportsPage() {
   return (
     <div>
       <PageHeader
-        title="My exports"
+        title="Files"
         description="Files exported from layers. Each is kept for a while, then deleted. The list updates while exports run."
       />
+      <FilesTabs current="exports" />
       {isAdmin && (
         <div className="mb-4 flex items-center gap-2">
           <Checkbox checked={everyone} onCheckedChange={setEveryone} label="Everyone" />

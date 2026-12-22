@@ -485,7 +485,7 @@ describe("LayerDetailPage", () => {
     expect(source.getByText(/Uploaded file/)).toBeInTheDocument();
     expect(await source.findByRole("link", { name: "roads.gpkg" })).toHaveAttribute(
       "href",
-      "/activity/uploads/up1",
+      "/files/uploads/up1",
     );
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("alertdialog");

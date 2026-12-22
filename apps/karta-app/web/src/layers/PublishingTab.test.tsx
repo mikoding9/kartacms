@@ -371,7 +371,7 @@ describe("Publishing tab", () => {
     expect(cache.getByText(`Deleted ${(1234).toLocaleString()} tiles`)).toBeInTheDocument();
     expect(cache.getByRole("link", { name: "Open the job" })).toHaveAttribute(
       "href",
-      "/activity/jobs/purge1",
+      "/jobs/purge1",
     );
   });
 
@@ -527,7 +527,7 @@ describe("Publishing", () => {
     expect(await publish.findByText("Queued")).toBeInTheDocument();
     expect(publish.getByRole("link", { name: "Open the job" })).toHaveAttribute(
       "href",
-      "/activity/jobs/build-job3",
+      "/jobs/build-job3",
     );
     expect(publish.getByRole("button", { name: /Publish/ })).toBeDisabled();
     // The 2 s poll sees it running, then done.
@@ -582,11 +582,11 @@ describe("Publishing", () => {
     expect(rows).toHaveLength(2);
     const [first, second] = rows.map((row) => within(row as HTMLElement));
     expect(first?.getByText("Current")).toBeInTheDocument();
-    expect(first?.getByRole("link")).toHaveAttribute("href", "/activity/jobs/build-job2");
+    expect(first?.getByRole("link")).toHaveAttribute("href", "/jobs/build-job2");
     expect(second?.getByText(/Replaced/)).toBeInTheDocument();
     expect(second?.getByText("1 KB")).toBeInTheDocument();
     expect(second?.getByText("0–10")).toBeInTheDocument();
-    expect(second?.getByRole("link")).toHaveAttribute("href", "/activity/jobs/build-job1");
+    expect(second?.getByRole("link")).toHaveAttribute("href", "/jobs/build-job1");
   });
 
   it("shows a failed build's error, and keeps the layer as it was", async () => {
@@ -708,7 +708,7 @@ describe("Rebuild on a published layer", () => {
     expect(screen.getByText(/New column: “girth”/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the job" })).toHaveAttribute(
       "href",
-      "/activity/jobs/build-job3",
+      "/jobs/build-job3",
     );
     expect(calls.filter((c) => c.path === PUBLISH).map((c) => c.body)).toEqual([{ maxZoom: 12 }]);
     const order = calls.filter((c) => c.method === "POST").map((c) => c.path);

@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import type { Upload, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
+import { FilesTabs } from "../files/FilesTabs.tsx";
 import { Card } from "../layers/shared.tsx";
 import { Alert, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
@@ -18,7 +19,7 @@ import {
 
 const TH = "px-4 py-2.5";
 
-/** Activity › Uploads: files sent to kartaCMS, newest first. */
+/** Files › Uploads: files sent to Karta, newest first (D-141). */
 export function UploadsPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
   const { data, error, isLoading } = usePolledSWR<{ uploads: Upload[] }>(
@@ -29,7 +30,7 @@ export function UploadsPage() {
   return (
     <div>
       <PageHeader
-        title="Uploads"
+        title="Files"
         description={`Files uploaded to ${APP_NAME}. Each is loaded into a table and becomes one or more layers.`}
         actions={
           isAdmin ? (
@@ -39,6 +40,7 @@ export function UploadsPage() {
           ) : undefined
         }
       />
+      <FilesTabs current="uploads" />
       {isLoading ? (
         <div className="flex justify-center py-12">
           <Spinner label="Loading uploads" />
@@ -74,7 +76,7 @@ export function UploadsPage() {
                 <tr key={upload.id} className="hover:bg-neutral-50">
                   <td className="px-4 py-2.5">
                     <Link
-                      href={`/activity/uploads/${upload.id}`}
+                      href={`/files/uploads/${upload.id}`}
                       className="font-medium text-link hover:underline"
                     >
                       {upload.filename}
@@ -111,7 +113,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 const detailRefreshInterval = (data: UploadDetail | undefined) =>
   data && (isUploadActive(data.upload) || data.jobs.some(isJobActive)) ? POLL_MS : 0;
 
-/** Activity › Uploads › one upload: the file, its jobs and the layers made from it. */
+/** Files › Uploads › one upload: the file, its jobs and the layers made from it. */
 export function UploadDetailPage({ id }: { id: string }) {
   const { data, error, isLoading } = usePolledSWR<UploadDetail>(
     `/api/uploads/${encodeURIComponent(id)}`,
@@ -130,7 +132,7 @@ export function UploadDetailPage({ id }: { id: string }) {
       <EmptyState
         title="Upload not found"
         action={
-          <Link href="/activity/uploads" className="text-sm text-link hover:underline">
+          <Link href="/files/uploads" className="text-sm text-link hover:underline">
             Back to uploads
           </Link>
         }
@@ -148,7 +150,7 @@ export function UploadDetailPage({ id }: { id: string }) {
   return (
     <div>
       <div className="mb-1 text-sm">
-        <Link href="/activity/uploads" className="text-link hover:underline">
+        <Link href="/files/uploads" className="text-link hover:underline">
           Uploads
         </Link>
       </div>

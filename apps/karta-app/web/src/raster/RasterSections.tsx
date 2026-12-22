@@ -240,7 +240,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <JobStatusBadge status={job.status} />
               <JobProgress job={job} />
-              <Link href={`/activity/jobs/${job.id}`} className="text-link hover:underline">
+              <Link href={`/jobs/${job.id}`} className="text-link hover:underline">
                 Open the job
               </Link>
               {building && (

@@ -136,12 +136,12 @@ describe("JobsPage", () => {
         },
       },
     });
-    renderAt("/activity/jobs", <JobsPage />);
+    renderAt("/jobs", <JobsPage />);
     const table = await screen.findByRole("table", { name: "Jobs" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(
       within(rows[0] as HTMLElement).getByRole("link", { name: "Vector ingest" }),
-    ).toHaveAttribute("href", "/activity/jobs/a");
+    ).toHaveAttribute("href", "/jobs/a");
     expect(within(rows[0] as HTMLElement).getByText("Running")).toBeInTheDocument();
     expect(within(rows[0] as HTMLElement).getByRole("progressbar")).toHaveAttribute(
       "aria-valuenow",
@@ -172,7 +172,7 @@ describe("JobsPage", () => {
         };
       },
     });
-    renderAt("/activity/jobs", <JobsPage />);
+    renderAt("/jobs", <JobsPage />);
     expect(await screen.findByText("Running")).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(2100));
     expect(await screen.findByText("Succeeded")).toBeInTheDocument();
@@ -194,7 +194,7 @@ describe("JobsPage", () => {
         },
       }),
     });
-    renderAt("/activity/jobs", <JobsPage />);
+    renderAt("/jobs", <JobsPage />);
     const checkbox = screen.getByRole("checkbox", { name: "Show maintenance jobs" });
     expect(checkbox).not.toBeChecked();
     expect(await screen.findByRole("link", { name: "Vector ingest" })).toBeInTheDocument();
@@ -202,18 +202,15 @@ describe("JobsPage", () => {
     await userEvent.click(checkbox);
     expect(await screen.findByRole("link", { name: "Tile-cache purge" })).toHaveAttribute(
       "href",
-      "/activity/jobs/p",
+      "/jobs/p",
     );
-    expect(screen.getByRole("link", { name: "Cleanup" })).toHaveAttribute(
-      "href",
-      "/activity/jobs/c",
-    );
+    expect(screen.getByRole("link", { name: "Cleanup" })).toHaveAttribute("href", "/jobs/c");
     expect(calls.at(-1)?.url).toBe("/api/jobs?maintenance=true");
   });
 
   it("says when there are no jobs", async () => {
     stubFetch({ "GET /api/jobs": { body: { jobs: [] } } });
-    renderAt("/activity/jobs", <JobsPage />);
+    renderAt("/jobs", <JobsPage />);
     expect(await screen.findByText("No jobs yet")).toBeInTheDocument();
   });
 });
@@ -240,12 +237,12 @@ describe("JobDetailPage", () => {
         body: { upload: makeUpload(), jobs: [], layers: [layerA] },
       },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByRole("heading", { name: "Vector ingest" })).toBeInTheDocument();
     const result = screen.getByRole("region", { name: "Result" });
     expect(await within(result).findByRole("link", { name: "roads.gpkg" })).toHaveAttribute(
       "href",
-      "/activity/uploads/up1",
+      "/files/uploads/up1",
     );
     expect(within(result).getByRole("link", { name: "Roads" })).toHaveAttribute(
       "href",
@@ -280,7 +277,7 @@ describe("JobDetailPage", () => {
         },
       },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     const result = await screen.findByRole("region", { name: "Result" });
     expect(within(result).getByText("Skipped 3 rows without coordinates")).toBeInTheDocument();
   });
@@ -303,7 +300,7 @@ describe("JobDetailPage", () => {
         return { body: { job } };
       },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByText(/Add a \.prj file to the zip\./)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findAllByText("Queued")).not.toHaveLength(0);
@@ -324,7 +321,7 @@ describe("JobDetailPage", () => {
         return { body: { job } };
       },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     const status = await screen.findByRole("region", { name: "Status" });
     expect(within(status).getByRole("progressbar", { name: "Job progress" })).toHaveAttribute(
       "aria-valuenow",
@@ -346,7 +343,7 @@ describe("JobDetailPage", () => {
         body: { error: "job_not_retryable", message: "This job can no longer be retried." },
       },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This job can no longer be retried.",
@@ -358,7 +355,7 @@ describe("JobDetailPage", () => {
     stubFetch({
       "GET /api/jobs/job1": { body: { job: makeJob({ status: "failed", uploadId: null }) } },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(
       await screen.findByText("Only administrators can retry or cancel jobs."),
     ).toBeInTheDocument();
@@ -380,7 +377,7 @@ describe("JobDetailPage", () => {
       },
       "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByRole("heading", { name: "Tile-cache purge" })).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Roads" })).toHaveAttribute(
       "href",
@@ -402,7 +399,7 @@ describe("JobDetailPage", () => {
         },
       },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByText("All layers (scheduled sweep)")).toBeInTheDocument();
     expect(
       screen.getByText(`Deleted ${(1200).toLocaleString()} tiles from 3 layers`),
@@ -430,7 +427,7 @@ describe("JobDetailPage", () => {
       },
       "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByRole("heading", { name: "Vector tile build" })).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Roads" })).toHaveAttribute(
       "href",
@@ -456,7 +453,7 @@ describe("JobDetailPage", () => {
       },
       "GET /api/layers/la": { body: { layer: makeLayer({ id: "la", title: "Roads" }) } },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByText("The worker cannot read public.roads.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Roads" })).toBeInTheDocument();
     expect(screen.queryByText(/^Built/)).not.toBeInTheDocument();
@@ -475,7 +472,7 @@ describe("JobDetailPage", () => {
         },
       },
     });
-    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
     expect(await screen.findByRole("heading", { name: "Cleanup" })).toBeInTheDocument();
     expect(screen.getByText("Deleted 2 builds and 1 orphaned file (3 MB)")).toBeInTheDocument();
   });
@@ -484,7 +481,7 @@ describe("JobDetailPage", () => {
     stubFetch({
       "GET /api/jobs/nope": { status: 404, body: { error: "job_not_found", message: "No job." } },
     });
-    renderAt("/activity/jobs/nope", <JobDetailPage id="nope" />);
+    renderAt("/jobs/nope", <JobDetailPage id="nope" />);
     expect(await screen.findByText("Job not found")).toBeInTheDocument();
   });
 });
@@ -501,11 +498,11 @@ describe("UploadsPage", () => {
         },
       },
     });
-    renderAt("/activity/uploads", <UploadsPage />);
+    renderAt("/files/uploads", <UploadsPage />);
     const table = await screen.findByRole("table", { name: "Uploads" });
     expect(within(table).getByRole("link", { name: "roads.gpkg" })).toHaveAttribute(
       "href",
-      "/activity/uploads/up1",
+      "/files/uploads/up1",
     );
     expect(within(table).getByText("5 MB")).toBeInTheDocument();
     expect(within(table).getByText("2 KB")).toBeInTheDocument();
@@ -523,13 +520,13 @@ describe("UploadsPage", () => {
         },
       },
     });
-    renderAt("/activity/uploads/up1", <UploadDetailPage id="up1" />);
+    renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
     expect(await screen.findByRole("heading", { name: "roads.gpkg" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Roads" })).toHaveAttribute("href", "/layers/la");
     expect(
       within(screen.getByRole("table", { name: "Jobs for this upload" })).getByRole("link", {
         name: "Vector ingest",
       }),
-    ).toHaveAttribute("href", "/activity/jobs/job1");
+    ).toHaveAttribute("href", "/jobs/job1");
   });
 });

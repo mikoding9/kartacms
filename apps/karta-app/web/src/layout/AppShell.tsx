@@ -8,8 +8,7 @@ import {
   LuArrowUpRight,
   LuBookOpen,
   LuCompass,
-  LuDownload,
-  LuFileUp,
+  LuFolder,
   LuGlobe,
   LuKeyRound,
   LuLayers,
@@ -20,7 +19,6 @@ import {
   LuPanelLeftClose,
   LuPanelLeftOpen,
   LuShapes,
-  LuShieldCheck,
   LuType,
   LuUserRound,
   LuUsers,
@@ -31,8 +29,6 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
-import { THEME_ICONS, themeLabel } from "../theme/ThemeControls.tsx";
-import { useTheme } from "../theme/theme.ts";
 import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
@@ -48,7 +44,7 @@ interface NavItem {
 }
 
 interface NavSection {
-  /** A heading for the group, e.g. "Activity"; none for the top items. */
+  /** A heading for the group, e.g. "Assets"; none for the top items. */
   label?: string;
   items: NavItem[];
   adminOnly?: boolean;
@@ -60,10 +56,10 @@ const under = (prefix: string) => (path: string) =>
   path === prefix || path.startsWith(`${prefix}/`);
 
 /**
- * Sidebar items in the order of docs/architecture/07-admin-panel.md; only screens
- * that exist. Non-admins get Maps, Layers, My exports, Access › API keys, Settings ›
- * Account and the API reference (D-085, D-100). A section with no item left for the
- * user is not shown.
+ * Sidebar items in the order of docs/architecture/07-admin-panel.md (D-141); only
+ * screens that exist. Non-admins get Maps, Layers, Files, Access › API keys,
+ * Settings › Account and the API reference (D-085, D-100). A section with no item
+ * left for the user is not shown.
  */
 const NAV: NavSection[] = [
   {
@@ -75,7 +71,15 @@ const NAV: NavSection[] = [
         isActive: (path) => path === "/" || under("/maps")(path),
       },
       { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
-      { label: "My exports", href: "/exports", icon: LuDownload, isActive: under("/exports") },
+      // Exports for everyone; admins also get the Uploads tab.
+      { label: "Files", href: "/files/exports", icon: LuFolder, isActive: under("/files") },
+      {
+        label: "Jobs",
+        href: "/jobs",
+        icon: LuListChecks,
+        isActive: under("/jobs"),
+        adminOnly: true,
+      },
     ],
   },
   {
@@ -84,23 +88,11 @@ const NAV: NavSection[] = [
     items: [
       { label: "Icons", href: "/assets/icons", icon: LuShapes, isActive: under("/assets/icons") },
       { label: "Fonts", href: "/assets/fonts", icon: LuType, isActive: under("/assets/fonts") },
-    ],
-  },
-  {
-    label: "Activity",
-    adminOnly: true,
-    items: [
       {
-        label: "Jobs",
-        href: "/activity/jobs",
-        icon: LuListChecks,
-        isActive: under("/activity/jobs"),
-      },
-      {
-        label: "Uploads",
-        href: "/activity/uploads",
-        icon: LuFileUp,
-        isActive: under("/activity/uploads"),
+        label: "Basemaps",
+        href: "/assets/basemaps",
+        icon: LuGlobe,
+        isActive: under("/assets/basemaps"),
       },
     ],
   },
@@ -108,17 +100,10 @@ const NAV: NavSection[] = [
     label: "Access",
     items: [
       {
-        label: "Users",
+        label: "People",
         href: "/access/users",
         icon: LuUsers,
-        isActive: under("/access/users"),
-        adminOnly: true,
-      },
-      {
-        label: "Roles",
-        href: "/access/roles",
-        icon: LuShieldCheck,
-        isActive: under("/access/roles"),
+        isActive: (path) => under("/access/users")(path) || under("/access/roles")(path),
         adminOnly: true,
       },
       {
@@ -132,13 +117,6 @@ const NAV: NavSection[] = [
   {
     label: "Settings",
     items: [
-      {
-        label: "Basemaps",
-        href: "/settings/basemaps",
-        icon: LuGlobe,
-        isActive: under("/settings/basemaps"),
-        adminOnly: true,
-      },
       {
         label: "Catalogue",
         href: "/settings/catalogue",
@@ -365,7 +343,6 @@ function SidebarContent({
             Signing out failed. Try again.
           </p>
         )}
-        <ThemeButton collapsed={collapsed} />
         <Tooltip label="Sign out" side="right" disabled={!collapsed}>
           <BaseButton
             type="button"
@@ -390,31 +367,6 @@ function SidebarContent({
         </Tooltip>
       </div>
     </div>
-  );
-}
-
-/** Cycles the theme: System → Light → Dark (D-115). The Account page has the full picker. */
-function ThemeButton({ collapsed }: { collapsed: boolean }) {
-  const choice = useTheme((state) => state.choice);
-  const cycle = useTheme((state) => state.cycle);
-  const Icon = THEME_ICONS[choice];
-  const label = `Theme: ${themeLabel(choice)}`;
-  return (
-    <Tooltip label={`${label} (click to change)`} side="right" disabled={!collapsed}>
-      <BaseButton
-        type="button"
-        onClick={cycle}
-        aria-label={`${label}. Change theme`}
-        className={cx(
-          "mb-1 flex w-full items-center gap-2 rounded-md py-1.5 font-medium text-neutral-700",
-          collapsed ? "justify-center px-0" : "px-3",
-          "hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600",
-        )}
-      >
-        <Icon className="size-4 shrink-0" aria-hidden />
-        {!collapsed && label}
-      </BaseButton>
-    </Tooltip>
   );
 }
 

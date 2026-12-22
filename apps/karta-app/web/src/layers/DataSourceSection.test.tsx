@@ -140,7 +140,7 @@ describe("Data source section", () => {
     const section = await screen.findByRole("region", { name: "Data source" });
     expect(await within(section).findByRole("link", { name: "roads-now.gpkg" })).toHaveAttribute(
       "href",
-      "/activity/uploads/up0",
+      "/files/uploads/up0",
     );
     expect(within(section).getByText("2 KB")).toBeInTheDocument();
     const earlier = within(section).getByRole("list", { name: "Earlier files" });
@@ -309,7 +309,7 @@ describe("Replace data dialog", () => {
     expect(within(dialog).getByRole("progressbar", { name: "Job progress" })).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Open the job" })).toHaveAttribute(
       "href",
-      "/activity/jobs/job1",
+      "/jobs/job1",
     );
   });
 

@@ -39,15 +39,10 @@ describe("theme", () => {
     expect(resolveTheme("dark", false)).toBe("dark");
   });
 
-  it("cycles System, Light, Dark and back, and keeps the choice under its storage key", () => {
-    const { cycle } = useTheme.getState();
-    act(() => cycle());
-    expect(useTheme.getState().choice).toBe("light");
-    act(() => cycle());
+  it("keeps the choice under its storage key", () => {
+    act(() => useTheme.getState().setChoice("dark"));
     expect(useTheme.getState().choice).toBe("dark");
     expect(JSON.parse(localStorage.getItem(THEME_STORAGE_KEY) ?? "{}").state.choice).toBe("dark");
-    act(() => cycle());
-    expect(useTheme.getState().choice).toBe("system");
   });
 
   it("sets the dark class on <html>, following the OS while on System", () => {

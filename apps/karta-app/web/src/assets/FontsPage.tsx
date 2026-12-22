@@ -182,7 +182,7 @@ export function FontsPage() {
                       </Badge>
                       {font.job && (
                         <Link
-                          href={`/activity/jobs/${font.job.id}`}
+                          href={`/jobs/${font.job.id}`}
                           aria-label={`Build job of ${fontLabel(font)}`}
                           className="inline-flex"
                         >

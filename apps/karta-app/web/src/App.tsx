@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import { SWRConfig } from "swr";
-import { Route, Switch } from "wouter";
+import { Redirect, Route, Switch } from "wouter";
 import { AdminOnly } from "./access/AdminOnly.tsx";
 import { ApiKeysPage } from "./access/ApiKeysPage.tsx";
 import { RolePage, RolesPage } from "./access/RolesPage.tsx";
@@ -100,24 +100,24 @@ export function App() {
                     <FontsPage />
                   </AdminOnly>
                 </Route>
-                <Route path="/activity/jobs">
+                <Route path="/jobs">
                   <AdminOnly>
                     <JobsPage />
                   </AdminOnly>
                 </Route>
-                <Route path="/activity/jobs/:id">
+                <Route path="/jobs/:id">
                   {(params) => (
                     <AdminOnly>
                       <JobDetailPage id={params.id} />
                     </AdminOnly>
                   )}
                 </Route>
-                <Route path="/activity/uploads">
+                <Route path="/files/uploads">
                   <AdminOnly>
                     <UploadsPage />
                   </AdminOnly>
                 </Route>
-                <Route path="/activity/uploads/:id">
+                <Route path="/files/uploads/:id">
                   {(params) => (
                     <AdminOnly>
                       <UploadDetailPage id={params.id} />
@@ -141,10 +141,13 @@ export function App() {
                     </AdminOnly>
                   )}
                 </Route>
-                <Route path="/exports" component={MyExportsPage} />
+                <Route path="/files">
+                  <Redirect to="/files/exports" replace />
+                </Route>
+                <Route path="/files/exports" component={MyExportsPage} />
                 <Route path="/access/api-keys" component={ApiKeysPage} />
                 <Route path="/account" component={AccountPage} />
-                <Route path="/settings/basemaps">
+                <Route path="/assets/basemaps">
                   <AdminOnly>
                     <BasemapsPage />
                   </AdminOnly>

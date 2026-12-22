@@ -1,17 +1,14 @@
-/** Choosing the colour theme (D-115): the Account page's picker and the sidebar's cycle button. */
+/** Choosing the colour theme (D-115): the Account page's picker, the only place to set it (D-141). */
 import type { IconType } from "react-icons";
 import { LuMonitor, LuMoon, LuSun } from "react-icons/lu";
 import { Radio, RadioGroup, SEGMENTS } from "../ui/controls.tsx";
 import { THEME_CHOICES, type ThemeChoice, useTheme } from "./theme.ts";
 
-export const THEME_ICONS: Record<ThemeChoice, IconType> = {
+const THEME_ICONS: Record<ThemeChoice, IconType> = {
   system: LuMonitor,
   light: LuSun,
   dark: LuMoon,
 };
-
-export const themeLabel = (choice: ThemeChoice) =>
-  THEME_CHOICES.find((option) => option.value === choice)?.label ?? choice;
 
 /** System, Light or Dark as a segmented radio group. */
 export function ThemePicker() {

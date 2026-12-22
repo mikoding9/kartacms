@@ -56,6 +56,7 @@ import {
   IconButton,
   Input,
   PageHeader,
+  PageTabs,
   Radio,
   RadioGroup,
   Spinner,
@@ -209,29 +210,7 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
       : []),
   ];
   const current = tabs.some((item) => item.value === tab) ? tab : "overview";
-  return (
-    <nav aria-label="Layer sections" className="mb-6 border-b border-neutral-200">
-      <ul className="-mb-px flex gap-4">
-        {tabs.map((item) => (
-          <li key={item.value}>
-            <Link
-              href={item.href}
-              aria-current={item.value === current ? "page" : undefined}
-              className={cx(
-                "inline-block border-b-2 px-1 pb-2 text-sm font-medium",
-                "focus-visible:outline-2 focus-visible:outline-primary-600",
-                item.value === current
-                  ? "border-primary-600 text-link-strong"
-                  : "border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900",
-              )}
-            >
-              {item.label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
+  return <PageTabs label="Layer sections" tabs={tabs} current={current} />;
 }
 
 function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
@@ -407,7 +386,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <>
             Rebuild started. The layer serves the current file until the new one is ready.{" "}
             {changed && <>{changed} </>}
-            <Link href={`/activity/jobs/${result.job.id}`} className="underline">
+            <Link href={`/jobs/${result.job.id}`} className="underline">
               Open the job
             </Link>
           </>
@@ -558,7 +537,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         ) : raster ? (
           <p>
             The layer, its styles and its files are removed from {APP_NAME}. The uploaded file stays
-            in Activity › Uploads.
+            in Files › Uploads.
           </p>
         ) : layer.sourceType === "upload" ? (
           <p>
@@ -1091,7 +1070,7 @@ function UploadedFrom({ uploadId }: { uploadId: string | null }) {
   return (
     <>
       Uploaded file{" "}
-      <Link href={`/activity/uploads/${uploadId}`} className="link-inline">
+      <Link href={`/files/uploads/${uploadId}`} className="link-inline">
         {data ? data.upload.filename : "(open the upload)"}
       </Link>
     </>

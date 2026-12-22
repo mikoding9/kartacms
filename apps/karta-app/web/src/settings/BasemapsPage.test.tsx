@@ -48,7 +48,7 @@ function renderPage(routes: StubRoutes = {}) {
     "GET /api/basemaps": { body: { basemaps: [LIBERTY, OSM] } },
     ...routes,
   });
-  return { ...stub, ...renderAt("/settings/basemaps", <BasemapsPage />) };
+  return { ...stub, ...renderAt("/assets/basemaps", <BasemapsPage />) };
 }
 
 const row = (name: string) => screen.getByRole("row", { name });

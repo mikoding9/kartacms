@@ -1,10 +1,11 @@
 /**
- * Access › Users (/access/users, admins: D-082). Admins add users with a name,
+ * People › Users (/access/users, admins: D-082, D-141). Admins add users with a name,
  * email and role. kartaCMS answers with an invite link, and emails it when the
  * server has email set up (D-120); otherwise the admin hands it over. They change roles, disable and enable users, make new invite or
  * reset links, and delete users. The server guards the last admin and the
  * admin's own account; its 409s are shown as they are.
  */
+
 import { Dialog } from "@base-ui/react/dialog";
 import { useState } from "react";
 import { LuPlus } from "react-icons/lu";
@@ -36,6 +37,7 @@ import {
   Spinner,
   TextField,
 } from "../ui/index.tsx";
+import { PeopleTabs } from "./PeopleTabs.tsx";
 
 /** How soon a role change or a disabled user reaches map tiles (D-083, D-044). */
 export const TOKEN_NOTE =
@@ -228,7 +230,7 @@ export function UsersPage() {
   return (
     <div>
       <PageHeader
-        title="Users"
+        title="People"
         description={`People who can sign in. ${TOKEN_NOTE}`}
         actions={
           <Button
@@ -243,6 +245,7 @@ export function UsersPage() {
           </Button>
         }
       />
+      <PeopleTabs current="users" />
       {emailEnabled !== undefined && (
         <p className="mb-4 text-sm text-neutral-600">
           {emailEnabled ? EMAIL_ON_NOTE : EMAIL_OFF_NOTE}
