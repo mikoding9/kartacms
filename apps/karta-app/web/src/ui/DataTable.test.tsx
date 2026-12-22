@@ -1,6 +1,7 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderAt } from "../test/utils.tsx";
 import { DataTable, type TableFilter, useTableView } from "./DataTable.tsx";
@@ -77,6 +78,29 @@ function Fruits({ rows = FRUITS }: { rows?: Fruit[] | null | undefined }) {
   );
 }
 
+/** A page with state of its own beside the table. */
+function ClickPage({ columns }: { columns: ColumnDef<Fruit>[] }) {
+  const [clicks, setClicks] = useState(0);
+  const table = useTableView({ sort: "name" });
+  return (
+    <>
+      <button type="button" onClick={() => setClicks(clicks + 1)}>
+        Clicked {clicks}
+      </button>
+      <DataTable
+        id="fruits"
+        label="Fruits"
+        mode="client"
+        table={table}
+        columns={columns}
+        rows={FRUITS.slice(0, 1)}
+        getRowId={(fruit) => fruit.id}
+        empty={null}
+      />
+    </>
+  );
+}
+
 const names = () =>
   within(screen.getByRole("table", { name: "Fruits" }))
     .getAllByRole("row")
@@ -88,6 +112,29 @@ afterEach(() => {
 });
 
 describe("DataTable, client mode", () => {
+  it("settles when the page re-renders", async () => {
+    let renders = 0;
+    const columns: ColumnDef<Fruit>[] = [
+      {
+        id: "name",
+        header: "Name",
+        accessorFn: (fruit) => fruit.name,
+        cell: ({ row }) => {
+          renders += 1;
+          // Ends a render loop, which would otherwise hang the test run.
+          if (renders > 200) throw new Error("The table keeps rendering.");
+          return row.original.name;
+        },
+      },
+    ];
+    renderAt("/fruits", <ClickPage columns={columns} />);
+    await userEvent.click(screen.getByRole("button", { name: "Clicked 0" }));
+    expect(screen.getByRole("button", { name: "Clicked 1" })).toBeInTheDocument();
+    const settled = renders;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(renders).toBe(settled);
+  });
+
   it("pages the rows and says where it is", async () => {
     const { location } = renderAt("/fruits", <Fruits />);
     expect(names()).toHaveLength(25);
