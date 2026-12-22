@@ -5,11 +5,18 @@
  * redirects to a signed URL that names the file.
  */
 
+import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { LuCircleStop, LuDownload, LuTrash2 } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
-import { excerpt, JobStatusBadge, Time, usePolledSWR } from "../activity/shared.tsx";
+import {
+  excerpt,
+  JOB_STATUS_OPTIONS,
+  JobStatusBadge,
+  Time,
+  usePolledSWR,
+} from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { ExportJson } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
@@ -20,36 +27,41 @@ import {
   Button,
   Checkbox,
   ConfirmDialog,
+  DataTable,
   EmptyState,
   IconButton,
   PageHeader,
   ProgressBar,
-  TableSkeleton,
+  type TableFilter,
+  useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import {
   crsLabel,
-  exportsKey,
   exportsRefreshInterval,
+  FORMATS,
   formatLabel,
   isExportActive,
 } from "./formats.ts";
 
-const TH = "px-3 py-2.5";
-const TD = "px-3 py-2.5";
-
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
+const FILTERS: TableFilter<ExportJson>[] = [
+  { id: "status", label: "Status", options: JOB_STATUS_OPTIONS },
+  { id: "format", label: "Format", options: FORMATS.map(({ value, label }) => ({ value, label })) },
+];
+
 export function MyExportsPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
-  const [everyone, setEveryone] = useState(false);
-  const all = isAdmin && everyone;
-  const key = exportsKey(all);
-  const { data, error, isLoading } = usePolledSWR<{ exports: ExportJson[] }>(
+  const table = useTableView({ sort: "-created", filters: ["status", "format", "all"] });
+  const all = isAdmin && table.view.filters.all === "true";
+  const key = `/api/exports?${table.query({ all: all ? "true" : undefined })}`;
+  const { data, error } = usePolledSWR<{ exports: ExportJson[]; total?: number }>(
     key,
     exportsRefreshInterval,
+    { keepPreviousData: true },
   );
   const { mutate } = useSWRConfig();
   const [deleting, setDeleting] = useState<ExportJson | null>(null);
@@ -74,9 +86,12 @@ export function MyExportsPage() {
       await api<void>(`/api/exports/${encodeURIComponent(deleting.id)}`, { method: "DELETE" });
       await mutate(
         key,
-        (current: { exports: ExportJson[] } | undefined) =>
+        (current: { exports: ExportJson[]; total?: number } | undefined) =>
           current
-            ? { exports: current.exports.filter((item) => item.id !== deleting.id) }
+            ? {
+                exports: current.exports.filter((item) => item.id !== deleting.id),
+                ...(current.total === undefined ? {} : { total: current.total - 1 }),
+              }
             : current,
         { revalidate: true },
       );
@@ -90,6 +105,161 @@ export function MyExportsPage() {
     }
   }
 
+  const columns: ColumnDef<ExportJson>[] = [
+    {
+      id: "layer",
+      header: "Layer",
+      enableHiding: false,
+      meta: { className: "align-top" },
+      cell: ({ row: { original: item } }) => (
+        <>
+          {item.layer ? (
+            <Link
+              href={`/layers/${item.layer.id}`}
+              className="font-medium text-link hover:underline"
+            >
+              {item.layer.title}
+            </Link>
+          ) : (
+            <span className="text-neutral-500">Deleted layer</span>
+          )}
+          {item.stale && (
+            <div className="mt-1">
+              <span title="The layer's data changed after this export was made.">
+                <Badge tone="amber">Data changed since</Badge>
+              </span>
+            </div>
+          )}
+        </>
+      ),
+    },
+    ...(all
+      ? [
+          {
+            id: "requestedBy",
+            header: "Requested by",
+            meta: { className: "align-top" },
+            cell: ({ row }) => row.original.requestedBy?.name ?? "—",
+          } satisfies ColumnDef<ExportJson>,
+        ]
+      : []),
+    {
+      id: "format",
+      header: "Format",
+      accessorFn: (item) => item.format,
+      enableSorting: true,
+      meta: { className: "whitespace-nowrap align-top" },
+      cell: ({ row: { original: item } }) => (
+        <>
+          {formatLabel(item.format)}
+          <div className="text-xs text-neutral-500">{crsLabel(item.crs)}</div>
+        </>
+      ),
+    },
+    {
+      id: "filters",
+      header: "Filters",
+      meta: { className: "max-w-xs text-neutral-700 align-top" },
+      cell: ({ row: { original: item } }) => (
+        <>
+          {item.filtersText ?? <span className="text-neutral-500">All rows</span>}
+          {item.attributes && (
+            <div className="text-xs text-neutral-500">
+              {item.attributes.length} {item.attributes.length === 1 ? "attribute" : "attributes"}
+            </div>
+          )}
+        </>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      meta: { className: "align-top" },
+      cell: ({ row: { original: item } }) => (
+        <div className="flex flex-col gap-1">
+          <JobStatusBadge status={item.status} />
+          {item.status === "running" && (
+            <ProgressBar value={item.progress} label="Export progress" className="w-28" />
+          )}
+          {item.error && (
+            <span className="text-xs text-red-700" title={item.error}>
+              {excerpt(item.error, 60)}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: "size",
+      header: "Size",
+      accessorFn: (item) => item.sizeBytes ?? -1,
+      enableSorting: true,
+      sortDescFirst: true,
+      meta: { className: "whitespace-nowrap align-top" },
+      cell: ({ row: { original: item } }) =>
+        item.sizeBytes === null ? "—" : formatBytes(item.sizeBytes),
+    },
+    {
+      id: "features",
+      header: "Features",
+      meta: { className: "whitespace-nowrap align-top" },
+      cell: ({ row: { original: item } }) =>
+        item.featureCount === null ? "—" : item.featureCount.toLocaleString(),
+    },
+    {
+      id: "created",
+      header: "Created",
+      accessorFn: (item) => item.createdAt,
+      enableSorting: true,
+      sortDescFirst: true,
+      meta: { className: "whitespace-nowrap text-neutral-600 align-top" },
+      cell: ({ row }) => <Time iso={row.original.createdAt} />,
+    },
+    {
+      id: "expires",
+      header: "Expires",
+      accessorFn: (item) => item.expiresAt,
+      enableSorting: true,
+      meta: { className: "whitespace-nowrap text-neutral-600 align-top" },
+      cell: ({ row }) => <Time iso={row.original.expiresAt} />,
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      enableHiding: false,
+      meta: { className: "align-top" },
+      cell: ({ row: { original: item } }) => (
+        <div className="flex justify-end gap-1">
+          {item.downloadable && (
+            <a
+              href={`/api/exports/${encodeURIComponent(item.id)}/download`}
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-link-strong hover:bg-primary-50"
+              aria-label={`Download ${item.filename}`}
+            >
+              <LuDownload className="size-4" aria-hidden />
+              Download
+            </a>
+          )}
+          {isExportActive(item) && (
+            <Button
+              variant="ghost"
+              className="px-2 py-1"
+              busy={busy === item.id}
+              aria-label={`Cancel ${item.filename}`}
+              onClick={() => void cancel(item)}
+            >
+              <LuCircleStop className="size-4" aria-hidden />
+              Cancel
+            </Button>
+          )}
+          <IconButton label={`Delete ${item.filename}`} onClick={() => setDeleting(item)}>
+            <LuTrash2 className="size-4" aria-hidden />
+          </IconButton>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -97,161 +267,39 @@ export function MyExportsPage() {
         description="Files exported from layers. Each is kept for a while, then deleted. The list updates while exports run."
       />
       <FilesTabs current="exports" />
-      {isAdmin && (
-        <div className="mb-4 flex items-center gap-2">
-          <Checkbox checked={everyone} onCheckedChange={setEveryone} label="Everyone" />
-        </div>
-      )}
-      {isLoading && !data ? (
-        <TableSkeleton label="Loading exports" columns={6} />
-      ) : error && !data ? (
+      {error && !data ? (
         <Alert title="The exports could not be loaded">{error.message}</Alert>
-      ) : !data || data.exports.length === 0 ? (
-        <EmptyState title="No exports yet">
-          Open a layer and choose Export to make a file of its data.
-        </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-surface">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">Exports</caption>
-            <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">
-              <tr>
-                <th scope="col" className={TH}>
-                  Layer
-                </th>
-                {all && (
-                  <th scope="col" className={TH}>
-                    Requested by
-                  </th>
-                )}
-                <th scope="col" className={TH}>
-                  Format
-                </th>
-                <th scope="col" className={TH}>
-                  Filters
-                </th>
-                <th scope="col" className={TH}>
-                  Status
-                </th>
-                <th scope="col" className={TH}>
-                  Size
-                </th>
-                <th scope="col" className={TH}>
-                  Features
-                </th>
-                <th scope="col" className={TH}>
-                  Created
-                </th>
-                <th scope="col" className={TH}>
-                  Expires
-                </th>
-                <th scope="col" className={TH}>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {data.exports.map((item) => (
-                <tr key={item.id} aria-label={item.filename} className="align-top">
-                  <td className={TD}>
-                    {item.layer ? (
-                      <Link
-                        href={`/layers/${item.layer.id}`}
-                        className="font-medium text-link hover:underline"
-                      >
-                        {item.layer.title}
-                      </Link>
-                    ) : (
-                      <span className="text-neutral-500">Deleted layer</span>
-                    )}
-                    {item.stale && (
-                      <div className="mt-1">
-                        <span title="The layer's data changed after this export was made.">
-                          <Badge tone="amber">Data changed since</Badge>
-                        </span>
-                      </div>
-                    )}
-                  </td>
-                  {all && <td className={TD}>{item.requestedBy?.name ?? "—"}</td>}
-                  <td className={`${TD} whitespace-nowrap`}>
-                    {formatLabel(item.format)}
-                    <div className="text-xs text-neutral-500">{crsLabel(item.crs)}</div>
-                  </td>
-                  <td className={`${TD} max-w-xs text-neutral-700`}>
-                    {item.filtersText ?? <span className="text-neutral-500">All rows</span>}
-                    {item.attributes && (
-                      <div className="text-xs text-neutral-500">
-                        {item.attributes.length}{" "}
-                        {item.attributes.length === 1 ? "attribute" : "attributes"}
-                      </div>
-                    )}
-                  </td>
-                  <td className={TD}>
-                    <div className="flex flex-col gap-1">
-                      <JobStatusBadge status={item.status} />
-                      {item.status === "running" && (
-                        <ProgressBar
-                          value={item.progress}
-                          label="Export progress"
-                          className="w-28"
-                        />
-                      )}
-                      {item.error && (
-                        <span className="text-xs text-red-700" title={item.error}>
-                          {excerpt(item.error, 60)}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>
-                    {item.sizeBytes === null ? "—" : formatBytes(item.sizeBytes)}
-                  </td>
-                  <td className={`${TD} whitespace-nowrap`}>
-                    {item.featureCount === null ? "—" : item.featureCount.toLocaleString()}
-                  </td>
-                  <td className={`${TD} whitespace-nowrap text-neutral-600`}>
-                    <Time iso={item.createdAt} />
-                  </td>
-                  <td className={`${TD} whitespace-nowrap text-neutral-600`}>
-                    <Time iso={item.expiresAt} />
-                  </td>
-                  <td className={TD}>
-                    <div className="flex justify-end gap-1">
-                      {item.downloadable && (
-                        <a
-                          href={`/api/exports/${encodeURIComponent(item.id)}/download`}
-                          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-link-strong hover:bg-primary-50"
-                          aria-label={`Download ${item.filename}`}
-                        >
-                          <LuDownload className="size-4" aria-hidden />
-                          Download
-                        </a>
-                      )}
-                      {isExportActive(item) && (
-                        <Button
-                          variant="ghost"
-                          className="px-2 py-1"
-                          busy={busy === item.id}
-                          aria-label={`Cancel ${item.filename}`}
-                          onClick={() => void cancel(item)}
-                        >
-                          <LuCircleStop className="size-4" aria-hidden />
-                          Cancel
-                        </Button>
-                      )}
-                      <IconButton
-                        label={`Delete ${item.filename}`}
-                        onClick={() => setDeleting(item)}
-                      >
-                        <LuTrash2 className="size-4" aria-hidden />
-                      </IconButton>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          id="exports"
+          label="Exports"
+          mode="server"
+          table={table}
+          columns={columns}
+          rows={data?.exports}
+          total={data?.total}
+          getRowId={(item) => item.id}
+          rowLabel={(item) => item.filename}
+          filters={FILTERS}
+          searchPlaceholder="Search file or layer"
+          skeletonColumns={6}
+          toolbar={
+            isAdmin ? (
+              <Checkbox
+                checked={all}
+                onCheckedChange={(checked) =>
+                  table.update({ filters: { all: checked ? "true" : "" } })
+                }
+                label="Everyone"
+              />
+            ) : undefined
+          }
+          empty={
+            <EmptyState title="No exports yet">
+              Open a layer and choose Export to make a file of its data.
+            </EmptyState>
+          }
+        />
       )}
       <ConfirmDialog
         open={deleting !== null}

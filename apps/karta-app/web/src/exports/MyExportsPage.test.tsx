@@ -245,6 +245,8 @@ describe("MyExportsPage", () => {
     await waitFor(() => expect(screen.getByRole("row", { name: "other.csv" })).toBeInTheDocument());
     expect(screen.getByRole("columnheader", { name: "Requested by" })).toBeInTheDocument();
     expect(within(row("other.csv")).getByText("Bo")).toBeInTheDocument();
-    expect(calls.some((call) => call.url === "/api/exports?all=true")).toBe(true);
+    expect(
+      calls.some((call) => call.url === "/api/exports?limit=50&offset=0&sort=-created&all=true"),
+    ).toBe(true);
   });
 });

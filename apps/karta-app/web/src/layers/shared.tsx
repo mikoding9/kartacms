@@ -171,7 +171,7 @@ export function RemoteBadges({ layer }: { layer: Pick<Layer, "sourceType" | "rem
   );
 }
 
-const MODE_LABEL: Record<Layer["mode"], string> = {
+export const MODE_LABEL: Record<Layer["mode"], string> = {
   live: "Live",
   cached: "Cached",
   published: "Published",

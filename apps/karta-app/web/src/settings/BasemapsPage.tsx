@@ -3,24 +3,27 @@
  * add and edit them (with a Check of the URL first), make one the default and
  * delete the others. A key in a URL is public, and the form says so.
  */
+import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { LuCheck, LuPencil, LuPlus, LuStar, LuTrash2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { Basemap, BasemapCheck, BasemapInput } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
-import { Card, SelectField } from "../layers/shared.tsx";
+import { SelectField } from "../layers/shared.tsx";
 import {
   Alert,
   Badge,
   Button,
   ConfirmDialog,
+  DataTable,
   EmptyState,
   FormDialog,
   PageHeader,
-  TableSkeleton,
+  type TableFilter,
   TextField,
   Tooltip,
+  useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 
@@ -49,16 +52,26 @@ export function shortUrl(url: string, max = 48): string {
 /** A URL with a query string may carry a provider key (D-070). */
 export const hasQuery = (url: string) => /\?./.test(url);
 
+const TYPE_FILTERS: TableFilter<Basemap>[] = [
+  {
+    id: "type",
+    label: "Type",
+    options: Object.entries(TYPE_LABEL).map(([value, label]) => ({ value, label })),
+    value: (basemap) => basemap.type,
+  },
+];
+
 const usedByText = (count: number) =>
   count === 0 ? "No maps" : count === 1 ? "1 map" : `${count} maps`;
 
 export function BasemapsPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
   const { mutate: globalMutate } = useSWRConfig();
-  const { data, error, isLoading, mutate } = useSWR<{ basemaps: Basemap[] }, ApiError>(LIST);
+  const { data, error, mutate } = useSWR<{ basemaps: Basemap[] }, ApiError>(LIST);
   const [editing, setEditing] = useState<Basemap | "new" | null>(null);
   const [toDelete, setToDelete] = useState<Basemap | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const table = useTableView({ sort: "name" });
 
   if (!isAdmin) {
     return (
@@ -104,6 +117,96 @@ export function BasemapsPage() {
     }
   }
 
+  const columns: ColumnDef<Basemap>[] = [
+    {
+      id: "name",
+      header: "Name",
+      accessorFn: (basemap) => basemap.name.toLowerCase(),
+      enableSorting: true,
+      enableHiding: false,
+      cell: ({ row: { original: basemap } }) => (
+        <span className="flex flex-wrap items-center gap-2 font-medium text-neutral-900">
+          {basemap.name}
+          {basemap.isDefault && <Badge tone="blue">Default</Badge>}
+        </span>
+      ),
+    },
+    {
+      id: "type",
+      header: "Type",
+      accessorFn: (basemap) => basemap.type,
+      enableSorting: true,
+      meta: { className: "text-neutral-700" },
+      cell: ({ row }) => TYPE_LABEL[row.original.type],
+    },
+    {
+      id: "url",
+      header: "URL",
+      meta: { className: "font-mono text-xs text-neutral-700" },
+      cell: ({ row }) => <span title={row.original.url}>{shortUrl(row.original.url)}</span>,
+    },
+    {
+      id: "usedBy",
+      header: "Used by",
+      accessorFn: (basemap) => basemap.usedBy ?? 0,
+      enableSorting: true,
+      sortDescFirst: true,
+      meta: { className: "text-neutral-700" },
+      cell: ({ row }) => usedByText(row.original.usedBy ?? 0),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      enableHiding: false,
+      cell: ({ row: { original: basemap } }) => (
+        <span className="flex justify-end gap-1">
+          {!basemap.isDefault && (
+            <Tooltip label="Make default">
+              <Button
+                variant="ghost"
+                busy={busy === basemap.id}
+                onClick={() => makeDefault(basemap)}
+                aria-label={`Make ${basemap.name} the default`}
+              >
+                {busy !== basemap.id && <LuStar className="size-4" aria-hidden />}
+              </Button>
+            </Tooltip>
+          )}
+          <Tooltip label="Edit">
+            <Button
+              variant="ghost"
+              aria-label={`Edit ${basemap.name}`}
+              onClick={() => setEditing(basemap)}
+            >
+              <LuPencil className="size-4" aria-hidden />
+            </Button>
+          </Tooltip>
+          <Tooltip
+            label={
+              basemap.isDefault
+                ? "The default basemap cannot be deleted. Make another one the default first."
+                : "Delete"
+            }
+          >
+            <Button
+              variant="ghost"
+              aria-label={`Delete ${basemap.name}`}
+              aria-describedby={basemap.isDefault ? "basemap-default-reason" : undefined}
+              disabled={basemap.isDefault}
+              focusableWhenDisabled
+              className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
+              onClick={() => {
+                setToDelete(basemap);
+              }}
+            >
+              <LuTrash2 className="size-4" aria-hidden />
+            </Button>
+          </Tooltip>
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -116,117 +219,32 @@ export function BasemapsPage() {
           </Button>
         }
       />
-      {isLoading ? (
-        <TableSkeleton label="Loading basemaps" columns={4} />
-      ) : error || !data ? (
-        <Alert title="The basemaps could not be loaded">
-          {error?.message ?? "No data received."}
-        </Alert>
-      ) : data.basemaps.length === 0 ? (
-        <EmptyState title="No basemaps">Add one so maps have a background.</EmptyState>
+      {error && !data ? (
+        <Alert title="The basemaps could not be loaded">{error.message}</Alert>
       ) : (
-        <Card>
+        <div className="space-y-3">
           <p id="basemap-default-reason" className="sr-only">
             The default basemap cannot be deleted. Make another one the default first.
           </p>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <caption className="sr-only">Basemaps</caption>
-              <thead className="text-xs text-neutral-500 uppercase">
-                <tr>
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    Name
-                  </th>
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    Type
-                  </th>
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    URL
-                  </th>
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    Used by
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-100">
-                {data.basemaps.map((basemap) => (
-                  <tr key={basemap.id} aria-label={basemap.name} className="align-middle">
-                    <td className="py-2 pr-3">
-                      <span className="flex flex-wrap items-center gap-2 font-medium text-neutral-900">
-                        {basemap.name}
-                        {basemap.isDefault && <Badge tone="blue">Default</Badge>}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-3 text-neutral-700">{TYPE_LABEL[basemap.type]}</td>
-                    <td
-                      className="py-2 pr-3 font-mono text-xs text-neutral-700"
-                      title={basemap.url}
-                    >
-                      {shortUrl(basemap.url)}
-                    </td>
-                    <td className="py-2 pr-3 text-neutral-700">
-                      {usedByText(basemap.usedBy ?? 0)}
-                    </td>
-                    <td className="py-2">
-                      <span className="flex justify-end gap-1">
-                        {!basemap.isDefault && (
-                          <Tooltip label="Make default">
-                            <Button
-                              variant="ghost"
-                              busy={busy === basemap.id}
-                              onClick={() => makeDefault(basemap)}
-                              aria-label={`Make ${basemap.name} the default`}
-                            >
-                              {busy !== basemap.id && <LuStar className="size-4" aria-hidden />}
-                            </Button>
-                          </Tooltip>
-                        )}
-                        <Tooltip label="Edit">
-                          <Button
-                            variant="ghost"
-                            aria-label={`Edit ${basemap.name}`}
-                            onClick={() => setEditing(basemap)}
-                          >
-                            <LuPencil className="size-4" aria-hidden />
-                          </Button>
-                        </Tooltip>
-                        <Tooltip
-                          label={
-                            basemap.isDefault
-                              ? "The default basemap cannot be deleted. Make another one the default first."
-                              : "Delete"
-                          }
-                        >
-                          <Button
-                            variant="ghost"
-                            aria-label={`Delete ${basemap.name}`}
-                            aria-describedby={
-                              basemap.isDefault ? "basemap-default-reason" : undefined
-                            }
-                            disabled={basemap.isDefault}
-                            focusableWhenDisabled
-                            className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
-                            onClick={() => {
-                              setToDelete(basemap);
-                            }}
-                          >
-                            <LuTrash2 className="size-4" aria-hidden />
-                          </Button>
-                        </Tooltip>
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-3 text-xs text-neutral-500">
+          <DataTable
+            id="basemaps"
+            label="Basemaps"
+            mode="client"
+            table={table}
+            columns={columns}
+            rows={data?.basemaps}
+            getRowId={(basemap) => basemap.id}
+            rowLabel={(basemap) => basemap.name}
+            filters={TYPE_FILTERS}
+            searchPlaceholder="Search name or URL"
+            searchText={(basemap) => `${basemap.name} ${basemap.url}`}
+            skeletonColumns={4}
+            empty={<EmptyState title="No basemaps">Add one so maps have a background.</EmptyState>}
+          />
+          <p className="text-xs text-neutral-500">
             The default basemap cannot be deleted. Make another one the default first.
           </p>
-        </Card>
+        </div>
       )}
       {editing && (
         <BasemapDialog

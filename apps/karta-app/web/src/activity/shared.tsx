@@ -34,6 +34,17 @@ const JOB_STATUS: Record<
   cancelled: { label: "Cancelled", tone: "amber" },
 };
 
+/** The job statuses as filter options (D-143). */
+export const JOB_STATUS_OPTIONS = Object.entries(JOB_STATUS).map(([value, { label }]) => ({
+  value,
+  label,
+}));
+
+/** The job types as filter options, by label. */
+export const JOB_TYPE_OPTIONS = Object.entries(JOB_TYPE_LABEL)
+  .map(([value, label]) => ({ value, label }))
+  .sort((a, b) => a.label.localeCompare(b.label));
+
 export function JobStatusBadge({ status }: { status: JobStatus }) {
   const known = JOB_STATUS[status] ?? { label: status, tone: "gray" as const };
   return <Badge tone={known.tone}>{known.label}</Badge>;
@@ -50,6 +61,12 @@ const UPLOAD_STATUS: Record<
   failed: { label: "Failed", tone: "red" },
   aborted: { label: "Aborted", tone: "amber" },
 };
+
+/** The upload statuses as filter options (D-143). */
+export const UPLOAD_STATUS_OPTIONS = Object.entries(UPLOAD_STATUS).map(([value, { label }]) => ({
+  value,
+  label,
+}));
 
 export function UploadStatusBadge({ status }: { status: UploadStatus }) {
   const known = UPLOAD_STATUS[status] ?? { label: status, tone: "gray" as const };
@@ -87,9 +104,11 @@ export function uploadsRefreshInterval(data: { uploads: Upload[] } | undefined):
 export function usePolledSWR<T>(
   key: string | null,
   intervalFor: (data: T | undefined) => number,
+  /** Keep showing the last answer while a new key loads (a table's next page). */
+  { keepPreviousData = false }: { keepPreviousData?: boolean } = {},
 ): SWRResponse<T, ApiError> {
   const [pollMs, setPollMs] = useState(0);
-  const result = useSWR<T, ApiError>(key, { refreshInterval: pollMs });
+  const result = useSWR<T, ApiError>(key, { refreshInterval: pollMs, keepPreviousData });
   const wanted = intervalFor(result.data);
   useEffect(() => setPollMs(wanted), [wanted]);
   return result;

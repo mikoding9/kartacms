@@ -7,6 +7,7 @@
  */
 
 import { Dialog } from "@base-ui/react/dialog";
+import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { LuPlus } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -24,18 +25,20 @@ import type {
 } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
-import { Card, SelectField } from "../layers/shared.tsx";
+import { SelectField } from "../layers/shared.tsx";
 import {
   Alert,
   Badge,
   Button,
   ConfirmDialog,
   CopyField,
+  DataTable,
   EmptyState,
   FormDialog,
   PageHeader,
-  TableSkeleton,
+  type TableFilter,
   TextField,
+  useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { PeopleTabs } from "./PeopleTabs.tsx";
@@ -59,6 +62,7 @@ export function UsersPage() {
   const me = useCurrentUser();
   const { mutate } = useSWRConfig();
   const users = useUsers();
+  const table = useTableView({ sort: "name", filters: ["role", "status"] });
   const emailEnabled = useEmailEnabled();
   const roles = useRoles();
   const [action, setAction] = useState<Action | null>(null);
@@ -94,128 +98,165 @@ export function UsersPage() {
       toast.success(`${user.name} was enabled.`);
     });
 
-  let content: React.ReactNode;
-  if (users.isLoading) {
-    content = <TableSkeleton label="Loading users" columns={4} />;
-  } else if (users.error || !users.data) {
-    content = (
-      <Alert title="The users could not be loaded">
-        {users.error?.message ?? "No data received."}
-      </Alert>
+  const columns: ColumnDef<UserJson>[] = [
+    {
+      id: "name",
+      header: "Name",
+      accessorFn: (user) => user.name.toLowerCase(),
+      enableSorting: true,
+      enableHiding: false,
+      meta: { className: "font-medium text-neutral-900" },
+      cell: ({ row: { original: user } }) => (
+        <>
+          {user.name}
+          {user.id === me.id && (
+            <span className="ml-2">
+              <Badge>You</Badge>
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      id: "email",
+      header: "Email",
+      accessorFn: (user) => user.email.toLowerCase(),
+      enableSorting: true,
+      meta: { className: "text-neutral-700" },
+      cell: ({ row }) => row.original.email,
+    },
+    {
+      id: "role",
+      header: "Role",
+      accessorFn: (user) => user.roleName.toLowerCase(),
+      enableSorting: true,
+      cell: ({ row: { original: user } }) => (
+        <Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>
+      ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      accessorFn: (user) => user.status,
+      enableSorting: true,
+      cell: ({ row: { original: user } }) => (
+        <span className="flex flex-wrap gap-1">
+          {user.status === "active" ? (
+            <Badge tone="green">Active</Badge>
+          ) : (
+            <Badge tone="red">Disabled</Badge>
+          )}
+          {user.invitePending ? (
+            <Badge tone="amber">Invite pending</Badge>
+          ) : (
+            !user.hasPassword && <Badge tone="amber">No password yet</Badge>
+          )}
+        </span>
+      ),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      enableHiding: false,
+      meta: { className: "text-right whitespace-nowrap" },
+      cell: ({ row: { original: user } }) => (
+        <span className="inline-flex flex-wrap justify-end gap-1">
+          <Button
+            variant="ghost"
+            aria-label={`Change role of ${user.name}`}
+            onClick={() => {
+              setAction({ kind: "role", user });
+            }}
+          >
+            Role
+          </Button>
+          {user.status === "active" ? (
+            <>
+              <Button
+                variant="ghost"
+                busy={busyId === user.id}
+                aria-label={
+                  user.hasPassword
+                    ? `New reset link for ${user.name}`
+                    : `New invite link for ${user.name}`
+                }
+                onClick={() => void newLink(user)}
+              >
+                {user.hasPassword ? "Reset link" : "Invite link"}
+              </Button>
+              <Button
+                variant="ghost"
+                aria-label={`Disable ${user.name}`}
+                onClick={() => {
+                  setAction({ kind: "disable", user });
+                }}
+              >
+                Disable
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="ghost"
+              busy={busyId === user.id}
+              aria-label={`Enable ${user.name}`}
+              onClick={() => void enable(user)}
+            >
+              Enable
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            aria-label={`Delete ${user.name}`}
+            onClick={() => {
+              setAction({ kind: "delete", user });
+            }}
+          >
+            Delete
+          </Button>
+        </span>
+      ),
+    },
+  ];
+
+  const roleNames = [...new Set((users.data?.users ?? []).map((user) => user.roleName))].sort();
+  const filters: TableFilter<UserJson>[] = [
+    {
+      id: "role",
+      label: "Role",
+      options: roleNames.map((name) => ({ value: name, label: name })),
+      value: (user) => user.roleName,
+    },
+    {
+      id: "status",
+      label: "Status",
+      options: [
+        { value: "active", label: "Active" },
+        { value: "disabled", label: "Disabled" },
+      ],
+      value: (user) => user.status,
+    },
+  ];
+
+  const content =
+    users.error && !users.data ? (
+      <Alert title="The users could not be loaded">{users.error.message}</Alert>
+    ) : (
+      <DataTable
+        id="users"
+        label="Users"
+        mode="client"
+        table={table}
+        columns={columns}
+        rows={users.data?.users}
+        getRowId={(user) => user.id}
+        rowLabel={(user) => user.name}
+        filters={filters}
+        searchPlaceholder="Search name or email"
+        searchText={(user) => `${user.name} ${user.email}`}
+        skeletonColumns={4}
+        empty={<EmptyState title="No users yet" />}
+      />
     );
-  } else if (users.data.users.length === 0) {
-    content = <EmptyState title="No users yet" />;
-  } else {
-    content = (
-      <Card>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">Users</caption>
-            <thead className="text-xs text-neutral-500 uppercase">
-              <tr>
-                {["Name", "Email", "Role", "Status"].map((heading) => (
-                  <th key={heading} scope="col" className="py-2 pr-3 font-medium">
-                    {heading}
-                  </th>
-                ))}
-                <th scope="col" className="py-2 font-medium">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {users.data.users.map((user) => (
-                <tr key={user.id} aria-label={user.name} className="align-middle">
-                  <td className="py-2 pr-3 font-medium text-neutral-900">
-                    {user.name}
-                    {user.id === me.id && (
-                      <span className="ml-2">
-                        <Badge>You</Badge>
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-2 pr-3 text-neutral-700">{user.email}</td>
-                  <td className="py-2 pr-3">
-                    <Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>
-                  </td>
-                  <td className="py-2 pr-3">
-                    <span className="flex flex-wrap gap-1">
-                      {user.status === "active" ? (
-                        <Badge tone="green">Active</Badge>
-                      ) : (
-                        <Badge tone="red">Disabled</Badge>
-                      )}
-                      {user.invitePending ? (
-                        <Badge tone="amber">Invite pending</Badge>
-                      ) : (
-                        !user.hasPassword && <Badge tone="amber">No password yet</Badge>
-                      )}
-                    </span>
-                  </td>
-                  <td className="py-2 text-right whitespace-nowrap">
-                    <span className="inline-flex flex-wrap justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        aria-label={`Change role of ${user.name}`}
-                        onClick={() => {
-                          setAction({ kind: "role", user });
-                        }}
-                      >
-                        Role
-                      </Button>
-                      {user.status === "active" ? (
-                        <>
-                          <Button
-                            variant="ghost"
-                            busy={busyId === user.id}
-                            aria-label={
-                              user.hasPassword
-                                ? `New reset link for ${user.name}`
-                                : `New invite link for ${user.name}`
-                            }
-                            onClick={() => void newLink(user)}
-                          >
-                            {user.hasPassword ? "Reset link" : "Invite link"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            aria-label={`Disable ${user.name}`}
-                            onClick={() => {
-                              setAction({ kind: "disable", user });
-                            }}
-                          >
-                            Disable
-                          </Button>
-                        </>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          busy={busyId === user.id}
-                          aria-label={`Enable ${user.name}`}
-                          onClick={() => void enable(user)}
-                        >
-                          Enable
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        aria-label={`Delete ${user.name}`}
-                        onClick={() => {
-                          setAction({ kind: "delete", user });
-                        }}
-                      >
-                        Delete
-                      </Button>
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    );
-  }
 
   const close = () => setAction(null);
 

@@ -42,10 +42,10 @@ import {
   estimateBody,
   exportAttributes,
   exportRequest,
-  exportsKey,
   FORMATS,
   featureIdOf,
   fixedWgs84,
+  isExportsKey,
   longShapefileNames,
   OTHER_CRS,
   WGS84,
@@ -204,7 +204,7 @@ function ExportForm({
         method: "POST",
         body: request,
       });
-      void mutate(exportsKey(false));
+      void mutate(isExportsKey);
       showToast(
         <>
           Export started. You'll find it in{" "}

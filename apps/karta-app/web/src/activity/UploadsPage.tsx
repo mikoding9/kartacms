@@ -1,10 +1,19 @@
+import type { ColumnDef } from "@tanstack/react-table";
 import { Link } from "wouter";
 import type { Upload, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { FilesTabs } from "../files/FilesTabs.tsx";
 import { Card } from "../layers/shared.tsx";
-import { Alert, EmptyState, PageHeader, Spinner, TableSkeleton } from "../ui/index.tsx";
+import {
+  Alert,
+  DataTable,
+  EmptyState,
+  PageHeader,
+  Spinner,
+  type TableFilter,
+  useTableView,
+} from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import { JobsTable } from "./JobsPage.tsx";
 import {
@@ -12,19 +21,67 @@ import {
   isUploadActive,
   POLL_MS,
   Time,
+  UPLOAD_STATUS_OPTIONS,
   UploadStatusBadge,
   uploadsRefreshInterval,
   usePolledSWR,
 } from "./shared.tsx";
 
-const TH = "px-4 py-2.5";
+const COLUMNS: ColumnDef<Upload>[] = [
+  {
+    id: "filename",
+    header: "File",
+    accessorFn: (upload) => upload.filename,
+    enableSorting: true,
+    enableHiding: false,
+    cell: ({ row }) => (
+      <Link
+        href={`/files/uploads/${row.original.id}`}
+        className="font-medium text-link hover:underline"
+      >
+        {row.original.filename}
+      </Link>
+    ),
+  },
+  {
+    id: "size",
+    header: "Size",
+    accessorFn: (upload) => upload.size,
+    enableSorting: true,
+    sortDescFirst: true,
+    meta: { className: "whitespace-nowrap text-neutral-700" },
+    cell: ({ row }) => formatBytes(row.original.size),
+  },
+  {
+    id: "status",
+    header: "Status",
+    accessorFn: (upload) => upload.status,
+    enableSorting: true,
+    cell: ({ row }) => <UploadStatusBadge status={row.original.status} />,
+  },
+  {
+    id: "created",
+    header: "Uploaded",
+    accessorFn: (upload) => upload.createdAt,
+    enableSorting: true,
+    sortDescFirst: true,
+    meta: { className: "whitespace-nowrap text-neutral-600" },
+    cell: ({ row }) => <Time iso={row.original.createdAt} />,
+  },
+];
 
-/** Files › Uploads: files sent to Karta, newest first (D-141). */
+const FILTERS: TableFilter<Upload>[] = [
+  { id: "status", label: "Status", options: UPLOAD_STATUS_OPTIONS },
+];
+
+/** Files › Uploads: files sent to Karta, newest first, paged on the server (D-141, D-143). */
 export function UploadsPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
-  const { data, error, isLoading } = usePolledSWR<{ uploads: Upload[] }>(
-    "/api/uploads",
+  const table = useTableView({ sort: "-created", filters: ["status"] });
+  const { data, error } = usePolledSWR<{ uploads: Upload[]; total?: number }>(
+    `/api/uploads?${table.query()}`,
     uploadsRefreshInterval,
+    { keepPreviousData: true },
   );
 
   return (
@@ -41,59 +98,27 @@ export function UploadsPage() {
         }
       />
       <FilesTabs current="uploads" />
-      {isLoading ? (
-        <TableSkeleton label="Loading uploads" columns={4} />
-      ) : error && !data ? (
+      {error && !data ? (
         <Alert title="The uploads could not be loaded">{error.message}</Alert>
-      ) : !data || data.uploads.length === 0 ? (
-        <EmptyState title="No uploads yet">
-          Upload a vector file or a raster from Add layer.
-        </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-surface">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">Uploads</caption>
-            <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">
-              <tr>
-                <th scope="col" className={TH}>
-                  File
-                </th>
-                <th scope="col" className={TH}>
-                  Size
-                </th>
-                <th scope="col" className={TH}>
-                  Status
-                </th>
-                <th scope="col" className={TH}>
-                  Uploaded
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {data.uploads.map((upload) => (
-                <tr key={upload.id} className="hover:bg-neutral-50">
-                  <td className="px-4 py-2.5">
-                    <Link
-                      href={`/files/uploads/${upload.id}`}
-                      className="font-medium text-link hover:underline"
-                    >
-                      {upload.filename}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap text-neutral-700">
-                    {formatBytes(upload.size)}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <UploadStatusBadge status={upload.status} />
-                  </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap text-neutral-600">
-                    <Time iso={upload.createdAt} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          id="uploads"
+          label="Uploads"
+          mode="server"
+          table={table}
+          columns={COLUMNS}
+          rows={data?.uploads}
+          total={data?.total}
+          getRowId={(upload) => upload.id}
+          filters={FILTERS}
+          searchPlaceholder="Search file names"
+          skeletonColumns={4}
+          empty={
+            <EmptyState title="No uploads yet">
+              Upload a vector file or a raster from Add layer.
+            </EmptyState>
+          }
+        />
       )}
     </div>
   );

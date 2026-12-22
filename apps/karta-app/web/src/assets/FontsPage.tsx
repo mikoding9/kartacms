@@ -3,6 +3,7 @@
  * upload starts a glyph_build job; the font's name comes from the file once
  * built. The list polls while a font is pending or its build is running.
  */
+import type { ColumnDef } from "@tanstack/react-table";
 import { type ChangeEvent, useRef, useState } from "react";
 import { LuTrash2, LuUpload } from "react-icons/lu";
 import { Link } from "wouter";
@@ -16,15 +17,17 @@ import {
 import { ApiError, api } from "../api/client.ts";
 import type { Font, Job } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
-import { Card } from "../layers/shared.tsx";
 import {
   Alert,
   Badge,
   Button,
   ConfirmDialog,
+  DataTable,
+  EmptyState,
   PageHeader,
-  TableSkeleton,
+  type TableFilter,
   Tooltip,
+  useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 
@@ -54,19 +57,35 @@ const STATUS: Record<Font["status"], { label: string; tone: "green" | "blue" | "
   failed: { label: "Failed", tone: "red" },
 };
 
+const FONT_FILTERS: TableFilter<Font>[] = [
+  {
+    id: "source",
+    label: "Source",
+    options: [
+      { value: "bundled", label: "Bundled" },
+      { value: "uploaded", label: "Uploaded" },
+    ],
+    value: (font) => (font.builtIn ? "bundled" : "uploaded"),
+  },
+  {
+    id: "status",
+    label: "Status",
+    options: Object.entries(STATUS).map(([value, { label }]) => ({ value, label })),
+    value: (font) => font.status,
+  },
+];
+
 const fontLabel = (font: Font) => font.name ?? font.filename ?? "Unnamed font";
 
 export function FontsPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
-  const { data, error, isLoading, mutate } = usePolledSWR<{ fonts: Font[] }>(
-    LIST,
-    fontsRefreshInterval,
-  );
+  const { data, error, mutate } = usePolledSWR<{ fonts: Font[] }>(LIST, fontsRefreshInterval);
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [toDelete, setToDelete] = useState<Font | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const table = useTableView({ sort: "", filters: ["source", "status"] });
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -108,6 +127,85 @@ export function FontsPage() {
     }
   }
 
+  const columns: ColumnDef<Font>[] = [
+    {
+      id: "name",
+      header: "Name",
+      accessorFn: (font) => (font.name ?? "").toLowerCase(),
+      enableSorting: true,
+      enableHiding: false,
+      meta: { className: "font-medium text-neutral-900 align-top" },
+      cell: ({ row: { original: font } }) =>
+        font.name ?? <span className="text-neutral-500">Name known once built</span>,
+    },
+    {
+      id: "source",
+      header: "Source",
+      accessorFn: (font) => (font.builtIn ? "bundled" : "uploaded"),
+      enableSorting: true,
+      meta: { className: "text-neutral-700 align-top" },
+      cell: ({ row: { original: font } }) =>
+        font.builtIn ? (
+          "Bundled"
+        ) : (
+          <>
+            Uploaded {font.filename && <span className="font-mono text-xs">{font.filename}</span>}
+          </>
+        ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      accessorFn: (font) => font.status,
+      enableSorting: true,
+      meta: { className: "align-top" },
+      cell: ({ row: { original: font } }) => (
+        <>
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge tone={STATUS[font.status]?.tone ?? "gray"}>
+              {STATUS[font.status]?.label ?? font.status}
+            </Badge>
+            {font.job && (
+              <Link
+                href={`/jobs/${font.job.id}`}
+                aria-label={`Build job of ${fontLabel(font)}`}
+                className="inline-flex"
+              >
+                <JobStatusBadge status={font.job.status} />
+              </Link>
+            )}
+          </span>
+          {font.status === "failed" && font.error && (
+            <p className="mt-1 text-xs text-red-700">{excerpt(font.error, 160)}</p>
+          )}
+        </>
+      ),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      enableHiding: false,
+      meta: { className: "text-right align-top" },
+      cell: ({ row: { original: font } }) =>
+        isAdmin &&
+        !font.builtIn &&
+        font.id && (
+          <Tooltip label="Delete">
+            <Button
+              variant="ghost"
+              aria-label={`Delete ${fontLabel(font)}`}
+              onClick={() => {
+                setDeleteError(null);
+                setToDelete(font);
+              }}
+            >
+              <LuTrash2 className="size-4" aria-hidden />
+            </Button>
+          </Tooltip>
+        ),
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -132,88 +230,23 @@ export function FontsPage() {
           ) : undefined
         }
       />
-      {isLoading ? (
-        <TableSkeleton label="Loading fonts" columns={4} />
-      ) : error || !data ? (
-        <Alert title="The fonts could not be loaded">{error?.message ?? "No data received."}</Alert>
+      {error && !data ? (
+        <Alert title="The fonts could not be loaded">{error.message}</Alert>
       ) : (
-        <Card>
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">Fonts</caption>
-            <thead className="text-xs text-neutral-500 uppercase">
-              <tr>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Name
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Source
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Status
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {data.fonts.map((font) => (
-                <tr key={font.id ?? `bundled-${font.name}`} className="align-top">
-                  <td className="py-2 pr-3 font-medium text-neutral-900">
-                    {font.name ?? <span className="text-neutral-500">Name known once built</span>}
-                  </td>
-                  <td className="py-2 pr-3 text-neutral-700">
-                    {font.builtIn ? (
-                      "Bundled"
-                    ) : (
-                      <>
-                        Uploaded{" "}
-                        {font.filename && (
-                          <span className="font-mono text-xs">{font.filename}</span>
-                        )}
-                      </>
-                    )}
-                  </td>
-                  <td className="py-2 pr-3">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <Badge tone={STATUS[font.status]?.tone ?? "gray"}>
-                        {STATUS[font.status]?.label ?? font.status}
-                      </Badge>
-                      {font.job && (
-                        <Link
-                          href={`/jobs/${font.job.id}`}
-                          aria-label={`Build job of ${fontLabel(font)}`}
-                          className="inline-flex"
-                        >
-                          <JobStatusBadge status={font.job.status} />
-                        </Link>
-                      )}
-                    </span>
-                    {font.status === "failed" && font.error && (
-                      <p className="mt-1 text-xs text-red-700">{excerpt(font.error, 160)}</p>
-                    )}
-                  </td>
-                  <td className="py-2 text-right">
-                    {isAdmin && !font.builtIn && font.id && (
-                      <Tooltip label="Delete">
-                        <Button
-                          variant="ghost"
-                          aria-label={`Delete ${fontLabel(font)}`}
-                          onClick={() => {
-                            setDeleteError(null);
-                            setToDelete(font);
-                          }}
-                        >
-                          <LuTrash2 className="size-4" aria-hidden />
-                        </Button>
-                      </Tooltip>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+        <DataTable
+          id="fonts"
+          label="Fonts"
+          mode="client"
+          table={table}
+          columns={columns}
+          rows={data?.fonts}
+          getRowId={(font) => font.id ?? `bundled-${font.name}`}
+          filters={FONT_FILTERS}
+          searchPlaceholder="Search fonts"
+          searchText={(font) => `${font.name ?? ""} ${font.filename ?? ""}`}
+          skeletonColumns={4}
+          empty={<EmptyState title="No fonts" />}
+        />
       )}
       <ConfirmDialog
         open={toDelete !== null}
