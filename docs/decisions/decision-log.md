@@ -1225,3 +1225,16 @@ Reason: one set of accessible, consistently styled controls, themed once, instea
 - **Tabs are pages**: each tab is a link with its own URL, through `PageTabs` in `web/src/ui/`, the same row Layer detail uses.
 
 Reason: admins had 14 sidebar items in five sections. Grouping related pages and dropping a control the Account page already has leaves 12, in four, without hiding anything; non-admins keep the same five.
+
+## Decisions from the feedback and loading pass
+
+<a id="d-142"></a>
+**D-142. Results of actions are toasts, loading looks like what is coming, and the main area carries a Klee-like mosaic. Extends [D-140](#d-140) and [D-139](#d-139).**
+- **Toasts** (Base UI Toast, one global manager): the result of something the user did (save, delete, make default, enable or disable, revoke, refresh, cancel, retry) is a toast, success or error, never an inline notice. Errors stay until dismissed and are announced at once; the rest close after 8 s and pause on hover.
+- **Inline, on purpose:** a page that could not load (nothing else to show, and a toast would vanish), errors inside an open dialog or form (beside the field to fix, the dialog stays open), and standing explanations such as "Email is off" or the row-rule warnings. The embeddable map viewer is unchanged.
+- **Loading:** tables and lists show a skeleton shaped like their rows (`TableSkeleton`), the maps grid card skeletons (`CardGridSkeleton`), each one labelled status. Buttons that do work show the `busy` spinner; a control that saves as soon as it changes (a checkbox, radio or switch) shows "Saving…" with a spinner beside it (`Saving`). Maps keep a spinner over their own area. Tailwind's `animate-pulse` and `animate-spin` are enough; no library.
+- **Reduced motion:** every pulse and spin is `motion-safe:`, so people who turn motion off see still placeholders.
+- **Decoration:** the main area's bottom-right corner carries three wavy bands laid as a mosaic of uneven tiles, with slightly painted edges, in Wheat, Ochre, Sage, Clay, Moss and Soil, after Paul Klee's square paintings (`layout/Decoration.tsx`). It sits behind the content at 25 % opacity (15 % in dark), fades toward the left and top, is hidden from screen readers, takes no clicks, and is left out of the full-screen map editor. It is drawn the same on every load.
+
+Reason: inline notices pushed the page around and lingered after they mattered; a centred spinner says nothing about what is coming. The corner the content rarely reaches was empty, and the brand comes from the same paintings.
+
