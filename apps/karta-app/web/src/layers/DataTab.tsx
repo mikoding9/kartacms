@@ -40,7 +40,8 @@ import { layerExportable } from "../exports/formats.ts";
 import type { EditSession } from "../map/EditableMap.tsx";
 import { drawModes, geometryBBox, geometryFamily } from "../map/editing.ts";
 import type { BBox, HighlightTarget } from "../map/highlight.ts";
-import { Alert, Button, CopyField, IconButton, Spinner } from "../ui/index.tsx";
+import { Alert, Button, CopyField, IconButton, Spinner, TableSkeleton } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { FeatureForm, type SavedAction, type SavedResult } from "./FeatureForm.tsx";
 import { FilterControl } from "./FilterControl.tsx";
 import {
@@ -100,7 +101,6 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   const [editing, setEditing] = useState<Editing | null>(null);
   const [drawn, setDrawn] = useState<{ key: string; geometry: Geometry | null } | null>(null);
   const [tilesVersion, setTilesVersion] = useState(0);
-  const [saved, setSaved] = useState<string | null>(null);
   const versionRef = useRef(0);
   const { mutate } = useSWRConfig();
 
@@ -171,13 +171,11 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   const family = geometryFamily(layer.geometryType);
   const startEdit = (row: ItemRow, index: number) => {
     if (row.id === null) return;
-    setSaved(null);
     setSelected({ key: rowKey(row, index), id: row.id, bbox: row.bbox });
     versionRef.current += 1;
     setEditing({ kind: "item", id: row.id, item: null, version: versionRef.current });
   };
   const startNew = () => {
-    setSaved(null);
     setSelected(null);
     versionRef.current += 1;
     setEditing({ kind: "new", version: versionRef.current });
@@ -232,7 +230,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
 
   const onSaved = async (result: SavedResult) => {
     stopEdit();
-    setSaved(savedMessage(result.action, layer.mode));
+    toast.success(savedMessage(result.action, layer.mode));
     setTilesVersion((current) => current + 1);
     if (result.item) {
       const item = result.item;
@@ -267,7 +265,6 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
           The layer's data is being replaced. Editing is back once that finishes.
         </Alert>
       )}
-      {saved && <Alert tone="success">{saved}</Alert>}
 
       <div className={cx("grid gap-4", editing && "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
         <div
@@ -452,11 +449,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
               })}
             </tbody>
           </table>
-          {isLoading && (
-            <div className="flex justify-center py-6">
-              <Spinner label="Loading rows" />
-            </div>
-          )}
+          {isLoading && <TableSkeleton label="Loading rows" columns={3} framed={false} />}
           {data && data.rows.length === 0 && (
             <p className="px-3 py-6 text-center text-sm text-neutral-500">
               {filtered ? "No rows match the filters." : "No rows."}

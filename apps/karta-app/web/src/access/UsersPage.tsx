@@ -34,9 +34,10 @@ import {
   EmptyState,
   FormDialog,
   PageHeader,
-  Spinner,
+  TableSkeleton,
   TextField,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { PeopleTabs } from "./PeopleTabs.tsx";
 
 /** How soon a role change or a disabled user reaches map tiles (D-083, D-044). */
@@ -61,19 +62,17 @@ export function UsersPage() {
   const emailEnabled = useEmailEnabled();
   const roles = useRoles();
   const [action, setAction] = useState<Action | null>(null);
-  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const reload = () => Promise.all([mutate(USERS_KEY), mutate(ROLES_KEY)]);
 
-  /** A change without a dialog of its own (enable, new link); errors go above the table. */
+  /** A change without a dialog of its own (enable, new link); its result is a toast. */
   async function run(user: UserJson, work: () => Promise<void>) {
     setBusyId(user.id);
-    setNotice(null);
     try {
       await work();
     } catch (caught) {
-      setNotice({ tone: "error", text: accessMessage(caught) });
+      toast.error(accessMessage(caught));
     } finally {
       setBusyId(null);
     }
@@ -92,16 +91,12 @@ export function UsersPage() {
     run(user, async () => {
       await patchUser(user.id, { status: "active" });
       await reload();
-      setNotice({ tone: "success", text: `${user.name} was enabled.` });
+      toast.success(`${user.name} was enabled.`);
     });
 
   let content: React.ReactNode;
   if (users.isLoading) {
-    content = (
-      <div className="flex justify-center py-12">
-        <Spinner label="Loading users" />
-      </div>
-    );
+    content = <TableSkeleton label="Loading users" columns={4} />;
   } else if (users.error || !users.data) {
     content = (
       <Alert title="The users could not be loaded">
@@ -163,7 +158,6 @@ export function UsersPage() {
                         variant="ghost"
                         aria-label={`Change role of ${user.name}`}
                         onClick={() => {
-                          setNotice(null);
                           setAction({ kind: "role", user });
                         }}
                       >
@@ -187,7 +181,6 @@ export function UsersPage() {
                             variant="ghost"
                             aria-label={`Disable ${user.name}`}
                             onClick={() => {
-                              setNotice(null);
                               setAction({ kind: "disable", user });
                             }}
                           >
@@ -208,7 +201,6 @@ export function UsersPage() {
                         variant="ghost"
                         aria-label={`Delete ${user.name}`}
                         onClick={() => {
-                          setNotice(null);
                           setAction({ kind: "delete", user });
                         }}
                       >
@@ -236,7 +228,6 @@ export function UsersPage() {
           <Button
             variant="primary"
             onClick={() => {
-              setNotice(null);
               setAction({ kind: "add" });
             }}
           >
@@ -250,11 +241,6 @@ export function UsersPage() {
         <p className="mb-4 text-sm text-neutral-600">
           {emailEnabled ? EMAIL_ON_NOTE : EMAIL_OFF_NOTE}
         </p>
-      )}
-      {notice && (
-        <div className="mb-4">
-          <Alert tone={notice.tone}>{notice.text}</Alert>
-        </div>
       )}
       {content}
       {action?.kind === "add" && (
@@ -276,7 +262,7 @@ export function UsersPage() {
           onDone={async (user) => {
             close();
             await reload();
-            setNotice({ tone: "success", text: `${user.name} now has the role ${user.roleName}.` });
+            toast.success(`${user.name} now has the role ${user.roleName}.`);
           }}
         />
       )}
@@ -287,7 +273,7 @@ export function UsersPage() {
           onDone={async () => {
             close();
             await reload();
-            setNotice({ tone: "success", text: `${action.user.name} was disabled.` });
+            toast.success(`${action.user.name} was disabled.`);
           }}
         />
       )}
@@ -298,7 +284,7 @@ export function UsersPage() {
           onDone={async (text) => {
             close();
             await reload();
-            setNotice({ tone: "success", text });
+            toast.success(text);
           }}
         />
       )}

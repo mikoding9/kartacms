@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Job, Layer, LayerFile, Upload, UploadSettings } from "../api/types.ts";
@@ -189,7 +189,7 @@ describe("Replace data dialog", () => {
     ).toBeInTheDocument();
     await events.keyboard("{Escape}");
     vi.unstubAllGlobals();
-    document.body.innerHTML = "";
+    cleanup();
     setup({}, { ...layer, mode: "cached" });
     dialog = await openDialog();
     expect(within(dialog).getByText("Cached tiles are rebuilt.")).toBeInTheDocument();

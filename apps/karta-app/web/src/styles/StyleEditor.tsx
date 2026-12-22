@@ -23,6 +23,7 @@ import {
   SEGMENTS,
   Spinner,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   BUNDLED_FONTS,
@@ -122,7 +123,6 @@ export function StyleEditor({
   const [fonts, setFonts] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ title: string; message: string } | null>(null);
-  const [savedNotice, setSavedNotice] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
   const [confirmJsonOnly, setConfirmJsonOnly] = useState(false);
 
@@ -150,7 +150,6 @@ export function StyleEditor({
   );
 
   function update(change: Partial<Draft>) {
-    setSavedNotice(false);
     setSaveError(null);
     setDraft((current) => ({ ...current, ...change, edited: true }));
   }
@@ -205,7 +204,6 @@ export function StyleEditor({
     setDraft(initialDraft(saved, family, draft.mode, sourceLayers));
     setSaveError(null);
     setSwitchError(null);
-    setSavedNotice(false);
   }
 
   async function save() {
@@ -220,16 +218,17 @@ export function StyleEditor({
       });
       setSaved(response.style);
       setDraft(initialDraft(response.style, family, draft.mode, sourceLayers));
-      setSavedNotice(true);
+      toast.success("Saved. Maps using this style pick it up within a minute.");
       onSaved(response.style);
     } catch (error) {
       if (error instanceof ApiError && error.code === "invalid_style") {
         setSaveError({ title: "The style is not valid", message: error.message });
       } else {
-        setSaveError({
-          title: "The style could not be saved",
-          message: error instanceof ApiError ? error.message : "Something went wrong. Try again.",
-        });
+        // An invalid style is shown beside the editor, to be fixed; any other failure is a toast.
+        toast.error(
+          error instanceof ApiError ? error.message : "Something went wrong. Try again.",
+          "The style could not be saved",
+        );
       }
     } finally {
       setSaving(false);
@@ -276,9 +275,6 @@ export function StyleEditor({
             <p className="font-mono text-xs whitespace-pre-wrap">{saveError.message}</p>
           </Alert>
         )}
-        {savedNotice && !dirty && (
-          <Alert tone="success">Saved. Maps using this style pick it up within a minute.</Alert>
-        )}
         {dirty && (
           <p role="status" className="text-xs text-amber-800">
             Unsaved changes{willBeJsonOnly ? " — saving from JSON makes this style JSON-only" : ""}.
@@ -302,7 +298,6 @@ export function StyleEditor({
                 fonts={fontList}
                 disabled={!isAdmin}
                 onChange={(change) => {
-                  setSavedNotice(false);
                   setSaveError(null);
                   setDraft((current) =>
                     current.model

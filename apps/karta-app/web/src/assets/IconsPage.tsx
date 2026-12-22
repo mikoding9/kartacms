@@ -26,10 +26,11 @@ import {
   FormDialog,
   IconButton,
   PageHeader,
-  Spinner,
+  TableSkeleton,
   TextField,
   Tooltip,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { SpriteIcon, useSpriteIndex } from "./sprite.tsx";
 
 export const MAX_ICON_BYTES = 256 * 1024;
@@ -121,9 +122,7 @@ export function IconsPage() {
         </div>
       )}
       {isLoading ? (
-        <div className="flex justify-center py-12">
-          <Spinner label="Loading sprite sets" />
-        </div>
+        <TableSkeleton label="Loading sprite sets" columns={3} />
       ) : error || !data ? (
         <Alert title="The sprite sets could not be loaded">
           {error?.message ?? "No data received."}
@@ -237,7 +236,6 @@ function SpriteSetCard({
   const { data: index } = useSpriteIndex(set.spriteUrl);
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
@@ -245,13 +243,12 @@ function SpriteSetCard({
     if (files.length === 0) return;
     const problem = checkIconFiles(files);
     if (problem) {
-      setNotice({ tone: "error", text: problem });
+      toast.error(problem);
       return;
     }
     const form = new FormData();
     for (const file of files) form.append("file", file, file.name);
     setUploading(true);
-    setNotice(null);
     try {
       const result = await api<{ icons: Icon[]; job: Job }>(`${LIST}/${set.id}/icons`, {
         method: "POST",
@@ -259,12 +256,11 @@ function SpriteSetCard({
       });
       await onChanged();
       const count = result.icons.length;
-      setNotice({
-        tone: "success",
-        text: `Added ${count} icon${count === 1 ? "" : "s"}. The sprite sheet is being rebuilt.`,
-      });
+      toast.success(
+        `Added ${count} icon${count === 1 ? "" : "s"}. The sprite sheet is being rebuilt.`,
+      );
     } catch (caught) {
-      setNotice({ tone: "error", text: toMessage(caught) });
+      toast.error(toMessage(caught));
     } finally {
       setUploading(false);
     }
@@ -315,11 +311,6 @@ function SpriteSetCard({
       {failed && (
         <div className="mb-3">
           <Alert title="The last build failed">{excerpt(failed, 200)}</Alert>
-        </div>
-      )}
-      {notice && (
-        <div className="mb-3">
-          <Alert tone={notice.tone}>{notice.text}</Alert>
         </div>
       )}
       {set.icons.length === 0 ? (

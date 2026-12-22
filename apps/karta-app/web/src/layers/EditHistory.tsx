@@ -8,7 +8,7 @@ import { LuChevronDown, LuChevronRight } from "react-icons/lu";
 import useSWRInfinite from "swr/infinite";
 import { formatDateTime } from "../activity/shared.tsx";
 import type { Layer } from "../api/types.ts";
-import { Alert, Badge, Button, IconButton, Spinner } from "../ui/index.tsx";
+import { Alert, Badge, Button, IconButton, TableSkeleton } from "../ui/index.tsx";
 import {
   describeEdit,
   EDIT_ACTION_LABEL,
@@ -53,9 +53,7 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id"> }) {
       }
     >
       {isLoading && !data ? (
-        <div className="flex justify-center py-6">
-          <Spinner label="Loading edit history" />
-        </div>
+        <TableSkeleton label="Loading edit history" columns={4} framed={false} />
       ) : error && !data ? (
         <Alert title="The edit history could not be loaded">{error.message}</Alert>
       ) : edits.length === 0 ? (

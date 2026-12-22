@@ -33,7 +33,7 @@ const app = (
 describe("AppShell", () => {
   it("marks Layers active on a layer's page, without the user's name or role", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/layers/42", app);
+    renderAt("/layers/42", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Layers" })).toHaveAttribute(
       "aria-current",
@@ -46,7 +46,7 @@ describe("AppShell", () => {
 
   it("gives admins the whole sidebar in its order (D-141)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/jobs/j1", app);
+    renderAt("/jobs/j1", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(
       within(nav)
@@ -73,7 +73,7 @@ describe("AppShell", () => {
 
   it("marks Files active on both its tabs", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/files/uploads/u1", app);
+    renderAt("/files/uploads/u1", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const files = within(nav).getByRole("link", { name: "Files" });
     expect(files).toHaveAttribute("href", "/files");
@@ -82,14 +82,14 @@ describe("AppShell", () => {
 
   it("marks Maps active at /", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/", app);
+    renderAt("/", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Maps" })).toHaveAttribute("aria-current", "page");
   });
 
   it("puts Basemaps under Assets, for admins only", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/assets/basemaps", app);
+    renderAt("/assets/basemaps", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const assets = within(nav).getByRole("list", { name: "Assets" });
     expect(within(assets).getByRole("link", { name: "Basemaps" })).toHaveAttribute(
@@ -100,7 +100,7 @@ describe("AppShell", () => {
 
   it("shows other users Maps, Layers, Files, API keys, Account and API reference only (D-085)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: EDITOR } } });
-    renderAt("/", app);
+    renderAt("/", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(
       within(nav)
@@ -112,7 +112,7 @@ describe("AppShell", () => {
 
   it("gives admins People, active on Users and on Roles", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/access/users", app);
+    renderAt("/access/users", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const access = within(nav).getByRole("list", { name: "Access" });
     expect(
@@ -129,7 +129,7 @@ describe("AppShell", () => {
 
   it("ends with the API reference, opening /docs/api in the same tab (D-108)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/", app);
+    renderAt("/", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const links = within(nav).getAllByRole("link");
     const last = links[links.length - 1];
@@ -140,7 +140,7 @@ describe("AppShell", () => {
 
   it("has an Access section with API keys for admins", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/access/api-keys", app);
+    renderAt("/access/api-keys", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const access = within(nav).getByRole("list", { name: "Access" });
     expect(within(access).getByRole("link", { name: "API keys" })).toHaveAttribute(
@@ -151,7 +151,7 @@ describe("AppShell", () => {
 
   it("shows the map editor edge to edge, with Maps active", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/maps/m1", app);
+    renderAt("/maps/m1", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Maps" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByText("Content").parentElement?.tagName).toBe("MAIN");
@@ -167,7 +167,7 @@ describe("AppShell", () => {
         return { status: 200, body: { success: true } };
       },
     });
-    const { current } = renderAt("/layers", app);
+    const { current } = renderAt("/layers", app, { toaster: false });
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByText("Login screen")).toBeInTheDocument();
     expect(current()).toBe("/login");
@@ -179,7 +179,7 @@ describe("AppShell", () => {
 
   it("puts Account under Settings, after Catalogue, for admins", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/account", app);
+    renderAt("/account", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const settings = within(nav).getByRole("list", { name: "Settings" });
     expect(
@@ -191,7 +191,7 @@ describe("AppShell", () => {
 
   it("gives other users a Settings section with Account only", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: EDITOR } } });
-    renderAt("/", app);
+    renderAt("/", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const settings = within(nav).getByRole("list", { name: "Settings" });
     expect(
@@ -203,7 +203,7 @@ describe("AppShell", () => {
 
   it("puts Sign out after the API reference", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/", app);
+    renderAt("/", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const apiReference = within(nav).getByRole("link", { name: "API reference" });
     const signOut = screen.getByRole("button", { name: "Sign out" });
@@ -214,7 +214,7 @@ describe("AppShell", () => {
 
   it("collapses to icons and expands again, and remembers it", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/layers", app);
+    renderAt("/layers", app, { toaster: false });
     await userEvent.click(await screen.findByRole("button", { name: "Collapse sidebar" }));
     const nav = screen.getByRole("navigation", { name: "Main" });
     // The label stays the link's accessible name while only the icon shows.
@@ -230,7 +230,7 @@ describe("AppShell", () => {
 
   it("toggles with Ctrl+B or Cmd+B, but not while typing", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/layers", app);
+    renderAt("/layers", app, { toaster: false });
     await screen.findByRole("button", { name: "Collapse sidebar" });
     fireEvent.keyDown(window, { key: "b", ctrlKey: true });
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
@@ -245,14 +245,14 @@ describe("AppShell", () => {
 
   it("starts collapsed in the map editor, with its own setting", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/maps/m1", app);
+    renderAt("/maps/m1", app, { toaster: false });
     await userEvent.click(await screen.findByRole("button", { name: "Expand sidebar" }));
     expect(useSidebar.getState()).toMatchObject({ editorCollapsed: false, collapsed: false });
   });
 
   it("opens the menu as a drawer from the top bar, and closes it after following a link", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    const { current } = renderAt("/", app);
+    const { current } = renderAt("/", app, { toaster: false });
     await userEvent.click(await screen.findByRole("button", { name: "Open menu" }));
     const drawer = await screen.findByRole("dialog", { name: "Menu" });
     await userEvent.click(within(drawer).getByRole("link", { name: "Layers" }));
@@ -262,7 +262,7 @@ describe("AppShell", () => {
 
   it("has no theme button: the theme is set on the Account page (D-141)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
-    renderAt("/", app);
+    renderAt("/", app, { toaster: false });
     await screen.findByRole("navigation", { name: "Main" });
     expect(screen.queryByRole("button", { name: /theme/i })).toBeNull();
   });

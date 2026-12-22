@@ -30,7 +30,9 @@ import {
   Checkbox,
   Radio,
   RadioGroup,
+  Saving,
   Spinner,
+  TableSkeleton,
   Tooltip,
 } from "../ui/index.tsx";
 import { RuleBuilder } from "./RuleBuilder.tsx";
@@ -78,11 +80,7 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
   const [editing, setEditing] = useState<string | null>(null);
 
   if ((roles.isLoading && !roles.data) || (permissions.isLoading && !permissions.data)) {
-    return (
-      <div className="flex justify-center py-12">
-        <Spinner label="Loading permissions" />
-      </div>
-    );
+    return <TableSkeleton label="Loading permissions" columns={4} />;
   }
   if (!roles.data || !permissions.data) {
     return (
@@ -278,6 +276,7 @@ function PermissionToggle({
           />
         </span>
       </Tooltip>
+      <Saving show={busy} />
       {error && (
         <span role="alert" className="text-xs text-red-700">
           {error}

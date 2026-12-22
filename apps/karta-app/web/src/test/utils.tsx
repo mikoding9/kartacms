@@ -1,5 +1,5 @@
 /** Shared test helpers: a fetch stub with routes, a render with router + SWR, and fixtures. */
-import { render } from "@testing-library/react";
+import { type Matcher, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { SWRConfig } from "swr";
 import { vi } from "vitest";
@@ -7,6 +7,7 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { fetcher } from "../api/client.ts";
 import type { CurrentUser, Layer } from "../api/types.ts";
+import { Toaster } from "../ui/toast.tsx";
 
 /** What a route answers: a JSON reply (status defaults to 200) or a network failure. */
 export type StubReply = { status?: number; body?: unknown } | "network";
@@ -57,18 +58,37 @@ export function stubFetch(routes: StubRoutes) {
   return { fetchMock, calls };
 }
 
-/** Renders `ui` at `path` with a fresh SWR cache. `location.history` records navigation. */
-export function renderAt(path: string, ui: ReactNode) {
+/**
+ * Renders `ui` at `path` with a fresh SWR cache and the toaster, so action
+ * results can be found in their toasts. `location.history` records navigation.
+ * Pass `toaster: false` when `ui` brings its own (the app shell).
+ */
+export function renderAt(
+  path: string,
+  ui: ReactNode,
+  { toaster = true }: { toaster?: boolean } = {},
+) {
   const location = memoryLocation({ path, record: true });
   const current = () => location.history[location.history.length - 1];
   const result = render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0, fetcher }}>
       <Router hook={location.hook} searchHook={location.searchHook}>
         {ui}
+        {toaster && <Toaster />}
       </Router>
     </SWRConfig>,
   );
   return { ...result, location, current };
+}
+
+/**
+ * Finds a toast by its text, inside the toaster's "Notifications" region. An
+ * error toast is also copied into a hidden live region for screen readers, so
+ * a plain `findByText` would see it twice.
+ */
+export async function findToast(text: Matcher) {
+  const region = await screen.findByRole("region", { name: "Notifications" });
+  return within(region).findByText(text);
 }
 
 export const ADMIN: CurrentUser = {

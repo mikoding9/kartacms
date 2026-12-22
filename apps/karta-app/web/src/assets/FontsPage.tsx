@@ -17,7 +17,16 @@ import { ApiError, api } from "../api/client.ts";
 import type { Font, Job } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../layers/shared.tsx";
-import { Alert, Badge, Button, ConfirmDialog, PageHeader, Spinner, Tooltip } from "../ui/index.tsx";
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  PageHeader,
+  TableSkeleton,
+  Tooltip,
+} from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 
 export const MAX_FONT_BYTES = 20 * 1024 * 1024;
 const LIST = "/api/fonts";
@@ -55,7 +64,6 @@ export function FontsPage() {
   );
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [toDelete, setToDelete] = useState<Font | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -66,22 +74,20 @@ export function FontsPage() {
     if (!file) return;
     const problem = checkFontFile(file);
     if (problem) {
-      setNotice({ tone: "error", text: problem });
+      toast.error(problem);
       return;
     }
     const form = new FormData();
     form.append("file", file, file.name);
     setUploading(true);
-    setNotice(null);
     try {
       await api<{ font: Font; job: Job }>(LIST, { method: "POST", body: form });
       await mutate();
-      setNotice({
-        tone: "success",
-        text: `${file.name} was uploaded. Its glyphs are being built; the font can be used once it is ready.`,
-      });
+      toast.success(
+        `${file.name} was uploaded. Its glyphs are being built; the font can be used once it is ready.`,
+      );
     } catch (caught) {
-      setNotice({ tone: "error", text: toMessage(caught) });
+      toast.error(toMessage(caught));
     } finally {
       setUploading(false);
     }
@@ -126,15 +132,8 @@ export function FontsPage() {
           ) : undefined
         }
       />
-      {notice && (
-        <div className="mb-4">
-          <Alert tone={notice.tone}>{notice.text}</Alert>
-        </div>
-      )}
       {isLoading ? (
-        <div className="flex justify-center py-12">
-          <Spinner label="Loading fonts" />
-        </div>
+        <TableSkeleton label="Loading fonts" columns={4} />
       ) : error || !data ? (
         <Alert title="The fonts could not be loaded">{error?.message ?? "No data received."}</Alert>
       ) : (

@@ -7,7 +7,14 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import { Input } from "@base-ui/react/input";
 import { Toggle as BaseToggle } from "@base-ui/react/toggle";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
-import { LuArrowRight, LuSearch, LuSearchX, LuTriangleAlert, LuX } from "react-icons/lu";
+import {
+  LuArrowRight,
+  LuLoaderCircle,
+  LuSearch,
+  LuSearchX,
+  LuTriangleAlert,
+  LuX,
+} from "react-icons/lu";
 import useSWRInfinite from "swr/infinite";
 import { Link, useSearchParams } from "wouter";
 import { Fieldset, IconButton, Select, ToggleGroup } from "../ui/controls.tsx";
@@ -143,8 +150,12 @@ export function CataloguePage() {
                   type="button"
                   className={BUTTON_SECONDARY}
                   disabled={loadingMore}
+                  aria-busy={loadingMore || undefined}
                   onClick={() => (error ? mutate() : setSize(size + 1))}
                 >
+                  {loadingMore && (
+                    <LuLoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
+                  )}
                   {loadingMore ? "Loading…" : error ? "Try again" : "Load more"}
                 </BaseButton>
               )}
@@ -170,7 +181,7 @@ function Hero({ page }: { page: CatalogueAnswer | undefined }) {
             )}
           </>
         ) : (
-          <div aria-hidden className="animate-pulse">
+          <div aria-hidden className="motion-safe:animate-pulse">
             <div className="h-9 w-48 rounded-md bg-neutral-200" />
             <div className="mt-4 h-5 w-full max-w-xl rounded-md bg-neutral-100" />
           </div>
@@ -437,7 +448,7 @@ function CardSkeletons() {
       </p>
       <div
         aria-hidden
-        className="grid animate-pulse grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+        className="grid motion-safe:animate-pulse grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
       >
         {Array.from({ length: 8 }, (_, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders

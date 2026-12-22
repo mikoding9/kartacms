@@ -148,7 +148,7 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
           {style ? (
             <Suspense
               fallback={
-                <div className="h-72 animate-pulse rounded-lg bg-neutral-100 sm:h-96 lg:h-[28rem]" />
+                <div className="h-72 motion-safe:animate-pulse rounded-lg bg-neutral-100 sm:h-96 lg:h-[28rem]" />
               }
             >
               <PreviewMap styleUrl={style.href} extent={layer.extent} title={layer.title} />
@@ -366,7 +366,7 @@ function DetailSkeleton() {
       <p role="status" className="sr-only">
         Loading…
       </p>
-      <div aria-hidden className="animate-pulse">
+      <div aria-hidden className="motion-safe:animate-pulse">
         <div className="h-4 w-40 rounded-md bg-neutral-100" />
         <div className="mt-8 h-8 w-72 max-w-full rounded-md bg-neutral-200" />
         <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">

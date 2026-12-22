@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
-import { EDITOR, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { EDITOR, findToast, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { AccountPage } from "./AccountPage.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -37,7 +37,7 @@ describe("AccountPage", () => {
     await userEvent.clear(name.getByLabelText("Name"));
     await userEvent.type(name.getByLabelText("Name"), "Ed Smith ");
     await userEvent.click(name.getByRole("button", { name: "Save" }));
-    expect(await name.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ name: "Ed Smith" });
   });
 
@@ -58,7 +58,7 @@ describe("AccountPage", () => {
     await userEvent.click(section.getByRole("button", { name: "Change password" }));
     expect(await section.findByText("The current password is incorrect.")).toBeInTheDocument();
     await userEvent.click(section.getByRole("button", { name: "Change password" }));
-    expect(await section.findByText("Password changed")).toBeInTheDocument();
+    expect(await findToast("Password changed.")).toBeInTheDocument();
     expect(calls.at(-1)?.body).toEqual({
       currentPassword: "wrong password",
       newPassword: "a new passphrase",

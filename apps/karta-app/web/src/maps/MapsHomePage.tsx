@@ -16,6 +16,7 @@ import {
   Alert,
   Badge,
   Button,
+  CardGridSkeleton,
   ConfirmDialog,
   EmptyState,
   FormDialog,
@@ -24,6 +25,7 @@ import {
   Spinner,
   TextField,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { canEditMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
 const LIST = "/api/maps";
@@ -74,7 +76,6 @@ export function MapsHomePage() {
   const [toDelete, setToDelete] = useState<MapSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const newButton = (
     <Button variant="primary" onClick={() => setTitleAction({ kind: "create" })}>
@@ -94,7 +95,7 @@ export function MapsHomePage() {
           current ? { maps: current.maps.filter((item) => item.id !== toDelete.id) } : current,
         { revalidate: false },
       );
-      setNotice(`“${toDelete.title}” was deleted.`);
+      toast.success(`“${toDelete.title}” was deleted.`);
       setToDelete(null);
     } catch (caught) {
       setDeleteError(toMessage(caught));
@@ -105,11 +106,7 @@ export function MapsHomePage() {
 
   let content: React.ReactNode;
   if (isLoading) {
-    content = (
-      <div className="flex justify-center py-12">
-        <Spinner label="Loading maps" />
-      </div>
-    );
+    content = <CardGridSkeleton label="Loading maps" />;
   } else if (error || !data) {
     content = (
       <Alert title="The maps could not be loaded">{error?.message ?? "No data received."}</Alert>
@@ -240,11 +237,6 @@ export function MapsHomePage() {
         }
         actions={data && data.maps.length > 0 ? newButton : undefined}
       />
-      {notice && (
-        <div className="mb-4">
-          <Alert tone="success">{notice}</Alert>
-        </div>
-      )}
       {content}
       {titleAction && (
         <MapTitleDialog
@@ -257,7 +249,7 @@ export function MapsHomePage() {
               return;
             }
             await mutate();
-            setNotice(
+            toast.success(
               titleAction.kind === "duplicate"
                 ? `“${map.title}” was created as a copy.`
                 : `Renamed to “${map.title}”.`,

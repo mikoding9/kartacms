@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Layer, RemoteLayerPatch, RemoteSource } from "../api/types.ts";
-import { makeLayer, renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
+import { findToast, makeLayer, renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
@@ -170,7 +170,7 @@ describe("Remote layer detail", () => {
     await waitFor(() => expect(proxy.queryByText("Header rules")).not.toBeInTheDocument());
     expect(proxy.getByRole("switch")).not.toBeChecked();
     expect(
-      proxy.getByText("The proxy is off. Removed: header rules, query rules, the secret."),
+      await findToast("The proxy is off. Removed: header rules, query rules, the secret."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Proxied")).not.toBeInTheDocument();
   });

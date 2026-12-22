@@ -5,13 +5,14 @@
  * layers would be listed, so turning it on is an informed choice.
  */
 import { type FormEvent, useId, useState } from "react";
-import { LuCheck, LuExternalLink } from "react-icons/lu";
+import { LuExternalLink } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { CatalogueSettings, CatalogueSettingsUpdate } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../layers/shared.tsx";
 import { Alert, Button, PageHeader, Spinner, Switch, TextArea, TextField } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 
 const KEY = "/api/settings/catalogue";
 export const MAX_TITLE = 100;
@@ -83,10 +84,7 @@ function CatalogueForm({
     intro: catalogue.intro ?? "",
   });
   const [switching, setSwitching] = useState(false);
-  const [switchError, setSwitchError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
 
   const title = form.title.trim();
   const intro = form.intro.trim();
@@ -102,11 +100,10 @@ function CatalogueForm({
 
   async function toggle(enabled: boolean) {
     setSwitching(true);
-    setSwitchError(null);
     try {
       onSaved(await patch({ enabled }));
     } catch (caught) {
-      setSwitchError(toMessage(caught));
+      toast.error(toMessage(caught), "The catalogue could not be switched");
     } finally {
       setSwitching(false);
     }
@@ -116,21 +113,19 @@ function CatalogueForm({
     event.preventDefault();
     if (!dirty || titleError || introError) return;
     setBusy(true);
-    setError(null);
     try {
       const next = await patch(changes);
       setForm({ title: next.catalogue.title ?? "", intro: next.catalogue.intro ?? "" });
       onSaved(next);
-      setSaved(true);
+      toast.success("Saved.");
     } catch (caught) {
-      setError(toMessage(caught));
+      toast.error(toMessage(caught));
     } finally {
       setBusy(false);
     }
   }
 
   const set = (field: keyof typeof form) => (event: { target: { value: string } }) => {
-    setSaved(false);
     setForm((current) => ({ ...current, [field]: event.target.value }));
   };
 
@@ -164,7 +159,6 @@ function CatalogueForm({
               <LuExternalLink className="size-3.5" aria-hidden />
             </a>
           )}
-          {switchError && <Alert>{switchError}</Alert>}
         </div>
       </Card>
 
@@ -186,12 +180,6 @@ function CatalogueForm({
             rows={4}
             onChange={set("intro")}
           />
-          {error && <Alert>{error}</Alert>}
-          {saved && !dirty && (
-            <p role="status" className="flex items-center gap-1 text-sm text-green-700">
-              <LuCheck className="size-4" aria-hidden /> Saved
-            </p>
-          )}
           <div className="flex justify-end">
             <Button
               type="submit"

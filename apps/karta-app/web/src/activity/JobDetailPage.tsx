@@ -15,6 +15,7 @@ import {
   ProgressBar,
   Spinner,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import {
   buildResultText,
   cleanupResultText,
@@ -96,7 +97,9 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
       await mutate((key) => typeof key === "string" && /^\/api\/jobs(\?|$)/.test(key));
       setConfirmCancel(false);
     } catch (error) {
-      setActionError(toMessage(error));
+      // Cancel asks first: its error stays in the dialog, beside the button that failed.
+      if (action === "cancel") setActionError(toMessage(error));
+      else toast.error(toMessage(error), "The job could not be retried");
     } finally {
       setBusy(null);
     }
@@ -145,11 +148,6 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
       {!isAdmin && (canRetry || canCancel) && (
         <div className="mb-4">
           <Alert tone="info">Only administrators can retry or cancel jobs.</Alert>
-        </div>
-      )}
-      {actionError && !confirmCancel && (
-        <div className="mb-4">
-          <Alert>{actionError}</Alert>
         </div>
       )}
       <div className="grid gap-6 lg:grid-cols-2">

@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Build, Job, Layer, LayerBuilds, LayerCacheStats } from "../api/types.ts";
-import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { findToast, makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 import {
@@ -246,7 +246,7 @@ describe("Publishing tab", () => {
     expect(age).toHaveAccessibleDescription("Edits made outside Karta show within this time.");
     expect(mode.getByText(/redrawn after the maximum age/)).toBeInTheDocument();
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
-    expect(await mode.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ mode: "cached", cacheMaxAgeSeconds: 3600 }]);
     // Now cached: the cache section appears and the header badge follows.
     expect(await screen.findByRole("region", { name: "Cache" })).toBeInTheDocument();
@@ -276,7 +276,7 @@ describe("Publishing tab", () => {
     await userEvent.type(amount, "90");
     await chooseOption(mode.getByLabelText("Unit"), "minutes");
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
-    expect(await mode.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ cacheMaxAgeSeconds: 5400 }]);
   });
 
@@ -291,7 +291,7 @@ describe("Publishing tab", () => {
     const mode = modeSection();
     await chooseOption(mode.getByLabelText("Maximum age"), "7 days");
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
-    expect(await mode.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ cacheMaxAgeSeconds: 604800 }]);
   });
 
@@ -308,7 +308,7 @@ describe("Publishing tab", () => {
     await userEvent.click(mode.getByRole("radio", { name: /Live/ }));
     expect(mode.getByText(/its cached tiles are removed/)).toBeInTheDocument();
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
-    expect(await mode.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ mode: "live" }]);
   });
 
@@ -323,9 +323,11 @@ describe("Publishing tab", () => {
     const mode = modeSection();
     await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
-    expect(await mode.findByRole("alert")).toHaveTextContent(
-      "This layer cannot be cached. Only vector layers from a table or an uploaded file can.",
-    );
+    expect(
+      await findToast(
+        "This layer cannot be cached. Only vector layers from a table or an uploaded file can.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("puts a refused maximum age on the field", async () => {
@@ -642,7 +644,7 @@ describe("Publishing", () => {
     );
     expect(patches(calls)).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Switch to Live" }));
-    expect(await mode.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ mode: "live" }]);
     expect(mode.getByRole("radio", { name: /Live/ })).toBeChecked();
     // The history is reloaded to show the build replaced.
@@ -667,7 +669,7 @@ describe("Publishing", () => {
         name: "Switch to Cached",
       }),
     );
-    expect(await mode.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ mode: "cached", cacheMaxAgeSeconds: 3600 }]);
   });
 });

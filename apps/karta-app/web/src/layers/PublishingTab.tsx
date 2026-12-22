@@ -5,7 +5,7 @@
  * (D-077 to D-081).
  */
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { LuCheck, LuHammer, LuTrash2, LuX } from "react-icons/lu";
+import { LuHammer, LuTrash2, LuX } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import {
@@ -40,7 +40,9 @@ import {
   Radio,
   RadioGroup,
   Spinner,
+  TableSkeleton,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import { Card, NumberTextField, SelectField, useStoreLayer } from "./shared.tsx";
 
@@ -247,9 +249,7 @@ function ModeSection({
   const { mutate } = useSWRConfig();
   const [age, setAge] = useState<AgeChoice>(() => ageChoiceFor(layer.cacheMaxAgeSeconds));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [ageError, setAgeError] = useState<string | undefined>();
-  const [saved, setSaved] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   // Switching to cached removes row rules (D-086): ask first.
   const rowRules = useRowRulesConfirm(layer.id, "cached");
@@ -280,8 +280,6 @@ function ModeSection({
   ];
 
   function edit(next: () => void) {
-    setSaved(false);
-    setError(null);
     setAgeError(undefined);
     next();
   }
@@ -295,12 +293,10 @@ function ModeSection({
     }
     // Leaving published stops serving the file: ask first.
     if (leavingPublished) {
-      setError(null);
       setConfirmLeave(true);
       return;
     }
     if (modeChanged && mode === "cached") {
-      setError(null);
       if (await rowRules.ask(save)) return;
     }
     await save();
@@ -317,7 +313,6 @@ function ModeSection({
       update.cacheMaxAgeSeconds = seconds;
     }
     setBusy(true);
-    setError(null);
     setAgeError(undefined);
     try {
       const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
@@ -327,7 +322,7 @@ function ModeSection({
       await storeLayer(result.layer);
       setMode(result.layer.mode);
       setAge(ageChoiceFor(result.layer.cacheMaxAgeSeconds));
-      setSaved(true);
+      toast.success("Saved.");
       setConfirmLeave(false);
       // Leaving cached mode enqueues a purge: show it in the cache section. Leaving
       // published replaces the current build: show it in the history.
@@ -339,13 +334,13 @@ function ModeSection({
       if (caught instanceof ApiError && caught.code === "invalid_cache_max_age") {
         setAgeError(AGE_RANGE_ERROR);
       } else if (caught instanceof ApiError && caught.code === "mode_not_supported") {
-        setError(
+        toast.error(
           "This layer cannot be cached. Only vector layers from a table or an uploaded file can.",
         );
       } else if (caught instanceof ApiError && caught.code === "use_publish") {
-        setError("Use Publish to publish this layer.");
+        toast.error("Use Publish to publish this layer.");
       } else {
-        setError(toMessage(caught));
+        toast.error(toMessage(caught));
       }
     } finally {
       setBusy(false);
@@ -391,12 +386,6 @@ function ModeSection({
           <Alert tone="info">
             Publish the layer to switch it. It is served as now until the build is done.
           </Alert>
-        )}
-        {error && <Alert>{error}</Alert>}
-        {saved && (
-          <p role="status" className="flex items-center gap-1 text-sm text-green-700">
-            <LuCheck className="size-4" aria-hidden /> Saved
-          </p>
         )}
         {isAdmin && (
           <div className="flex justify-end">
@@ -715,9 +704,7 @@ function PublishSection({
       description="Builds the layer's tiles into one PMTiles file, served until the next build."
     >
       {loading && !data ? (
-        <div className="flex justify-center py-4">
-          <Spinner label="Loading builds" />
-        </div>
+        <TableSkeleton label="Loading builds" columns={5} framed={false} />
       ) : !data ? (
         <Alert title="The builds could not be loaded">
           {error?.message ?? "No data received."}

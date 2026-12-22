@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FeatureSettings } from "../api/types.ts";
-import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 
@@ -56,7 +56,7 @@ describe("FeatureSettingsSection", () => {
 
     await chooseOption(time, "observed");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
       { timeAttribute: "observed" },
     ]);
@@ -73,7 +73,7 @@ describe("FeatureSettingsSection", () => {
     await userEvent.click(within(group).getByRole("checkbox", { name: "name" }));
     await userEvent.click(within(group).getByRole("checkbox", { name: "code" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
       { searchAttributes: ["code", "name"] },
     ]);

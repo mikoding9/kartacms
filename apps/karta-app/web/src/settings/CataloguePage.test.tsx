@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CatalogueSettings, CatalogueSettingsUpdate } from "../api/types.ts";
-import { renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { findToast, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { CataloguePage, countsText } from "./CataloguePage.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
@@ -103,7 +103,7 @@ describe("CataloguePage", () => {
     await userEvent.clear(title);
     await userEvent.type(screen.getByLabelText("Intro"), "  Maps of the city.  ");
     await userEvent.click(save);
-    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ title: null, intro: "Maps of the city." }]);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
@@ -128,7 +128,7 @@ describe("CataloguePage", () => {
     await userEvent.click(
       await screen.findByRole("switch", { name: "List public maps and layers at /explore" }),
     );
-    expect(await screen.findByText("Try again later.")).toBeInTheDocument();
+    expect(await findToast("Try again later.")).toBeInTheDocument();
     expect(screen.getByRole("switch")).not.toBeChecked();
   });
 

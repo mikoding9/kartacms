@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
 import type { Job } from "../api/types.ts";
-import { Alert, Checkbox, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
+import { Alert, Checkbox, EmptyState, PageHeader, TableSkeleton } from "../ui/index.tsx";
 import {
   excerpt,
   JobProgress,
@@ -89,9 +89,7 @@ export function JobsPage() {
         />
       </div>
       {isLoading ? (
-        <div className="flex justify-center py-12">
-          <Spinner label="Loading jobs" />
-        </div>
+        <TableSkeleton label="Loading jobs" columns={5} />
       ) : error && !data ? (
         <Alert title="The jobs could not be loaded">{error.message}</Alert>
       ) : !data || data.jobs.length === 0 ? (

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Layer, LayerPermissions } from "../api/types.ts";
 import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
 import {
+  findToast,
   makeLayer,
   renderAt,
   type StubRequest,
@@ -132,8 +133,8 @@ describe("Removing row rules (D-086)", () => {
         },
       ]),
     );
-    expect(await mode.findByText("Saved")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("asks before the first request when the layer's permissions show rules", async () => {

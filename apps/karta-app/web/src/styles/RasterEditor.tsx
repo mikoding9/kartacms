@@ -11,6 +11,7 @@ import { LuSlidersHorizontal } from "react-icons/lu";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { Alert, Button, Fieldset, SelectField, Slider, Spinner } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { ReliefControls } from "./ReliefControls.tsx";
 import type { ReliefContext } from "./relief.ts";
@@ -138,7 +139,6 @@ export function RasterStyleEditor({
   const [text, setText] = useState(() => prettyJson(style.spec));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ title: string; message: string } | null>(null);
-  const [savedNotice, setSavedNotice] = useState(false);
 
   const parsed = useMemo(() => parseSpec(text), [text]);
   const spec = parsed.ok ? parsed.spec : null;
@@ -155,7 +155,6 @@ export function RasterStyleEditor({
   }, [previewKey]);
 
   function edit(next: StyleSpec) {
-    setSavedNotice(false);
     setSaveError(null);
     setText(prettyJson(next));
   }
@@ -171,16 +170,18 @@ export function RasterStyleEditor({
       });
       setSaved(response.style);
       setText(prettyJson(response.style.spec));
-      setSavedNotice(true);
+      toast.success("Saved. Maps using this style pick it up within a minute.");
       onSaved(response.style);
     } catch (error) {
-      setSaveError({
-        title:
-          error instanceof ApiError && error.code === "invalid_style"
-            ? "The style is not valid"
-            : "The style could not be saved",
-        message: error instanceof ApiError ? error.message : "Something went wrong. Try again.",
-      });
+      // An invalid style is shown beside the editor, to be fixed; any other failure is a toast.
+      if (error instanceof ApiError && error.code === "invalid_style") {
+        setSaveError({ title: "The style is not valid", message: error.message });
+      } else {
+        toast.error(
+          error instanceof ApiError ? error.message : "Something went wrong. Try again.",
+          "The style could not be saved",
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -221,9 +222,6 @@ export function RasterStyleEditor({
           <Alert title={saveError.title}>
             <p className="font-mono text-xs whitespace-pre-wrap">{saveError.message}</p>
           </Alert>
-        )}
-        {savedNotice && !dirty && (
-          <Alert tone="success">Saved. Maps using this style pick it up within a minute.</Alert>
         )}
         {dirty && (
           <p role="status" className="text-xs text-amber-800">
@@ -267,7 +265,6 @@ export function RasterStyleEditor({
               )
             }
             onChange={(next) => {
-              setSavedNotice(false);
               setSaveError(null);
               setText(next);
             }}
