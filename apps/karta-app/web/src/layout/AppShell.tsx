@@ -29,7 +29,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
-import { Button } from "../ui/index.tsx";
+import { Spinner } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
 
@@ -355,16 +355,26 @@ function SidebarContent({
           </p>
         )}
         <WithTooltip label="Sign out" show={collapsed}>
-          <Button
-            variant="ghost"
-            busy={signingOut}
-            onClick={handleSignOut}
+          <button
+            type="button"
+            disabled={signingOut}
+            aria-busy={signingOut || undefined}
             aria-label={collapsed ? "Sign out" : undefined}
-            className={cx("w-full", collapsed ? "justify-center px-0" : "justify-start")}
+            onClick={handleSignOut}
+            className={cx(
+              "flex w-full items-center gap-2 rounded-md py-1.5 font-medium text-gray-700",
+              collapsed ? "justify-center px-0" : "px-3",
+              "hover:bg-gray-200 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600",
+              "disabled:cursor-wait disabled:text-gray-500 disabled:hover:bg-transparent",
+            )}
           >
-            {!signingOut && <LuLogOut className="size-4" aria-hidden />}
-            {!collapsed && "Sign out"}
-          </Button>
+            {signingOut ? (
+              <Spinner className="size-4 shrink-0" />
+            ) : (
+              <LuLogOut className="size-4 shrink-0" aria-hidden />
+            )}
+            {!collapsed && (signingOut ? "Signing out…" : "Sign out")}
+          </button>
         </WithTooltip>
       </div>
     </div>

@@ -59,6 +59,13 @@
 }
 
 @layer base {
+  /* Tailwind v4 leaves buttons with the default cursor; the panel wants a pointer on
+     anything clickable that is enabled. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
   h1,
   h2,
   h3 {
