@@ -150,6 +150,17 @@ One set of rules for error codes and response shapes on `/api` and `/pub` (D-111
 
 A review of the access-control model (Milestone 8 and what builds on it) found no privilege escalation or SQL injection, and five smaller gaps, all fixed (D-113). Before it, switching a schedule off was made to stop it on Hatchet's side too (D-112).
 
+## Milestone 16: replace a layer's data (re-ingest)
+
+An admin uploads a new file for an uploaded vector or raster layer. The layer keeps its styles, permissions, maps and URLs (D-116 to D-118).
+
+1. `karta.describe_source`, shared by `register_layer` and the worker; `karta.retired_tables`; the worker's grants.
+2. The upload completion with `replaceLayerId` and `sourceTable`; the jobs' payload schemas.
+3. The worker's vector re-ingest: a new table, the checks, the swap, the retired table; the raster replace; the rebuild of a published layer.
+4. `cleanup` drops retired tables after the grace period.
+5. Admin panel: Replace data on Layer detail, the job's result, and the layer's earlier files.
+6. CI and the prod smoke test cover a replace.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

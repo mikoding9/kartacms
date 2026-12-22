@@ -945,3 +945,38 @@ Reason: one consistent identity before wider use, at the lowest cost: remapping 
 - **Not themed:** map content (the basemap is content; users can pick the Dark basemap), and the public viewer, which stays light until an embed setting lets the host site choose. The API reference and MapLibre's controls follow the panel.
 
 Reason: users asked for it, and the token layer from D-114 makes it a theme file plus a few renames rather than a change to every screen.
+
+## Decisions from the Milestone 16 plan
+
+<a id="d-116"></a>
+**D-116. An admin replaces an upload layer's data by uploading a new file for it (re-ingest). Completes [D-061](#d-061).**
+- **How:** the upload is created and sent as usual, and completed with `replaceLayerId` (and `sourceTable` when the file holds several tables). Completing records the job against the layer: `vector_ingest` with `layer_id`, or `raster_build` with the new upload and `layer_id`. There is no separate endpoint, because completing an upload is what queues its job.
+- **Which layers:** uploaded vector and raster layers, admins only. The file's kind must match the layer's. A registered PostGIS table has Refresh instead. One replace per layer at a time: `409 replace_active` while one is queued or running.
+- **What stays:** the layer's id, slug, styles, permissions, map membership and URLs. What changes: its data, its `upload_id`, its columns, extent and geometry type, and its revision (rule 4).
+- **Rasters:** the new file is built into a new build (rule 7), and the pointer is swapped as a reprocess does. Settings are the layer's when they fit the new file, otherwise the proposal; the job result says which. The default style is replaced only when the kind changes between pictures and values, as for a reprocess.
+- **History:** Layer detail shows the file the data came from and the earlier files, from the layer's succeeded ingest and build jobs. There is no restore button: an earlier file can be uploaded again.
+
+Reason: a dataset that is updated every month must not lose its styles, permissions and links each time. Reusing the upload flow means one path for bytes into Karta.
+
+<a id="d-117"></a>
+**D-117. A vector re-ingest loads into a new table and swaps it in at completion; checks protect what depends on the old columns. Extends [D-049](#d-049) and [D-058](#d-058).**
+- **New table, then swap:** the worker loads into a new table in the data schema (D-059 naming). In the transaction that completes the job it locks the layer, runs the checks, points the layer at the new table, refreshes its columns, geometry type, SRID and extent, sets `upload_id`, bumps the revision and sends the catalog NOTIFY. A failed or cancelled replace drops the new table and leaves the layer untouched.
+- **One description of a table:** the columns, geometry type, SRID and extent come from one SQL function, `karta.describe_source`, which `karta.register_layer` now uses too, so a new layer and a replaced one are described the same way (D-058's reason).
+- **Refused, with the layer untouched:**
+  - the geometry family changes (point, line, polygon), because the styles would no longer draw it;
+  - a file with several tables and no `sourceTable`, or a `sourceTable` it does not hold (the message lists the tables).
+- **Refused unless `allowDroppedColumns`:** a row rule (of any action) that no longer validates against the new columns, or a feature-id column or time attribute that no longer exists. With the flag, those permissions are deleted and the two settings reset to none, in the same transaction, so affected roles lose access rather than widening it (fail closed, as D-055). The job result lists what was removed.
+- **Warned, not refused:** a column a style reads (`["get", …]` or the visual editor's settings) that is gone. The job result lists them.
+- **The old table** is recorded in `karta.retired_tables` and dropped by the `cleanup` task once it is older than the grace period (`KARTA_BUILD_GRACE_PERIOD`), when no layer points at it. So no replica's catalog cache, running export or build can still be reading it (the reasoning of D-052).
+- **The worker's grants:** DELETE on `karta.permissions` and read and write on `karta.retired_tables`, only if the role exists (D-050).
+
+Reason: loading beside the old table keeps the layer serving until the new data is complete, and the swap is one short transaction. The checks are the same ones a mode switch makes (D-055): a change that would widen access is never silent.
+
+<a id="d-118"></a>
+**D-118. After a re-ingest, a published layer is rebuilt automatically; the worker may record and enqueue this one follow-up job. Extends [D-061](#d-061) and [D-078](#d-078).**
+- **Published vector layer:** in the transaction that completes the re-ingest, the worker records a `vector_tile_build` job at the current build's maximum zoom, and enqueues it after commit, exactly as `karta-app` does: if enqueueing fails, the job is marked failed and can be retried from the panel. The old build keeps serving until the new one swaps in.
+- **The one module:** `karta_worker/queue.py` is the only worker module that enqueues on Hatchet, like the server's `jobs/hatchet.ts`.
+- **Cached layer:** the revision bump makes old tiles unreachable; the scheduled sweep reclaims their space (rule 4, D-076).
+- **Live layer:** nothing more; tiles read the new table at once.
+
+Reason: a published layer that silently kept serving last month's file after a replace would be worse than no replace at all. Enqueueing from the worker is the smallest change that keeps the job record first (rule 8).
