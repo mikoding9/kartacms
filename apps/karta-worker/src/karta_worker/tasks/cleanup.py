@@ -1,4 +1,6 @@
-"""cleanup: delete superseded builds, expired exports and orphaned files (D-052, D-081, D-100).
+"""cleanup: delete superseded builds, expired exports, orphaned files and retired tables.
+
+Decisions D-052, D-081, D-100 and D-117.
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -21,10 +23,17 @@ for none) and records its own job row of type ``cleanup`` with no layer.
 4. **Orphaned export files**: objects under ``exports/`` named
    ``<export id>/<filename>`` with no ``exports`` row, once older than the
    grace period.
+5. **Retired tables** (D-117): the table a vector re-ingest replaced, listed in
+   ``karta.retired_tables``, once its ``retired_at`` is older than the grace
+   period and no layer points at it. Only tables in the data schema are
+   dropped (``DROP TABLE IF EXISTS``, quoted identifiers), then the row is
+   deleted, in one short transaction per table. Rows naming another schema
+   are left alone.
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
-no signed URL can still point at a file when it goes. The worker refuses to
+no signed URL can still point at a file when it goes, and no replica's
+catalog cache, running export or build can still read a retired table. The worker refuses to
 start otherwise (:func:`check_settings`).
 
 The job row is checked between items, so a cancel stops the run.
@@ -44,6 +53,7 @@ from typing import Any
 
 from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
+from psycopg import sql
 
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
@@ -113,6 +123,25 @@ ORDER BY e.expires_at
 """  # noqa: S608 (fixed text, no input)
 DELETE_EXPORT_SQL = f"DELETE FROM karta.exports e WHERE e.id = %s AND {_EXPORT_GONE}"  # noqa: S608
 KNOWN_EXPORTS_SQL = "SELECT id FROM karta.exports WHERE id = ANY(%s::uuid[])"
+# Retired tables (D-117): past the grace period, in the data schema, unused.
+_TABLE_UNUSED = """
+NOT EXISTS (
+  SELECT 1 FROM karta.layers l
+  WHERE l.source_schema = r.schema_name AND l.source_table = r.table_name
+)
+"""
+RETIRED_SQL = f"""
+SELECT r.schema_name, r.table_name FROM karta.retired_tables r
+WHERE r.retired_at <= now() - make_interval(secs => %(grace)s)
+  AND r.schema_name = %(schema)s
+  AND {_TABLE_UNUSED}
+  AND (%(layers)s::uuid[] IS NULL OR r.layer_id = ANY(%(layers)s::uuid[]))
+ORDER BY r.retired_at
+"""  # noqa: S608 (fixed text, no input)
+DELETE_RETIRED_SQL = f"""
+DELETE FROM karta.retired_tables r
+WHERE r.schema_name = %s AND r.table_name = %s AND {_TABLE_UNUSED}
+"""  # noqa: S608 (fixed text, no input)
 
 
 class CleanupError(Exception):
@@ -233,7 +262,8 @@ def cleanup(
 
     ``only_layers`` limits the build steps to some layers and ``only_exports``
     the export steps to some exports; given either, the other kind is limited
-    to what it names (nothing when absent). Tests use them so they never touch
+    to what it names (nothing when absent). Retired tables follow
+    ``only_layers`` (their ``layer_id``). Tests use them so they never touch
     files they did not make. ``keep_going`` is asked before each item; when it
     says no, the run stops with ``complete: False``.
     """
@@ -245,6 +275,7 @@ def cleanup(
         "deleted_orphans": 0,
         "deleted_exports": 0,
         "deleted_export_orphans": 0,
+        "dropped_tables": 0,
         "bytes": 0,
     }
 
@@ -315,7 +346,42 @@ def cleanup(
 
     if not _cleanup_exports(db, storage, counts, exports, keep_going, now() - grace):
         return {**counts, "complete": False}
+    if not _drop_retired_tables(db, counts, layers, keep_going, grace):
+        return {**counts, "complete": False}
     return {**counts, "complete": True}
+
+
+def _drop_retired_tables(
+    db: Database,
+    counts: dict[str, int],
+    layers: list[str] | None,
+    keep_going: Callable[[], bool],
+    grace: timedelta,
+) -> bool:
+    """Step 5: tables a re-ingest replaced (D-117). False when stopped."""
+    if layers == []:
+        return True
+    schema = db.data_schema
+    with db.connect() as conn:
+        rows = conn.execute(
+            RETIRED_SQL, {"grace": grace.total_seconds(), "schema": schema, "layers": layers}
+        ).fetchall()
+    for row in rows:
+        if not keep_going():
+            return False
+        name = str(row["table_name"])
+        # The row goes only if no layer points at the table (checked again here),
+        # and the table with it, in one transaction.
+        with db.transaction() as conn:
+            deleted = conn.execute(DELETE_RETIRED_SQL, (schema, name)).rowcount
+            if deleted:
+                conn.execute(
+                    sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(schema, name))
+                )
+        if deleted:
+            counts["dropped_tables"] += 1
+            log.info("cleanup: dropped retired table %s.%s", schema, name)
+    return True
 
 
 def _cleanup_exports(
@@ -447,14 +513,15 @@ def run(
         job.fail("The cleanup failed; see the worker log.")
         raise CleanupError("internal error") from e
     log.info(
-        "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports and "
-        "%d orphaned export files (%d bytes)",
+        "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "
+        "%d orphaned export files (%d bytes) and %d retired tables",
         job_id,
         result["deleted_builds"],
         result["deleted_orphans"],
         result["deleted_exports"],
         result["deleted_export_orphans"],
         result["bytes"],
+        result["dropped_tables"],
     )
     return {"job_id": str(job_id), **result}
 

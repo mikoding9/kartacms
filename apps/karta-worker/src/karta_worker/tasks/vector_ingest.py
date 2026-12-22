@@ -14,6 +14,16 @@ Flow (M2 contract):
 
 On failure or cancel the tables of this attempt are dropped, the job is marked
 ``failed`` (unless the app already cancelled it) and the upload ``failed``.
+
+Re-ingest (``layer_id`` set, D-116, D-117): the layer must be an uploaded vector
+layer. One table of the file is chosen (``source_table``, else the only one),
+loaded into a new table beside the layer's, and swapped in by
+``_complete_replace`` in one transaction: lock the layer, check the geometry
+family and what depends on the old columns (row rules, the feature-id column,
+the time attribute; refused unless ``allow_dropped_columns``), point the layer
+at the new table with a new revision, retire the old table (dropped later by
+``cleanup``), and for a published layer record a rebuild (D-118), enqueued
+through :mod:`karta_worker.queue` after commit.
 """
 
 from __future__ import annotations
@@ -26,8 +36,9 @@ import os
 import re
 import time
 import unicodedata
+import uuid
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import PurePosixPath
@@ -43,6 +54,8 @@ from karta_worker import gdal
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
+from karta_worker.queue import JobQueue, RunTask, hatchet_runner
+from karta_worker.rules import rule_problems
 from karta_worker.storage import Storage
 from karta_worker.styles import load_starting_styles
 
@@ -292,6 +305,216 @@ def promote_to_multi(geometry_type: str) -> bool:
     return "point" not in geometry_type.lower()
 
 
+# --- Re-ingest (D-117) ------------------------------------------------------------------
+
+REPLACE_HINT = "To go ahead, replace again and allow removing what no longer fits."
+EDITOR_KEY = "karta:editor"
+# Keys in the visual editor's model (web/src/styles/model.ts) whose string value
+# names an attribute: categorized, graduated and label settings.
+EDITOR_ATTRIBUTE_KEYS = frozenset({"attribute"})
+# Expressions that read a feature property: ["get", name] and ["has", name].
+_PROPERTY_EXPRESSIONS = frozenset({"get", "has"})
+# karta.style_family -> plain words (singular, plural).
+_FAMILY_WORDS = {
+    "point": ("point", "points"),
+    "line": ("line", "lines"),
+    "polygon": ("polygon", "polygons"),
+    "geometry": ("mixed", "mixed geometries"),
+}
+
+
+def choose_plan(plans: list[LayerPlan], source_table: str | None) -> LayerPlan:
+    """The one table of the file a re-ingest loads (D-117).
+
+    ``source_table`` names it (exact first, then ignoring case); without it the
+    file must hold one table.
+    """
+    names = ", ".join(p.name for p in plans)
+    if source_table is not None:
+        for plan in plans:
+            if plan.name == source_table:
+                return plan
+        folded = [p for p in plans if p.name.casefold() == source_table.casefold()]
+        if len(folded) == 1:
+            return folded[0]
+        raise IngestError(f'The file has no table named "{source_table}". It holds: {names}.')
+    if len(plans) == 1:
+        return plans[0]
+    raise IngestError(f"The file holds several tables ({names}). Choose the one to load.")
+
+
+def family_mismatch_message(new_family: str, old_family: str) -> str:
+    new_one, _ = _FAMILY_WORDS.get(new_family, (new_family, new_family))
+    old_one, old_many = _FAMILY_WORDS.get(old_family, (old_family, old_family))
+    return (
+        f"The new data has {new_one} geometries; this layer draws {old_many}. Upload a file "
+        f"with {old_one} geometries, or add the file as a new layer."
+    )
+
+
+def rule_attributes(rule: Any) -> set[str]:
+    """Every attribute a row rule names (its conditions' ``attr``), at any depth."""
+    found: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            attr = node.get("attr")
+            if isinstance(attr, str):
+                found.add(attr)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(rule)
+    return found
+
+
+@dataclass(slots=True)
+class Misfit:
+    """What on a layer no longer fits its new columns (D-117)."""
+
+    permissions: list[dict[str, Any]] = field(default_factory=list)
+    """Permissions whose row rule no longer validates: ``id``, ``role_id``, ``action``."""
+    missing: list[str] = field(default_factory=list)
+    """Columns the layer still uses that the new data lacks."""
+    feature_id_column: str | None = None
+    """The feature-id column, when it is gone."""
+    time_attribute: str | None = None
+    """The time attribute, when it is gone."""
+
+    def __bool__(self) -> bool:
+        return bool(self.permissions or self.feature_id_column or self.time_attribute)
+
+    @property
+    def reset(self) -> list[str]:
+        out = []
+        if self.feature_id_column:
+            out.append("feature_id_column")
+        if self.time_attribute:
+            out.append("time_attribute")
+        return out
+
+
+def check_fit(
+    layer: Mapping[str, Any],
+    permissions: Iterable[Mapping[str, Any]],
+    attributes: list[dict[str, Any]],
+) -> Misfit:
+    """Row rules (any action), the feature-id column and the time attribute against new columns."""
+    names = {str(a["name"]) for a in attributes}
+    misfit = Misfit()
+    missing: set[str] = set()
+    for permission in permissions:
+        rule = permission.get("row_filter")
+        if rule is None:
+            continue
+        if rule_problems(rule, attributes):
+            misfit.permissions.append(
+                {
+                    "id": str(permission["id"]),
+                    "role_id": str(permission["role_id"]),
+                    "action": str(permission["action"]),
+                }
+            )
+            missing |= rule_attributes(rule) - names
+    fid = layer.get("feature_id_column")
+    if fid and fid != "karta_fid" and fid not in names:
+        misfit.feature_id_column = str(fid)
+        missing.add(str(fid))
+    time_attribute = layer.get("time_attribute")
+    if time_attribute and time_attribute not in names:
+        misfit.time_attribute = str(time_attribute)
+        missing.add(str(time_attribute))
+    misfit.missing = sorted(missing)
+    return misfit
+
+
+def misfit_message(misfit: Misfit) -> str:
+    """One message for a refused replace: what is missing and what it affects."""
+    parts = []
+    if misfit.missing:
+        listed = ", ".join(f'"{name}"' for name in misfit.missing)
+        word = "column" if len(misfit.missing) == 1 else "columns"
+        parts.append(f"The new data lacks the {word} {listed}, which this layer uses.")
+    count = len(misfit.permissions)
+    if count:
+        parts.append(
+            "1 row rule no longer fits." if count == 1 else f"{count} row rules no longer fit."
+        )
+    if misfit.feature_id_column:
+        parts.append(f'The feature-id column "{misfit.feature_id_column}" is gone.')
+    if misfit.time_attribute:
+        parts.append(f'The time attribute "{misfit.time_attribute}" is gone.')
+    parts.append(REPLACE_HINT)
+    return " ".join(parts)
+
+
+def style_columns(spec: Any) -> set[str]:
+    """Attributes a style reads: ``["get", name]`` / ``["has", name]`` anywhere in it,
+    and the visual editor's settings in ``metadata["karta:editor"]``."""
+    found: set[str] = set()
+
+    def expressions(node: Any) -> None:
+        if isinstance(node, list):
+            if (
+                len(node) == 2
+                and isinstance(node[0], str)
+                and node[0] in _PROPERTY_EXPRESSIONS
+                and isinstance(node[1], str)
+            ):
+                found.add(node[1])
+            for item in node:
+                expressions(item)
+        elif isinstance(node, dict):
+            for value in node.values():
+                expressions(value)
+
+    def editor(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in EDITOR_ATTRIBUTE_KEYS and isinstance(value, str) and value:
+                    found.add(value)
+                else:
+                    editor(value)
+        elif isinstance(node, list):
+            for item in node:
+                editor(item)
+
+    expressions(spec)
+    metadata = spec.get("metadata") if isinstance(spec, dict) else None
+    if isinstance(metadata, dict):
+        editor(metadata.get(EDITOR_KEY))
+    return found
+
+
+def style_warnings(
+    styles: Iterable[Mapping[str, Any]], attributes: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Styles that read columns the new data lacks: ``style_id``, ``style_name``, ``columns``."""
+    names = {str(a["name"]) for a in attributes}
+    out = []
+    for style in styles:
+        gone = sorted(style_columns(style.get("spec")) - names)
+        if gone:
+            out.append(
+                {"style_id": str(style["id"]), "style_name": str(style["name"]), "columns": gone}
+            )
+    return out
+
+
+def column_changes(
+    old: Iterable[Mapping[str, Any]], new: Iterable[Mapping[str, Any]]
+) -> tuple[list[str], list[str]]:
+    """(added, removed) column names, each in its table's order."""
+    old_names = [str(a["name"]) for a in old]
+    new_names = [str(a["name"]) for a in new]
+    added = [n for n in new_names if n not in set(old_names)]
+    removed = [n for n in old_names if n not in set(new_names)]
+    return added, removed
+
+
 # --- Tool arguments ---------------------------------------------------------------------
 
 
@@ -382,14 +605,18 @@ class IngestDeps:
     styles: dict[str, dict[str, Any]]
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     environ: dict[str, str] = field(default_factory=lambda: dict(os.environ))
+    queue: JobQueue | None = None
+    """Enqueues the rebuild a re-ingest of a published layer records (D-118)."""
 
     @classmethod
-    def from_env(cls) -> IngestDeps:
+    def from_env(cls, run_task: RunTask | None = None) -> IngestDeps:
+        db = Database.from_env()
         return cls(
-            db=Database.from_env(),
+            db=db,
             storage=Storage.from_env(),
             styles=load_starting_styles(),
             timeout_seconds=ingest_timeout_seconds(),
+            queue=JobQueue(lambda: db.connect(), run_task),
         )
 
 
@@ -414,6 +641,7 @@ class _Ingest:
         self.schema = deps.db.data_schema
         self.job_id = str(payload.job_id)
         self.upload_id = str(payload.upload_id)
+        self.layer_id = str(payload.layer_id) if payload.layer_id is not None else None
         self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
         self.hatchet_stop = stop
         self.deadline = time.monotonic() + max(30.0, deps.timeout_seconds - CLEANUP_MARGIN_SECONDS)
@@ -455,8 +683,9 @@ class _Ingest:
         return result
 
     def _run(self) -> dict[str, Any]:
-        if self.payload.layer_id is not None:
-            raise IngestError("Replacing a layer's data (re-ingest) is not supported yet.")
+        if self.layer_id is not None:
+            with self.db.connect() as conn:
+                self._check_layer(self._read_layer(conn))
         upload = self._claim_upload()
         self.filename = str(upload["filename"])
         key = str(upload["storage_key"])
@@ -464,11 +693,209 @@ class _Ingest:
         self.check_stop()
 
         plans = self._probe(key)
+        if self.layer_id is not None:
+            plans = [choose_plan(plans, self.payload.source_table)]
         self.job.progress(PROBE_DONE, force=True)
         self.check_stop()
         self._choose_tables(plans)
         self._load(plans)
-        return self._complete(plans)
+        if self.layer_id is None:
+            return self._complete(plans)
+        result, rebuild = self._complete_replace(plans[0])
+        if rebuild is not None:
+            self._enqueue(rebuild)
+        return result
+
+    # --- Re-ingest (D-117) ---
+
+    def _read_layer(self, conn: psycopg.Connection, *, lock: bool = False) -> dict[str, Any] | None:
+        query = (
+            "SELECT id, kind, source_type, source_schema, source_table, geometry_type, "
+            "attributes, mode, current_build_id, feature_id_column, time_attribute "
+            "FROM karta.layers WHERE id = %s"
+        )
+        return conn.execute(query + (" FOR UPDATE" if lock else ""), (self.layer_id,)).fetchone()
+
+    def _check_layer(self, layer: Mapping[str, Any] | None) -> Mapping[str, Any]:
+        if layer is None:
+            raise IngestError("The layer no longer exists.")
+        if (
+            layer["kind"] != "vector"
+            or layer["source_type"] != "upload"
+            or layer["source_schema"] != self.schema
+            or not layer["source_table"]
+        ):
+            raise IngestError("Only an uploaded vector layer can have its data replaced.")
+        return layer
+
+    def _reltuples(self, conn: psycopg.Connection, table: str) -> int | None:
+        """The planner's row count after ANALYZE, or None when unknown."""
+        row = conn.execute(
+            "SELECT c.reltuples FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = %s AND c.relname = %s",
+            (self.schema, table),
+        ).fetchone()
+        if row is None or row["reltuples"] is None or row["reltuples"] < 0:
+            return None
+        return int(row["reltuples"])
+
+    def _notify(self, conn: psycopg.Connection, entity: str, entity_id: str, action: str) -> None:
+        conn.execute(
+            "SELECT pg_notify('karta_catalog', %s)",
+            (json.dumps({"entity": entity, "id": entity_id, "action": action}),),
+        )
+
+    def _complete_replace(self, plan: LayerPlan) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Swap the new table in, in one transaction (D-117). Returns (result, rebuild job)."""
+        layer_id = str(self.layer_id)
+        table = plan.table
+        rebuild: dict[str, Any] | None = None
+        try:
+            with self.db.transaction() as conn:
+                layer = self._check_layer(self._read_layer(conn, lock=True))
+                old_table = str(layer["source_table"])
+                if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'karta_app'").fetchone():
+                    conn.execute(
+                        sql.SQL("GRANT SELECT ON {} TO karta_app").format(
+                            sql.Identifier(self.schema, table)
+                        )
+                    )
+                new = conn.execute(
+                    "SELECT geometry_type, srid, attributes, extent "
+                    "FROM karta.describe_source(%s, %s, 'geom')",
+                    (self.schema, table),
+                ).fetchone()
+                attributes = list(new["attributes"] or [])
+                families = conn.execute(
+                    "SELECT karta.style_family(%s) AS old, karta.style_family(%s) AS new",
+                    (layer["geometry_type"], new["geometry_type"]),
+                ).fetchone()
+                if families["old"] != families["new"]:
+                    raise IngestError(family_mismatch_message(families["new"], families["old"]))
+
+                permissions = conn.execute(
+                    "SELECT id, role_id, action::text AS action, row_filter FROM karta.permissions "
+                    "WHERE layer_id = %s AND row_filter IS NOT NULL ORDER BY created_at, id",
+                    (layer_id,),
+                ).fetchall()
+                misfit = check_fit(layer, permissions, attributes)
+                if misfit and not self.payload.allow_dropped_columns:
+                    raise IngestError(misfit_message(misfit))
+                for permission in misfit.permissions:
+                    conn.execute("DELETE FROM karta.permissions WHERE id = %s", (permission["id"],))
+                    self._notify(conn, "permission", permission["id"], "delete")
+
+                styles = conn.execute(
+                    "SELECT id, name, spec FROM karta.styles WHERE layer_id = %s "
+                    "ORDER BY created_at, id",
+                    (layer_id,),
+                ).fetchall()
+                warnings = style_warnings(styles, attributes)
+                added, removed = column_changes(layer["attributes"] or [], attributes)
+                features_before = self._reltuples(conn, old_table)
+                features_after = self._reltuples(conn, table)
+
+                conn.execute(
+                    """
+                    UPDATE karta.layers SET source_table = %s, attributes = %s::jsonb,
+                      geometry_type = %s, srid = %s, extent = %s, upload_id = %s,
+                      feature_id_column = CASE WHEN %s THEN NULL ELSE feature_id_column END,
+                      time_attribute = CASE WHEN %s THEN NULL ELSE time_attribute END,
+                      revision = revision + 1, updated_at = now()
+                    WHERE id = %s
+                    """,
+                    (
+                        table,
+                        json.dumps(attributes),
+                        new["geometry_type"],
+                        new["srid"],
+                        new["extent"],
+                        self.upload_id,
+                        misfit.feature_id_column is not None,
+                        misfit.time_attribute is not None,
+                        layer_id,
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO karta.retired_tables (schema_name, table_name, layer_id, job_id) "
+                    "VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                    (self.schema, old_table, layer_id, self.job_id),
+                )
+                updated = conn.execute(
+                    "UPDATE karta.uploads SET status = 'done', error = NULL, updated_at = now() "
+                    "WHERE id = %s AND status = 'processing'",
+                    (self.upload_id,),
+                ).rowcount
+                if updated == 0:
+                    raise IngestError("The upload changed while it was being loaded.")
+
+                rebuild_job_id: str | None = None
+                if layer["mode"] == "published":
+                    rebuild_job_id, rebuild = self._record_rebuild(conn, layer)
+                self._notify(conn, "layer", layer_id, "update")
+                result = {
+                    "layer_ids": [layer_id],
+                    "tables": [table],
+                    "replaced_table": old_table,
+                    "columns_added": added,
+                    "columns_removed": removed,
+                    "features_before": features_before,
+                    "features_after": features_after,
+                    "removed_permissions": misfit.permissions,
+                    "reset": misfit.reset,
+                    "style_warnings": warnings,
+                    "rebuild_job_id": rebuild_job_id,
+                }
+                self.job.complete(conn, result, layer_id)
+        except psycopg.Error as e:
+            diag = getattr(e, "diag", None)
+            if diag is not None and diag.sqlstate == "KA001" and diag.message_primary:
+                raise IngestError(f"Describing the new table failed: {diag.message_primary}") from e
+            raise
+        self.created.clear()  # the layer points at it now
+        log.info("job %s: layer %s now reads %s (was %s)", self.job_id, layer_id, table, old_table)
+        return result, rebuild
+
+    def _record_rebuild(
+        self, conn: psycopg.Connection, layer: Mapping[str, Any]
+    ) -> tuple[str | None, dict[str, Any] | None]:
+        """A published layer is rebuilt at its current build's maximum zoom (D-118).
+
+        Returns (the rebuild job's id, the row to enqueue after commit). A
+        ``vector_tile_build`` already queued reads the layer when it runs, so it
+        is the rebuild, and nothing new is recorded or enqueued.
+        """
+        layer_id = str(self.layer_id)
+        queued = conn.execute(
+            "SELECT id FROM karta.jobs WHERE type = 'vector_tile_build' AND status = 'queued' "
+            "AND layer_id = %s ORDER BY created_at DESC LIMIT 1",
+            (layer_id,),
+        ).fetchone()
+        if queued is not None:
+            return str(queued["id"]), None
+        build = conn.execute(
+            "SELECT max_zoom FROM karta.builds WHERE id = %s", (layer["current_build_id"],)
+        ).fetchone()
+        if build is None:  # pragma: no cover (published implies a build)
+            return None, None
+        creator = conn.execute(
+            "SELECT created_by FROM karta.jobs WHERE id = %s", (self.job_id,)
+        ).fetchone()
+        job_id = str(uuid.uuid4())
+        payload = {"job_id": job_id, "layer_id": layer_id, "max_zoom": int(build["max_zoom"])}
+        conn.execute(
+            "INSERT INTO karta.jobs (id, type, status, payload, layer_id, created_by) "
+            "VALUES (%s, 'vector_tile_build', 'queued', %s::jsonb, %s, %s)",
+            (job_id, json.dumps(payload), layer_id, creator["created_by"] if creator else None),
+        )
+        return job_id, {"id": job_id, "type": "vector_tile_build", "payload": payload}
+
+    def _enqueue(self, job: dict[str, Any]) -> None:
+        """After commit (D-061, D-118); a failure is recorded on the rebuild job."""
+        queue = self.deps.queue or JobQueue(lambda: self.db.connect(), None)
+        run_id = queue.enqueue(job)
+        if run_id is None:
+            log.warning("job %s: rebuild %s could not be enqueued", self.job_id, job["id"])
 
     # --- Steps ---
 
@@ -742,6 +1169,8 @@ def run(
 
 
 def register(hatchet: Hatchet) -> list[BaseWorkflow]:
+    runner = hatchet_runner(hatchet)
+
     @hatchet.task(
         name=TASK_NAME,
         input_validator=VectorIngestJob,
@@ -749,6 +1178,7 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         retries=0,  # a retry is a new run started from the API (contract)
     )
     def vector_ingest(payload: VectorIngestJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, stop=lambda: ctx.is_cancelled)
+        deps = IngestDeps.from_env(run_task=runner)
+        return run(payload, stop=lambda: ctx.is_cancelled, deps=deps)
 
     return [vector_ingest]

@@ -3,12 +3,15 @@
 Flow (M12 contract, section 1):
 
 1. Mark the job ``running`` (guarded); a cancelled or finished job returns at once.
-2. A new upload is marked ``processing``; a reprocess (``layer_id``) reads the
-   layer, which must be a raster layer made from this upload.
+2. A new upload is marked ``processing``. With ``layer_id``, the layer is read
+   first and must be a raster layer: the same upload as the layer's is a
+   reprocess; a different one is a replace (D-116), and its upload is claimed
+   like a new one.
 3. **Open and inspect** the upload through ``/vsis3/`` (``/vsizip/`` for a zip
    holding one raster), with the driver allowlist and the hardening in
    :mod:`karta_worker.raster`. Settings are the given ones, else (reprocess)
-   the layer's, else the proposal.
+   the layer's, else the proposal. A replace uses the layer's only if they fit
+   the new file, else the proposal, and says which in ``settings_source``.
 4. **COG**: warp to EPSG:3857 with the COG driver (``GoogleMapsCompatible``).
 5. **Display tiles**: imagery from the COG; data encoded to 24-bit RGB by
    :mod:`karta_worker.dem_encode`. MBTiles with GDAL, the lower zooms with
@@ -17,7 +20,8 @@ Flow (M12 contract, section 1):
 6. **Upload** both files under new keys (rule 7).
 7. One transaction (D-049): a new layer (published) with its style and build,
    or for a reprocess: lock the layer, insert the build, swap the pointer,
-   supersede the old build and bump the revision (rule 4).
+   supersede the old build and bump the revision (rule 4). A replace does the
+   same, and also points the layer at the new upload and marks it ``done``.
 
 A failure or cancel deletes the uploaded files and changes nothing in the catalog.
 
@@ -137,6 +141,9 @@ class _Build:
         self.job_id = str(payload.job_id)
         self.upload_id = str(payload.upload_id)
         self.reprocess = payload.layer_id is not None
+        # Set once the layer is read: a reprocess with a different upload.
+        self.replace = False
+        self.old_upload_id: str | None = None
         self.layer_id = str(payload.layer_id) if self.reprocess else str(uuid.uuid4())
         self.build_id = str(uuid.uuid4())
         self.cog_key = cog_key(self.layer_id, self.build_id)
@@ -235,9 +242,19 @@ class _Build:
             if self.payload.settings
             else None
         )
-        if given is None and layer is not None:
-            given = ((layer.get("raster") or {}).get("settings")) or None
-        settings = raster.resolve_settings(given, inspection, source.name)
+        settings_source = "given" if given is not None else "proposed"
+        kept = ((layer.get("raster") or {}).get("settings")) or None if layer else None
+        if given is None and self.replace and kept:
+            # A replace keeps the layer's settings only when they fit the new file.
+            try:
+                settings = raster.resolve_settings(kept, inspection, source.name)
+                settings_source = "kept"
+            except RasterError:
+                settings = raster.resolve_settings(None, inspection, source.name)
+        else:
+            if given is None and layer is not None:
+                given = kept
+            settings = raster.resolve_settings(given, inspection, source.name)
         self.job.progress(INSPECT_DONE, force=True)
         self.check_stop()
 
@@ -308,6 +325,9 @@ class _Build:
             "build_id": self.build_id,
             "kind": settings["kind"],
         }
+        if self.replace:
+            result["upload_id"] = self.upload_id
+            result["settings_source"] = settings_source
         self._complete(record, build, settings, statistics, encoding, extent, result)
         log.info(
             "job %s: raster %s built (%s, zooms %d-%d, %d + %d bytes)",
@@ -326,20 +346,22 @@ class _Build:
     def _layer(self) -> dict[str, Any]:
         with self.db.connect() as conn:
             layer = conn.execute(
-                "SELECT id, kind, upload_id, raster FROM karta.layers WHERE id = %s",
+                "SELECT id, kind, source_type, upload_id, raster FROM karta.layers WHERE id = %s",
                 (self.layer_id,),
             ).fetchone()
         if layer is None:
             raise RasterError("The layer no longer exists.")
         if layer["kind"] != "raster":
             raise RasterError("Only raster layers can be reprocessed.")
-        if str(layer["upload_id"]) != self.upload_id:
-            raise RasterError("The layer was not made from this upload.")
+        if layer["source_type"] != "upload":
+            raise RasterError("Only an uploaded raster layer can have its data replaced.")
+        self.old_upload_id = str(layer["upload_id"]) if layer["upload_id"] else None
+        self.replace = self.old_upload_id != self.upload_id
         return layer
 
     def _upload(self) -> dict[str, Any]:
         with self.db.connect() as conn:
-            if self.reprocess:
+            if self.reprocess and not self.replace:
                 row = conn.execute(
                     "SELECT storage_key, filename, size, status FROM karta.uploads WHERE id = %s",
                     (self.upload_id,),
@@ -609,6 +631,7 @@ class _Build:
                 self._complete_reprocess(conn, record, build, style, extent)
             else:
                 self._complete_new(conn, record, build, style, extent)
+            if self.claimed:
                 updated = conn.execute(
                     "UPDATE karta.uploads SET status = 'done', error = NULL, updated_at = now() "
                     "WHERE id = %s AND status = 'processing'",
@@ -706,7 +729,8 @@ class _Build:
         ).fetchone()
         if layer is None:
             raise RasterError("The layer was deleted while it was being processed.")
-        if layer["kind"] != "raster" or str(layer["upload_id"]) != self.upload_id:
+        current_upload = str(layer["upload_id"]) if layer["upload_id"] else None
+        if layer["kind"] != "raster" or current_upload != self.old_upload_id:
             raise RasterError("The layer changed while it was being processed.")
         self._insert_build(conn, build)
         previous = layer["current_build_id"]
@@ -718,7 +742,7 @@ class _Build:
             )
         conn.execute(
             "UPDATE karta.layers SET current_build_id = %s, mode = 'published', "
-            "raster = %s::jsonb, extent = %s, min_zoom = %s, max_zoom = %s, "
+            "raster = %s::jsonb, extent = %s, min_zoom = %s, max_zoom = %s, upload_id = %s, "
             "revision = revision + 1, updated_at = now() WHERE id = %s",
             (
                 self.build_id,
@@ -726,6 +750,7 @@ class _Build:
                 extent,
                 build["min_zoom"],
                 build["max_zoom"],
+                self.upload_id,
                 self.layer_id,
             ),
         )
