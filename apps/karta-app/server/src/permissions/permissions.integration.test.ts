@@ -537,6 +537,49 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       expect(all.every((l) => l.access === null)).toBe(true);
     });
 
+    it("filters by permission first, then sorts, searches and pages (D-143)", async () => {
+      type Row = { id: string; title: string; slug: string; visibility: string; kind: string };
+      const list = async (query: string, who = "viewer") => {
+        const res = await api("GET", `/layers?${query}`, undefined, who);
+        expect(res.status, query).toBe(200);
+        const body = await json(res);
+        expectDocumented("listLayers", 200, body);
+        return body as { layers: Row[]; total: number };
+      };
+      const readable = await list("");
+      expect(readable.total).toBe(readable.layers.length);
+      expect(readable.layers.some((l) => l.id === ids.to_publish)).toBe(false);
+      // By title, A to Z, without limit: every match.
+      const titles = readable.layers.map((l) => l.title.toLowerCase());
+      expect(titles).toEqual([...titles].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)));
+      const reversed = (await list("sort=-title")).layers.map((l) => l.id);
+      expect(reversed).toEqual(readable.layers.map((l) => l.id).reverse());
+
+      // A page counts only what the caller reads.
+      const page = await list("limit=1&offset=1");
+      expect(page.layers.map((l) => l.id)).toEqual([readable.layers[1]?.id]);
+      expect(page.total).toBe(readable.total);
+      expect((await list("limit=1", "admin")).total).toBe(TABLES.length);
+
+      const slug = readable.layers[0]?.slug ?? "";
+      const found = await list(`q=${encodeURIComponent(slug.toUpperCase())}`);
+      expect(found.layers.map((l) => l.id)).toContain(readable.layers[0]?.id);
+      expect((await list("q=%25")).total).toBe(
+        readable.layers.filter((l) => l.title.includes("%") || l.slug.includes("%")).length,
+      );
+
+      const open = await list("visibility=public");
+      expect(open.layers.map((l) => l.id)).toEqual([ids.to_public]);
+      expect((await list("kind=raster")).total).toBe(0);
+      expect((await list("kind=vector&source=postgis_table,upload")).total).toBe(readable.total);
+
+      for (const bad of ["kind=line", "sort=revision", "limit=0", "mode=live,draft", "page=1"]) {
+        const res = await api("GET", `/layers?${bad}`, undefined, "viewer");
+        expect(res.status, bad).toBe(400);
+        expect((await json(res)).error).toBe("invalid_query");
+      }
+    });
+
     it("answers 404 for an unreadable layer, as for an unknown one", async () => {
       const read = await api("GET", `/layers/${ids.places}`, undefined, "viewer");
       expect(read.status).toBe(200);

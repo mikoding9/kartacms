@@ -1,0 +1,1 @@
+CREATE INDEX "jobs_type_created_at_idx" ON "karta"."jobs" USING btree ("type","created_at");

@@ -5,6 +5,7 @@
  * permissions, each linking to the layer's Permissions tab.
  */
 
+import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -20,13 +21,14 @@ import {
   Button,
   Checkbox,
   ConfirmDialog,
+  DataTable,
   EmptyState,
   FormDialog,
   PageHeader,
   Spinner,
-  TableSkeleton,
   TextField,
   Tooltip,
+  useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { PeopleTabs } from "./PeopleTabs.tsx";
@@ -40,99 +42,118 @@ type Action =
 
 export function RolesPage() {
   const { mutate } = useSWRConfig();
-  const { data, error, isLoading } = useRoles();
+  const { data, error } = useRoles();
   const [action, setAction] = useState<Action | null>(null);
   const close = () => setAction(null);
 
-  let content: React.ReactNode;
-  if (isLoading) {
-    content = <TableSkeleton label="Loading roles" columns={3} />;
-  } else if (error || !data) {
-    content = (
-      <Alert title="The roles could not be loaded">{error?.message ?? "No data received."}</Alert>
-    );
-  } else {
-    content = (
-      <Card>
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Roles</caption>
-          <thead className="text-xs text-neutral-500 uppercase">
-            <tr>
-              {["Name", "Users", "Permissions"].map((heading) => (
-                <th key={heading} scope="col" className="py-2 pr-3 font-medium">
-                  {heading}
-                </th>
-              ))}
-              <th scope="col" className="py-2 font-medium">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-neutral-100">
-            {data.roles.map((role) => (
-              <tr key={role.id} aria-label={role.name}>
-                <td className="py-2 pr-3">
-                  <span className="flex items-center gap-2">
-                    {role.isAdmin ? (
-                      <span className="font-medium text-neutral-900">{role.name}</span>
-                    ) : (
-                      <Link
-                        href={`/access/roles/${role.id}`}
-                        className="font-medium text-link hover:underline"
-                      >
-                        {role.name}
-                      </Link>
-                    )}
-                    {role.isAdmin && <Badge tone="blue">Admin</Badge>}
-                  </span>
-                </td>
-                <td className="py-2 pr-3 text-neutral-700">{count(role.userCount, "user")}</td>
-                <td className="py-2 pr-3 text-neutral-700">
-                  {role.isAdmin ? "Every layer" : count(role.permissionCount, "layer")}
-                </td>
-                <td className="py-2 text-right whitespace-nowrap">
-                  <Tooltip label="Rename">
-                    <Button
-                      variant="ghost"
-                      aria-label={`Rename ${role.name}`}
-                      onClick={() => {
-                        setAction({ kind: "rename", role });
-                      }}
-                    >
-                      <LuPencil className="size-4" aria-hidden />
-                    </Button>
-                  </Tooltip>
-                  <Tooltip
-                    label={
-                      role.userCount > 0
-                        ? "Users have this role. Give them another role first."
-                        : "Delete"
-                    }
-                  >
-                    <Button
-                      variant="ghost"
-                      aria-label={`Delete ${role.name}`}
-                      disabled={role.userCount > 0}
-                      focusableWhenDisabled
-                      className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
-                      onClick={() => {
-                        setAction({ kind: "delete", role });
-                      }}
-                    >
-                      <LuTrash2 className="size-4" aria-hidden />
-                    </Button>
-                  </Tooltip>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-3 text-xs text-neutral-500">
+  const table = useTableView({ sort: "name" });
+  const columns: ColumnDef<RoleJson>[] = [
+    {
+      id: "name",
+      header: "Name",
+      accessorFn: (role) => role.name.toLowerCase(),
+      enableSorting: true,
+      enableHiding: false,
+      cell: ({ row: { original: role } }) => (
+        <span className="flex items-center gap-2">
+          {role.isAdmin ? (
+            <span className="font-medium text-neutral-900">{role.name}</span>
+          ) : (
+            <Link
+              href={`/access/roles/${role.id}`}
+              className="font-medium text-link hover:underline"
+            >
+              {role.name}
+            </Link>
+          )}
+          {role.isAdmin && <Badge tone="blue">Admin</Badge>}
+        </span>
+      ),
+    },
+    {
+      id: "users",
+      header: "Users",
+      accessorFn: (role) => role.userCount,
+      enableSorting: true,
+      sortDescFirst: true,
+      meta: { className: "text-neutral-700" },
+      cell: ({ row }) => count(row.original.userCount, "user"),
+    },
+    {
+      id: "permissions",
+      header: "Permissions",
+      accessorFn: (role) => (role.isAdmin ? Number.MAX_SAFE_INTEGER : role.permissionCount),
+      enableSorting: true,
+      sortDescFirst: true,
+      meta: { className: "text-neutral-700" },
+      cell: ({ row: { original: role } }) =>
+        role.isAdmin ? "Every layer" : count(role.permissionCount, "layer"),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      enableHiding: false,
+      meta: { className: "text-right whitespace-nowrap" },
+      cell: ({ row: { original: role } }) => (
+        <>
+          <Tooltip label="Rename">
+            <Button
+              variant="ghost"
+              aria-label={`Rename ${role.name}`}
+              onClick={() => {
+                setAction({ kind: "rename", role });
+              }}
+            >
+              <LuPencil className="size-4" aria-hidden />
+            </Button>
+          </Tooltip>
+          <Tooltip
+            label={
+              role.userCount > 0 ? "Users have this role. Give them another role first." : "Delete"
+            }
+          >
+            <Button
+              variant="ghost"
+              aria-label={`Delete ${role.name}`}
+              disabled={role.userCount > 0}
+              focusableWhenDisabled
+              className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
+              onClick={() => {
+                setAction({ kind: "delete", role });
+              }}
+            >
+              <LuTrash2 className="size-4" aria-hidden />
+            </Button>
+          </Tooltip>
+        </>
+      ),
+    },
+  ];
+
+  const content =
+    error && !data ? (
+      <Alert title="The roles could not be loaded">{error.message}</Alert>
+    ) : (
+      <div className="space-y-3">
+        <DataTable
+          id="roles"
+          label="Roles"
+          mode="client"
+          table={table}
+          columns={columns}
+          rows={data?.roles}
+          getRowId={(role) => role.id}
+          rowLabel={(role) => role.name}
+          searchPlaceholder="Search roles"
+          searchText={(role) => role.name}
+          skeletonColumns={3}
+          empty={<EmptyState title="No roles yet" />}
+        />
+        <p className="text-xs text-neutral-500">
           A role that users have cannot be deleted. Give them another role first.
         </p>
-      </Card>
+      </div>
     );
-  }
 
   return (
     <div>

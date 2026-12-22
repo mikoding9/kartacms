@@ -24,6 +24,19 @@ afterEach(() => {
 });
 
 describe("LayersPage", () => {
+  it("asks the server for one sorted page, with the filters from the URL (D-143)", async () => {
+    const { calls } = stubFetch({
+      "GET /api/layers": { body: { layers: [makeLayer()], total: 140 } },
+    });
+    renderAt("/layers?kind=raster&page=2", <LayersPage />);
+    expect(await screen.findByText("51–51 of 140")).toBeInTheDocument();
+    expect(calls.at(-1)?.url).toBe("/api/layers?limit=50&offset=50&sort=title&kind=raster");
+    expect(screen.getByRole("columnheader", { name: /Title/ })).toHaveAttribute(
+      "aria-sort",
+      "ascending",
+    );
+  });
+
   it("shows a spinner while loading", () => {
     vi.stubGlobal(
       "fetch",

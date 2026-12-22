@@ -83,7 +83,7 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
       job: jobToJson(JOB),
     }),
     abort: record("abort", { ...UPLOAD, status: "aborted" as const }),
-    list: record("list", [UPLOAD]),
+    list: record("list", { uploads: [UPLOAD], total: 1 }),
     get: record("get", { upload: UPLOAD, jobs: [], layers: [] }),
     ...overrides.uploads,
   };
@@ -91,7 +91,7 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
     record: record("record", JOB),
     enqueue: record("enqueue", JOB),
     start: record("start", JOB),
-    list: record("listJobs", [JOB]),
+    list: record("listJobs", { jobs: [JOB], total: 1 }),
     get: record("getJob", JOB),
     retry: record("retry", { ...JOB, status: "queued" as const }),
     cancel: record("cancel", { ...JOB, status: "cancelled" as const }),
@@ -388,7 +388,21 @@ describe("upload routes", () => {
     const app = make();
     expect(await json(await req(app, "GET", "/api/uploads"))).toMatchObject({
       uploads: [{ id: UPLOAD.id }],
+      total: 1,
     });
+    const page = await req(app, "GET", "/api/uploads?status=done,failed&q=a&sort=-size&offset=50");
+    expect(page.status).toBe(200);
+    expect(calls.at(-1)?.args[0]).toEqual({
+      status: ["done", "failed"],
+      q: "a",
+      sort: { field: "size", descending: true },
+      offset: 50,
+    });
+    for (const q of ["status=nope", "sort=layer", "offset=-1", "limit=201", "page=2"]) {
+      const bad = await req(app, "GET", `/api/uploads?${q}`);
+      expect(bad.status, q).toBe(400);
+      expect((await json(bad)).error).toBe("invalid_query");
+    }
     expect(await json(await req(app, "GET", `/api/uploads/${UPLOAD.id}`))).toMatchObject({
       upload: { id: UPLOAD.id },
       jobs: [],
@@ -417,9 +431,13 @@ describe("who may read uploads and jobs (D-085)", () => {
 });
 
 describe("job routes", () => {
-  it("lists with filters and a bounded limit, without payload or run id", async () => {
+  it("lists a page with filters, sort and search, without payload or run id", async () => {
     const app = make();
-    const res = await req(app, "GET", "/api/jobs?status=failed&type=vector_ingest&limit=10");
+    const res = await req(
+      app,
+      "GET",
+      "/api/jobs?status=failed,cancelled&type=vector_ingest&limit=10&offset=20&sort=-finished&q=%20boom%20",
+    );
     expect(res.status).toBe(200);
     const body = await json(res);
     expect(Object.keys(body.jobs[0]).sort()).toEqual(
@@ -439,14 +457,30 @@ describe("job routes", () => {
         "createdBy",
       ].sort(),
     );
+    expect(body.total).toBe(1);
     expect(calls[0]?.args[0] as JobFilter).toEqual({
-      status: "failed",
-      type: "vector_ingest",
+      status: ["failed", "cancelled"],
+      type: ["vector_ingest"],
       limit: 10,
+      offset: 20,
+      sort: { field: "finished", descending: true },
+      q: "boom",
     });
-    expect((await req(app, "GET", "/api/jobs?status=")).status).toBe(200);
+    expect((await req(app, "GET", "/api/jobs?status=&q=%20%20")).status).toBe(200);
     expect(calls[1]?.args[0]).toEqual({});
-    for (const q of ["status=done", "limit=0", "limit=201", "limit=x", "page=2"]) {
+    for (const q of [
+      "status=done",
+      "status=failed,done",
+      "status=,",
+      "type=nope",
+      "sort=size",
+      "sort=--created",
+      "limit=0",
+      "limit=201",
+      "limit=x",
+      "offset=100001",
+      "page=2",
+    ]) {
       const bad = await req(app, "GET", `/api/jobs?${q}`);
       expect(bad.status, q).toBe(400);
       expect((await json(bad)).error).toBe("invalid_query");

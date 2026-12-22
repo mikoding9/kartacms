@@ -2,11 +2,17 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
-import { EXPORT_FORMATS, type ExportService, MAX_UNFINISHED_EXPORTS } from "../exports/service.js";
+import {
+  EXPORT_FORMATS,
+  EXPORT_SORTS,
+  type ExportService,
+  MAX_UNFINISHED_EXPORTS,
+} from "../exports/service.js";
 import { JOB_STATUSES } from "../jobs/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { RowRuleJson } from "./layers.js";
+import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
 
 const finite = z.number().refine(Number.isFinite, "must be a finite number");
 
@@ -46,11 +52,18 @@ const EstimateQuery = z.object({
   }),
 });
 
-/** Only `all=true` counts; any other value is false. */
-const ListQuery = z.object({
-  all: z.string().optional().meta({
-    description: "`true`: everyone's exports (admins only; ignored for others).",
-  }),
+const ListQuery = z.strictObject({
+  all: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional()
+    .meta({ description: "`true`: everyone's exports (admins only; ignored for others)." }),
+  status: anyOf(JOB_STATUSES, "exports whose job has this status").optional(),
+  format: anyOf(EXPORT_FORMATS, "exports in this format").optional(),
+  q: Search("the filename or the layer's title").optional(),
+  sort: sortParam(EXPORT_SORTS, "-created").optional(),
+  limit: Limit.optional(),
+  offset: Offset.optional(),
 });
 
 async function parse<T>(schema: z.ZodType<T>, c: { req: { text(): Promise<string> } }) {
@@ -106,8 +119,9 @@ export function exportRoutes(exports: ExportService): Hono<AuthEnv> {
   });
 
   routes.get("/exports", async (c) => {
-    const all = ListQuery.parse(c.req.query()).all === "true";
-    return c.json({ exports: await exports.list(c.var.user, { all }) });
+    const parsed = parseListQuery(c, ListQuery);
+    if ("response" in parsed) return parsed.response;
+    return c.json(await exports.list(c.var.user, parsed.data));
   });
 
   routes.get("/exports/:id", async (c) =>
@@ -343,14 +357,13 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "List exports",
     description:
-      "The caller's exports that have not expired, newest first, at most 200. An admin with `all=true` sees everyone's.",
-    lenientQuery: true,
+      "One page of the caller's exports that have not expired, newest first by default (D-143). An admin with `all=true` sees everyone's. Empty parameters count as absent.",
     auth: "user",
     query: ListQuery,
     responses: {
       200: {
-        description: "The exports.",
-        schema: z.strictObject({ exports: z.array(ExportSchema) }),
+        description: "The page of exports, and how many match.",
+        schema: z.strictObject({ exports: z.array(ExportSchema), total: Total }),
       },
     },
   },

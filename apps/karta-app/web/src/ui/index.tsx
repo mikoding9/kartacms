@@ -18,6 +18,7 @@ import { Link } from "wouter";
 import { CONTROL } from "./controls.tsx";
 
 export * from "./controls.tsx";
+export * from "./DataTable.tsx";
 export * from "./skeleton.tsx";
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");

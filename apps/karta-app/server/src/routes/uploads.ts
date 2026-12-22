@@ -4,9 +4,24 @@ import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
-import { MAX_PARTS_PER_CALL, UPLOAD_URL_LIFETIME, type UploadService } from "../uploads/service.js";
+import {
+  MAX_PARTS_PER_CALL,
+  UPLOAD_SORTS,
+  UPLOAD_STATUSES,
+  UPLOAD_URL_LIFETIME,
+  type UploadService,
+} from "../uploads/service.js";
 import { JobSchema } from "./jobs.js";
 import { LayerRefSchema } from "./layers.js";
+import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
+
+const ListQuery = z.strictObject({
+  status: anyOf(UPLOAD_STATUSES, "uploads with this status").optional(),
+  q: Search("the filename").optional(),
+  sort: sortParam(UPLOAD_SORTS, "-created").optional(),
+  limit: Limit.optional(),
+  offset: Offset.optional(),
+});
 
 const CreateBody = z.strictObject({
   filename: z.string().trim().min(1).max(255),
@@ -62,7 +77,11 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
 
   routes.get("/uploads/settings", (c) => c.json(uploads.settings()));
 
-  routes.get("/uploads", async (c) => c.json({ uploads: await uploads.list() }));
+  routes.get("/uploads", async (c) => {
+    const parsed = parseListQuery(c, ListQuery);
+    if ("response" in parsed) return parsed.response;
+    return c.json(await uploads.list(parsed.data));
+  });
 
   routes.post("/uploads", async (c) => {
     const body = CreateBody.safeParse(await c.req.json().catch(() => undefined));
@@ -182,12 +201,13 @@ export const uploadDocs: RouteDoc[] = [
     operationId: "listUploads",
     tag: "Uploads",
     summary: "List uploads",
-    description: "The 200 newest.",
+    description: "One page, newest first by default (D-143). Empty parameters count as absent.",
     auth: "admin",
+    query: ListQuery,
     responses: {
       200: {
-        description: "The uploads.",
-        schema: z.strictObject({ uploads: z.array(UploadSchema) }),
+        description: "The page of uploads, and how many match.",
+        schema: z.strictObject({ uploads: z.array(UploadSchema), total: Total }),
       },
     },
   },

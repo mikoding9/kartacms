@@ -6,6 +6,7 @@
  * secret is shown once, when a key is made; lists show only its prefix.
  */
 import { Dialog } from "@base-ui/react/dialog";
+import type { ColumnDef } from "@tanstack/react-table";
 import { type FormEvent, useState } from "react";
 import { LuPlus } from "react-icons/lu";
 import useSWR from "swr";
@@ -13,8 +14,16 @@ import { Link } from "wouter";
 import { type ApiError, api } from "../api/client.ts";
 import type { ApiKey, ApiKeyKind, ApiKeyStatus, CreatedApiKey } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
-import { Card, formatDate, SelectField } from "../layers/shared.tsx";
-import { Alert, Button, CopyField, EmptyState, PageHeader, TableSkeleton } from "../ui/index.tsx";
+import { formatDate, SelectField } from "../layers/shared.tsx";
+import {
+  Alert,
+  Button,
+  CopyField,
+  DataTable,
+  EmptyState,
+  PageHeader,
+  useTableView,
+} from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import {
   EMPTY_KEY_FORM,
@@ -49,89 +58,143 @@ export function ApiKeysPage() {
   const [kind, setKind] = useState<KindFilter>("");
   const [status, setStatus] = useState<StatusFilter>("active");
   const url = keysUrl(isAdmin ? kind : "personal", status);
-  const { data, error, isLoading, mutate } = useSWR<{ keys: ApiKey[] }, ApiError>(url);
+  const { data, error, mutate } = useSWR<{ keys: ApiKey[] }, ApiError>(url);
   const [creating, setCreating] = useState(false);
   const [toRevoke, setToRevoke] = useState<ApiKey | null>(null);
 
-  let content: React.ReactNode;
-  if (isLoading) {
-    content = <TableSkeleton label="Loading keys" columns={3} />;
-  } else if (error || !data) {
-    content = (
-      <Alert title="The keys could not be loaded">{error?.message ?? "No data received."}</Alert>
+  const table = useTableView({ sort: "-created" });
+  const columns: ColumnDef<ApiKey>[] = [
+    {
+      id: "name",
+      header: "Name",
+      accessorFn: (key) => key.name.toLowerCase(),
+      enableSorting: true,
+      enableHiding: false,
+      meta: { className: "font-medium text-neutral-900" },
+      cell: ({ row }) => row.original.name,
+    },
+    ...(isAdmin
+      ? ([
+          {
+            id: "kind",
+            header: "Kind",
+            accessorFn: (key) => key.kind,
+            enableSorting: true,
+            meta: { className: "text-neutral-700" },
+            cell: ({ row }) => KIND_LABEL[row.original.kind],
+          },
+          {
+            id: "scope",
+            header: "Map or owner",
+            meta: { className: "text-neutral-700" },
+            cell: ({ row }) => <KeyScope apiKey={row.original} />,
+          },
+        ] satisfies ColumnDef<ApiKey>[])
+      : []),
+    {
+      id: "key",
+      header: "Key",
+      meta: { className: "font-mono text-xs text-neutral-700" },
+      cell: ({ row }) => keyHint(row.original),
+    },
+    {
+      id: "status",
+      header: "Status",
+      accessorFn: (key) => key.status,
+      enableSorting: true,
+      cell: ({ row }) => <KeyStatusBadge status={row.original.status} />,
+    },
+    {
+      id: "created",
+      header: "Created",
+      accessorFn: (key) => key.createdAt,
+      enableSorting: true,
+      sortDescFirst: true,
+      meta: { className: "whitespace-nowrap text-neutral-700" },
+      cell: ({ row }) => formatDate(row.original.createdAt),
+    },
+    {
+      id: "expires",
+      header: "Expires",
+      accessorFn: (key) => key.expiresAt ?? "9999",
+      enableSorting: true,
+      meta: { className: "whitespace-nowrap text-neutral-700" },
+      cell: ({ row }) => expiryText(row.original),
+    },
+    {
+      id: "actions",
+      header: () => <span className="sr-only">Actions</span>,
+      enableHiding: false,
+      meta: { className: "text-right" },
+      cell: ({ row: { original: key } }) =>
+        key.status !== "revoked" && (
+          <Button
+            variant="ghost"
+            aria-label={`Revoke ${key.name}`}
+            onClick={() => {
+              setToRevoke(key);
+            }}
+          >
+            Revoke
+          </Button>
+        ),
+    },
+  ];
+
+  const content =
+    error && !data ? (
+      <Alert title="The keys could not be loaded">{error.message}</Alert>
+    ) : (
+      <DataTable
+        id="api-keys"
+        label="API keys"
+        mode="client"
+        table={table}
+        columns={columns}
+        rows={data?.keys}
+        getRowId={(key) => key.id}
+        rowLabel={(key) => key.name}
+        searchPlaceholder="Search key names"
+        searchText={(key) => key.name}
+        skeletonColumns={3}
+        toolbar={
+          <>
+            {isAdmin && (
+              <SelectField
+                label="Kind"
+                className="w-44"
+                value={kind}
+                options={[
+                  { value: "", label: "All kinds" },
+                  { value: "map", label: "Map keys" },
+                  { value: "personal", label: "Personal keys" },
+                ]}
+                onChange={(event) => setKind(event.target.value as KindFilter)}
+              />
+            )}
+            <SelectField
+              label="Status"
+              className="w-44"
+              value={status}
+              options={[
+                { value: "active", label: "Active" },
+                { value: "expired", label: "Expired" },
+                { value: "revoked", label: "Revoked" },
+                { value: "", label: "All statuses" },
+              ]}
+              onChange={(event) => setStatus(event.target.value as StatusFilter)}
+            />
+          </>
+        }
+        empty={
+          <EmptyState title="No keys match">
+            {isAdmin
+              ? "Map keys are made in a map's Share dialog. Personal keys are made here."
+              : "Make a personal key to read your layers from QGIS or a script."}
+          </EmptyState>
+        }
+      />
     );
-  } else if (data.keys.length === 0) {
-    content = (
-      <EmptyState title="No keys match">
-        {isAdmin
-          ? "Map keys are made in a map's Share dialog. Personal keys are made here."
-          : "Make a personal key to read your layers from QGIS or a script."}
-      </EmptyState>
-    );
-  } else {
-    content = (
-      <Card>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">API keys</caption>
-            <thead className="text-xs text-neutral-500 uppercase">
-              <tr>
-                {(isAdmin
-                  ? ["Name", "Kind", "Map or owner", "Key", "Status", "Created", "Expires"]
-                  : ["Name", "Key", "Status", "Created", "Expires"]
-                ).map((heading) => (
-                  <th key={heading} scope="col" className="py-2 pr-3 font-medium">
-                    {heading}
-                  </th>
-                ))}
-                <th scope="col" className="py-2 font-medium">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {data.keys.map((key) => (
-                <tr key={key.id} aria-label={key.name} className="align-middle">
-                  <td className="py-2 pr-3 font-medium text-neutral-900">{key.name}</td>
-                  {isAdmin && (
-                    <>
-                      <td className="py-2 pr-3 text-neutral-700">{KIND_LABEL[key.kind]}</td>
-                      <td className="py-2 pr-3 text-neutral-700">
-                        <KeyScope apiKey={key} />
-                      </td>
-                    </>
-                  )}
-                  <td className="py-2 pr-3 font-mono text-xs text-neutral-700">{keyHint(key)}</td>
-                  <td className="py-2 pr-3">
-                    <KeyStatusBadge status={key.status} />
-                  </td>
-                  <td className="py-2 pr-3 whitespace-nowrap text-neutral-700">
-                    {formatDate(key.createdAt)}
-                  </td>
-                  <td className="py-2 pr-3 whitespace-nowrap text-neutral-700">
-                    {expiryText(key)}
-                  </td>
-                  <td className="py-2 text-right">
-                    {key.status !== "revoked" && (
-                      <Button
-                        variant="ghost"
-                        aria-label={`Revoke ${key.name}`}
-                        onClick={() => {
-                          setToRevoke(key);
-                        }}
-                      >
-                        Revoke
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    );
-  }
 
   return (
     <div>
@@ -149,33 +212,6 @@ export function ApiKeysPage() {
           </Button>
         }
       />
-      <div className="mb-4 flex flex-wrap gap-4">
-        {isAdmin && (
-          <SelectField
-            label="Kind"
-            className="w-44"
-            value={kind}
-            options={[
-              { value: "", label: "All kinds" },
-              { value: "map", label: "Map keys" },
-              { value: "personal", label: "Personal keys" },
-            ]}
-            onChange={(event) => setKind(event.target.value as KindFilter)}
-          />
-        )}
-        <SelectField
-          label="Status"
-          className="w-44"
-          value={status}
-          options={[
-            { value: "active", label: "Active" },
-            { value: "expired", label: "Expired" },
-            { value: "revoked", label: "Revoked" },
-            { value: "", label: "All statuses" },
-          ]}
-          onChange={(event) => setStatus(event.target.value as StatusFilter)}
-        />
-      </div>
       {content}
       <NewPersonalKeyDialog
         open={creating}

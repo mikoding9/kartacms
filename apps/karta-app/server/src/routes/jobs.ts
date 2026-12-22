@@ -3,19 +3,24 @@ import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import { apiErrorResponse } from "../errors.js";
-import { JOB_STATUSES, JOB_TYPES, type JobService, jobToJson } from "../jobs/service.js";
+import { JOB_SORTS, JOB_STATUSES, JOB_TYPES, type JobService, jobToJson } from "../jobs/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
+import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "./list-query.js";
 
 const ListQuery = z.strictObject({
-  status: z.enum(JOB_STATUSES).optional(),
-  type: z.string().min(1).max(100).optional(),
+  status: anyOf(JOB_STATUSES, "jobs with this status").optional(),
+  type: anyOf(JOB_TYPES, "jobs of this type").optional(),
   // Maintenance jobs (the tile-cache purge) are hidden unless asked for (D-076).
   maintenance: z
     .enum(["true", "false"])
     .transform((v) => v === "true")
-    .optional(),
-  limit: z.coerce.number().int().min(1).max(200).optional(),
+    .optional()
+    .meta({ description: "`true`: include maintenance jobs." }),
+  q: Search("the type or the error message").optional(),
+  sort: sortParam(JOB_SORTS, "-created").optional(),
+  limit: Limit.optional(),
+  offset: Offset.optional(),
 });
 
 /** The jobs table, read and steered from the admin panel (rule 8, D-061). */
@@ -24,14 +29,10 @@ export function jobRoutes(jobs: JobService): Hono<AuthEnv> {
   routes.onError(apiErrorResponse);
 
   routes.get("/jobs", async (c) => {
-    // Empty parameters (`?status=`) count as absent.
-    const query = Object.fromEntries(Object.entries(c.req.query()).filter(([, v]) => v !== ""));
-    const parsed = ListQuery.safeParse(query);
-    if (!parsed.success) {
-      return c.json({ error: "invalid_query", message: z.prettifyError(parsed.error) }, 400);
-    }
-    const rows = await jobs.list(parsed.data);
-    return c.json({ jobs: rows.map(jobToJson) });
+    const parsed = parseListQuery(c, ListQuery);
+    if ("response" in parsed) return parsed.response;
+    const page = await jobs.list(parsed.data);
+    return c.json({ jobs: page.jobs.map(jobToJson), total: page.total });
   });
 
   routes.get("/jobs/:id", async (c) =>
@@ -90,11 +91,14 @@ export const jobDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "List jobs",
     description:
-      "Newest first, 50 by default. Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent.",
+      "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent.",
     auth: "admin",
     query: ListQuery,
     responses: {
-      200: { description: "The jobs.", schema: z.strictObject({ jobs: z.array(JobSchema) }) },
+      200: {
+        description: "The page of jobs, and how many match.",
+        schema: z.strictObject({ jobs: z.array(JobSchema), total: Total }),
+      },
     },
   },
   {

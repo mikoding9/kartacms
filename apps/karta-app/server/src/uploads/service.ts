@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx, JobJson, JobService } from "../jobs/service.js";
 import { jobToJson } from "../jobs/service.js";
+import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import type { Storage } from "../storage/types.js";
 
 export type UploadRow = typeof schema.uploads.$inferSelect;
@@ -310,8 +311,22 @@ export interface UploadService {
     sourceSrid?: number | undefined,
   ): Promise<{ upload: UploadJson; job: JobJson }>;
   abort(id: string): Promise<UploadJson>;
-  list(): Promise<UploadJson[]>;
+  list(filter?: UploadFilter): Promise<{ uploads: UploadJson[]; total: number }>;
   get(id: string): Promise<{ upload: UploadJson; jobs: JobJson[]; layers: LayerRef[] }>;
+}
+
+/** What `GET /api/uploads` sorts by (D-143). */
+export const UPLOAD_SORTS = ["created", "filename", "size", "status"] as const;
+export const UPLOAD_STATUSES = schema.uploadStatus.enumValues;
+
+export interface UploadFilter {
+  status?: readonly UploadRow["status"][] | undefined;
+  /** Text in the filename, ignoring case. */
+  q?: string | undefined;
+  /** Newest first by default; ties go by id. */
+  sort?: Sort<(typeof UPLOAD_SORTS)[number]> | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -595,13 +610,32 @@ export function createUploadService(
       return uploadToJson(aborted);
     },
 
-    async list() {
-      const rows = await db
-        .select()
-        .from(schema.uploads)
-        .orderBy(desc(schema.uploads.createdAt), desc(schema.uploads.id))
-        .limit(200);
-      return rows.map(uploadToJson);
+    async list(filter = {}) {
+      const where: SQL[] = [];
+      if (filter.status?.length) where.push(inArray(schema.uploads.status, [...filter.status]));
+      if (filter.q) where.push(sql`${schema.uploads.filename} ilike ${containsPattern(filter.q)}`);
+      const condition = where.length ? and(...where) : undefined;
+      const sort = filter.sort ?? { field: "created", descending: true };
+      const column = {
+        created: schema.uploads.createdAt,
+        filename: schema.uploads.filename,
+        size: schema.uploads.size,
+        status: schema.uploads.status,
+      }[sort.field];
+      const [rows, [counted]] = await Promise.all([
+        db
+          .select()
+          .from(schema.uploads)
+          .where(condition)
+          .orderBy(
+            sort.descending ? desc(column) : column,
+            sort.descending ? desc(schema.uploads.id) : schema.uploads.id,
+          )
+          .limit(filter.limit ?? DEFAULT_LIST_LIMIT)
+          .offset(filter.offset ?? 0),
+        db.select({ total: count() }).from(schema.uploads).where(condition),
+      ]);
+      return { uploads: rows.map(uploadToJson), total: counted?.total ?? 0 };
     },
 
     async get(id) {

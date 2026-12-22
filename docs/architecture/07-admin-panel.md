@@ -236,6 +236,13 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **Narrow screens**: below `md`, a top bar with a menu button opens the sidebar as a drawer, which closes after following a link.
 - **Theme** (D-115): System, Light or Dark, chosen on the Account page under Appearance; the sidebar has no theme button (D-141). Kept per browser. The public viewer stays light.
 
+### Tables (D-143)
+
+- **One `DataTable`** (`web/src/ui/DataTable.tsx`, on `@tanstack/react-table`): sortable headers, a search box, filters as Selects, a pager ("1–50 of 1,234", first/previous/next/last, 25/50/100 rows), a Columns menu kept per browser, a sticky header, the loading skeleton, the empty state, and "No matches" with "Clear filters".
+- **The view is in the URL** (`useTableView`): `q`, `sort`, `page`, `size` and each filter, defaults left out, so links and Back keep it.
+- **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Roles, API keys, Basemaps and Fonts sort and page in the browser.
+- **Not on it**: icon sprite sets (cards), and the small tables inside cards (Data tab, builds, edit history, permissions).
+
 ### Feedback, loading and decoration (D-142)
 
 - **Toasts** for the result of an action, success or error; errors stay until dismissed. Inline only for a page that could not load, errors inside an open dialog or form, and standing explanations.

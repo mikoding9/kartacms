@@ -11,7 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { describeRowRule, type RowRule } from "@karta/job-types/row-rule";
-import { and, desc, eq, getTableColumns, gt, inArray, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, gt, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { CRS84, parseCrs } from "../data/crs.js";
@@ -23,6 +23,7 @@ import { ApiError } from "../errors.js";
 import type { JobService, JobStatus } from "../jobs/service.js";
 import type { PermissionService } from "../permissions/service.js";
 import { pgError } from "../registry/layers.js";
+import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import type { Storage } from "../storage/types.js";
 import { layerAccess } from "../tiles/access.js";
 import { canExport, isRasterExport, sameAccessRule } from "./access.js";
@@ -30,6 +31,23 @@ import { ExportFilterError, type ExportFilterInput, exportFilterRule } from "./f
 
 export type ExportFormat = (typeof schema.exportFormat.enumValues)[number];
 export const EXPORT_FORMATS = schema.exportFormat.enumValues;
+
+/** What `GET /api/exports` sorts by (D-143). */
+export const EXPORT_SORTS = ["created", "filename", "size", "expires", "format"] as const;
+
+export interface ExportFilter {
+  /** Everyone's exports; only for admins. */
+  all?: boolean | undefined;
+  /** Any of these statuses of the export's job (no job counts as failed). */
+  status?: readonly JobStatus[] | undefined;
+  format?: readonly (typeof EXPORT_FORMATS)[number][] | undefined;
+  /** Text in the filename or the layer's title, ignoring case. */
+  q?: string | undefined;
+  /** Newest first by default; ties go by id. */
+  sort?: Sort<(typeof EXPORT_SORTS)[number]> | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
 
 /** File extensions by format (contract: shared names). */
 export const EXPORT_EXTENSIONS: Record<ExportFormat, string> = {
@@ -101,8 +119,8 @@ export interface ExportService {
     exact: boolean,
   ): Promise<ExportEstimate>;
   create(user: User, layerId: string, request: ExportRequest): Promise<ExportJson>;
-  /** The caller's own exports, newest first; with `all`, everyone's (admins only). */
-  list(user: User, options?: { all?: boolean | undefined }): Promise<ExportJson[]>;
+  /** A page of the caller's unexpired exports; with `all`, everyone's (admins only). */
+  list(user: User, filter?: ExportFilter): Promise<{ exports: ExportJson[]; total: number }>;
   get(user: User, id: string): Promise<ExportJson>;
   cancel(user: User, id: string): Promise<ExportJson>;
   /** Ends downloads at once: the row expires now, and cleanup deletes the file and the row. */
@@ -310,7 +328,10 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
   const columns = getTableColumns(schema.exports);
 
   /** Rows with their layer, job and requester, newest first. */
-  async function rows(where: SQL | undefined) {
+  async function rows(
+    where: SQL | undefined,
+    page: { order?: SQL[]; limit?: number; offset?: number } = {},
+  ) {
     return db
       .select({
         ...columns,
@@ -329,8 +350,9 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       .leftJoin(schema.jobs, eq(schema.jobs.id, schema.exports.jobId))
       .leftJoin(schema.users, eq(schema.users.id, schema.exports.requestedBy))
       .where(where)
-      .orderBy(desc(schema.exports.createdAt), desc(schema.exports.id))
-      .limit(200);
+      .orderBy(...(page.order ?? [desc(schema.exports.createdAt), desc(schema.exports.id)]))
+      .limit(page.limit ?? DEFAULT_LIST_LIMIT)
+      .offset(page.offset ?? 0);
   }
   type Row = Awaited<ReturnType<typeof rows>>[number];
 
@@ -496,15 +518,59 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       return one(user, id);
     },
 
-    async list(user, options = {}) {
-      const everyone = options.all === true && user.isAdmin;
-      const list = await rows(
-        and(
-          everyone ? undefined : eq(schema.exports.requestedBy, user.id),
-          gt(schema.exports.expiresAt, sql`now()`),
-        ),
-      );
-      return toJson(user, list);
+    async list(user, filter = {}) {
+      const everyone = filter.all === true && user.isAdmin;
+      // An export without a job reads as failed (toJson).
+      const status = sql`coalesce(${schema.jobs.status}, 'failed')`;
+      const where: (SQL | undefined)[] = [
+        everyone ? undefined : eq(schema.exports.requestedBy, user.id),
+        gt(schema.exports.expiresAt, sql`now()`),
+      ];
+      if (filter.status?.length) {
+        where.push(
+          sql`${status} in (${sql.join(
+            filter.status.map((s) => sql`${s}`),
+            sql`, `,
+          )})`,
+        );
+      }
+      if (filter.format?.length) where.push(inArray(schema.exports.format, [...filter.format]));
+      if (filter.q) {
+        const pattern = containsPattern(filter.q);
+        where.push(
+          or(
+            sql`${schema.exports.filename} ilike ${pattern}`,
+            sql`${schema.layers.title} ilike ${pattern}`,
+          ),
+        );
+      }
+      const condition = and(...where);
+      const sort = filter.sort ?? { field: "created", descending: true };
+      const column = {
+        created: schema.exports.createdAt,
+        filename: schema.exports.filename,
+        size: schema.exports.sizeBytes,
+        expires: schema.exports.expiresAt,
+        format: schema.exports.format,
+      }[sort.field];
+      const direction = sort.descending ? sql`desc nulls last` : sql`asc nulls last`;
+      const [list, [counted]] = await Promise.all([
+        rows(condition, {
+          order: [
+            sql`${column} ${direction}`,
+            sort.descending ? desc(schema.exports.id) : sql`${schema.exports.id}`,
+          ],
+          limit: filter.limit ?? DEFAULT_LIST_LIMIT,
+          offset: filter.offset ?? 0,
+        }),
+        db
+          .select({ total: count() })
+          .from(schema.exports)
+          .leftJoin(schema.layers, eq(schema.layers.id, schema.exports.layerId))
+          .leftJoin(schema.jobs, eq(schema.jobs.id, schema.exports.jobId))
+          .where(condition),
+      ]);
+      return { exports: await toJson(user, list), total: counted?.total ?? 0 };
     },
 
     get: one,

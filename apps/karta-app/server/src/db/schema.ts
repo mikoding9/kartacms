@@ -556,6 +556,8 @@ export const jobs = karta.table(
   },
   (t) => [
     index("jobs_created_at_idx").on(t.createdAt),
+    // A type filter, newest first (D-143).
+    index("jobs_type_created_at_idx").on(t.type, t.createdAt),
     index("jobs_status_idx").on(t.status),
     index("jobs_upload_id_idx").on(t.uploadId),
   ],

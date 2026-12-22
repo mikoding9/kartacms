@@ -198,14 +198,74 @@ describe("JobsPage", () => {
     const checkbox = screen.getByRole("checkbox", { name: "Show maintenance jobs" });
     expect(checkbox).not.toBeChecked();
     expect(await screen.findByRole("link", { name: "Vector ingest" })).toBeInTheDocument();
-    expect(calls.at(-1)?.url).toBe("/api/jobs");
+    expect(calls.at(-1)?.url).toBe("/api/jobs?limit=50&offset=0&sort=-created");
     await userEvent.click(checkbox);
     expect(await screen.findByRole("link", { name: "Tile-cache purge" })).toHaveAttribute(
       "href",
       "/jobs/p",
     );
     expect(screen.getByRole("link", { name: "Cleanup" })).toHaveAttribute("href", "/jobs/c");
-    expect(calls.at(-1)?.url).toBe("/api/jobs?maintenance=true");
+    expect(calls.at(-1)?.url).toBe("/api/jobs?limit=50&offset=0&sort=-created&maintenance=true");
+  });
+
+  it("pages, sorts, searches and filters on the server, with the view in the URL (D-143)", async () => {
+    const { calls } = stubFetch({
+      "GET /api/jobs": () => ({
+        body: {
+          jobs: Array.from({ length: 50 }, (_, at) =>
+            makeJob({ id: `j${at}`, status: "succeeded" }),
+          ),
+          total: 120,
+        },
+      }),
+    });
+    const { location } = renderAt("/jobs", <JobsPage />);
+    const pages = await screen.findByRole("navigation", { name: "Pages" });
+    expect(within(pages).getByText("1–50 of 120")).toBeInTheDocument();
+    expect(within(pages).getByText("Page 1 of 3")).toBeInTheDocument();
+    expect(within(pages).getByRole("button", { name: "Previous page" })).toBeDisabled();
+
+    await userEvent.click(within(pages).getByRole("button", { name: "Next page" }));
+    expect(await within(pages).findByText("51–100 of 120")).toBeInTheDocument();
+    expect(calls.at(-1)?.url).toBe("/api/jobs?limit=50&offset=50&sort=-created");
+    expect(location.history.at(-1)).toBe("/jobs?page=2");
+
+    const created = screen.getByRole("columnheader", { name: /Created/ });
+    expect(created).toHaveAttribute("aria-sort", "descending");
+    await userEvent.click(within(created).getByRole("button"));
+    expect(created).toHaveAttribute("aria-sort", "ascending");
+    // A new sort goes back to the first page.
+    expect(calls.at(-1)?.url).toBe("/api/jobs?limit=50&offset=0&sort=created");
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search jobs" }), "ingest");
+    await vi.waitFor(() =>
+      expect(calls.at(-1)?.url).toBe("/api/jobs?limit=50&offset=0&sort=created&q=ingest"),
+    );
+    expect(location.history.at(-1)).toBe("/jobs?sort=created&q=ingest");
+  });
+
+  it("reads the view from the URL", async () => {
+    const { calls } = stubFetch({
+      "GET /api/jobs": { body: { jobs: [makeJob({ status: "failed" })], total: 1 } },
+    });
+    renderAt("/jobs?status=failed&sort=type&size=25&page=1", <JobsPage />);
+    expect(await screen.findByRole("link", { name: "Vector ingest" })).toBeInTheDocument();
+    expect(calls.at(-1)?.url).toBe("/api/jobs?limit=25&offset=0&sort=type&status=failed");
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent("Failed");
+  });
+
+  it("says nothing matches, and clears the filters", async () => {
+    stubFetch({
+      "GET /api/jobs": ({ url }) => ({
+        body: url.includes("status=")
+          ? { jobs: [], total: 0 }
+          : { jobs: [makeJob({ status: "succeeded" })], total: 1 },
+      }),
+    });
+    renderAt("/jobs?status=cancelled", <JobsPage />);
+    expect(await screen.findByText("No matches")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByRole("link", { name: "Vector ingest" })).toBeInTheDocument();
   });
 
   it("says when there are no jobs", async () => {

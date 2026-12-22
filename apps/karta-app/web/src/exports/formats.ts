@@ -170,4 +170,6 @@ export function exportsRefreshInterval(data: { exports: ExportJson[] } | undefin
   return data?.exports.some(isExportActive) ? POLL_MS : 0;
 }
 
-export const exportsKey = (all: boolean) => (all ? "/api/exports?all=true" : "/api/exports");
+/** Matches every key of the exports list, whatever its page, sort or filters (D-143). */
+export const isExportsKey = (key: unknown) =>
+  typeof key === "string" && /^\/api\/exports(\?|$)/.test(key);

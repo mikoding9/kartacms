@@ -154,7 +154,7 @@ Jobs (`src/jobs/`):
 
 - Job type = Hatchet task name = payload schema name: `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`. The payload types come from `@karta/job-types`, generated from the schemas (rule 9).
 - A job is inserted as `queued` with its own id in the payload, committed, then enqueued. The Hatchet run id is stored afterwards. If enqueueing fails or takes more than 15 s, the job is marked failed with `Could not enqueue the job: <reason>`.
-- `GET /api/jobs?status=&type=&maintenance=&limit=` (newest first, 50 by default, at most 200) and `GET /api/jobs/:id`. Maintenance jobs (`tile_cache_purge`) are left out unless `maintenance=true`, or `type` names them (D-076).
+- `GET /api/jobs` (paged, sorted and searched as in [List queries](#list-queries-d-143)) and `GET /api/jobs/:id`. Maintenance jobs (`tile_cache_purge`) are left out unless `maintenance=true`, or `type` names them (D-076).
 - `POST /api/jobs/:id/retry`: only a failed or cancelled job (`job_not_retryable`, 409, otherwise). It resets status, progress, error, result and times, and enqueues a new run. For `vector_ingest` it also puts the upload back to `uploaded`. A sweep run (a `tile_cache_purge` without `layer_id`) answers `not_retryable` (409): the next sweep runs on schedule.
 - `POST /api/jobs/:id/cancel`: only a queued or running job (`job_not_cancellable`, 409, otherwise). It marks the job cancelled, then asks Hatchet to cancel the run; a failure there is only logged. The worker stands down through its guarded updates.
 - Retry and cancel are single guarded `UPDATE ... WHERE status IN (...)` statements, so two at once cannot both succeed.
@@ -345,6 +345,19 @@ Every error on `/api` and `/pub` is JSON, `{error, message, …details}`. `error
 - A layer appears in one shape everywhere: the `Layer` of `GET /api/layers/:id`, for the caller. Where only a reference is needed, it's a `LayerRef` (`id`, `slug`, `title`).
 - A map's owner is `owner: {id, name} | null`.
 - `/ogc` follows the OGC standards instead.
+
+### List queries (D-143)
+
+Four admin lists page, sort and filter on the server. Common parameters: `limit` 1 to 200 (default 50), `offset` 0 to 100 000, `sort` (a field below, `-field` for descending, ties by id), `q` (1 to 200 characters, case-insensitive substring, `%` and `_` literal). A filter takes one value or several, comma-separated. The answer keeps its list key and adds `total` (matches before paging). Unknown parameters or values: `400 invalid_query`.
+
+| Endpoint | `q` matches | Filters | `sort` fields (default) |
+|---|---|---|---|
+| `GET /api/jobs` (admins) | type, error message | `status`, `type`, `maintenance` (D-076) | `created`, `started`, `finished`, `type`, `status` (`-created`) |
+| `GET /api/uploads` (admins) | filename | `status` | `created`, `filename`, `size`, `status` (`-created`) |
+| `GET /api/exports` | filename, layer title | `status` (the job's), `format`, `all` (admins) | `created`, `filename`, `size`, `expires`, `format` (`-created`) |
+| `GET /api/layers` | title, slug, keywords | `kind`, `mode`, `visibility`, `source` | `title`, `updated`, `created`, `kind`, `mode` (`title`) |
+
+`GET /api/layers` pages only when `limit` is given; without it, it answers every layer the caller reads, filtered and sorted. Its rows are filtered by permission first (D-085), then in memory.
 
 ## Route groups and the service behind each
 

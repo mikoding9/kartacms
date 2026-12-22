@@ -1299,7 +1299,7 @@
           "Exports"
         ],
         "summary": "List exports",
-        "description": "The caller's exports that have not expired, newest first, at most 200. An admin with `all=true` sees everyone's.",
+        "description": "One page of the caller's exports that have not expired, newest first by default (D-143). An admin with `all=true` sees everyone's. Empty parameters count as absent.",
         "parameters": [
           {
             "name": "all",
@@ -1307,13 +1307,89 @@
             "required": false,
             "description": "`true`: everyone's exports (admins only; ignored for others).",
             "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only exports whose job has this status: one of `queued`, `running`, `succeeded`, `failed`, `cancelled`, or several separated by commas.",
+            "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "description": "Only exports in this format: one of `gpkg`, `geojson`, `csv`, `shapefile`, `flatgeobuf`, `kml`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text to find in the filename or the layer's title, ignoring case.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: one of `created`, `filename`, `size`, `expires`, `format`, with `-` in front for descending; `-created` by default. Ties go by id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "-created",
+                "filename",
+                "-filename",
+                "size",
+                "-size",
+                "expires",
+                "-expires",
+                "format",
+                "-format"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200; 50 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "The exports.",
+            "description": "The page of exports, and how many match.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1324,11 +1400,28 @@
                       "items": {
                         "$ref": "#/components/schemas/Export"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Rows that match, before paging."
                     }
                   },
                   "required": [
-                    "exports"
+                    "exports",
+                    "total"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -2058,37 +2151,31 @@
           "Jobs"
         ],
         "summary": "List jobs",
-        "description": "Newest first, 50 by default. Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent.\n\nAdmins only.",
+        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent.\n\nAdmins only.",
         "parameters": [
           {
             "name": "status",
             "in": "query",
             "required": false,
+            "description": "Only jobs with this status: one of `queued`, `running`, `succeeded`, `failed`, `cancelled`, or several separated by commas.",
             "schema": {
-              "type": "string",
-              "enum": [
-                "queued",
-                "running",
-                "succeeded",
-                "failed",
-                "cancelled"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "type",
             "in": "query",
             "required": false,
+            "description": "Only jobs of this type: one of `noop`, `vector_ingest`, `drop_uploaded_table`, `sprite_build`, `glyph_build`, `tile_cache_purge`, `vector_tile_build`, `cleanup`, `export`, `raster_build`, or several separated by commas.",
             "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 100
+              "type": "string"
             }
           },
           {
             "name": "maintenance",
             "in": "query",
             "required": false,
+            "description": "`true`: include maintenance jobs.",
             "schema": {
               "type": "string",
               "enum": [
@@ -2098,19 +2185,63 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text to find in the type or the error message, ignoring case.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: one of `created`, `started`, `finished`, `type`, `status`, with `-` in front for descending; `-created` by default. Ties go by id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "-created",
+                "started",
+                "-started",
+                "finished",
+                "-finished",
+                "type",
+                "-type",
+                "status",
+                "-status"
+              ]
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
+            "description": "Rows per page, 1 to 200; 50 by default.",
             "schema": {
               "type": "integer",
               "minimum": 1,
               "maximum": 200
             }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The jobs.",
+            "description": "The page of jobs, and how many match.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2121,10 +2252,17 @@
                       "items": {
                         "$ref": "#/components/schemas/Job"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Rows that match, before paging."
                     }
                   },
                   "required": [
-                    "jobs"
+                    "jobs",
+                    "total"
                   ]
                 }
               }
@@ -2423,10 +2561,102 @@
           "Layers"
         ],
         "summary": "List layers",
-        "description": "Newest first. An admin sees every layer; any other user only the layers their role can read (D-085).",
+        "description": "An admin sees every layer; any other user only the layers their role can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "description": "Only layers of this kind: one of `vector`, `raster`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "required": false,
+            "description": "Only layers in this mode: one of `live`, `cached`, `published`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visibility",
+            "in": "query",
+            "required": false,
+            "description": "Only layers with this visibility: one of `private`, `public`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "description": "Only layers from this source: one of `postgis_table`, `upload`, `remote`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text to find in the title, slug or keywords, ignoring case.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: one of `title`, `updated`, `created`, `kind`, `mode`, with `-` in front for descending; `title` by default. Ties go by id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "title",
+                "-title",
+                "updated",
+                "-updated",
+                "created",
+                "-created",
+                "kind",
+                "-kind",
+                "mode",
+                "-mode"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200. Without it, every layer that matches.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "The layers.",
+            "description": "The layers (one page with `limit`), and how many match.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2437,11 +2667,28 @@
                       "items": {
                         "$ref": "#/components/schemas/Layer"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Rows that match, before paging."
                     }
                   },
                   "required": [
-                    "layers"
+                    "layers",
+                    "total"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -12304,10 +12551,73 @@
           "Uploads"
         ],
         "summary": "List uploads",
-        "description": "The 200 newest.\n\nAdmins only.",
+        "description": "One page, newest first by default (D-143). Empty parameters count as absent.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only uploads with this status: one of `pending`, `uploaded`, `processing`, `done`, `failed`, `aborted`, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text to find in the filename, ignoring case.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: one of `created`, `filename`, `size`, `status`, with `-` in front for descending; `-created` by default. Ties go by id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "created",
+                "-created",
+                "filename",
+                "-filename",
+                "size",
+                "-size",
+                "status",
+                "-status"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200; 50 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "The uploads.",
+            "description": "The page of uploads, and how many match.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12318,11 +12628,28 @@
                       "items": {
                         "$ref": "#/components/schemas/Upload"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Rows that match, before paging."
                     }
                   },
                   "required": [
-                    "uploads"
+                    "uploads",
+                    "total"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
