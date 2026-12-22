@@ -21,13 +21,13 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
   - Switching a layer that has row rules to cached, or publishing it, asks for confirmation and fails closed (D-055, D-086). The dialog lists the affected roles: each loses access to the layer, unless the admin grants it whole-layer read in the same dialog. Making such a layer public removes its rules, after the same kind of confirmation. Only admins can do it.
   - While a layer is cached, published, public or being built, adding a row rule is disabled, with the reason shown.
   - **Export** (D-097): format, coordinate system, an area, the Data tab's filters and the attributes, with an estimate against the limit. The Data tab's "Export these rows" opens it with its filters. Admins can also download an uploaded layer's original file (D-101).
-- **My exports** (every user): their exports with status, progress, size, features and expiry; Download, Cancel and Delete. Admins can show everyone's.
+- **Files › Exports** (every user, `/files/exports`): their exports with status, progress, size, features and expiry; Download, Cancel and Delete. Admins can show everyone's.
 
 ## Assets
 
 - **Icons and sprite sets**: upload SVG icons.
 - **Fonts**: built-in and uploaded.
-- **Basemaps**: vector styles and raster tiles, including ones that need a key. A new install has OpenFreeMap Liberty (default), Positron and Dark (D-046). The last default cannot be removed.
+- **Basemaps** (`/assets/basemaps`, D-141): vector styles and raster tiles, including ones that need a key. A new install has OpenFreeMap Liberty (default), Positron and Dark (D-046). The last default cannot be removed.
 
 ## Activity
 
@@ -66,7 +66,7 @@ The SPA is `apps/karta-app/web`. Milestone 1 has Login, the Maps home screen (em
 
 ### Milestone 2
 
-Milestone 2 adds uploads and the Activity section (Jobs and Uploads) to the sidebar.
+Milestone 2 adds uploads, and the Jobs and Uploads screens (since D-141, **Jobs** at `/jobs` and **Files › Uploads** at `/files/uploads`).
 
 - **Add layer › Upload a file**: drop a file or choose one. Only admins can upload; others see the option disabled with the reason.
   - The SPA checks the extension and size against `GET /api/uploads/settings` before sending anything.
@@ -120,7 +120,7 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - **Details**: title, slug and description. A changed slug shows that old links stop working (D-069).
   - **Save** sends the whole draft with the revision it started from. If someone else saved first (`409 map_changed`), a dialog offers to reload (the changes are lost) or to keep editing. The same dialog appears when a layer, style or basemap on the map was deleted meanwhile.
   - Leaving with unsaved changes asks first, as in the style editor.
-- **Settings › Basemaps** (`/settings/basemaps`): the basemaps, with the default marked and how many maps chose each.
+- **Assets › Basemaps** (`/assets/basemaps`): the basemaps, with the default marked and how many maps chose each.
 - **Editing** (Milestone 20, D-125 to D-129): on an upload layer's Data tab, people who can edit open a row's form (attributes by type, an Empty choice for null, Delete) or Add feature, and the map beside it gets terra-draw tools: select and reshape, and draw a point, line or polygon by the layer's geometry type. Save sends attributes and geometry together; a conflict offers "Load their version". Selecting a row draws its real geometry. The Permissions tab has "Can edit" per role; Overview shows admins the Edit history.
 - **Settings › Catalogue** (Milestone 19, admins): turn the public catalogue at `/explore` on or off, its title and intro, and how many public maps and layers it would list (D-122). Keywords are edited with a layer's or map's title; a layer also has a contact. The map editor captures a thumbnail on Save, and Layer detail can use its preview as the thumbnail (D-123).
   - Admins add and edit basemaps. Check fetches the URL through the server and fills an empty name and attribution from it. Saving runs the same check.
@@ -225,13 +225,16 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - The sidebar links to it as **API reference**.
 
 
-### Sidebar layout (after 0.1.0)
+### Sidebar layout (after 0.1.0; D-141)
 
-- **Order**: Maps, Layers, My exports; Assets; Activity; Access; **Settings** (Basemaps for admins, then **Account** for everyone); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. A section with no item for the user is hidden.
+- **Order**: Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 12 items; others see Maps, Layers, Files, API keys and Account. A section with no item for the user is hidden.
+- **Pages with tabs** (`PageTabs`, links with their own URLs, as on Layer detail):
+  - **Files**: Exports (`/files/exports`, everyone) and Uploads (`/files/uploads`, admins). Someone without the Uploads tab sees no tab row.
+  - **People** (admins): Users (`/access/users`) and Roles (`/access/roles`).
 - **No user block**: the name, email and role are on the Account page, not in the sidebar.
 - **Collapse**: from the `md` width up, a button beside the logo (or Ctrl+B / ⌘B, ignored while typing) shrinks the sidebar to icons, with each label as a tooltip and still as the link's accessible name. The choice is kept in the browser. The map editor keeps its own choice, collapsed by default to give the map room.
 - **Narrow screens**: below `md`, a top bar with a menu button opens the sidebar as a drawer, which closes after following a link.
-- **Theme** (D-115): a button above Sign out cycles System, Light and Dark; the Account page has the same choice under Appearance. Kept per browser. The public viewer stays light.
+- **Theme** (D-115): System, Light or Dark, chosen on the Account page under Appearance; the sidebar has no theme button (D-141). Kept per browser. The public viewer stays light.
 
 ### Controls (D-140)
 
