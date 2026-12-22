@@ -81,10 +81,12 @@ CI runs this whole round trip on every change: it backs up, removes every volume
 
 Upgrades only go forward. There is no downgrade: to go back, restore the backup made before the upgrade, with the old version's files and image tags.
 
+From 0.1.0 there is no upgrade: 0.2.0 rewrote the migrations (D-138), so it starts with a new database and storage prefix.
+
 1. Read the version's section of [`CHANGELOG.md`](../CHANGELOG.md), and every section between your version and it.
 2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z` (or the release's `compose.yaml`, `deploy/` and `scripts/`). Running containers do not change yet.
 3. Back up: `scripts/backup.sh`.
-4. Set the new image tags in `.env` (`KARTA_APP_IMAGE`, `KARTA_WORKER_IMAGE`, `KARTA_POSTGRES_IMAGE`; see [published images](architecture/05-deployment.md#published-images)) and add any new settings the changelog names. If you build the images yourself, leave the tags out. From 0.1.0, whose `compose.yaml` has no such settings, the new `compose.yaml` brings them; if you pinned images in a `compose.override.yaml`, change them there, or remove it and use the settings.
+4. Set the new image tags in `.env` (`KARTA_APP_IMAGE`, `KARTA_WORKER_IMAGE`, `KARTA_POSTGRES_IMAGE`; see [published images](architecture/05-deployment.md#published-images)) and add any new settings the changelog names. If you build the images yourself, leave the tags out.
 5. Pull and start the published images:
 
    ```sh

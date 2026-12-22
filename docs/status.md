@@ -96,6 +96,9 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Keywords on layers and maps, and a contact on layers. Thumbnails are captured in the browser when a map is saved, or from Layer detail, and served on `/pub/thumbnails/{id}` while the item is public; `cleanup` removes those nothing points at.
 - The served pages carry titles, descriptions and link-preview tags; `robots.txt` and `sitemap.xml` follow the catalogue setting.
 
+**Before 0.2.0: migrations folded** (D-138)
+- Each object is created once, in its final form, in the migration that introduced it: 23 migrations instead of 32, building the same schema (checked once against the old chain). A 0.1.0 database is not upgraded.
+
 **Milestone 22d: single sign-on with OpenID Connect** (D-137)
 - With `KARTA_OIDC_ISSUER`, `KARTA_OIDC_CLIENT_ID` and `KARTA_OIDC_CLIENT_SECRET`, the sign-in page offers "Sign in with <provider>" beside the password form. Authorization code with PKCE, the ID token verified against the provider's keys.
 - Existing users are linked by an email the provider verified (or that the operator trusts). Accounts just in time are off by default; on, they get a default role that is never an admin role.

@@ -30,6 +30,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Single sign-on** (D-137): set `KARTA_OIDC_ISSUER`, `KARTA_OIDC_CLIENT_ID` and `KARTA_OIDC_CLIENT_SECRET` to let people sign in with Keycloak, Entra ID, Google Workspace or any OpenID Connect provider. Existing users are matched by verified email; password sign-in stays. Optionally, new users get an account with a non-admin default role, and provider groups map to Karta roles at every sign-in. `GET /api/health` gains `sso`.
 
+### Changed
+
+- **Database migrations rewritten** (D-138): each table, enum and function is now created once, in its final form, in the migration that introduced it: 23 migrations instead of 32, building the same schema. **A 0.1.0 database can't be upgraded:** start 0.2.0 with a new database and storage prefix.
+
 ## [0.1.0] - 2026-12-22
 
 The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.
