@@ -1217,11 +1217,11 @@ Reason: one set of accessible, consistently styled controls, themed once, instea
 <a id="d-141"></a>
 **D-141. The sidebar is shorter: pages that belong together share one item with tabs, Basemaps is an asset, and the theme is chosen only on the Account page. Changes the sidebar of [D-115](#d-115).**
 - **People** (admins): Users and Roles, as tabs of one item. API keys stays its own item, because everyone has keys.
-- **Files**: Exports for everyone, and Uploads as a second tab for admins. A non-admin's Files page has no tab row. Exports are not filed under Uploads, which would hide them from non-admins.
+- **Files**: for admins, Uploads then Exports; everyone else has only Exports, with no tab row. `/files` opens the first tab the user has. Exports are not filed under Uploads, which would hide them from non-admins.
 - **Jobs** moves to the top level for admins; with Uploads gone, an Activity section would hold one item.
 - **Basemaps** moves from Settings to Assets, beside Icons and Fonts: shared pieces that maps and styles use, all admin-only. It does not go under Layers, which every user sees.
 - **Theme**: the sidebar button that cycled System, Light and Dark is removed; the Account page's picker under Appearance is the one place to set it.
-- **URLs**: `/files/exports`, `/files/uploads`, `/jobs` and `/assets/basemaps` replace `/exports`, `/activity/uploads`, `/activity/jobs` and `/settings/basemaps`; `/files` goes to Exports. Nothing is deployed, so the old URLs are not redirected. People keeps `/access/users` and `/access/roles`.
+- **URLs**: `/files/exports`, `/files/uploads`, `/jobs` and `/assets/basemaps` replace `/exports`, `/activity/uploads`, `/activity/jobs` and `/settings/basemaps`. Nothing is deployed, so the old URLs are not redirected. People keeps `/access/users` and `/access/roles`.
 - **Tabs are pages**: each tab is a link with its own URL, through `PageTabs` in `web/src/ui/`, the same row Layer detail uses.
 
 Reason: admins had 14 sidebar items in five sections. Grouping related pages and dropping a control the Account page already has leaves 12, in four, without hiding anything; non-admins keep the same five.

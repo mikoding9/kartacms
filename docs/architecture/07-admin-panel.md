@@ -229,7 +229,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 
 - **Order**: Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 12 items; others see Maps, Layers, Files, API keys and Account. A section with no item for the user is hidden.
 - **Pages with tabs** (`PageTabs`, links with their own URLs, as on Layer detail):
-  - **Files**: Exports (`/files/exports`, everyone) and Uploads (`/files/uploads`, admins). Someone without the Uploads tab sees no tab row.
+  - **Files** (`/files` opens the first tab): Uploads (`/files/uploads`, admins), then Exports (`/files/exports`, everyone). Someone without the Uploads tab sees no tab row.
   - **People** (admins): Users (`/access/users`) and Roles (`/access/roles`).
 - **No user block**: the name, email and role are on the Account page, not in the sidebar.
 - **Collapse**: from the `md` width up, a button beside the logo (or Ctrl+B / ⌘B, ignored while typing) shrinks the sidebar to icons, with each label as a tooltip and still as the link's accessible name. The choice is kept in the browser. The map editor keeps its own choice, collapsed by default to give the map room.

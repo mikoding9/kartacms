@@ -70,6 +70,11 @@ describe("MyExportsPage", () => {
     user.isAdmin = true;
     renderAt("/files/exports", <MyExportsPage />);
     const tabs = await screen.findByRole("navigation", { name: "Files sections" });
+    expect(
+      within(tabs)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Uploads", "Exports"]);
     expect(within(tabs).getByRole("link", { name: "Exports" })).toHaveAttribute(
       "aria-current",
       "page",

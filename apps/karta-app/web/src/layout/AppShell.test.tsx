@@ -76,7 +76,7 @@ describe("AppShell", () => {
     renderAt("/files/uploads/u1", app);
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const files = within(nav).getByRole("link", { name: "Files" });
-    expect(files).toHaveAttribute("href", "/files/exports");
+    expect(files).toHaveAttribute("href", "/files");
     expect(files).toHaveAttribute("aria-current", "page");
   });
 

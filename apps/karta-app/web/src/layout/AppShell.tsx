@@ -71,8 +71,8 @@ const NAV: NavSection[] = [
         isActive: (path) => path === "/" || under("/maps")(path),
       },
       { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
-      // Exports for everyone; admins also get the Uploads tab.
-      { label: "Files", href: "/files/exports", icon: LuFolder, isActive: under("/files") },
+      // /files opens Uploads for admins, Exports for everyone else.
+      { label: "Files", href: "/files", icon: LuFolder, isActive: under("/files") },
       {
         label: "Jobs",
         href: "/jobs",
