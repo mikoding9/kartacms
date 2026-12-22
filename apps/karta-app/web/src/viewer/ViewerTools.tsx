@@ -1,0 +1,290 @@
+/**
+ * The viewer's tools (D-134 to D-136): one search box for a map's features and
+ * for places, the measure and PNG buttons, and the measurement readout.
+ */
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { LuImageDown, LuMapPin, LuRuler, LuSearch, LuSquareDashed, LuX } from "react-icons/lu";
+import type { MeasureMode } from "./measure.ts";
+import { MIN_QUERY, type SearchHit, searchFeatures, searchPlaces } from "./search.ts";
+import type { ViewerMeta } from "./style.ts";
+
+/** Typing pauses this long before a search is sent. */
+export const SEARCH_DEBOUNCE_MS = 300;
+
+type Status = "idle" | "searching" | "done" | "failed";
+
+export function SearchBox({
+  meta,
+  getToken,
+  fetchImpl,
+  onPick,
+}: {
+  meta: ViewerMeta;
+  getToken: () => string | undefined;
+  fetchImpl: typeof fetch;
+  onPick: (hit: SearchHit) => void;
+}) {
+  const id = useId();
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [status, setStatus] = useState<Status>("idle");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const request = useRef(0);
+  const latest = useRef({ getToken, fetchImpl, meta });
+  latest.current = { getToken, fetchImpl, meta };
+
+  useEffect(() => {
+    const text = q.trim();
+    const n = ++request.current;
+    if (text.length < MIN_QUERY) {
+      setHits([]);
+      setStatus("idle");
+      return;
+    }
+    const timer = setTimeout(async () => {
+      const { meta: m, getToken: token, fetchImpl: f } = latest.current;
+      setStatus("searching");
+      const [features, places] = await Promise.allSettled([
+        m.search.features && m.mapSlug ? searchFeatures(m.mapSlug, text, token(), f) : [],
+        m.search.places ? searchPlaces(text, f) : [],
+      ]);
+      if (n !== request.current) return;
+      const found: SearchHit[] = [
+        ...(features.status === "fulfilled"
+          ? features.value.map((hit) => ({ kind: "feature" as const, ...hit }))
+          : []),
+        ...(places.status === "fulfilled"
+          ? places.value.map((hit) => ({ kind: "place" as const, ...hit }))
+          : []),
+      ];
+      setHits(found);
+      setActive(found.length > 0 ? 0 : -1);
+      setStatus(
+        found.length === 0 && (features.status === "rejected" || places.status === "rejected")
+          ? "failed"
+          : "done",
+      );
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [q]);
+
+  const pick = (hit: SearchHit) => {
+    setOpen(false);
+    setQ(hit.kind === "feature" ? hit.value : hit.label);
+    onPick(hit);
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setOpen(true);
+      if (hits.length === 0) return;
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setActive((current) => (current + step + hits.length) % hits.length);
+    } else if (event.key === "Enter") {
+      const hit = hits[active];
+      if (open && hit) {
+        event.preventDefault();
+        pick(hit);
+      }
+    } else if (event.key === "Escape") {
+      if (open) setOpen(false);
+      else setQ("");
+    }
+  };
+
+  const placeholder =
+    meta.search.features && meta.search.places
+      ? "Search features and places"
+      : meta.search.places
+        ? "Search places"
+        : "Search features";
+  const showList = open && q.trim().length >= MIN_QUERY && status !== "idle";
+  const listId = `${id}-results`;
+
+  return (
+    <div className="mt-2">
+      <div className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-surface px-2 focus-within:outline-2 focus-within:outline-blue-600">
+        <LuSearch className="size-4 shrink-0 text-gray-500" aria-hidden />
+        <input
+          type="search"
+          role="combobox"
+          aria-label={placeholder}
+          aria-expanded={showList}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={showList && active >= 0 ? `${id}-hit-${active}` : undefined}
+          placeholder={placeholder}
+          value={q}
+          onChange={(event) => {
+            setQ(event.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={onKeyDown}
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-gray-900 outline-none placeholder:text-gray-500"
+        />
+      </div>
+      {showList && (
+        <div className="mt-1 max-h-60 overflow-y-auto rounded-md border border-gray-200 bg-surface">
+          {status === "searching" && hits.length === 0 ? (
+            <p role="status" className="px-3 py-2 text-sm text-gray-600">
+              Searching…
+            </p>
+          ) : status === "failed" ? (
+            <p role="status" className="px-3 py-2 text-sm text-gray-600">
+              The search did not answer. Try again.
+            </p>
+          ) : hits.length === 0 ? (
+            <p role="status" className="px-3 py-2 text-sm text-gray-600">
+              Nothing found.
+            </p>
+          ) : null}
+          <div id={listId} role="listbox" aria-label="Search results" hidden={hits.length === 0}>
+            {hits.map((hit, index) => (
+              <div
+                key={
+                  hit.kind === "feature"
+                    ? `f:${hit.layerId}:${hit.featureId ?? hit.value}`
+                    : `p:${hit.label}:${hit.point.join(",")}`
+                }
+                tabIndex={-1}
+                id={`${id}-hit-${index}`}
+                role="option"
+                aria-selected={index === active}
+                // Before the input's blur, so the pick is not lost.
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  pick(hit);
+                }}
+                onMouseEnter={() => setActive(index)}
+                className={`flex cursor-pointer items-start gap-2 px-3 py-1.5 text-sm ${
+                  index === active ? "bg-blue-50" : ""
+                }`}
+              >
+                {hit.kind === "place" ? (
+                  <LuMapPin className="mt-0.5 size-3.5 shrink-0 text-gray-500" aria-hidden />
+                ) : (
+                  <LuSearch className="mt-0.5 size-3.5 shrink-0 text-gray-500" aria-hidden />
+                )}
+                <span className="min-w-0">
+                  <span className="block truncate text-gray-900">
+                    {hit.kind === "feature" ? hit.value : hit.label}
+                  </span>
+                  <span className="block truncate text-xs text-gray-500">
+                    {hit.kind === "feature" ? `${hit.layerTitle} · ${hit.attribute}` : "Place"}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const toolButton =
+  "flex size-[29px] items-center justify-center text-gray-800 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600 aria-pressed:bg-blue-100 aria-pressed:text-blue-800 disabled:opacity-50";
+
+export function MapTools({
+  mode,
+  onMode,
+  onPng,
+  pngBusy,
+  top,
+}: {
+  mode: MeasureMode | null;
+  onMode: (mode: MeasureMode | null) => void;
+  onPng: () => void;
+  pngBusy: boolean;
+  /** Distance from the top, in pixels, below the other buttons. */
+  top: number;
+}) {
+  return (
+    <div
+      role="toolbar"
+      aria-label="Map tools"
+      style={{ top }}
+      className="absolute right-[10px] z-10 flex flex-col divide-y divide-gray-200 overflow-hidden rounded bg-surface shadow-[0_0_0_2px_rgba(0,0,0,0.1)]"
+    >
+      <button
+        type="button"
+        aria-label="Measure distance"
+        title="Measure distance"
+        aria-pressed={mode === "distance"}
+        onClick={() => onMode(mode === "distance" ? null : "distance")}
+        className={toolButton}
+      >
+        <LuRuler className="size-4" aria-hidden />
+      </button>
+      <button
+        type="button"
+        aria-label="Measure area"
+        title="Measure area"
+        aria-pressed={mode === "area"}
+        onClick={() => onMode(mode === "area" ? null : "area")}
+        className={toolButton}
+      >
+        <LuSquareDashed className="size-4" aria-hidden />
+      </button>
+      <button
+        type="button"
+        aria-label="Download PNG"
+        title="Download PNG"
+        disabled={pngBusy}
+        onClick={onPng}
+        className={toolButton}
+      >
+        <LuImageDown className="size-4" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+export function MeasureReadout({
+  mode,
+  text,
+  finished,
+  onClose,
+}: {
+  mode: MeasureMode;
+  text: string | null;
+  finished: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <section
+      aria-label={mode === "distance" ? "Distance" : "Area"}
+      className="absolute bottom-8 left-1/2 z-10 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-surface/95 px-3 py-2 text-sm text-gray-900 shadow-md"
+    >
+      <div aria-live="polite">
+        {text ? (
+          <p className="font-medium">{text}</p>
+        ) : (
+          <p className="text-gray-600">
+            {mode === "distance"
+              ? "Click the map to start a line."
+              : "Click the map to start an area."}
+          </p>
+        )}
+        <p className="text-xs text-gray-500">
+          {finished
+            ? "Click to start again. Esc clears."
+            : "Double-click or Enter to finish. Esc clears."}
+        </p>
+      </div>
+      <button
+        type="button"
+        aria-label="Stop measuring"
+        title="Stop measuring"
+        onClick={onClose}
+        className="rounded p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+      >
+        <LuX className="size-4" aria-hidden />
+      </button>
+    </section>
+  );
+}

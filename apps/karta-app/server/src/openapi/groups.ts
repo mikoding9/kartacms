@@ -163,7 +163,7 @@ export const PUB_GROUP: DocGroup = {
   prefix: "/pub",
   title: `${APP_NAME} public delivery`,
   description: [
-    `${APP_NAME}'s own delivery endpoints, beside the OGC API on \`/ogc\`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy and the public catalogue.`,
+    `${APP_NAME}'s own delivery endpoints, beside the OGC API on \`/ogc\`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy, the viewer's search and the public catalogue.`,
     "",
     "Public layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
   ].join("\n"),
@@ -179,6 +179,11 @@ export const PUB_GROUP: DocGroup = {
       description: "Tiles of data rasters, with their values encoded in RGB.",
     },
     { name: "Files", description: "Published files: a redirect to a signed storage URL." },
+    {
+      name: "Search",
+      description:
+        "The shared map viewer's search: a map's features, and places from the operator's geocoder.",
+    },
     {
       name: "Catalogue",
       description:

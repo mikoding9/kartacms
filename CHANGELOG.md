@@ -26,6 +26,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Share maps with roles** (D-133): the Share dialog has a Roles section. Members of a role see the map in their list and open it read-only, in the panel and in the viewer at `/m/<slug>` with their own account. They read each layer as their role allows, row rules included; an admin's share also lets them read the layers their role can't, after a confirmation that lists them. Map owners can share their own maps with roles that already read every layer.
 
+- **Search, measure and PNG in the map viewer** (D-134 to D-136): admins choose which text attributes of a layer are searchable, and readers of a map find its features by them, as their access allows. Setting `KARTA_GEOCODER_URL` adds place search; Karta calls the geocoder itself and is off by default. The viewer also measures distances and areas and downloads the current view as a PNG.
+
 ## [0.1.0] - 2026-12-22
 
 The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.

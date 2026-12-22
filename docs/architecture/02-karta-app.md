@@ -227,7 +227,7 @@ Routes under `/api` (`src/routes/styles.ts`, `src/styles/service.ts`). Reads nee
 - A hidden layer stays in the style: each of its style layers gets `layout.visibility: "none"`.
 - Opacity other than 1 is multiplied into the opacity paint properties of each style layer (`src/styles/opacity.ts`). A number is multiplied. A zoom `interpolate` or `step` keeps its place and has each output multiplied. Any other expression is wrapped in `["*", expr, opacity]`. A legacy function has its stops multiplied. A missing property is added.
 - The view: the saved centre, zoom, bearing and pitch. With no saved view, the style fits the extent of the visible layers, or of all of them when none is visible.
-- `name` is the map's title. `metadata` adds `karta:map` (the id), `karta:mapSlug`, `karta:description` (or null), `karta:visibility`, and `karta:layers`: for each drawn layer its id, slug, title, style layer ids, visibility and opacity, for a viewer's layer switcher.
+- `name` is the map's title. `metadata` adds `karta:map` (the id), `karta:mapSlug`, `karta:description` (or null), `karta:visibility`, `karta:search` (`features` and `places`: what the viewer's search box offers, D-134, D-135), and `karta:layers`: for each drawn layer its id, slug, title, style layer ids, visibility, opacity and whether it is `searchable`, for a viewer's layer switcher.
 - A strong ETag and 304, as for the layer style. `Cache-Control` is `public, no-cache` for a public map, else `private, no-cache` with `Vary: Authorization`.
 - A raster basemap URL with `{-y}` becomes a TMS source (`scheme: "tms"`), in map and layer styles alike.
 
@@ -239,6 +239,12 @@ Every request to a URL an admin typed goes through one guard, `src/net/safe-fetc
 - Every address a name resolves to is checked before connecting, on the connection actually made, so DNS rebinding cannot get past it. Loopback, private, link-local, carrier-grade NAT, documentation, multicast and reserved ranges are refused, including IPv4 written in odd forms and IPv4 embedded in IPv6.
 - `KARTA_OUTBOUND_ALLOW_PRIVATE=true` allows private addresses for local setups. The cloud metadata addresses stay refused even then.
 - Redirects, time (the whole request) and size (after decompression) are limited.
+- The geocoder for place search (D-135) goes through it too: 5 s, 1 MiB, 3 redirects.
+
+### Viewer search (D-134, D-135)
+
+- `GET /pub/maps/{slug}/search?q=` (`src/data/search.ts`): the map's layers whose `search_attributes` are still text attributes, read through the map by `layerAccess` as tiles are (row rules compiled in). One item query per layer, with `any` of `contains` as an extra filter: 5 results per layer, 10 layers, `q` 2 to 100 characters, 60 a minute per client address. Each result: the layer, feature id, matched attribute and value, and WGS84 box. `private, no-store`.
+- `GET /pub/geocode?q=` (`src/geocode/geocoder.ts`): only with `KARTA_GEOCODER_URL`, else 404 `geocoder_off`. The template's `{query}` and `{lang}` (from `Accept-Language`) are filled in and URL-encoded; the GeoJSON answer of Nominatim, Photon or Pelias becomes `{label, point, bbox}`, 10 at most. Cached in process for 10 minutes; 30 a minute per client address; 502 `geocoder_failed` when the geocoder fails.
 
 ## Maps (D-067 to D-069)
 

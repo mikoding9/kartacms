@@ -21,8 +21,12 @@ export interface ViewerLayer {
 
 export interface ViewerMeta {
   title: string;
+  /** The map's slug, for its search; null in a style without one. */
+  mapSlug: string | null;
   description: string | null;
   layers: ViewerLayer[];
+  /** What the search box offers (D-134, D-135); both false from older servers. */
+  search: { features: boolean; places: boolean };
 }
 
 type Metadata = Record<string, unknown>;
@@ -47,11 +51,18 @@ function readLayer(value: unknown): ViewerLayer | null {
 export function readViewerMeta(style: Pick<StyleSpecification, "name" | "metadata">): ViewerMeta {
   const metadata = isObject(style.metadata) ? style.metadata : {};
   const description = metadata["karta:description"];
+  const mapSlug = metadata["karta:mapSlug"];
   const layers = Array.isArray(metadata["karta:layers"]) ? metadata["karta:layers"] : [];
+  const search = isObject(metadata["karta:search"]) ? metadata["karta:search"] : {};
   return {
     title: typeof style.name === "string" && style.name !== "" ? style.name : "Map",
+    mapSlug: typeof mapSlug === "string" && mapSlug !== "" ? mapSlug : null,
     description: typeof description === "string" && description.trim() !== "" ? description : null,
     layers: layers.map(readLayer).filter((layer): layer is ViewerLayer => layer !== null),
+    search: {
+      features: search.features === true && typeof mapSlug === "string",
+      places: search.places === true,
+    },
   };
 }
 

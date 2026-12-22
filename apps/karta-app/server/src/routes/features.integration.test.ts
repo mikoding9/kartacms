@@ -12,9 +12,10 @@ import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createJobService } from "../jobs/service.js";
 import { generateKey } from "../keys/key.js";
+import { fixedWindowLimiter } from "../net/rate-limit.js";
 import { createPermissionService } from "../permissions/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
-import { unusedService } from "../testing/catalog.js";
+import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
@@ -24,6 +25,7 @@ import { createTileTokenService } from "../tiles/token.js";
 import type { TileTokenService } from "../tiles/types.js";
 import { apiRoutes } from "./api.js";
 import { ogcRoutes } from "./ogc.js";
+import { pubRoutes } from "./pub.js";
 
 const APP = "http://localhost:5173";
 const OGC = `${APP}/ogc`;
@@ -202,6 +204,25 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         pubBaseUrl: `${APP}/pub`,
         bundledFonts: [],
         features: { data, maxLimit: 10_000 },
+      }),
+    );
+    app.route(
+      "/pub",
+      pubRoutes({
+        catalog: { listening: true, current: () => loadCatalog(db) },
+        tokens,
+        basemapStyles: { get: async () => undefined },
+        ogcBaseUrl: OGC,
+        pubBaseUrl: `${APP}/pub`,
+        glyphs: noBundledGlyphs,
+        storage: unusedService(),
+        search: {
+          data,
+          limits: {
+            features: fixedWindowLimiter({ limit: 1000, windowMs: 60_000 }),
+            places: fixedWindowLimiter({ limit: 1000, windowMs: 60_000 }),
+          },
+        },
       }),
     );
   });
@@ -460,6 +481,47 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         expect((await json(res)).error).toMatch(/^invalid_/);
       }
       expect((await api("GET", `/layers/${ids.places}/items/count?limit=5`)).status).toBe(400);
+    });
+  });
+
+  describe("viewer search (D-134)", () => {
+    const search = async (q: string) => {
+      const res = await app.request(`/pub/maps/city-map/search?q=${encodeURIComponent(q)}`);
+      expect(res.status).toBe(200);
+      return (await json(res)).results as { attribute: string; value: string; featureId: number }[];
+    };
+
+    it("searches the attributes an admin marks searchable, through the map", async () => {
+      expect(await search("place 2")).toEqual([]);
+      const date = await api("PATCH", `/layers/${ids.places}`, { searchAttributes: ["seen"] });
+      expect(date.status).toBe(400);
+      expect((await json(date)).error).toBe("invalid_search_attributes");
+      const ok = await api("PATCH", `/layers/${ids.places}`, {
+        searchAttributes: ["name", "code"],
+      });
+      expect(ok.status).toBe(200);
+      expect((await json(ok)).layer.searchAttributes).toEqual(["name", "code"]);
+      const settings = await json(await api("GET", `/layers/${ids.places}/feature-settings`));
+      expect(settings).toMatchObject({
+        searchAttributes: ["name", "code"],
+        searchCandidates: ["code", "name", "region"],
+      });
+
+      // Place 2 and Place 20 to 25: five at most, matched on the name, ignoring case.
+      const named = await search("PLACE 2");
+      expect(named).toHaveLength(5);
+      for (const hit of named) {
+        expect(hit).toMatchObject({ attribute: "name", value: expect.stringMatching(/^Place 2/) });
+      }
+      // P001 to P009 match on the code, not the name.
+      const coded = await search("p00");
+      expect(coded.map((h) => [h.attribute, h.value])).toEqual(
+        [1, 2, 3, 4, 5].map((i) => ["code", `P00${i}`]),
+      );
+      expect((await api("PATCH", `/layers/${ids.places}`, { searchAttributes: [] })).status).toBe(
+        200,
+      );
+      expect(await search("p00")).toEqual([]);
     });
   });
 

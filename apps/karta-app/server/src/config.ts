@@ -45,6 +45,11 @@ export interface Config {
   tileTokens: { secret: string; previousSecret: string | undefined; ttlSeconds: number };
   /** Lets outbound requests (basemap styles) reach private addresses: for local setups only (rule 13). */
   outboundAllowPrivate: boolean;
+  /**
+   * Place search (D-135): a URL template with `{query}` (and optionally
+   * `{lang}`) answering GeoJSON; undefined: no place search.
+   */
+  geocoderUrl: string | undefined;
   /** Signs session cookies (better-auth). */
   authSecret: string;
   /** First admin, created at start only if no user exists (D-045). */
@@ -223,6 +228,17 @@ const EnvSchema = z
     KARTA_TILE_TOKEN_PREVIOUS_SECRET: z.string().min(32).optional(),
     KARTA_TILE_TOKEN_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
     KARTA_OUTBOUND_ALLOW_PRIVATE: bool.default(false),
+    // D-135. Empty counts as unset: Compose passes `${KARTA_GEOCODER_URL:-}`.
+    KARTA_GEOCODER_URL: z
+      .string()
+      .optional()
+      .transform((v) => (v?.trim() ? v.trim() : undefined))
+      .refine((v) => v === undefined || /^https?:\/\/[^/?#\s]/.test(v), {
+        message: "must be an http(s) URL",
+      })
+      .refine((v) => v === undefined || v.includes("{query}"), {
+        message: "must contain {query}, where the search text goes",
+      }),
     KARTA_ADMIN_EMAIL: z.email().optional(),
     KARTA_ADMIN_PASSWORD: z.string().min(12, "must be at least 12 characters").optional(),
     // Empty counts as unset: Compose passes `${HATCHET_CLIENT_TOKEN:-}`.
@@ -370,6 +386,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       ttlSeconds: e.KARTA_TILE_TOKEN_TTL_SECONDS,
     },
     outboundAllowPrivate: e.KARTA_OUTBOUND_ALLOW_PRIVATE,
+    geocoderUrl: e.KARTA_GEOCODER_URL,
     authSecret: e.KARTA_AUTH_SECRET,
     firstAdmin:
       e.KARTA_ADMIN_EMAIL && e.KARTA_ADMIN_PASSWORD

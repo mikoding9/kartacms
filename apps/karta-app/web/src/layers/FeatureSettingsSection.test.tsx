@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FeatureSettings } from "../api/types.ts";
@@ -56,6 +56,23 @@ describe("FeatureSettingsSection", () => {
     expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
       { timeAttribute: "observed" },
+    ]);
+  });
+
+  it("saves the searchable attributes in the candidates' order (D-134)", async () => {
+    const { calls } = renderSection({
+      [`GET ${PATH}/feature-settings`]: {
+        body: settings({ searchAttributes: [], searchCandidates: ["code", "name"] }),
+      },
+      [`PATCH ${PATH}`]: ({ body }) => ({ body: { layer: { ...layer, ...(body as object) } } }),
+    });
+    const group = await screen.findByRole("group", { name: "Searchable in the map viewer" });
+    await userEvent.click(within(group).getByRole("checkbox", { name: "name" }));
+    await userEvent.click(within(group).getByRole("checkbox", { name: "code" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
+      { searchAttributes: ["code", "name"] },
     ]);
   });
 

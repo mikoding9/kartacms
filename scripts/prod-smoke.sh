@@ -1151,6 +1151,64 @@ email_check() {
   ok "email: smoke user, role and stub removed"
 }
 
+# --- Viewer search (M22c) ---------------------------------------------------------------
+# search_check LAYER_ID: the CSV layer's name ("Point 0" to "Point 299") made searchable,
+# then found through a private map by an admin's token and refused to an anonymous
+# caller (D-134); place search answers as configured (D-135).
+search_check() {
+  local layer="$1" code map_id map_slug token tries
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"searchAttributes":["count"]}')"
+  if [[ "$code" == 400 && "$(json 'd["error"]' || true)" == invalid_search_attributes ]]; then
+    ok "search: a number attribute cannot be searchable (400)"
+  else
+    fail "search: searchAttributes [count] answered $(why "$code"), expected 400"
+  fi
+  code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"searchAttributes":["name"]}')"
+  [[ "$code" == 200 ]] || fail "search: make name searchable ($(why "$code"))"
+  code="$(req POST "$app/api/maps" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"title\":\"Smoke search $(date +%s)\",\"layerIds\":[\"$layer\"]}")"
+  map_id="$(json 'd["map"]["id"]' || true)"
+  map_slug="$(json 'd["map"]["slug"]' || true)"
+  code="$(req GET "$app/pub/maps/$map_slug/search?q=point%2012")"
+  if [[ "$code" == 404 ]]; then
+    ok "search: a private map's search is refused without a credential (404)"
+  else
+    fail "search: anonymous search of a private map answered HTTP $code"
+  fi
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  # The catalog follows NOTIFY: near instant, allow a few seconds.
+  for tries in 1 2 3 4 5 6 7 8 9 10; do
+    code="$(req GET "$app/pub/maps/$map_slug/search?q=POINT%2012" -H "Authorization: Bearer $token")"
+    [[ "$code" == 200 && "$(json 'len(d["results"]) > 0' || true)" == true ]] && break
+    sleep 1
+  done
+  if [[ "$code" == 200 && "$(json 'len(d["results"]) == 5 and all(r["attribute"] == "name" and r["value"].startswith("Point 12") and r["bbox"] for r in d["results"])' || true)" == true ]]; then
+    ok "search: the map's search finds 5 features by name, ignoring case"
+  else
+    fail "search: admin search (HTTP $code, $(json '[(r["attribute"], r["value"]) for r in d.get("results", [])]' || echo 'not JSON'))"
+  fi
+  code="$(req GET "$app/pub/maps/$map_slug/style.json" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json 'd["metadata"]["karta:search"]["features"] and d["metadata"]["karta:layers"][0]["searchable"]' || true)" == true ]]; then
+    ok "search: the map style tells the viewer its layer is searchable"
+  else
+    fail "search: style metadata (HTTP $code, $(json 'd.get("metadata", {}).get("karta:search")' || echo 'not JSON'))"
+  fi
+  unset token
+  code="$(req GET "$app/pub/geocode?q=jakarta")"
+  if [[ "$code" == 404 && "$(json 'd["error"]' || true)" == geocoder_off ]]; then
+    ok "search: place search is off without KARTA_GEOCODER_URL (404 geocoder_off)"
+  elif [[ "$code" == 200 && "$(json 'isinstance(d["places"], list)' || true)" == true ]]; then
+    ok "search: place search answers through the configured geocoder"
+  else
+    fail "search: /pub/geocode answered $(why "$code")"
+  fi
+  code="$(req DELETE "$app/api/maps/$map_id" -b "$jar" -H "Origin: $app")"
+  [[ "$code" == 204 ]] || fail "search: delete the smoke map ($(why "$code"))"
+}
+
 # --- CSV and KML uploads (M17) ----------------------------------------------------------
 # formats_check: a CSV with lat/lon becomes a point layer that serves tiles, its rows
 # without coordinates skipped and counted; projected coordinates under the default WGS84
@@ -1191,6 +1249,7 @@ PY
   else
     fail "formats: CSV layer tile (HTTP $code)"
   fi
+  search_check "$layer"
 
   printf 'name,x,y\nA,11887000,-692000\nB,11888000,-693000\n' >"$file"
   job="$(put_upload "$file" "smoke_projected_$(date +%s).csv" '{}' text/csv)"

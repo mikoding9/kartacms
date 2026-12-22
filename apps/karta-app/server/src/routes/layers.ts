@@ -7,6 +7,12 @@ import { APP_NAME } from "../brand.js";
 import { Keywords } from "../catalogue/keywords.js";
 import type { EditBlock } from "../data/editable.js";
 import { featureIdOf } from "../data/query.js";
+import {
+  MAX_SEARCH_ATTRIBUTES,
+  searchAttributesProblem,
+  searchableAttributes,
+  searchCandidates,
+} from "../data/search.js";
 import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { isExportable } from "../exports/access.js";
@@ -56,6 +62,8 @@ const UpdateBody = z.strictObject({
   // D-089, D-088: checked against the data service's candidates below.
   featureIdColumn: z.string().min(1).max(63).nullable().optional(),
   timeAttribute: z.string().min(1).max(63).nullable().optional(),
+  // D-134: text attributes only, checked below.
+  searchAttributes: z.array(z.string().min(1).max(63)).max(MAX_SEARCH_ATTRIBUTES).optional(),
 });
 
 // Range and whole numbers are the registry's check (invalid_max_zoom).
@@ -326,8 +334,12 @@ export function layerRoutes(
     }
     const id = c.req.param("id");
     const changes = { ...body.data };
-    const { featureIdColumn, timeAttribute } = changes;
-    if (featureIdColumn !== undefined || timeAttribute !== undefined) {
+    const { featureIdColumn, timeAttribute, searchAttributes } = changes;
+    if (
+      featureIdColumn !== undefined ||
+      timeAttribute !== undefined ||
+      searchAttributes !== undefined
+    ) {
       // Admins only, as every layer change (the /api guards); checked here too.
       if (!c.var.user.isAdmin) return c.json(adminRequired("change feature settings"), 403);
       const layer = await registry.get(id);
@@ -362,6 +374,10 @@ export function layerRoutes(
           );
         }
       }
+      if (searchAttributes !== undefined) {
+        const problem = searchAttributesProblem(layer, searchAttributes);
+        if (problem) return c.json({ error: "invalid_search_attributes", message: problem }, 400);
+      }
     }
     const layer = await registry.update(id, changes, c.var.user.id);
     return c.json({ layer: await presentChanged(present, layer, c.var.user) });
@@ -377,9 +393,11 @@ export function layerRoutes(
     return c.json({
       featureIdColumn: layer.featureIdColumn,
       timeAttribute: layer.timeAttribute,
+      searchAttributes: searchableAttributes(layer),
       effectiveFeatureId: featureIdOf(layer) ?? null,
       idCandidates,
       timeCandidates,
+      searchCandidates: searchCandidates(layer),
     });
   });
 
@@ -568,6 +586,9 @@ const layerRowShape = {
     .string()
     .nullable()
     .meta({ description: "The date or timestamp attribute `datetime` filters on (D-088)." }),
+  searchAttributes: z.array(z.string()).meta({
+    description: "The text attributes the shared map viewer searches (D-134); empty: not searched.",
+  }),
   raster: z.record(z.string(), z.unknown()).nullable().meta({
     description: "Raster layers: the worker's inspection and the build's settings (D-103).",
   }),
@@ -853,6 +874,7 @@ export const layerDocs: RouteDoc[] = [
       "- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.",
       "- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).",
       "- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.",
+      "- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.",
       "- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.",
       "- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.",
     ].join("\n"),
@@ -889,6 +911,11 @@ export const layerDocs: RouteDoc[] = [
         code: "invalid_time_attribute",
         when: "The attribute is not a registered date or timestamp.",
       },
+      {
+        status: 400,
+        code: "invalid_search_attributes",
+        when: "An attribute is not a registered text attribute, or is listed twice (D-134).",
+      },
       layerNotFound,
       { ...rasterAlwaysPublished, when: "A mode change of an uploaded raster (D-105)." },
       rowRulesPresent,
@@ -912,8 +939,9 @@ export const layerDocs: RouteDoc[] = [
     path: "/layers/:id/feature-settings",
     operationId: "getLayerFeatureSettings",
     tag: "Layers",
-    summary: "Get feature id and time settings",
-    description: "The settings, with the columns that may be chosen for each (D-088, D-089).",
+    summary: "Get feature id, time and search settings",
+    description:
+      "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).",
     auth: "admin",
     internal: true,
     params: LAYER_ID,
@@ -923,9 +951,11 @@ export const layerDocs: RouteDoc[] = [
         schema: z.strictObject({
           featureIdColumn: z.string().nullable(),
           timeAttribute: z.string().nullable(),
+          searchAttributes: z.array(z.string()),
           effectiveFeatureId: z.string().nullable(),
           idCandidates: z.array(z.string()),
           timeCandidates: z.array(z.string()),
+          searchCandidates: z.array(z.string()),
         }),
       },
     },

@@ -50,7 +50,28 @@ describe("readViewerMeta", () => {
   });
 
   it("copes with missing metadata", () => {
-    expect(readViewerMeta({})).toEqual({ title: "Map", description: null, layers: [] });
+    expect(readViewerMeta({})).toEqual({
+      title: "Map",
+      mapSlug: null,
+      description: null,
+      layers: [],
+      search: { features: false, places: false },
+    });
+  });
+
+  it("reads what the search box offers (D-134, D-135)", () => {
+    const meta = (search: unknown, slug?: string) =>
+      readViewerMeta({ metadata: { "karta:search": search, "karta:mapSlug": slug } });
+    expect(meta({ features: true, places: true }, "city")).toMatchObject({
+      mapSlug: "city",
+      search: { features: true, places: true },
+    });
+    // Feature search needs the map's slug.
+    expect(meta({ features: true, places: false }).search).toEqual({
+      features: false,
+      places: false,
+    });
+    expect(meta("yes", "city").search).toEqual({ features: false, places: false });
     expect(readViewerMeta({ name: "X", metadata: { "karta:description": "  " } }).description).toBe(
       null,
     );

@@ -115,6 +115,9 @@ export const layers = karta.table(
     featureIdColumn: text("feature_id_column"),
     // Optional date or timestamp attribute that `datetime` filters on (D-088).
     timeAttribute: text("time_attribute"),
+    // Text attributes the viewer's search looks in (D-134); empty: not searched.
+    // Chosen by an admin among the text attributes, at most 10; no revision bump.
+    searchAttributes: text("search_attributes").array().notNull().default(sql`'{}'::text[]`),
     // Raster layers (D-103): what inspection found (size, bands, types, nodata,
     // system, resolution, extent, statistics, colour table) and the settings
     // the current build used. Written by the worker.

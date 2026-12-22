@@ -1137,3 +1137,26 @@ Reason: an owner's later column must be reachable without deleting and registeri
 
 Reason: organisations share maps with teams, not only with everyone or by key. Grants follow who made the share, so a non-admin's sharing never reaches data their colleagues couldn't already read.
 
+## Decisions from the Milestone 22c plan
+
+**D-134. The viewer searches the text attributes an admin marks searchable, through the map and under the reader's access. Extends [D-087](#d-087).**
+- **What is searchable:** a layer's `search_attributes`, chosen by an admin among its text attributes (at most 10) in the layer's Features settings. Empty, the default, means the layer is not searched. It changes no tile, so no revision bump. A column that is later dropped (D-132) is skipped when searching.
+- **Where:** `GET /pub/maps/{slug}/search?q=`, in `/pub` (rule 11): it is kartaCMS's own, not an OGC API. The caller is the one the tile path knows (anonymous, token or key), and each layer is read through the map (`?map=`, D-071, D-133) by `layerAccess`, exactly as its tiles are. A layer the caller can't read is not searched, and its row rule is compiled into the query.
+- **How:** the data service's item query (D-087) with one more filter, `any` of `contains` on the searchable attributes (case-insensitive substring, the row-rule operator). No new SQL path and no index: the operator adds one if a table is large (rule 1: kartaCMS never does).
+- **Limits:** `q` is 2 to 100 characters; 5 results per layer, at most 10 layers per map; 60 searches a minute per client address (in process, as D-121). Each result is the layer, the feature id, the matched attribute and value, and the feature's WGS84 box, so the viewer flies to it and opens its popup.
+
+Reason: finding a feature by name is the first thing a map's reader asks for. Going through the item query keeps one access path, row rules included, and the admin's opt-in keeps unindexed columns and private ones out unless chosen.
+
+**D-135. Place search is off until the operator sets a geocoder, which karta-app calls itself. Follows [D-064](#d-064)'s spirit and rule 13.**
+- **Setting:** `KARTA_GEOCODER_URL`, a URL template with `{query}` (and optionally `{lang}`), answering GeoJSON: Nominatim with `format=geojson`, Photon and Pelias all do. Unset, the viewer shows no place search: a fresh install calls no third-party service.
+- **Through karta-app:** `GET /pub/geocode?q=` fills the template and fetches it through the outbound guard (rule 13: no private addresses unless the operator sets `KARTA_OUTBOUND_ALLOW_PRIVATE`, as for remote basemap styles; never metadata addresses; 5 s timeout, 1 MiB, 3 redirects). It answers a normalised list of a label, a point and a box. A self-hosted geocoder inside the deployment works, readers' addresses are not sent to a third party, and one shape serves all three APIs.
+- **Limits:** 30 a minute per client address; answers cached in memory for 10 minutes. The operator picks a provider whose usage policy fits (the public Nominatim allows 1 request a second).
+
+Reason: places help readers find their way, but a default third-party geocoder would send every query out of the deployment. An operator who wants it names one, and karta-app keeps the guard it has for every other outbound request.
+
+**D-136. Measuring and a PNG of the view are done in the browser. Within [D-033](#d-033).**
+- **Measure:** distance and area tools in the viewer: clicks add points, a double click or Enter ends, Escape clears. Distances are great-circle, areas spherical (the WGS84 mean radius), shown in m and km, m², ha and km². Nothing is sent to the server.
+- **PNG:** "Download PNG" saves the current view from MapLibre's canvas, with the map's title and the attribution drawn on it. Nothing is rendered on the server, so D-033 holds.
+
+Reason: both are expected of a web map viewer and need no server: the browser already has the geometry and the pixels.
+

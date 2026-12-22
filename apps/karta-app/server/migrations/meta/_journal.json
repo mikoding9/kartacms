@@ -218,6 +218,13 @@
       "when": 1797931189764,
       "tag": "0030_map_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797933389050,
+      "tag": "0031_layer_search_attributes",
+      "breakpoints": true
     }
   ]
 }

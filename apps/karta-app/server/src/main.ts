@@ -18,6 +18,7 @@ import { createFeatureEditService } from "./data/write.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
 import { createExportService } from "./exports/service.js";
+import { createGeocoder } from "./geocode/geocoder.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
@@ -25,7 +26,7 @@ import { createApiKeyService } from "./keys/service.js";
 import { createMailer } from "./mail/mailer.js";
 import { createMapService } from "./maps/service.js";
 import { clientAddress } from "./net/client-address.js";
-import { createRateLimits } from "./net/rate-limit.js";
+import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
 import { createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
 import { createPermissionService } from "./permissions/service.js";
 import { createLayerRegistry } from "./registry/layers.js";
@@ -220,6 +221,21 @@ async function main(): Promise<void> {
       rasterTiles: rasters,
       catalogue,
       settings,
+      // The viewer's search (D-134, D-135), limited per client address.
+      search: {
+        data,
+        geocoder: config.geocoderUrl
+          ? createGeocoder({
+              template: config.geocoderUrl,
+              fetcher: outbound("application/geo+json, application/json", 1024 * 1024),
+            })
+          : undefined,
+        limits: {
+          features: fixedWindowLimiter({ limit: 60, windowMs: 60_000 }),
+          places: fixedWindowLimiter({ limit: 30, windowMs: 60_000 }),
+        },
+        clientAddress: clientAddress(config.trustProxy),
+      },
     },
     ogc: {
       catalog,

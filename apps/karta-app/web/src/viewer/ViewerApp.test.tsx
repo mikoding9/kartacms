@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,6 +17,14 @@ vi.mock("maplibre-gl", () => {
     addControl = vi.fn();
     remove = vi.fn();
     getSource = vi.fn();
+    addSource = vi.fn();
+    addLayer = vi.fn();
+    flyTo = vi.fn();
+    getZoom = vi.fn(() => 10);
+    canvas = document.createElement("canvas");
+    getCanvas() {
+      return this.canvas;
+    }
     constructor(options: Record<string, unknown>) {
       this.options = options;
       fake.maps.push(this);
@@ -82,6 +90,10 @@ interface FakeMapT {
   setLayoutProperty: ReturnType<typeof vi.fn>;
   queryRenderedFeatures: ReturnType<typeof vi.fn>;
   easeTo: ReturnType<typeof vi.fn>;
+  fitBounds: ReturnType<typeof vi.fn>;
+  flyTo: ReturnType<typeof vi.fn>;
+  addLayer: ReturnType<typeof vi.fn>;
+  canvas: HTMLCanvasElement;
   fire: (type: string, event?: Record<string, unknown>) => void;
 }
 interface FakePopupT {
@@ -403,6 +415,142 @@ describe("ViewerApp", () => {
     map.fire("click", { point: { x: 1, y: 2 }, lngLat: { lng: 13, lat: 52 } });
     expect(popup.removed).toBe(true);
     expect(fake.popups).toHaveLength(1);
+  });
+
+  describe("search (D-134, D-135)", () => {
+    const SEARCHABLE = {
+      ...STYLE,
+      metadata: { ...STYLE.metadata, "karta:search": { features: true, places: true } },
+    };
+    const routes = () => ({
+      "POST /api/tile-tokens": tokenRoute(),
+      "GET /pub/maps/city/style.json": { status: 200, body: SEARCHABLE },
+      "GET /pub/maps/city/search": {
+        status: 200,
+        body: {
+          results: [
+            {
+              layerId: "l-parks",
+              layerSlug: "parks",
+              layerTitle: "Parks",
+              featureId: 7,
+              attribute: "name",
+              value: "Mauerpark",
+              bbox: [13.4, 52.54, 13.41, 52.55],
+            },
+          ],
+        },
+      },
+      "GET /pub/geocode": {
+        status: 200,
+        body: { places: [{ label: "Mauerstraße, Berlin", point: [13.38, 52.51], bbox: null }] },
+      },
+      "GET /ogc/collections/parks/items/7": {
+        status: 200,
+        body: { type: "Feature", properties: { name: "Mauerpark", area_ha: 8 } },
+      },
+    });
+
+    it("finds features with the map token and places, then shows the pick", async () => {
+      const { fetch, calls } = fakeFetch(routes());
+      render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
+      const map = await createdMap();
+      await userEvent.type(
+        screen.getByRole("combobox", { name: "Search features and places" }),
+        "Mauer",
+      );
+      const list = await screen.findByRole("listbox", { name: "Search results" });
+      const options = within(list).getAllByRole("option");
+      expect(options.map((o) => o.textContent)).toEqual([
+        "MauerparkParks · name",
+        "Mauerstraße, BerlinPlace",
+      ]);
+      const search = calls.find((c) => c.url.startsWith("/pub/maps/city/search"));
+      expect(search?.url).toBe("/pub/maps/city/search?q=Mauer");
+      expect(search?.headers.authorization).toBe("Bearer token-1");
+      expect(search?.credentials).toBe("omit");
+      // The place search sends no credential.
+      expect(calls.find((c) => c.url.startsWith("/pub/geocode"))?.headers.authorization).toBe(
+        undefined,
+      );
+
+      fireEvent.mouseDown(options[0] as HTMLElement);
+      expect(map.fitBounds).toHaveBeenCalledWith([13.4, 52.54, 13.41, 52.55], {
+        padding: 60,
+        maxZoom: 17,
+      });
+      await waitFor(() => expect(fake.popups).toHaveLength(1));
+      const popup = fake.popups[0] as FakePopupT;
+      expect(popup.content?.textContent).toContain("area_ha");
+      expect(calls.find((c) => c.url.startsWith("/ogc/"))?.url).toBe(
+        "/ogc/collections/parks/items/7?map=city",
+      );
+    });
+
+    it("flies to a place picked with the keyboard", async () => {
+      const { fetch } = fakeFetch(routes());
+      render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
+      const map = await createdMap();
+      const box = screen.getByRole("combobox");
+      await userEvent.type(box, "Mauer");
+      await screen.findByRole("listbox", { name: "Search results" });
+      await userEvent.keyboard("{ArrowDown}{Enter}");
+      expect(map.flyTo).toHaveBeenCalledWith({ center: [13.38, 52.51], zoom: 16 });
+      expect(box).toHaveValue("Mauerstraße, Berlin");
+    });
+
+    it("has no search box when the map offers none", async () => {
+      const { fetch } = fakeFetch({
+        "GET /pub/maps/city/style.json": { status: 200, body: STYLE },
+      });
+      render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+      await createdMap();
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    });
+  });
+
+  it("measures a distance and an area by clicks, instead of opening popups (D-136)", async () => {
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: STYLE } });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    act(() => map.fire("style.load"));
+    expect(map.addLayer).toHaveBeenCalledTimes(3);
+
+    const tools = screen.getByRole("toolbar", { name: "Map tools" });
+    await userEvent.click(within(tools).getByRole("button", { name: "Measure distance" }));
+    expect(within(tools).getByRole("button", { name: "Measure distance" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(map.canvas.style.cursor).toBe("crosshair");
+    const click = (lng: number, lat: number) =>
+      act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng, lat } }));
+    // One degree of latitude: about 111.2 km.
+    click(13, 52);
+    click(13, 53);
+    const readout = screen.getByRole("region", { name: "Distance" });
+    expect(readout).toHaveTextContent("111.2 km");
+    expect(fake.popups).toHaveLength(0);
+    expect(map.queryRenderedFeatures).not.toHaveBeenCalled();
+
+    const prevent = vi.fn();
+    act(() => map.fire("dblclick", { preventDefault: prevent }));
+    expect(prevent).toHaveBeenCalled();
+    expect(readout).toHaveTextContent("Click to start again");
+
+    await userEvent.click(within(tools).getByRole("button", { name: "Measure area" }));
+    click(0, 0);
+    click(0.01, 0);
+    click(0.01, 0.01);
+    expect(screen.getByRole("region", { name: "Area" })).toHaveTextContent(
+      "61.82 ha · perimeter 3.80 km",
+    );
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("region", { name: "Area" })).toHaveTextContent("Click the map");
+
+    await userEvent.click(screen.getByRole("button", { name: "Stop measuring" }));
+    expect(screen.queryByRole("region", { name: "Area" })).not.toBeInTheDocument();
+    expect(map.canvas.style.cursor).toBe("");
   });
 
   it("hides the description and collapses the layers in embed mode", async () => {

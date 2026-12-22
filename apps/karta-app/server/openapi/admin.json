@@ -2580,7 +2580,7 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nAdmins only.",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -2718,6 +2718,15 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "searchAttributes": {
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 63
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -2745,7 +2754,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a role without a row rule on the layer (`roleIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a role without a row rule on the layer (`roleIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4392,8 +4401,8 @@
         "tags": [
           "Layers"
         ],
-        "summary": "Get feature id and time settings",
-        "description": "The settings, with the columns that may be chosen for each (D-088, D-089).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "summary": "Get feature id, time and search settings",
+        "description": "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -4426,6 +4435,12 @@
                         "null"
                       ]
                     },
+                    "searchAttributes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "effectiveFeatureId": {
                       "type": [
                         "string",
@@ -4443,14 +4458,22 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "searchCandidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
                     "featureIdColumn",
                     "timeAttribute",
+                    "searchAttributes",
                     "effectiveFeatureId",
                     "idCandidates",
-                    "timeCandidates"
+                    "timeCandidates",
+                    "searchCandidates"
                   ]
                 }
               }
@@ -14428,6 +14451,13 @@
               "null"
             ]
           },
+          "searchAttributes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The text attributes the shared map viewer searches (D-134); empty: not searched."
+          },
           "raster": {
             "anyOf": [
               {
@@ -14756,6 +14786,7 @@
           "primaryKey",
           "featureIdColumn",
           "timeAttribute",
+          "searchAttributes",
           "raster",
           "uploadId",
           "attributes",

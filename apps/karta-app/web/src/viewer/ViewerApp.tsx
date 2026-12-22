@@ -8,12 +8,14 @@
  * - An unknown map, a private map without a key, and a refused key all show
  *   the same "not available" page.
  * - `?embed=1` (for an iframe) hides the description and compacts the header.
+ * - Search, measuring and Download PNG (D-134 to D-136): ViewerTools.tsx.
  *
  * It imports nothing of the admin panel except the standalone transformRequest.
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   AttributionControl,
+  type GeoJSONSource,
   type ErrorEvent as MapErrorEvent,
   Map as MapLibreMap,
   type MapMouseEvent,
@@ -23,12 +25,15 @@ import {
   setWorkerUrl,
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuChevronDown, LuChevronUp, LuLayers, LuMaximize } from "react-icons/lu";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
+import { downloadPng, pngFileName } from "./exportPng.ts";
 import { isKey, parseViewerLocation } from "./location.ts";
+import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
 import { popupContent } from "./popup.ts";
+import { featureProperties, hitTarget, type SearchHit } from "./search.ts";
 import {
   fetchMapStyle,
   fitTarget,
@@ -40,9 +45,47 @@ import {
   visibilityChanges,
 } from "./style.ts";
 import { KeyRejectedError, type MapTokenSource, startMapToken } from "./token.ts";
+import { MapTools, MeasureReadout, SearchBox } from "./ViewerTools.tsx";
 
 setWorkerUrl(maplibreWorkerUrl);
 registerPmtilesProtocol();
+
+/** The measurement's own source and layers, drawn above the map's (D-136). */
+const MEASURE_SOURCE = "viewer-measure";
+const MEASURE_LAYERS = [
+  {
+    id: "viewer-measure-fill",
+    type: "fill",
+    source: MEASURE_SOURCE,
+    filter: ["==", ["geometry-type"], "Polygon"],
+    paint: { "fill-color": "#2563eb", "fill-opacity": 0.15 },
+  },
+  {
+    id: "viewer-measure-line",
+    type: "line",
+    source: MEASURE_SOURCE,
+    filter: ["in", ["geometry-type"], ["literal", ["LineString", "Polygon"]]],
+    paint: { "line-color": "#2563eb", "line-width": 2.5, "line-dasharray": [2, 1] },
+  },
+  {
+    id: "viewer-measure-points",
+    type: "circle",
+    source: MEASURE_SOURCE,
+    filter: ["==", ["geometry-type"], "Point"],
+    paint: {
+      "circle-radius": 4,
+      "circle-color": "#ffffff",
+      "circle-stroke-color": "#2563eb",
+      "circle-stroke-width": 2,
+    },
+  },
+] as const;
+
+interface Measuring {
+  mode: MeasureMode | null;
+  points: LngLat[];
+  finished: boolean;
+}
 
 /** After a tile 401, a new token is fetched at most this often. */
 const TILE_REFRESH_INTERVAL_MS = 30_000;
@@ -180,6 +223,7 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
       style={phase.style}
       meta={phase.meta}
       embed={where.embed}
+      fetchImpl={fetchImpl}
       getToken={() => tokenRef.current?.current()}
       refreshToken={tokenRef.current ? () => tokenRef.current?.refresh() : undefined}
     />
@@ -204,12 +248,14 @@ function ViewerMap({
   style,
   meta,
   embed,
+  fetchImpl,
   getToken,
   refreshToken,
 }: {
   style: StyleSpecification;
   meta: ViewerMeta;
   embed: boolean;
+  fetchImpl: typeof fetch;
   getToken: () => string | undefined;
   /** Set for a key-shared link; undefined for a public map. */
   refreshToken: (() => Promise<string> | undefined) | undefined;
@@ -222,9 +268,29 @@ function ViewerMap({
     Object.fromEntries(meta.layers.map((layer) => [layer.layerId, layer.visible])),
   );
   const fit = useMemo(() => fitTarget(style), [style]);
+  const popupRef = useRef<Popup | null>(null);
+  // The measurement, read by the map's handlers; `readout` is what the panel shows.
+  const measuring = useRef<Measuring>({ mode: null, points: [], finished: false });
+  const [measureMode, setMeasureMode] = useState<MeasureMode | null>(null);
+  const [readout, setReadout] = useState<{ text: string | null; finished: boolean }>({
+    text: null,
+    finished: false,
+  });
+  const [pngBusy, setPngBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   // Read by the map's handlers, which are bound once.
   const latest = useRef({ meta, getToken, refreshToken });
   latest.current = { meta, getToken, refreshToken };
+
+  /** Draws the measurement, with the pointer as a trailing point while it is open. */
+  // Stable: it reads the measurement from its ref.
+  const drawMeasure = useCallback((map: MapLibreMap, hover?: LngLat) => {
+    const { mode, points, finished } = measuring.current;
+    const shown = mode && hover && !finished && points.length > 0 ? [...points, hover] : points;
+    const source = map.getSource(MEASURE_SOURCE) as GeoJSONSource | undefined;
+    source?.setData(measureGeoJson(mode ?? "distance", mode ? shown : []));
+    setReadout({ text: mode ? measureText(mode, shown) : null, finished });
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -242,28 +308,62 @@ function ViewerMap({
       return;
     }
     let disposed = false;
-    let popup: Popup | null = null;
     let lastTileRefresh = 0;
     mapRef.current = map;
     map.addControl(new NavigationControl(), "top-right");
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
 
     map.on("style.load", () => {
-      if (!disposed) setStyleReady(true);
+      if (disposed) return;
+      map.addSource(MEASURE_SOURCE, {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      for (const layer of MEASURE_LAYERS) {
+        map.addLayer(layer as unknown as Parameters<MapLibreMap["addLayer"]>[0]);
+      }
+      setStyleReady(true);
     });
 
     map.on("click", (event: MapMouseEvent) => {
-      popup?.remove();
-      popup = null;
+      const m = measuring.current;
+      if (m.mode) {
+        const point: LngLat = [event.lngLat.lng, event.lngLat.lat];
+        if (m.finished) measuring.current = { mode: m.mode, points: [point], finished: false };
+        else m.points = [...m.points, point];
+        drawMeasure(map);
+        return;
+      }
+      popupRef.current?.remove();
+      popupRef.current = null;
       const feature = map
         .queryRenderedFeatures(event.point)
         .find((item) => item.layer?.id?.startsWith(KARTA_PREFIX));
       if (!feature) return;
       const layer = layerOfStyleLayer(latest.current.meta.layers, feature.layer.id);
-      popup = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
+      popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
         .setLngLat(event.lngLat)
         .setDOMContent(popupContent(layer?.title ?? "Feature", feature.properties))
         .addTo(map);
+    });
+
+    map.on("dblclick", (event: MapMouseEvent) => {
+      const m = measuring.current;
+      if (!m.mode) return;
+      // Ends the measurement instead of zooming in. The double-click's own
+      // clicks added the same point twice: drop the repeat.
+      event.preventDefault();
+      const [a, b] = m.points.slice(-2);
+      if (a && b && a[0] === b[0] && a[1] === b[1]) m.points = m.points.slice(0, -1);
+      m.finished = true;
+      drawMeasure(map);
+    });
+
+    map.on("mousemove", (event: MapMouseEvent) => {
+      const m = measuring.current;
+      if (m.mode && !m.finished && m.points.length > 0) {
+        drawMeasure(map, [event.lngLat.lng, event.lngLat.lat]);
+      }
     });
 
     // An expired token (a laptop woke up, say): fetch a new one and reload our tiles.
@@ -296,7 +396,74 @@ function ViewerMap({
       mapRef.current = null;
       map.remove();
     };
-  }, [style]);
+  }, [style, drawMeasure]);
+
+  // Measuring: a crosshair, Enter finishes, Escape clears; leaving the mode clears.
+  useEffect(() => {
+    const map = mapRef.current;
+    measuring.current = { mode: measureMode, points: [], finished: false };
+    if (!map) return;
+    popupRef.current?.remove();
+    popupRef.current = null;
+    map.getCanvas().style.cursor = measureMode ? "crosshair" : "";
+    if (styleReady) drawMeasure(map);
+    if (!measureMode) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const m = measuring.current;
+      if (event.key === "Escape") {
+        measuring.current = { mode: m.mode, points: [], finished: false };
+        drawMeasure(map);
+      } else if (event.key === "Enter" && m.points.length > 0 && !m.finished) {
+        m.finished = true;
+        drawMeasure(map);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [measureMode, styleReady, drawMeasure]);
+
+  /** Flies to a search hit and opens its popup, with the feature's properties when they can be read. */
+  const showHit = async (hit: SearchHit) => {
+    const map = mapRef.current;
+    const target = hitTarget(hit);
+    if (!map || !target) return;
+    setMeasureMode(null);
+    const [w, s, e, n] = target.bbox;
+    if (w === e && s === n) map.flyTo({ center: target.point, zoom: Math.max(map.getZoom(), 16) });
+    else map.fitBounds(target.bbox, { padding: 60, maxZoom: 17 });
+    popupRef.current?.remove();
+    let content: HTMLElement;
+    if (hit.kind === "place") {
+      content = document.createElement("p");
+      content.className = "karta-viewer-popup-title";
+      content.textContent = hit.label;
+    } else {
+      const slug = latest.current.meta.mapSlug;
+      const properties = slug
+        ? await featureProperties(hit, slug, latest.current.getToken(), fetchImpl)
+        : null;
+      content = popupContent(hit.layerTitle, properties ?? { [hit.attribute]: hit.value });
+    }
+    if (mapRef.current !== map) return;
+    popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
+      .setLngLat(target.point)
+      .setDOMContent(content)
+      .addTo(map);
+  };
+
+  const savePng = async () => {
+    const map = mapRef.current;
+    if (!map) return;
+    setPngBusy(true);
+    setNotice(null);
+    try {
+      await downloadPng(map, meta.title, pngFileName(meta.mapSlug ?? meta.title));
+    } catch {
+      setNotice("The image could not be made: a layer's tiles do not allow it.");
+    } finally {
+      setPngBusy(false);
+    }
+  };
 
   // The switcher's state, applied whenever it changes and once the style is in.
   useEffect(() => {
@@ -329,7 +496,42 @@ function ViewerMap({
         embed={embed}
         visible={visible}
         onToggle={(layer, next) => setVisible((current) => ({ ...current, [layer.layerId]: next }))}
+        search={
+          meta.search.features || meta.search.places ? (
+            <SearchBox
+              meta={meta}
+              getToken={() => latest.current.getToken()}
+              fetchImpl={fetchImpl}
+              onPick={(hit) => void showHit(hit)}
+            />
+          ) : null
+        }
       />
+      {!webglFailed && (
+        <MapTools
+          mode={measureMode}
+          onMode={setMeasureMode}
+          onPng={() => void savePng()}
+          pngBusy={pngBusy}
+          top={fit ? 146 : 107}
+        />
+      )}
+      {measureMode && (
+        <MeasureReadout
+          mode={measureMode}
+          text={readout.text}
+          finished={readout.finished}
+          onClose={() => setMeasureMode(null)}
+        />
+      )}
+      {notice && (
+        <p
+          role="alert"
+          className="absolute inset-x-4 bottom-20 z-10 mx-auto max-w-sm rounded-md bg-surface p-3 text-center text-sm shadow"
+        >
+          {notice}
+        </p>
+      )}
       {fit && (
         <button
           type="button"
@@ -358,11 +560,14 @@ function ViewerHeader({
   embed,
   visible,
   onToggle,
+  search,
 }: {
   meta: ViewerMeta;
   embed: boolean;
   visible: Record<string, boolean>;
   onToggle: (layer: ViewerLayer, visible: boolean) => void;
+  /** The search box, under the title; null when the map offers no search. */
+  search: ReactNode;
 }) {
   const id = useId();
   const [descriptionOpen, setDescriptionOpen] = useState(true);
@@ -379,6 +584,7 @@ function ViewerHeader({
       <h1 className={embed ? "truncate text-sm font-semibold" : "text-base font-semibold"}>
         {meta.title}
       </h1>
+      {search}
       {showDescription && (
         <div className="mt-1">
           <button

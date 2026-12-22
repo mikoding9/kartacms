@@ -33,6 +33,7 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     currentBuildId: null,
     featureIdColumn: null,
     timeAttribute: null,
+    searchAttributes: [],
     raster: null,
     defaultStyleId: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),

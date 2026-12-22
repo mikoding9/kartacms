@@ -204,6 +204,15 @@ People with the `write` permission fix and maintain the data of upload layers in
 5. Permissions: "Can edit" per role; Edit history on Layer detail.
 6. The prod smoke test edits an attribute and reads it back from the feature and the tile.
 
+## Milestone 22c: viewer search, measure and PNG
+
+Readers find features and places, measure, and save the view (D-134 to D-136).
+
+1. Layers get searchable text attributes, chosen in Features settings; `GET /pub/maps/{slug}/search` searches them through the map under the reader's access.
+2. `KARTA_GEOCODER_URL` turns on place search, through `GET /pub/geocode`.
+3. The viewer: one search box for features and places, distance and area tools, and Download PNG.
+4. The prod smoke marks an attribute searchable and finds a feature through a map, and not through a map the caller can't read.
+
 ## Milestone 22b: share maps with roles
 
 A map can be shared with roles, so a team opens it with their own accounts (D-133).
