@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RoleJson, UserJson } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
 import { ADMIN, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
-import { UsersPage } from "./UsersPage.tsx";
+import { deliveryFailedMessage, EMAIL_OFF_NOTE, EMAIL_ON_NOTE, UsersPage } from "./UsersPage.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -200,6 +200,102 @@ describe("UsersPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Password reset link for Ada Admin" });
     expect(within(dialog).getByLabelText("Reset link")).toHaveValue(
       "http://localhost:5173/reset-password/xyz",
+    );
+  });
+
+  describe("email (D-120)", () => {
+    const health = (email: boolean) => ({ body: { status: "ok", version: "0.1.0", email } });
+    const RESET = {
+      kind: "reset",
+      url: "http://localhost:5173/reset-password/xyz",
+      expiresAt: "2026-12-22T10:00:00Z",
+    };
+
+    it("says links are emailed when email is on", async () => {
+      renderUsers({ "GET /api/health": health(true) });
+      expect(await screen.findByText(EMAIL_ON_NOTE)).toBeVisible();
+      expect(EMAIL_ON_NOTE).toBe("Invite and reset links are emailed.");
+      expect(screen.queryByText(EMAIL_OFF_NOTE)).not.toBeInTheDocument();
+    });
+
+    it("says to send links yourself when email is off", async () => {
+      renderUsers({ "GET /api/health": health(false) });
+      expect(await screen.findByText(EMAIL_OFF_NOTE)).toBeVisible();
+      expect(EMAIL_OFF_NOTE).toBe("Email is off: copy each link and send it yourself.");
+    });
+
+    it("says where a new invite was emailed, and still shows the link", async () => {
+      renderUsers({
+        "GET /api/health": health(true),
+        "POST /api/users": {
+          status: 201,
+          body: {
+            user: makeUser({ id: "u4", name: "Nia New", email: "nia@example.org" }),
+            link: { ...RESET, kind: "invite", url: "http://localhost:5173/invite/abc" },
+            delivery: { status: "sent", to: "nia@example.org" },
+          },
+        },
+      });
+      await screen.findByText(EMAIL_ON_NOTE);
+      await userEvent.click(screen.getByRole("button", { name: "Add user" }));
+      const dialog = await screen.findByRole("dialog", { name: "Add user" });
+      expect(dialog).toHaveTextContent(/emails them an invite link/);
+      await userEvent.type(within(dialog).getByLabelText("Name"), "Nia New");
+      await userEvent.type(within(dialog).getByLabelText("Email"), "nia@example.org");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add user" }));
+      const linkDialog = await screen.findByRole("dialog", { name: "Invite link for Nia New" });
+      expect(linkDialog).toHaveTextContent("Emailed to nia@example.org.");
+      expect(linkDialog).not.toHaveTextContent(/doesn't send email/);
+      expect(within(linkDialog).getByLabelText("Invite link")).toHaveValue(
+        "http://localhost:5173/invite/abc",
+      );
+    });
+
+    it("says when sending a reset link failed, and shows the link to copy", async () => {
+      renderUsers({
+        "GET /api/health": health(true),
+        "POST /api/users/u1/link": {
+          body: {
+            link: RESET,
+            delivery: { status: "failed", to: "ada@example.org", error: "Connection timed out" },
+          },
+        },
+      });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "New reset link for Ada Admin" }),
+      );
+      const dialog = await screen.findByRole("dialog", {
+        name: "Password reset link for Ada Admin",
+      });
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "Sending the email failed: Connection timed out. Copy the link and send it yourself.",
+      );
+      expect(within(dialog).getByLabelText("Reset link")).toHaveValue(RESET.url);
+    });
+
+    it("keeps today's wording when the server sends no email", async () => {
+      renderUsers({
+        "GET /api/health": health(false),
+        "POST /api/users/u1/link": { body: { link: RESET, delivery: null } },
+      });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "New reset link for Ada Admin" }),
+      );
+      const dialog = await screen.findByRole("dialog", {
+        name: "Password reset link for Ada Admin",
+      });
+      expect(dialog).toHaveTextContent(
+        "Karta doesn't send email: copy the link and send it to them.",
+      );
+      expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("deliveryFailedMessage", () => {
+  it("does not double the full stop", () => {
+    expect(deliveryFailedMessage("550 Mailbox unavailable.")).toBe(
+      "Sending the email failed: 550 Mailbox unavailable. Copy the link and send it yourself.",
     );
   });
 });

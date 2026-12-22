@@ -1,7 +1,7 @@
 /**
  * Access › Users (/access/users, admins: D-082). Admins add users with a name,
- * email and role, and hand over the invite link kartaCMS answers with: there is
- * no email. They change roles, disable and enable users, make new invite or
+ * email and role. kartaCMS answers with an invite link, and emails it when the
+ * server has email set up (D-120); otherwise the admin hands it over. They change roles, disable and enable users, make new invite or
  * reset links, and delete users. The server guards the last admin and the
  * admin's own account; its 409s are shown as they are.
  */
@@ -12,7 +12,15 @@ import { useSWRConfig } from "swr";
 import { formatDateTime } from "../activity/shared.tsx";
 import { accessMessage, ROLES_KEY, USERS_KEY, useRoles, useUsers } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
-import type { InviteLink, RoleJson, UserJson } from "../api/types.ts";
+import { useEmailEnabled } from "../api/health.ts";
+import type {
+  CreatedLink,
+  CreatedUser,
+  InviteLink,
+  MailDelivery,
+  RoleJson,
+  UserJson,
+} from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Card, SelectField } from "../layers/shared.tsx";
@@ -38,12 +46,17 @@ type Action =
   | { kind: "role"; user: UserJson }
   | { kind: "disable"; user: UserJson }
   | { kind: "delete"; user: UserJson }
-  | { kind: "link"; user: UserJson; link: InviteLink };
+  | { kind: "link"; user: UserJson; link: InviteLink; delivery: MailDelivery };
+
+/** The note at the top of the page, from GET /api/health (D-120). */
+export const EMAIL_ON_NOTE = "Invite and reset links are emailed.";
+export const EMAIL_OFF_NOTE = "Email is off: copy each link and send it yourself.";
 
 export function UsersPage() {
   const me = useCurrentUser();
   const { mutate } = useSWRConfig();
   const users = useUsers();
+  const emailEnabled = useEmailEnabled();
   const roles = useRoles();
   const [action, setAction] = useState<Action | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
@@ -66,12 +79,11 @@ export function UsersPage() {
 
   const newLink = (user: UserJson) =>
     run(user, async () => {
-      const result = await api<{ link: InviteLink }>(
-        `/api/users/${encodeURIComponent(user.id)}/link`,
-        { method: "POST" },
-      );
+      const result = await api<CreatedLink>(`/api/users/${encodeURIComponent(user.id)}/link`, {
+        method: "POST",
+      });
       await reload();
-      setAction({ kind: "link", user, link: result.link });
+      setAction({ kind: "link", user, link: result.link, delivery: result.delivery ?? null });
     });
 
   const enable = (user: UserJson) =>
@@ -231,6 +243,11 @@ export function UsersPage() {
           </Button>
         }
       />
+      {emailEnabled !== undefined && (
+        <p className="mb-4 text-sm text-gray-600">
+          {emailEnabled ? EMAIL_ON_NOTE : EMAIL_OFF_NOTE}
+        </p>
+      )}
       {notice && (
         <div className="mb-4">
           <Alert tone={notice.tone}>{notice.text}</Alert>
@@ -240,10 +257,11 @@ export function UsersPage() {
       {action?.kind === "add" && (
         <AddUserDialog
           roles={roles.data?.roles ?? []}
+          emailEnabled={emailEnabled === true}
           onClose={close}
-          onCreated={async (user, link) => {
+          onCreated={async ({ user, link, delivery }) => {
             await reload();
-            setAction({ kind: "link", user, link });
+            setAction({ kind: "link", user, link, delivery: delivery ?? null });
           }}
         />
       )}
@@ -282,7 +300,12 @@ export function UsersPage() {
         />
       )}
       {action?.kind === "link" && (
-        <LinkDialog user={action.user} link={action.link} onClose={close} />
+        <LinkDialog
+          user={action.user}
+          link={action.link}
+          delivery={action.delivery}
+          onClose={close}
+        />
       )}
     </div>
   );
@@ -309,12 +332,14 @@ const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
 function AddUserDialog({
   roles,
+  emailEnabled,
   onClose,
   onCreated,
 }: {
   roles: RoleJson[];
+  emailEnabled: boolean;
   onClose: () => void;
-  onCreated: (user: UserJson, link: InviteLink) => Promise<void>;
+  onCreated: (created: CreatedUser) => Promise<void>;
 }) {
   const firstOther = roles.find((role) => !role.isAdmin) ?? roles[0];
   const [form, setForm] = useState({ name: "", email: "", roleId: firstOther?.id ?? "" });
@@ -335,11 +360,11 @@ function AddUserDialog({
     setBusy(true);
     setError(null);
     try {
-      const result = await api<{ user: UserJson; link: InviteLink }>(USERS_KEY, {
+      const result = await api<CreatedUser>(USERS_KEY, {
         method: "POST",
         body: { name, email, roleId },
       });
-      await onCreated(result.user, result.link);
+      await onCreated(result);
     } catch (caught) {
       setBusy(false);
       if (caught instanceof ApiError && caught.code === "email_taken") {
@@ -355,7 +380,11 @@ function AddUserDialog({
       open
       onOpenChange={(open) => !open && !busy && onClose()}
       title="Add user"
-      description={`${APP_NAME} answers with an invite link for you to send. The user sets their own password on it.`}
+      description={
+        emailEnabled
+          ? `${APP_NAME} emails them an invite link and shows it to you too. The user sets their own password on it.`
+          : `${APP_NAME} answers with an invite link for you to send. The user sets their own password on it.`
+      }
       submitLabel="Add user"
       busy={busy}
       onSubmit={() => void submit()}
@@ -557,13 +586,21 @@ function DeleteDialog({
   );
 }
 
+/** "Sending the email failed: <error>." without a doubled full stop. */
+export function deliveryFailedMessage(error: string): string {
+  const reason = error.trim().replace(/[.\s]+$/, "");
+  return `Sending the email failed: ${reason || "unknown error"}. Copy the link and send it yourself.`;
+}
+
 function LinkDialog({
   user,
   link,
+  delivery,
   onClose,
 }: {
   user: UserJson;
   link: InviteLink;
+  delivery: MailDelivery;
   onClose: () => void;
 }) {
   const invite = link.kind === "invite";
@@ -576,9 +613,16 @@ function LinkDialog({
             {invite ? `Invite link for ${user.name}` : `Password reset link for ${user.name}`}
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-gray-600">
-            {APP_NAME} doesn't send email: copy the link and send it to them.
+            {delivery === null
+              ? `${APP_NAME} doesn't send email: copy the link and send it to them.`
+              : delivery.status === "sent"
+                ? `Emailed to ${delivery.to}.`
+                : `The email to ${delivery.to} was not sent.`}
           </Dialog.Description>
           <div className="mt-4 space-y-3">
+            {delivery?.status === "failed" && (
+              <Alert>{deliveryFailedMessage(delivery.error)}</Alert>
+            )}
             <CopyField
               label={invite ? "Invite link" : "Reset link"}
               value={link.url}

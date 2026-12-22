@@ -3,6 +3,8 @@ import { z } from "zod";
 import { MIN_PASSWORD_LENGTH } from "../auth/auth.js";
 import { type AuthEnv, adminOnly } from "../auth/guard.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import { type ClientAddress, connectionAddress } from "../net/client-address.js";
+import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import type { UserService } from "../users/service.js";
@@ -31,6 +33,10 @@ const PasswordBody = z.strictObject({
   password: z.string().min(MIN_PASSWORD_LENGTH).max(MAX_PASSWORD_LENGTH),
 });
 
+const ResetRequestBody = z.strictObject({
+  email: z.string().trim().toLowerCase().max(320).pipe(z.email()),
+});
+
 async function parse<T>(schema: z.ZodType<T>, c: { req: { json(): Promise<unknown> } }) {
   const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
   if (!parsed.success) throw new ApiError(400, "invalid_body", z.prettifyError(parsed.error));
@@ -57,7 +63,7 @@ export function userRoutes(users: UserService): Hono<AuthEnv> {
   });
 
   routes.post("/users/:id/link", async (c) =>
-    c.json({ link: await users.createLink(c.req.param("id"), c.var.user.id) }),
+    c.json(await users.createLink(c.req.param("id"), c.var.user.id)),
   );
 
   routes.delete("/users/:id", async (c) => {
@@ -100,6 +106,63 @@ export function invitationRoutes(users: UserService): Hono {
     const body = await parse(PasswordBody, c);
     await users.acceptInvitation(c.req.param("token"), body.password);
     return c.body(null, 204);
+  });
+
+  return routes;
+}
+
+export interface PasswordResetOptions {
+  /** Email is on (D-120); off, the route answers 404 email_off. */
+  email: boolean;
+  /** D-121; without them nothing is limited (tests). */
+  limits?: RateLimits | undefined;
+  clientAddress?: ClientAddress | undefined;
+  log?: ((message: string) => void) | undefined;
+}
+
+/** "ad***@example.org": enough to find a log line, not the address. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at < 0) return "***";
+  return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
+}
+
+/**
+ * Forgot password (D-120): an open route. The answer is the same 202 for any
+ * address, and the work (a link, its email) happens after the answer, so
+ * neither the body nor the timing says whether the address has an account.
+ */
+export function passwordResetRoutes(users: UserService, options: PasswordResetOptions): Hono {
+  const routes = new Hono();
+  routes.onError(apiErrorResponse);
+  const addressOf = options.clientAddress ?? connectionAddress;
+  const log = options.log ?? ((message: string) => console.error(`[karta-app] ${message}`));
+
+  routes.post("/password-resets", async (c) => {
+    if (!options.email) {
+      throw new ApiError(404, "email_off", "Email is not set up on this server.");
+    }
+    const byAddress = options.limits?.resetsByAddress.hit(addressOf(c));
+    if (byAddress && !byAddress.ok) return rateLimited(c, byAddress.retryAfterSeconds);
+    const { email } = await parse(ResetRequestBody, c);
+    // Over the per-email limit: the same answer, and nothing is sent.
+    const byEmail = options.limits?.resetsByEmail.hit(email) ?? { ok: true };
+    if (byEmail.ok) {
+      setImmediate(() => {
+        users.requestPasswordReset(email).then(
+          (delivery) => {
+            if (delivery?.status === "failed") {
+              log(`Forgot password: the email to ${maskEmail(email)} failed: ${delivery.error}`);
+            }
+          },
+          (error: unknown) => {
+            const reason = error instanceof Error ? error.message : String(error);
+            log(`Forgot password for ${maskEmail(email)} failed: ${reason}`);
+          },
+        );
+      });
+    }
+    return c.json({ status: "accepted" as const }, 202);
   });
 
   return routes;
@@ -154,6 +217,30 @@ const LinkSchema = z.strictObject({
   }),
   expiresAt: Timestamp.meta({ description: "Seven days for an invite, one day for a reset." }),
 });
+
+/** What happened to the link's email (`Delivery`, D-120). */
+const DeliverySchema = named(
+  "Delivery",
+  "Whether the link was emailed to the user (D-120). `null` when email is off on this server. A failed send leaves the link valid: copy it and send it yourself.",
+  z
+    .discriminatedUnion("status", [
+      z.strictObject({ status: z.literal("sent"), to: z.string() }),
+      z.strictObject({
+        status: z.literal("failed"),
+        to: z.string(),
+        error: z.string().meta({
+          description: 'A short reason, e.g. "Connection timed out" or the mail server\'s answer.',
+        }),
+      }),
+    ])
+    .nullable(),
+);
+
+const rateLimitedDoc: ErrorDoc = {
+  status: 429,
+  code: "rate_limited",
+  when: "More than 10 requests in an hour from one address. `Retry-After` gives the seconds to wait.",
+};
 
 const userNotFound: ErrorDoc = { status: 404, code: "user_not_found", when: "No such user." };
 const cannotChangeSelf: ErrorDoc = {
@@ -242,6 +329,28 @@ export const userDocs: RouteDoc[] = [
     errors: [invalidLink],
   },
   {
+    method: "post",
+    path: "/password-resets",
+    operationId: "requestPasswordReset",
+    tag: "Account",
+    summary: "Forgot password",
+    description:
+      "Asks for a link to set a new password, sent by email. Needs no session. The answer is the same whether or not the address belongs to a user, and the email goes out after it. Only an active user gets one: a reset link (one day) if they have a password, otherwise an invite link (seven days); their earlier unused links stop working. At most three emails an hour go to one address; beyond that the answer is the same and nothing is sent.",
+    auth: "public",
+    body: ResetRequestBody,
+    bodyExamples: { "Forgot password": { email: "ada@example.org" } },
+    responses: {
+      202: {
+        description: "Accepted. If an active user has this email, a link is on its way.",
+        schema: z.strictObject({ status: z.literal("accepted") }),
+      },
+    },
+    errors: [
+      { status: 404, code: "email_off", when: "Email is not set up on this server." },
+      rateLimitedDoc,
+    ],
+  },
+  {
     method: "get",
     path: "/users",
     operationId: "listUsers",
@@ -262,13 +371,13 @@ export const userDocs: RouteDoc[] = [
     tag: "Users",
     summary: "Add a user",
     description:
-      "Adds an active user with no password, and makes an invite link, valid for seven days, to hand over. There is no email: the admin passes the link on. The email is stored in lower case.",
+      "Adds an active user with no password, and makes an invite link, valid for seven days. With email on (D-120), the link is emailed to the user once it is stored; `delivery` says whether that worked. The link is always returned, so the admin can pass it on. The email is stored in lower case.",
     auth: "admin",
     body: CreateBody,
     responses: {
       201: {
-        description: "The user and their invite link.",
-        schema: z.strictObject({ user: UserSchema, link: LinkSchema }),
+        description: "The user, their invite link and the email's delivery.",
+        schema: z.strictObject({ user: UserSchema, link: LinkSchema, delivery: DeliverySchema }),
       },
     },
     errors: [
@@ -299,11 +408,14 @@ export const userDocs: RouteDoc[] = [
     tag: "Users",
     summary: "Make an invite or reset link",
     description:
-      "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working.",
+      "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working. With email on (D-120), the link is also emailed; `delivery` says whether that worked.",
     auth: "admin",
     params: { id: "The user's id." },
     responses: {
-      200: { description: "The link.", schema: z.strictObject({ link: LinkSchema }) },
+      200: {
+        description: "The link and the email's delivery.",
+        schema: z.strictObject({ link: LinkSchema, delivery: DeliverySchema }),
+      },
     },
     errors: [
       userNotFound,

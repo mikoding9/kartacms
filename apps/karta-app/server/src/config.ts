@@ -67,6 +67,17 @@ export interface Config {
   proxy: ProxySettings;
   /** Exports (D-100). The worker reads the timeout and its own concurrency. */
   exports: ExportSettings;
+  /** Outgoing email (D-120); undefined: email is off. */
+  mail: MailSettings | undefined;
+  /** The client address is the last X-Forwarded-For entry (D-121): only behind a proxy. */
+  trustProxy: boolean;
+}
+
+export interface MailSettings {
+  /** smtp:// or smtps://, user and password in the URL. Never log it: see redactSmtpUrl. */
+  smtpUrl: string;
+  /** An address, or `Name <address>`. */
+  from: string;
 }
 
 export interface ExportSettings {
@@ -125,6 +136,50 @@ const secretsKey = z
       return z.NEVER;
     }
   });
+
+/** Empty counts as unset: Compose passes `${KARTA_SMTP_URL:-}`. */
+const emptyAsUnset = (v: string | undefined) =>
+  v === undefined || v.trim() === "" ? undefined : v;
+
+/**
+ * An smtp:// or smtps:// URL with a host. The messages never quote the value:
+ * it holds the mail server's password.
+ */
+const smtpUrl = z
+  .string()
+  .optional()
+  .transform(emptyAsUnset)
+  .refine(
+    (v) => {
+      if (v === undefined) return true;
+      if (!URL.canParse(v)) return false;
+      const url = new URL(v);
+      return (url.protocol === "smtp:" || url.protocol === "smtps:") && url.hostname !== "";
+    },
+    {
+      message:
+        "must be an smtp:// or smtps:// URL with a host, e.g. smtp://user:password@mail.example.org:587 (user and password URL-encoded)",
+    },
+  );
+
+/** `address` or `Name <address>`. */
+const MAIL_FROM = /^(?:[^<>]*\S\s*<[^\s<>@]+@[^\s<>@]+>|[^\s<>@]+@[^\s<>@]+)$/;
+
+const mailFrom = z
+  .string()
+  .optional()
+  .transform(emptyAsUnset)
+  .refine((v) => v === undefined || MAIL_FROM.test(v.trim()), {
+    message: 'must be an address or "Name <address>", e.g. "Karta <karta@example.org>"',
+  });
+
+/** The SMTP URL without its password, for logs and messages. */
+export function redactSmtpUrl(value: string): string {
+  if (!URL.canParse(value)) return "(an invalid URL)";
+  const url = new URL(value);
+  if (url.password) url.password = "***";
+  return url.toString();
+}
 
 const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
 
@@ -251,6 +306,11 @@ const EnvSchema = z
       .max(2 ** 50)
       .default(2 * 1024 ** 3),
     KARTA_EXPORT_TIMEOUT_SECONDS: z.coerce.number().int().min(10).max(86_400).default(3600),
+    // Email (D-120): both or neither.
+    KARTA_SMTP_URL: smtpUrl,
+    KARTA_MAIL_FROM: mailFrom,
+    // Only behind a proxy that sets X-Forwarded-For (D-121).
+    KARTA_TRUST_PROXY: bool.default(false),
   })
   .refine((e) => e.KARTA_EXPORT_TTL_HOURS * 3600 >= e.KARTA_SIGNED_URL_TTL_SECONDS, {
     message: "must not be shorter than KARTA_SIGNED_URL_TTL_SECONDS (D-100)",
@@ -267,6 +327,10 @@ const EnvSchema = z
   .refine((e) => (e.KARTA_ADMIN_EMAIL === undefined) === (e.KARTA_ADMIN_PASSWORD === undefined), {
     message: "set both KARTA_ADMIN_EMAIL and KARTA_ADMIN_PASSWORD, or neither",
     path: ["KARTA_ADMIN_PASSWORD"],
+  })
+  .refine((e) => (e.KARTA_SMTP_URL === undefined) === (e.KARTA_MAIL_FROM === undefined), {
+    message: "set both KARTA_SMTP_URL and KARTA_MAIL_FROM to send email, or neither (D-120)",
+    path: ["KARTA_MAIL_FROM"],
   });
 
 /** Reads the configuration from the environment; throws one error listing every problem. */
@@ -340,5 +404,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       maxBytes: e.KARTA_EXPORT_MAX_BYTES,
       timeoutSeconds: e.KARTA_EXPORT_TIMEOUT_SECONDS,
     },
+    mail:
+      e.KARTA_SMTP_URL && e.KARTA_MAIL_FROM
+        ? { smtpUrl: e.KARTA_SMTP_URL, from: e.KARTA_MAIL_FROM.trim() }
+        : undefined,
+    trustProxy: e.KARTA_TRUST_PROXY,
   };
 }

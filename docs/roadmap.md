@@ -170,6 +170,17 @@ Spreadsheets with coordinates and KML or KMZ files from Google Earth become laye
 3. Admin panel: the new extensions, a hint for CSV columns, and the coordinate-system choice, for a new upload and for a replace.
 4. Worker ingest tests and the prod smoke test cover a CSV and a KML upload.
 
+## Milestone 18: email for invites, resets and forgotten passwords
+
+With a mail server configured, Karta emails invite and reset links and users can reset a forgotten password themselves; without one, nothing changes (D-120, D-121).
+
+1. `KARTA_SMTP_URL` and `KARTA_MAIL_FROM`; the mail module; `/api/health` says whether email is on.
+2. Invites and reset links are emailed after commit; the admin still gets the link and sees the delivery.
+3. `POST /api/password-resets`, with the same answer for every address.
+4. The client address (`KARTA_TRUST_PROXY`) and in-process rate limits on sign-in, the auth endpoints and forgot password; better-auth's limiter off.
+5. Admin panel: "Forgot password?" on the sign-in page when email is on, and the delivery on the Users page.
+6. Mailpit in the Compose `dev` profile; the prod smoke test runs against a stub SMTP server.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

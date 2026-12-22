@@ -13,6 +13,7 @@ import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
 import { createApiKeyService } from "../keys/service.js";
+import type { Mailer, MailMessage } from "../mail/mailer.js";
 import { createMapService } from "../maps/service.js";
 import { createLayerRegistry, type Layer } from "../registry/layers.js";
 import { createRoleService } from "../roles/service.js";
@@ -712,6 +713,141 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       expect((await call(ned.cookie, "POST", `/api-keys/${key.id}/revoke`)).status).toBe(404);
       const revoked = await call(max.cookie, "POST", `/api-keys/${key.id}/revoke`);
       expect((await json(revoked)).key.status).toBe("revoked");
+    });
+  });
+
+  describe("email (D-120)", () => {
+    /** A mailer that records, or fails while `failing` is set. */
+    const sent: MailMessage[] = [];
+    let failing: string | undefined;
+    const mailer: Mailer = {
+      async send(message) {
+        if (failing) throw new Error(failing);
+        sent.push(message);
+      },
+    };
+    let mailing: UserService;
+    beforeAll(() => {
+      mailing = createUserService(db, {
+        publicAppUrl: APP,
+        hashPassword: async (password) => (await auth.$context).password.hash(password),
+        mailer,
+      });
+    });
+    const last = () => sent.at(-1) as MailMessage;
+    const linkIsUsable = async (link: LinkJson) =>
+      (await call(undefined, "GET", `/invitations/${tokenOf(link)}`)).status === 200;
+
+    it("off: links come back with delivery null, and forgot password is 404", async () => {
+      const created = await json(
+        await asAdmin("POST", "/users", {
+          name: "Mail Eve",
+          email: "mail-eve@example.test",
+          roleId: viewerRoleId,
+        }),
+      );
+      expectDocumented("createUser", 201, created);
+      expect(created.delivery).toBeNull();
+      const link = await json(await asAdmin("POST", `/users/${created.user.id}/link`));
+      expect(link.delivery).toBeNull();
+      const forgot = await call(undefined, "POST", "/password-resets", {
+        email: "mail-eve@example.test",
+      });
+      expect(forgot.status).toBe(404);
+      expect((await json(forgot)).error).toBe("email_off");
+    });
+
+    it("on: emails the invite and the reset, and still returns the link", async () => {
+      const { user, link, delivery } = await mailing.create(
+        { name: "Mail Fay", email: "Mail-Fay@Example.test", roleId: viewerRoleId },
+        adminId,
+      );
+      expect(delivery).toEqual({ status: "sent", to: "mail-fay@example.test" });
+      expect(last().to).toBe("mail-fay@example.test");
+      expect(last().subject).toBe("You're invited to Karta");
+      expect(last().text).toContain(link.url);
+      expect(last().text).toContain("invited you to Karta"); // The admin's name comes first.
+      expect(await linkIsUsable(link)).toBe(true);
+
+      // With a password, the next link is a reset.
+      const pw = { password: "fay's long password" };
+      expect((await call(undefined, "POST", `/invitations/${tokenOf(link)}`, pw)).status).toBe(204);
+      const reset = await mailing.createLink(user.id, adminId);
+      expect(reset.link.kind).toBe("reset");
+      expect(reset.delivery).toEqual({ status: "sent", to: "mail-fay@example.test" });
+      expect(last().subject).toBe("Reset your Karta password");
+      expect(last().text).toContain(reset.link.url);
+    });
+
+    it("on, failing: the link is returned and works; the delivery says why", async () => {
+      failing = "Connection timed out";
+      try {
+        const { user, link, delivery } = await mailing.create(
+          { name: "Mail Gus", email: "mail-gus@example.test", roleId: viewerRoleId },
+          adminId,
+        );
+        expect(delivery).toEqual({
+          status: "failed",
+          to: "mail-gus@example.test",
+          error: "Connection timed out",
+        });
+        expect(await linkIsUsable(link)).toBe(true);
+        const again = await mailing.createLink(user.id, adminId);
+        expect(again.delivery?.status).toBe("failed");
+        expect(await linkIsUsable(again.link)).toBe(true);
+      } finally {
+        failing = undefined;
+      }
+    });
+
+    it("forgot password: a reset or an invite for an active user, nothing otherwise", async () => {
+      const hal = await invite("Mail Hal", "mail-hal@example.test");
+      const old = await json(await asAdmin("POST", `/users/${hal.user.id}/link`));
+      const before = sent.length;
+
+      // Known, active, with a password: a reset link; the earlier one stops working.
+      expect(await mailing.requestPasswordReset("MAIL-HAL@example.test")).toEqual({
+        status: "sent",
+        to: "mail-hal@example.test",
+      });
+      expect(sent).toHaveLength(before + 1);
+      expect(last().subject).toBe("Reset your Karta password");
+      const url = last().text.match(/http\S+/)?.[0] ?? "";
+      expect(url).toMatch(new RegExp(`^${APP}/reset-password/`));
+      expect(await linkIsUsable(old.link)).toBe(false);
+      const { rows } = await testDb.query(
+        "karta_app",
+        "select kind, created_by from karta.invitations where user_id = $1 and used_at is null",
+        [hal.user.id],
+      );
+      expect(rows).toEqual([{ kind: "reset", created_by: null }]);
+      // The link sets the password.
+      const set = await call(undefined, "POST", `/invitations/${url.split("/").at(-1)}`, {
+        password: "hal's brand new password",
+      });
+      expect(set.status).toBe(204);
+      expect((await signIn("mail-hal@example.test", "hal's brand new password")).status).toBe(200);
+
+      // Known, active, no password yet: an invite link.
+      const ivy = await json(
+        await asAdmin("POST", "/users", {
+          name: "Mail Ivy",
+          email: "mail-ivy@example.test",
+          roleId: viewerRoleId,
+        }),
+      );
+      await mailing.requestPasswordReset("mail-ivy@example.test");
+      expect(last().to).toBe("mail-ivy@example.test");
+      expect(last().subject).toBe("You're invited to Karta");
+      expect(last().text).toMatch(new RegExp(`${APP}/invite/`));
+      expect(await linkIsUsable(ivy.link)).toBe(false);
+
+      // Unknown, and disabled: nothing.
+      const count = sent.length;
+      expect(await mailing.requestPasswordReset("nobody@example.test")).toBeNull();
+      await asAdmin("PATCH", `/users/${ivy.user.id}`, { status: "disabled" });
+      expect(await mailing.requestPasswordReset("mail-ivy@example.test")).toBeNull();
+      expect(sent).toHaveLength(count);
     });
   });
 });

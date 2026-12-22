@@ -794,6 +794,33 @@ export interface InviteLink {
   expiresAt: string;
 }
 
+/**
+ * What happened to the email with a new link (D-120): `null` when email is off
+ * on the server; the link is in the answer either way.
+ */
+export type MailDelivery =
+  { status: "sent"; to: string } | { status: "failed"; to: string; error: string } | null;
+
+/** POST /api/users */
+export interface CreatedUser {
+  user: UserJson;
+  link: InviteLink;
+  delivery: MailDelivery;
+}
+
+/** POST /api/users/:id/link */
+export interface CreatedLink {
+  link: InviteLink;
+  delivery: MailDelivery;
+}
+
+/** GET /api/health: open, no session needed. `email` is true when the server sends email (D-120). */
+export interface HealthJson {
+  status: string;
+  version: string;
+  email: boolean;
+}
+
 /** GET /api/invitations/:token */
 export interface InvitationInfo {
   kind: "invite" | "reset";

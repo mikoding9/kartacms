@@ -11,6 +11,8 @@ import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
 import { unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
+import { type ClientAddress, connectionAddress } from "../net/client-address.js";
+import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
@@ -34,7 +36,7 @@ import { roleRoutes } from "./roles.js";
 import { styleRoutes } from "./styles.js";
 import { keyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
 import { uploadRoutes } from "./uploads.js";
-import { invitationRoutes, meRoutes, userRoutes } from "./users.js";
+import { invitationRoutes, meRoutes, passwordResetRoutes, userRoutes } from "./users.js";
 
 export interface ApiDeps {
   /** better-auth's request handler, mounted on /api/auth/*. */
@@ -77,6 +79,17 @@ export interface ApiDeps {
   remote?: RemoteService | undefined;
   /** The clock for token expiries; tests set it. */
   now?: (() => Date) | undefined;
+  /** Email is on (D-120): health says so, and forgot password works. Off by default. */
+  email?: boolean | undefined;
+  /**
+   * Rate limits on sign-in, the auth endpoints and forgot password (D-121).
+   * main.ts always passes them; tests that sign in often leave them out.
+   */
+  rateLimits?: RateLimits | undefined;
+  /** The client address the limits key on; the connection's by default (D-121). */
+  clientAddress?: ClientAddress | undefined;
+  /** For work done after the answer, such as forgot password's email. */
+  log?: ((message: string) => void) | undefined;
 }
 
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
@@ -86,9 +99,20 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.onError(apiErrorResponse);
 
   // Open routes, registered before the guards.
-  api.get("/health", (c) => c.json({ status: "ok", version: VERSION }));
+  api.get("/health", (c) => c.json({ status: "ok", version: VERSION, email: deps.email === true }));
   // The admin API's OpenAPI document is public (D-108).
   api.get("/openapi.json", (c) => c.json(groupDocument(API_GROUP, deps.publicAppUrl)));
+  // better-auth's own limiter is off; this one keys on the address rule of D-121.
+  const limits = deps.rateLimits;
+  const addressOf = deps.clientAddress ?? connectionAddress;
+  if (limits) {
+    api.post("/auth/*", async (c, next) => {
+      const limiter = /\/auth\/sign-in(\/|$)/.test(c.req.path) ? limits.signIn : limits.auth;
+      const decision = limiter.hit(addressOf(c));
+      if (!decision.ok) return rateLimited(c, decision.retryAfterSeconds);
+      await next();
+    });
+  }
   api.on(["GET", "POST"], "/auth/*", (c) => deps.authHandler(c.req.raw));
   // The tile-token exchange with an API key needs no session: with
   // `Authorization: Bearer karta_…` the key decides; without one, the request
@@ -96,6 +120,16 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.post("/tile-tokens", keyTileTokens(deps.tokens, deps.apiKeys, deps.now));
   // Invite and reset links: the user has no session yet (D-082).
   api.route("/", invitationRoutes(deps.users));
+  // Forgot password (D-120): no session either.
+  api.route(
+    "/",
+    passwordResetRoutes(deps.users, {
+      email: deps.email === true,
+      limits,
+      clientAddress: addressOf,
+      log: deps.log,
+    }),
+  );
 
   // Everything below needs a signed-in user; who may change what is in guardApi (D-085).
   api.use("*", requireUser(deps.resolveUser));

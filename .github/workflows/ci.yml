@@ -211,14 +211,16 @@ jobs:
           grep -qE '^HATCHET_CLIENT_TOKEN=.+' .env
       # Remote layers (M10): the smoke test starts a stub tile server on the
       # runner, which karta-app reaches through the Compose network's gateway.
-      # Only that address is allowed (D-094), and the secrets key is fresh.
-      - name: Allow the stub upstream and set a secrets key
+      # Only that address is allowed (D-094), and the secrets key is fresh. Email goes to
+      # the smoke test's stub SMTP server on the same address (D-120).
+      - name: Allow the stub upstream, set a secrets key and the stub mail server
         run: |
           gateway="$(docker network inspect kartacms_default -f '{{(index .IPAM.Config 0).Gateway}}')"
           test -n "$gateway"
           key="$(openssl rand -base64 32)"
           echo "::add-mask::$key"
           printf 'KARTA_SECRETS_KEY=%s\nKARTA_PROXY_ALLOW_PRIVATE=%s/32\n' "$key" "$gateway" >> .env
+          printf 'KARTA_SMTP_URL=smtp://%s:2525\nKARTA_MAIL_FROM="Karta CI <karta@example.test>"\n' "$gateway" >> .env
           echo "SMOKE_REMOTE_HOST=$gateway" >> "$GITHUB_ENV"
       - name: Build and start karta-app, the worker and Caddy (with PostgreSQL and RustFS)
         run: docker compose --profile prod up -d --build --wait karta-app karta-worker caddy
@@ -241,8 +243,10 @@ jobs:
         env:
           SMOKE_TABLE: public.ci_points
           SMOKE_UPLOAD: both
-          # The stub listens on all addresses so the container can reach it.
+          # The stubs listen on all addresses so the container can reach them.
           SMOKE_REMOTE_BIND: 0.0.0.0
+          SMOKE_SMTP_PORT: "2525"
+          SMOKE_SMTP_BIND: 0.0.0.0
       - name: Logs
         if: failure()
         run: docker compose --profile prod logs --no-color karta-app karta-worker hatchet-lite caddy rustfs postgres
