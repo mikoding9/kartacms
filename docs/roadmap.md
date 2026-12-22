@@ -193,13 +193,24 @@ Visitors find what an organisation publishes at `/explore`, and search engines c
 6. Admin panel: keywords and contact, Settings › Catalogue.
 7. The prod smoke test lists the smoke test's public map.
 
+## Milestone 20: feature editing
+
+People with the `write` permission fix and maintain the data of upload layers in the panel (D-125 to D-129).
+
+1. The `write` action, `karta.feature_edits`, and the worker's grants on the tables it creates.
+2. Write routes on the item API, with conflict checks, row rules on the new values, and geometry checks.
+3. A saved edit bumps the revision; a published layer is rebuilt.
+4. Data tab: a feature form, an edit mode on the map with terra-draw, and real geometry for the selected row.
+5. Permissions: "Can edit" per role; Edit history on Layer detail.
+6. The prod smoke test edits an attribute and reads it back from the feature and the tile.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
 
 ## After version 1
 
-- Geometry editing in the browser, and writing to user tables (granted per table by the database owner).
+- Writing to registered user tables, where the database owner grants it per table.
 - OAuth/OIDC login.
 - SLD import and export.
 - Uploaded fonts together with vector basemaps (a glyph endpoint that falls back to the basemap provider).

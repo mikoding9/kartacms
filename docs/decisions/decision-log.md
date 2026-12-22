@@ -1044,3 +1044,46 @@ Reason: lists without pictures look empty, and a browser that has just drawn the
 - The text uses `PRODUCT_NAME` where a search engine reader needs it (D-114).
 
 Reason: a catalogue nobody can find through a search engine does half its job, and link previews in chat apps need the same tags.
+
+## Decisions from the Milestone 20 plan
+
+<a id="d-125"></a>
+**D-125. Users with the `write` permission edit the features of upload layers: attributes, geometry, add and delete. Partly supersedes [D-051](#d-051) and [D-087](#d-087); completes [D-083](#d-083).**
+- **Which layers:** vector layers whose table Karta owns in the data schema (from an upload, [D-048](#d-048)) and that have a feature id. Live, cached and published layers alike. Registered PostGIS tables stay read-only: writing to a user's table would need the database owner's grant (rule 1), and that is a later milestone. Refused with `409 replace_active` while a replace of the layer is queued or running, since the replace would discard the edit.
+- **Who:** admins always. A role gets `write` per layer, beside `read` and `export`; like export ([D-099](#d-099)), it needs `read` and uses the read permission's row rule. A role can then change only rows its rule lets it read, and an insert or update whose new values leave the rule is refused with `403 out_of_scope`, checked in the same transaction (like `WITH CHECK`). The seeded Viewer role has no write. An API key never writes.
+- **API:** `GET`, `PATCH` and `DELETE /api/layers/:id/items/:fid` and `POST /api/layers/:id/items`, on the item API ([D-090](#d-090)). Geometry is GeoJSON in WGS84; the server transforms it to the column's SRID, makes it multi when the column is, and refuses a wrong geometry family, a wrong dimension or an invalid geometry (`400 invalid_geometry` with PostGIS's reason). Values are checked against the column types by PostgreSQL itself (`400 invalid_value`, naming the attribute). The feature id column is never written; a new row gets it from the table's default. One statement per change, identifiers quoted, values bound. OGC API Features stays read-only (no OGC Transactions).
+- **Conflicts:** each item carries an `etag`, a hash of the whole row computed in SQL (no column is added). `PATCH` and `DELETE` require `If-Match`; the change is made only when the row still has that hash, otherwise `412 edit_conflict` with the row as it is now (or null when it is gone or out of scope).
+
+Reason: correcting data where people look at it is the most asked-for feature after publishing. Tables Karta owns can be written without touching rule 1, and the existing row rules give organisations per-area editing for free.
+
+<a id="d-126"></a>
+**D-126. A saved edit bumps the layer revision. Amends rule 4 and [D-051](#d-051); reuses [D-118](#d-118).**
+- **Four things bump `layers.revision`**, in the same transaction as the change: a re-ingest, a change to layer configuration that alters tile contents, the refresh action, and a saved feature edit. The catalog NOTIFY goes in the same transaction.
+- **Cached:** the bump makes old tiles unreachable, and a `stale` purge is recorded as for refresh. **Published:** a `vector_tile_build` at the current build's maximum zoom is recorded and enqueued after commit, unless one is already queued and not yet running, so a burst of edits makes at most one waiting build. The old build serves until the new one swaps in, and the panel says so. **Live:** nothing more.
+- No per-tile purge: finding the tiles an edit touches at every zoom is easy to get wrong, and a bump is always correct.
+
+Reason: rule 4 makes every cache key carry the revision, so a bump is the one change that can never serve a stale tile.
+
+<a id="d-127"></a>
+**D-127. The app may insert, update and delete rows in tables the worker creates; it still never changes their structure. Amends [D-050](#d-050) and rule 14.**
+- When the worker creates a table in the data schema, it grants `SELECT, INSERT, UPDATE, DELETE` on it, and `USAGE` on its id sequence, to `karta_app`, in the ingest transaction, only if the role exists.
+- At start, the worker grants the same on every table and sequence it owns in the data schema, so tables made before this milestone become editable. It is idempotent and skipped when `karta_app` does not exist.
+- The Compose init script's default privileges grant the same. `karta_app` never gets DDL, so only the worker creates, alters or drops tables.
+
+Reason: the worker owns these tables, so only it can grant on them; a migration runs as the owner role and cannot.
+
+<a id="d-128"></a>
+**D-128. Every saved edit is logged in `karta.feature_edits`, which admins read.**
+- One row per edit, in the same transaction: layer, feature id (as text), `insert`, `update` or `delete`, the user, the time, and the feature before and after as GeoJSON in WGS84. Deleting a layer deletes its log; deleting a user keeps their edits with no user.
+- `GET /api/layers/:id/edits` (admins), newest first, paged by cursor. Layer detail shows it as Edit history. No automatic pruning in this milestone.
+
+Reason: once several people edit, the first question is who changed what and when.
+
+<a id="d-129"></a>
+**D-129. Editing in the panel happens on the Data tab, with terra-draw for geometry.**
+- The Data tab's table opens a feature form (attributes by type) to edit or delete a row; the map beside it gets an edit mode that draws new points, lines or polygons (the layer's geometry family) and reshapes the selected feature's geometry. Saving sends one request and reports a conflict, an out-of-scope value or an invalid geometry in the form.
+- Selecting a row draws its real geometry, not its bounding box.
+- terra-draw, with its MapLibre adapter, is a new dependency of the web package: it is maintained and supports MapLibre directly; `maplibre-gl-draw` is a fork of an old Mapbox plugin. It loads only when edit mode opens.
+- Layer detail tells a non-live layer's editor when the change shows: at once (live), on the next tile request (cached), or after the rebuild (published).
+
+Reason: one place to find and fix a row, with the table and the map side by side, keeps editing out of the other tabs.

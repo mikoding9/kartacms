@@ -50,7 +50,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
    - API keys on the tile path are resolved through a cache of key hash → grants.
    - Admin sessions never go on the tile path.
 3. **Permissions become SQL filters.** Row rules are compiled into the query in the data service and tile engine, not checked row by row in middleware. Row rules exist in live mode only (rule 12).
-4. **Every cache key includes the layer revision.** Exactly three things bump `layers.revision`, in the same transaction as the change: a re-ingest, a change to layer configuration that alters tile contents, and the refresh action (D-051). Purging only reclaims space; it is never needed for correctness. Edits made outside kartaCMS must still reach clients (D-042):
+4. **Every cache key includes the layer revision.** Exactly four things bump `layers.revision`, in the same transaction as the change: a re-ingest, a change to layer configuration that alters tile contents, the refresh action (D-051), and a saved feature edit (D-126). Purging only reclaims space; it is never needed for correctness. Edits made outside kartaCMS must still reach clients (D-042):
    - Live and cached ETags are a hash of the tile bytes, never the revision.
    - Cached tiles are rebuilt once they are older than the layer's maximum age.
 5. **Storage is endpoint + bucket + prefix + credentials, all from the environment.** Every object key is relative to the prefix. Never assume the bucket root, and never manage bucket-level settings (CORS, lifecycle) from the app.
@@ -72,13 +72,13 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 13. **The proxy for remote layers must refuse internal and private addresses**, limit redirects, and enforce timeouts and size limits. Only the operator can allow named internal hosts, through `KARTA_PROXY_ALLOW_PRIVATE`; cloud metadata addresses stay refused (D-094). The proxy builds every upstream request itself from the tile coordinates (D-092). Secrets are stored encrypted and never returned by the API. Only admins can create or edit a proxied remote layer.
 14. **kartaCMS never needs superuser at runtime** (D-047).
     - It connects as separate non-superuser roles where the deployment provides them: `karta_owner` for migrations, `karta_app`, `karta_worker`.
-    - Only the worker may create tables, and only in `karta_data`. It also writes the catalog rows for what it produces (layers, starting styles, uploads, builds), in the same transaction that completes the job (D-049).
+    - Only the worker may create tables, and only in `karta_data`. `karta_app` may insert, update and delete rows in them, for feature editing, and never changes their structure (D-127). It also writes the catalog rows for what it produces (layers, starting styles, uploads, builds), in the same transaction that completes the job (D-049).
     - `statement_timeout` is set per connection from configuration, never with `ALTER ROLE`. Grants to the named roles run only if the role exists (D-050).
     - Table, schema and column names from introspection are always quoted as identifiers, never interpolated into SQL as text.
 
 ## Out of scope for version 1
 
-Geometry editing in the browser, writing to user tables (the data service is read-only), serving WMS or WMTS, server-rendered map images, tiles in grids other than Web Mercator, multi-tenancy, a Helm chart, OAuth/OIDC login, SLD import and export.
+Writing to registered user tables (editing covers only the tables Karta owns in `karta_data`, D-125), serving WMS or WMTS, server-rendered map images, tiles in grids other than Web Mercator, multi-tenancy, a Helm chart, OAuth/OIDC login, SLD import and export.
 
 ## Licence
 
