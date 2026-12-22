@@ -1,5 +1,4 @@
 CREATE TYPE "karta"."export_format" AS ENUM('gpkg', 'geojson', 'csv', 'shapefile', 'flatgeobuf', 'kml');--> statement-breakpoint
-ALTER TYPE "karta"."permission_action" ADD VALUE 'export';--> statement-breakpoint
 CREATE TABLE "karta"."exports" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"layer_id" uuid,
@@ -8,6 +7,7 @@ CREATE TABLE "karta"."exports" (
 	"format" "karta"."export_format" NOT NULL,
 	"crs" text NOT NULL,
 	"filters" jsonb,
+	"access_rule" jsonb,
 	"attributes" text[],
 	"layer_revision" bigint NOT NULL,
 	"storage_key" text NOT NULL,

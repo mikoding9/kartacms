@@ -1,16 +1,59 @@
--- Hand-written: re-ingest (D-116 to D-118).
+-- Hand-written: the shared layer registration (D-058, D-117), and the
+-- worker's grants on uploads and jobs (D-049, D-050).
 --
 -- karta.describe_source is the one description of a table's columns,
--- geometry type, SRID and extent (D-117). karta.register_layer now takes its
--- columns and extent from it (otherwise unchanged from 0024), and the worker's
--- re-ingest calls it for the new table, so a new layer and a replaced one are
--- described the same way (D-058). It runs with the caller's rights and only
--- reads the system catalogs and the table's extent (rule 1).
+-- geometry type, SRID and extent (D-117): karta.register_layer takes its
+-- columns and extent from it, and the worker's re-ingest calls it for the new
+-- table, so a new layer and a replaced one are described the same way.
 --
--- Grants: the worker records retired tables and drops them in cleanup, and
--- deletes permissions whose row rule no longer fits a replaced layer, only
--- when the admin allowed it (D-117). karta_app gets read/write on
--- retired_tables through the default privileges of 0001.
+-- karta.register_layer builds the layer row from a table and inserts it with
+-- its starting style, in the caller's transaction, and sends the catalog
+-- NOTIFY. karta-app calls it when an admin registers a PostGIS table; the
+-- worker calls it in the transaction that completes an ingest. Both functions
+-- read only the system catalogs and the table's extent, and never alter the
+-- table (rule 1). They run with the caller's rights (SECURITY INVOKER), so
+-- they see only what the calling role can read.
+--
+-- Errors they raise use SQLSTATE KA001, with a stable code in DETAIL
+-- (table_not_found, srid_unknown, ...) and a message for people. The messages
+-- name the product "Karta" (D-114); SQL cannot import APP_NAME from
+-- src/brand.ts, so the name is written here as it is there.
+
+CREATE FUNCTION karta.slugify(input text) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
+AS $$
+  -- Same rules as slugify() in src/registry/layers.ts: strip accents, lower
+  -- case ASCII letters and digits, dashes between, at most 60 characters.
+  SELECT coalesce(nullif(
+    regexp_replace(
+      left(
+        regexp_replace(
+          regexp_replace(
+            lower(regexp_replace(normalize(input, NFKD), '[' || chr(768) || '-' || chr(879) || ']', '', 'g')),
+            '[^a-z0-9]+', '-', 'g'),
+          '^-+|-+$', '', 'g'),
+        60),
+      '-+$', ''),
+    ''), 'layer')
+$$;
+--> statement-breakpoint
+
+CREATE FUNCTION karta.style_family(geometry_type text) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
+AS $$
+  -- Same rules as styleFamily() in src/registry/starting-styles.ts.
+  SELECT CASE lower(regexp_replace(regexp_replace(geometry_type, '(ZM|Z|M)$', ''), '^Multi', ''))
+    WHEN 'point' THEN 'point'
+    WHEN 'linestring' THEN 'line'
+    WHEN 'curve' THEN 'line'
+    WHEN 'compoundcurve' THEN 'line'
+    WHEN 'polygon' THEN 'polygon'
+    WHEN 'surface' THEN 'polygon'
+    WHEN 'curvepolygon' THEN 'polygon'
+    ELSE 'geometry'
+  END
+$$;
+--> statement-breakpoint
 
 CREATE FUNCTION karta.describe_source(p_schema text, p_table text, p_geometry_column text)
 RETURNS TABLE (geometry_type text, srid integer, attributes jsonb, extent double precision[])
@@ -93,7 +136,7 @@ END
 $fn$;
 --> statement-breakpoint
 
-CREATE OR REPLACE FUNCTION karta.register_layer(
+CREATE FUNCTION karta.register_layer(
   p_source_type karta.layer_source_type,
   p_schema text,
   p_table text,
@@ -267,8 +310,9 @@ $fn$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'karta_worker') THEN
-    GRANT SELECT, INSERT, DELETE ON karta.retired_tables TO karta_worker;
-    GRANT DELETE ON karta.permissions TO karta_worker;
+    -- The job record (rule 8) and the uploads it completes (D-049).
+    GRANT SELECT, INSERT, UPDATE ON karta.jobs TO karta_worker;
+    GRANT SELECT, UPDATE ON karta.uploads TO karta_worker;
   END IF;
 END
 $$;

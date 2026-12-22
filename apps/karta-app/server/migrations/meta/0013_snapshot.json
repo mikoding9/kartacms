@@ -1,6 +1,6 @@
 {
-  "id": "edd36ccb-fce3-4a1b-b06d-b188ffe00aeb",
-  "prevId": "3b621260-1328-4665-8928-e2da3b4a91e2",
+  "id": "2d6ee5ab-353d-419c-9fd7-c73afe02d71d",
+  "prevId": "3ff827ae-7e60-4ab7-9c15-395f01579ef6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -407,7 +407,7 @@
           "name": "layer_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "format": {
           "name": "format",
@@ -452,6 +452,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "tiles_key": {
+          "name": "tiles_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tiles_size": {
+          "name": "tiles_size",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tile_encoding": {
+          "name": "tile_encoding",
+          "type": "tile_encoding",
+          "typeSchema": "karta",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "encoding": {
+          "name": "encoding",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -478,6 +503,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "builds_tiles_key_key": {
+          "name": "builds_tiles_key_key",
+          "columns": [
+            {
+              "expression": "tiles_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"karta\".\"builds\".\"tiles_key\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -528,7 +569,7 @@
           "schemaTo": "karta",
           "columnsFrom": ["layer_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "builds_job_id_jobs_id_fk": {
@@ -546,6 +587,14 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "builds_raster_has_tiles": {
+          "name": "builds_raster_has_tiles",
+          "value": "(\"karta\".\"builds\".\"format\" = 'cog') = (\"karta\".\"builds\".\"tiles_key\" is not null and \"karta\".\"builds\".\"tile_encoding\" is not null)"
+        },
+        "builds_dem_has_encoding": {
+          "name": "builds_dem_has_encoding",
+          "value": "(\"karta\".\"builds\".\"tile_encoding\" = 'dem') = (\"karta\".\"builds\".\"encoding\" is not null)"
+        },
         "builds_zoom_range": {
           "name": "builds_zoom_range",
           "value": "\"karta\".\"builds\".\"min_zoom\" >= 0 and \"karta\".\"builds\".\"min_zoom\" <= \"karta\".\"builds\".\"max_zoom\""
@@ -735,6 +784,122 @@
           "columnsFrom": ["sprite_set_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "karta.invitations": {
+      "name": "invitations",
+      "schema": "karta",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "invitation_kind",
+          "typeSchema": "karta",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "invitations_token_hash_key": {
+          "name": "invitations_token_hash_key",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "invitations_user_idx": {
+          "name": "invitations_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "invitations_user_id_users_id_fk": {
+          "name": "invitations_user_id_users_id_fk",
+          "tableFrom": "invitations",
+          "tableTo": "users",
+          "schemaTo": "karta",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "invitations_created_by_users_id_fk": {
+          "name": "invitations_created_by_users_id_fk",
+          "tableFrom": "invitations",
+          "tableTo": "users",
+          "schemaTo": "karta",
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1004,6 +1169,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "feature_id_column": {
+          "name": "feature_id_column",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "time_attribute": {
+          "name": "time_attribute",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "search_attributes": {
+          "name": "search_attributes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "raster": {
+          "name": "raster",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "upload_id": {
           "name": "upload_id",
           "type": "uuid",
@@ -1066,6 +1256,31 @@
         },
         "licence": {
           "name": "licence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "keywords": {
+          "name": "keywords",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "contact": {
+          "name": "contact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_id": {
+          "name": "thumbnail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_type": {
+          "name": "thumbnail_type",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1413,6 +1628,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "keywords": {
+          "name": "keywords",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "thumbnail_id": {
+          "name": "thumbnail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_type": {
+          "name": "thumbnail_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -1471,6 +1705,129 @@
           "columnsFrom": ["basemap_id"],
           "columnsTo": ["id"],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "karta.permissions": {
+      "name": "permissions",
+      "schema": "karta",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "role_id": {
+          "name": "role_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "layer_id": {
+          "name": "layer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "permission_action",
+          "typeSchema": "karta",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "row_filter": {
+          "name": "row_filter",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "permissions_role_layer_action_key": {
+          "name": "permissions_role_layer_action_key",
+          "columns": [
+            {
+              "expression": "role_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "layer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "action",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "permissions_layer_idx": {
+          "name": "permissions_layer_idx",
+          "columns": [
+            {
+              "expression": "layer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "permissions_role_id_roles_id_fk": {
+          "name": "permissions_role_id_roles_id_fk",
+          "tableFrom": "permissions",
+          "tableTo": "roles",
+          "schemaTo": "karta",
+          "columnsFrom": ["role_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "permissions_layer_id_layers_id_fk": {
+          "name": "permissions_layer_id_layers_id_fk",
+          "tableFrom": "permissions",
+          "tableTo": "layers",
+          "schemaTo": "karta",
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -2176,6 +2533,11 @@
       "schema": "karta",
       "values": ["pending", "ready", "failed"]
     },
+    "karta.invitation_kind": {
+      "name": "invitation_kind",
+      "schema": "karta",
+      "values": ["invite", "reset"]
+    },
     "karta.job_status": {
       "name": "job_status",
       "schema": "karta",
@@ -2195,6 +2557,16 @@
       "name": "layer_source_type",
       "schema": "karta",
       "values": ["postgis_table", "upload", "remote"]
+    },
+    "karta.permission_action": {
+      "name": "permission_action",
+      "schema": "karta",
+      "values": ["read", "export", "write"]
+    },
+    "karta.tile_encoding": {
+      "name": "tile_encoding",
+      "schema": "karta",
+      "values": ["image", "dem"]
     },
     "karta.upload_status": {
       "name": "upload_status",

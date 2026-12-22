@@ -24,8 +24,15 @@ CREATE TABLE "karta"."layers" (
 	"source_schema" text,
 	"source_table" text,
 	"geometry_column" text,
+	"geometry_type" text,
 	"srid" integer,
 	"primary_key" text,
+	"feature_id_column" text,
+	"time_attribute" text,
+	"search_attributes" text[] DEFAULT '{}'::text[] NOT NULL,
+	"raster" jsonb,
+	"upload_id" uuid,
+	"attributes" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"mode" "karta"."layer_mode" DEFAULT 'live' NOT NULL,
 	"revision" bigint DEFAULT 1 NOT NULL,
 	"cache_max_age_seconds" integer,
@@ -34,12 +41,20 @@ CREATE TABLE "karta"."layers" (
 	"description" text,
 	"attribution" text,
 	"licence" text,
+	"keywords" text[] DEFAULT '{}'::text[] NOT NULL,
+	"contact" text,
+	"thumbnail_id" uuid,
+	"thumbnail_type" text,
 	"extent" double precision[4],
 	"min_zoom" smallint DEFAULT 0 NOT NULL,
 	"max_zoom" smallint DEFAULT 22 NOT NULL,
+	"current_build_id" uuid,
 	"default_style_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "layers_cache_max_age_range" CHECK ("karta"."layers"."cache_max_age_seconds" is null or "karta"."layers"."cache_max_age_seconds" between 60 and 2592000),
+	CONSTRAINT "layers_cached_has_max_age" CHECK ("karta"."layers"."mode" <> 'cached' or "karta"."layers"."cache_max_age_seconds" is not null),
+	CONSTRAINT "layers_published_has_build" CHECK (("karta"."layers"."mode" = 'published') = ("karta"."layers"."current_build_id" is not null))
 );
 --> statement-breakpoint
 CREATE TABLE "karta"."styles" (
@@ -57,4 +72,5 @@ CREATE UNIQUE INDEX "basemaps_name_key" ON "karta"."basemaps" USING btree ("name
 CREATE UNIQUE INDEX "basemaps_one_default" ON "karta"."basemaps" USING btree ("is_default") WHERE "karta"."basemaps"."is_default";--> statement-breakpoint
 CREATE UNIQUE INDEX "layers_slug_key" ON "karta"."layers" USING btree ("slug");--> statement-breakpoint
 CREATE UNIQUE INDEX "layers_source_table_key" ON "karta"."layers" USING btree ("source_schema","source_table") WHERE "karta"."layers"."source_table" is not null;--> statement-breakpoint
-CREATE INDEX "styles_layer_id_idx" ON "karta"."styles" USING btree ("layer_id");
+CREATE INDEX "styles_layer_id_idx" ON "karta"."styles" USING btree ("layer_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "styles_layer_name_key" ON "karta"."styles" USING btree ("layer_id",lower("name"));

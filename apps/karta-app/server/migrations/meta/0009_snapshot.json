@@ -1,6 +1,6 @@
 {
-  "id": "1bc653c1-e678-4544-a8e0-888120d0deeb",
-  "prevId": "9b58b50e-3349-45ae-a2cc-103898aff92b",
+  "id": "3b621260-1328-4665-8928-e2da3b4a91e2",
+  "prevId": "aad01535-8fc3-488e-aeaf-e8216428fb13",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -123,6 +123,176 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "karta.api_keys": {
+      "name": "api_keys",
+      "schema": "karta",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "api_key_kind",
+          "typeSchema": "karta",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "map_id": {
+          "name": "map_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prefix": {
+          "name": "prefix",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_hash": {
+          "name": "key_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "api_keys_key_hash_key": {
+          "name": "api_keys_key_hash_key",
+          "columns": [
+            {
+              "expression": "key_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "api_keys_prefix_key": {
+          "name": "api_keys_prefix_key",
+          "columns": [
+            {
+              "expression": "prefix",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "api_keys_map_id_idx": {
+          "name": "api_keys_map_id_idx",
+          "columns": [
+            {
+              "expression": "map_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "api_keys_user_id_idx": {
+          "name": "api_keys_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "api_keys_map_id_maps_id_fk": {
+          "name": "api_keys_map_id_maps_id_fk",
+          "tableFrom": "api_keys",
+          "tableTo": "maps",
+          "schemaTo": "karta",
+          "columnsFrom": ["map_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "api_keys_user_id_users_id_fk": {
+          "name": "api_keys_user_id_users_id_fk",
+          "tableFrom": "api_keys",
+          "tableTo": "users",
+          "schemaTo": "karta",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "api_keys_kind_map": {
+          "name": "api_keys_kind_map",
+          "value": "(\"karta\".\"api_keys\".\"kind\" = 'map') = (\"karta\".\"api_keys\".\"map_id\" is not null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "karta.basemaps": {
@@ -674,6 +844,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "feature_id_column": {
+          "name": "feature_id_column",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "time_attribute": {
+          "name": "time_attribute",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "search_attributes": {
+          "name": "search_attributes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "raster": {
+          "name": "raster",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "upload_id": {
           "name": "upload_id",
           "type": "uuid",
@@ -740,6 +935,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "keywords": {
+          "name": "keywords",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "contact": {
+          "name": "contact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_id": {
+          "name": "thumbnail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_type": {
+          "name": "thumbnail_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "extent": {
           "name": "extent",
           "type": "double precision[4]",
@@ -759,6 +979,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 22
+        },
+        "current_build_id": {
+          "name": "current_build_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "default_style_id": {
           "name": "default_style_id",
@@ -845,7 +1071,20 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "layers_cache_max_age_range": {
+          "name": "layers_cache_max_age_range",
+          "value": "\"karta\".\"layers\".\"cache_max_age_seconds\" is null or \"karta\".\"layers\".\"cache_max_age_seconds\" between 60 and 2592000"
+        },
+        "layers_cached_has_max_age": {
+          "name": "layers_cached_has_max_age",
+          "value": "\"karta\".\"layers\".\"mode\" <> 'cached' or \"karta\".\"layers\".\"cache_max_age_seconds\" is not null"
+        },
+        "layers_published_has_build": {
+          "name": "layers_published_has_build",
+          "value": "(\"karta\".\"layers\".\"mode\" = 'published') = (\"karta\".\"layers\".\"current_build_id\" is not null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "karta.map_layers": {
@@ -1051,6 +1290,25 @@
         "view": {
           "name": "view",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "keywords": {
+          "name": "keywords",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "thumbnail_id": {
+          "name": "thumbnail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_type": {
+          "name": "thumbnail_type",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -1797,6 +2055,11 @@
     }
   },
   "enums": {
+    "karta.api_key_kind": {
+      "name": "api_key_kind",
+      "schema": "karta",
+      "values": ["map", "personal"]
+    },
     "karta.basemap_type": {
       "name": "basemap_type",
       "schema": "karta",

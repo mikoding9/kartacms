@@ -1,6 +1,6 @@
 {
-  "id": "71735727-8cbf-4d76-ac65-1abb0e35c62f",
-  "prevId": "6094fcc5-d73b-45e4-9062-3c822882536e",
+  "id": "1db35183-7896-4f93-a94a-f94b0acd69f0",
+  "prevId": "23150dd1-9163-447d-b1a0-94fc8ab3b964",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -452,6 +452,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "tiles_key": {
+          "name": "tiles_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tiles_size": {
+          "name": "tiles_size",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tile_encoding": {
+          "name": "tile_encoding",
+          "type": "tile_encoding",
+          "typeSchema": "karta",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "encoding": {
+          "name": "encoding",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -478,6 +503,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "builds_tiles_key_key": {
+          "name": "builds_tiles_key_key",
+          "columns": [
+            {
+              "expression": "tiles_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"karta\".\"builds\".\"tiles_key\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -546,11 +587,213 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "builds_raster_has_tiles": {
+          "name": "builds_raster_has_tiles",
+          "value": "(\"karta\".\"builds\".\"format\" = 'cog') = (\"karta\".\"builds\".\"tiles_key\" is not null and \"karta\".\"builds\".\"tile_encoding\" is not null)"
+        },
+        "builds_dem_has_encoding": {
+          "name": "builds_dem_has_encoding",
+          "value": "(\"karta\".\"builds\".\"tile_encoding\" = 'dem') = (\"karta\".\"builds\".\"encoding\" is not null)"
+        },
         "builds_zoom_range": {
           "name": "builds_zoom_range",
           "value": "\"karta\".\"builds\".\"min_zoom\" >= 0 and \"karta\".\"builds\".\"min_zoom\" <= \"karta\".\"builds\".\"max_zoom\""
         }
       },
+      "isRLSEnabled": false
+    },
+    "karta.exports": {
+      "name": "exports",
+      "schema": "karta",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "layer_id": {
+          "name": "layer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "format": {
+          "name": "format",
+          "type": "export_format",
+          "typeSchema": "karta",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "crs": {
+          "name": "crs",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "filters": {
+          "name": "filters",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_rule": {
+          "name": "access_rule",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attributes": {
+          "name": "attributes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "layer_revision": {
+          "name": "layer_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_key": {
+          "name": "storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "filename": {
+          "name": "filename",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "feature_count": {
+          "name": "feature_count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "exports_storage_key_key": {
+          "name": "exports_storage_key_key",
+          "columns": [
+            {
+              "expression": "storage_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "exports_requested_by_created_idx": {
+          "name": "exports_requested_by_created_idx",
+          "columns": [
+            {
+              "expression": "requested_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "exports_expires_idx": {
+          "name": "exports_expires_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "exports_layer_id_layers_id_fk": {
+          "name": "exports_layer_id_layers_id_fk",
+          "tableFrom": "exports",
+          "tableTo": "layers",
+          "schemaTo": "karta",
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "exports_job_id_jobs_id_fk": {
+          "name": "exports_job_id_jobs_id_fk",
+          "tableFrom": "exports",
+          "tableTo": "jobs",
+          "schemaTo": "karta",
+          "columnsFrom": ["job_id"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "exports_requested_by_users_id_fk": {
+          "name": "exports_requested_by_users_id_fk",
+          "tableFrom": "exports",
+          "tableTo": "users",
+          "schemaTo": "karta",
+          "columnsFrom": ["requested_by"],
+          "columnsTo": ["id"],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "karta.fonts": {
@@ -738,6 +981,38 @@
           "onUpdate": "no action"
         }
       },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "karta.instance_settings": {
+      "name": "instance_settings",
+      "schema": "karta",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -1132,6 +1407,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "search_attributes": {
+          "name": "search_attributes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "raster": {
+          "name": "raster",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "upload_id": {
           "name": "upload_id",
           "type": "uuid",
@@ -1194,6 +1482,31 @@
         },
         "licence": {
           "name": "licence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "keywords": {
+          "name": "keywords",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "contact": {
+          "name": "contact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_id": {
+          "name": "thumbnail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_type": {
+          "name": "thumbnail_type",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -1541,6 +1854,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "keywords": {
+          "name": "keywords",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "thumbnail_id": {
+          "name": "thumbnail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_type": {
+          "name": "thumbnail_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -1837,6 +2169,55 @@
           "value": "\"karta\".\"remote_sources\".\"proxy\" or \"karta\".\"remote_sources\".\"secret_ciphertext\" is null"
         }
       },
+      "isRLSEnabled": false
+    },
+    "karta.retired_tables": {
+      "name": "retired_tables",
+      "schema": "karta",
+      "columns": {
+        "schema_name": {
+          "name": "schema_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "layer_id": {
+          "name": "layer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "retired_tables_schema_name_table_name_pk": {
+          "name": "retired_tables_schema_name_table_name_pk",
+          "columns": ["schema_name", "table_name"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "karta.roles": {
@@ -2530,6 +2911,11 @@
       "schema": "karta",
       "values": ["pmtiles", "cog"]
     },
+    "karta.export_format": {
+      "name": "export_format",
+      "schema": "karta",
+      "values": ["gpkg", "geojson", "csv", "shapefile", "flatgeobuf", "kml"]
+    },
     "karta.font_status": {
       "name": "font_status",
       "schema": "karta",
@@ -2563,12 +2949,17 @@
     "karta.permission_action": {
       "name": "permission_action",
       "schema": "karta",
-      "values": ["read"]
+      "values": ["read", "export", "write"]
     },
     "karta.remote_protocol": {
       "name": "remote_protocol",
       "schema": "karta",
       "values": ["xyz", "wms", "vector_xyz", "tilejson", "pmtiles"]
+    },
+    "karta.tile_encoding": {
+      "name": "tile_encoding",
+      "schema": "karta",
+      "values": ["image", "dem"]
     },
     "karta.upload_status": {
       "name": "upload_status",
