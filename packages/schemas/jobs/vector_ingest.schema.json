@@ -26,6 +26,12 @@
       "minLength": 1,
       "maxLength": 1000
     },
+    "source_srid": {
+      "description": "A CSV file's coordinate system, as a PostGIS SRID the uploader chose (D-119). Absent: WGS84 (EPSG:4326). Only for a .csv upload.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 999999
+    },
     "allow_dropped_columns": {
       "description": "Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.",
       "type": "boolean"

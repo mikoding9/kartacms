@@ -161,6 +161,15 @@ An admin uploads a new file for an uploaded vector or raster layer. The layer ke
 5. Admin panel: Replace data on Layer detail, the job's result, and the layer's earlier files.
 6. CI and the prod smoke test cover a replace.
 
+## Milestone 17: CSV and KML uploads
+
+Spreadsheets with coordinates and KML or KMZ files from Google Earth become layers like any other upload (D-119).
+
+1. The upload accepts `.csv`, `.kml` and `.kmz`; the completion takes `sourceSrid` for a CSV.
+2. The worker reads them with the `CSV` and `KML` drivers only, finds the coordinate columns, skips rows without coordinates, and refuses projected-looking coordinates under the default WGS84.
+3. Admin panel: the new extensions, a hint for CSV columns, and the coordinate-system choice, for a new upload and for a replace.
+4. Worker ingest tests and the prod smoke test cover a CSV and a KML upload.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
