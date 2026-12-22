@@ -85,6 +85,12 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - CSV files with longitude and latitude (or x/y, easting/northing) columns, or a WKT column, become point (or other) layers. WGS84 by default; the uploader can choose another coordinate system, and projected-looking coordinates under the default are refused. Rows without coordinates are skipped and counted.
 - KML and KMZ files from Google Earth or My Maps become one layer per folder, read with the network-free `KML` driver.
 
+**Milestone 18: email** (D-120, D-121)
+- With `KARTA_SMTP_URL` and `KARTA_MAIL_FROM` set, Karta emails invite and reset links; the admin still sees each link and whether the email went out. Without them, nothing changes.
+- "Forgot password?" on the sign-in page, when email is on: the same answer for every address, and a link only for an active user.
+- In-process rate limits on sign-in, the other auth endpoints and forgot password, keyed by the client address (`KARTA_TRUST_PROXY` behind a proxy); better-auth's own limiter is off.
+- Mailpit in the Compose `dev` profile catches the dev server's mail.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -164,7 +170,8 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Security hardening
 
 - No Content Security Policy on the app site; MapLibre needs workers and `blob:` URLs, which a policy must allow. [`deploy/caddy/Caddyfile:36`; `docs/architecture/05-deployment.md:45`; `SECURITY.md`]
-- No rate limiting in kartaCMS itself (sign-in included); a deployment relies on what sits in front of it. [`SECURITY.md:34`; no `rateLimit` in `server/auth/auth.ts`]
+- Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
+- Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. [D-044]
 - A key placed in a basemap URL is sent to every viewer's browser. [D-070]
 

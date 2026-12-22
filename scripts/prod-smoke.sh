@@ -60,6 +60,14 @@
 #                         have KARTA_SECRETS_KEY set. Unset: skipped.
 #   SMOKE_REMOTE_BIND     Address the stub listens on (default 127.0.0.1; 0.0.0.0 when
 #                         kartaCMS runs in a container).
+#   SMOKE_SMTP_PORT       The port of the stub SMTP server that kartaCMS's
+#                         KARTA_SMTP_URL points at (smtp://<this machine>:<port>, no
+#                         user). When set and /api/health says email is on, the stub is
+#                         started here and email is checked: the invite email and its
+#                         link, a password set from it, and forgot password for a known
+#                         and an unknown address (M18). Unset: skipped.
+#   SMOKE_SMTP_BIND       Address the stub SMTP server listens on (default 127.0.0.1;
+#                         0.0.0.0 when kartaCMS runs in a container).
 #   SMOKE_EXPORTS         `true` (default) or `false`: with an upload check, export the
 #                         uploaded layer in every format (a filter, a box in Web Mercator),
 #                         download each file through its signed URL and check its first
@@ -211,6 +219,9 @@ export_ids=()     # exports made by the export check
 raster_layers=()  # layers made by the raster check
 remote_layers=()  # layers made by the remote check
 stub_pid=""       # the stub tile server of the remote check
+smtp_pid=""       # the stub SMTP server of the email check
+mail_user_id=""   # the user made by the email check
+mail_role_id=""   # the role made by the email check
 user_id=""        # the user made by the roles check
 signed_in=false
 cleanup() {
@@ -256,6 +267,19 @@ cleanup() {
   done
   if [[ -n "$stub_pid" ]]; then
     kill "$stub_pid" 2>/dev/null || true
+  fi
+  if [[ -n "$smtp_pid" ]]; then
+    kill "$smtp_pid" 2>/dev/null || true
+  fi
+  if [[ -n "$mail_user_id" ]]; then
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/users/$mail_user_id" || true
+    echo "info  cleanup: attempted to delete the email check's user"
+  fi
+  if [[ -n "$mail_role_id" ]]; then
+    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
+      "$app/api/roles/$mail_role_id" || true
+    echo "info  cleanup: attempted to delete the email check's role"
   fi
   if [[ -n "$user_id" ]]; then
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
@@ -873,6 +897,126 @@ PY
   else
     fail "replace: layer after the refused replace (HTTP $code)"
   fi
+}
+
+# --- Email (M18) -------------------------------------------------------------------------
+# mail_link DIR TO KIND: waits up to 15 s for a message to TO in the stub's DIR and prints
+# its first /invite/ or /reset-password/ link (KIND invite or reset-password), or nothing.
+mail_link() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import email, email.policy, glob, os, re, sys, time
+directory, to, kind = sys.argv[1], sys.argv[2].lower(), sys.argv[3]
+deadline = time.time() + 15
+while time.time() < deadline:
+    for path in sorted(glob.glob(os.path.join(directory, "*.eml")), key=os.path.getmtime, reverse=True):
+        with open(path, "rb") as f:
+            first = f.readline().decode().lower()
+            if to not in first:
+                continue
+            message = email.message_from_binary_file(f, policy=email.policy.default)
+        part = message.get_body(preferencelist=("plain",))
+        found = re.search(r"https?://\S+/" + kind + r"/[A-Za-z0-9_-]+", part.get_content() if part else "")
+        if found:
+            print(found.group(0))
+            sys.exit(0)
+    time.sleep(0.5)
+PY
+}
+
+# email_check: with email on, creating a user emails the invite link (the stub SMTP server
+# receives it, and it is the same link the admin got); the emailed link sets a password;
+# forgot password answers the same for a known and an unknown address and emails a reset
+# link to the known one only (D-120).
+email_check() {
+  local here dir code role user address link token password body_known body_unknown count
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  dir="$tmp/mail"
+  mkdir -p "$dir"
+  python3 -I "$here/smoke/smtp-stub.py" "${SMOKE_SMTP_BIND:-127.0.0.1}" "$SMOKE_SMTP_PORT" "$dir" &
+  smtp_pid=$!
+  disown "$smtp_pid" 2>/dev/null || true
+  sleep 1
+
+  address="smoke-mail-$(python3 -I -c 'import secrets; print(secrets.token_hex(3))')@example.test"
+  code="$(req POST "$app/api/roles" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"smoke-mail-$(date +%s)\"}")"
+  role="$(json 'd["role"]["id"]' || true)"
+  if [[ -z "$role" ]]; then
+    fail "email: create a role ($(why "$code"))"
+    return
+  fi
+  mail_role_id="$role"
+  code="$(req POST "$app/api/users" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"Smoke Mail\",\"email\":\"$address\",\"roleId\":\"$role\"}")"
+  user="$(json 'd["user"]["id"]' || true)"
+  mail_user_id="$user"
+  if [[ "$code" == 201 && "$(json 'd["delivery"] == {"status": "sent", "to": a[0]}' "$address" || true)" == true ]]; then
+    ok "email: creating a user reports the invite as sent"
+  else
+    fail "email: create a user (HTTP $code, delivery $(json 'd.get("delivery")' || echo '?'))"
+    return
+  fi
+  local given
+  given="$(json 'd["link"]["url"]' || true)"
+  : >"$body"
+  link="$(mail_link "$dir" "$address" invite)"
+  if [[ -n "$link" && "$link" == "$given" ]]; then
+    ok "email: the invite email arrived with the same link the admin got (link not shown)"
+  else
+    fail "email: no invite email with the admin's link reached the stub"
+    return
+  fi
+  unset given
+  token="${link##*/}"
+  password="$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(18))')"
+  code="$(req POST "$app/api/invitations/$token" -H "Origin: $app" -H 'Content-Type: application/json' \
+    --data-binary @- <<<"{\"password\":\"$password\"}")"
+  unset password token link
+  if [[ "$code" == 204 ]]; then
+    ok "email: the emailed invite link set the password"
+  else
+    fail "email: set the password from the emailed link ($(why "$code"))"
+  fi
+
+  code="$(req POST "$app/api/password-resets" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"email\":\"$address\"}")"
+  body_known="$code $(cat "$body")"
+  link="$(mail_link "$dir" "$address" reset-password)"
+  count="$(ls "$dir"/*.eml 2>/dev/null | wc -l | tr -d ' ')"
+  code="$(req POST "$app/api/password-resets" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d '{"email":"nobody-smoke@example.test"}')"
+  body_unknown="$code $(cat "$body")"
+  if [[ "$body_known" == 202* && "$body_known" == "$body_unknown" ]]; then
+    ok "email: forgot password answers the same for a known and an unknown address"
+  else
+    fail "email: forgot password answers differ ($body_known / $body_unknown)"
+  fi
+  if [[ -n "$link" ]]; then
+    token="${link##*/}"
+    code="$(req GET "$app/api/invitations/$token")"
+    unset token link
+    if [[ "$code" == 200 && "$(json 'd["kind"] == "reset"' || true)" == true ]]; then
+      ok "email: forgot password emailed a working reset link"
+    else
+      fail "email: the emailed reset link ($(why "$code"))"
+    fi
+  else
+    fail "email: no reset email reached the stub"
+  fi
+  sleep 3
+  if [[ "$(ls "$dir"/*.eml 2>/dev/null | wc -l | tr -d ' ')" == "$count" ]]; then
+    ok "email: nothing was sent for the unknown address"
+  else
+    fail "email: a message was sent for the unknown address"
+  fi
+
+  code="$(req DELETE "$app/api/users/$user" -b "$jar" -H "Origin: $app")"
+  [[ "$code" == 204 ]] && mail_user_id="" || fail "email: delete the smoke user ($(why "$code"))"
+  code="$(req DELETE "$app/api/roles/$role" -b "$jar" -H "Origin: $app")"
+  [[ "$code" == 204 ]] && mail_role_id="" || fail "email: delete the smoke role ($(why "$code"))"
+  kill "$smtp_pid" 2>/dev/null || true
+  smtp_pid=""
+  ok "email: smoke user, role and stub removed"
 }
 
 # --- CSV and KML uploads (M17) ----------------------------------------------------------
@@ -2235,6 +2379,18 @@ elif [[ "$signed_in" != true ]]; then
   fail "remote: not signed in, remote layer checks skipped"
 else
   remote_check
+fi
+
+code="$(req GET "$app/api/health")"
+email_on="$(json 'd.get("email") is True' || echo false)"
+if [[ -z "${SMOKE_SMTP_PORT:-}" ]]; then
+  info "email: SMOKE_SMTP_PORT not set, email checks skipped (email on: $email_on)"
+elif [[ "$email_on" != true ]]; then
+  fail "email: SMOKE_SMTP_PORT is set but /api/health says email is off"
+elif [[ "$signed_in" != true ]]; then
+  fail "email: not signed in, email checks skipped"
+else
+  email_check
 fi
 
 if [[ "$smoke_upload" == none ]]; then
