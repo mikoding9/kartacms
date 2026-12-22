@@ -6,15 +6,15 @@
  * A data raster (`dem`, D-104) gets the colour-relief and hillshade controls
  * instead, and the preview reads the value under the cursor.
  */
-import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
-import { LuBraces, LuSlidersHorizontal } from "react-icons/lu";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { LuSlidersHorizontal } from "react-icons/lu";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
-import { Alert, Button, Spinner } from "../ui/index.tsx";
+import { Alert, Button, Fieldset, SelectField, Slider, Spinner } from "../ui/index.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { ReliefControls } from "./ReliefControls.tsx";
 import type { ReliefContext } from "./relief.ts";
-import { JsonEditor, ModeOption } from "./StyleEditor.tsx";
+import { JsonEditor, ModeSwitch } from "./StyleEditor.tsx";
 import { canonicalJson, parseSpec, prettyJson } from "./spec.ts";
 
 const LayerMap = lazy(() =>
@@ -190,23 +190,11 @@ export function RasterStyleEditor({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="order-2 min-w-0 space-y-4 xl:order-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <fieldset className="inline-flex rounded-md border border-neutral-300 bg-surface p-0.5">
-            <legend className="sr-only">Editor mode</legend>
-            <ModeOption
-              mode="visual"
-              current={mode}
-              onSelect={setMode}
-              icon={<LuSlidersHorizontal className="size-4" aria-hidden />}
-              label="Visual"
-            />
-            <ModeOption
-              mode="json"
-              current={mode}
-              onSelect={setMode}
-              icon={<LuBraces className="size-4" aria-hidden />}
-              label="JSON"
-            />
-          </fieldset>
+          <ModeSwitch
+            current={mode}
+            onSelect={setMode}
+            visualIcon={<LuSlidersHorizontal className="size-4" aria-hidden />}
+          />
           {isAdmin && (
             <div className="flex items-center gap-2">
               <Button
@@ -325,71 +313,68 @@ function RasterControls({
   const paint = rasterPaint(spec);
   const resampling = paint["raster-resampling"];
   return (
-    <fieldset
+    <Fieldset
       disabled={disabled}
+      legend="Raster style"
+      legendClassName="sr-only"
       className="min-w-0 space-y-4 rounded-lg border border-neutral-200 bg-surface p-4"
     >
-      <legend className="sr-only">Raster style</legend>
       {RASTER_CONTROLS.map((control) => (
-        <Slider
+        <RasterSlider
           key={control.property}
           control={control}
           value={paint[control.property]}
+          disabled={disabled}
           onChange={(value) => onChange(control.property, value)}
         />
       ))}
-      <div className="flex flex-col gap-1">
-        <label htmlFor="raster-resampling" className="text-sm font-medium text-neutral-800">
-          Resampling
-        </label>
-        <select
-          id="raster-resampling"
-          value={resampling === "nearest" ? "nearest" : "linear"}
-          disabled={disabled || (resampling !== undefined && typeof resampling !== "string")}
-          onChange={(event) => onChange("raster-resampling", event.target.value)}
-          className="w-48 rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm"
-        >
-          <option value="linear">Smooth (linear)</option>
-          <option value="nearest">Sharp pixels (nearest)</option>
-        </select>
-      </div>
-    </fieldset>
+      <SelectField
+        label="Resampling"
+        className="w-48"
+        value={resampling === "nearest" ? "nearest" : "linear"}
+        disabled={disabled || (resampling !== undefined && typeof resampling !== "string")}
+        onValueChange={(next) => onChange("raster-resampling", next)}
+        options={[
+          { value: "linear", label: "Smooth (linear)" },
+          { value: "nearest", label: "Sharp pixels (nearest)" },
+        ]}
+      />
+    </Fieldset>
   );
 }
 
-function Slider({
+function RasterSlider({
   control,
   value,
+  disabled,
   onChange,
 }: {
   control: RasterControl;
   value: unknown;
+  disabled: boolean;
   onChange: (value: number) => void;
 }) {
-  const id = useId();
   const expression = value !== undefined && typeof value !== "number";
   const number = typeof value === "number" ? value : control.initial;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-neutral-800">
+        <span aria-hidden className="text-sm font-medium text-neutral-800">
           {control.label}
-        </label>
-        <output htmlFor={id} className="text-xs text-neutral-600 tabular-nums">
+        </span>
+        <output className="text-xs text-neutral-600 tabular-nums">
           {expression ? "expression" : control.format(number)}
         </output>
       </div>
-      <input
-        id={id}
-        type="range"
+      <Slider
+        aria-label={control.label}
+        valueText={control.format}
         min={control.min}
         max={control.max}
         step={control.step}
         value={number}
-        disabled={expression || undefined}
-        aria-valuetext={control.format(number)}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="accent-primary-600"
+        disabled={disabled || expression}
+        onValueChange={onChange}
       />
       {expression && (
         <p className="text-xs text-neutral-500">Set by an expression; edit it as JSON.</p>

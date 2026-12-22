@@ -4,6 +4,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiKey, KartaMap } from "../api/types.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 
 afterEach(() => {
@@ -193,7 +194,8 @@ describe("ShareDialog › Roles (D-133)", () => {
     );
     const roles = within(dialog()).getByRole("region", { name: "Roles" });
     const planning = await within(roles).findByRole("checkbox", { name: "Planning" });
-    expect(planning).toBeDisabled();
+    // Base UI's checkbox is a span: disabled shows as aria-disabled.
+    expect(planning).toHaveAttribute("aria-disabled", "true");
     expect(planning).toHaveAccessibleDescription(
       "Can't read “Roads”. Only an admin can share the map with this role.",
     );
@@ -323,7 +325,7 @@ describe("ShareDialog", () => {
     await userEvent.click(within(dialog()).getByRole("button", { name: "New key" }));
     const form = within(dialog()).getByRole("form", { name: "New key" });
     await userEvent.type(within(form).getByRole("textbox", { name: "Name" }), "Partner site");
-    await userEvent.selectOptions(within(form).getByRole("combobox", { name: "Expires" }), "30d");
+    await chooseOption(within(form).getByRole("combobox", { name: "Expires" }), "In 30 days");
     await userEvent.click(within(form).getByRole("button", { name: "Create key" }));
 
     expect(await within(dialog()).findByRole("textbox", { name: "Key" })).toHaveValue(SECRET);

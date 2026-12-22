@@ -19,7 +19,7 @@ import { layerStyleUrl } from "../map/basemapChoice.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { currentTileToken, useTileToken } from "../map/tileToken.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
-import { Button, Spinner } from "../ui/index.tsx";
+import { Button, Spinner, Toggle } from "../ui/index.tsx";
 import type { BBox } from "./formats.ts";
 
 setWorkerUrl(maplibreWorkerUrl);
@@ -181,15 +181,15 @@ export function BoxMap({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Button
+        <Toggle
           disabled={!loaded}
-          aria-pressed={drawing}
-          variant={drawing ? "primary" : "secondary"}
-          onClick={() => setDrawing((current) => !current)}
+          pressed={drawing}
+          onPressedChange={setDrawing}
+          className="border border-neutral-300 px-3 py-1.5 data-pressed:border-primary-600"
         >
           <LuSquareDashed className="size-4" aria-hidden />
           {drawing ? "Drag on the map…" : "Draw a box"}
-        </Button>
+        </Toggle>
         <Button disabled={!loaded} onClick={takeView}>
           <LuScan className="size-4" aria-hidden />
           Use this view

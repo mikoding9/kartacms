@@ -4,10 +4,23 @@
  * the hillshade. Stateless: the model is read from the spec on each render
  * and every change writes a new spec (relief.ts).
  */
-import { useId, useState } from "react";
+import { useState } from "react";
 import { LuPlus, LuTrash2 } from "react-icons/lu";
 import type { StyleSpec } from "../api/types.ts";
-import { Alert, Button, ColorField } from "../ui/index.tsx";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  ColorField,
+  Fieldset,
+  IconButton,
+  Input,
+  Radio,
+  RadioGroup,
+  SEGMENTS,
+  SelectField,
+  Slider,
+} from "../ui/index.tsx";
 import {
   addRelief,
   HILLSHADE_DEFAULTS,
@@ -71,8 +84,6 @@ function ReliefSection({
   disabled: boolean;
   onChange: (spec: StyleSpec) => void;
 }) {
-  const presetId = useId();
-  const pixelsId = useId();
   const model = readRelief(spec, context);
   if (!model) {
     return (
@@ -94,80 +105,51 @@ function ReliefSection({
   }
 
   return (
-    <fieldset
+    <Fieldset
       disabled={disabled}
+      legend="Colour relief"
+      legendClassName="sr-only"
       className="min-w-0 space-y-4 rounded-lg border border-neutral-200 bg-surface p-4"
     >
-      <legend className="sr-only">Colour relief</legend>
       <h3 className="text-sm font-semibold text-neutral-900">Colour relief</h3>
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={presetId} className="text-sm font-medium text-neutral-800">
-            Ramp
-          </label>
-          <select
-            id={presetId}
-            value=""
-            onChange={(event) => {
-              const preset = RAMP_PRESETS.find((item) => item.id === event.target.value);
-              if (preset) {
-                set({ stops: presetStops(preset.colors, model.mode, context.min, context.max) });
-              }
-            }}
-            className="w-56 rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm"
-          >
-            <option value="">Apply a ramp…</option>
-            {RAMP_PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <fieldset className="inline-flex rounded-md border border-neutral-300 bg-surface p-0.5">
-          <legend className="sr-only">Colouring</legend>
-          {(
-            [
-              ["continuous", "Continuous"],
-              ["classes", "Classes"],
-            ] as const
-          ).map(([mode, label]) => (
-            <label
-              key={mode}
-              className={
-                "cursor-pointer rounded px-3 py-1 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-600 " +
-                (model.mode === mode
-                  ? "bg-primary-600 text-on-primary"
-                  : "text-neutral-700 hover:bg-neutral-100")
-              }
-            >
-              <input
-                type="radio"
-                className="sr-only"
-                name="relief-mode"
-                checked={model.mode === mode}
-                onChange={() => set({ mode })}
-              />
-              {label}
-            </label>
-          ))}
-        </fieldset>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={pixelsId} className="text-sm font-medium text-neutral-800">
-            Pixels
-          </label>
-          <select
-            id={pixelsId}
-            value={reliefResampling(spec)}
-            onChange={(event) =>
-              onChange(setReliefResampling(spec, event.target.value as "linear" | "nearest"))
+        <SelectField
+          label="Ramp"
+          className="w-56"
+          value=""
+          disabled={disabled}
+          onValueChange={(next) => {
+            const preset = RAMP_PRESETS.find((item) => item.id === next);
+            if (preset) {
+              set({ stops: presetStops(preset.colors, model.mode, context.min, context.max) });
             }
-            className="w-44 rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm"
-          >
-            <option value="nearest">Sharp (nearest)</option>
-            <option value="linear">Smooth (linear)</option>
-          </select>
-        </div>
+          }}
+          options={[
+            { value: "", label: "Apply a ramp…" },
+            ...RAMP_PRESETS.map((preset) => ({ value: preset.id, label: preset.label })),
+          ]}
+        />
+        <RadioGroup
+          aria-label="Colouring"
+          value={model.mode}
+          disabled={disabled}
+          onValueChange={(mode) => set({ mode })}
+          className={SEGMENTS}
+        >
+          <Radio variant="segment" value="continuous" label="Continuous" />
+          <Radio variant="segment" value="classes" label="Classes" />
+        </RadioGroup>
+        <SelectField
+          label="Pixels"
+          className="w-44"
+          value={reliefResampling(spec)}
+          disabled={disabled}
+          onValueChange={(next) => onChange(setReliefResampling(spec, next))}
+          options={[
+            { value: "nearest", label: "Sharp (nearest)" },
+            { value: "linear", label: "Smooth (linear)" },
+          ]}
+        />
       </div>
       {reliefResampling(spec) === "linear" && (
         <p className="text-xs text-neutral-500">
@@ -231,14 +213,13 @@ function ReliefSection({
                 />
               </td>
               <td className="py-1 text-right">
-                <Button
-                  variant="ghost"
-                  aria-label={`Remove stop ${index + 1}`}
+                <IconButton
+                  label={`Remove stop ${index + 1}`}
                   disabled={disabled || stops.length <= 1}
                   onClick={() => set({ stops: stops.filter((_, at) => at !== index) })}
                 >
                   <LuTrash2 className="size-4" aria-hidden />
-                </Button>
+                </IconButton>
               </td>
             </tr>
           ))}
@@ -249,17 +230,13 @@ function ReliefSection({
         Add stop
       </Button>
 
-      <label className="flex items-center gap-2 text-sm text-neutral-800">
-        <input
-          type="checkbox"
-          className="accent-primary-600"
-          checked={model.nodataTransparent}
-          disabled={disabled || !context.encoding}
-          onChange={(event) => set({ nodataTransparent: event.target.checked })}
-        />
-        Nodata transparent
-      </label>
-    </fieldset>
+      <Checkbox
+        label="Nodata transparent"
+        checked={model.nodataTransparent}
+        disabled={disabled || !context.encoding}
+        onCheckedChange={(checked) => set({ nodataTransparent: checked })}
+      />
+    </Fieldset>
   );
 }
 
@@ -300,7 +277,7 @@ function NumberInput({
     setText(null);
   };
   return (
-    <input
+    <Input
       type="text"
       inputMode="decimal"
       aria-label={label}
@@ -314,10 +291,7 @@ function NumberInput({
           commit();
         }
       }}
-      className={
-        "w-32 rounded-md border bg-surface px-2 py-1.5 font-mono text-sm tabular-nums " +
-        (invalid ? "border-red-500" : "border-neutral-300")
-      }
+      className="w-32 px-2 font-mono tabular-nums"
     />
   );
 }
@@ -352,20 +326,18 @@ function HillshadeSection({
   const exaggeration = number("hillshade-exaggeration");
 
   return (
-    <fieldset
+    <Fieldset
       disabled={disabled}
+      legend="Hillshade"
+      legendClassName="sr-only"
       className="min-w-0 space-y-4 rounded-lg border border-neutral-200 bg-surface p-4"
     >
-      <legend className="sr-only">Hillshade</legend>
-      <label className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
-        <input
-          type="checkbox"
-          className="accent-primary-600"
-          checked={on}
-          onChange={(event) => onChange(setHillshade(spec, event.target.checked))}
-        />
-        Hillshade
-      </label>
+      <Checkbox
+        label={<span className="font-semibold text-neutral-900">Hillshade</span>}
+        checked={on}
+        disabled={disabled}
+        onCheckedChange={(checked) => onChange(setHillshade(spec, checked))}
+      />
       {on && (
         <>
           <Range
@@ -375,6 +347,7 @@ function HillshadeSection({
             step={1}
             value={direction.value}
             fixed={direction.fixed}
+            disabled={disabled}
             format={(value) => `${Math.round(value)}°`}
             onChange={(value) => set("hillshade-illumination-direction", value)}
           />
@@ -385,6 +358,7 @@ function HillshadeSection({
             step={0.05}
             value={exaggeration.value}
             fixed={exaggeration.fixed}
+            disabled={disabled}
             format={(value) => `${Math.round(value * 100)} %`}
             onChange={(value) => set("hillshade-exaggeration", value)}
           />
@@ -404,7 +378,7 @@ function HillshadeSection({
           </div>
         </>
       )}
-    </fieldset>
+    </Fieldset>
   );
 }
 
@@ -415,10 +389,12 @@ function Range({
   step,
   value,
   fixed,
+  disabled,
   format,
   onChange,
 }: {
   label: string;
+  disabled: boolean;
   min: number;
   max: number;
   step: number;
@@ -428,28 +404,25 @@ function Range({
   format: (value: number) => string;
   onChange: (value: number) => void;
 }) {
-  const id = useId();
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-neutral-800">
+        <span aria-hidden className="text-sm font-medium text-neutral-800">
           {label}
-        </label>
-        <output htmlFor={id} className="text-xs text-neutral-600 tabular-nums">
+        </span>
+        <output className="text-xs text-neutral-600 tabular-nums">
           {fixed ? "expression" : format(value)}
         </output>
       </div>
-      <input
-        id={id}
-        type="range"
+      <Slider
+        aria-label={label}
+        valueText={format}
         min={min}
         max={max}
         step={step}
         value={value}
-        disabled={fixed || undefined}
-        aria-valuetext={format(value)}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="accent-primary-600"
+        disabled={fixed || disabled}
+        onValueChange={onChange}
       />
     </div>
   );
