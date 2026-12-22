@@ -24,6 +24,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Refresh reads a table's columns again** (D-132): a column the table owner adds later reaches the layer. Refresh reports columns added, removed or retyped and styles that read a gone column; it asks before removing a row rule, the feature-id column or the time attribute that uses one. Rebuild on a published layer refreshes first, and the permissions lists mark rules that no longer fit.
 
+- **Share maps with roles** (D-133): the Share dialog has a Roles section. Members of a role see the map in their list and open it read-only, in the panel and in the viewer at `/m/<slug>` with their own account. They read each layer as their role allows, row rules included; an admin's share also lets them read the layers their role can't, after a confirmation that lists them. Map owners can share their own maps with roles that already read every layer.
+
 ## [0.1.0] - 2026-12-22
 
 The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.
