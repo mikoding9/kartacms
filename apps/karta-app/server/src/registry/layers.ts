@@ -69,6 +69,8 @@ export interface LayerUpdate extends RowRuleDrop {
   featureIdColumn?: string | null | undefined;
   /** The time attribute `datetime` filters on (D-088), checked by the route; no revision bump. */
   timeAttribute?: string | null | undefined;
+  /** Text attributes the viewer searches (D-134), checked by the route; no revision bump. */
+  searchAttributes?: string[] | undefined;
 }
 
 /** A cached layer's maximum age: 1 minute to 30 days, 1 hour by default (D-074). */
@@ -717,6 +719,9 @@ export function createLayerRegistry(
               : {}),
             ...(changes.timeAttribute !== undefined
               ? { timeAttribute: changes.timeAttribute }
+              : {}),
+            ...(changes.searchAttributes !== undefined
+              ? { searchAttributes: changes.searchAttributes }
               : {}),
             minZoom,
             maxZoom,

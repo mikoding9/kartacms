@@ -52,6 +52,7 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     currentBuildId: null,
     featureIdColumn: null,
     timeAttribute: "opened",
+    searchAttributes: [],
     raster: null,
     defaultStyleId: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -66,6 +67,7 @@ const SECRET = layer({
   slug: "secret",
   visibility: "private",
   timeAttribute: null,
+  searchAttributes: [],
   raster: null,
   srid: 4326,
 });

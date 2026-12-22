@@ -7,7 +7,12 @@ import { APP_NAME } from "../brand.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import type { CatalogueService } from "../catalogue/service.js";
 import type { SettingsService } from "../catalogue/settings.js";
+import { isSearchable, SEARCH_QUERY, searchMap, searchQuery } from "../data/search.js";
+import type { DataService } from "../data/service.js";
 import { errorJson } from "../errors.js";
+import { type Geocoder, GeocoderError, preferredLanguage } from "../geocode/geocoder.js";
+import { type ClientAddress, connectionAddress } from "../net/client-address.js";
+import { type RateLimiter, rateLimited } from "../net/rate-limit.js";
 import { metadataView, rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
 import { named, Uuid } from "../openapi/schemas.js";
@@ -68,6 +73,19 @@ export interface PubDeps {
   catalogue?: Pick<CatalogueService, "search" | "layer" | "thumbnailType"> | undefined;
   /** The catalogue setting (D-122). */
   settings?: Pick<SettingsService, "catalogue"> | undefined;
+  /**
+   * The viewer's search (D-134, D-135): the data service for features, the
+   * operator's geocoder for places, and their per-address limits. Without
+   * `data`, no feature search; without `geocoder`, no place search.
+   */
+  search?:
+    | {
+        data?: Pick<DataService, "items"> | undefined;
+        geocoder?: Geocoder | undefined;
+        limits: { features: RateLimiter; places: RateLimiter };
+        clientAddress?: ClientAddress | undefined;
+      }
+    | undefined;
 }
 
 /** The files of one sprite build (D-063). */
@@ -347,6 +365,7 @@ export function pubRoutes(deps: PubDeps): Hono {
       });
     }
 
+    const featureSearch = deps.search?.data !== undefined;
     const style = assembleStyle({
       name: map.title,
       base: await baseStyle(basemap),
@@ -358,6 +377,11 @@ export function pubRoutes(deps: PubDeps): Hono {
         "karta:mapSlug": map.slug,
         "karta:description": map.description,
         "karta:visibility": map.visibility,
+        // What the viewer's search box offers (D-134, D-135).
+        "karta:search": {
+          features: featureSearch && layers.some(({ layer }) => isSearchable(layer)),
+          places: deps.search?.geocoder !== undefined,
+        },
         // For a viewer's layer switcher: which style layers make up each map layer.
         "karta:layers": layers.map(({ layer, spec, visible, opacity }) => ({
           layerId: layer.id,
@@ -366,6 +390,7 @@ export function pubRoutes(deps: PubDeps): Hono {
           styleLayerIds: spec.layers.map((l) => ourLayerId(layer.slug, l.id)),
           visible,
           opacity,
+          searchable: featureSearch && isSearchable(layer),
         })),
       },
     });
@@ -376,6 +401,78 @@ export function pubRoutes(deps: PubDeps): Hono {
       c.header("Vary", "Authorization");
     }
     return styleResponse(c, style);
+  });
+
+  /**
+   * Feature search through a map (D-134): its searchable layers the caller
+   * reads through it, as its tiles are read, row rules included.
+   */
+  pub.get("/maps/:slug/search", async (c) => {
+    const search = deps.search;
+    const who = await caller(c);
+    if (who instanceof Response) return who;
+    const snapshot = await deps.catalog.current();
+    const map = snapshot.mapsBySlug.get(c.req.param("slug"));
+    if (!map || !canReadMap(who, map)) {
+      return c.json(
+        errorJson(
+          "map_not_found",
+          `No map with slug ${c.req.param("slug")}, or the caller cannot read it.`,
+        ),
+        404,
+      );
+    }
+    const q = searchQuery(c.req.query("q"));
+    if (q === undefined) {
+      return c.json(
+        errorJson(
+          "invalid_query",
+          `q must be ${SEARCH_QUERY.min} to ${SEARCH_QUERY.max} characters.`,
+        ),
+        400,
+      );
+    }
+    c.header("Cache-Control", "private, no-store");
+    if (!search?.data) return c.json({ results: [] });
+    const decision = search.limits.features.hit((search.clientAddress ?? connectionAddress)(c));
+    if (!decision.ok) return rateLimited(c, decision.retryAfterSeconds);
+    return c.json({ results: await searchMap(search.data, who, map, snapshot, q) });
+  });
+
+  /** Place search (D-135), through the operator's geocoder; 404 when there is none. */
+  pub.get("/geocode", async (c) => {
+    const search = deps.search;
+    if (!search?.geocoder) {
+      return c.json(errorJson("geocoder_off", "Place search is not set up here."), 404);
+    }
+    const q = searchQuery(c.req.query("q"));
+    if (q === undefined) {
+      return c.json(
+        errorJson(
+          "invalid_query",
+          `q must be ${SEARCH_QUERY.min} to ${SEARCH_QUERY.max} characters.`,
+        ),
+        400,
+      );
+    }
+    const decision = search.limits.places.hit((search.clientAddress ?? connectionAddress)(c));
+    if (!decision.ok) return rateLimited(c, decision.retryAfterSeconds);
+    try {
+      const places = await search.geocoder.search(
+        q,
+        preferredLanguage(c.req.header("Accept-Language")),
+      );
+      c.header("Cache-Control", "public, max-age=600");
+      c.header("Vary", "Accept-Language");
+      return c.json({ places });
+    } catch (error) {
+      if (!(error instanceof GeocoderError)) throw error;
+      console.warn(`[karta-app] geocoder: ${error.message}`);
+      return c.json(
+        errorJson("geocoder_failed", "The place search did not answer. Try again later."),
+        502,
+      );
+    }
   });
 
   /**
@@ -656,6 +753,10 @@ const MapStyleSchema = z.looseObject({
     "karta:mapSlug": z.string(),
     "karta:description": z.string().nullable(),
     "karta:visibility": z.enum(["public", "private"]),
+    "karta:search": z.strictObject({ features: z.boolean(), places: z.boolean() }).meta({
+      description:
+        "Whether `/pub/maps/{slug}/search` finds anything here (D-134), and whether `/pub/geocode` is set up (D-135).",
+    }),
     "karta:layers": z
       .array(
         z.strictObject({
@@ -665,6 +766,7 @@ const MapStyleSchema = z.looseObject({
           styleLayerIds: z.array(z.string()),
           visible: z.boolean(),
           opacity: z.number(),
+          searchable: z.boolean(),
         }),
       )
       .meta({
@@ -734,7 +836,109 @@ const styleHeaders = {
 const notModified = { description: "The client's copy, named in `If-None-Match`, is current." };
 
 /** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
+const SearchQuery = z.object({
+  q: z
+    .string()
+    .meta({ description: `The text, ${SEARCH_QUERY.min} to ${SEARCH_QUERY.max} characters.` }),
+  api_key: apiKeyParam,
+});
+const PlaceQuery = z.object({
+  q: z
+    .string()
+    .meta({ description: `The text, ${SEARCH_QUERY.min} to ${SEARCH_QUERY.max} characters.` }),
+});
+const Bbox = z
+  .tuple([z.number(), z.number(), z.number(), z.number()])
+  .meta({ description: "[west, south, east, north] in WGS84." });
+const SearchResults = named(
+  "MapSearchResults",
+  "Features found through a map (D-134).",
+  z.strictObject({
+    results: z.array(
+      z.strictObject({
+        layerId: Uuid,
+        layerSlug: z.string(),
+        layerTitle: z.string(),
+        featureId: z.union([z.string(), z.number()]).nullable(),
+        attribute: z.string().meta({ description: "The first searchable attribute that matched." }),
+        value: z.string(),
+        bbox: Bbox.nullable(),
+      }),
+    ),
+  }),
+);
+const PlaceResults = named(
+  "Places",
+  "Places from the operator's geocoder (D-135).",
+  z.strictObject({
+    places: z.array(
+      z.strictObject({
+        label: z.string(),
+        point: z.tuple([z.number(), z.number()]).meta({ description: "[longitude, latitude]." }),
+        bbox: Bbox.nullable(),
+      }),
+    ),
+  }),
+);
+const invalidQuery: ErrorDoc = {
+  status: 400,
+  code: "invalid_query",
+  when: `\`q\` is missing, shorter than ${SEARCH_QUERY.min} or longer than ${SEARCH_QUERY.max} characters.`,
+};
+const rateLimitedDoc: ErrorDoc = {
+  status: 429,
+  code: "rate_limited",
+  when: "Too many searches from this address; `Retry-After` says when to try again.",
+};
+
 export const pubDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/maps/:slug/search",
+    operationId: "searchMap",
+    tag: "Search",
+    summary: "Search a map's features",
+    description: [
+      "Finds features of the map's searchable layers whose searchable attributes contain `q`, ignoring case (D-134). Each layer is read through the map, as its tiles are: layers the caller can't read are not searched, and row rules apply.",
+      "",
+      "At most 5 results per layer and 10 layers, in map order; 60 searches a minute per client address.",
+    ].join("\n"),
+    auth: "tile",
+    params: { slug: "The map's slug." },
+    query: SearchQuery,
+    responses: { 200: { description: "The features found.", schema: SearchResults } },
+    errors: [
+      ...tokenErrors,
+      invalidQuery,
+      { status: 404, code: "map_not_found", when: "No such map, or the caller cannot read it." },
+      rateLimitedDoc,
+    ],
+  },
+  {
+    method: "get",
+    path: "/geocode",
+    operationId: "searchPlaces",
+    tag: "Search",
+    summary: "Search places",
+    description: [
+      "Asks the operator's geocoder (`KARTA_GEOCODER_URL`, D-135) for places, in the language of `Accept-Language`. karta-app makes the request itself, through its outbound guard.",
+      "",
+      "30 searches a minute per client address; answers are cached for 10 minutes.",
+    ].join("\n"),
+    auth: "public",
+    query: PlaceQuery,
+    responses: { 200: { description: "The places found.", schema: PlaceResults } },
+    errors: [
+      invalidQuery,
+      { status: 404, code: "geocoder_off", when: "No geocoder is set up." },
+      rateLimitedDoc,
+      {
+        status: 502,
+        code: "geocoder_failed",
+        when: "The geocoder failed or did not answer GeoJSON.",
+      },
+    ],
+  },
   {
     method: "get",
     path: "/layers/:slug/style.json",

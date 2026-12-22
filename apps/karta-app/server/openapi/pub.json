@@ -3,7 +3,7 @@
   "info": {
     "title": "Karta public delivery",
     "version": "0.1.0",
-    "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy and the public catalogue.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
+    "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects, the remote-layer proxy, the viewer's search and the public catalogue.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -34,6 +34,10 @@
     {
       "name": "Files",
       "description": "Published files: a redirect to a signed storage URL."
+    },
+    {
+      "name": "Search",
+      "description": "The shared map viewer's search: a map's features, and places from the operator's geocoder."
     },
     {
       "name": "Catalogue",
@@ -525,6 +529,80 @@
           },
           "404": {
             "description": "`font_not_found`: No font of the stack is known, or none has the range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/geocode": {
+      "get": {
+        "operationId": "searchPlaces",
+        "tags": [
+          "Search"
+        ],
+        "summary": "Search places",
+        "description": "Asks the operator's geocoder (`KARTA_GEOCODER_URL`, D-135) for places, in the language of `Accept-Language`. karta-app makes the request itself, through its outbound guard.\n\n30 searches a minute per client address; answers are cached for 10 minutes.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "The text, 2 to 100 characters.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The places found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Places"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. `q` is missing, shorter than 2 or longer than 100 characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`geocoder_off`: No geocoder is set up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`geocoder_failed`: The geocoder failed or did not answer GeoJSON.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1198,6 +1276,109 @@
         ]
       }
     },
+    "/maps/{slug}/search": {
+      "get": {
+        "operationId": "searchMap",
+        "tags": [
+          "Search"
+        ],
+        "summary": "Search a map's features",
+        "description": "Finds features of the map's searchable layers whose searchable attributes contain `q`, ignoring case (D-134). Each layer is read through the map, as its tiles are: layers the caller can't read are not searched, and row rules apply.\n\nAt most 5 results per layer and 10 layers, in map order; 60 searches a minute per client address.",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "description": "The map's slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "The text, 2 to 100 characters.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "api_key",
+            "in": "query",
+            "required": false,
+            "description": "An API key (`karta_…`), for clients that cannot send headers. Prefer exchanging the key for a tile token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The features found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapSearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: `q` is missing, shorter than 2 or longer than 100 characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`invalid_token`: A token or key was sent and is not valid; send none for public data.\n\n`expired_token`: The tile token has expired; get a new one. `WWW-Authenticate` is set.\n\n`invalid_key`: The API key is unknown, revoked or expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or the caller cannot read it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many searches from this address; `Retry-After` says when to try again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "tileToken": []
+          },
+          {
+            "tileTokenQuery": []
+          },
+          {
+            "apiKeyQuery": []
+          }
+        ]
+      }
+    },
     "/maps/{slug}/style.json": {
       "get": {
         "operationId": "getMapStyle",
@@ -1384,6 +1565,22 @@
                             "private"
                           ]
                         },
+                        "karta:search": {
+                          "type": "object",
+                          "properties": {
+                            "features": {
+                              "type": "boolean"
+                            },
+                            "places": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "features",
+                            "places"
+                          ],
+                          "description": "Whether `/pub/maps/{slug}/search` finds anything here (D-134), and whether `/pub/geocode` is set up (D-135)."
+                        },
                         "karta:layers": {
                           "type": "array",
                           "items": {
@@ -1410,6 +1607,9 @@
                               },
                               "opacity": {
                                 "type": "number"
+                              },
+                              "searchable": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -1418,7 +1618,8 @@
                               "title",
                               "styleLayerIds",
                               "visible",
-                              "opacity"
+                              "opacity",
+                              "searchable"
                             ]
                           },
                           "description": "For a layer switcher: the style layers that make up each map layer, in order."
@@ -1432,6 +1633,7 @@
                         "karta:mapSlug",
                         "karta:description",
                         "karta:visibility",
+                        "karta:search",
                         "karta:layers"
                       ],
                       "additionalProperties": {}
@@ -1930,6 +2132,152 @@
         ],
         "additionalProperties": {},
         "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned."
+      },
+      "MapSearchResults": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "layerId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "layerSlug": {
+                  "type": "string"
+                },
+                "layerTitle": {
+                  "type": "string"
+                },
+                "featureId": {
+                  "type": [
+                    "string",
+                    "number",
+                    "null"
+                  ]
+                },
+                "attribute": {
+                  "type": "string",
+                  "description": "The first searchable attribute that matched."
+                },
+                "value": {
+                  "type": "string"
+                },
+                "bbox": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "[west, south, east, north] in WGS84."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "layerId",
+                "layerSlug",
+                "layerTitle",
+                "featureId",
+                "attribute",
+                "value",
+                "bbox"
+              ]
+            }
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "description": "Features found through a map (D-134)."
+      },
+      "Places": {
+        "type": "object",
+        "properties": {
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "point": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "[longitude, latitude]."
+                },
+                "bbox": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "description": "[west, south, east, north] in WGS84."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "label",
+                "point",
+                "bbox"
+              ]
+            }
+          }
+        },
+        "required": [
+          "places"
+        ],
+        "description": "Places from the operator's geocoder (D-135)."
       }
     },
     "securitySchemes": {
