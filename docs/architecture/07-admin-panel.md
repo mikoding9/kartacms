@@ -219,3 +219,10 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **Theme**: the panel's light colours and fonts; no dark mode yet, as in the panel.
 - The sidebar links to it as **API reference**.
 
+
+### Sidebar layout (after 0.1.0)
+
+- **Order**: Maps, Layers, My exports; Assets; Activity; Access; **Settings** (Basemaps for admins, then **Account** for everyone); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. A section with no item for the user is hidden.
+- **No user block**: the name, email and role are on the Account page, not in the sidebar.
+- **Collapse**: from the `md` width up, a button beside the logo (or Ctrl+B / ⌘B, ignored while typing) shrinks the sidebar to icons, with each label as a tooltip and still as the link's accessible name. The choice is kept in the browser. The map editor keeps its own choice, collapsed by default to give the map room.
+- **Narrow screens**: below `md`, a top bar with a menu button opens the sidebar as a drawer, which closes after following a link.

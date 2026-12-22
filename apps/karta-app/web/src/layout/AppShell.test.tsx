@@ -1,12 +1,17 @@
-import { screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Switch } from "wouter";
 import { RequireSession } from "../auth/RequireSession.tsx";
 import { ADMIN, EDITOR, renderAt, stubFetch } from "../test/utils.tsx";
 import { AppShell } from "./AppShell.tsx";
+import { useSidebar } from "./sidebarState.ts";
 
 afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  localStorage.clear();
+  act(() => useSidebar.setState({ collapsed: false, editorCollapsed: true }));
+});
 
 const app = (
   <Switch>
@@ -24,7 +29,7 @@ const app = (
 );
 
 describe("AppShell", () => {
-  it("marks Layers active on a layer's page and shows the user", async () => {
+  it("marks Layers active on a layer's page, without the user's name or role", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/layers/42", app);
     const nav = await screen.findByRole("navigation", { name: "Main" });
@@ -33,8 +38,8 @@ describe("AppShell", () => {
       "page",
     );
     expect(within(nav).getByRole("link", { name: "Maps" })).not.toHaveAttribute("aria-current");
-    expect(screen.getByText("Ada Admin")).toBeInTheDocument();
-    expect(screen.getByText("Admin")).toBeInTheDocument();
+    expect(screen.queryByText("Ada Admin")).not.toBeInTheDocument();
+    expect(screen.queryByText(ADMIN.email)).not.toBeInTheDocument();
   });
 
   it("has an Activity section with Jobs and Uploads", async () => {
@@ -148,5 +153,88 @@ describe("AppShell", () => {
       "/api/auth/sign-out",
       expect.objectContaining({ method: "POST", body: "{}" }),
     );
+  });
+
+  it("puts Account under Settings, after Basemaps, for admins", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/account", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const settings = within(nav).getByRole("list", { name: "Settings" });
+    expect(
+      within(settings)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Basemaps", "Account"]);
+  });
+
+  it("gives other users a Settings section with Account only", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: EDITOR } } });
+    renderAt("/", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const settings = within(nav).getByRole("list", { name: "Settings" });
+    expect(
+      within(settings)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Account"]);
+  });
+
+  it("puts Sign out after the API reference", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/", app);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const apiReference = within(nav).getByRole("link", { name: "API reference" });
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    expect(
+      apiReference.compareDocumentPosition(signOut) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("collapses to icons and expands again, and remembers it", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/layers", app);
+    await userEvent.click(await screen.findByRole("button", { name: "Collapse sidebar" }));
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    // The label stays the link's accessible name while only the icon shows.
+    expect(within(nav).getByText("Layers")).toHaveClass("sr-only");
+    expect(within(nav).getByRole("link", { name: "Layers" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(JSON.parse(localStorage.getItem("karta.sidebar") ?? "{}").state.collapsed).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
+    expect(within(nav).getByText("Layers")).not.toHaveClass("sr-only");
+  });
+
+  it("toggles with Ctrl+B or Cmd+B, but not while typing", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/layers", app);
+    await screen.findByRole("button", { name: "Collapse sidebar" });
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+    const input = document.createElement("input");
+    document.body.append(input);
+    fireEvent.keyDown(input, { key: "b", ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+    input.remove();
+  });
+
+  it("starts collapsed in the map editor, with its own setting", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/maps/m1", app);
+    await userEvent.click(await screen.findByRole("button", { name: "Expand sidebar" }));
+    expect(useSidebar.getState()).toMatchObject({ editorCollapsed: false, collapsed: false });
+  });
+
+  it("opens the menu as a drawer from the top bar, and closes it after following a link", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    const { current } = renderAt("/", app);
+    await userEvent.click(await screen.findByRole("button", { name: "Open menu" }));
+    const drawer = await screen.findByRole("dialog", { name: "Menu" });
+    await userEvent.click(within(drawer).getByRole("link", { name: "Layers" }));
+    expect(current()).toBe("/layers");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
   });
 });
