@@ -22,6 +22,18 @@ export interface SetupOptions {
   log?: (message: string) => void;
 }
 
+/** How many migrations the database has applied; 0 before the first. */
+async function appliedMigrations(client: pg.Client): Promise<number> {
+  const exists = await client.query<{ t: string | null }>(
+    "select to_regclass('karta.schema_migrations')::text as t",
+  );
+  if (!exists.rows[0]?.t) return 0;
+  const result = await client.query<{ n: string }>(
+    "select count(*) as n from karta.schema_migrations",
+  );
+  return Number(result.rows[0]?.n ?? 0);
+}
+
 /**
  * Prepares the database before karta-app serves anything:
  * PostGIS check, migrations, the karta_data schema, and the basemap seed.
@@ -40,12 +52,19 @@ export async function setupDatabase(options: SetupOptions): Promise<void> {
     await client.query("select pg_advisory_lock($1)", [SETUP_LOCK_KEY]);
     try {
       const db = drizzle(client, { schema, casing: "snake_case" });
+      const before = await appliedMigrations(client);
       await migrate(db, {
         migrationsFolder: MIGRATIONS_DIR,
         migrationsSchema: "karta",
         migrationsTable: "schema_migrations",
       });
-      log("Migrations are up to date.");
+      const after = await appliedMigrations(client);
+      // An operator watches this line during an upgrade (docs/operations.md).
+      log(
+        after > before
+          ? `Applied ${after - before} migration${after - before === 1 ? "" : "s"} (${after} in all).`
+          : `Migrations are up to date (${after}).`,
+      );
       await ensureDataSchema(client, options.dataSchema);
       const seeded = await seedBasemaps(db, options.basemapSeedFile ?? DEFAULT_SEED_FILE);
       if (seeded > 0) log(`Seeded ${seeded} basemaps.`);

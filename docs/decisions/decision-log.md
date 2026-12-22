@@ -1087,3 +1087,25 @@ Reason: once several people edit, the first question is who changed what and whe
 - Layer detail tells a non-live layer's editor when the change shows: at once (live), on the next tile request (cached), or after the rebuild (published).
 
 Reason: one place to find and fix a row, with the table and the map side by side, keeps editing out of the other tabs.
+
+## Decisions from the Milestone 21 plan
+
+<a id="d-130"></a>
+**D-130. A backup is the `karta` database, the storage prefix and `.env`, taken in that order; Hatchet is not backed up.**
+- **Database:** `pg_dump -Fc` of the whole `karta` database by default, so users' own tables in it come along; `--karta-only` dumps only the `karta` and data schemas, for owners who back up their tables themselves. The tile cache's rows are left out (`--exclude-table-data`): it is unlogged and rebuilds itself (D-074).
+- **Storage:** every object under the prefix, copied with rclone, run as a pinned container on the Compose network, configured from the storage settings in `.env` (rule 5). Never the bucket root.
+- **Order:** the dump first, then storage. Keys are never reused (rule 7) and nothing a row points to is deleted within the grace period (D-052), so every object the dump references is still there when storage is copied, as long as the copy finishes within the grace period.
+- **`.env`:** copied into the backup unless `--no-env`, since `KARTA_AUTH_SECRET` and `KARTA_SECRETS_KEY` cannot be recovered; the backup is then as secret as `.env`, and the script says so.
+- **Hatchet:** not backed up. The `jobs` table is the record (rule 8), and the worker re-creates its schedules at every start (D-112). A restore makes a new Hatchet token, and marks jobs that were queued or running at backup time as failed ("Interrupted by a restore. Retry it."), since their runs are gone.
+- **Point-in-time recovery** (WAL archiving) is left to operators of large deployments, with a pointer to PostgreSQL's documentation; it is not scripted.
+
+Reason: these three hold all state that cannot be rebuilt. Rule 7 makes a consistent backup possible without stopping the app.
+
+<a id="d-131"></a>
+**D-131. Restore is a script that replaces the database and fills an empty storage prefix on a stopped stack; upgrades only go forward.**
+- `scripts/restore.sh BACKUP` runs with `karta-app` and the worker stopped (it refuses otherwise), after a typed confirmation or `--yes`. A whole-database backup drops and re-creates the `karta` database from the dump (with its grants); a `--karta-only` one replaces the two schemas. Storage is copied into the prefix, which must be empty unless `--force`. Then it starts Hatchet, creates its token, and prints how to start the stack.
+- If `.env` is missing it is taken from the backup; if it exists and its `KARTA_AUTH_SECRET` or `KARTA_SECRETS_KEY` differ from the backup's, the restore refuses unless `--force`, because sessions and stored proxy secrets would break.
+- **Upgrade:** read the changelog, back up, change the image tags, `docker compose --profile prod up -d`; migrations run at start under a lock. There is no downgrade: restore the backup taken before the upgrade, with the old image tags.
+- CI proves the round trip: after the smoke test it makes a published layer and a public map, backs up, removes every volume, restores, and checks that they still serve.
+
+Reason: a restore that has never run is a hope, not a backup. Replacing the database whole avoids merging into a half-initialised one.

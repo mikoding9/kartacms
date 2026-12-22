@@ -28,3 +28,6 @@ graphify-out/
 
 # Bundled font glyphs, built by scripts/build-glyphs.sh (D-064)
 apps/karta-app/server/glyphs/
+
+# Backups made by scripts/backup.sh (they hold secrets)
+/backups/

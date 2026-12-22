@@ -57,6 +57,8 @@ Browsers must reach object storage as well as `karta-app`, because public files 
 - **Release version** (D-110): the root `package.json` `version`. The image copies that file; `GET /api/health` and the OpenAPI documents report it.
 - The admin SPA answers a missing file with 404, never with its `index.html`. Vite's hashed `/assets/*` files are cached for a year; `index.html` is revalidated on every load, so a deploy reaches browsers at once.
 
+- **Backup, restore and upgrade**: [`docs/operations.md`](../operations.md) (D-130, D-131). `scripts/backup.sh` and `scripts/restore.sh` handle the Compose deployment; CI runs the round trip after the smoke test.
+
 ### Published images
 
 Each version tag (`vX.Y.Z`) publishes three images to GHCR, for linux/amd64 and linux/arm64, through `.github/workflows/release.yml`. The same workflow creates the GitHub Release from the version's section of `CHANGELOG.md`.

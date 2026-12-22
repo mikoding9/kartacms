@@ -247,6 +247,22 @@ jobs:
           SMOKE_REMOTE_BIND: 0.0.0.0
           SMOKE_SMTP_PORT: "2525"
           SMOKE_SMTP_BIND: 0.0.0.0
+      # Backup round trip (D-131): a published layer and a public map survive a backup,
+      # the loss of every volume and of .env, and a restore.
+      - name: Make a published layer and a public map to back up
+        run: python3 -I scripts/smoke/backup-roundtrip.py prepare http://app.localhost "$RUNNER_TEMP/roundtrip.json"
+      - name: Back up
+        run: scripts/backup.sh --out "$RUNNER_TEMP/backups"
+      - name: Lose everything (every volume, and .env)
+        run: |
+          docker compose --profile prod down -v
+          mv .env "$RUNNER_TEMP/env.lost"
+      - name: Restore
+        run: scripts/restore.sh "$RUNNER_TEMP"/backups/karta-backup-* --yes
+      - name: Start the restored stack
+        run: docker compose --profile prod up -d --wait karta-app karta-worker caddy
+      - name: The published layer and the public map serve again
+        run: python3 -I scripts/smoke/backup-roundtrip.py verify http://app.localhost "$RUNNER_TEMP/roundtrip.json"
       - name: Logs
         if: failure()
         run: docker compose --profile prod logs --no-color karta-app karta-worker hatchet-lite caddy rustfs postgres
