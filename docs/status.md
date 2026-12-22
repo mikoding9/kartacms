@@ -159,7 +159,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - The CLA bot is configured (`.github/workflows/cla.yml`, pointing at `CLA.md`) but has not run yet; it runs on the first pull request from an outside contributor.
 - The API is not stable before 1.0.0. [`README.md:5`; D-110]
 - No changelog yet.
-- `main` has no branch protection and GitHub's own secret scanning is off: both need GitHub Pro while the repository is private (free once it is public). gitleaks scans every push and pull request, and the full history weekly, instead. [`.github/workflows/secrets.yml`]
+- `main` is protected: the nine CI checks must pass and force pushes are refused. The maintainer can still push directly, and pull-request reviews aren't required while there is one maintainer. GitHub secret scanning with push protection is on, and gitleaks also scans every push and pull request, and the full history weekly. [`.github/workflows/secrets.yml`]
 
 ## Out of scope for version 1
 
