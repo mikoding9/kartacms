@@ -64,6 +64,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
     - `/ogc`: only what the OGC standards define: Tiles, Features, TileJSON beside them, and styles shaped like the OGC API Styles draft.
     - `/pub`: kartaCMS's own public delivery endpoints: assembled map styles, sprites, glyphs, the signed-URL redirect and the remote-layer proxy.
     - Role flag: `tiles` serves `/ogc` and `/pub`; `api` serves `/api` and the SPA; `all` (the default) serves everything.
+    - Outside the prefixes, only the SPA's pages and two root files for search engines, `/robots.txt` and `/sitemap.xml`, served with the SPA (D-124).
 12. **Row-level rules apply in live mode only** (D-043). Cached and published layers have layer-level permission only, because a cached tile is shared and a signed URL grants the whole file.
     - Switching a layer that has row rules to cached or published removes the rules, and it **fails closed**: each affected role loses access to the layer unless the admin explicitly grants it whole-layer read in the same step (D-055). Only admins can do it, and the API refuses unless the request explicitly allows dropping the rules.
     - Switching back to live does not restore them.

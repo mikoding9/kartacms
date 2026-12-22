@@ -1015,3 +1015,32 @@ Reason: copying links by hand is fine for a handful of users and a burden past t
 - **Per replica:** with several replicas a client gets the limit at each one. The docs say so; a shared store can come with a deployment that needs it.
 
 Reason: sign-in had no limit Karta controlled, and forgot password sends mail on an anonymous request, so both need one before email is turned on. Memory needs no schema and fits the one-machine deployment.
+
+## Decisions from the Milestone 19 plan
+
+<a id="d-122"></a>
+**D-122. A public catalogue lists public maps and layers at `/explore`; it is off until an admin turns it on.**
+- **What it lists:** public maps and public layers (vector, raster and remote), never private ones, signed in or not: the panel is where signed-in users find the rest. A layer is listed whether or not a map uses it.
+- **The setting:** `karta.instance_settings`, key `catalogue`: `{ enabled, title, intro }`, edited by admins in Settings › Catalogue, which shows how many public maps and layers would be listed. Off by default: making something public has meant "anyone with the link", and listing it is a separate choice. Off: the catalogue's pages and API answer 404, and the sitemap is empty.
+- **Metadata:** layers and maps get `keywords` (up to 20, each up to 50 characters, trimmed, duplicates ignored without case); layers also get `contact` (free text). Edited where the title and description are edited, by whoever may edit those.
+- **The API:** `GET /pub/catalogue` with `q` (title, description and keywords, `ILIKE`), `type` (`map`, `layer`), `keyword`, `sort` (`updated`, `title`) and paging, answering items and the most used keywords for filters; `GET /pub/catalogue/layers/{slug}` with a public layer's metadata and its links for developers (style, TileJSON, OGC collection when it has one). One SQL query each, on Karta's own tables; not on the tile path, so rule 2 does not apply, and a trigram index can come when a catalogue grows large.
+- **The pages:** `/explore` (search, filters, sort) and `/explore/layers/{slug}` (a preview map, the metadata, the developer links and how to add the layer to QGIS) are part of the public viewer page (D-073), not the admin SPA: light, no sign-in, small. A public map's entry opens the existing viewer at `/m/{slug}`.
+- **Not now:** a machine-readable catalogue (OGC API Records, DCAT, CSW) and downloads from the catalogue (exports keep their permission, D-097).
+
+Reason: an organisation that publishes data needs a place where people find it without being sent a link. Off by default keeps "public" meaning what it meant.
+
+<a id="d-123"></a>
+**D-123. Thumbnails are captured in the browser and stored as new objects; nothing is rendered on the server. Keeps [D-033](#d-033).**
+- **Capture:** the map editor captures its canvas when a map is saved; Layer detail has "Use this view as the thumbnail" on its preview. The browser downscales the picture (at most 640 × 400, WebP where the browser encodes it, else PNG or JPEG) and uploads it. If a basemap from another origin taints the canvas, no thumbnail is sent and the catalogue shows a placeholder.
+- **Storage:** `PUT /api/maps/:id/thumbnail` and `PUT /api/layers/:id/thumbnail` take the image bytes (PNG, JPEG or WebP, checked by their first bytes, at most 512 KiB) from whoever may edit the item, and store it under a new key, `thumbnails/<new id>`, never reused (rule 7). The row's `thumbnail_id` and `thumbnail_type` point at it; the old object is left for `cleanup`, which deletes thumbnails no row points at once they are older than the grace period. Saving a thumbnail does not bump a revision: it changes no tile.
+- **Serving:** `GET /pub/thumbnails/{id}` streams the object through `karta-app` only while a public map or layer points at it (else 404), with `Cache-Control: public, max-age=31536000, immutable`, since the id never names other bytes. The panel reads the same route for its own public items; private items show no thumbnail outside the editor.
+
+Reason: lists without pictures look empty, and a browser that has just drawn the map can take its picture for free. Streaming a small image through the app avoids signed URLs that change on every page view and so defeat caching.
+
+<a id="d-124"></a>
+**D-124. Search engines get titles, descriptions and preview tags from the server, plus `robots.txt` and `sitemap.xml` at the root. Extends [D-053](#d-053).**
+- **Tags:** when `karta-app` serves the viewer page for `/explore`, `/explore/layers/{slug}` or `/m/{slug}`, it fills in `<title>`, `<meta name="description">`, Open Graph and Twitter card tags (with the thumbnail's absolute URL), and a canonical link, from the item's title and description, escaped. A public map's tags are filled in even when the catalogue is off, for link previews; pages are `noindex` unless the catalogue is on. A private or unknown item gets the generic page.
+- **Root files:** `/robots.txt` and `/sitemap.xml` are served by the roles that serve the SPA (`api`, `all`), mounted before the SPA fallback. With the catalogue on, robots allows `/explore` and `/m/` and names the sitemap, which lists `/explore`, each public layer's page and each public map's viewer with its last change; off, robots disallows everything and the sitemap is empty. They are the only routes outside the three prefixes besides the SPA's own pages.
+- The text uses `PRODUCT_NAME` where a search engine reader needs it (D-114).
+
+Reason: a catalogue nobody can find through a search engine does half its job, and link previews in chat apps need the same tags.

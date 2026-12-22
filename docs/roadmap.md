@@ -181,6 +181,18 @@ With a mail server configured, Karta emails invite and reset links and users can
 5. Admin panel: "Forgot password?" on the sign-in page when email is on, and the delivery on the Users page.
 6. Mailpit in the Compose `dev` profile; the prod smoke test runs against a stub SMTP server.
 
+## Milestone 19: public catalogue
+
+Visitors find what an organisation publishes at `/explore`, and search engines can index it, once an admin turns the catalogue on (D-122 to D-124).
+
+1. Keywords on layers and maps, a contact on layers, thumbnails, and the instance settings table.
+2. `GET /pub/catalogue` and `GET /pub/catalogue/layers/{slug}`; the catalogue setting.
+3. Thumbnails captured in the browser on map save and from Layer detail, stored under new keys, served on `/pub/thumbnails/{id}`, and swept by `cleanup`.
+4. The `/explore` pages in the public viewer bundle.
+5. Titles, descriptions and preview tags in the served HTML; `robots.txt` and `sitemap.xml`.
+6. Admin panel: keywords and contact, Settings › Catalogue.
+7. The prod smoke test lists the smoke test's public map.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
