@@ -65,7 +65,7 @@ x-karta-worker: &karta-worker
 services:
   postgres:
     build: deploy/postgres
-    image: kartacms/postgres-postgis:18-3.7
+    image: ${KARTA_POSTGRES_IMAGE:-kartacms/postgres-postgis:18-3.7}
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${KARTA_POSTGRES_SUPERUSER_PASSWORD}
@@ -176,14 +176,14 @@ services:
       context: .
       dockerfile: apps/karta-worker/Dockerfile
       target: prod
-    image: kartacms/karta-worker:latest
+    image: ${KARTA_WORKER_IMAGE:-kartacms/karta-worker:latest}
 
   karta-app:
     profiles: [prod]
     build:
       context: .
       dockerfile: apps/karta-app/Dockerfile
-    image: kartacms/karta-app:latest
+    image: ${KARTA_APP_IMAGE:-kartacms/karta-app:latest}
     depends_on:
       postgres:
         condition: service_healthy

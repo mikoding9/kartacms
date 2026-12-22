@@ -141,7 +141,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 - The Compose setup gives the app and worker RustFS's root credentials; a key limited to the bucket prefix would be safer. [`compose.yaml:92-93` with `.env.example:136`]
 - Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]
-- No container images are published to a registry; operators build them from source. The Images workflow only builds and checks. [`.github/workflows/images.yml`]
+- Published images (GHCR, from 0.1.0) are not signed, and carry no SBOM: only BuildKit's default provenance. [`.github/workflows/release.yml`]
 - No documented backup, restore or upgrade procedure. [`docs/architecture/05-deployment.md`]
 - Database passwords in `.env` take effect only when the Postgres volume is first created.
 - The OGC conformance images are amd64-only; on arm64 they run under emulation. [`scripts/ogc-conformance.sh:62, 120`]

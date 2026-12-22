@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **Published images:** every version tag publishes `karta-app`, `karta-worker` and `postgres-postgis` to GHCR for amd64 and arm64, and creates the GitHub Release. Compose can run them without building: set `KARTA_APP_IMAGE`, `KARTA_WORKER_IMAGE` and `KARTA_POSTGRES_IMAGE`.
+
 ## [0.1.0] - 2026-12-22
 
 The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.

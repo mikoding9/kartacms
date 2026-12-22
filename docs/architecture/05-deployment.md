@@ -55,6 +55,28 @@ Browsers must reach object storage as well as `karta-app`, because public files 
 - **Release version** (D-110): the root `package.json` `version`. The image copies that file; `GET /api/health` and the OpenAPI documents report it.
 - The admin SPA answers a missing file with 404, never with its `index.html`. Vite's hashed `/assets/*` files are cached for a year; `index.html` is revalidated on every load, so a deploy reaches browsers at once.
 
+### Published images
+
+Each version tag (`vX.Y.Z`) publishes three images to GHCR, for linux/amd64 and linux/arm64, through `.github/workflows/release.yml`. The same workflow creates the GitHub Release from the version's section of `CHANGELOG.md`.
+
+| Image | Tags |
+|---|---|
+| `ghcr.io/mikoding9/kartacms/karta-app` | `X.Y.Z`, `X.Y`, `latest` |
+| `ghcr.io/mikoding9/kartacms/karta-worker` | the `prod` target |
+| `ghcr.io/mikoding9/kartacms/postgres-postgis` | the image from `deploy/postgres` |
+
+- All three carry the same tags. `latest` is the newest release that isn't a pre-release.
+- The workflow refuses a tag that doesn't match `package.json`'s `version` or has no section in `CHANGELOG.md`. It runs the worker's tool check on both architectures before tagging anything.
+- **Running them with Compose instead of building:** set `KARTA_APP_IMAGE`, `KARTA_WORKER_IMAGE` and `KARTA_POSTGRES_IMAGE` in `.env` to the published names with one exact version (`.env.example` has them commented out). Then pull them and start without building:
+
+  ```sh
+  docker compose --profile prod pull postgres karta-app karta-worker
+  docker compose --profile prod up -d --no-build
+  ```
+
+  Without these settings, Compose builds the images locally, as before.
+- To release: set `version` in `package.json`, move the *Unreleased* lines of `CHANGELOG.md` into a section for the version, commit, then push an annotated tag `vX.Y.Z`. The workflow can also be run by hand for an existing tag.
+
 ## Local development
 
 Plain HTTP on localhost.

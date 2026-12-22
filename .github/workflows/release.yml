@@ -1,0 +1,243 @@
+name: Release
+
+# For a version tag (vX.Y.Z): publishes the karta-app, karta-worker and
+# PostgreSQL images to GHCR, each built natively on amd64 and arm64 and joined
+# into one multi-arch tag, then creates the GitHub Release from the tag's
+# CHANGELOG section. Run it by hand to publish a tag pushed before this
+# workflow existed, or to repeat a failed run.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The version tag to release, for example v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  # GHCR names must be lowercase; the repository's name already is.
+  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: The tag exists and matches the release version
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::$TAG is not a version tag (vX.Y.Z)."; exit 1
+          fi
+          git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null \
+            || { echo "::error::There is no tag $TAG."; exit 1; }
+          version="$(jq -r .version package.json)"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::package.json says $version, the tag says $TAG."; exit 1
+          fi
+          grep -qF "## [$version]" CHANGELOG.md \
+            || { echo "::error::CHANGELOG.md has no section for $version."; exit 1; }
+
+  build:
+    name: Build ${{ matrix.image }} (${{ matrix.arch }})
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [karta-app, karta-worker, postgres-postgis]
+        arch: [amd64, arm64]
+        include:
+          - image: karta-app
+            context: .
+            file: apps/karta-app/Dockerfile
+            target: ""
+            description: kartaCMS server and admin SPA
+            licenses: AGPL-3.0-only
+          - image: karta-worker
+            context: .
+            file: apps/karta-worker/Dockerfile
+            target: prod
+            description: kartaCMS worker (GDAL, tippecanoe, spreet, build_pbf_glyphs)
+            licenses: AGPL-3.0-only
+          - image: postgres-postgis
+            context: deploy/postgres
+            file: deploy/postgres/Dockerfile
+            target: ""
+            description: PostgreSQL with PostGIS, multi-arch, for kartaCMS
+            licenses: PostgreSQL AND GPL-2.0-or-later
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.image }}
+            org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.licenses=${{ matrix.licenses }}
+            org.opencontainers.image.version=${{ env.TAG }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Pushed untagged; the publish job tags the multi-arch index.
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+      - name: Check the worker's tools
+        if: matrix.image == 'karta-worker'
+        run: docker run --rm "$IMAGE@$DIGEST" python -m karta_worker --check-tools
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - name: Keep the digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - image: karta-app
+            description: kartaCMS server and admin SPA
+            licenses: AGPL-3.0-only
+          - image: karta-worker
+            description: kartaCMS worker (GDAL, tippecanoe, spreet, build_pbf_glyphs)
+            licenses: AGPL-3.0-only
+          - image: postgres-postgis
+            description: PostgreSQL with PostGIS, multi-arch, for kartaCMS
+            licenses: PostgreSQL AND GPL-2.0-or-later
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-${{ matrix.image }}-*
+          merge-multiple: true
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+            type=raw,value=latest,enable=${{ !contains(env.TAG, '-') }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the multi-arch image
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          tags=()
+          while read -r t; do tags+=(-t "$t"); done < <(jq -r '.tags[]' <<<"$DOCKER_METADATA_OUTPUT_JSON")
+          refs=()
+          for d in *; do refs+=("$IMAGE@sha256:$d"); done
+          docker buildx imagetools create "${tags[@]}" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --annotation "index:org.opencontainers.image.description=$DESCRIPTION" \
+            --annotation "index:org.opencontainers.image.licenses=$LICENSES" \
+            --annotation "index:org.opencontainers.image.version=$TAG" \
+            "${refs[@]}"
+          docker buildx imagetools inspect "$IMAGE:${TAG#v}"
+        env:
+          DESCRIPTION: ${{ matrix.description }}
+          LICENSES: ${{ matrix.licenses }}
+
+  release:
+    name: GitHub Release
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${TAG#v}"
+          # The version's section, without its heading or the link references;
+          # repository links point at the tag.
+          awk -v h="## [$version]" '
+            index($0, h) == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on && !/^\[[^]]+\]: / { print }
+          ' CHANGELOG.md \
+            | perl -pe 's{\]\((?!https?://|#)([^)]+)\)}{](https://github.com/$ENV{GITHUB_REPOSITORY}/blob/$ENV{TAG}/$1)}g' \
+            > notes.md
+          {
+            echo
+            echo "### Images"
+            echo
+            echo "For linux/amd64 and linux/arm64:"
+            echo
+            echo '```'
+            for i in karta-app karta-worker postgres-postgis; do echo "$IMAGE_PREFIX/$i:$version"; done
+            echo '```'
+            echo
+            echo "To run them with Compose instead of building, see [Published images](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/architecture/05-deployment.md#published-images)."
+          } >> notes.md
+          cat notes.md
+      - name: Create or update the release
+        run: |
+          version="${TAG#v}"
+          prerelease=()
+          [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "kartaCMS $version" --notes-file notes.md "${prerelease[@]}"
+          else
+            gh release create "$TAG" --verify-tag --title "kartaCMS $version" --notes-file notes.md "${prerelease[@]}"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
