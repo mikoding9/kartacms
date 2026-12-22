@@ -1,3 +1,4 @@
+import { Button as BaseButton } from "@base-ui/react/button";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { Redirect, useSearch } from "wouter";
@@ -150,7 +151,7 @@ export function LoginPage() {
                 Sign in
               </Button>
               {emailEnabled && (
-                <button
+                <BaseButton
                   type="button"
                   className="self-center text-sm text-link hover:underline"
                   onClick={() => {
@@ -159,7 +160,7 @@ export function LoginPage() {
                   }}
                 >
                   Forgot password?
-                </button>
+                </BaseButton>
               )}
             </form>
           )}
@@ -241,13 +242,13 @@ function ForgotPasswordForm({
   };
 
   const back = (
-    <button
+    <BaseButton
       type="button"
       className="self-center text-sm text-link hover:underline"
       onClick={onBack}
     >
       Back to sign in
-    </button>
+    </BaseButton>
   );
 
   if (sent) {

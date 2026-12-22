@@ -1,8 +1,10 @@
-/* The explore pages' styles: Tailwind, scanning the explore files only, so
-   neither the admin panel's nor the viewer's classes come along. Light only. */
+/* The explore pages' styles: Tailwind, scanning the explore files and the
+   Base UI controls they use (D-140), so neither the admin panel's nor the
+   viewer's classes come along. Light only. */
 @import "tailwindcss" source(none);
 @import "../brand/theme.css";
 @source "./";
+@source "../ui/controls.tsx";
 
 html,
 body,

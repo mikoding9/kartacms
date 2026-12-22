@@ -61,7 +61,11 @@ describe("BasemapsPage", () => {
     expect(liberty.getByText("Default")).toBeInTheDocument();
     expect(liberty.getByText("Vector style")).toBeInTheDocument();
     expect(liberty.getByText("No maps")).toBeInTheDocument();
-    expect(liberty.getByRole("button", { name: "Delete Liberty" })).toBeDisabled();
+    // Disabled but focusable, so its reason shows in a tooltip.
+    expect(liberty.getByRole("button", { name: "Delete Liberty" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(liberty.getByRole("button", { name: "Delete Liberty" })).toHaveAccessibleDescription(
       /default basemap cannot be deleted/,
     );

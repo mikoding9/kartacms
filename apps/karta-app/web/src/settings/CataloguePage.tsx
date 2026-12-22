@@ -10,8 +10,8 @@ import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { CatalogueSettings, CatalogueSettingsUpdate } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
-import { Card, cx } from "../layers/shared.tsx";
-import { Alert, Button, PageHeader, Spinner, TextArea, TextField } from "../ui/index.tsx";
+import { Card } from "../layers/shared.tsx";
+import { Alert, Button, PageHeader, Spinner, Switch, TextArea, TextField } from "../ui/index.tsx";
 
 const KEY = "/api/settings/catalogue";
 export const MAX_TITLE = 100;
@@ -138,39 +138,16 @@ function CatalogueForm({
     <div className="space-y-6">
       <Card>
         <div className="space-y-3">
-          <label htmlFor={switchId} className="flex cursor-pointer items-center gap-3">
-            <span className="relative inline-flex">
-              <input
-                id={switchId}
-                type="checkbox"
-                role="switch"
-                aria-checked={catalogue.enabled}
-                checked={catalogue.enabled}
-                disabled={switching}
-                aria-describedby={`${switchId}-help`}
-                onChange={(event) => void toggle(event.target.checked)}
-                className="peer sr-only"
-              />
-              <span
-                aria-hidden
-                className={cx(
-                  "h-5 w-9 rounded-full transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-600",
-                  catalogue.enabled ? "bg-primary-600" : "bg-neutral-300",
-                )}
-              />
-              <span
-                aria-hidden
-                className={cx(
-                  "absolute top-0.5 left-0.5 size-4 rounded-full bg-surface shadow transition-transform",
-                  catalogue.enabled && "translate-x-4",
-                )}
-              />
-            </span>
-            <span className="text-sm font-medium text-neutral-900">
-              List public maps and layers at /explore
-            </span>
+          <div className="flex items-center gap-3">
+            <Switch
+              label="List public maps and layers at /explore"
+              checked={catalogue.enabled}
+              disabled={switching}
+              aria-describedby={`${switchId}-help`}
+              onCheckedChange={(next) => void toggle(next)}
+            />
             {switching && <Spinner className="size-4 text-neutral-500" />}
-          </label>
+          </div>
           <p id={`${switchId}-help`} className="text-sm text-neutral-600">
             {countsText(publicCounts, catalogue.enabled)} Private maps and layers are never listed.
             {!catalogue.enabled &&

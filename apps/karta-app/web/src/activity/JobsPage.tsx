@@ -1,7 +1,7 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Link } from "wouter";
 import type { Job } from "../api/types.ts";
-import { Alert, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
+import { Alert, Checkbox, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
 import {
   excerpt,
   JobProgress,
@@ -73,7 +73,6 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
  */
 export function JobsPage() {
   const [maintenance, setMaintenance] = useState(false);
-  const checkboxId = useId();
   const { data, error, isLoading } = usePolledSWR<{ jobs: Job[] }>(
     maintenance ? "/api/jobs?maintenance=true" : "/api/jobs",
     jobsRefreshInterval,
@@ -86,16 +85,11 @@ export function JobsPage() {
         description="Background work such as loading uploaded files. The list updates while jobs run."
       />
       <div className="mb-4 flex items-center gap-2">
-        <input
-          id={checkboxId}
-          type="checkbox"
+        <Checkbox
+          label="Show maintenance jobs"
           checked={maintenance}
-          onChange={(event) => setMaintenance(event.target.checked)}
-          className="size-4 accent-primary-600"
+          onCheckedChange={setMaintenance}
         />
-        <label htmlFor={checkboxId} className="text-sm text-neutral-800">
-          Show maintenance jobs
-        </label>
       </div>
       {isLoading ? (
         <div className="flex justify-center py-12">

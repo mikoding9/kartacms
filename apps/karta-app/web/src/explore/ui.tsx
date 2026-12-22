@@ -1,4 +1,5 @@
 /** Building blocks shared by the explore pages: the page frame, badges, thumbnails and states. */
+import { Button as BaseButton } from "@base-ui/react/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LuCheck, LuCopy, LuLayers, LuMap } from "react-icons/lu";
 import { Link } from "wouter";
@@ -185,7 +186,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   };
 
   return (
-    <button
+    <BaseButton
       type="button"
       onClick={copy}
       aria-label={`Copy ${label}`}
@@ -202,6 +203,6 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
       <span aria-live="polite">
         {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy"}
       </span>
-    </button>
+    </BaseButton>
   );
 }

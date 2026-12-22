@@ -21,9 +21,18 @@ import {
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, PermissionJson, RoleJson, RowRulesReason } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
-import { Card, cx, SelectField } from "../layers/shared.tsx";
+import { Card, SelectField } from "../layers/shared.tsx";
 import { createTileTokenSource } from "../map/tileToken.ts";
-import { Alert, Badge, Button, Spinner } from "../ui/index.tsx";
+import {
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  Radio,
+  RadioGroup,
+  Spinner,
+  Tooltip,
+} from "../ui/index.tsx";
 import { RuleBuilder } from "./RuleBuilder.tsx";
 import {
   checkDraft,
@@ -256,17 +265,19 @@ function PermissionToggle({
 
   return (
     <div className="flex flex-col gap-1">
-      <input
-        type="checkbox"
-        aria-label={`${role.name} may ${kind === "export" ? "export" : "edit"}`}
-        title={
-          blocked ? NOT_EDITABLE_NOTE : permission ? undefined : "Give the role read access first."
-        }
-        checked={checked}
-        disabled={!permission || busy || blocked}
-        onChange={(event) => void toggle(event.target.checked)}
-        className="size-4 accent-primary-600"
-      />
+      <Tooltip
+        label={blocked ? NOT_EDITABLE_NOTE : "Give the role read access first."}
+        disabled={!blocked && Boolean(permission)}
+      >
+        <span className="inline-flex w-fit">
+          <Checkbox
+            aria-label={`${role.name} may ${kind === "export" ? "export" : "edit"}`}
+            checked={checked}
+            disabled={!permission || busy || blocked}
+            onCheckedChange={(next) => void toggle(next)}
+          />
+        </span>
+      </Tooltip>
       {error && (
         <span role="alert" className="text-xs text-red-700">
           {error}
@@ -403,47 +414,27 @@ function AccessEditor({
   return (
     <Card title={`Access of ${role.name}`}>
       <div className="space-y-4">
-        <fieldset disabled={busy}>
-          <legend className="sr-only">Access</legend>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {options.map((option) => {
-              const disabled = Boolean(option.disabled);
-              return (
-                <label
-                  key={option.value}
-                  className={cx(
-                    "flex items-start gap-3 rounded-md border p-3",
-                    choice === option.value
-                      ? "border-primary-600 bg-primary-50/50"
-                      : "border-neutral-200",
-                    disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`access-${role.id}`}
-                    value={option.value}
-                    checked={choice === option.value}
-                    disabled={disabled}
-                    onChange={() => {
-                      setChoice(option.value);
-                      setError(null);
-                    }}
-                    className="mt-0.5 accent-primary-600"
-                  />
-                  <span>
-                    <span className="block text-sm font-medium text-neutral-900">
-                      {option.label}
-                    </span>
-                    <span className="block text-xs text-neutral-600">
-                      {option.disabled ?? option.help}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        <RadioGroup
+          aria-label="Access"
+          value={choice}
+          disabled={busy}
+          onValueChange={(next) => {
+            setChoice(next);
+            setError(null);
+          }}
+          className="grid gap-2 sm:grid-cols-3"
+        >
+          {options.map((option) => (
+            <Radio
+              key={option.value}
+              value={option.value}
+              variant="card"
+              label={option.label}
+              description={option.disabled ?? option.help}
+              disabled={Boolean(option.disabled)}
+            />
+          ))}
+        </RadioGroup>
         {choice === "rule" && (
           <>
             {rulesReason && (

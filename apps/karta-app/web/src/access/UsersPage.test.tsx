@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RoleJson, UserJson } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
 import { ADMIN, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { deliveryFailedMessage, EMAIL_OFF_NOTE, EMAIL_ON_NOTE, UsersPage } from "./UsersPage.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -112,7 +113,7 @@ describe("UsersPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add user" });
     await userEvent.type(within(dialog).getByLabelText("Name"), "Nia New");
     await userEvent.type(within(dialog).getByLabelText("Email"), " Nia@Example.org ");
-    expect(within(dialog).getByLabelText("Role")).toHaveValue("r-viewer");
+    expect(within(dialog).getByRole("combobox", { name: "Role" })).toHaveTextContent("Viewer");
     await userEvent.click(within(dialog).getByRole("button", { name: "Add user" }));
 
     const linkDialog = await screen.findByRole("dialog", { name: "Invite link for Nia New" });
@@ -161,7 +162,7 @@ describe("UsersPage", () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: "Change role of Ada Admin" }));
     const dialog = await screen.findByRole("dialog", { name: "Change the role of Ada Admin" });
-    await userEvent.selectOptions(within(dialog).getByLabelText("Role"), "r-viewer");
+    await chooseOption(within(dialog).getByRole("combobox", { name: "Role" }), "Viewer");
     await userEvent.click(within(dialog).getByRole("button", { name: "Change role" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "You cannot disable, delete or change the role of your own account.",

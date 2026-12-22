@@ -10,7 +10,7 @@ import { useState } from "react";
 import { layerPermissionsKey } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
 import type { LayerPermissions, RowRuleDrop } from "../api/types.ts";
-import { ConfirmDialog } from "../ui/index.tsx";
+import { Checkbox, ConfirmDialog } from "../ui/index.tsx";
 
 export type RowRuleChange = "cached" | "publish" | "public";
 
@@ -137,23 +137,20 @@ export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
             <p className="font-medium text-neutral-900">{role.name}</p>
             {role.rule && <p className="text-xs text-neutral-600">Reads rows where {role.rule}</p>}
             {change !== "public" && (
-              <label className="mt-1 flex items-center gap-2 text-neutral-800">
-                <input
-                  type="checkbox"
-                  className="accent-primary-600"
-                  aria-label={`Give ${role.name} whole-layer read instead`}
-                  checked={whole.has(role.id)}
-                  onChange={(event) =>
-                    setWhole((current) => {
-                      const next = new Set(current);
-                      if (event.target.checked) next.add(role.id);
-                      else next.delete(role.id);
-                      return next;
-                    })
-                  }
-                />
-                Give whole-layer read instead
-              </label>
+              <Checkbox
+                className="mt-1"
+                label="Give whole-layer read instead"
+                aria-label={`Give ${role.name} whole-layer read instead`}
+                checked={whole.has(role.id)}
+                onCheckedChange={(checked) =>
+                  setWhole((current) => {
+                    const next = new Set(current);
+                    if (checked) next.add(role.id);
+                    else next.delete(role.id);
+                    return next;
+                  })
+                }
+              />
             )}
           </li>
         ))}

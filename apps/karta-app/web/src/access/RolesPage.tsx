@@ -17,12 +17,14 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
   FormDialog,
   PageHeader,
   Spinner,
   TextField,
+  Tooltip,
 } from "../ui/index.tsx";
 
 const MAX_ROLE_NAME = 60;
@@ -90,32 +92,39 @@ export function RolesPage() {
                   {role.isAdmin ? "Every layer" : count(role.permissionCount, "layer")}
                 </td>
                 <td className="py-2 text-right whitespace-nowrap">
-                  <Button
-                    variant="ghost"
-                    aria-label={`Rename ${role.name}`}
-                    onClick={() => {
-                      setNotice(null);
-                      setAction({ kind: "rename", role });
-                    }}
-                  >
-                    <LuPencil className="size-4" aria-hidden />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    aria-label={`Delete ${role.name}`}
-                    disabled={role.userCount > 0}
-                    title={
+                  <Tooltip label="Rename">
+                    <Button
+                      variant="ghost"
+                      aria-label={`Rename ${role.name}`}
+                      onClick={() => {
+                        setNotice(null);
+                        setAction({ kind: "rename", role });
+                      }}
+                    >
+                      <LuPencil className="size-4" aria-hidden />
+                    </Button>
+                  </Tooltip>
+                  <Tooltip
+                    label={
                       role.userCount > 0
                         ? "Users have this role. Give them another role first."
-                        : undefined
+                        : "Delete"
                     }
-                    onClick={() => {
-                      setNotice(null);
-                      setAction({ kind: "delete", role });
-                    }}
                   >
-                    <LuTrash2 className="size-4" aria-hidden />
-                  </Button>
+                    <Button
+                      variant="ghost"
+                      aria-label={`Delete ${role.name}`}
+                      disabled={role.userCount > 0}
+                      focusableWhenDisabled
+                      className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
+                      onClick={() => {
+                        setNotice(null);
+                        setAction({ kind: "delete", role });
+                      }}
+                    >
+                      <LuTrash2 className="size-4" aria-hidden />
+                    </Button>
+                  </Tooltip>
                 </td>
               </tr>
             ))}
@@ -235,15 +244,7 @@ function RoleNameDialog({
       />
       {!role && (
         <div className="space-y-2">
-          <label className="flex items-center gap-2 text-sm text-neutral-800">
-            <input
-              type="checkbox"
-              className="accent-primary-600"
-              checked={isAdmin}
-              onChange={(event) => setIsAdmin(event.target.checked)}
-            />
-            Admin role
-          </label>
+          <Checkbox label="Admin role" checked={isAdmin} onCheckedChange={setIsAdmin} />
           {isAdmin ? (
             <Alert tone="info">
               Users with an admin role see and change everything: layers, maps, users and roles.

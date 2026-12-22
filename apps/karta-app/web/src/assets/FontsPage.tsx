@@ -17,7 +17,7 @@ import { ApiError, api } from "../api/client.ts";
 import type { Font, Job } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../layers/shared.tsx";
-import { Alert, Badge, Button, ConfirmDialog, PageHeader, Spinner } from "../ui/index.tsx";
+import { Alert, Badge, Button, ConfirmDialog, PageHeader, Spinner, Tooltip } from "../ui/index.tsx";
 
 export const MAX_FONT_BYTES = 20 * 1024 * 1024;
 const LIST = "/api/fonts";
@@ -196,16 +196,18 @@ export function FontsPage() {
                   </td>
                   <td className="py-2 text-right">
                     {isAdmin && !font.builtIn && font.id && (
-                      <Button
-                        variant="ghost"
-                        aria-label={`Delete ${fontLabel(font)}`}
-                        onClick={() => {
-                          setDeleteError(null);
-                          setToDelete(font);
-                        }}
-                      >
-                        <LuTrash2 className="size-4" aria-hidden />
-                      </Button>
+                      <Tooltip label="Delete">
+                        <Button
+                          variant="ghost"
+                          aria-label={`Delete ${fontLabel(font)}`}
+                          onClick={() => {
+                            setDeleteError(null);
+                            setToDelete(font);
+                          }}
+                        >
+                          <LuTrash2 className="size-4" aria-hidden />
+                        </Button>
+                      </Tooltip>
                     )}
                   </td>
                 </tr>
