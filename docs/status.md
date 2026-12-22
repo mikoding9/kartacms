@@ -91,6 +91,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - In-process rate limits on sign-in, the other auth endpoints and forgot password, keyed by the client address (`KARTA_TRUST_PROXY` behind a proxy); better-auth's own limiter is off.
 - Mailpit in the Compose `dev` profile catches the dev server's mail.
 
+**Milestone 19: public catalogue** (D-122 to D-124)
+- `/explore` lists public maps and layers once an admin turns the catalogue on (Settings › Catalogue): search over titles, descriptions and keywords, map or layer filters, keyword chips, sort, and a page per layer with a preview, its metadata and links for developers. Off by default.
+- Keywords on layers and maps, and a contact on layers. Thumbnails are captured in the browser when a map is saved, or from Layer detail, and served on `/pub/thumbnails/{id}` while the item is public; `cleanup` removes those nothing points at.
+- The served pages carry titles, descriptions and link-preview tags; `robots.txt` and `sitemap.xml` follow the catalogue setting.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -166,6 +171,8 @@ Each item says what is missing and where to look. None is a known security hole;
 - Database passwords in `.env` take effect only when the Postgres volume is first created.
 - The OGC conformance images are amd64-only; on arm64 they run under emulation. [`scripts/ogc-conformance.sh:62, 120`]
 - Concurrent changes can each record a tile-cache purge or publish job (check-then-insert); the effect is one extra run.
+
+- The catalogue lists public items only, has no machine-readable form (OGC API Records, DCAT, CSW) and offers no downloads. Its search is `ILIKE` without an index, fine for hundreds of items, not for many thousands. A thumbnail is missing when the basemap taints the canvas, and the catalogue shows a placeholder. [D-122, D-123]
 
 ### Security hardening
 

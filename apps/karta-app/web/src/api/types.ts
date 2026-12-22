@@ -43,6 +43,12 @@ export interface Layer {
   description: string | null;
   attribution: string | null;
   licence: string | null;
+  /** Catalogue keywords (D-122). Absent from older servers: read as []. */
+  keywords?: string[];
+  /** Who to ask about the data, free text (D-122). */
+  contact?: string | null;
+  /** "/pub/thumbnails/<id>", only while the layer is public; else null (D-123). */
+  thumbnailUrl?: string | null;
   /** [west, south, east, north] in WGS84. */
   extent: [number, number, number, number] | null;
   minZoom: number;
@@ -296,6 +302,10 @@ export type LayerUpdate = {
   description?: string | null;
   attribution?: string | null;
   licence?: string | null;
+  /** Trimmed, duplicates dropped without regard to case; at most 20 of at most 50 characters. */
+  keywords?: string[];
+  /** At most 300 characters; empty is null. */
+  contact?: string | null;
   visibility?: "public" | "private";
   minZoom?: number;
   maxZoom?: number;
@@ -479,6 +489,7 @@ export interface Job {
     deleted_builds?: number;
     deleted_orphans?: number;
     dropped_tables?: number;
+    deleted_thumbnails?: number;
     bytes?: number;
     /** A CSV ingest: the rows left out because they had no coordinates (D-119). */
     skipped_features?: number;
@@ -708,6 +719,10 @@ export interface KartaMap {
   owner: { id: string; name: string } | null;
   /** Whether the caller may edit the map (D-085): admins always, others their own maps. */
   canEdit?: boolean;
+  /** Catalogue keywords (D-122). Absent from older servers: read as []. */
+  keywords?: string[];
+  /** "/pub/thumbnails/<id>", only while the map is public; else null (D-123). */
+  thumbnailUrl?: string | null;
   layers: MapLayer[];
   createdAt: string;
   updatedAt: string;
@@ -724,6 +739,7 @@ export interface MapSaveBody {
   slug: string;
   title: string;
   description: string | null;
+  keywords: string[];
   basemapId: string | null;
   noBasemap: boolean;
   view: MapView | null;
@@ -925,4 +941,30 @@ export interface ExportJson {
   downloadable: boolean;
   /** Who asked for it; in the admin list (`?all=true`). */
   requestedBy?: { id: string; name: string } | null;
+}
+
+/** PUT /api/maps/:id/thumbnail and PUT /api/layers/:id/thumbnail (D-123). */
+export interface ThumbnailResponse {
+  thumbnailUrl: string | null;
+}
+
+/** The public catalogue's setting (D-122). A missing row reads as off, with no title or intro. */
+export interface CatalogueSetting {
+  enabled: boolean;
+  title: string | null;
+  intro: string | null;
+}
+
+/** GET and PATCH /api/settings/catalogue (admins). */
+export interface CatalogueSettings {
+  catalogue: CatalogueSetting;
+  /** What the catalogue would list. */
+  publicCounts: { maps: number; layers: number };
+}
+
+/** PATCH /api/settings/catalogue. Title ≤ 100, intro ≤ 1000; empty is null. */
+export interface CatalogueSettingsUpdate {
+  enabled?: boolean;
+  title?: string | null;
+  intro?: string | null;
 }

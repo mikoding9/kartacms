@@ -66,6 +66,11 @@
 #                         started here and email is checked: the invite email and its
 #                         link, a password set from it, and forgot password for a known
 #                         and an unknown address (M18). Unset: skipped.
+#   SMOKE_CATALOGUE       `true` (default) or `false`: with the share check, turn the
+#                         catalogue on, find the public map in /pub/catalogue (and not
+#                         the private layer), check the preview tags of /explore and
+#                         /m/<slug>, robots.txt and sitemap.xml, then put the setting
+#                         back as it was (M19).
 #   SMOKE_SMTP_BIND       Address the stub SMTP server listens on (default 127.0.0.1;
 #                         0.0.0.0 when kartaCMS runs in a container).
 #   SMOKE_EXPORTS         `true` (default) or `false`: with an upload check, export the
@@ -124,6 +129,8 @@ smoke_exports="${SMOKE_EXPORTS:-true}"
 smoke_rasters="${SMOKE_RASTERS:-true}"
 smoke_replace="${SMOKE_REPLACE:-true}"
 smoke_formats="${SMOKE_FORMATS:-true}"
+smoke_catalogue="${SMOKE_CATALOGUE:-true}"
+case "$smoke_catalogue" in true | false) ;; *) die "SMOKE_CATALOGUE must be true or false" ;; esac
 case "$smoke_formats" in true | false) ;; *) die "SMOKE_FORMATS must be true or false" ;; esac
 case "$smoke_replace" in true | false) ;; *) die "SMOKE_REPLACE must be true or false" ;; esac
 case "$smoke_rasters" in true | false) ;; *) die "SMOKE_RASTERS must be true or false" ;; esac
@@ -222,9 +229,12 @@ stub_pid=""       # the stub tile server of the remote check
 smtp_pid=""       # the stub SMTP server of the email check
 mail_user_id=""   # the user made by the email check
 mail_role_id=""   # the role made by the email check
+catalogue_before="" # the catalogue setting before the catalogue check, while it is changed
+catalogue_saved=""
 user_id=""        # the user made by the roles check
 signed_in=false
 cleanup() {
+  catalogue_restore 2>/dev/null || true
   if [[ -n "$layer_id" && "$layer_deleted" != true ]]; then
     # Fallback when the script stopped before its own delete check.
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
@@ -1549,6 +1559,87 @@ style_check() {
 }
 
 # --- 10. Sharing (M5) ------------------------------------------------------------------
+# --- Public catalogue (M19) ----------------------------------------------------------------
+# catalogue_check MAP_ID MAP_SLUG LAYER_SLUG: with the map public and the layer private, turn
+# the catalogue on, find the map (and not the layer) in /pub/catalogue, check the viewer
+# page's tags, robots.txt and sitemap.xml, then put the setting back (D-122 to D-124).
+catalogue_check() {
+  local map="$1" mslug="$2" lslug="$3" code title
+  code="$(req GET "$app/api/settings/catalogue" -b "$jar")"
+  if [[ "$code" != 200 ]]; then
+    fail "catalogue: GET /api/settings/catalogue ($(why "$code"))"
+    return
+  fi
+  catalogue_before="$(python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); print(json.dumps({k: d["catalogue"][k] for k in ("enabled", "title", "intro")}))' "$body" || true)"
+  code="$(req PATCH "$app/api/settings/catalogue" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d '{"enabled":true}')"
+  if [[ "$code" == 200 && "$(json 'd["catalogue"]["enabled"] and d["publicCounts"]["maps"] >= 1' || true)" == true ]]; then
+    ok "catalogue: turned on; it counts the public map"
+  else
+    fail "catalogue: PATCH /api/settings/catalogue ($(why "$code"))"
+    return
+  fi
+  code="$(req GET "$app/api/maps/$map" -b "$jar")"
+  title="$(json 'd["map"]["title"]' || true)"
+  code="$(req GET "$app/pub/catalogue?type=map&q=$(python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$title")")"
+  if [[ "$code" == 200 && "$(json 'any(i["slug"] == a[0] and i["url"] == "/m/" + a[0] for i in d["items"])' "$mslug" || true)" == true ]]; then
+    ok "catalogue: the public map is found by its title"
+  else
+    fail "catalogue: /pub/catalogue?type=map&q=… ($(why "$code"))"
+  fi
+  code="$(req GET "$app/pub/catalogue?type=layer&limit=48")"
+  if [[ "$code" == 200 && "$(json 'all(i["slug"] != a[0] for i in d["items"])' "$lslug" || true)" == true ]]; then
+    ok "catalogue: the private layer is not listed"
+  else
+    fail "catalogue: the private layer appears in /pub/catalogue (HTTP $code)"
+  fi
+  code="$(req GET "$app/pub/catalogue/layers/$lslug")"
+  [[ "$code" == 404 ]] && ok "catalogue: the private layer's catalogue page is refused (404)" \
+    || fail "catalogue: /pub/catalogue/layers/$lslug answered HTTP $code"
+  code="$(req GET "$app/explore")"
+  if [[ "$code" == 200 && "$(header content-type)" == text/html* ]] && grep -q 'og:title' "$body"; then
+    ok "catalogue: /explore is served with its preview tags"
+  else
+    fail "catalogue: /explore (HTTP $code, tags $(grep -c 'og:title' "$body" 2>/dev/null || true))"
+  fi
+  code="$(req GET "$app/m/$mslug")"
+  if [[ "$code" == 200 ]] && grep -q 'og:title' "$body" && ! grep -q 'noindex' "$body"; then
+    ok "catalogue: the viewer page has the map's preview tags and may be indexed"
+  else
+    fail "catalogue: tags on /m/$mslug (HTTP $code)"
+  fi
+  code="$(req GET "$app/sitemap.xml")"
+  if [[ "$code" == 200 ]] && grep -q "/m/$mslug<" "$body" && ! grep -q "/explore/layers/$lslug<" "$body"; then
+    ok "catalogue: sitemap.xml lists the public map and not the private layer"
+  else
+    fail "catalogue: sitemap.xml (HTTP $code)"
+  fi
+  code="$(req GET "$app/robots.txt")"
+  if [[ "$code" == 200 ]] && grep -q '^Sitemap: ' "$body" && grep -q '^Allow: /explore' "$body"; then
+    ok "catalogue: robots.txt allows /explore and names the sitemap"
+  else
+    fail "catalogue: robots.txt (HTTP $code)"
+  fi
+  catalogue_restore
+  if [[ "$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["enabled"])' "$catalogue_saved")" == False ]]; then
+    code="$(req GET "$app/pub/catalogue")"
+    [[ "$code" == 404 ]] && ok "catalogue: off again, /pub/catalogue answers 404" \
+      || fail "catalogue: off again, /pub/catalogue answered HTTP $code"
+  else
+    ok "catalogue: setting put back as it was (on)"
+  fi
+}
+
+# Puts the catalogue setting back as it was before catalogue_check.
+catalogue_restore() {
+  [[ -n "$catalogue_before" ]] || return 0
+  catalogue_saved="$catalogue_before"
+  code="$(req PATCH "$app/api/settings/catalogue" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    --data-binary @- <<<"$catalogue_before")"
+  [[ "$code" == 200 ]] || fail "catalogue: putting the setting back ($(why "$code"))"
+  catalogue_before=""
+}
+
 # share_check MAP_ID MAP_SLUG LAYER_SLUG: public map, map key, revocation.
 share_check() {
   local map="$1" mslug="$2" lslug="$3" code tile key key_id token
@@ -1592,6 +1683,11 @@ share_check() {
     [[ -n "$(header content-security-policy)" ]] && info "share: viewer CSP: $(header content-security-policy)"
   else
     fail "share: viewer page /m/$mslug (HTTP $code)"
+  fi
+  if [[ "$smoke_catalogue" == true ]]; then
+    catalogue_check "$map" "$mslug" "$lslug"
+  else
+    info "catalogue: SMOKE_CATALOGUE=false, catalogue checks skipped"
   fi
   code="$(req POST "$app/api/maps/$map/visibility" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"visibility":"private"}')"

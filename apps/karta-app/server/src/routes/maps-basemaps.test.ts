@@ -39,6 +39,8 @@ function make(over: { get?: object } = {}) {
     remove: record("remove", undefined),
     usingLayer: record("usingLayer", [{ id: "m", slug: "m", title: "M" }]),
     setVisibility: record("setVisibility", { id: "m" }) as MapService["setVisibility"],
+    checkEditable: record("checkEditable", undefined),
+    setThumbnail: record("setThumbnail", undefined),
   };
   const basemaps: BasemapService = {
     list: record("bList", []),

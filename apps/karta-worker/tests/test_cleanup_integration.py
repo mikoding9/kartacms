@@ -9,9 +9,10 @@ layer (``only_layers``), and removes everything at the end.
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, timedelta
 from typing import Any
 
 import psycopg
@@ -160,6 +161,8 @@ def test_cleanup_deletes_old_superseded_builds_and_orphans(env: Env) -> None:
         "deleted_exports": 0,
         "deleted_export_orphans": 0,
         "dropped_tables": 0,
+        "deleted_thumbnails": 0,
+        "thumbnail_errors": 0,
         "bytes": 120,
     }
 
@@ -363,3 +366,87 @@ def test_build_scoped_cleanup_leaves_exports_alone(env: Env, exports: Exports) -
     result = env.run(timedelta(0))
     assert result["deleted_exports"] == 0
     assert exports.has_row(expired) and env.storage.exists(key)
+
+
+# --- Thumbnails (D-123) ----------------------------------------------------------------
+
+
+def test_cleanup_deletes_old_unreferenced_thumbnails(env: Env) -> None:
+    map_id = str(uuid.uuid4())
+    layer_thumb, map_thumb, old_orphan, new_orphan = (str(uuid.uuid4()) for _ in range(4))
+    ids = [layer_thumb, map_thumb, old_orphan, new_orphan]
+
+    def put(thumbnail_id: str, size: int) -> str:
+        key = f"thumbnails/{thumbnail_id}"
+        env.storage.put(key, b"t" * size, "image/webp")
+        env.keys.append(key)
+        return key
+
+    layer_key, map_key, old_key = put(layer_thumb, 11), put(map_thumb, 12), put(old_orphan, 13)
+    # Object times have a resolution of a second: make the last orphan clearly younger.
+    time.sleep(2.2)
+    new_key = put(new_orphan, 14)
+    old_time = env.storage.head(old_key)["last_modified"]
+    new_time = env.storage.head(new_key)["last_modified"]
+    assert new_time - old_time >= timedelta(seconds=1)
+
+    env.q(
+        "UPDATE karta.layers SET thumbnail_id = %s, thumbnail_type = 'image/webp' WHERE id = %s",
+        layer_thumb,
+        env.layer_id,
+    )
+    env.q(
+        "INSERT INTO karta.maps (id, slug, title, thumbnail_id, thumbnail_type) "
+        "VALUES (%s, %s, 'Test cleanup map', %s, 'image/webp')",
+        map_id,
+        f"test-cleanup-{map_id[:8]}",
+        map_thumb,
+    )
+    try:
+        # A one-hour grace: everything was written just now, so all stay.
+        result = cleanup.run(
+            db=env.db, storage=env.storage, grace=timedelta(hours=1), only_thumbnails=ids
+        )
+        env.jobs.append(result["job_id"])
+        assert (result["deleted_thumbnails"], result["thumbnail_errors"]) == (0, 0)
+        [job] = env.q("SELECT status, result FROM karta.jobs WHERE id = %s", result["job_id"])
+        assert job["status"] == "succeeded"
+        assert job["result"]["deleted_thumbnails"] == 0
+
+        # A cutoff between the two orphans: the older one is old enough, the newer
+        # one too new; the referenced ones stay, however old.
+        middle = old_time + (new_time - old_time) / 2
+        outcome = cleanup.cleanup(
+            env.db,
+            env.storage,
+            grace=timedelta(hours=1),
+            only_thumbnails=ids,
+            now=lambda: middle.astimezone(UTC) + timedelta(hours=1),
+        )
+        assert outcome["complete"] is True
+        assert (outcome["deleted_thumbnails"], outcome["thumbnail_errors"]) == (1, 0)
+        assert outcome["bytes"] == 13
+        assert not env.storage.exists(old_key)
+        for key in (layer_key, map_key, new_key):
+            assert env.storage.exists(key)
+
+        # No grace: the newer orphan goes too; the referenced ones stay.
+        result = cleanup.run(
+            db=env.db, storage=env.storage, grace=timedelta(0), only_thumbnails=ids
+        )
+        env.jobs.append(result["job_id"])
+        assert (result["deleted_thumbnails"], result["bytes"]) == (1, 14)
+        assert not env.storage.exists(new_key)
+        assert env.storage.exists(layer_key) and env.storage.exists(map_key)
+    finally:
+        env.q("DELETE FROM karta.maps WHERE id = %s", map_id)
+
+
+def test_build_scoped_cleanup_leaves_thumbnails_alone(env: Env) -> None:
+    thumbnail_id = str(uuid.uuid4())
+    key = f"thumbnails/{thumbnail_id}"
+    env.storage.put(key, b"t", "image/png")
+    env.keys.append(key)
+    result = env.run(timedelta(0))
+    assert result["deleted_thumbnails"] == 0
+    assert env.storage.exists(key)

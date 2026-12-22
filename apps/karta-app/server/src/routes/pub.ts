@@ -5,6 +5,8 @@ import { z } from "zod";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
 import { APP_NAME } from "../brand.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import type { CatalogueService } from "../catalogue/service.js";
+import type { SettingsService } from "../catalogue/settings.js";
 import { errorJson } from "../errors.js";
 import { metadataView, rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
@@ -36,6 +38,7 @@ import type {
   TileCaller,
   TileTokenService,
 } from "../tiles/types.js";
+import { catalogueRoutes } from "./catalogue.js";
 
 export interface PubDeps {
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
@@ -58,6 +61,13 @@ export interface PubDeps {
   remoteProxy?: RemoteProxy | undefined;
   /** Data rasters' tiles, from the build's display tiles (D-105); without it, they are 404. */
   rasterTiles?: RasterTileReader | undefined;
+  /**
+   * The public catalogue and thumbnails (D-122, D-123), read from the database;
+   * without them, the catalogue is off and no thumbnail is served.
+   */
+  catalogue?: Pick<CatalogueService, "search" | "layer" | "thumbnailType"> | undefined;
+  /** The catalogue setting (D-122). */
+  settings?: Pick<SettingsService, "catalogue"> | undefined;
 }
 
 /** The files of one sprite build (D-063). */
@@ -199,6 +209,18 @@ export function pubRoutes(deps: PubDeps): Hono {
   pub.get("/health", (c) =>
     c.json({ status: "ok", catalog: deps.catalog.listening ? "listening" : "reconnecting" }),
   );
+  // The public catalogue and thumbnails (D-122, D-123): no credentials, public items only.
+  pub.route(
+    "/",
+    catalogueRoutes({
+      catalogue: deps.catalogue,
+      settings: deps.settings,
+      storage: deps.storage,
+      ogcBaseUrl: deps.ogcBaseUrl,
+      pubBaseUrl,
+    }),
+  );
+
   // The OpenAPI document of /pub (D-108); pubBaseUrl is the app URL plus /pub.
   pub.get("/openapi.json", (c) =>
     c.json(groupDocument(PUB_GROUP, deps.pubBaseUrl.replace(/\/pub\/?$/, ""))),

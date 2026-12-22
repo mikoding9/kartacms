@@ -6,6 +6,7 @@ import type { IconType } from "react-icons";
 import {
   LuArrowUpRight,
   LuBookOpen,
+  LuCompass,
   LuDownload,
   LuFileUp,
   LuGlobe,
@@ -135,6 +136,13 @@ const NAV: NavSection[] = [
         href: "/settings/basemaps",
         icon: LuGlobe,
         isActive: under("/settings/basemaps"),
+        adminOnly: true,
+      },
+      {
+        label: "Catalogue",
+        href: "/settings/catalogue",
+        icon: LuCompass,
+        isActive: under("/settings/catalogue"),
         adminOnly: true,
       },
       { label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") },

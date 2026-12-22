@@ -63,6 +63,10 @@ export interface MapSummaryJson {
   slug: string;
   title: string;
   description: string | null;
+  /** For search and the catalogue (D-122). */
+  keywords: string[];
+  /** `/pub/thumbnails/<id>`, answered only while the map is public (D-123); null for none. */
+  thumbnailUrl: string | null;
   basemapId: string | null;
   noBasemap: boolean;
   visibility: MapVisibility;
@@ -95,6 +99,8 @@ export interface MapDocument {
   slug: string;
   title: string;
   description: string | null;
+  /** Absent: kept as they are. */
+  keywords?: string[] | undefined;
   basemapId: string | null;
   noBasemap: boolean;
   view: schema.MapView | null;
@@ -105,6 +111,8 @@ export interface MapChanges {
   title?: string | undefined;
   description?: string | null | undefined;
   slug?: string | undefined;
+  /** Catalogue metadata (D-122): changing only these does not bump the revision. */
+  keywords?: string[] | undefined;
 }
 
 export type MapVisibility = "public" | "private";
@@ -149,6 +157,17 @@ export interface MapService {
   remove(id: string, actor?: MapActor): Promise<void>;
   /** The maps a layer is in, for the layer's delete dialog. */
   usingLayer(layerId: string): Promise<{ id: string; slug: string; title: string }[]>;
+  /** 404 for a map the actor cannot read, 403 for one they may not change; as `update`. */
+  checkEditable(id: string, actor?: MapActor): Promise<void>;
+  /**
+   * Points the map at a stored thumbnail (D-123), checked as `update`. Not part
+   * of the editor's draft: no revision bump, no catalog change.
+   */
+  setThumbnail(
+    id: string,
+    thumbnail: { id: string; type: string },
+    actor?: MapActor,
+  ): Promise<void>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -223,6 +242,8 @@ export function createMapService(db: Db): MapService {
         slug: schema.maps.slug,
         title: schema.maps.title,
         description: schema.maps.description,
+        keywords: schema.maps.keywords,
+        thumbnailId: schema.maps.thumbnailId,
         basemapId: schema.maps.basemapId,
         noBasemap: schema.maps.noBasemap,
         visibility: schema.maps.visibility,
@@ -241,10 +262,11 @@ export function createMapService(db: Db): MapService {
   }
 
   function toSummary(r: Awaited<ReturnType<typeof summary>>[number]): MapSummaryJson {
-    // Only `owner` goes out (D-111).
-    const { ownerId, ownerName, ...rest } = r;
+    // Only `owner` and `thumbnailUrl` go out (D-111).
+    const { ownerId, ownerName, thumbnailId, ...rest } = r;
     return {
       ...rest,
+      thumbnailUrl: thumbnailId ? `/pub/thumbnails/${thumbnailId}` : null,
       owner: ownerId && ownerName !== null ? { id: ownerId, name: ownerName } : null,
     };
   }
@@ -541,6 +563,7 @@ export function createMapService(db: Db): MapService {
               slug: doc.slug,
               title: doc.title,
               description: doc.description,
+              ...(doc.keywords !== undefined ? { keywords: doc.keywords } : {}),
               basemapId: doc.basemapId,
               noBasemap: doc.noBasemap,
               view: doc.view,
@@ -562,13 +585,19 @@ export function createMapService(db: Db): MapService {
         return await db.transaction(async (tx) => {
           await checkEditable(tx, await lockMap(tx, id), actor);
           if (changes.slug !== undefined) await ensureSlugFree(tx, changes.slug, id);
+          // Keywords are catalogue metadata, not the editor's draft: alone, no new revision.
+          const draft =
+            changes.title !== undefined ||
+            changes.description !== undefined ||
+            changes.slug !== undefined;
           await tx
             .update(schema.maps)
             .set({
               ...(changes.title !== undefined ? { title: changes.title } : {}),
               ...(changes.description !== undefined ? { description: changes.description } : {}),
               ...(changes.slug !== undefined ? { slug: changes.slug } : {}),
-              revision: sql`${schema.maps.revision} + 1`,
+              ...(changes.keywords !== undefined ? { keywords: changes.keywords } : {}),
+              ...(draft ? { revision: sql`${schema.maps.revision} + 1` } : {}),
               updatedAt: new Date(),
             })
             .where(eq(schema.maps.id, id));
@@ -586,6 +615,7 @@ export function createMapService(db: Db): MapService {
         {
           title: title ?? copyTitle(source.title),
           description: source.description,
+          keywords: source.keywords,
           basemapId: source.basemapId,
           noBasemap: source.noBasemap,
           view: source.view,
@@ -623,6 +653,20 @@ export function createMapService(db: Db): MapService {
           .returning({ id: schema.maps.id });
         if (!row) throw mapNotFound(id);
         await notifyCatalog(tx, { entity: "map", id, action: "delete" });
+      });
+    },
+
+    async checkEditable(id, actor) {
+      await db.transaction(async (tx) => checkEditable(tx, await lockMap(tx, id), actor));
+    },
+
+    async setThumbnail(id, thumbnail, actor) {
+      await db.transaction(async (tx) => {
+        await checkEditable(tx, await lockMap(tx, id), actor);
+        await tx
+          .update(schema.maps)
+          .set({ thumbnailId: thumbnail.id, thumbnailType: thumbnail.type })
+          .where(eq(schema.maps.id, id));
       });
     },
 

@@ -121,6 +121,7 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - **Save** sends the whole draft with the revision it started from. If someone else saved first (`409 map_changed`), a dialog offers to reload (the changes are lost) or to keep editing. The same dialog appears when a layer, style or basemap on the map was deleted meanwhile.
   - Leaving with unsaved changes asks first, as in the style editor.
 - **Settings › Basemaps** (`/settings/basemaps`): the basemaps, with the default marked and how many maps chose each.
+- **Settings › Catalogue** (Milestone 19, admins): turn the public catalogue at `/explore` on or off, its title and intro, and how many public maps and layers it would list (D-122). Keywords are edited with a layer's or map's title; a layer also has a contact. The map editor captures a thumbnail on Save, and Layer detail can use its preview as the thumbnail (D-123).
   - Admins add and edit basemaps. Check fetches the URL through the server and fills an empty name and attribution from it. Saving runs the same check.
   - When the URL has a query string, the form says that a key in it reaches every viewer's browser, and that the key is limited at the provider (D-070).
   - Make default swaps the default. The default cannot be deleted, and its Delete button says why. Deleting another basemap says how many maps switch to the default.

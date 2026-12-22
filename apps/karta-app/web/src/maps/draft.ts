@@ -10,6 +10,8 @@ export interface MapDraft {
   title: string;
   slug: string;
   description: string;
+  /** Catalogue keywords (D-122), already normalized by the keywords field. */
+  keywords: string[];
   basemapId: string | null;
   noBasemap: boolean;
   view: MapView | null;
@@ -25,6 +27,7 @@ export function draftFromMap(map: KartaMap): MapDraft {
     title: map.title,
     slug: map.slug,
     description: map.description ?? "",
+    keywords: map.keywords ?? [],
     basemapId: map.basemapId,
     noBasemap: map.noBasemap,
     view: map.view,
@@ -46,6 +49,7 @@ export function saveBody(draft: MapDraft, revision: number): MapSaveBody {
     slug: draft.slug.trim(),
     title: draft.title.trim(),
     description: description === "" ? null : description,
+    keywords: draft.keywords,
     basemapId: draft.noBasemap ? null : draft.basemapId,
     noBasemap: draft.noBasemap,
     view: draft.view,

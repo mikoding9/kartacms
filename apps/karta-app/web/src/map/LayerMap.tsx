@@ -23,6 +23,9 @@
  *   zooms to it; the outline is drawn again after every style load (highlight.ts).
  * - `valueEncoding` (a data raster, D-104): hovering or clicking reads the value
  *   under the cursor from the tile shown there (raster/readout.ts), and shows it.
+ * - `captureRef` gets a function that takes a thumbnail of what the map shows
+ *   (D-123): one frame copied inside its `render` event (map/thumbnail.ts), so the
+ *   map needs no `preserveDrawingBuffer`.
  */
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
@@ -43,7 +46,7 @@ import {
 // pre-bundling nor the production build keeps that file there, so hand MapLibre
 // the worker as an asset URL instead.
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { LuMaximize } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, fetcher } from "../api/client.ts";
@@ -56,6 +59,7 @@ import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import { featurePopupContent } from "./featurePopup.ts";
 import { applyHighlight, type BBox, fitToBox } from "./highlight.ts";
 import { registerPmtilesProtocol } from "./pmtilesProtocol.ts";
+import { captureMap } from "./thumbnail.ts";
 import { sharedTileTokenSource, type TileTokenSource, useTileToken } from "./tileToken.ts";
 import { createTransformRequest } from "./transformRequest.ts";
 
@@ -104,6 +108,7 @@ export function LayerMap({
   notVisibleTitle = "Layer not found or not visible to you",
   highlight,
   valueEncoding,
+  captureRef,
 }: {
   slug: string;
   className?: string;
@@ -121,6 +126,8 @@ export function LayerMap({
   highlight?: BBox | null | undefined;
   /** A data raster's encoding: show the value under the cursor. */
   valueEncoding?: DemEncoding | undefined;
+  /** Set to a function that takes a thumbnail of the current view; null while there is no map. */
+  captureRef?: RefObject<(() => Promise<Blob>) | null> | undefined;
 }) {
   const shared = useTileToken(tokenSource === undefined);
   const [own, setOwn] = useState<{ token: string | undefined; error: ApiError | null }>({
@@ -168,6 +175,8 @@ export function LayerMap({
   }, [basemaps, choice, setChoice]);
 
   const styleUrl = layerStyleUrl(slug, choice, styleId);
+  const captureRefRef = useRef(captureRef);
+  captureRefRef.current = captureRef;
   const latest = useRef({ slug, styleUrl, previewLayers, onStyleLoad, highlight, valueEncoding });
   latest.current = { slug, styleUrl, previewLayers, onStyleLoad, highlight, valueEncoding };
   const [readout, setReadout] = useState<string | null>(null);
@@ -429,10 +438,16 @@ export function LayerMap({
       preview,
       highlight,
     };
+    const capture = captureRefRef.current;
+    if (capture) {
+      capture.current = () =>
+        state.styleLoaded ? captureMap(map) : Promise.reject(new Error("The map is not ready."));
+    }
 
     return () => {
       disposed = true;
       controllerRef.current = null;
+      if (capture) capture.current = null;
       popup?.remove();
       map.remove();
     };

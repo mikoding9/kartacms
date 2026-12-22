@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js";
 import type { ServerRole } from "./config.js";
 import { errorJson } from "./errors.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
@@ -14,12 +15,18 @@ export interface AppOptions {
   pub: PubDeps;
   /** The tile path's dependencies (D-044). */
   ogc: OgcDeps;
+  /**
+   * Head tags of the viewer's pages, robots.txt and sitemap.xml (D-124). Without
+   * them, the root files are not served and the viewer page goes out as built.
+   */
+  pages?: PageDeps | undefined;
 }
 
 /**
  * Builds the HTTP application: three route prefixes, then the SPA fallback
  * mounted last (rule 11, D-053). The role flag decides which groups exist:
- * `tiles` serves /ogc and /pub; `api` serves /api and the SPA; `all` both.
+ * `tiles` serves /ogc and /pub; `api` serves /api, the SPA and its root files
+ * (robots.txt, sitemap.xml, D-124); `all` everything.
  */
 export function createApp(options: AppOptions): Hono {
   const app = new Hono();
@@ -45,6 +52,10 @@ export function createApp(options: AppOptions): Hono {
     app.all(`${prefix}/*`, (c) => c.json(notFound, 404));
   }
 
-  if (servesApi) mountSpa(app, options.webDist);
+  if (servesApi) {
+    // The two root files search engines ask for: before the SPA fallback, also in development.
+    if (options.pages) mountRootFiles(app, options.pages);
+    mountSpa(app, options.webDist, options.pages ? viewerPages(options.pages) : undefined);
+  }
   return app;
 }

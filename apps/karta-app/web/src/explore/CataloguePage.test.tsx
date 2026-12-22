@@ -1,0 +1,254 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
+import type { CatalogueItem, CataloguePage } from "./api.ts";
+import { ExploreRoutes } from "./ExploreApp.tsx";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const MAP: CatalogueItem = {
+  type: "map",
+  slug: "city-parks",
+  title: "City parks",
+  description: "Every park in the city, with playgrounds.",
+  keywords: ["parks", "green", "leisure", "city", "nature"],
+  updatedAt: "2026-12-20T10:00:00Z",
+  thumbnailUrl: "/pub/thumbnails/aaaa",
+  url: "/m/city-parks",
+};
+
+const LAYER: CatalogueItem = {
+  type: "layer",
+  slug: "rivers",
+  title: "Rivers",
+  description: null,
+  keywords: [],
+  updatedAt: "2026-11-02T10:00:00Z",
+  thumbnailUrl: null,
+  url: "/explore/layers/rivers",
+  layer: { kind: "vector", geometryType: "MultiLineString", sourceType: "upload" },
+};
+
+function answer(overrides: Partial<CataloguePage> = {}): CataloguePage {
+  return {
+    title: "Open data of Springfield",
+    intro: "Maps and data from the city.",
+    total: 2,
+    items: [MAP, LAYER],
+    keywords: [
+      { keyword: "parks", count: 4 },
+      { keyword: "water", count: 2 },
+    ],
+    ...overrides,
+  };
+}
+
+const query = (request: StubRequest) => new URL(request.url, "http://localhost").searchParams;
+const catalogueCalls = (calls: StubRequest[]) =>
+  calls.filter((call) => call.path === "/pub/catalogue");
+const lastQuery = (calls: StubRequest[]) => query(catalogueCalls(calls).at(-1) as StubRequest);
+
+describe("/explore", () => {
+  it("shows the title, the intro and a card per item", async () => {
+    stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    renderAt("/explore", <ExploreRoutes />);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Open data of Springfield" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Maps and data from the city.")).toBeInTheDocument();
+    expect(screen.getByText("2 results")).toBeInTheDocument();
+
+    const mapCard = screen.getByRole("link", { name: "City parks" }).closest("article");
+    if (!mapCard) throw new Error("no card");
+    expect(screen.getByRole("link", { name: "City parks" })).toHaveAttribute(
+      "href",
+      "/m/city-parks",
+    );
+    expect(within(mapCard).getByText("Map")).toBeInTheDocument();
+    expect(
+      within(mapCard).getByText("Every park in the city, with playgrounds."),
+    ).toBeInTheDocument();
+    expect(within(mapCard).getByText(/^Updated/)).toBeInTheDocument();
+    expect(within(mapCard).getByRole("button", { name: "parks" })).toBeInTheDocument();
+    expect(within(mapCard).getByText("+2")).toBeInTheDocument();
+    expect(mapCard.querySelector("img")).toHaveAttribute("src", "/pub/thumbnails/aaaa");
+
+    const layerCard = screen.getByRole("link", { name: "Rivers" }).closest("article");
+    if (!layerCard) throw new Error("no card");
+    expect(screen.getByRole("link", { name: "Rivers" })).toHaveAttribute(
+      "href",
+      "/explore/layers/rivers",
+    );
+    expect(within(layerCard).getByText("Vector layer")).toBeInTheDocument();
+    expect(within(layerCard).getByText("Lines")).toBeInTheDocument();
+    expect(within(layerCard).getByTestId("thumbnail-placeholder")).toBeInTheDocument();
+    expect(document.title).toBe("Open data of Springfield");
+  });
+
+  it("sends the filters from the URL with the first request", async () => {
+    const { calls } = stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    renderAt("/explore?q=parks&type=layer&keyword=water&sort=title", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+    const sent = lastQuery(calls);
+    expect(sent.get("q")).toBe("parks");
+    expect(sent.get("type")).toBe("layer");
+    expect(sent.get("keyword")).toBe("water");
+    expect(sent.get("sort")).toBe("title");
+    expect(sent.get("limit")).toBe("24");
+    expect(screen.getByRole("searchbox", { name: "Search maps and layers" })).toHaveValue("parks");
+    expect(screen.getByRole("button", { name: "Layers" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("searches as you type, after a pause, and keeps the search in the URL", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    const { current } = renderAt("/explore", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+
+    await user.type(screen.getByRole("searchbox", { name: "Search maps and layers" }), "river");
+    await waitFor(() => expect(current()).toBe("/explore?q=river"));
+    await waitFor(() => expect(lastQuery(calls).get("q")).toBe("river"));
+    // One search for the whole word, not one per keystroke.
+    expect(catalogueCalls(calls).filter((call) => query(call).has("q"))).toHaveLength(1);
+  });
+
+  it("switches between maps, layers and all", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    const { current } = renderAt("/explore", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+
+    await user.click(screen.getByRole("button", { name: "Maps" }));
+    expect(current()).toBe("/explore?type=map");
+    await waitFor(() => expect(lastQuery(calls).get("type")).toBe("map"));
+
+    await user.click(screen.getByRole("button", { name: "All" }));
+    expect(current()).toBe("/explore");
+  });
+
+  it("filters by a keyword chip, and a second click removes it", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    const { current } = renderAt("/explore", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+
+    const filters = screen.getByRole("group", { name: "Keywords" });
+    await user.click(within(filters).getByRole("button", { name: /water/ }));
+    expect(current()).toBe("/explore?keyword=water");
+    await waitFor(() => expect(lastQuery(calls).get("keyword")).toBe("water"));
+
+    await user.click(
+      await within(screen.getByRole("group", { name: "Keywords" })).findByRole("button", {
+        name: /water/,
+        pressed: true,
+      }),
+    );
+    expect(current()).toBe("/explore");
+  });
+
+  it("filters by a keyword on a card", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    const { current } = renderAt("/explore", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+    await user.click(screen.getByRole("button", { name: "leisure" }));
+    expect(current()).toBe("/explore?keyword=leisure");
+  });
+
+  it("changes the sort order", async () => {
+    const user = userEvent.setup();
+    const { calls } = stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    const { current } = renderAt("/explore", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+    await user.selectOptions(screen.getByLabelText("Sort by"), "title");
+    expect(current()).toBe("/explore?sort=title");
+    await waitFor(() => expect(lastQuery(calls).get("sort")).toBe("title"));
+  });
+
+  it("loads more results", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      ...LAYER,
+      slug: `layer-${index}`,
+      title: `Layer ${index}`,
+      url: `/explore/layers/layer-${index}`,
+    }));
+    const { calls } = stubFetch({
+      "GET /pub/catalogue": (request) => {
+        const offset = Number(query(request).get("offset") ?? 0);
+        return { body: answer({ total: 30, items: many.slice(offset, offset + 24) }) };
+      },
+    });
+    renderAt("/explore", <ExploreRoutes />);
+    await screen.findByText("Layer 0");
+    expect(screen.getByText("Showing 24 of 30")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("Layer 29")).toBeInTheDocument();
+    expect(lastQuery(calls).get("offset")).toBe("24");
+    expect(screen.getByText("Showing 30 of 30")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+  });
+
+  it("says when nothing matches, and clears the filters", async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      "GET /pub/catalogue": (request) =>
+        query(request).has("q") ? { body: answer({ total: 0, items: [] }) } : { body: answer() },
+    });
+    const { current } = renderAt("/explore?q=zebra&type=map&sort=title", <ExploreRoutes />);
+    expect(await screen.findByText("Nothing matches “zebra”.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(current()).toBe("/explore?sort=title");
+    expect(await screen.findByText("Rivers")).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search maps and layers" })).toHaveValue("");
+  });
+
+  it("says when nothing is listed yet", async () => {
+    stubFetch({
+      "GET /pub/catalogue": { body: answer({ total: 0, items: [], keywords: [] }) },
+    });
+    renderAt("/explore", <ExploreRoutes />);
+    expect(await screen.findByText("Nothing is listed yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+  });
+
+  it("shows a loading state first", async () => {
+    stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    renderAt("/explore", <ExploreRoutes />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    await screen.findByText("Rivers");
+  });
+
+  it("says when the catalogue is off", async () => {
+    stubFetch({
+      "GET /pub/catalogue": {
+        status: 404,
+        body: { error: "catalogue_off", message: "The catalogue is off." },
+      },
+    });
+    renderAt("/explore", <ExploreRoutes />);
+    expect(
+      await screen.findByRole("heading", { name: "This catalogue is not available." }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  });
+
+  it("offers to try again when the catalogue cannot be loaded", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    stubFetch({
+      "GET /pub/catalogue": () => (fail ? "network" : { body: answer() }),
+    });
+    renderAt("/explore", <ExploreRoutes />);
+    expect(await screen.findByText("The catalogue could not be loaded.")).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Rivers")).toBeInTheDocument();
+  });
+});

@@ -29,7 +29,10 @@ export function onUnauthorized(listener: UnauthorizedListener): () => void {
 
 export interface ApiRequest {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  /** Sent as JSON, or as multipart/form-data when it is a FormData. */
+  /**
+   * Sent as JSON; as multipart/form-data when it is a FormData; as raw bytes with
+   * the Blob's own type when it is a Blob (a thumbnail, D-123).
+   */
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -37,7 +40,8 @@ export interface ApiRequest {
 export async function api<T>(path: string, request: ApiRequest = {}): Promise<T> {
   let response: Response;
   const isForm = typeof FormData !== "undefined" && request.body instanceof FormData;
-  const hasJson = request.body !== undefined && !isForm;
+  const isBlob = typeof Blob !== "undefined" && request.body instanceof Blob;
+  const hasJson = request.body !== undefined && !isForm && !isBlob;
   try {
     response = await fetch(path, {
       method: request.method ?? "GET",
@@ -46,9 +50,10 @@ export async function api<T>(path: string, request: ApiRequest = {}): Promise<T>
       headers: {
         accept: "application/json",
         ...(hasJson ? { "content-type": "application/json" } : {}),
+        ...(isBlob ? { "content-type": (request.body as Blob).type } : {}),
       },
-      ...(isForm
-        ? { body: request.body as FormData }
+      ...(isForm || isBlob
+        ? { body: request.body as FormData | Blob }
         : hasJson
           ? { body: JSON.stringify(request.body) }
           : {}),

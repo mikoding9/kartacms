@@ -1,0 +1,235 @@
+/**
+ * What search engines and link previews read (D-124): head tags for the
+ * viewer page at `/explore`, `/explore/layers/:slug` and `/m/:slug`, and the
+ * root files `/robots.txt` and `/sitemap.xml`.
+ *
+ * - A public map's tags are filled in even when the catalogue is off (link
+ *   previews); the catalogue's own pages exist only while it is on.
+ * - Pages are `noindex` unless the catalogue is on; a private or unknown item
+ *   gets the generic page, always `noindex`.
+ * - Every value is escaped. Each page is one query; the setting is cached.
+ */
+import type { Hono } from "hono";
+import { PRODUCT_NAME } from "../brand.js";
+import type { CatalogueService, SitemapEntry } from "./service.js";
+import { itemUrl, thumbnailUrl } from "./service.js";
+import type { SettingsService } from "./settings.js";
+
+/** The catalogue's title when the setting has none. */
+export const DEFAULT_CATALOGUE_TITLE = "Explore";
+/** The viewer page's own title (viewer.html). */
+const GENERIC_TITLE = "Map";
+/** Where viewer.html takes the tags. */
+export const HEAD_MARKER = "<!--karta:head-->";
+const MAX_DESCRIPTION = 300;
+
+export interface PageDeps {
+  catalogue: Pick<CatalogueService, "mapPage" | "layerPage" | "sitemap">;
+  settings: Pick<SettingsService, "catalogue">;
+  /** The public app URL, without a trailing slash. */
+  publicAppUrl: string;
+}
+
+export interface HeadFields {
+  title: string;
+  description: string;
+  /** Relative to the app URL. */
+  path: string;
+  /** Relative to the app URL; absent: no image. */
+  image?: string | null | undefined;
+  index: boolean;
+}
+
+export interface ViewerPage {
+  status: 200 | 404;
+  /** Tags for the head; replaces the marker and the page's own `<title>`. */
+  head: string;
+}
+
+/** Text for HTML text and attribute values. */
+export function escapeHtml(text: string): string {
+  return text.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c,
+  );
+}
+
+/** Text for XML (the sitemap). */
+export const escapeXml = escapeHtml;
+
+/** One line, at most 300 characters. */
+export function summary(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > MAX_DESCRIPTION ? `${line.slice(0, MAX_DESCRIPTION - 1).trimEnd()}…` : line;
+}
+
+const NOINDEX = '<meta name="robots" content="noindex" />';
+
+/** The title, description, Open Graph and Twitter card tags and the canonical link. */
+export function headTags(fields: HeadFields, publicAppUrl: string): string {
+  const url = `${publicAppUrl}${fields.path}`;
+  const image = fields.image ? `${publicAppUrl}${fields.image}` : undefined;
+  const attr = escapeHtml;
+  const tags = [
+    `<title>${escapeHtml(fields.title)}</title>`,
+    `<meta name="description" content="${attr(fields.description)}" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:title" content="${attr(fields.title)}" />`,
+    `<meta property="og:description" content="${attr(fields.description)}" />`,
+    `<meta property="og:url" content="${attr(url)}" />`,
+    ...(image ? [`<meta property="og:image" content="${attr(image)}" />`] : []),
+    `<meta name="twitter:card" content="${image ? "summary_large_image" : "summary"}" />`,
+    `<link rel="canonical" href="${attr(url)}" />`,
+  ];
+  if (!fields.index) tags.push(NOINDEX);
+  return tags.join("\n    ");
+}
+
+/** The page for a private or unknown item: no details, never indexed. */
+export const genericHead = (): string => `<title>${GENERIC_TITLE}</title>\n    ${NOINDEX}`;
+
+/**
+ * Puts the tags into the page: the page's own `<title>` goes, and the tags
+ * take the marker's place (or go at the end of the head without one).
+ */
+export function injectHead(html: string, head: string): string {
+  const withoutTitle = html.replace(/<title>[\s\S]*?<\/title>\s*/i, "");
+  if (withoutTitle.includes(HEAD_MARKER)) return withoutTitle.replace(HEAD_MARKER, () => head);
+  return withoutTitle.replace(/<\/head>/i, () => `  ${head}\n  </head>`);
+}
+
+/** A path segment, decoded; undefined when it cannot be. */
+function segment(text: string | undefined): string | undefined {
+  if (!text) return undefined;
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The status and head tags of a viewer page, by its path (D-124). */
+export function viewerPages(deps: PageDeps) {
+  const appUrl = deps.publicAppUrl.replace(/\/+$/, "");
+  const generic = (status: 200 | 404): ViewerPage => ({ status, head: genericHead() });
+
+  return async function page(path: string): Promise<ViewerPage> {
+    const parts = path.split("/").filter((p) => p !== "");
+    const catalogue = await deps.settings.catalogue();
+    const index = catalogue.enabled;
+    const catalogueTitle = catalogue.title ?? DEFAULT_CATALOGUE_TITLE;
+
+    if (parts[0] === "m") {
+      const slug = segment(parts[1]);
+      // /m and /m/ alone: the viewer's "not available" page.
+      if (!slug) return generic(404);
+      const map = await deps.catalogue.mapPage(slug);
+      // A private or unknown map still loads in the viewer (a token may open it).
+      if (!map) return generic(200);
+      const head = headTags(
+        {
+          title: map.title,
+          description: summary(map.description ?? `A map published with ${PRODUCT_NAME}.`),
+          path: itemUrl("map", slug),
+          image: thumbnailUrl(map.thumbnailId),
+          index,
+        },
+        appUrl,
+      );
+      return { status: 200, head };
+    }
+
+    // /explore…: only while the catalogue is on.
+    if (!catalogue.enabled) return generic(404);
+    if (parts.length === 1) {
+      const head = headTags(
+        {
+          title: catalogueTitle,
+          description: summary(
+            catalogue.intro ?? `Maps and layers published with ${PRODUCT_NAME}.`,
+          ),
+          path: "/explore",
+          index,
+        },
+        appUrl,
+      );
+      return { status: 200, head };
+    }
+    const slug = parts[1] === "layers" && parts.length === 3 ? segment(parts[2]) : undefined;
+    const layer = slug ? await deps.catalogue.layerPage(slug) : undefined;
+    if (!slug || !layer) return generic(404);
+    const head = headTags(
+      {
+        title: `${layer.title} · ${catalogueTitle}`,
+        description: summary(layer.description ?? `A layer published with ${PRODUCT_NAME}.`),
+        path: itemUrl("layer", slug),
+        image: thumbnailUrl(layer.thumbnailId),
+        index,
+      },
+      appUrl,
+    );
+    return { status: 200, head };
+  };
+}
+
+export type ViewerPageResolver = ReturnType<typeof viewerPages>;
+
+/** robots.txt: the catalogue's pages and what they need while it is on; nothing otherwise. */
+export function robotsTxt(enabled: boolean, publicAppUrl: string): string {
+  if (!enabled) return "User-agent: *\nDisallow: /\n";
+  return [
+    "User-agent: *",
+    "Allow: /explore",
+    "Allow: /m/",
+    // What the pages need to render and preview: scripts, the catalogue's API, thumbnails.
+    "Allow: /assets/",
+    "Allow: /pub/catalogue",
+    "Allow: /pub/thumbnails/",
+    "Disallow: /",
+    "",
+    `Sitemap: ${publicAppUrl}/sitemap.xml`,
+    "",
+  ].join("\n");
+}
+
+/** sitemap.xml: `/explore`, then each listed layer and public map; empty while off. */
+export function sitemapXml(entries: SitemapEntry[] | null, publicAppUrl: string): string {
+  const head = '<?xml version="1.0" encoding="UTF-8"?>\n';
+  const open = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
+  if (entries === null) return `${head}${open}</urlset>\n`;
+  const url = (path: string, lastmod: string | undefined) =>
+    `  <url><loc>${escapeXml(`${publicAppUrl}${path}`)}</loc>${
+      lastmod ? `<lastmod>${escapeXml(lastmod)}</lastmod>` : ""
+    }</url>`;
+  const newest = entries.reduce<string | undefined>(
+    (max, e) => (max === undefined || e.updatedAt > max ? e.updatedAt : max),
+    undefined,
+  );
+  const lines = [
+    url("/explore", newest),
+    ...entries.map((e) => url(itemUrl(e.type, e.slug), e.updatedAt)),
+  ];
+  return `${head}${open}\n${lines.join("\n")}\n</urlset>\n`;
+}
+
+/**
+ * `/robots.txt` and `/sitemap.xml` (D-124), for the roles that serve the SPA.
+ * Mounted before the SPA fallback, and in development too.
+ */
+export function mountRootFiles(app: Hono, deps: PageDeps): void {
+  const appUrl = deps.publicAppUrl.replace(/\/+$/, "");
+  const cache = "public, max-age=300";
+  app.get("/robots.txt", async (c) => {
+    const { enabled } = await deps.settings.catalogue();
+    c.header("Cache-Control", cache);
+    return c.text(robotsTxt(enabled, appUrl));
+  });
+  app.get("/sitemap.xml", async (c) => {
+    const { enabled } = await deps.settings.catalogue();
+    const entries = enabled ? await deps.catalogue.sitemap() : null;
+    c.header("Cache-Control", cache);
+    return c.body(sitemapXml(entries, appUrl), 200, {
+      "Content-Type": "application/xml; charset=utf-8",
+    });
+  });
+}

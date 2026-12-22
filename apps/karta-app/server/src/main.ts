@@ -8,6 +8,9 @@ import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
 import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
+import { createCatalogueService } from "./catalogue/service.js";
+import { createSettingsService } from "./catalogue/settings.js";
+import { createThumbnailService } from "./catalogue/thumbnails.js";
 import { loadConfig, redactSmtpUrl } from "./config.js";
 import { validateExtraCrs } from "./data/crs.js";
 import { createDataService } from "./data/service.js";
@@ -117,6 +120,10 @@ async function main(): Promise<void> {
   // Uploaded rasters' display tiles, from the same reader and cache (D-102).
   const rasters = rasterTiles(pmtiles);
   const permissions = createPermissionService(db);
+  // The public catalogue (D-122 to D-124): one setting, read by /api, /pub and the viewer pages.
+  const settings = createSettingsService(db);
+  const catalogue = createCatalogueService(db);
+  const maps = createMapService(db);
   // Email (D-120): off unless both mail settings are set. The URL is logged without its password.
   const mailer = createMailer(config.mail);
   if (config.serverRole !== "tiles") {
@@ -141,7 +148,7 @@ async function main(): Promise<void> {
       styles: createStyleService(db, { pubBaseUrl }),
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => glyphs.fonts }),
-      maps: createMapService(db),
+      maps,
       apiKeys: createApiKeyService(db),
       users: createUserService(db, {
         publicAppUrl: config.publicAppUrl,
@@ -154,6 +161,9 @@ async function main(): Promise<void> {
       rateLimits: createRateLimits(),
       clientAddress: clientAddress(config.trustProxy),
       log,
+      settings,
+      catalogue,
+      thumbnails: createThumbnailService(db, storage, maps),
       roles: createRoleService(db),
       permissions,
       // Exports (D-097 to D-101): rights from the database, files through signed URLs.
@@ -205,6 +215,8 @@ async function main(): Promise<void> {
         log,
       }),
       rasterTiles: rasters,
+      catalogue,
+      settings,
     },
     ogc: {
       catalog,
@@ -220,6 +232,7 @@ async function main(): Promise<void> {
       bundledFonts: glyphs.fonts,
       features: { data, maxLimit: config.featuresMaxLimit, extraCrs: config.featuresExtraCrs },
     },
+    pages: { catalogue, settings, publicAppUrl: config.publicAppUrl },
   });
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
     log(`Serving role "${config.serverRole}" on http://${info.address}:${info.port}`);

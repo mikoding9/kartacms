@@ -137,6 +137,13 @@ export const layers = karta.table(
     description: text("description"),
     attribution: text("attribution"),
     licence: text("licence"),
+    // Catalogue metadata (D-122): free-text keywords and who to ask about the data.
+    keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),
+    contact: text("contact"),
+    // The thumbnail captured in the browser (D-123): the storage key is
+    // thumbnails/<id> under the prefix, never reused; null when there is none.
+    thumbnailId: uuid("thumbnail_id"),
+    thumbnailType: text("thumbnail_type"),
     // [west, south, east, north] in WGS84.
     extent: doublePrecision("extent").array(4),
     minZoom: smallint("min_zoom").notNull().default(0),
@@ -347,12 +354,26 @@ export const maps = karta.table(
     // Only private until sharing arrives (D-067).
     visibility: visibility("visibility").notNull().default("private"),
     view: jsonb("view").$type<MapView>(),
+    // Catalogue metadata and thumbnail, as on layers (D-122, D-123).
+    keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),
+    thumbnailId: uuid("thumbnail_id"),
+    thumbnailType: text("thumbnail_type"),
     // Bumped by every save; a save names the revision it started from (D-069).
     revision: integer("revision").notNull().default(1),
     ...timestamps,
   },
   (t) => [uniqueIndex("maps_slug_key").on(t.slug)],
 );
+
+/**
+ * Instance-wide settings an admin changes in the panel, one row per key
+ * (D-122). `catalogue`: `{ enabled, title, intro }`.
+ */
+export const instanceSettings = karta.table("instance_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<Record<string, unknown>>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const mapLayers = karta.table(
   "map_layers",

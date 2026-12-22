@@ -1,0 +1,313 @@
+import { describe, expect, it } from "vitest";
+import { layerLinks } from "../routes/catalogue.js";
+import { Keywords, normalizeKeywords } from "./keywords.js";
+import {
+  escapeHtml,
+  headTags,
+  injectHead,
+  robotsTxt,
+  sitemapXml,
+  summary,
+  viewerPages,
+} from "./pages.js";
+import { escapeLike } from "./service.js";
+import { parseCatalogueSetting } from "./settings.js";
+import { checkThumbnail, matchesType, thumbnailType } from "./thumbnails.js";
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
+const WEBP = new Uint8Array([...Buffer.from("RIFF"), 1, 2, 3, 4, ...Buffer.from("WEBPVP8 ")]);
+
+const failure = (f: () => unknown) => {
+  try {
+    f();
+    return "no error";
+  } catch (e) {
+    const err = e as { status?: number; code?: string };
+    return `${err.status} ${err.code}`;
+  }
+};
+
+describe("keywords (D-122)", () => {
+  it("trims, drops empty ones and duplicates without regard to case", () => {
+    expect(normalizeKeywords([" Parks ", "", "  ", "parks", "Trees", "PARKS", "trees "])).toEqual([
+      "Parks",
+      "Trees",
+    ]);
+  });
+
+  it("allows 20 keywords of 50 characters, after normalizing", () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => `k${i}`);
+    expect(Keywords.parse([...twenty, "K0", " "])).toEqual(twenty);
+    expect(Keywords.safeParse([...twenty, "k20"]).success).toBe(false);
+    expect(Keywords.parse([`  ${"a".repeat(50)}  `])).toEqual(["a".repeat(50)]);
+    expect(Keywords.safeParse(["a".repeat(51)]).success).toBe(false);
+    expect(Keywords.safeParse("parks").success).toBe(false);
+    expect(Keywords.safeParse([1]).success).toBe(false);
+  });
+});
+
+describe("thumbnail checks (D-123)", () => {
+  it("knows the three types by their first bytes", () => {
+    expect(matchesType(PNG, "image/png")).toBe(true);
+    expect(matchesType(JPEG, "image/jpeg")).toBe(true);
+    expect(matchesType(WEBP, "image/webp")).toBe(true);
+    expect(matchesType(PNG, "image/jpeg")).toBe(false);
+    expect(matchesType(JPEG, "image/webp")).toBe(false);
+    expect(matchesType(new Uint8Array(), "image/png")).toBe(false);
+    expect(thumbnailType("Image/PNG; charset=binary")).toBe("image/png");
+    expect(thumbnailType("image/gif")).toBeUndefined();
+  });
+
+  it("refuses another type, mismatched bytes and more than 512 KiB", () => {
+    expect(checkThumbnail("image/png", PNG)).toEqual({ type: "image/png" });
+    expect(failure(() => checkThumbnail("image/gif", PNG))).toBe("400 invalid_image");
+    expect(failure(() => checkThumbnail(undefined, PNG))).toBe("400 invalid_image");
+    expect(failure(() => checkThumbnail("image/png", JPEG))).toBe("400 invalid_image");
+    expect(failure(() => checkThumbnail("image/svg+xml", PNG))).toBe("400 invalid_image");
+    const big = new Uint8Array(512 * 1024 + 1);
+    big.set(PNG);
+    expect(failure(() => checkThumbnail("image/png", big))).toBe("413 image_too_large");
+    expect(failure(() => checkThumbnail("image/png", big.subarray(0, 512 * 1024)))).toBe(
+      "no error",
+    );
+  });
+});
+
+describe("the setting", () => {
+  it("reads a stored value leniently, off by default", () => {
+    expect(parseCatalogueSetting(undefined)).toEqual({ enabled: false, title: null, intro: null });
+    expect(parseCatalogueSetting({ enabled: "yes", title: "  ", intro: 3 })).toEqual({
+      enabled: false,
+      title: null,
+      intro: null,
+    });
+    expect(parseCatalogueSetting({ enabled: true, title: "Open data" })).toEqual({
+      enabled: true,
+      title: "Open data",
+      intro: null,
+    });
+  });
+
+  it("escapes LIKE wildcards in search words", () => {
+    expect(escapeLike("50%_a\\b")).toBe("50\\%\\_a\\\\b");
+  });
+});
+
+describe("head tags (D-124)", () => {
+  const APP = "https://maps.example.test";
+
+  it("escapes everything, with the image and canonical as absolute URLs", () => {
+    const head = headTags(
+      {
+        title: `<script>alert("x")</script> & 'co'`,
+        description: `A "quoted" <b>map</b>`,
+        path: "/m/parks",
+        image: "/pub/thumbnails/abc",
+        index: true,
+      },
+      APP,
+    );
+    expect(head).not.toContain("<script>");
+    expect(head).toContain(
+      "<title>&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;co&#39;</title>",
+    );
+    expect(head).toContain(
+      '<meta name="description" content="A &quot;quoted&quot; &lt;b&gt;map&lt;/b&gt;" />',
+    );
+    expect(head).toContain('<meta property="og:type" content="website" />');
+    expect(head).toContain(
+      '<meta property="og:url" content="https://maps.example.test/m/parks" />',
+    );
+    expect(head).toContain(
+      '<meta property="og:image" content="https://maps.example.test/pub/thumbnails/abc" />',
+    );
+    expect(head).toContain('<meta name="twitter:card" content="summary_large_image" />');
+    expect(head).toContain('<link rel="canonical" href="https://maps.example.test/m/parks" />');
+    expect(head).not.toContain("noindex");
+  });
+
+  it("has a summary card without an image, and noindex unless indexed", () => {
+    const head = headTags({ title: "T", description: "D", path: "/explore", index: false }, APP);
+    expect(head).toContain('<meta name="twitter:card" content="summary" />');
+    expect(head).not.toContain("og:image");
+    expect(head).toContain('<meta name="robots" content="noindex" />');
+  });
+
+  it("shortens descriptions to one line of 300 characters", () => {
+    expect(summary("a\n\n  b")).toBe("a b");
+    expect(summary("x".repeat(400))).toHaveLength(300);
+  });
+
+  it("replaces the marker and the page's own title", () => {
+    const page = "<html><head>\n<title>Map</title>\n<!--karta:head-->\n</head><body></body></html>";
+    const out = injectHead(page, "<title>New $& $1</title>");
+    expect(out).toContain("<title>New $& $1</title>");
+    expect(out).not.toContain("<title>Map</title>");
+    expect(out).not.toContain("karta:head");
+    // Without a marker, the tags go at the end of the head.
+    expect(injectHead("<head><title>Map</title></head>", "<x>")).toBe("<head>  <x>\n  </head>");
+  });
+
+  it("escapes text for HTML", () => {
+    expect(escapeHtml(`<&>"'`)).toBe("&lt;&amp;&gt;&quot;&#39;");
+  });
+});
+
+describe("viewer pages (D-124)", () => {
+  const pages = (enabled: boolean) =>
+    viewerPages({
+      publicAppUrl: "https://maps.example.test/",
+      settings: {
+        catalogue: async () => ({ enabled, title: enabled ? "Open <data>" : null, intro: null }),
+      },
+      catalogue: {
+        mapPage: async (slug) =>
+          slug === "parks" ? { title: "Parks", description: null, thumbnailId: "t1" } : undefined,
+        layerPage: async (slug) =>
+          slug === "trees"
+            ? { title: "Trees", description: "All trees", thumbnailId: null }
+            : undefined,
+        sitemap: async () => [],
+      },
+    });
+
+  it("fills in a public map's tags even when the catalogue is off, noindex", async () => {
+    const page = await pages(false)("/m/parks");
+    expect(page.status).toBe(200);
+    expect(page.head).toContain("<title>Parks</title>");
+    expect(page.head).toContain("A map published with kartaCMS.");
+    expect(page.head).toContain("https://maps.example.test/pub/thumbnails/t1");
+    expect(page.head).toContain("noindex");
+    const on = await pages(true)("/m/parks");
+    expect(on.head).not.toContain("noindex");
+  });
+
+  it("gives a private or unknown map the generic page", async () => {
+    const page = await pages(true)("/m/secret");
+    expect(page).toEqual({
+      status: 200,
+      head: '<title>Map</title>\n    <meta name="robots" content="noindex" />',
+    });
+    expect((await pages(true)("/m/")).status).toBe(404);
+  });
+
+  it("answers 404 for /explore pages while the catalogue is off", async () => {
+    for (const path of ["/explore", "/explore/", "/explore/layers/trees"]) {
+      const page = await pages(false)(path);
+      expect(page.status).toBe(404);
+      expect(page.head).toContain("noindex");
+      expect(page.head).not.toContain("Trees");
+    }
+  });
+
+  it("fills in /explore and a listed layer while on; others are 404", async () => {
+    const explore = await pages(true)("/explore");
+    expect(explore.status).toBe(200);
+    expect(explore.head).toContain("<title>Open &lt;data&gt;</title>");
+    expect(explore.head).toContain("https://maps.example.test/explore");
+    const layer = await pages(true)("/explore/layers/trees");
+    expect(layer.status).toBe(200);
+    expect(layer.head).toContain("<title>Trees · Open &lt;data&gt;</title>");
+    expect(layer.head).toContain('content="All trees"');
+    expect(layer.head).toContain('href="https://maps.example.test/explore/layers/trees"');
+    for (const path of ["/explore/layers/private", "/explore/layers", "/explore/other/x"]) {
+      expect((await pages(true)(path)).status).toBe(404);
+    }
+  });
+});
+
+describe("robots.txt and sitemap.xml (D-124)", () => {
+  const APP = "https://maps.example.test";
+
+  it("disallows everything while off, and lists nothing", () => {
+    expect(robotsTxt(false, APP)).toBe("User-agent: *\nDisallow: /\n");
+    expect(sitemapXml(null, APP)).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>\n',
+    );
+  });
+
+  it("allows the catalogue and names the sitemap while on", () => {
+    const robots = robotsTxt(true, APP);
+    expect(robots).toContain("Allow: /explore\n");
+    expect(robots).toContain("Allow: /m/\n");
+    expect(robots).toContain("Disallow: /\n");
+    expect(robots).toContain("Sitemap: https://maps.example.test/sitemap.xml");
+  });
+
+  it("lists /explore, layers and maps with their last change, escaped", () => {
+    const xml = sitemapXml(
+      [
+        { type: "layer", slug: "a&b", updatedAt: "2026-12-01T00:00:00.000Z" },
+        { type: "map", slug: "parks", updatedAt: "2026-12-02T00:00:00.000Z" },
+      ],
+      APP,
+    );
+    expect(xml).toContain(
+      "<url><loc>https://maps.example.test/explore</loc><lastmod>2026-12-02T00:00:00.000Z</lastmod></url>",
+    );
+    expect(xml).toContain("<loc>https://maps.example.test/explore/layers/a%26b</loc>");
+    expect(xml).toContain(
+      "<url><loc>https://maps.example.test/m/parks</loc><lastmod>2026-12-02T00:00:00.000Z</lastmod></url>",
+    );
+  });
+});
+
+describe("developer links (D-122)", () => {
+  const urls = { ogcBaseUrl: "https://x.test/ogc", pubBaseUrl: "https://x.test/pub" };
+  const rels = (layer: Parameters<typeof layerLinks>[0]) =>
+    layerLinks(layer, urls).map((l) => `${l.rel} ${l.href}`);
+
+  it("gives each kind of layer only the links it has", () => {
+    expect(
+      rels({
+        slug: "parks",
+        kind: "vector",
+        sourceType: "postgis_table",
+        hasFeatures: true,
+        tileEncoding: null,
+      }),
+    ).toEqual([
+      "style https://x.test/pub/layers/parks/style.json",
+      "tilejson https://x.test/ogc/collections/parks/tiles/WebMercatorQuad?f=tilejson",
+      "ogc-collection https://x.test/ogc/collections/parks",
+      "ogc-tiles https://x.test/ogc/collections/parks/tiles/WebMercatorQuad/{z}/{y}/{x}",
+      "ogc-items https://x.test/ogc/collections/parks/items",
+    ]);
+    expect(
+      rels({
+        slug: "r",
+        kind: "vector",
+        sourceType: "remote",
+        hasFeatures: false,
+        tileEncoding: null,
+      }),
+    ).toEqual(["style https://x.test/pub/layers/r/style.json"]);
+    expect(
+      rels({
+        slug: "dem",
+        kind: "raster",
+        sourceType: "upload",
+        hasFeatures: false,
+        tileEncoding: "dem",
+      }),
+    ).toEqual([
+      "style https://x.test/pub/layers/dem/style.json",
+      "tilejson https://x.test/pub/layers/dem/tilejson.json",
+    ]);
+    expect(
+      rels({
+        slug: "img",
+        kind: "raster",
+        sourceType: "upload",
+        hasFeatures: false,
+        tileEncoding: "image",
+      }),
+    ).toEqual([
+      "style https://x.test/pub/layers/img/style.json",
+      "tilejson https://x.test/ogc/collections/img/map/tiles/WebMercatorQuad?f=tilejson",
+      "ogc-collection https://x.test/ogc/collections/img",
+      "ogc-tiles https://x.test/ogc/collections/img/map/tiles/WebMercatorQuad/{z}/{y}/{x}",
+    ]);
+  });
+});

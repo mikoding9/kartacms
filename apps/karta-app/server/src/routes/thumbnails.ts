@@ -1,0 +1,132 @@
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
+import type { AuthEnv, CurrentUser } from "../auth/guard.js";
+import {
+  imageTooLarge,
+  MAX_THUMBNAIL_BYTES,
+  type ThumbnailService,
+} from "../catalogue/thumbnails.js";
+import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
+import type { UnreadableLayers } from "../maps/readable.js";
+import type { MapActor } from "../maps/service.js";
+import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+
+/**
+ * Thumbnails of maps and layers (D-123), under /api: the body is the image
+ * itself. A layer's needs an admin (the guard); a map's, whoever may edit the
+ * map. Mounted before the map routes, so their 1 MB body limit comes second.
+ */
+export function thumbnailRoutes(
+  thumbnails: ThumbnailService | undefined,
+  unreadable: UnreadableLayers = async (_, ids) => [...ids],
+): Hono<AuthEnv> {
+  const routes = new Hono<AuthEnv>();
+  routes.onError(apiErrorResponse);
+  const limit = bodyLimit({
+    maxSize: MAX_THUMBNAIL_BYTES,
+    onError: (c) => {
+      const e = imageTooLarge();
+      return c.json(errorJson(e.code, e.message), 413);
+    },
+  });
+
+  const service = (): ThumbnailService => {
+    if (!thumbnails) throw new ApiError(503, "unavailable", "Thumbnails are not stored here.");
+    return thumbnails;
+  };
+  /** Admins as before; a non-admin with the owner rules (D-085), as the map routes. */
+  const actorOf = (user: CurrentUser): MapActor | undefined =>
+    user.isAdmin
+      ? undefined
+      : { id: user.id, isAdmin: false, unreadable: (ids) => unreadable(user, ids) };
+
+  routes.put("/layers/:id/thumbnail", limit, async (c) => {
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const url = await service().forLayer(c.req.param("id"), c.req.header("content-type"), bytes);
+    return c.json({ thumbnailUrl: url });
+  });
+
+  routes.put("/maps/:id/thumbnail", limit, async (c) => {
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const url = await service().forMap(
+      c.req.param("id"),
+      c.req.header("content-type"),
+      bytes,
+      actorOf(c.var.user),
+    );
+    return c.json({ thumbnailUrl: url });
+  });
+
+  return routes;
+}
+
+// --- OpenAPI (D-109) -----------------------------------------------------------------
+
+const ThumbnailAnswer = z.strictObject({
+  thumbnailUrl: z.string().meta({
+    description:
+      "`/pub/thumbnails/<new id>`, relative to the app's URL. It answers only while the item is public.",
+  }),
+});
+
+const rawBody = {
+  contentType: "image/webp",
+  description:
+    "The image itself, at most 512 KiB: PNG, JPEG or WebP, with the matching `Content-Type` (`image/png`, `image/jpeg` or `image/webp`).",
+};
+
+const imageErrors: ErrorDoc[] = [
+  {
+    status: 400,
+    code: "invalid_image",
+    when: "`Content-Type` is not PNG, JPEG or WebP, or the body's first bytes are not an image of that type.",
+  },
+  { status: 413, code: "image_too_large", when: "The image is over 512 KiB." },
+];
+
+const stored =
+  "Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).";
+
+export const thumbnailDocs: RouteDoc[] = [
+  {
+    method: "put",
+    path: "/layers/:id/thumbnail",
+    operationId: "setLayerThumbnail",
+    tag: "Layers",
+    summary: "Set a layer's thumbnail",
+    description: `The picture the catalogue shows for the layer, captured from its preview in the browser. ${stored}`,
+    auth: "admin",
+    internal: true,
+    params: { id: "The layer's id." },
+    rawBody,
+    responses: { 200: { description: "Stored.", schema: ThumbnailAnswer } },
+    errors: [...imageErrors, { status: 404, code: "layer_not_found", when: "No such layer." }],
+  },
+  {
+    method: "put",
+    path: "/maps/:id/thumbnail",
+    operationId: "setMapThumbnail",
+    tag: "Maps",
+    summary: "Set a map's thumbnail",
+    description: `The picture the catalogue and link previews show for the map, captured by the editor when the map is saved. Whoever may edit the map may set it. ${stored}`,
+    auth: "user",
+    internal: true,
+    params: { id: "The map's id." },
+    rawBody,
+    responses: { 200: { description: "Stored.", schema: ThumbnailAnswer } },
+    errors: [
+      ...imageErrors,
+      {
+        status: 403,
+        code: "admin_required",
+        when: "A non-admin and a map that is public, not their own, or has an active map key (D-113).",
+      },
+      {
+        status: 404,
+        code: "map_not_found",
+        when: "No such map, or a private map of another user (non-admins).",
+      },
+    ],
+  },
+];

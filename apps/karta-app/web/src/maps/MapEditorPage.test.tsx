@@ -20,6 +20,7 @@ vi.mock("../auth/RequireSession.tsx", () => ({
 const canvas = vi.hoisted(() => ({
   props: null as null | { styleUrl: string; layers: OverlayLayerInput[] },
   fitExtent: (() => {}) as (extent: number[]) => void,
+  capture: undefined as undefined | (() => Promise<Blob>),
 }));
 vi.mock("./MapCanvas.tsx", () => ({
   MapCanvas: (props: {
@@ -32,6 +33,7 @@ vi.mock("./MapCanvas.tsx", () => ({
       props.controllerRef.current = {
         getView: () => ({ center: [13.4, 52.52], zoom: 11.5, bearing: 0, pitch: 0 }),
         fitExtent: canvas.fitExtent,
+        ...(canvas.capture ? { captureThumbnail: canvas.capture } : {}),
       };
     }
     return <div data-testid="canvas">{props.styleUrl}</div>;
@@ -136,9 +138,11 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
 beforeEach(() => {
   user.isAdmin = true;
   canvas.props = null;
+  canvas.capture = undefined;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function renderEditor(routes: StubRoutes = {}, map = makeMap()) {
@@ -335,6 +339,7 @@ describe("MapEditorPage", () => {
       slug: "city",
       title: "Old town",
       description: null,
+      keywords: [],
       basemapId: null,
       noBasemap: false,
       view: { center: [13.4, 52.52], zoom: 11.5, bearing: 0, pitch: 0 },
@@ -345,6 +350,70 @@ describe("MapEditorPage", () => {
     });
     expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
     expect(saveButton()).toBeDisabled();
+  });
+
+  it("saves keywords and then uploads a thumbnail of the canvas (D-122, D-123)", async () => {
+    const image = new Blob(["webp"], { type: "image/webp" });
+    canvas.capture = vi.fn(async () => image);
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:thumb-1");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    let body: MapSaveBody | undefined;
+    let uploaded: unknown;
+    const { calls } = renderEditor(
+      {
+        "PUT /api/maps/m1": (request) => {
+          body = request.body as MapSaveBody;
+          return {
+            body: {
+              map: makeMap({ revision: 4, keywords: body.keywords, visibility: "public" }),
+            },
+          };
+        },
+        "PUT /api/maps/m1/thumbnail": (request) => {
+          uploaded = request.body;
+          return { body: { thumbnailUrl: "/pub/thumbnails/t-1" } };
+        },
+        "GET /api/maps": { body: { maps: [] } },
+      },
+      makeMap({ keywords: ["parks"] }),
+    );
+    await ready();
+    const keywords = within(screen.getByRole("list", { name: "Keywords added" }));
+    expect(keywords.getByText("parks")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Keywords"), "Trees, PARKS,");
+    await userEvent.click(saveButton());
+    await screen.findByText("Saved.");
+    expect(body?.keywords).toEqual(["parks", "Trees"]);
+    await waitFor(() => expect(uploaded).toBe(image));
+    const upload = calls.find((call) => call.path === "/api/maps/m1/thumbnail");
+    expect(upload?.method).toBe("PUT");
+    expect(canvas.capture).toHaveBeenCalledTimes(1);
+    expect(createObjectURL).toHaveBeenCalledWith(image);
+    expect(await screen.findByRole("img", { name: "Thumbnail of the map" })).toHaveAttribute(
+      "src",
+      "blob:thumb-1",
+    );
+  });
+
+  it("saves the map even when the thumbnail cannot be taken or sent", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    canvas.capture = vi.fn(async () => {
+      throw new DOMException("Tainted canvases may not be exported.", "SecurityError");
+    });
+    const { calls } = renderEditor({
+      "PUT /api/maps/m1": { body: { map: makeMap({ revision: 4, title: "Old town" }) } },
+      "GET /api/maps": { body: { maps: [] } },
+    });
+    await ready();
+    const title = screen.getByLabelText("Title");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Old town");
+    await userEvent.click(saveButton());
+    await screen.findByText("Saved.");
+    await waitFor(() => expect(warn).toHaveBeenCalled());
+    expect(calls.some((call) => call.path.endsWith("/thumbnail"))).toBe(false);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    warn.mockRestore();
   });
 
   it("warns that old links stop working when the slug changes", async () => {

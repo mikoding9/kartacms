@@ -9,11 +9,20 @@ import type { Basemap } from "../styles/types.js";
 import { CATALOG_CHANNEL } from "./notify.js";
 
 /**
+ * Columns the tile path never reads: catalogue metadata and thumbnails
+ * (D-122, D-123). The catalogue reads them from the database.
+ */
+const CATALOGUE_ONLY = ["keywords", "contact", "thumbnailId", "thumbnailType"] as const;
+
+/**
  * What the tile path needs to know about a layer. The revision is left out on
  * purpose: where correctness depends on it, it is read in the same SQL
  * statement as the tile (D-044), never from this cache.
  */
-export type CachedLayer = Omit<typeof schema.layers.$inferSelect, "revision"> & {
+export type CachedLayer = Omit<
+  typeof schema.layers.$inferSelect,
+  "revision" | (typeof CATALOGUE_ONLY)[number]
+> & {
   /**
    * A published layer's current build (D-078, D-079), from the same load: the
    * tile path reads the file without a lookup. Absent for other modes.
@@ -237,7 +246,14 @@ export async function loadCatalog(
   db: Db,
   log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
 ): Promise<CatalogSnapshot> {
-  const { revision: _, ...columns } = getTableColumns(schema.layers);
+  const {
+    revision: _,
+    keywords: _k,
+    contact: _c,
+    thumbnailId: _t,
+    thumbnailType: _tt,
+    ...columns
+  } = getTableColumns(schema.layers);
   // Vector layers, remote layers of either kind (D-091) and uploaded rasters
   // (D-105). Raster layers from a table do not exist.
   const served = or(

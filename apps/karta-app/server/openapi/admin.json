@@ -82,6 +82,10 @@
     {
       "name": "Roles",
       "description": "Roles, which layer permissions and row rules are given to."
+    },
+    {
+      "name": "Settings",
+      "description": "Instance settings, such as the public catalogue. Admins only."
     }
   ],
   "paths": {
@@ -2576,7 +2580,7 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n\nAdmins only.",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -2626,6 +2630,26 @@
                       {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "keywords": {
+                    "description": "Keywords for search and the catalogue (D-122). Each is trimmed; empty ones and duplicates (ignoring case) are dropped; then at most 20, each at most 50 characters. Replaces the whole list.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
+                  },
+                  "contact": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
                       },
                       {
                         "type": "null"
@@ -6336,6 +6360,116 @@
         ]
       }
     },
+    "/layers/{id}/thumbnail": {
+      "put": {
+        "operationId": "setLayerThumbnail",
+        "tags": [
+          "Layers"
+        ],
+        "summary": "Set a layer's thumbnail",
+        "description": "The picture the catalogue shows for the layer, captured from its preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The layer's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image itself, at most 512 KiB: PNG, JPEG or WebP, with the matching `Content-Type` (`image/png`, `image/jpeg` or `image/webp`).",
+          "content": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "thumbnailUrl": {
+                      "type": "string",
+                      "description": "`/pub/thumbnails/<new id>`, relative to the app's URL. It answers only while the item is public."
+                    }
+                  },
+                  "required": [
+                    "thumbnailUrl"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_image`: `Content-Type` is not PNG, JPEG or WebP, or the body's first bytes are not an image of that type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`image_too_large`: The image is over 512 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/layers/{id}/upload/download": {
       "get": {
         "operationId": "downloadLayerUpload",
@@ -6803,6 +6937,20 @@
                               "null"
                             ]
                           },
+                          "keywords": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "For search and the catalogue (D-122)."
+                          },
+                          "thumbnailUrl": {
+                            "description": "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the map is public (D-123).",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "basemapId": {
                             "anyOf": [
                               {
@@ -6846,7 +6994,7 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991,
-                            "description": "Bumped by every change but visibility. `PUT` names the revision it started from."
+                            "description": "Bumped by every change but visibility, keywords alone and the thumbnail. `PUT` names the revision it started from."
                           },
                           "owner": {
                             "anyOf": [
@@ -6902,6 +7050,8 @@
                           "slug",
                           "title",
                           "description",
+                          "keywords",
+                          "thumbnailUrl",
                           "basemapId",
                           "noBasemap",
                           "visibility",
@@ -7138,7 +7288,7 @@
           "Maps"
         ],
         "summary": "Save a whole map",
-        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own private maps with no active map key, and add only layers their role reads.",
+        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own private maps with no active map key, and add only layers their role reads.",
         "parameters": [
           {
             "name": "id",
@@ -7182,6 +7332,15 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "keywords": {
+                    "description": "Keywords for search and the catalogue (D-122). Each is trimmed; empty ones and duplicates (ignoring case) are dropped; then at most 20, each at most 50 characters. Replaces the whole list.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
                   },
                   "basemapId": {
                     "anyOf": [
@@ -7325,7 +7484,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `noBasemap` is true and `basemapId` is set, or more than 100 layers.\n\n`duplicate_layer`: A layer is listed twice.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `noBasemap` is true and `basemapId` is set, more than 100 layers, or more than 20 keywords or one longer than 50 characters.\n\n`duplicate_layer`: A layer is listed twice.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7406,8 +7565,8 @@
         "tags": [
           "Maps"
         ],
-        "summary": "Change a map's title, description or slug",
-        "description": "Bumps the revision, so an editor open on the map must reload before saving. A new slug changes the map's /pub style URL.",
+        "summary": "Change a map's title, description, slug or keywords",
+        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.",
         "parameters": [
           {
             "name": "id",
@@ -7446,6 +7605,15 @@
                     "type": "string",
                     "maxLength": 100,
                     "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "keywords": {
+                    "description": "Keywords for search and the catalogue (D-122). Each is trimmed; empty ones and duplicates (ignoring case) are dropped; then at most 20, each at most 50 characters. Replaces the whole list.",
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 1000
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -7473,7 +7641,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. A field is invalid, e.g. more than 20 keywords or one longer than 50 characters.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7830,6 +7998,116 @@
           },
           "404": {
             "description": "`map_not_found`: No such map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/maps/{id}/thumbnail": {
+      "put": {
+        "operationId": "setMapThumbnail",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "Set a map's thumbnail",
+        "description": "The picture the catalogue and link previews show for the map, captured by the editor when the map is saved. Whoever may edit the map may set it. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The image itself, at most 512 KiB: PNG, JPEG or WebP, with the matching `Content-Type` (`image/png`, `image/jpeg` or `image/webp`).",
+          "content": {
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "thumbnailUrl": {
+                      "type": "string",
+                      "description": "`/pub/thumbnails/<new id>`, relative to the app's URL. It answers only while the item is public."
+                    }
+                  },
+                  "required": [
+                    "thumbnailUrl"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_image`: `Content-Type` is not PNG, JPEG or WebP, or the body's first bytes are not an image of that type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin and a map that is public, not their own, or has an active map key (D-113).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`image_too_large`: The image is over 512 KiB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9230,6 +9508,263 @@
           },
           "404": {
             "description": "`role_not_found`: No such role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/settings/catalogue": {
+      "get": {
+        "operationId": "getCatalogueSettings",
+        "tags": [
+          "Settings"
+        ],
+        "summary": "The public catalogue's setting",
+        "description": "Whether public maps and layers are listed at /explore, with its title and intro, and how many would be listed (D-122).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "x-internal-use": true,
+        "responses": {
+          "200": {
+            "description": "The setting.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "catalogue": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean",
+                          "description": "Public maps and layers are listed at /explore (D-122). Off by default."
+                        },
+                        "title": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "intro": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "enabled",
+                        "title",
+                        "intro"
+                      ]
+                    },
+                    "publicCounts": {
+                      "type": "object",
+                      "properties": {
+                        "maps": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "layers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "maps",
+                        "layers"
+                      ],
+                      "description": "How many public maps and layers the catalogue lists while on."
+                    }
+                  },
+                  "required": [
+                    "catalogue",
+                    "publicCounts"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "updateCatalogueSettings",
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Change the public catalogue's setting",
+        "description": "Changes the given fields only. Off, the catalogue's pages and API answer 404 and the sitemap is empty; on, search engines are invited to /explore and public maps (D-124). Other replicas see a change within about 10 seconds.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "x-internal-use": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "title": {
+                    "description": "At most 100 characters; empty or null: \"Explore\".",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "intro": {
+                    "description": "A short text under the title, at most 1000 characters; empty or null: none.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              "examples": {
+                "on": {
+                  "value": {
+                    "enabled": true,
+                    "title": "Open data",
+                    "intro": ""
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The setting.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "catalogue": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean",
+                          "description": "Public maps and layers are listed at /explore (D-122). Off by default."
+                        },
+                        "title": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "intro": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "enabled",
+                        "title",
+                        "intro"
+                      ]
+                    },
+                    "publicCounts": {
+                      "type": "object",
+                      "properties": {
+                        "maps": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "layers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "maps",
+                        "layers"
+                      ],
+                      "description": "How many public maps and layers the catalogue lists while on."
+                    }
+                  },
+                  "required": [
+                    "catalogue",
+                    "publicCounts"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12555,6 +13090,20 @@
               "null"
             ]
           },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For search and the catalogue (D-122)."
+          },
+          "contact": {
+            "description": "Who to ask about the data (D-122).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "extent": {
             "anyOf": [
               {
@@ -12612,6 +13161,13 @@
           },
           "effectiveFeatureId": {
             "description": "The column OGC API Features and the item API use as feature id; null: none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thumbnailUrl": {
+            "description": "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the layer is public (D-123).",
             "type": [
               "string",
               "null"
@@ -12754,6 +13310,8 @@
           "description",
           "attribution",
           "licence",
+          "keywords",
+          "contact",
           "extent",
           "minZoom",
           "maxZoom",
@@ -12762,6 +13320,7 @@
           "createdAt",
           "updatedAt",
           "effectiveFeatureId",
+          "thumbnailUrl",
           "access",
           "canExport"
         ],
@@ -12891,6 +13450,20 @@
               "null"
             ]
           },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For search and the catalogue (D-122)."
+          },
+          "thumbnailUrl": {
+            "description": "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the map is public (D-123).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "basemapId": {
             "anyOf": [
               {
@@ -12934,7 +13507,7 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Bumped by every change but visibility. `PUT` names the revision it started from."
+            "description": "Bumped by every change but visibility, keywords alone and the thumbnail. `PUT` names the revision it started from."
           },
           "owner": {
             "anyOf": [
@@ -12984,6 +13557,8 @@
           "slug",
           "title",
           "description",
+          "keywords",
+          "thumbnailUrl",
           "basemapId",
           "noBasemap",
           "visibility",
