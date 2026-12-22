@@ -10,6 +10,8 @@ import {
   LuCompass,
   LuFolder,
   LuGlobe,
+  LuHistory,
+  LuHouse,
   LuKeyRound,
   LuLayers,
   LuListChecks,
@@ -29,6 +31,8 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
+import { NotificationBell } from "../notifications/NotificationBell.tsx";
+import { CommandPalette, PaletteTrigger } from "../palette/CommandPalette.tsx";
 import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { Decoration } from "./Decoration.tsx";
@@ -57,20 +61,16 @@ const under = (prefix: string) => (path: string) =>
   path === prefix || path.startsWith(`${prefix}/`);
 
 /**
- * Sidebar items in the order of docs/architecture/07-admin-panel.md (D-141); only
- * screens that exist. Non-admins get Maps, Layers, Files, Access › API keys,
+ * Sidebar items in the order of docs/architecture/07-admin-panel.md (D-141, D-145); only
+ * screens that exist. Non-admins get Dashboard, Maps, Layers, Files, Access › API keys,
  * Settings › Account and the API reference (D-085, D-100). A section with no item
  * left for the user is not shown.
  */
 const NAV: NavSection[] = [
   {
     items: [
-      {
-        label: "Maps",
-        href: "/",
-        icon: LuMap,
-        isActive: (path) => path === "/" || under("/maps")(path),
-      },
+      { label: "Dashboard", href: "/", icon: LuHouse, isActive: (path) => path === "/" },
+      { label: "Maps", href: "/maps", icon: LuMap, isActive: under("/maps") },
       { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
       // /files opens Uploads for admins, Exports for everyone else.
       { label: "Files", href: "/files", icon: LuFolder, isActive: under("/files") },
@@ -105,6 +105,13 @@ const NAV: NavSection[] = [
         href: "/access/users",
         icon: LuUsers,
         isActive: (path) => under("/access/users")(path) || under("/access/roles")(path),
+        adminOnly: true,
+      },
+      {
+        label: "Audit log",
+        href: "/access/audit",
+        icon: LuHistory,
+        isActive: under("/access/audit"),
         adminOnly: true,
       },
       {
@@ -190,6 +197,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <Logo className="h-7 w-auto" />
           </Link>
+          <div className="ml-auto flex items-center gap-1">
+            <PaletteTrigger collapsed />
+            <NotificationBell collapsed />
+          </div>
         </header>
         <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
           <Dialog.Portal>
@@ -224,6 +235,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </main>
           </div>
         )}
+        <CommandPalette />
         <Toaster />
       </div>
     </BaseTooltip.Provider>
@@ -282,6 +294,7 @@ function SidebarContent({
         >
           {collapsed ? <LogoMark label="" className="size-8" /> : <Logo className="h-8 w-auto" />}
         </Link>
+        {onToggle && <NotificationBell collapsed={collapsed} />}
         {onToggle && (
           <IconButton
             label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -302,6 +315,11 @@ function SidebarContent({
           </IconButton>
         )}
       </div>
+      {onToggle && (
+        <div className="shrink-0 px-3 pb-2">
+          <PaletteTrigger collapsed={collapsed} />
+        </div>
+      )}
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-2">
         <ul className="flex flex-1 flex-col">
           {sections.map((section, index) => {
@@ -389,6 +407,7 @@ function NavLink({
       <Tooltip label={item.label} side="right" disabled={!collapsed}>
         <Link
           href={item.href}
+          data-tour={`nav-${item.href}`}
           aria-current={active ? "page" : undefined}
           className={cx(
             "relative flex items-center gap-2 rounded-md py-1.5 font-medium",
