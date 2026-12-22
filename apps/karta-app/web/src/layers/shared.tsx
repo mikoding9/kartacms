@@ -1,12 +1,11 @@
 /**
- * Small pieces shared by the layer screens: cards, a native select styled like
- * the UI kit, badges for a layer's state, and formatting helpers.
+ * Small pieces shared by the layer screens: cards, a labelled select, badges for a layer's state, and formatting helpers.
  */
-import type { ReactNode, SelectHTMLAttributes } from "react";
+import type { ReactNode } from "react";
 import { useId } from "react";
 import { useSWRConfig } from "swr";
 import type { Layer } from "../api/types.ts";
-import { Badge } from "../ui/index.tsx";
+import { Badge, SelectField as KitSelectField, NumberField } from "../ui/index.tsx";
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
   classes.filter(Boolean).join(" ");
@@ -49,11 +48,16 @@ export function Card({
   );
 }
 
-const CONTROL =
-  "w-full rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm text-neutral-900 " +
-  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 disabled:bg-neutral-50";
+/** The change event SelectField callers get: the chosen value, as a native select gives it. */
+export interface SelectChange {
+  target: { value: string };
+}
 
-/** A labelled native `<select>` styled like the kit's text fields. */
+/**
+ * A labelled select (the kit's SelectField, Base UI, D-140). Kept with the props
+ * of the native select it replaced: `value` and `onChange(event)` with
+ * `event.target.value`. A `placeholder` is an option with the value "".
+ */
 export function SelectField({
   label,
   description,
@@ -61,7 +65,9 @@ export function SelectField({
   options,
   placeholder,
   className,
-  ...select
+  value,
+  onChange,
+  disabled,
 }: {
   label: string;
   description?: ReactNode;
@@ -69,34 +75,70 @@ export function SelectField({
   options: { value: string; label: string }[];
   placeholder?: string;
   className?: string;
-} & Omit<SelectHTMLAttributes<HTMLSelectElement>, "className">) {
+  value: string;
+  onChange?: (event: SelectChange) => void;
+  disabled?: boolean | undefined;
+}) {
+  const all = placeholder !== undefined ? [{ value: "", label: placeholder }, ...options] : options;
+  return (
+    <KitSelectField
+      label={label}
+      description={description}
+      error={error}
+      options={all}
+      value={value}
+      disabled={disabled ?? false}
+      onValueChange={(next) => onChange?.({ target: { value: next } })}
+      {...(className !== undefined && { className })}
+    />
+  );
+}
+
+/**
+ * A labelled number (Base UI NumberField, D-140) whose state stays text, so an
+ * empty or half-typed value reaches the screen's own validation and message.
+ */
+export function NumberTextField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  disabled = false,
+  error,
+  className,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  min?: number;
+  max?: number;
+  disabled?: boolean | undefined;
+  error?: string | undefined;
+  className?: string;
+}) {
   const id = useId();
-  const descriptionId = `${id}-description`;
+  const parsed = Number(value);
   return (
     <div className={cx("flex flex-col gap-1", className)}>
       <label htmlFor={id} className="text-sm font-medium text-neutral-800">
         {label}
       </label>
-      <select
+      <NumberField
         id={id}
-        className={cx(CONTROL, error && "border-red-500")}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={description ? descriptionId : undefined}
-        {...select}
-      >
-        {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      {description && (
-        <p id={descriptionId} className="text-xs text-neutral-500">
-          {description}
+        {...(min !== undefined && { min })}
+        {...(max !== undefined && { max })}
+        value={value.trim() === "" || !Number.isFinite(parsed) ? null : parsed}
+        onValueChange={(next) => onChange(next === null ? "" : String(next))}
+        disabled={disabled}
+        invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+      />
+      {error && (
+        <p id={`${id}-error`} className="text-xs text-red-600">
+          {error}
         </p>
       )}
-      {error && <p className="text-xs text-red-600">{error}</p>}
     </div>
   );
 }

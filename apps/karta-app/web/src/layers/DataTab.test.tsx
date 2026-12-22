@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Item, ItemPage, ItemRow, Layer } from "../api/types.ts";
 import { makeLayer, renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { DataTab, savedMessage } from "./DataTab.tsx";
 
 vi.mock("../map/EditableMap.tsx", () => ({
@@ -164,7 +165,7 @@ describe("DataTab", () => {
     await screen.findByText("Place 1");
 
     await userEvent.type(screen.getByLabelText("Filter name"), "Pla");
-    await userEvent.selectOptions(screen.getByLabelText("Filter open"), "false");
+    await chooseOption(screen.getByLabelText("Filter open"), "false");
     await waitFor(() => {
       const last = params(itemCalls().at(-1) as StubRequest);
       expect(last.get("contains.name")).toBe("Pla");
@@ -178,7 +179,7 @@ describe("DataTab", () => {
     // The estimate is for the whole table, so it is hidden while filtering.
     expect(screen.queryByText("About 1,234 rows")).toBeNull();
 
-    await userEvent.selectOptions(screen.getByLabelText("Filter name: match"), "eq");
+    await chooseOption(screen.getByLabelText("Filter name: match"), "equals");
     await waitFor(() =>
       expect(params(itemCalls().at(-1) as StubRequest).get("eq.name")).toBe("Pla"),
     );

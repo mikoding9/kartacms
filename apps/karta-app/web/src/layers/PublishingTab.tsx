@@ -37,11 +37,12 @@ import {
   Button,
   ConfirmDialog,
   CopyField,
+  Radio,
+  RadioGroup,
   Spinner,
-  TextField,
 } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
-import { Card, cx, SelectField, useStoreLayer } from "./shared.tsx";
+import { Card, NumberTextField, SelectField, useStoreLayer } from "./shared.tsx";
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
@@ -354,47 +355,25 @@ function ModeSection({
   return (
     <Card title="Mode" description="How tiles of this layer are made.">
       <form className="space-y-4" onSubmit={(event) => void submit(event)} noValidate>
-        <fieldset disabled={!isAdmin || busy} aria-busy={busy || undefined}>
-          <legend className="sr-only">Mode</legend>
-          <div className="space-y-2">
-            {options.map((option) => {
-              const disabled = !isAdmin || busy || option.disabledReason !== undefined;
-              const helpId = `mode-${option.value}-${layer.id}-help`;
-              return (
-                <label
-                  key={option.value}
-                  className={cx(
-                    "flex items-start gap-3 rounded-md border p-3",
-                    mode === option.value
-                      ? "border-primary-600 bg-primary-50/50"
-                      : "border-neutral-200",
-                    disabled ? "cursor-not-allowed" : "cursor-pointer",
-                    option.disabledReason !== undefined && "opacity-60",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`mode-${layer.id}`}
-                    value={option.value}
-                    checked={mode === option.value}
-                    disabled={option.disabledReason !== undefined}
-                    aria-describedby={helpId}
-                    onChange={() => edit(() => setMode(option.value))}
-                    className="mt-0.5 accent-primary-600"
-                  />
-                  <span>
-                    <span className="block text-sm font-medium text-neutral-900">
-                      {option.label}
-                    </span>
-                    <span id={helpId} className="block text-xs text-neutral-600">
-                      {option.disabledReason ?? MODE_HELP[option.value]}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        <RadioGroup
+          aria-label="Mode"
+          aria-busy={busy || undefined}
+          value={mode}
+          disabled={!isAdmin || busy}
+          onValueChange={(next: LayerMode) => edit(() => setMode(next))}
+          className="space-y-2"
+        >
+          {options.map((option) => (
+            <Radio
+              key={option.value}
+              value={option.value}
+              label={option.label}
+              description={option.disabledReason ?? MODE_HELP[option.value]}
+              disabled={option.disabledReason !== undefined}
+              variant="card"
+            />
+          ))}
+        </RadioGroup>
         {mode === "cached" && (
           <MaxAgeField
             age={age}
@@ -475,16 +454,12 @@ function MaxAgeField({
       />
       {custom && (
         <div className="grid grid-cols-2 gap-3">
-          <TextField
+          <NumberTextField
             label="Custom maximum age"
-            type="number"
-            min={1}
-            step="any"
-            inputMode="decimal"
             value={age.amount}
             disabled={disabled}
             error={error}
-            onChange={(event) => onChange({ ...age, amount: event.target.value })}
+            onChange={(amount) => onChange({ ...age, amount })}
           />
           <SelectField
             label="Unit"

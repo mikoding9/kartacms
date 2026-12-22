@@ -22,7 +22,7 @@ import { ROLES_KEY, useRoles } from "../api/access.ts";
 import { ApiError } from "../api/client.ts";
 import type { Job, Layer, ReingestResult, UploadSettings } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
-import { Alert, Button, ProgressBar, Spinner, TextField } from "../ui/index.tsx";
+import { Alert, Button, Checkbox, ProgressBar, Spinner, TextField } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "../uploads/CsvOptions.tsx";
 import {
   checkFile,
@@ -325,18 +325,16 @@ export function ReplaceDataDialog({
 
               {vector && (
                 <div>
-                  <label className="flex items-start gap-2 text-sm text-neutral-800">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5 accent-primary-600"
-                      checked={allowDropped}
-                      aria-describedby={allowHelpId}
-                      onChange={(event) => setAllowDropped(event.target.checked)}
-                    />
-                    <span className="font-medium">
-                      Remove permissions and settings that no longer fit
-                    </span>
-                  </label>
+                  <Checkbox
+                    label={
+                      <span className="font-medium">
+                        Remove permissions and settings that no longer fit
+                      </span>
+                    }
+                    checked={allowDropped}
+                    aria-describedby={allowHelpId}
+                    onCheckedChange={setAllowDropped}
+                  />
                   <p id={allowHelpId} className="mt-1 ml-6 text-xs text-neutral-500">
                     When a column the layer depends on is missing from the new file, the replace
                     stops unless this is on. With it on, roles whose row rule uses a missing column

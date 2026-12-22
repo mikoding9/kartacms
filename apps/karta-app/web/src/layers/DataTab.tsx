@@ -40,7 +40,7 @@ import { layerExportable } from "../exports/formats.ts";
 import type { EditSession } from "../map/EditableMap.tsx";
 import { drawModes, geometryBBox, geometryFamily } from "../map/editing.ts";
 import type { BBox, HighlightTarget } from "../map/highlight.ts";
-import { Alert, Button, CopyField, Spinner } from "../ui/index.tsx";
+import { Alert, Button, CopyField, IconButton, Spinner } from "../ui/index.tsx";
 import { FeatureForm, type SavedAction, type SavedResult } from "./FeatureForm.tsx";
 import { FilterControl } from "./FilterControl.tsx";
 import {
@@ -350,14 +350,13 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                 className="inline-flex items-center gap-1 rounded-full bg-primary-50 py-0.5 pr-1 pl-2.5 text-xs text-primary-800"
               >
                 <span className="font-mono">{filterLabel(name, filter)}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove filter on ${name}`}
+                <IconButton
+                  label={`Remove filter on ${name}`}
                   onClick={() => removeFilter(name)}
-                  className="rounded-full p-0.5 hover:bg-primary-100 focus-visible:outline-2 focus-visible:outline-primary-600"
+                  className="rounded-full! p-0.5! text-current! hover:bg-primary-100!"
                 >
                   <LuX className="size-3.5" aria-hidden />
-                </button>
+                </IconButton>
               </li>
             ))}
           </ul>
@@ -419,32 +418,26 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                   >
                     <td className="px-3 py-1.5 whitespace-nowrap">
                       <span className="inline-flex items-center gap-2">
-                        <Button
-                          variant="ghost"
-                          className="px-1.5 py-1"
+                        <IconButton
                           disabled={!row.bbox}
-                          aria-label={`Zoom to row ${row.id ?? index + 1}`}
-                          title={row.bbox ? "Zoom to" : "No geometry"}
+                          label={`Zoom to row ${row.id ?? index + 1}`}
                           onClick={(event) => {
                             event.stopPropagation();
                             select(row, index);
                           }}
                         >
                           <LuZoomIn className="size-4" aria-hidden />
-                        </Button>
+                        </IconButton>
                         {canEdit && row.id !== null && (
-                          <Button
-                            variant="ghost"
-                            className="px-1.5 py-1"
-                            aria-label={`Edit row ${row.id}`}
-                            title="Edit"
+                          <IconButton
+                            label={`Edit row ${row.id}`}
                             onClick={(event) => {
                               event.stopPropagation();
                               startEdit(row, index);
                             }}
                           >
                             <LuPencil className="size-4" aria-hidden />
-                          </Button>
+                          </IconButton>
                         )}
                         <span className="text-neutral-700">
                           {row.geometryType ?? <span className="text-neutral-400">null</span>}

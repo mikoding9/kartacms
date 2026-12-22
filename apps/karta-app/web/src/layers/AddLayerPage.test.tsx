@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SourceTable } from "../api/types.ts";
 import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { AddLayerPage, analyseSource } from "./AddLayerPage.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
@@ -182,7 +183,7 @@ describe("AddLayerPage", () => {
     expect(within(dialog).getByText("Choose a column with unique values.")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
 
-    await userEvent.selectOptions(within(dialog).getByLabelText("Key column"), "id");
+    await chooseOption(within(dialog).getByLabelText("Key column"), "id (integer)");
     await userEvent.click(within(dialog).getByRole("button", { name: "Register" }));
     await vi.waitFor(() =>
       expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ primaryKey: "id" }),
@@ -213,7 +214,10 @@ describe("AddLayerPage", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Register" }));
     expect(within(dialog).getByText("Choose a geometry column.")).toBeInTheDocument();
-    await userEvent.selectOptions(within(dialog).getByLabelText("Geometry column"), "centroid");
+    await chooseOption(
+      within(dialog).getByLabelText("Geometry column"),
+      "centroid (Point, EPSG:4326)",
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Register" }));
     await vi.waitFor(() =>
       expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({

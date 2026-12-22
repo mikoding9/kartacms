@@ -446,7 +446,10 @@ describe("LayerDetailPage", () => {
     expect(within(nav).queryByRole("link", { name: "Publishing" })).not.toBeInTheDocument();
     expect(within(nav).queryByRole("link", { name: "Permissions" })).not.toBeInTheDocument();
     expect(within(section("Details")).getByLabelText("Title")).toBeDisabled();
-    expect(within(section("Visibility")).getByRole("radio", { name: /Public/ })).toBeDisabled();
+    expect(within(section("Visibility")).getByRole("radio", { name: /Public/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("shows an upload layer's file and warns that its data table is dropped", async () => {

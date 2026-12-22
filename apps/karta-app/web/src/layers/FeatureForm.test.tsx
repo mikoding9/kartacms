@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Geometry, Item } from "../api/types.ts";
 import { makeLayer, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { FeatureForm } from "./FeatureForm.tsx";
 
 const layer = makeLayer({
@@ -80,7 +81,7 @@ describe("FeatureForm", () => {
     expect(within(form).getByLabelText("name text")).toHaveValue("Depot");
     expect(within(form).getByLabelText("capacity integer")).toHaveAttribute("type", "number");
     expect(within(form).getByLabelText("capacity integer")).toHaveValue(12);
-    expect(within(form).getByLabelText("open boolean")).toHaveValue("true");
+    expect(within(form).getByLabelText("open boolean")).toHaveTextContent("true");
     expect(within(form).getByLabelText("opened_on date")).toHaveAttribute("type", "date");
     expect(within(form).getByLabelText("tags jsonb")).toHaveValue('{"a":1}');
     // The geometry column is drawn on the map, not a field.
@@ -235,7 +236,7 @@ describe("FeatureForm", () => {
     );
     expect(screen.queryByRole("button", { name: "Delete feature" })).toBeNull();
     await userEvent.type(screen.getByLabelText("name text"), "New depot");
-    await userEvent.selectOptions(screen.getByLabelText("open boolean"), "false");
+    await chooseOption(screen.getByLabelText("open boolean"), "false");
     await userEvent.type(screen.getByLabelText("capacity integer"), "3");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());

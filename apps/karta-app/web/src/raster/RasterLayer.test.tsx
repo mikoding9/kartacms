@@ -5,6 +5,7 @@ import type { DemEncoding, Layer, LayerBuilds, Style, StyleSpec } from "../api/t
 import { LayerDetailPage, type LayerTab } from "../layers/LayerDetailPage.tsx";
 import { LayersPage } from "../layers/LayersPage.tsx";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
@@ -238,9 +239,9 @@ describe("Reprocess", () => {
     expect(dialog.getByRole("radio", { name: /^Data/ })).toBeChecked();
 
     await userEvent.click(dialog.getByRole("radio", { name: /^Multiband/ }));
-    await userEvent.selectOptions(dialog.getByLabelText("Red"), "3");
-    await userEvent.selectOptions(dialog.getByLabelText("Blue"), "1");
-    await userEvent.selectOptions(dialog.getByLabelText("Stretch"), "minmax");
+    await chooseOption(dialog.getByLabelText("Red"), "3 Gray (Float32)");
+    await chooseOption(dialog.getByLabelText("Blue"), "1 Gray (Float32)");
+    await chooseOption(dialog.getByLabelText("Stretch"), "Min to max");
     await userEvent.type(dialog.getByLabelText("Nodata value"), "abc");
     await userEvent.click(dialog.getByRole("button", { name: "Reprocess" }));
     expect(dialog.getByText("Enter a number, or leave it empty.")).toBeInTheDocument();
@@ -346,7 +347,7 @@ describe("Data raster style editor", () => {
     expect(screen.getByRole("img", { name: "Legend from 0 to 3,000" })).toBeInTheDocument();
 
     // A preset replaces the stops.
-    await userEvent.selectOptions(screen.getByLabelText("Ramp"), "greys");
+    await chooseOption(screen.getByLabelText("Ramp"), "Greys");
     expect(screen.getAllByLabelText(/^Value of stop/)).toHaveLength(5);
     expect(screen.getByLabelText("Value of stop 2")).toHaveValue("750");
 

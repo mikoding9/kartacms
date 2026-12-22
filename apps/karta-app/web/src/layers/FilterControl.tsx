@@ -3,12 +3,8 @@
  * equality, or for text contains or equals.
  */
 import type { LayerAttribute } from "../api/types.ts";
+import { Input, Select } from "../ui/index.tsx";
 import { type ColumnFilter, type FilterInput, filterInput } from "./items.ts";
-import { cx } from "./shared.tsx";
-
-const INPUT =
-  "w-full min-w-24 rounded border border-neutral-300 bg-surface px-2 py-1 text-xs text-neutral-900 " +
-  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30";
 
 const PLACEHOLDER: Record<FilterInput, string> = {
   text: "",
@@ -36,41 +32,41 @@ export function FilterControl({
 
   if (input === "boolean") {
     return (
-      <select
+      <Select
         aria-label={label}
         value={value}
-        onChange={(event) => onChange({ op: "eq", value: event.target.value })}
-        className={INPUT}
-      >
-        <option value="">Any</option>
-        <option value="true">true</option>
-        <option value="false">false</option>
-      </select>
+        onValueChange={(next) => onChange({ op: "eq", value: next })}
+        options={[
+          { value: "", label: "Any" },
+          { value: "true", label: "true" },
+          { value: "false", label: "false" },
+        ]}
+        className="min-w-24"
+      />
     );
   }
   return (
     <div className="flex gap-1">
       {input === "text" && (
-        <select
+        <Select
           aria-label={`${label}: match`}
           value={op}
-          onChange={(event) =>
-            onChange({ op: event.target.value === "eq" ? "eq" : "contains", value })
-          }
-          className={cx(INPUT, "w-auto min-w-0")}
-        >
-          <option value="contains">contains</option>
-          <option value="eq">equals</option>
-        </select>
+          onValueChange={(next) => onChange({ op: next === "eq" ? "eq" : "contains", value })}
+          options={[
+            { value: "contains", label: "contains" },
+            { value: "eq", label: "equals" },
+          ]}
+          className="w-auto min-w-0"
+        />
       )}
-      <input
+      <Input
         aria-label={label}
         type={input === "date" ? "date" : "text"}
         inputMode={input === "number" ? "decimal" : undefined}
         placeholder={PLACEHOLDER[input]}
         value={value}
         onChange={(event) => onChange({ op, value: event.target.value })}
-        className={INPUT}
+        className="min-w-24"
       />
     </div>
   );

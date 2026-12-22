@@ -258,7 +258,7 @@ describe("Add layer › Upload a file", () => {
       await events.upload(input, file(10, "Places.CSV"));
       expect(screen.getByText(hint)).toBeInTheDocument();
       const field = screen.getByLabelText("Coordinate system");
-      expect(field).toHaveValue(null);
+      expect(field).toHaveValue("");
       expect(field).toHaveAttribute("placeholder", "WGS84 (EPSG:4326)");
       expect(screen.getByText("Leave empty for longitude and latitude.")).toBeInTheDocument();
     });
@@ -308,7 +308,7 @@ describe("Add layer › Upload a file", () => {
       await events.type(screen.getByLabelText("Coordinate system"), "99999");
       await events.click(screen.getByRole("button", { name: "Upload" }));
       expect(await screen.findByText(message)).toBeInTheDocument();
-      expect(screen.getByLabelText("Coordinate system")).toHaveValue(99999);
+      expect(screen.getByLabelText("Coordinate system")).toHaveValue("99999");
       expect(screen.getByText("places.csv")).toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(calls.at(-1)?.path).toBe("/api/uploads/up1/abort");

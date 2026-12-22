@@ -19,7 +19,17 @@ import type {
   RemoteProtocol,
 } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
-import { Alert, Button, TextArea, TextField } from "../ui/index.tsx";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Fieldset,
+  Radio,
+  RadioGroup,
+  Select,
+  TextArea,
+  TextField,
+} from "../ui/index.tsx";
 import {
   PMTILES_NOTE,
   ProbeSummary,
@@ -244,32 +254,22 @@ export function AddRemoteLayer() {
   return (
     <form className="space-y-6" onSubmit={submit} noValidate>
       <Step number={1} title="Protocol">
-        <div role="radiogroup" aria-label="Protocol" className="grid gap-2 sm:grid-cols-2">
+        <RadioGroup
+          aria-label="Protocol"
+          value={protocol}
+          onValueChange={chooseProtocol}
+          className="grid gap-2 sm:grid-cols-2"
+        >
           {PROTOCOLS.map((item) => (
-            <label
+            <Radio
               key={item.value}
-              className={cx(
-                "flex cursor-pointer items-start gap-3 rounded-md border p-3",
-                protocol === item.value
-                  ? "border-primary-600 bg-primary-50/50"
-                  : "border-neutral-200",
-              )}
-            >
-              <input
-                type="radio"
-                name="remote-protocol"
-                value={item.value}
-                checked={protocol === item.value}
-                onChange={() => chooseProtocol(item.value)}
-                className="mt-0.5 accent-primary-600"
-              />
-              <span>
-                <span className="block text-sm font-medium text-neutral-900">{item.label}</span>
-                <span className="block text-xs text-neutral-600">{item.help}</span>
-              </span>
-            </label>
+              value={item.value}
+              label={item.label}
+              description={item.help}
+              variant="card"
+            />
           ))}
-        </div>
+        </RadioGroup>
       </Step>
 
       <Step number={2} title="Address">
@@ -472,8 +472,7 @@ function WmsChoice({
   }
   return (
     <div className="space-y-3">
-      <fieldset>
-        <legend className="mb-1 text-sm font-medium text-neutral-800">WMS layers</legend>
+      <Fieldset legend="WMS layers" legendClassName="mb-1 text-sm font-medium text-neutral-800">
         {layers.length === 0 ? (
           <p className="text-sm text-neutral-600">The service lists no layers.</p>
         ) : (
@@ -490,43 +489,36 @@ function WmsChoice({
                   key={layer.name}
                   className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm"
                 >
-                  <label
-                    className={cx(
-                      "flex min-w-0 flex-1 items-center gap-2",
-                      unusable && "text-neutral-400",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={unusable}
-                      onChange={(event) =>
-                        onSelect(
-                          event.target.checked
-                            ? [...selected, layer.name]
-                            : selected.filter((name) => name !== layer.name),
-                        )
-                      }
-                      className="accent-primary-600"
-                    />
-                    <span className="truncate">{layer.title || layer.name}</span>
-                    <span className="font-mono text-xs text-neutral-500">{layer.name}</span>
-                    {unusable && <span className="text-xs">(no EPSG:3857)</span>}
-                  </label>
+                  <Checkbox
+                    checked={checked}
+                    disabled={unusable}
+                    onCheckedChange={(next) =>
+                      onSelect(
+                        next
+                          ? [...selected, layer.name]
+                          : selected.filter((name) => name !== layer.name),
+                      )
+                    }
+                    label={
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="truncate">{layer.title || layer.name}</span>
+                        <span className="font-mono text-xs text-neutral-500">{layer.name}</span>
+                        {unusable && <span className="text-xs">(no EPSG:3857)</span>}
+                      </span>
+                    }
+                    className={cx("min-w-0 flex-1 items-center", unusable && "text-neutral-400")}
+                  />
                   {checked && styles.length > 0 && (
-                    <select
+                    <Select
                       aria-label={`Style of ${layer.name}`}
                       value={styleOf[layer.name] ?? ""}
-                      onChange={(event) => onStyle(layer.name, event.target.value)}
-                      className="rounded-md border border-neutral-300 bg-surface px-2 py-1 text-xs"
-                    >
-                      <option value="">Default style</option>
-                      {styles.map((style) => (
-                        <option key={style.name} value={style.name}>
-                          {style.title}
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={(next) => onStyle(layer.name, next)}
+                      options={[
+                        { value: "", label: "Default style" },
+                        ...styles.map((style) => ({ value: style.name, label: style.title })),
+                      ]}
+                      className="w-auto"
+                    />
                   )}
                 </li>
               );
@@ -534,7 +526,7 @@ function WmsChoice({
           </ul>
         )}
         {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
-      </fieldset>
+      </Fieldset>
       <SelectField
         label="Format"
         options={formats.map((item) => ({ value: item, label: item }))}

@@ -33,7 +33,7 @@ import {
   splitList,
   toMessage,
 } from "./remote.ts";
-import { Card, formatDate, SelectField, useStoreLayer } from "./shared.tsx";
+import { Card, formatDate, NumberTextField, SelectField, useStoreLayer } from "./shared.tsx";
 
 /** PATCH /api/layers/:id/remote and store the answer. */
 function usePatchRemote(layer: Layer) {
@@ -252,21 +252,19 @@ function EditSourceDialog({
           value={tileSize}
           onChange={(event) => setTileSize(event.target.value)}
         />
-        <TextField
+        <NumberTextField
           label="Minimum zoom"
-          type="number"
           min={0}
           max={24}
           value={minZoom}
-          onChange={(event) => setMinZoom(event.target.value)}
+          onChange={setMinZoom}
         />
-        <TextField
+        <NumberTextField
           label="Maximum zoom"
-          type="number"
           min={0}
           max={24}
           value={maxZoom}
-          onChange={(event) => setMaxZoom(event.target.value)}
+          onChange={setMaxZoom}
         />
       </div>
       {errors.zoom && <p className="text-xs text-red-600">{errors.zoom}</p>}

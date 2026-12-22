@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Build, Job, Layer, LayerBuilds, LayerCacheStats } from "../api/types.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 import {
   ageChoiceFor,
@@ -241,7 +242,7 @@ describe("Publishing tab", () => {
     const mode = modeSection();
     await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
     const age = mode.getByLabelText("Maximum age");
-    expect(age).toHaveValue("3600");
+    expect(age).toHaveTextContent("1 hour (default)");
     expect(age).toHaveAccessibleDescription("Edits made outside Karta show within this time.");
     expect(mode.getByText(/redrawn after the maximum age/)).toBeInTheDocument();
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
@@ -262,18 +263,18 @@ describe("Publishing tab", () => {
     await screen.findByRole("heading", { name: "Country borders" });
     const mode = modeSection();
     expect(mode.getByRole("button", { name: "Save" })).toBeDisabled();
-    await userEvent.selectOptions(mode.getByLabelText("Maximum age"), "custom");
+    await chooseOption(mode.getByLabelText("Maximum age"), "Custom");
     const amount = mode.getByLabelText("Custom maximum age");
     await userEvent.clear(amount);
     await userEvent.type(amount, "31");
-    await userEvent.selectOptions(mode.getByLabelText("Unit"), "days");
+    await chooseOption(mode.getByLabelText("Unit"), "days");
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
     expect(mode.getByText("Enter a maximum age from 1 minute to 30 days.")).toBeInTheDocument();
     expect(patches(calls)).toEqual([]);
 
     await userEvent.clear(amount);
     await userEvent.type(amount, "90");
-    await userEvent.selectOptions(mode.getByLabelText("Unit"), "minutes");
+    await chooseOption(mode.getByLabelText("Unit"), "minutes");
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
     expect(await mode.findByText("Saved")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ cacheMaxAgeSeconds: 5400 }]);
@@ -288,7 +289,7 @@ describe("Publishing tab", () => {
     });
     await screen.findByRole("heading", { name: "Country borders" });
     const mode = modeSection();
-    await userEvent.selectOptions(mode.getByLabelText("Maximum age"), "604800");
+    await chooseOption(mode.getByLabelText("Maximum age"), "7 days");
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
     expect(await mode.findByText("Saved")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ cacheMaxAgeSeconds: 604800 }]);
@@ -303,7 +304,7 @@ describe("Publishing tab", () => {
     });
     await screen.findByRole("heading", { name: "Country borders" });
     const mode = modeSection();
-    expect(mode.getByLabelText("Maximum age")).toHaveValue("300");
+    expect(mode.getByLabelText("Maximum age")).toHaveTextContent("5 minutes");
     await userEvent.click(mode.getByRole("radio", { name: /Live/ }));
     expect(mode.getByText(/its cached tiles are removed/)).toBeInTheDocument();
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
@@ -336,7 +337,7 @@ describe("Publishing tab", () => {
     });
     await screen.findByRole("heading", { name: "Country borders" });
     const mode = modeSection();
-    await userEvent.selectOptions(mode.getByLabelText("Maximum age"), "300");
+    await chooseOption(mode.getByLabelText("Maximum age"), "5 minutes");
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
     expect(
       await mode.findByText("Enter a maximum age from 1 minute to 30 days."),
@@ -474,11 +475,11 @@ describe("Publishing", () => {
     expect(mode.getByText(/Publish the layer to switch it/)).toBeInTheDocument();
     const publish = await publishSection();
     const zoom = publish.getByLabelText("Maximum zoom");
-    expect(zoom).toHaveValue("14");
+    expect(zoom).toHaveTextContent("14");
     expect(zoom).toHaveAccessibleDescription("Maps zoom in past it by enlarging the last tiles.");
-    const values = within(zoom)
-      .getAllByRole("option")
-      .map((o) => (o as HTMLOptionElement).value);
+    await userEvent.click(zoom);
+    const values = (await screen.findAllByRole("option")).map((option) => option.textContent);
+    await userEvent.keyboard("{Escape}");
     expect(values[0]).toBe("2");
     expect(values.at(-1)).toBe("16");
     expect(publish.getByRole("button", { name: "Publish" })).toBeEnabled();
@@ -518,7 +519,7 @@ describe("Publishing", () => {
     await screen.findByRole("heading", { name: "Country borders" });
     await userEvent.click(modeSection().getByRole("radio", { name: /Published/ }));
     const publish = await publishSection();
-    await userEvent.selectOptions(publish.getByLabelText("Maximum zoom"), "12");
+    await chooseOption(publish.getByLabelText("Maximum zoom"), "12");
     await userEvent.click(publish.getByRole("button", { name: "Publish" }));
     expect(
       calls.filter((c) => c.method === "POST" && c.path === PUBLISH).map((c) => c.body),
@@ -567,7 +568,7 @@ describe("Publishing", () => {
     const publish = await publishSection();
     expect(await publish.findByRole("button", { name: "Rebuild" })).toBeEnabled();
     // The current build's maximum zoom is the starting choice.
-    expect(publish.getByLabelText("Maximum zoom")).toHaveValue("12");
+    expect(publish.getByLabelText("Maximum zoom")).toHaveTextContent("12");
     expect(publish.getByText("5 MB")).toBeInTheDocument();
     expect(publish.getByText("0–12")).toBeInTheDocument();
     const file = publish.getByRole("textbox", { name: "File address" });
