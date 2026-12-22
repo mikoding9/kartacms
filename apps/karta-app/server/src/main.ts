@@ -63,7 +63,12 @@ async function main(): Promise<void> {
   // An unknown EPSG code in KARTA_FEATURES_EXTRA_CRS stops the start (D-088).
   await validateExtraCrs(db, config.featuresExtraCrs);
 
-  const auth = createAuth({ db, secret: config.authSecret, publicAppUrl: config.publicAppUrl });
+  const auth = createAuth({
+    db,
+    secret: config.authSecret,
+    publicAppUrl: config.publicAppUrl,
+    oidc: config.oidc,
+  });
   if (config.serverRole !== "tiles") {
     const firstAdmin = await ensureFirstAdmin(auth, db, config.firstAdmin);
     if (firstAdmin === "created") log(`Created the first admin, ${config.firstAdmin?.email}.`);
@@ -159,6 +164,7 @@ async function main(): Promise<void> {
         mailer,
       }),
       email: mailer !== null,
+      sso: config.oidc ? { name: config.oidc.name } : undefined,
       // In memory, per replica (D-121); the client address follows KARTA_TRUST_PROXY.
       rateLimits: createRateLimits(),
       clientAddress: clientAddress(config.trustProxy),

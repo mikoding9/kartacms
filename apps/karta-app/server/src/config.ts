@@ -76,6 +76,27 @@ export interface Config {
   mail: MailSettings | undefined;
   /** The client address is the last X-Forwarded-For entry (D-121): only behind a proxy. */
   trustProxy: boolean;
+  /** Sign-in with one OpenID Connect provider (D-137); undefined: off. */
+  oidc: OidcSettings | undefined;
+}
+
+export interface OidcSettings {
+  /** The issuer; its discovery document is `<issuer>/.well-known/openid-configuration`. */
+  issuer: string;
+  clientId: string;
+  /** Never log it. */
+  clientSecret: string;
+  /** The sign-in button says "Sign in with <name>". */
+  name: string;
+  scopes: string[];
+  /** Links an existing user by email even without `email_verified` (Entra ID). */
+  trustEmail: boolean;
+  /** Just-in-time accounts; off by default. */
+  createUsers: boolean;
+  /** The role name of a new user, or of a user with no mapped group; never an admin role. */
+  defaultRole: string | undefined;
+  /** Groups to roles, re-read at each sign-in; undefined: roles stay as set in Karta. */
+  roleMapping: { claim: string; map: [group: string, role: string][] } | undefined;
 }
 
 export interface MailSettings {
@@ -327,6 +348,55 @@ const EnvSchema = z
     KARTA_MAIL_FROM: mailFrom,
     // Only behind a proxy that sets X-Forwarded-For (D-121).
     KARTA_TRUST_PROXY: bool.default(false),
+    // Single sign-on (D-137): issuer, client id and secret, all or none.
+    KARTA_OIDC_ISSUER: z
+      .string()
+      .optional()
+      .transform(emptyAsUnset)
+      .refine(
+        (v) => v === undefined || (URL.canParse(v) && /^https?:$/.test(new URL(v).protocol)),
+        {
+          message: "must be the provider's issuer URL, e.g. https://login.example.org/realms/main",
+        },
+      ),
+    KARTA_OIDC_CLIENT_ID: z.string().optional().transform(emptyAsUnset),
+    KARTA_OIDC_CLIENT_SECRET: z.string().optional().transform(emptyAsUnset),
+    KARTA_OIDC_NAME: z
+      .string()
+      .optional()
+      .transform((v) => emptyAsUnset(v)?.trim() ?? "single sign-on")
+      .refine((v) => v.length <= 60, { message: "must be at most 60 characters" }),
+    KARTA_OIDC_SCOPES: z
+      .string()
+      .optional()
+      .transform((v) => (emptyAsUnset(v) ?? "openid email profile").split(/[\s,]+/).filter(Boolean))
+      .refine((v) => v.includes("openid"), { message: 'must include "openid"' }),
+    KARTA_OIDC_TRUST_EMAIL: bool.default(false),
+    KARTA_OIDC_CREATE_USERS: bool.default(false),
+    KARTA_OIDC_DEFAULT_ROLE: z
+      .string()
+      .optional()
+      .transform((v) => emptyAsUnset(v)?.trim()),
+    KARTA_OIDC_ROLE_CLAIM: z
+      .string()
+      .optional()
+      .transform((v) => emptyAsUnset(v)?.trim())
+      .refine((v) => v === undefined || /^[\w:-]+(\.[\w:-]+)*$/.test(v), {
+        message: 'must be a claim name or a dotted path, e.g. "groups" or "realm_access.roles"',
+      }),
+    KARTA_OIDC_ROLE_MAP: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        const text = emptyAsUnset(v);
+        if (text === undefined) return undefined;
+        try {
+          return parseRoleMap(text);
+        } catch (error) {
+          ctx.addIssue({ code: "custom", message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
   })
   .refine((e) => e.KARTA_EXPORT_TTL_HOURS * 3600 >= e.KARTA_SIGNED_URL_TTL_SECONDS, {
     message: "must not be shorter than KARTA_SIGNED_URL_TTL_SECONDS (D-100)",
@@ -347,7 +417,62 @@ const EnvSchema = z
   .refine((e) => (e.KARTA_SMTP_URL === undefined) === (e.KARTA_MAIL_FROM === undefined), {
     message: "set both KARTA_SMTP_URL and KARTA_MAIL_FROM to send email, or neither (D-120)",
     path: ["KARTA_MAIL_FROM"],
-  });
+  })
+  .refine(
+    (e) =>
+      new Set([
+        e.KARTA_OIDC_ISSUER === undefined,
+        e.KARTA_OIDC_CLIENT_ID === undefined,
+        e.KARTA_OIDC_CLIENT_SECRET === undefined,
+      ]).size === 1,
+    {
+      message:
+        "set KARTA_OIDC_ISSUER, KARTA_OIDC_CLIENT_ID and KARTA_OIDC_CLIENT_SECRET together, or none (D-137)",
+      path: ["KARTA_OIDC_ISSUER"],
+    },
+  )
+  .refine(
+    (e) => (e.KARTA_OIDC_ROLE_CLAIM === undefined) === (e.KARTA_OIDC_ROLE_MAP === undefined),
+    {
+      message: "set both KARTA_OIDC_ROLE_CLAIM and KARTA_OIDC_ROLE_MAP, or neither (D-137)",
+      path: ["KARTA_OIDC_ROLE_MAP"],
+    },
+  )
+  .refine(
+    (e) =>
+      !e.KARTA_OIDC_CREATE_USERS ||
+      e.KARTA_OIDC_DEFAULT_ROLE !== undefined ||
+      e.KARTA_OIDC_ROLE_MAP !== undefined,
+    {
+      message:
+        "needs KARTA_OIDC_DEFAULT_ROLE or KARTA_OIDC_ROLE_MAP, so a new user gets a role (D-137)",
+      path: ["KARTA_OIDC_CREATE_USERS"],
+    },
+  );
+
+/**
+ * KARTA_OIDC_ROLE_MAP: a JSON object from group to Karta role name, in order;
+ * the first group a user has wins (D-137).
+ */
+export function parseRoleMap(text: string): [string, string][] {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error('must be a JSON object from group to role name, e.g. {"gis-team":"Editor"}');
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error('must be a JSON object from group to role name, e.g. {"gis-team":"Editor"}');
+  }
+  const entries = Object.entries(value);
+  if (entries.length === 0) throw new Error("must map at least one group");
+  for (const [group, role] of entries) {
+    if (group.trim() === "" || typeof role !== "string" || role.trim() === "") {
+      throw new Error(`maps "${group}" to something other than a role name`);
+    }
+  }
+  return entries.map(([group, role]) => [group, (role as string).trim()]);
+}
 
 /** Reads the configuration from the environment; throws one error listing every problem. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -426,5 +551,22 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         ? { smtpUrl: e.KARTA_SMTP_URL, from: e.KARTA_MAIL_FROM.trim() }
         : undefined,
     trustProxy: e.KARTA_TRUST_PROXY,
+    oidc:
+      e.KARTA_OIDC_ISSUER && e.KARTA_OIDC_CLIENT_ID && e.KARTA_OIDC_CLIENT_SECRET
+        ? {
+            issuer: e.KARTA_OIDC_ISSUER.replace(/\/+$/, ""),
+            clientId: e.KARTA_OIDC_CLIENT_ID,
+            clientSecret: e.KARTA_OIDC_CLIENT_SECRET,
+            name: e.KARTA_OIDC_NAME,
+            scopes: e.KARTA_OIDC_SCOPES,
+            trustEmail: e.KARTA_OIDC_TRUST_EMAIL,
+            createUsers: e.KARTA_OIDC_CREATE_USERS,
+            defaultRole: e.KARTA_OIDC_DEFAULT_ROLE,
+            roleMapping:
+              e.KARTA_OIDC_ROLE_CLAIM && e.KARTA_OIDC_ROLE_MAP
+                ? { claim: e.KARTA_OIDC_ROLE_CLAIM, map: e.KARTA_OIDC_ROLE_MAP }
+                : undefined,
+          }
+        : undefined,
   };
 }

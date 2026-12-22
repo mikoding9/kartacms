@@ -1,0 +1,230 @@
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { OidcSettings } from "../config.js";
+import { createDb, type Db } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { setupDatabase } from "../db/setup.js";
+import { startTestProvider, type TestProvider } from "../testing/oidc-provider.js";
+import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { type Auth, createAuth } from "./auth.js";
+import { ensureFirstAdmin } from "./bootstrap.js";
+
+const APP_URL = "http://localhost:5173";
+const ADMIN = { email: "admin@example.test", password: "correct horse battery" };
+
+const cookieOf = (res: Response) =>
+  res.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+
+describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
+  let testDb: TestDatabase;
+  let db: Db;
+  let provider: TestProvider;
+  let roles: Record<string, string>;
+  const logs: string[] = [];
+
+  const settings = (over: Partial<OidcSettings> = {}): OidcSettings => ({
+    issuer: provider.issuer,
+    clientId: provider.clientId,
+    clientSecret: provider.clientSecret,
+    name: "Test IdP",
+    scopes: ["openid", "email", "profile"],
+    trustEmail: false,
+    createUsers: false,
+    defaultRole: undefined,
+    roleMapping: undefined,
+    ...over,
+  });
+  const authWith = (over: Partial<OidcSettings> = {}) =>
+    createAuth({
+      db,
+      secret: "s".repeat(40),
+      publicAppUrl: APP_URL,
+      oidc: settings(over),
+      log: (m) => logs.push(m),
+    });
+
+  /**
+   * The whole redirect dance: Karta → provider → Karta's callback. The result
+   * is where the callback sends the browser, and the session cookie if any.
+   */
+  async function ssoSignIn(auth: Auth): Promise<{ location: string; cookie: string }> {
+    const start = await auth.handler(
+      new Request(`${APP_URL}/api/auth/sign-in/social`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: APP_URL },
+        body: JSON.stringify({ provider: "oidc", callbackURL: "/", errorCallbackURL: "/login" }),
+      }),
+    );
+    expect(start.status).toBe(200);
+    const { url } = (await start.json()) as { url: string };
+    expect(url.startsWith(`${provider.issuer}/authorize?`)).toBe(true);
+    const authorize = new URL(url);
+    expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorize.searchParams.get("redirect_uri")).toBe(`${APP_URL}/api/auth/callback/oidc`);
+    const atProvider = await fetch(url, { redirect: "manual" });
+    expect(atProvider.status).toBe(302);
+    const callback = atProvider.headers.get("location") ?? "";
+    const back = await auth.handler(
+      new Request(callback, { headers: { cookie: cookieOf(start), origin: APP_URL } }),
+    );
+    expect(back.status).toBe(302);
+    const cookie = back.headers
+      .getSetCookie()
+      .filter((c) => c.includes("session_token=") && !c.includes("Max-Age=0"))
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    return { location: back.headers.get("location") ?? "", cookie };
+  }
+
+  const userNamed = async (email: string) => {
+    const [row] = await db
+      .select({ id: schema.users.id, roleId: schema.users.roleId })
+      .from(schema.users)
+      .where(eq(schema.users.email, email));
+    return row;
+  };
+  const addUser = async (email: string, role: string, status: "active" | "disabled" = "active") => {
+    const roleId = roles[role];
+    if (!roleId) throw new Error(role);
+    await db.insert(schema.users).values({ name: email, email, roleId, status });
+  };
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    await setupDatabase({
+      migrationDatabaseUrl: testDb.urlFor("karta_owner"),
+      dataSchema: "karta_data",
+    });
+    db = createDb(testDb.urlFor("karta_app"), "5s");
+    provider = await startTestProvider();
+    // Viewer and Admin are seeded; a second non-admin role for the mapping.
+    await db.insert(schema.roles).values({ name: "Editor", isAdmin: false });
+    const rows = await db
+      .select({ id: schema.roles.id, name: schema.roles.name })
+      .from(schema.roles);
+    roles = Object.fromEntries(rows.map((r) => [r.name, r.id]));
+    // Password users still work beside the provider.
+    await ensureFirstAdmin(
+      createAuth({ db, secret: "s".repeat(40), publicAppUrl: APP_URL }),
+      db,
+      ADMIN,
+    );
+  });
+  afterAll(async () => {
+    await provider?.close();
+    await db?.$client.end();
+    await testDb?.drop();
+  });
+
+  it("refuses someone with no Karta user while accounts just in time are off", async () => {
+    provider.user = { sub: "s-stranger", email: "stranger@example.test", email_verified: true };
+    const { location, cookie } = await ssoSignIn(authWith());
+    expect(location).toMatch(/^\/login\?error=/);
+    expect(cookie).toBe("");
+    expect(await userNamed("stranger@example.test")).toBeUndefined();
+  });
+
+  it("links an existing user by verified email and starts a session", async () => {
+    await addUser("ada@example.test", "Viewer");
+    provider.user = { sub: "s-ada", email: "ada@example.test", email_verified: true, name: "Ada" };
+    const auth = authWith();
+    const { location, cookie } = await ssoSignIn(auth);
+    expect(location).toBe("/");
+    const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    expect(session?.user.email).toBe("ada@example.test");
+    const { rows } = await testDb.query(
+      "karta_app",
+      "select a.provider_id, a.account_id from karta.accounts a join karta.users u on u.id = a.user_id where u.email = 'ada@example.test'",
+    );
+    expect(rows).toEqual([{ provider_id: "oidc", account_id: "s-ada" }]);
+    // The second time, the account is found by its subject.
+    expect((await ssoSignIn(auth)).location).toBe("/");
+  });
+
+  it("does not link an unverified email unless the operator trusts the provider", async () => {
+    await addUser("grace@example.test", "Viewer");
+    provider.user = { sub: "s-grace", email: "grace@example.test" };
+    expect((await ssoSignIn(authWith())).location).toMatch(/^\/login\?error=/);
+    expect((await ssoSignIn(authWith({ trustEmail: true }))).location).toBe("/");
+  });
+
+  it("refuses a disabled user", async () => {
+    await addUser("off@example.test", "Viewer", "disabled");
+    provider.user = { sub: "s-off", email: "off@example.test", email_verified: true };
+    const { location, cookie } = await ssoSignIn(authWith());
+    expect(location).toMatch(/^\/login\?error=/);
+    expect(cookie).toBe("");
+  });
+
+  it("creates a user just in time with the default role", async () => {
+    provider.user = { sub: "s-new", email: "new@example.test", email_verified: true, name: "New" };
+    const { location } = await ssoSignIn(authWith({ createUsers: true, defaultRole: "Viewer" }));
+    expect(location).toBe("/");
+    expect((await userNamed("new@example.test"))?.roleId).toBe(roles.Viewer);
+  });
+
+  it("never makes the default role an admin role", async () => {
+    provider.user = { sub: "s-sneak", email: "sneak@example.test", email_verified: true };
+    const { location } = await ssoSignIn(authWith({ createUsers: true, defaultRole: "Admin" }));
+    expect(location).toMatch(/^\/login\?error=/);
+    expect(await userNamed("sneak@example.test")).toBeUndefined();
+    expect(logs.some((m) => m.includes("is an admin role"))).toBe(true);
+  });
+
+  it("re-reads mapped groups at every sign-in", async () => {
+    const mapped = {
+      createUsers: true,
+      defaultRole: "Viewer",
+      roleMapping: {
+        claim: "realm_access.roles",
+        map: [
+          ["gis-admins", "Admin"],
+          ["gis-team", "Editor"],
+        ] as [string, string][],
+      },
+    };
+    provider.user = {
+      sub: "s-lin",
+      email: "lin@example.test",
+      email_verified: true,
+      realm_access: { roles: ["staff", "gis-team"] },
+    };
+    expect((await ssoSignIn(authWith(mapped))).location).toBe("/");
+    expect((await userNamed("lin@example.test"))?.roleId).toBe(roles.Editor);
+    // Promoted in the directory: an admin role from the mapping is allowed.
+    provider.user.realm_access = { roles: ["gis-admins"] };
+    expect((await ssoSignIn(authWith(mapped))).location).toBe("/");
+    expect((await userNamed("lin@example.test"))?.roleId).toBe(roles.Admin);
+    // Removed from every mapped group: the default role.
+    provider.user.realm_access = { roles: [] };
+    expect((await ssoSignIn(authWith(mapped))).location).toBe("/");
+    expect((await userNamed("lin@example.test"))?.roleId).toBe(roles.Viewer);
+    // Without a default role, no mapped group means no session.
+    const { location } = await ssoSignIn(authWith({ ...mapped, defaultRole: undefined }));
+    expect(location).toMatch(/^\/login\?error=/);
+  });
+
+  it("never demotes the last active admin, and leaves password sign-in alone", async () => {
+    const mapped = {
+      roleMapping: { claim: "groups", map: [["staff", "Viewer"]] as [string, string][] },
+    };
+    // lin is an admin no longer; the first admin is the only one.
+    provider.user = { sub: "s-admin", email: ADMIN.email, email_verified: true, groups: ["staff"] };
+    const auth = authWith(mapped);
+    expect((await ssoSignIn(auth)).location).toBe("/");
+    expect((await userNamed(ADMIN.email))?.roleId).toBe(roles.Admin);
+    expect(logs.some((m) => m.includes("last active admin"))).toBe(true);
+    const password = await auth.handler(
+      new Request(`${APP_URL}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: APP_URL },
+        body: JSON.stringify(ADMIN),
+      }),
+    );
+    expect(password.status).toBe(200);
+    expect((await userNamed(ADMIN.email))?.roleId).toBe(roles.Admin);
+  });
+});
