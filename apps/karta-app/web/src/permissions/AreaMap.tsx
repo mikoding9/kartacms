@@ -111,12 +111,12 @@ export function AreaMap({ slug, geometry }: { slug: string; geometry: Geometry }
     <div
       role="img"
       aria-label="The area on a map"
-      className="relative h-48 w-full overflow-hidden rounded-md border border-gray-200 bg-gray-100"
+      className="relative h-48 w-full overflow-hidden rounded-md border border-neutral-200 bg-neutral-100"
     >
       <div ref={containerRef} className="absolute inset-0" />
       {!loaded && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <Spinner className="size-5 text-gray-400" />
+          <Spinner className="size-5 text-neutral-400" />
         </div>
       )}
     </div>

@@ -67,13 +67,13 @@ export function InvitePage({ token, kind }: { token: string; kind: "invite" | "r
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+    <main className="flex min-h-screen items-center justify-center bg-neutral-50 p-6">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex justify-center">
           <Logo className="h-11 w-auto" />
         </div>
-        <div className="rounded-lg border border-gray-200 bg-surface p-6 shadow-sm">
-          <h1 className="mb-4 text-base font-semibold text-gray-900">{title}</h1>
+        <div className="rounded-lg border border-neutral-200 bg-surface p-6 shadow-sm">
+          <h1 className="mb-4 text-base font-semibold text-neutral-900">{title}</h1>
           {content}
         </div>
       </div>
@@ -117,11 +117,11 @@ function PasswordForm({ path, info }: { path: string; info: InvitationInfo }) {
 
   return (
     <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-      <dl className="rounded-md bg-gray-50 p-3 text-sm">
+      <dl className="rounded-md bg-neutral-50 p-3 text-sm">
         <dt className="sr-only">Name</dt>
-        <dd className="font-medium text-gray-900">{info.name}</dd>
+        <dd className="font-medium text-neutral-900">{info.name}</dd>
         <dt className="sr-only">Email</dt>
-        <dd className="text-gray-600">{info.email}</dd>
+        <dd className="text-neutral-600">{info.email}</dd>
       </dl>
       {/* For password managers: the account the password belongs to. */}
       <input type="hidden" name="username" autoComplete="username" value={info.email} />

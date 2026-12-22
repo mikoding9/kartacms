@@ -51,8 +51,8 @@ function usePatchRemote(layer: Layer) {
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-3 py-2">
-      <dt className="text-gray-500">{label}</dt>
-      <dd className="col-span-2 min-w-0 break-words text-gray-900">{children}</dd>
+      <dt className="text-neutral-500">{label}</dt>
+      <dd className="col-span-2 min-w-0 break-words text-neutral-900">{children}</dd>
     </div>
   );
 }
@@ -91,7 +91,7 @@ export function RemoteSourceSection({ layer, isAdmin }: { layer: Layer; isAdmin:
         ) : undefined
       }
     >
-      <dl className="divide-y divide-gray-100 text-sm">
+      <dl className="divide-y divide-neutral-100 text-sm">
         <Row label="Protocol">{protocolLabel(remote?.protocol)}</Row>
         <Row label="Kind">{layer.kind === "vector" ? "Vector" : "Raster"}</Row>
         {remote?.url !== undefined && (
@@ -332,7 +332,7 @@ export function ProxySection({ layer }: { layer: Layer }) {
           }}
         />
         {!on && remote.protocol === "pmtiles" && (
-          <p className="text-xs text-gray-600">{PMTILES_NOTE}</p>
+          <p className="text-xs text-neutral-600">{PMTILES_NOTE}</p>
         )}
         {error && <Alert>{error}</Alert>}
         {notice && !error && <Alert tone="success">{notice}</Alert>}
@@ -430,9 +430,9 @@ function SecretRow({
 
   return (
     <div>
-      <p className="text-sm font-medium text-gray-800">Secret</p>
+      <p className="text-sm font-medium text-neutral-800">Secret</p>
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-gray-700">
+        <p className="text-sm text-neutral-700">
           {set
             ? `Set${remote.secretUpdatedAt ? ` (changed ${formatDate(remote.secretUpdatedAt)})` : ""}`
             : "Not set"}
@@ -446,7 +446,7 @@ function SecretRow({
           )}
         </div>
       </div>
-      <p className="mt-1 text-xs text-gray-500">
+      <p className="mt-1 text-xs text-neutral-500">
         <SecretHelp />
       </p>
       <FormDialog
@@ -529,12 +529,12 @@ function ConnectionTest({ layer, remote }: { layer: Layer; remote: RemoteSource 
     }
   }
   return (
-    <div className="space-y-2 border-t border-gray-100 pt-4">
+    <div className="space-y-2 border-t border-neutral-100 pt-4">
       <Button onClick={() => void test()} busy={busy} aria-describedby={`test-${layer.id}`}>
         {!busy && <LuPlugZap className="size-4" aria-hidden />}
         Test connection
       </Button>
-      <p id={`test-${layer.id}`} className="text-xs text-gray-500">
+      <p id={`test-${layer.id}`} className="text-xs text-neutral-500">
         Tests the saved address{remote.proxy ? ", rules and secret" : ""}.
       </p>
       {error && <Alert>{error}</Alert>}

@@ -1,7 +1,7 @@
 /**
  * The admin panel's small UI kit, on Base UI (@base-ui/react, base-ui.com) and
- * Tailwind. Brand greys with one primary colour (blue-600, Karta Blue: the
- * theme in brand/theme.css remaps both scales, D-114). Screens build from these
+ * Tailwind. Brand neutrals with one primary colour (primary-600; the scales are
+ * in brand/theme.css). Screens build from these
  * instead of styling raw elements, so the panel stays consistent.
  */
 import { Dialog } from "@base-ui/react/dialog";
@@ -15,11 +15,11 @@ const cx = (...classes: (string | false | null | undefined)[]) => classes.filter
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 const BUTTON: Record<ButtonVariant, string> = {
-  primary: "bg-blue-600 text-white hover:bg-blue-700 disabled:bg-blue-300",
+  primary: "bg-primary-600 text-white hover:bg-primary-700 disabled:bg-primary-300",
   secondary:
-    "border border-gray-300 bg-surface text-gray-800 hover:bg-gray-50 disabled:text-gray-400",
+    "border border-neutral-300 bg-surface text-neutral-800 hover:bg-neutral-50 disabled:text-neutral-400",
   danger: "bg-danger text-white hover:bg-danger-strong disabled:bg-red-300",
-  ghost: "text-gray-700 hover:bg-gray-100 disabled:text-gray-400",
+  ghost: "text-neutral-700 hover:bg-neutral-100 disabled:text-neutral-400",
 };
 
 export function Button({
@@ -38,7 +38,7 @@ export function Button({
       aria-busy={busy || undefined}
       className={cx(
         "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
         "disabled:cursor-not-allowed",
         BUTTON[variant],
         className,
@@ -54,7 +54,7 @@ export function Button({
 export function Spinner({ className, label }: { className?: string; label?: string }) {
   return (
     <LuLoaderCircle
-      className={cx("animate-spin", className ?? "size-5 text-gray-500")}
+      className={cx("animate-spin", className ?? "size-5 text-neutral-500")}
       role={label ? "status" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
@@ -63,9 +63,9 @@ export function Spinner({ className, label }: { className?: string; label?: stri
 }
 
 const CONTROL =
-  "w-full rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm text-gray-900 " +
-  "placeholder:text-gray-400 focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 " +
-  "data-[invalid]:border-red-500 disabled:bg-gray-50";
+  "w-full rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm text-neutral-900 " +
+  "placeholder:text-neutral-400 focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 " +
+  "data-[invalid]:border-red-500 disabled:bg-neutral-50";
 
 interface FieldProps {
   label: string;
@@ -84,10 +84,10 @@ export function TextField({
 }: FieldProps & Omit<React.InputHTMLAttributes<HTMLInputElement>, "className">) {
   return (
     <Field.Root invalid={Boolean(error)} className={cx("flex flex-col gap-1", className)}>
-      <Field.Label className="text-sm font-medium text-gray-800">{label}</Field.Label>
+      <Field.Label className="text-sm font-medium text-neutral-800">{label}</Field.Label>
       <Field.Control className={CONTROL} {...input} />
       {description && (
-        <Field.Description className="text-xs text-gray-500">{description}</Field.Description>
+        <Field.Description className="text-xs text-neutral-500">{description}</Field.Description>
       )}
       {error && <p className="text-xs text-red-600">{error}</p>}
     </Field.Root>
@@ -104,7 +104,7 @@ export function TextArea({
   const id = useId();
   return (
     <div className={cx("flex flex-col gap-1", className)}>
-      <label htmlFor={id} className="text-sm font-medium text-gray-800">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-800">
         {label}
       </label>
       <textarea
@@ -114,7 +114,7 @@ export function TextArea({
         rows={3}
         {...textarea}
       />
-      {description && <p className="text-xs text-gray-500">{description}</p>}
+      {description && <p className="text-xs text-neutral-500">{description}</p>}
       {error && <p className="text-xs text-red-600">{error}</p>}
     </div>
   );
@@ -132,7 +132,7 @@ export function Alert({
   const tones = {
     error: "border-red-200 bg-red-50 text-red-800",
     warning: "border-amber-200 bg-amber-50 text-amber-900",
-    info: "border-blue-200 bg-blue-50 text-blue-900",
+    info: "border-primary-200 bg-primary-50 text-primary-900",
     success: "border-green-200 bg-green-50 text-green-900",
   };
   return (
@@ -154,8 +154,8 @@ export function Badge({
   children: ReactNode;
 }) {
   const tones = {
-    gray: "bg-gray-100 text-gray-700",
-    blue: "bg-blue-50 text-link-strong",
+    gray: "bg-neutral-100 text-neutral-700",
+    blue: "bg-primary-50 text-link-strong",
     green: "bg-green-50 text-green-700",
     amber: "bg-amber-50 text-amber-800",
     red: "bg-red-50 text-red-700",
@@ -197,10 +197,10 @@ export function ProgressBar({
       {...(valueText ? { getAriaValueText: () => valueText } : {})}
       className={cx("flex items-center gap-2", className)}
     >
-      <Progress.Track className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-gray-200">
-        <Progress.Indicator className="block h-full rounded-full bg-blue-600 transition-[width]" />
+      <Progress.Track className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-neutral-200">
+        <Progress.Indicator className="block h-full rounded-full bg-primary-600 transition-[width]" />
       </Progress.Track>
-      <span className="shrink-0 text-xs text-gray-600 tabular-nums" aria-hidden>
+      <span className="shrink-0 text-xs text-neutral-600 tabular-nums" aria-hidden>
         {valueText ?? (percent === null ? "" : `${Math.floor(percent)} %`)}
       </span>
     </Progress.Root>
@@ -219,8 +219,8 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 className="text-xl font-semibold text-gray-900">{title}</h1>
-        {description && <p className="mt-1 text-sm text-gray-600">{description}</p>}
+        <h1 className="text-xl font-semibold text-neutral-900">{title}</h1>
+        {description && <p className="mt-1 text-sm text-neutral-600">{description}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
@@ -237,9 +237,9 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-dashed border-gray-300 p-10 text-center">
-      <p className="font-medium text-gray-900">{title}</p>
-      {children && <div className="mx-auto mt-2 max-w-md text-sm text-gray-600">{children}</div>}
+    <div className="rounded-lg border border-dashed border-neutral-300 p-10 text-center">
+      <p className="font-medium text-neutral-900">{title}</p>
+      {children && <div className="mx-auto mt-2 max-w-md text-sm text-neutral-600">{children}</div>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -272,9 +272,9 @@ export function ConfirmDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-gray-900">{title}</Dialog.Title>
+          <Dialog.Title className="text-base font-semibold text-neutral-900">{title}</Dialog.Title>
           {children && (
-            <Dialog.Description render={<div />} className="mt-2 text-sm text-gray-600">
+            <Dialog.Description render={<div />} className="mt-2 text-sm text-neutral-600">
               {children}
             </Dialog.Description>
           )}
@@ -320,9 +320,9 @@ export function FormDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-gray-900">{title}</Dialog.Title>
+          <Dialog.Title className="text-base font-semibold text-neutral-900">{title}</Dialog.Title>
           {description && (
-            <Dialog.Description render={<div />} className="mt-1 text-sm text-gray-600">
+            <Dialog.Description render={<div />} className="mt-1 text-sm text-neutral-600">
               {description}
             </Dialog.Description>
           )}
@@ -374,7 +374,7 @@ export function ColorField({
   const invalid = editing && !HEX.test(text);
   return (
     <div className={cx("flex flex-col gap-1", className)}>
-      <label htmlFor={`${id}-text`} className="text-sm font-medium text-gray-800">
+      <label htmlFor={`${id}-text`} className="text-sm font-medium text-neutral-800">
         {label}
       </label>
       <div className="flex items-center gap-2">
@@ -384,7 +384,7 @@ export function ColorField({
           value={HEX.test(value) ? value.toLowerCase() : "#000000"}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
-          className="h-8 w-10 shrink-0 cursor-pointer rounded border border-gray-300 bg-surface p-0.5 disabled:cursor-not-allowed"
+          className="h-8 w-10 shrink-0 cursor-pointer rounded border border-neutral-300 bg-surface p-0.5 disabled:cursor-not-allowed"
         />
         <input
           id={`${id}-text`}
@@ -470,7 +470,7 @@ export function CopyField({
   };
   return (
     <div className={cx("flex flex-col gap-1", className)}>
-      <label htmlFor={id} className="text-sm font-medium text-gray-800">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-800">
         {label}
       </label>
       <div className={cx("flex gap-2", multiline ? "items-start" : "items-center")}>
@@ -489,11 +489,11 @@ export function CopyField({
         </Button>
       </div>
       {description && (
-        <p id={`${id}-description`} className="text-xs text-gray-500">
+        <p id={`${id}-description`} className="text-xs text-neutral-500">
           {description}
         </p>
       )}
-      <p role="status" className="text-xs text-gray-600 empty:hidden">
+      <p role="status" className="text-xs text-neutral-600 empty:hidden">
         {state === "copied"
           ? "Copied to the clipboard."
           : state === "selected"

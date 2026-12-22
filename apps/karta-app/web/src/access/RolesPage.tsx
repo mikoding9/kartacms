@@ -55,7 +55,7 @@ export function RolesPage() {
       <Card>
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Roles</caption>
-          <thead className="text-xs text-gray-500 uppercase">
+          <thead className="text-xs text-neutral-500 uppercase">
             <tr>
               {["Name", "Users", "Permissions"].map((heading) => (
                 <th key={heading} scope="col" className="py-2 pr-3 font-medium">
@@ -67,13 +67,13 @@ export function RolesPage() {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-neutral-100">
             {data.roles.map((role) => (
               <tr key={role.id} aria-label={role.name}>
                 <td className="py-2 pr-3">
                   <span className="flex items-center gap-2">
                     {role.isAdmin ? (
-                      <span className="font-medium text-gray-900">{role.name}</span>
+                      <span className="font-medium text-neutral-900">{role.name}</span>
                     ) : (
                       <Link
                         href={`/access/roles/${role.id}`}
@@ -85,8 +85,8 @@ export function RolesPage() {
                     {role.isAdmin && <Badge tone="blue">Admin</Badge>}
                   </span>
                 </td>
-                <td className="py-2 pr-3 text-gray-700">{count(role.userCount, "user")}</td>
-                <td className="py-2 pr-3 text-gray-700">
+                <td className="py-2 pr-3 text-neutral-700">{count(role.userCount, "user")}</td>
+                <td className="py-2 pr-3 text-neutral-700">
                   {role.isAdmin ? "Every layer" : count(role.permissionCount, "layer")}
                 </td>
                 <td className="py-2 text-right whitespace-nowrap">
@@ -121,7 +121,7 @@ export function RolesPage() {
             ))}
           </tbody>
         </table>
-        <p className="mt-3 text-xs text-gray-500">
+        <p className="mt-3 text-xs text-neutral-500">
           A role that users have cannot be deleted. Give them another role first.
         </p>
       </Card>
@@ -235,10 +235,10 @@ function RoleNameDialog({
       />
       {!role && (
         <div className="space-y-2">
-          <label className="flex items-center gap-2 text-sm text-gray-800">
+          <label className="flex items-center gap-2 text-sm text-neutral-800">
             <input
               type="checkbox"
-              className="accent-blue-600"
+              className="accent-primary-600"
               checked={isAdmin}
               onChange={(event) => setIsAdmin(event.target.checked)}
             />
@@ -250,7 +250,7 @@ function RoleNameDialog({
               This cannot be changed later.
             </Alert>
           ) : (
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-neutral-500">
               It cannot be changed later. Give the role layers on each layer's Permissions tab.
             </p>
           )}
@@ -351,7 +351,7 @@ export function RolePage({ id }: { id: string }) {
       <Card>
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Layer permissions</caption>
-          <thead className="text-xs text-gray-500 uppercase">
+          <thead className="text-xs text-neutral-500 uppercase">
             <tr>
               <th scope="col" className="py-2 pr-3 font-medium">
                 Layer
@@ -361,7 +361,7 @@ export function RolePage({ id }: { id: string }) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-neutral-100">
             {permissions.data.permissions.map((permission) => (
               <tr key={permission.id}>
                 <td className="py-2 pr-3">
@@ -372,7 +372,7 @@ export function RolePage({ id }: { id: string }) {
                     {permission.layerTitle}
                   </Link>
                 </td>
-                <td className="py-2 text-gray-700">
+                <td className="py-2 text-neutral-700">
                   {permission.rowFilter ? (
                     <>
                       Rows where {permission.rowFilterText}

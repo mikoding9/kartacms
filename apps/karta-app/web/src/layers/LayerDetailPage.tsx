@@ -204,7 +204,7 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
   ];
   const current = tabs.some((item) => item.value === tab) ? tab : "overview";
   return (
-    <nav aria-label="Layer sections" className="mb-6 border-b border-gray-200">
+    <nav aria-label="Layer sections" className="mb-6 border-b border-neutral-200">
       <ul className="-mb-px flex gap-4">
         {tabs.map((item) => (
           <li key={item.value}>
@@ -213,10 +213,10 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
               aria-current={item.value === current ? "page" : undefined}
               className={cx(
                 "inline-block border-b-2 px-1 pb-2 text-sm font-medium",
-                "focus-visible:outline-2 focus-visible:outline-blue-600",
+                "focus-visible:outline-2 focus-visible:outline-primary-600",
                 item.value === current
-                  ? "border-blue-600 text-link-strong"
-                  : "border-transparent text-gray-600 hover:border-gray-300 hover:text-gray-900",
+                  ? "border-primary-600 text-link-strong"
+                  : "border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900",
               )}
             >
               {item.label}
@@ -236,7 +236,7 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
     <div>
       <div
         className={cx(
-          "h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-surface",
+          "h-[28rem] overflow-hidden rounded-lg border border-neutral-200 bg-surface",
           isAdmin ? "mb-2" : "mb-6",
         )}
       >
@@ -453,7 +453,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             {layer.access === "rows" && <RowsLimitedBadge />}
             {remote && <RemoteBadges layer={layer} />}
             {!remote && <Badge>rev {layer.revision}</Badge>}
-            <span className="font-mono text-xs text-gray-500">{layer.slug}</span>
+            <span className="font-mono text-xs text-neutral-500">{layer.slug}</span>
           </span>
         }
         actions={
@@ -515,11 +515,11 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         !remote &&
         !raster &&
         (published ? (
-          <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
+          <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-neutral-500">
             Edits made outside {APP_NAME}, and columns added to the table, show after a rebuild.
           </p>
         ) : (
-          <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
+          <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-neutral-500">
             Refresh after the data or its columns changed outside {APP_NAME}: it reads the columns
             again and bumps the revision so clients and caches fetch fresh tiles.
             {layer.mode === "cached" &&
@@ -583,7 +583,7 @@ function LayerMapsNotice({ maps, failed }: { maps: MapRef[] | undefined; failed:
   if (maps === undefined) {
     return (
       <p className="mt-3 flex items-center gap-2">
-        <Spinner className="size-4 text-gray-400" /> Looking for maps that use it…
+        <Spinner className="size-4 text-neutral-400" /> Looking for maps that use it…
       </p>
     );
   }
@@ -681,7 +681,7 @@ function ThumbnailBar({
         <img
           src={shown}
           alt="Thumbnail of the layer"
-          className="aspect-[16/10] w-24 rounded-md border border-gray-200 object-cover"
+          className="aspect-[16/10] w-24 rounded-md border border-neutral-200 object-cover"
         />
       )}
       <Button className="px-2 py-1 text-xs" busy={busy} onClick={take}>
@@ -699,7 +699,7 @@ function ThumbnailBar({
         </p>
       )}
       {!status && layer.visibility !== "public" && (
-        <p className="text-xs text-gray-500">The catalogue shows it once the layer is public.</p>
+        <p className="text-xs text-neutral-500">The catalogue shows it once the layer is public.</p>
       )}
     </div>
   );
@@ -887,8 +887,8 @@ function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean 
               className={cx(
                 "flex cursor-pointer items-start gap-3 rounded-md border p-3",
                 layer.visibility === option.value
-                  ? "border-blue-600 bg-blue-50/50"
-                  : "border-gray-200",
+                  ? "border-primary-600 bg-primary-50/50"
+                  : "border-neutral-200",
                 (!isAdmin || busy) && "cursor-not-allowed",
               )}
             >
@@ -898,19 +898,19 @@ function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean 
                 value={option.value}
                 checked={layer.visibility === option.value}
                 onChange={() => void change(option.value)}
-                className="mt-0.5 accent-blue-600"
+                className="mt-0.5 accent-primary-600"
               />
               <span>
-                <span className="block text-sm font-medium text-gray-900">{option.label}</span>
-                <span className="block text-xs text-gray-600">{option.help}</span>
+                <span className="block text-sm font-medium text-neutral-900">{option.label}</span>
+                <span className="block text-xs text-neutral-600">{option.help}</span>
               </span>
             </label>
           ))}
         </div>
       </fieldset>
       {busy && (
-        <p className="mt-2 flex items-center gap-2 text-xs text-gray-500">
-          <Spinner className="size-3.5 text-gray-500" /> Saving…
+        <p className="mt-2 flex items-center gap-2 text-xs text-neutral-500">
+          <Spinner className="size-3.5 text-neutral-500" /> Saving…
         </p>
       )}
       {error && (
@@ -1017,8 +1017,8 @@ function ZoomSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-3 py-2">
-      <dt className="text-gray-500">{label}</dt>
-      <dd className="col-span-2 text-gray-900">{children}</dd>
+      <dt className="text-neutral-500">{label}</dt>
+      <dd className="col-span-2 text-neutral-900">{children}</dd>
     </div>
   );
 }
@@ -1027,7 +1027,7 @@ function SourceSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const extent = layer.extent?.map((value) => value.toFixed(5)).join(", ");
   return (
     <Card title="Source">
-      <dl className="divide-y divide-gray-100 text-sm">
+      <dl className="divide-y divide-neutral-100 text-sm">
         {layer.sourceType === "upload" && (
           <Row label="Source">
             <UploadedFrom uploadId={layer.uploadId} />
@@ -1065,20 +1065,20 @@ function SourceSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           )}
         </Row>
       </dl>
-      <h3 className="mt-4 mb-2 text-sm font-medium text-gray-800">
+      <h3 className="mt-4 mb-2 text-sm font-medium text-neutral-800">
         Attributes ({layer.attributes.length})
       </h3>
       {layer.attributes.length === 0 ? (
-        <p className="text-sm text-gray-500">No attributes besides the geometry.</p>
+        <p className="text-sm text-neutral-500">No attributes besides the geometry.</p>
       ) : (
         <ul
           aria-label="Attributes"
-          className="divide-y divide-gray-100 rounded-md border border-gray-200 text-sm"
+          className="divide-y divide-neutral-100 rounded-md border border-neutral-200 text-sm"
         >
           {layer.attributes.map((attribute) => (
             <li key={attribute.name} className="flex justify-between gap-3 px-3 py-1.5">
-              <span className="font-mono text-gray-900">{attribute.name}</span>
-              <span className="text-gray-500">{attribute.type}</span>
+              <span className="font-mono text-neutral-900">{attribute.name}</span>
+              <span className="text-neutral-500">{attribute.type}</span>
             </li>
           ))}
         </ul>
@@ -1116,14 +1116,14 @@ function CopyField({ label, value }: { label: string; value: string }) {
   }
   return (
     <div>
-      <p className="mb-1 text-sm font-medium text-gray-800">{label}</p>
+      <p className="mb-1 text-sm font-medium text-neutral-800">{label}</p>
       <div className="flex gap-2">
         <input
           readOnly
           aria-label={label}
           value={value}
           onFocus={(event) => event.target.select()}
-          className="min-w-0 flex-1 rounded-md border border-gray-300 bg-gray-50 px-3 py-1.5 font-mono text-xs text-gray-800"
+          className="min-w-0 flex-1 rounded-md border border-neutral-300 bg-neutral-50 px-3 py-1.5 font-mono text-xs text-neutral-800"
         />
         <Button onClick={copy} aria-label={`Copy ${label}`}>
           {copied ? (

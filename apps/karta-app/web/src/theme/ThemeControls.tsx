@@ -19,7 +19,7 @@ export function ThemePicker() {
   return (
     <fieldset>
       <legend className="sr-only">Theme</legend>
-      <div className="inline-flex rounded-md border border-gray-300 bg-gray-50 p-0.5">
+      <div className="inline-flex rounded-md border border-neutral-300 bg-neutral-50 p-0.5">
         {THEME_CHOICES.map(({ value, label }) => {
           const Icon = THEME_ICONS[value];
           return (
@@ -27,10 +27,10 @@ export function ThemePicker() {
               key={value}
               className={
                 "flex cursor-pointer items-center gap-1.5 rounded-[0.5rem] px-3 py-1 text-sm font-medium " +
-                "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-blue-600 " +
+                "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-600 " +
                 (choice === value
-                  ? "bg-surface text-gray-900 shadow-sm"
-                  : "text-gray-600 hover:text-gray-900")
+                  ? "bg-surface text-neutral-900 shadow-sm"
+                  : "text-neutral-600 hover:text-neutral-900")
               }
             >
               <input

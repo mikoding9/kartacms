@@ -36,7 +36,7 @@ export function AccountPage() {
         <NameSection user={user} />
         <PasswordSection />
         <Card title="Role">
-          <p className="flex items-center gap-2 text-sm text-gray-700">
+          <p className="flex items-center gap-2 text-sm text-neutral-700">
             <Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>
             {user.isAdmin
               ? "Admins see and change everything."
@@ -46,13 +46,13 @@ export function AccountPage() {
         <Card title="Appearance">
           <div className="space-y-2">
             <ThemePicker />
-            <p className="text-sm text-gray-600">
+            <p className="text-sm text-neutral-600">
               System follows your device. Saved in this browser only.
             </p>
           </div>
         </Card>
         <Card title="API keys">
-          <p className="text-sm text-gray-700">
+          <p className="text-sm text-neutral-700">
             Personal keys let QGIS and scripts read what you can read.{" "}
             <Link href="/access/api-keys" className="text-link hover:underline">
               Your API keys

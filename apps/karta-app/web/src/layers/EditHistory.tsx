@@ -59,12 +59,12 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id"> }) {
       ) : error && !data ? (
         <Alert title="The edit history could not be loaded">{error.message}</Alert>
       ) : edits.length === 0 ? (
-        <p className="text-sm text-gray-600">No edits yet.</p>
+        <p className="text-sm text-neutral-600">No edits yet.</p>
       ) : (
         <>
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Feature edits</caption>
-            <thead className="text-xs text-gray-500 uppercase">
+            <thead className="text-xs text-neutral-500 uppercase">
               <tr>
                 <th scope="col" className="w-8 py-2">
                   <span className="sr-only">Details</span>
@@ -83,7 +83,7 @@ export function EditHistory({ layer }: { layer: Pick<Layer, "id"> }) {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {edits.map((edit) => (
                 <EditRow key={edit.id} edit={edit} />
               ))}
@@ -117,7 +117,7 @@ function EditRow({ edit }: { edit: FeatureEdit }) {
             aria-controls={open ? detailsId : undefined}
             aria-label={open ? "Hide changes" : "Show changes"}
             onClick={() => setOpen(!open)}
-            className="rounded p-0.5 text-gray-600 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="rounded p-0.5 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
           >
             {open ? (
               <LuChevronDown className="size-4" aria-hidden />
@@ -126,20 +126,20 @@ function EditRow({ edit }: { edit: FeatureEdit }) {
             )}
           </button>
         </td>
-        <td className="py-2 pr-3 whitespace-nowrap text-gray-700">
+        <td className="py-2 pr-3 whitespace-nowrap text-neutral-700">
           <time dateTime={edit.createdAt}>{formatDateTime(edit.createdAt)}</time>
         </td>
-        <td className="py-2 pr-3 text-gray-900">
+        <td className="py-2 pr-3 text-neutral-900">
           {edit.user ? (
             <span title={edit.user.email}>{edit.user.name || edit.user.email}</span>
           ) : (
-            <span className="text-gray-500">Deleted user</span>
+            <span className="text-neutral-500">Deleted user</span>
           )}
         </td>
         <td className="py-2 pr-3">
           <Badge tone={ACTION_TONE[edit.action] ?? "gray"}>{label}</Badge>
         </td>
-        <td className="py-2 font-mono text-xs text-gray-700">{edit.featureId}</td>
+        <td className="py-2 font-mono text-xs text-neutral-700">{edit.featureId}</td>
       </tr>
       {open && (
         <tr id={detailsId}>
@@ -156,30 +156,30 @@ function EditRow({ edit }: { edit: FeatureEdit }) {
 function EditChanges({ edit }: { edit: FeatureEdit }) {
   const { attributes, geometryChanged } = describeEdit(edit);
   if (attributes.length === 0 && !geometryChanged) {
-    return <p className="text-sm text-gray-600">No values changed.</p>;
+    return <p className="text-sm text-neutral-600">No values changed.</p>;
   }
   return (
-    <div className="space-y-2 rounded-md bg-gray-50 p-3 text-sm">
+    <div className="space-y-2 rounded-md bg-neutral-50 p-3 text-sm">
       {attributes.length > 0 && (
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
           {attributes.map((change) => (
             <Fragment key={change.name}>
-              <dt className="font-medium text-gray-900">{change.name}</dt>
-              <dd className="break-words text-gray-700">
+              <dt className="font-medium text-neutral-900">{change.name}</dt>
+              <dd className="break-words text-neutral-700">
                 <Value value={change.before} /> → <Value value={change.after} />
               </dd>
             </Fragment>
           ))}
         </dl>
       )}
-      {geometryChanged && <p className="text-gray-700">Geometry changed</p>}
+      {geometryChanged && <p className="text-neutral-700">Geometry changed</p>}
     </div>
   );
 }
 
 function Value({ value }: { value: unknown }) {
   if (value === null || value === undefined) {
-    return <span className="text-gray-500 italic">empty</span>;
+    return <span className="text-neutral-500 italic">empty</span>;
   }
   return <span>{typeof value === "string" ? value : JSON.stringify(value)}</span>;
 }

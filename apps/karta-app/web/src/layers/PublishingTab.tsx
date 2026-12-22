@@ -365,7 +365,9 @@ function ModeSection({
                   key={option.value}
                   className={cx(
                     "flex items-start gap-3 rounded-md border p-3",
-                    mode === option.value ? "border-blue-600 bg-blue-50/50" : "border-gray-200",
+                    mode === option.value
+                      ? "border-primary-600 bg-primary-50/50"
+                      : "border-neutral-200",
                     disabled ? "cursor-not-allowed" : "cursor-pointer",
                     option.disabledReason !== undefined && "opacity-60",
                   )}
@@ -378,11 +380,13 @@ function ModeSection({
                     disabled={option.disabledReason !== undefined}
                     aria-describedby={helpId}
                     onChange={() => edit(() => setMode(option.value))}
-                    className="mt-0.5 accent-blue-600"
+                    className="mt-0.5 accent-primary-600"
                   />
                   <span>
-                    <span className="block text-sm font-medium text-gray-900">{option.label}</span>
-                    <span id={helpId} className="block text-xs text-gray-600">
+                    <span className="block text-sm font-medium text-neutral-900">
+                      {option.label}
+                    </span>
+                    <span id={helpId} className="block text-xs text-neutral-600">
                       {option.disabledReason ?? MODE_HELP[option.value]}
                     </span>
                   </span>
@@ -498,8 +502,8 @@ function MaxAgeField({
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-3 py-2">
-      <dt className="text-gray-500">{label}</dt>
-      <dd className="col-span-2 text-gray-900">{children}</dd>
+      <dt className="text-neutral-500">{label}</dt>
+      <dd className="col-span-2 text-neutral-900">{children}</dd>
     </div>
   );
 }
@@ -574,7 +578,7 @@ function CacheSection({
           {error?.message ?? "No data received."}
         </Alert>
       ) : (
-        <dl className="divide-y divide-gray-100 text-sm">
+        <dl className="divide-y divide-neutral-100 text-sm">
           <Row label="Tiles">{stats.tiles.toLocaleString()}</Row>
           <Row label="Current tiles">
             <span title="At the current revision and within the maximum age.">
@@ -594,7 +598,7 @@ function CacheSection({
                 <JobStatusBadge status={purge.status} />
                 <RelativeTime iso={purge.finishedAt ?? purge.createdAt} />
                 {purge.status === "succeeded" && typeof purge.result?.deleted === "number" && (
-                  <span className="text-gray-600">{deletedText(purge.result.deleted)}</span>
+                  <span className="text-neutral-600">{deletedText(purge.result.deleted)}</span>
                 )}
                 <Link href={`/activity/jobs/${purge.id}`} className="text-link hover:underline">
                   Open the job
@@ -607,8 +611,8 @@ function CacheSection({
         </dl>
       )}
       {purging && (
-        <p className="mt-3 flex items-center gap-2 text-xs text-gray-500">
-          <Spinner className="size-3.5 text-gray-500" /> Removing tiles…
+        <p className="mt-3 flex items-center gap-2 text-xs text-neutral-500">
+          <Spinner className="size-3.5 text-neutral-500" /> Removing tiles…
         </p>
       )}
       <ConfirmDialog
@@ -773,8 +777,8 @@ function PublishSection({
           </div>
 
           {job && (
-            <div className="space-y-2 border-t border-gray-100 pt-4">
-              <h3 className="text-sm font-medium text-gray-900">
+            <div className="space-y-2 border-t border-neutral-100 pt-4">
+              <h3 className="text-sm font-medium text-neutral-900">
                 {building ? "Building" : "Last build"}
               </h3>
               <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -804,7 +808,7 @@ function PublishSection({
                 </Alert>
               )}
               {job.status === "cancelled" && (
-                <p className="text-sm text-gray-600">
+                <p className="text-sm text-neutral-600">
                   The build was cancelled. The layer is served as before.
                 </p>
               )}
@@ -812,9 +816,9 @@ function PublishSection({
           )}
 
           {current && (
-            <div className="space-y-3 border-t border-gray-100 pt-4">
-              <h3 className="text-sm font-medium text-gray-900">Current build</h3>
-              <dl className="divide-y divide-gray-100 text-sm">
+            <div className="space-y-3 border-t border-neutral-100 pt-4">
+              <h3 className="text-sm font-medium text-neutral-900">Current build</h3>
+              <dl className="divide-y divide-neutral-100 text-sm">
                 <Row label="Size">{formatBytes(current.size)}</Row>
                 <Row label="Zooms">{zoomRange(current.minZoom, current.maxZoom)}</Row>
                 <Row label="Built">
@@ -856,10 +860,10 @@ export function HistorySection({ data }: { data: LayerBuilds }) {
   const TH = "px-3 py-2";
   return (
     <Card title="Build history" className="lg:col-span-2">
-      <div className="overflow-x-auto rounded-md border border-gray-200">
+      <div className="overflow-x-auto rounded-md border border-neutral-200">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Build history</caption>
-          <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
+          <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">
             <tr>
               <th scope="col" className={TH}>
                 Built
@@ -875,7 +879,7 @@ export function HistorySection({ data }: { data: LayerBuilds }) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-neutral-100">
             {data.builds.map((build) => (
               <tr key={build.id}>
                 <td className="px-3 py-2 whitespace-nowrap">
@@ -890,19 +894,19 @@ export function HistorySection({ data }: { data: LayerBuilds }) {
                     <RelativeTime iso={build.createdAt} />
                   )}
                 </td>
-                <td className="px-3 py-2 text-gray-700">
+                <td className="px-3 py-2 text-neutral-700">
                   {build.tilesSize != null
                     ? `COG ${formatBytes(build.size)}, tiles ${formatBytes(build.tilesSize)}`
                     : formatBytes(build.size)}
                 </td>
-                <td className="px-3 py-2 text-gray-700">
+                <td className="px-3 py-2 text-neutral-700">
                   {zoomRange(build.minZoom, build.maxZoom)}
                 </td>
                 <td className="px-3 py-2">
                   {build.id === data.currentBuildId ? (
                     <Badge tone="green">Current</Badge>
                   ) : (
-                    <span className="text-gray-600">
+                    <span className="text-neutral-600">
                       Replaced
                       {build.supersededAt && (
                         <>

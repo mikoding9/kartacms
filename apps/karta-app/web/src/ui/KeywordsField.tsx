@@ -101,15 +101,15 @@ export function KeywordsField({
 
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-gray-800">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-800">
         {label}
       </label>
       <div
         className={cx(
           "flex flex-wrap items-center gap-1.5 rounded-md border bg-surface px-2 py-1.5",
-          "focus-within:border-blue-600 focus-within:outline-2 focus-within:outline-blue-600/30",
-          error ? "border-red-500" : "border-gray-300",
-          disabled && "bg-gray-50",
+          "focus-within:border-primary-600 focus-within:outline-2 focus-within:outline-primary-600/30",
+          error ? "border-red-500" : "border-neutral-300",
+          disabled && "bg-neutral-50",
         )}
       >
         {value.length > 0 && (
@@ -117,7 +117,7 @@ export function KeywordsField({
             {value.map((keyword) => (
               <li
                 key={keyword}
-                className="inline-flex max-w-full items-center gap-1 rounded-full bg-gray-100 py-0.5 pr-1 pl-2.5 text-xs text-gray-800"
+                className="inline-flex max-w-full items-center gap-1 rounded-full bg-neutral-100 py-0.5 pr-1 pl-2.5 text-xs text-neutral-800"
               >
                 <span className="truncate">{keyword}</span>
                 {!disabled && (
@@ -125,7 +125,7 @@ export function KeywordsField({
                     type="button"
                     aria-label={`Remove ${keyword}`}
                     onClick={() => remove(keyword)}
-                    className="rounded-full p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+                    className="rounded-full p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
                   >
                     <LuX className="size-3" aria-hidden />
                   </button>
@@ -162,12 +162,12 @@ export function KeywordsField({
             onBlur={() => {
               if (text.trim() !== "") commit(text);
             }}
-            className="min-w-24 flex-1 bg-transparent py-0.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 disabled:cursor-not-allowed"
+            className="min-w-24 flex-1 bg-transparent py-0.5 text-sm text-neutral-900 outline-none placeholder:text-neutral-400 disabled:cursor-not-allowed"
           />
         )}
-        {disabled && value.length === 0 && <span className="text-sm text-gray-400">None</span>}
+        {disabled && value.length === 0 && <span className="text-sm text-neutral-400">None</span>}
       </div>
-      <p id={`${id}-help`} className="text-xs text-gray-500">
+      <p id={`${id}-help`} className="text-xs text-neutral-500">
         {description ?? "Press Enter or type a comma after each keyword."}
       </p>
       {error && <p className="text-xs text-red-600">{error}</p>}

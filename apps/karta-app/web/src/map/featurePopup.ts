@@ -17,7 +17,7 @@ function formatValue(value: unknown): string {
 
 export function featurePopupContent(feature: InspectedFeature): HTMLElement {
   const root = document.createElement("div");
-  root.className = "karta-feature-popup max-h-64 overflow-auto text-xs text-gray-800";
+  root.className = "karta-feature-popup max-h-64 overflow-auto text-xs text-neutral-800";
 
   const heading = document.createElement("p");
   heading.className = "mb-1 font-medium";
@@ -28,7 +28,7 @@ export function featurePopupContent(feature: InspectedFeature): HTMLElement {
   const entries = Object.entries(feature.properties ?? {});
   if (entries.length === 0) {
     const empty = document.createElement("p");
-    empty.className = "text-gray-500";
+    empty.className = "text-neutral-500";
     empty.textContent = "No attributes";
     root.append(empty);
     return root;
@@ -38,7 +38,7 @@ export function featurePopupContent(feature: InspectedFeature): HTMLElement {
   list.className = "grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5";
   for (const [name, value] of entries) {
     const term = document.createElement("dt");
-    term.className = "font-medium text-gray-600";
+    term.className = "font-medium text-neutral-600";
     term.textContent = name;
     const detail = document.createElement("dd");
     detail.className = "break-all";

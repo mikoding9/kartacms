@@ -190,7 +190,7 @@ export function RasterStyleEditor({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="order-2 min-w-0 space-y-4 xl:order-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <fieldset className="inline-flex rounded-md border border-gray-300 bg-surface p-0.5">
+          <fieldset className="inline-flex rounded-md border border-neutral-300 bg-surface p-0.5">
             <legend className="sr-only">Editor mode</legend>
             <ModeOption
               mode="visual"
@@ -287,7 +287,7 @@ export function RasterStyleEditor({
         )}
       </div>
       <div className="order-1 xl:order-2">
-        <div className="h-80 overflow-hidden rounded-lg border border-gray-200 bg-surface xl:sticky xl:top-0 xl:h-[32rem]">
+        <div className="h-80 overflow-hidden rounded-lg border border-neutral-200 bg-surface xl:sticky xl:top-0 xl:h-[32rem]">
           <Suspense
             fallback={
               <div className="flex h-full items-center justify-center">
@@ -303,7 +303,7 @@ export function RasterStyleEditor({
             />
           </Suspense>
         </div>
-        <p className="mt-2 text-xs text-gray-500">
+        <p className="mt-2 text-xs text-neutral-500">
           The preview shows unsaved changes; other clients see the saved style.
           {dem?.encoding && " Point at the map to read a value."}
         </p>
@@ -327,7 +327,7 @@ function RasterControls({
   return (
     <fieldset
       disabled={disabled}
-      className="min-w-0 space-y-4 rounded-lg border border-gray-200 bg-surface p-4"
+      className="min-w-0 space-y-4 rounded-lg border border-neutral-200 bg-surface p-4"
     >
       <legend className="sr-only">Raster style</legend>
       {RASTER_CONTROLS.map((control) => (
@@ -339,7 +339,7 @@ function RasterControls({
         />
       ))}
       <div className="flex flex-col gap-1">
-        <label htmlFor="raster-resampling" className="text-sm font-medium text-gray-800">
+        <label htmlFor="raster-resampling" className="text-sm font-medium text-neutral-800">
           Resampling
         </label>
         <select
@@ -347,7 +347,7 @@ function RasterControls({
           value={resampling === "nearest" ? "nearest" : "linear"}
           disabled={disabled || (resampling !== undefined && typeof resampling !== "string")}
           onChange={(event) => onChange("raster-resampling", event.target.value)}
-          className="w-48 rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm"
+          className="w-48 rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm"
         >
           <option value="linear">Smooth (linear)</option>
           <option value="nearest">Sharp pixels (nearest)</option>
@@ -372,10 +372,10 @@ function Slider({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-gray-800">
+        <label htmlFor={id} className="text-sm font-medium text-neutral-800">
           {control.label}
         </label>
-        <output htmlFor={id} className="text-xs text-gray-600 tabular-nums">
+        <output htmlFor={id} className="text-xs text-neutral-600 tabular-nums">
           {expression ? "expression" : control.format(number)}
         </output>
       </div>
@@ -389,10 +389,10 @@ function Slider({
         disabled={expression || undefined}
         aria-valuetext={control.format(number)}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="accent-blue-600"
+        className="accent-primary-600"
       />
       {expression && (
-        <p className="text-xs text-gray-500">Set by an expression; edit it as JSON.</p>
+        <p className="text-xs text-neutral-500">Set by an expression; edit it as JSON.</p>
       )}
     </div>
   );

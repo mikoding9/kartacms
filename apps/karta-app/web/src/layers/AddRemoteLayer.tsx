@@ -250,7 +250,9 @@ export function AddRemoteLayer() {
               key={item.value}
               className={cx(
                 "flex cursor-pointer items-start gap-3 rounded-md border p-3",
-                protocol === item.value ? "border-blue-600 bg-blue-50/50" : "border-gray-200",
+                protocol === item.value
+                  ? "border-primary-600 bg-primary-50/50"
+                  : "border-neutral-200",
               )}
             >
               <input
@@ -259,11 +261,11 @@ export function AddRemoteLayer() {
                 value={item.value}
                 checked={protocol === item.value}
                 onChange={() => chooseProtocol(item.value)}
-                className="mt-0.5 accent-blue-600"
+                className="mt-0.5 accent-primary-600"
               />
               <span>
-                <span className="block text-sm font-medium text-gray-900">{item.label}</span>
-                <span className="block text-xs text-gray-600">{item.help}</span>
+                <span className="block text-sm font-medium text-neutral-900">{item.label}</span>
+                <span className="block text-xs text-neutral-600">{item.help}</span>
               </span>
             </label>
           ))}
@@ -330,7 +332,7 @@ export function AddRemoteLayer() {
         <div className="space-y-4">
           <ProxyToggle checked={proxy} onChange={setProxy} error={errors.proxy} />
           {protocol === "pmtiles" && !proxy && (
-            <p className="text-xs text-gray-600">{PMTILES_NOTE}</p>
+            <p className="text-xs text-neutral-600">{PMTILES_NOTE}</p>
           )}
           {proxy && (
             <>
@@ -356,7 +358,7 @@ export function AddRemoteLayer() {
                 description={<SecretHelp />}
                 onChange={(event) => setSecret(event.target.value)}
               />
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-neutral-500">
                 Test the connection again after changing these.
               </p>
             </>
@@ -417,17 +419,17 @@ function Found({
   sourceLayers: string[] | undefined;
 }) {
   return (
-    <dl aria-label="Found" className="grid grid-cols-3 gap-2 rounded-md bg-gray-50 p-3 text-sm">
-      <dt className="text-gray-500">Kind</dt>
-      <dd className="col-span-2 text-gray-900">{kind === "vector" ? "Vector" : "Raster"}</dd>
-      <dt className="text-gray-500">Zooms</dt>
-      <dd className="col-span-2 text-gray-900">
+    <dl aria-label="Found" className="grid grid-cols-3 gap-2 rounded-md bg-neutral-50 p-3 text-sm">
+      <dt className="text-neutral-500">Kind</dt>
+      <dd className="col-span-2 text-neutral-900">{kind === "vector" ? "Vector" : "Raster"}</dd>
+      <dt className="text-neutral-500">Zooms</dt>
+      <dd className="col-span-2 text-neutral-900">
         {minZoom ?? "?"} to {maxZoom ?? "?"}
       </dd>
       {kind === "vector" && (
         <>
-          <dt className="text-gray-500">Source layers</dt>
-          <dd className="col-span-2 font-mono text-xs text-gray-900">
+          <dt className="text-neutral-500">Source layers</dt>
+          <dd className="col-span-2 font-mono text-xs text-neutral-900">
             {sourceLayers && sourceLayers.length > 0 ? sourceLayers.join(", ") : "none listed"}
           </dd>
         </>
@@ -461,7 +463,9 @@ function WmsChoice({
   if (!result?.derived) {
     return (
       <div>
-        <p className="text-sm text-gray-600">Test the connection to list the service's layers.</p>
+        <p className="text-sm text-neutral-600">
+          Test the connection to list the service's layers.
+        </p>
         {error && <p className="text-xs text-red-600">{error}</p>}
       </div>
     );
@@ -469,13 +473,13 @@ function WmsChoice({
   return (
     <div className="space-y-3">
       <fieldset>
-        <legend className="mb-1 text-sm font-medium text-gray-800">WMS layers</legend>
+        <legend className="mb-1 text-sm font-medium text-neutral-800">WMS layers</legend>
         {layers.length === 0 ? (
-          <p className="text-sm text-gray-600">The service lists no layers.</p>
+          <p className="text-sm text-neutral-600">The service lists no layers.</p>
         ) : (
           <ul
             aria-label="WMS layers"
-            className="max-h-72 divide-y divide-gray-100 overflow-y-auto rounded-md border border-gray-200"
+            className="max-h-72 divide-y divide-neutral-100 overflow-y-auto rounded-md border border-neutral-200"
           >
             {layers.map((layer) => {
               const checked = selected.includes(layer.name);
@@ -489,7 +493,7 @@ function WmsChoice({
                   <label
                     className={cx(
                       "flex min-w-0 flex-1 items-center gap-2",
-                      unusable && "text-gray-400",
+                      unusable && "text-neutral-400",
                     )}
                   >
                     <input
@@ -503,10 +507,10 @@ function WmsChoice({
                             : selected.filter((name) => name !== layer.name),
                         )
                       }
-                      className="accent-blue-600"
+                      className="accent-primary-600"
                     />
                     <span className="truncate">{layer.title || layer.name}</span>
-                    <span className="font-mono text-xs text-gray-500">{layer.name}</span>
+                    <span className="font-mono text-xs text-neutral-500">{layer.name}</span>
                     {unusable && <span className="text-xs">(no EPSG:3857)</span>}
                   </label>
                   {checked && styles.length > 0 && (
@@ -514,7 +518,7 @@ function WmsChoice({
                       aria-label={`Style of ${layer.name}`}
                       value={styleOf[layer.name] ?? ""}
                       onChange={(event) => onStyle(layer.name, event.target.value)}
-                      className="rounded-md border border-gray-300 bg-surface px-2 py-1 text-xs"
+                      className="rounded-md border border-neutral-300 bg-surface px-2 py-1 text-xs"
                     >
                       <option value="">Default style</option>
                       {styles.map((style) => (

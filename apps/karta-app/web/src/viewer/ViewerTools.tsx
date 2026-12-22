@@ -105,8 +105,8 @@ export function SearchBox({
 
   return (
     <div className="mt-2">
-      <div className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-surface px-2 focus-within:outline-2 focus-within:outline-blue-600">
-        <LuSearch className="size-4 shrink-0 text-gray-500" aria-hidden />
+      <div className="flex items-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-2 focus-within:outline-2 focus-within:outline-primary-600">
+        <LuSearch className="size-4 shrink-0 text-neutral-500" aria-hidden />
         <input
           type="search"
           role="combobox"
@@ -124,21 +124,21 @@ export function SearchBox({
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
-          className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-gray-900 outline-none placeholder:text-gray-500"
+          className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-neutral-900 outline-none placeholder:text-neutral-500"
         />
       </div>
       {showList && (
-        <div className="mt-1 max-h-60 overflow-y-auto rounded-md border border-gray-200 bg-surface">
+        <div className="mt-1 max-h-60 overflow-y-auto rounded-md border border-neutral-200 bg-surface">
           {status === "searching" && hits.length === 0 ? (
-            <p role="status" className="px-3 py-2 text-sm text-gray-600">
+            <p role="status" className="px-3 py-2 text-sm text-neutral-600">
               Searching…
             </p>
           ) : status === "failed" ? (
-            <p role="status" className="px-3 py-2 text-sm text-gray-600">
+            <p role="status" className="px-3 py-2 text-sm text-neutral-600">
               The search did not answer. Try again.
             </p>
           ) : hits.length === 0 ? (
-            <p role="status" className="px-3 py-2 text-sm text-gray-600">
+            <p role="status" className="px-3 py-2 text-sm text-neutral-600">
               Nothing found.
             </p>
           ) : null}
@@ -161,19 +161,19 @@ export function SearchBox({
                 }}
                 onMouseEnter={() => setActive(index)}
                 className={`flex cursor-pointer items-start gap-2 px-3 py-1.5 text-sm ${
-                  index === active ? "bg-blue-50" : ""
+                  index === active ? "bg-primary-50" : ""
                 }`}
               >
                 {hit.kind === "place" ? (
-                  <LuMapPin className="mt-0.5 size-3.5 shrink-0 text-gray-500" aria-hidden />
+                  <LuMapPin className="mt-0.5 size-3.5 shrink-0 text-neutral-500" aria-hidden />
                 ) : (
-                  <LuSearch className="mt-0.5 size-3.5 shrink-0 text-gray-500" aria-hidden />
+                  <LuSearch className="mt-0.5 size-3.5 shrink-0 text-neutral-500" aria-hidden />
                 )}
                 <span className="min-w-0">
-                  <span className="block truncate text-gray-900">
+                  <span className="block truncate text-neutral-900">
                     {hit.kind === "feature" ? hit.value : hit.label}
                   </span>
-                  <span className="block truncate text-xs text-gray-500">
+                  <span className="block truncate text-xs text-neutral-500">
                     {hit.kind === "feature" ? `${hit.layerTitle} · ${hit.attribute}` : "Place"}
                   </span>
                 </span>
@@ -187,7 +187,7 @@ export function SearchBox({
 }
 
 const toolButton =
-  "flex size-[29px] items-center justify-center text-gray-800 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600 aria-pressed:bg-blue-100 aria-pressed:text-blue-800 disabled:opacity-50";
+  "flex size-[29px] items-center justify-center text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600 aria-pressed:bg-primary-100 aria-pressed:text-primary-800 disabled:opacity-50";
 
 export function MapTools({
   mode,
@@ -208,7 +208,7 @@ export function MapTools({
       role="toolbar"
       aria-label="Map tools"
       style={{ top }}
-      className="absolute right-[10px] z-10 flex flex-col divide-y divide-gray-200 overflow-hidden rounded bg-surface shadow-[0_0_0_2px_rgba(0,0,0,0.1)]"
+      className="absolute right-[10px] z-10 flex flex-col divide-y divide-neutral-200 overflow-hidden rounded bg-surface shadow-[0_0_0_2px_rgba(0,0,0,0.1)]"
     >
       <button
         type="button"
@@ -258,19 +258,19 @@ export function MeasureReadout({
   return (
     <section
       aria-label={mode === "distance" ? "Distance" : "Area"}
-      className="absolute bottom-8 left-1/2 z-10 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-surface/95 px-3 py-2 text-sm text-gray-900 shadow-md"
+      className="absolute bottom-8 left-1/2 z-10 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg bg-surface/95 px-3 py-2 text-sm text-neutral-900 shadow-md"
     >
       <div aria-live="polite">
         {text ? (
           <p className="font-medium">{text}</p>
         ) : (
-          <p className="text-gray-600">
+          <p className="text-neutral-600">
             {mode === "distance"
               ? "Click the map to start a line."
               : "Click the map to start an area."}
           </p>
         )}
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-neutral-500">
           {finished
             ? "Click to start again. Esc clears."
             : "Double-click or Enter to finish. Esc clears."}
@@ -281,7 +281,7 @@ export function MeasureReadout({
         aria-label="Stop measuring"
         title="Stop measuring"
         onClick={onClose}
-        className="rounded p-1 text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+        className="rounded p-1 text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
       >
         <LuX className="size-4" aria-hidden />
       </button>

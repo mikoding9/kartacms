@@ -114,7 +114,7 @@ export function UsersPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Users</caption>
-            <thead className="text-xs text-gray-500 uppercase">
+            <thead className="text-xs text-neutral-500 uppercase">
               <tr>
                 {["Name", "Email", "Role", "Status"].map((heading) => (
                   <th key={heading} scope="col" className="py-2 pr-3 font-medium">
@@ -126,10 +126,10 @@ export function UsersPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {users.data.users.map((user) => (
                 <tr key={user.id} aria-label={user.name} className="align-middle">
-                  <td className="py-2 pr-3 font-medium text-gray-900">
+                  <td className="py-2 pr-3 font-medium text-neutral-900">
                     {user.name}
                     {user.id === me.id && (
                       <span className="ml-2">
@@ -137,7 +137,7 @@ export function UsersPage() {
                       </span>
                     )}
                   </td>
-                  <td className="py-2 pr-3 text-gray-700">{user.email}</td>
+                  <td className="py-2 pr-3 text-neutral-700">{user.email}</td>
                   <td className="py-2 pr-3">
                     <Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>
                   </td>
@@ -244,7 +244,7 @@ export function UsersPage() {
         }
       />
       {emailEnabled !== undefined && (
-        <p className="mb-4 text-sm text-gray-600">
+        <p className="mb-4 text-sm text-neutral-600">
           {emailEnabled ? EMAIL_ON_NOTE : EMAIL_OFF_NOTE}
         </p>
       )}
@@ -543,10 +543,10 @@ function DeleteDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-gray-900">
+          <Dialog.Title className="text-base font-semibold text-neutral-900">
             Delete {user.name}?
           </Dialog.Title>
-          <Dialog.Description render={<div />} className="mt-2 space-y-2 text-sm text-gray-600">
+          <Dialog.Description render={<div />} className="mt-2 space-y-2 text-sm text-neutral-600">
             <p>
               Their maps stay, without an owner, for admins to edit. Their personal keys stop
               reading. This cannot be undone.
@@ -609,10 +609,10 @@ function LinkDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-gray-900">
+          <Dialog.Title className="text-base font-semibold text-neutral-900">
             {invite ? `Invite link for ${user.name}` : `Password reset link for ${user.name}`}
           </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-gray-600">
+          <Dialog.Description className="mt-1 text-sm text-neutral-600">
             {delivery === null
               ? `${APP_NAME} doesn't send email: copy the link and send it to them.`
               : delivery.status === "sent"

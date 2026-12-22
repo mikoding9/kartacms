@@ -17,10 +17,10 @@ const TH = "px-4 py-2.5";
 /** A table of jobs, each linking to its detail. Used by the jobs list and an upload's detail. */
 export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-gray-200 bg-surface">
+    <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-surface">
       <table className="w-full text-left text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
-        <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
+        <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">
           <tr>
             <th scope="col" className={TH}>
               Job
@@ -36,9 +36,9 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100">
+        <tbody className="divide-y divide-neutral-100">
           {jobs.map((job) => (
-            <tr key={job.id} className="hover:bg-gray-50">
+            <tr key={job.id} className="hover:bg-neutral-50">
               <td className="px-4 py-2.5">
                 <Link
                   href={`/activity/jobs/${job.id}`}
@@ -53,7 +53,7 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
                   <JobProgress job={job} />
                 </div>
               </td>
-              <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">
+              <td className="px-4 py-2.5 whitespace-nowrap text-neutral-600">
                 <Time iso={job.createdAt} />
               </td>
               <td className="max-w-sm px-4 py-2.5 text-red-700" title={job.error ?? undefined}>
@@ -91,9 +91,9 @@ export function JobsPage() {
           type="checkbox"
           checked={maintenance}
           onChange={(event) => setMaintenance(event.target.checked)}
-          className="size-4 accent-blue-600"
+          className="size-4 accent-primary-600"
         />
-        <label htmlFor={checkboxId} className="text-sm text-gray-800">
+        <label htmlFor={checkboxId} className="text-sm text-neutral-800">
           Show maintenance jobs
         </label>
       </div>

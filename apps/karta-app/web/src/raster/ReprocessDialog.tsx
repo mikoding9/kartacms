@@ -95,10 +95,10 @@ export function ReprocessDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100vh-2rem)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-gray-900">
+          <Dialog.Title className="text-base font-semibold text-neutral-900">
             Reprocess “{layer.title}”
           </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-gray-600">
+          <Dialog.Description className="mt-1 text-sm text-neutral-600">
             Makes new files from the uploaded raster. The layer is served as before until they are
             ready.
           </Dialog.Description>
@@ -111,24 +111,24 @@ export function ReprocessDialog({
             }}
           >
             {raster?.proposed && (
-              <p className="rounded-md bg-gray-50 p-2 text-sm text-gray-700">
+              <p className="rounded-md bg-neutral-50 p-2 text-sm text-neutral-700">
                 Proposed: {describeSettings(raster.proposed)}
               </p>
             )}
             <fieldset className="space-y-2">
-              <legend className="text-sm font-medium text-gray-800">Kind</legend>
+              <legend className="text-sm font-medium text-neutral-800">Kind</legend>
               {(Object.keys(KIND_LABEL) as RasterKind[]).map((kind) => (
                 <label key={kind} className="flex items-start gap-2 text-sm">
                   <input
                     type="radio"
                     name="raster-kind"
-                    className="mt-0.5 accent-blue-600"
+                    className="mt-0.5 accent-primary-600"
                     checked={draft.kind === kind}
                     onChange={() => update({ kind })}
                   />
                   <span>
-                    <span className="block font-medium text-gray-900">{KIND_LABEL[kind]}</span>
-                    <span className="block text-xs text-gray-600">{KIND_HELP[kind]}</span>
+                    <span className="block font-medium text-neutral-900">{KIND_LABEL[kind]}</span>
+                    <span className="block text-xs text-neutral-600">{KIND_HELP[kind]}</span>
                   </span>
                 </label>
               ))}
@@ -144,10 +144,10 @@ export function ReprocessDialog({
                   error={errors.band}
                   onChange={(event) => update({ band: event.target.value })}
                 />
-                <label className="flex items-center gap-2 text-sm text-gray-800">
+                <label className="flex items-center gap-2 text-sm text-neutral-800">
                   <input
                     type="checkbox"
-                    className="accent-blue-600"
+                    className="accent-primary-600"
                     checked={draft.elevation}
                     onChange={(event) =>
                       update({
@@ -158,10 +158,10 @@ export function ReprocessDialog({
                   />
                   Elevation (adds a hillshade to new styles)
                 </label>
-                <label className="flex items-start gap-2 text-sm text-gray-800">
+                <label className="flex items-start gap-2 text-sm text-neutral-800">
                   <input
                     type="checkbox"
-                    className="mt-0.5 accent-blue-600"
+                    className="mt-0.5 accent-primary-600"
                     checked={draft.categorical}
                     onChange={(event) =>
                       update({
@@ -172,7 +172,7 @@ export function ReprocessDialog({
                   />
                   <span>
                     Categories (class codes, such as land cover)
-                    <span className="block text-xs text-gray-500">
+                    <span className="block text-xs text-neutral-500">
                       Values are never blended, so no in-between codes appear at class edges.
                     </span>
                   </span>

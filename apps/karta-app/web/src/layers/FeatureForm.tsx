@@ -201,8 +201,8 @@ export function FeatureForm({
   return (
     <form aria-label={title} onSubmit={save} noValidate className="space-y-4">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
-        {geometryChanged && <span className="text-xs text-gray-500">Geometry changed</span>}
+        <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
+        {geometryChanged && <span className="text-xs text-neutral-500">Geometry changed</span>}
       </div>
 
       <div className="max-h-[26rem] space-y-3 overflow-y-auto pr-1">
@@ -220,7 +220,9 @@ export function FeatureForm({
             />
           ),
         )}
-        {editable.length === 0 && <p className="text-sm text-gray-500">No attributes to edit.</p>}
+        {editable.length === 0 && (
+          <p className="text-sm text-neutral-500">No attributes to edit.</p>
+        )}
       </div>
 
       {error?.kind === "message" && (
@@ -241,7 +243,7 @@ export function FeatureForm({
         </Alert>
       )}
       {notice && (
-        <p role="status" className="text-sm text-gray-600">
+        <p role="status" className="text-sm text-neutral-600">
           {notice}
         </p>
       )}
@@ -284,16 +286,16 @@ function ReadOnlyId({ name, value }: { name: string; value: string | number | nu
   const id = useId();
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-gray-800">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-800">
         <span className="font-mono">{name}</span>{" "}
-        <span className="font-normal text-gray-500">(feature id)</span>
+        <span className="font-normal text-neutral-500">(feature id)</span>
       </label>
       <input
         id={id}
         readOnly
         value={value === null ? "" : String(value)}
         placeholder="Set when saved"
-        className="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-1.5 font-mono text-sm text-gray-700"
+        className="w-full rounded-md border border-neutral-200 bg-neutral-50 px-3 py-1.5 font-mono text-sm text-neutral-700"
       />
     </div>
   );
@@ -309,8 +311,8 @@ const INPUT_TYPE: Record<Exclude<FieldInput, "boolean" | "json">, string> = {
 };
 
 const CONTROL =
-  "w-full rounded-md border bg-surface px-3 py-1.5 text-sm text-gray-900 placeholder:text-gray-400 " +
-  "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30";
+  "w-full rounded-md border bg-surface px-3 py-1.5 text-sm text-neutral-900 placeholder:text-neutral-400 " +
+  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30";
 
 function AttributeField({
   attribute,
@@ -332,7 +334,7 @@ function AttributeField({
     id,
     "aria-invalid": error ? true : undefined,
     "aria-describedby": error ? errorId : undefined,
-    className: cx(CONTROL, error ? "border-red-500" : "border-gray-300"),
+    className: cx(CONTROL, error ? "border-red-500" : "border-neutral-300"),
   };
   // Typing a value ends the empty state; "Empty" sets it again.
   const type = (text: string) => onChange({ text, empty: false });
@@ -389,12 +391,12 @@ function AttributeField({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2">
-        <label htmlFor={id} className="text-sm font-medium text-gray-800">
+        <label htmlFor={id} className="text-sm font-medium text-neutral-800">
           <span className="font-mono">{attribute.name}</span>{" "}
-          <span className="font-normal text-gray-500">{attribute.type}</span>
+          <span className="font-normal text-neutral-500">{attribute.type}</span>
         </label>
         {input !== "boolean" && (
-          <label className="inline-flex items-center gap-1 text-xs text-gray-600">
+          <label className="inline-flex items-center gap-1 text-xs text-neutral-600">
             <input
               type="checkbox"
               checked={field.empty}

@@ -91,7 +91,7 @@ export function MapLayersPanel({
   return (
     <section aria-labelledby="map-layers-heading" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="map-layers-heading" className="text-sm font-semibold text-gray-900">
+        <h2 id="map-layers-heading" className="text-sm font-semibold text-neutral-900">
           Layers
         </h2>
         <Button
@@ -104,12 +104,12 @@ export function MapLayersPanel({
         </Button>
       </div>
       {layers.length === 0 ? (
-        <p className="rounded-md border border-dashed border-gray-300 p-4 text-center text-sm text-gray-600">
+        <p className="rounded-md border border-dashed border-neutral-300 p-4 text-center text-sm text-neutral-600">
           No layers yet. Add layers to draw them over the basemap.
         </p>
       ) : (
         <>
-          <p id="map-layers-help" className="text-xs text-gray-500">
+          <p id="map-layers-help" className="text-xs text-neutral-500">
             The top of the list is drawn on top. Drag a row by its handle, or press Alt+Up or
             Alt+Down on it.
           </p>
@@ -261,7 +261,7 @@ function LayerRow({
       onKeyDown={onKeyDown}
       className={cx(
         "rounded-md border bg-surface p-2",
-        dropTarget ? "border-blue-500 ring-2 ring-blue-200" : "border-gray-200",
+        dropTarget ? "border-primary-500 ring-2 ring-primary-200" : "border-neutral-200",
         dragging && "opacity-50",
       )}
     >
@@ -272,7 +272,7 @@ function LayerRow({
           aria-label={`Reorder ${title}`}
           aria-describedby="map-layers-help"
           onPointerDown={onArm}
-          className="cursor-grab rounded p-1 text-gray-400 hover:text-gray-700 focus-visible:outline-2 focus-visible:outline-blue-600"
+          className="cursor-grab rounded p-1 text-neutral-400 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-primary-600"
         >
           <LuGripVertical className="size-4" aria-hidden />
         </button>
@@ -282,16 +282,19 @@ function LayerRow({
           aria-label={`Show ${title}`}
           title={layer.visible ? "Visible: click to hide" : "Hidden: click to show"}
           onClick={() => onChange({ visible: !layer.visible })}
-          className="rounded p-1 text-gray-600 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+          className="rounded p-1 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
         >
           {layer.visible ? (
             <LuEye className="size-4" aria-hidden />
           ) : (
-            <LuEyeOff className="size-4 text-gray-400" aria-hidden />
+            <LuEyeOff className="size-4 text-neutral-400" aria-hidden />
           )}
         </button>
         <span
-          className={cx("min-w-0 flex-1 truncate font-medium", !layer.visible && "text-gray-500")}
+          className={cx(
+            "min-w-0 flex-1 truncate font-medium",
+            !layer.visible && "text-neutral-500",
+          )}
           title={title}
         >
           {title}
@@ -311,7 +314,7 @@ function LayerRow({
       </div>
       <div className="mt-2 grid gap-2 pl-7">
         <div className="flex items-center gap-2">
-          <label htmlFor={`${id}-style`} className="w-14 shrink-0 text-xs text-gray-600">
+          <label htmlFor={`${id}-style`} className="w-14 shrink-0 text-xs text-neutral-600">
             Style
           </label>
           <select
@@ -319,7 +322,7 @@ function LayerRow({
             aria-label={`Style of ${title}`}
             value={layer.styleId ?? ""}
             onChange={(event) => onChange({ styleId: event.target.value || null })}
-            className="min-w-0 flex-1 rounded-md border border-gray-300 bg-surface px-2 py-1 text-xs"
+            className="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1 text-xs"
           >
             <option value="">{defaultStyle ? `Default (${defaultStyle.name})` : "Default"}</option>
             {styles?.map((style) => (
@@ -334,7 +337,7 @@ function LayerRow({
           </select>
         </div>
         <div className="flex items-center gap-2">
-          <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-gray-600">
+          <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-neutral-600">
             Opacity
           </label>
           <input
@@ -347,14 +350,14 @@ function LayerRow({
             aria-label={`Opacity of ${title}`}
             aria-valuetext={`${percent} %`}
             onChange={(event) => setPercent(Number(event.target.value))}
-            className="min-w-0 flex-1 accent-blue-600"
+            className="min-w-0 flex-1 accent-primary-600"
           />
           <PercentField
             label={`Opacity of ${title} in percent`}
             value={percent}
             onChange={setPercent}
           />
-          <span className="text-xs text-gray-500" aria-hidden>
+          <span className="text-xs text-neutral-500" aria-hidden>
             %
           </span>
         </div>
@@ -399,7 +402,7 @@ function PercentField({
           onChange(number);
         }
       }}
-      className="w-16 rounded-md border border-gray-300 bg-surface px-2 py-1 text-right text-xs tabular-nums"
+      className="w-16 rounded-md border border-neutral-300 bg-surface px-2 py-1 text-right text-xs tabular-nums"
     />
   );
 }
@@ -422,7 +425,7 @@ function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="rounded p-1 text-gray-600 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:text-gray-300 disabled:hover:bg-transparent"
+      className="rounded p-1 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
     >
       {children}
     </button>
@@ -477,7 +480,7 @@ function AddLayersDialog({
     >
       <div className="relative">
         <LuSearch
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-gray-400"
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-neutral-400"
           aria-hidden
         />
         <input
@@ -486,17 +489,17 @@ function AddLayersDialog({
           placeholder="Search by title or slug"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="w-full rounded-md border border-gray-300 bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30"
+          className="w-full rounded-md border border-neutral-300 bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30"
         />
       </div>
       {allLayers === undefined ? (
-        <p className="text-sm text-gray-600">Loading layers…</p>
+        <p className="text-sm text-neutral-600">Loading layers…</p>
       ) : matches.length === 0 ? (
-        <p className="text-sm text-gray-600">
+        <p className="text-sm text-neutral-600">
           {allLayers.length === 0 ? "There are no layers yet." : "No layer matches."}
         </p>
       ) : (
-        <ul aria-label="Layers" className="max-h-72 divide-y divide-gray-100 overflow-y-auto">
+        <ul aria-label="Layers" className="max-h-72 divide-y divide-neutral-100 overflow-y-auto">
           {matches.map((layer) => {
             const already = onMap.has(layer.id);
             const raster = layer.kind === "raster";
@@ -506,7 +509,7 @@ function AddLayersDialog({
                 <label
                   className={cx(
                     "flex items-center gap-2 py-1.5 text-sm",
-                    disabled ? "text-gray-400" : "cursor-pointer text-gray-900",
+                    disabled ? "text-neutral-400" : "cursor-pointer text-neutral-900",
                   )}
                 >
                   <input
@@ -520,7 +523,7 @@ function AddLayersDialog({
                           : current.filter((item) => item !== layer.id),
                       )
                     }
-                    className="accent-blue-600"
+                    className="accent-primary-600"
                   />
                   <span className="min-w-0 flex-1 truncate">{layer.title}</span>
                   {already ? (
@@ -528,7 +531,7 @@ function AddLayersDialog({
                   ) : raster ? (
                     <Badge>Raster</Badge>
                   ) : (
-                    <span className="text-xs text-gray-500">{layer.geometryType ?? ""}</span>
+                    <span className="text-xs text-neutral-500">{layer.geometryType ?? ""}</span>
                   )}
                 </label>
               </li>

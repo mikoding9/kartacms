@@ -272,7 +272,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
       <div className={cx("grid gap-4", editing && "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
         <div
           className={cx(
-            "overflow-hidden rounded-lg border border-gray-200 bg-surface",
+            "overflow-hidden rounded-lg border border-neutral-200 bg-surface",
             editing ? "h-[34rem]" : "h-72",
           )}
         >
@@ -294,7 +294,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
         {editing && (
           <section
             aria-label="Feature"
-            className="rounded-lg border border-gray-200 bg-surface p-4"
+            className="rounded-lg border border-neutral-200 bg-surface p-4"
           >
             {editing.kind === "item" && !editItem ? (
               editError ? (
@@ -347,14 +347,14 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
             {chips.map(([name, filter]) => (
               <li
                 key={name}
-                className="inline-flex items-center gap-1 rounded-full bg-blue-50 py-0.5 pr-1 pl-2.5 text-xs text-blue-800"
+                className="inline-flex items-center gap-1 rounded-full bg-primary-50 py-0.5 pr-1 pl-2.5 text-xs text-primary-800"
               >
                 <span className="font-mono">{filterLabel(name, filter)}</span>
                 <button
                   type="button"
                   aria-label={`Remove filter on ${name}`}
                   onClick={() => removeFilter(name)}
-                  className="rounded-full p-0.5 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+                  className="rounded-full p-0.5 hover:bg-primary-100 focus-visible:outline-2 focus-visible:outline-primary-600"
                 >
                   <LuX className="size-3.5" aria-hidden />
                 </button>
@@ -372,9 +372,9 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
           </div>
         )}
 
-        <div className="overflow-x-auto rounded-md border border-gray-200">
+        <div className="overflow-x-auto rounded-md border border-neutral-200">
           <table className="min-w-full text-left text-sm">
-            <thead className="bg-gray-50 text-xs text-gray-600">
+            <thead className="bg-neutral-50 text-xs text-neutral-600">
               <tr>
                 <th scope="col" className="px-3 py-2 font-medium">
                   Geometry
@@ -383,15 +383,15 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                   <th key={column.name} scope="col" className="px-3 py-2 font-medium">
                     <span className="inline-flex items-center gap-1 font-mono">
                       {column.name === featureId && (
-                        <LuHash className="size-3 text-gray-400" aria-label="Feature id" />
+                        <LuHash className="size-3 text-neutral-400" aria-label="Feature id" />
                       )}
                       {column.name}
                     </span>
                   </th>
                 ))}
               </tr>
-              <tr className="border-t border-gray-200">
-                <td className="px-3 py-1.5 text-gray-400">Filter</td>
+              <tr className="border-t border-neutral-200">
+                <td className="px-3 py-1.5 text-neutral-400">Filter</td>
                 {columns.map((column) => (
                   <td key={column.name} className="px-3 py-1.5 align-top">
                     <FilterControl
@@ -403,7 +403,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {data?.rows.map((row, index) => {
                 const key = rowKey(row, index);
                 const isSelected = selected?.key === key;
@@ -414,7 +414,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                     onClick={() => select(row, index)}
                     className={cx(
                       row.bbox && "cursor-pointer",
-                      isSelected ? "bg-amber-50" : "hover:bg-gray-50",
+                      isSelected ? "bg-amber-50" : "hover:bg-neutral-50",
                     )}
                   >
                     <td className="px-3 py-1.5 whitespace-nowrap">
@@ -446,8 +446,8 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                             <LuPencil className="size-4" aria-hidden />
                           </Button>
                         )}
-                        <span className="text-gray-700">
-                          {row.geometryType ?? <span className="text-gray-400">null</span>}
+                        <span className="text-neutral-700">
+                          {row.geometryType ?? <span className="text-neutral-400">null</span>}
                         </span>
                       </span>
                     </td>
@@ -465,17 +465,17 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
             </div>
           )}
           {data && data.rows.length === 0 && (
-            <p className="px-3 py-6 text-center text-sm text-gray-500">
+            <p className="px-3 py-6 text-center text-sm text-neutral-500">
               {filtered ? "No rows match the filters." : "No rows."}
             </p>
           )}
         </div>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="flex items-center gap-2 text-xs text-gray-500">
+          <p className="flex items-center gap-2 text-xs text-neutral-500">
             Page {page}
             {data && ` · ${formatElapsed(data.elapsedMs)}`}
-            {isValidating && !isLoading && <Spinner className="size-3.5 text-gray-400" />}
+            {isValidating && !isLoading && <Spinner className="size-3.5 text-neutral-400" />}
           </p>
           <div className="flex gap-2">
             <Button disabled={!data?.prev} onClick={() => go(data?.prev, -1)}>
@@ -490,7 +490,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
         </div>
 
         {data && data.featureId === null && (
-          <p className="mt-3 text-xs text-gray-500">
+          <p className="mt-3 text-xs text-neutral-500">
             {isAdmin ? (
               <>
                 Rows have no id: pick a feature id column in{" "}
@@ -547,9 +547,9 @@ function CountRows({ layerId, filters }: { layerId: string; filters: Filters }) 
   return (
     <div className="flex items-center gap-3">
       {current && "count" in current && (
-        <span role="status" className="text-sm text-gray-700">
+        <span role="status" className="text-sm text-neutral-700">
           {current.count.count.toLocaleString()} {current.count.count === 1 ? "row" : "rows"}
-          <span className="text-gray-500"> · {formatElapsed(current.count.elapsedMs)}</span>
+          <span className="text-neutral-500"> · {formatElapsed(current.count.elapsedMs)}</span>
         </span>
       )}
       {current && "error" in current && (
@@ -570,7 +570,7 @@ function Cell({ value }: { value: unknown }) {
     <td
       className={cx(
         "px-3 py-1.5 whitespace-nowrap",
-        cell.isNull ? "text-gray-400 italic" : "text-gray-900",
+        cell.isNull ? "text-neutral-400 italic" : "text-neutral-900",
       )}
       title={cell.full}
     >

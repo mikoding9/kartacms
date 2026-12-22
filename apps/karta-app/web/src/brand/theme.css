@@ -2,23 +2,21 @@
  * The Karta brand as a Tailwind theme (D-114), shared by the admin panel and
  * the map viewer. Values from docs/brand/brand-guidelines.md.
  *
- * Tailwind's blue and gray scales are remapped to brand-derived shades, so
- * existing classes follow the brand: blue-600 is Karta Blue, gray-900 Ink,
- * gray-600 Slate, gray-200 Line, gray-50 Cloud. New code uses the semantic
- * names (bg-primary, text-ink, …). Red, green and amber stay Tailwind's, for
- * status.
+ * Two brand-derived scales: `primary-*` (primary-600 is the primary colour)
+ * and `neutral-*` (text, surfaces and lines). Tailwind's own blue and gray are
+ * left alone. Red, green and amber stay Tailwind's, for status.
  *
- * Contrast (WCAG): white on blue-600 4.9:1, blue-600 on white 4.9:1, blue-700
- * on white 6.7:1, gray-500 on white 5.7:1 and on Cloud 5.2:1. Signal Orange
+ * Contrast (WCAG): white on primary-600 4.9:1, primary-600 on white 4.9:1,
+ * primary-700 on white 6.7:1, neutral-500 on white 5.7:1 and on Cloud 5.2:1. Signal Orange
  * and Layer Blue are never text on a light background.
  *
  * Dark theme (D-115): the `dark` class on <html> (set by index.html's inline
  * script and the theme store) swaps the variables below, so screens need no
  * `dark:` classes. Where one colour has two jobs, use the semantic tokens:
  * `bg-surface` for cards, panels and inputs (not bg-white), `text-link` and
- * `text-link-strong` for blue text (not text-blue-600/700), `bg-danger` and
+ * `text-link-strong` for link text (not text-primary-600/700), `bg-danger` and
  * `bg-danger-strong` for filled danger buttons (not bg-red-600/700). In dark:
- * gray-500 on a surface 6.6:1, links 6.7:1, red-600 text 5.8:1.
+ * neutral-500 on a surface 6.6:1, links 6.7:1, red-600 text 5.8:1.
  */
 @import "@fontsource-variable/inter";
 @import "@fontsource/space-grotesk/500.css";
@@ -41,29 +39,29 @@
   --color-danger: #dc2626;
   --color-danger-strong: #b91c1c;
 
-  --color-blue-50: #eef4ff;
-  --color-blue-100: #dce7ff;
-  --color-blue-200: #bcd1ff;
-  --color-blue-300: #9cbcff;
-  --color-blue-400: #7da6ff;
-  --color-blue-500: #4a84ff;
-  --color-blue-600: #1463ff;
-  --color-blue-700: #0f50d6;
-  --color-blue-800: #0e42aa;
-  --color-blue-900: #0f3580;
-  --color-blue-950: #0b2152;
+  --color-primary-50: #eef4ff;
+  --color-primary-100: #dce7ff;
+  --color-primary-200: #bcd1ff;
+  --color-primary-300: #9cbcff;
+  --color-primary-400: #7da6ff;
+  --color-primary-500: #4a84ff;
+  --color-primary-600: #1463ff;
+  --color-primary-700: #0f50d6;
+  --color-primary-800: #0e42aa;
+  --color-primary-900: #0f3580;
+  --color-primary-950: #0b2152;
 
-  --color-gray-50: #f3f5f9;
-  --color-gray-100: #e8ecf2;
-  --color-gray-200: #d5dbe5;
-  --color-gray-300: #bac3d1;
-  --color-gray-400: #8b95a7;
-  --color-gray-500: #5c677a;
-  --color-gray-600: #4a5568;
-  --color-gray-700: #364153;
-  --color-gray-800: #212c3d;
-  --color-gray-900: #0e1726;
-  --color-gray-950: #070c15;
+  --color-neutral-50: #f3f5f9;
+  --color-neutral-100: #e8ecf2;
+  --color-neutral-200: #d5dbe5;
+  --color-neutral-300: #bac3d1;
+  --color-neutral-400: #8b95a7;
+  --color-neutral-500: #5c677a;
+  --color-neutral-600: #4a5568;
+  --color-neutral-700: #364153;
+  --color-neutral-800: #212c3d;
+  --color-neutral-900: #0e1726;
+  --color-neutral-950: #070c15;
 
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-heading: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
@@ -90,26 +88,26 @@
   --color-danger-strong: #b91c1c;
 
   /* Page, sidebar and lines on an Ink base; text from muted to near-white. */
-  --color-gray-50: #0b1220;
-  --color-gray-100: #111a29;
-  --color-gray-200: #273246;
-  --color-gray-300: #3e4a63;
-  --color-gray-400: #7a869b;
-  --color-gray-500: #9ba6b8;
-  --color-gray-600: #b2bbca;
-  --color-gray-700: #c9d0db;
-  --color-gray-800: #dde3eb;
-  --color-gray-900: #eef2f7;
-  --color-gray-950: #f8fafc;
+  --color-neutral-50: #0b1220;
+  --color-neutral-100: #111a29;
+  --color-neutral-200: #273246;
+  --color-neutral-300: #3e4a63;
+  --color-neutral-400: #7a869b;
+  --color-neutral-500: #9ba6b8;
+  --color-neutral-600: #b2bbca;
+  --color-neutral-700: #c9d0db;
+  --color-neutral-800: #dde3eb;
+  --color-neutral-900: #eef2f7;
+  --color-neutral-950: #f8fafc;
 
   /* Tints become dark blue; 600/700 stay Karta Blue (buttons, rings, checkboxes);
      800/900 are text only, so they turn light. */
-  --color-blue-50: #14244a;
-  --color-blue-100: #1a2d5a;
-  --color-blue-200: #24407a;
-  --color-blue-300: #2f4f8f;
-  --color-blue-800: #bcd1ff;
-  --color-blue-900: #dce7ff;
+  --color-primary-50: #14244a;
+  --color-primary-100: #1a2d5a;
+  --color-primary-200: #24407a;
+  --color-primary-300: #2f4f8f;
+  --color-primary-800: #bcd1ff;
+  --color-primary-900: #dce7ff;
 
   /* Status: dark tints behind, light tones for text. */
   --color-red-50: #2a1518;

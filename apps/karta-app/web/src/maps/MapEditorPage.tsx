@@ -303,9 +303,9 @@ function MapEditor({
       </div>
       <aside
         aria-label="Map settings"
-        className="flex min-h-0 w-full flex-col border-gray-200 bg-surface md:w-[26rem] md:border-l"
+        className="flex min-h-0 w-full flex-col border-neutral-200 bg-surface md:w-[26rem] md:border-l"
       >
-        <header className="border-b border-gray-200 p-4">
+        <header className="border-b border-neutral-200 p-4">
           <div className="mb-1 text-sm">
             <Link href="/" className="text-link hover:underline">
               Maps
@@ -313,7 +313,7 @@ function MapEditor({
           </div>
           <div className="flex items-start justify-between gap-2">
             <h1
-              className="min-w-0 truncate text-lg font-semibold text-gray-900"
+              className="min-w-0 truncate text-lg font-semibold text-neutral-900"
               title={draft.title}
             >
               {draft.title || "Untitled map"}
@@ -324,7 +324,7 @@ function MapEditor({
             </div>
           </div>
           {readOnly ? (
-            <p className="mt-2 text-sm text-gray-600">
+            <p className="mt-2 text-sm text-neutral-600">
               {ownMap
                 ? "Your map is public, shared with a map key, or shared with roles by an admin, so only admins can change it."
                 : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
@@ -387,7 +387,7 @@ function MapEditor({
           />
 
           <section aria-labelledby="map-basemap-heading" className="space-y-2">
-            <h2 id="map-basemap-heading" className="text-sm font-semibold text-gray-900">
+            <h2 id="map-basemap-heading" className="text-sm font-semibold text-neutral-900">
               Basemap
             </h2>
             <SelectField
@@ -401,14 +401,14 @@ function MapEditor({
           </section>
 
           <section aria-labelledby="map-view-heading" className="space-y-2">
-            <h2 id="map-view-heading" className="text-sm font-semibold text-gray-900">
+            <h2 id="map-view-heading" className="text-sm font-semibold text-neutral-900">
               Initial view
             </h2>
-            <p className="text-sm text-gray-700" data-testid="map-view">
+            <p className="text-sm text-neutral-700" data-testid="map-view">
               {describeView(draft.view)}
             </p>
             {viewChanged && (
-              <p className="text-xs text-gray-500">Saved: {describeView(saved.view)}</p>
+              <p className="text-xs text-neutral-500">Saved: {describeView(saved.view)}</p>
             )}
             <div className="flex flex-wrap gap-2">
               <Button
@@ -425,14 +425,14 @@ function MapEditor({
                 Fit to layers
               </Button>
             </div>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-neutral-500">
               Viewers open the map at this view. “Fit to layers” follows the layers’ extent as it
               changes.
             </p>
           </section>
 
           <section aria-labelledby="map-details-heading" className="space-y-3">
-            <h2 id="map-details-heading" className="text-sm font-semibold text-gray-900">
+            <h2 id="map-details-heading" className="text-sm font-semibold text-neutral-900">
               Details
             </h2>
             <TextField
@@ -473,16 +473,16 @@ function MapEditor({
             />
             {(thumbnail || !readOnly) && (
               <div className="space-y-1">
-                <p className="text-sm font-medium text-gray-800">Thumbnail</p>
+                <p className="text-sm font-medium text-neutral-800">Thumbnail</p>
                 {thumbnail && (
                   <img
                     src={thumbnail}
                     alt="Thumbnail of the map"
-                    className="aspect-[16/10] w-40 rounded-md border border-gray-200 object-cover"
+                    className="aspect-[16/10] w-40 rounded-md border border-neutral-200 object-cover"
                   />
                 )}
                 {!readOnly && (
-                  <p className="text-xs text-gray-500">
+                  <p className="text-xs text-neutral-500">
                     Taken from the map each time you save. The catalogue shows it while the map is
                     public.
                   </p>

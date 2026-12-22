@@ -120,13 +120,13 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
           </div>
         )}
         {others.length === 0 ? (
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-neutral-600">
             There are no roles besides admin roles. Create one under Access › Roles.
           </p>
         ) : (
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Access by role</caption>
-            <thead className="text-xs text-gray-500 uppercase">
+            <thead className="text-xs text-neutral-500 uppercase">
               <tr>
                 <th scope="col" className="py-2 pr-3 font-medium">
                   Role
@@ -145,11 +145,11 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {others.map((role) => (
                 <tr key={role.id} aria-label={role.name}>
-                  <td className="py-2 pr-3 font-medium text-gray-900">{role.name}</td>
-                  <td className="py-2 pr-3 text-gray-700">
+                  <td className="py-2 pr-3 font-medium text-neutral-900">{role.name}</td>
+                  <td className="py-2 pr-3 text-neutral-700">
                     <AccessText permission={byRole.get(role.id)} />
                   </td>
                   <td className="py-2 pr-3">
@@ -184,7 +184,7 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
           </table>
         )}
         {others.length > 0 && (
-          <p className="mt-3 text-xs text-gray-500">
+          <p className="mt-3 text-xs text-neutral-500">
             Export needs read. Exports use the role's row rule.
             {layer.visibility === "public" && " Any signed-in user may export a public layer."} Edit
             needs read. Edits are limited to the rows this role reads.
@@ -265,7 +265,7 @@ function PermissionToggle({
         checked={checked}
         disabled={!permission || busy || blocked}
         onChange={(event) => void toggle(event.target.checked)}
-        className="size-4 accent-blue-600"
+        className="size-4 accent-primary-600"
       />
       {error && (
         <span role="alert" className="text-xs text-red-700">
@@ -286,7 +286,7 @@ export function RuleMisfitBadge() {
 }
 
 function AccessText({ permission }: { permission: PermissionJson | undefined }) {
-  if (!permission) return <span className="text-gray-500">No access</span>;
+  if (!permission) return <span className="text-neutral-500">No access</span>;
   if (!permission.rowFilter) return <Badge tone="green">Whole layer</Badge>;
   return (
     <span>
@@ -413,7 +413,9 @@ function AccessEditor({
                   key={option.value}
                   className={cx(
                     "flex items-start gap-3 rounded-md border p-3",
-                    choice === option.value ? "border-blue-600 bg-blue-50/50" : "border-gray-200",
+                    choice === option.value
+                      ? "border-primary-600 bg-primary-50/50"
+                      : "border-neutral-200",
                     disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
                   )}
                 >
@@ -427,11 +429,13 @@ function AccessEditor({
                       setChoice(option.value);
                       setError(null);
                     }}
-                    className="mt-0.5 accent-blue-600"
+                    className="mt-0.5 accent-primary-600"
                   />
                   <span>
-                    <span className="block text-sm font-medium text-gray-900">{option.label}</span>
-                    <span className="block text-xs text-gray-600">
+                    <span className="block text-sm font-medium text-neutral-900">
+                      {option.label}
+                    </span>
+                    <span className="block text-xs text-neutral-600">
                       {option.disabled ?? option.help}
                     </span>
                   </span>
@@ -459,9 +463,11 @@ function AccessEditor({
                 setDraft(next);
               }}
             />
-            <div className="rounded-md bg-gray-50 p-3 text-sm" aria-live="polite">
-              <p className="text-xs font-medium tracking-wide text-gray-500 uppercase">In words</p>
-              <p className="mt-1 text-gray-900" data-testid="rule-words">
+            <div className="rounded-md bg-neutral-50 p-3 text-sm" aria-live="polite">
+              <p className="text-xs font-medium tracking-wide text-neutral-500 uppercase">
+                In words
+              </p>
+              <p className="mt-1 text-neutral-900" data-testid="rule-words">
                 {checked.valid
                   ? `${role.name} reads only rows where ${describeRowRule(checked.valid)}.`
                   : "Fix the problems above to see the rule in words."}
@@ -510,7 +516,7 @@ function ViewAs({ layer, roles }: { layer: Layer; roles: RoleJson[] }) {
         onChange={(event) => setRoleId(event.target.value)}
       />
       {source && role && (
-        <div className="mt-4 h-96 overflow-hidden rounded-lg border border-gray-200">
+        <div className="mt-4 h-96 overflow-hidden rounded-lg border border-neutral-200">
           <Suspense
             fallback={
               <div className="flex h-full items-center justify-center">

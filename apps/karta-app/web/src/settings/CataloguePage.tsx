@@ -154,8 +154,8 @@ function CatalogueForm({
               <span
                 aria-hidden
                 className={cx(
-                  "h-5 w-9 rounded-full transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-600",
-                  catalogue.enabled ? "bg-blue-600" : "bg-gray-300",
+                  "h-5 w-9 rounded-full transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-600",
+                  catalogue.enabled ? "bg-primary-600" : "bg-neutral-300",
                 )}
               />
               <span
@@ -166,12 +166,12 @@ function CatalogueForm({
                 )}
               />
             </span>
-            <span className="text-sm font-medium text-gray-900">
+            <span className="text-sm font-medium text-neutral-900">
               List public maps and layers at /explore
             </span>
-            {switching && <Spinner className="size-4 text-gray-500" />}
+            {switching && <Spinner className="size-4 text-neutral-500" />}
           </label>
-          <p id={`${switchId}-help`} className="text-sm text-gray-600">
+          <p id={`${switchId}-help`} className="text-sm text-neutral-600">
             {countsText(publicCounts, catalogue.enabled)} Private maps and layers are never listed.
             {!catalogue.enabled &&
               " While it is off, /explore is not found and search engines are asked to stay away."}

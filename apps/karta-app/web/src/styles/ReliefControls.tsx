@@ -46,8 +46,8 @@ export function ReliefControls({
   return (
     <div className="space-y-4">
       {reliefIndex(spec) === -1 ? (
-        <div className="space-y-2 rounded-lg border border-gray-200 bg-surface p-4">
-          <p className="text-sm text-gray-700">This style has no colour relief.</p>
+        <div className="space-y-2 rounded-lg border border-neutral-200 bg-surface p-4">
+          <p className="text-sm text-neutral-700">This style has no colour relief.</p>
           <Button disabled={disabled} onClick={() => onChange(addRelief(spec, context))}>
             Add colour relief
           </Button>
@@ -96,13 +96,13 @@ function ReliefSection({
   return (
     <fieldset
       disabled={disabled}
-      className="min-w-0 space-y-4 rounded-lg border border-gray-200 bg-surface p-4"
+      className="min-w-0 space-y-4 rounded-lg border border-neutral-200 bg-surface p-4"
     >
       <legend className="sr-only">Colour relief</legend>
-      <h3 className="text-sm font-semibold text-gray-900">Colour relief</h3>
+      <h3 className="text-sm font-semibold text-neutral-900">Colour relief</h3>
       <div className="flex flex-wrap items-end gap-4">
         <div className="flex flex-col gap-1">
-          <label htmlFor={presetId} className="text-sm font-medium text-gray-800">
+          <label htmlFor={presetId} className="text-sm font-medium text-neutral-800">
             Ramp
           </label>
           <select
@@ -114,7 +114,7 @@ function ReliefSection({
                 set({ stops: presetStops(preset.colors, model.mode, context.min, context.max) });
               }
             }}
-            className="w-56 rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm"
+            className="w-56 rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm"
           >
             <option value="">Apply a ramp…</option>
             {RAMP_PRESETS.map((preset) => (
@@ -124,7 +124,7 @@ function ReliefSection({
             ))}
           </select>
         </div>
-        <fieldset className="inline-flex rounded-md border border-gray-300 bg-surface p-0.5">
+        <fieldset className="inline-flex rounded-md border border-neutral-300 bg-surface p-0.5">
           <legend className="sr-only">Colouring</legend>
           {(
             [
@@ -135,8 +135,10 @@ function ReliefSection({
             <label
               key={mode}
               className={
-                "cursor-pointer rounded px-3 py-1 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-blue-600 " +
-                (model.mode === mode ? "bg-blue-600 text-white" : "text-gray-700 hover:bg-gray-100")
+                "cursor-pointer rounded px-3 py-1 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-600 " +
+                (model.mode === mode
+                  ? "bg-primary-600 text-white"
+                  : "text-neutral-700 hover:bg-neutral-100")
               }
             >
               <input
@@ -151,7 +153,7 @@ function ReliefSection({
           ))}
         </fieldset>
         <div className="flex flex-col gap-1">
-          <label htmlFor={pixelsId} className="text-sm font-medium text-gray-800">
+          <label htmlFor={pixelsId} className="text-sm font-medium text-neutral-800">
             Pixels
           </label>
           <select
@@ -160,7 +162,7 @@ function ReliefSection({
             onChange={(event) =>
               onChange(setReliefResampling(spec, event.target.value as "linear" | "nearest"))
             }
-            className="w-44 rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm"
+            className="w-44 rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm"
           >
             <option value="nearest">Sharp (nearest)</option>
             <option value="linear">Smooth (linear)</option>
@@ -168,12 +170,12 @@ function ReliefSection({
         </div>
       </div>
       {reliefResampling(spec) === "linear" && (
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-neutral-500">
           Smooth blends neighbouring values, so edges next to nodata show a rim of in-between
           colours.
         </p>
       )}
-      <p className="text-xs text-gray-500">
+      <p className="text-xs text-neutral-500">
         {model.mode === "classes"
           ? "Each colour starts at its value and runs to the next one."
           : "Colours blend between the values."}
@@ -183,7 +185,7 @@ function ReliefSection({
 
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Stops</caption>
-        <thead className="text-xs text-gray-600">
+        <thead className="text-xs text-neutral-600">
           <tr>
             <th scope="col" className="pb-1 font-medium">
               {model.mode === "classes" ? "From" : "Value"}
@@ -247,10 +249,10 @@ function ReliefSection({
         Add stop
       </Button>
 
-      <label className="flex items-center gap-2 text-sm text-gray-800">
+      <label className="flex items-center gap-2 text-sm text-neutral-800">
         <input
           type="checkbox"
-          className="accent-blue-600"
+          className="accent-primary-600"
           checked={model.nodataTransparent}
           disabled={disabled || !context.encoding}
           onChange={(event) => set({ nodataTransparent: event.target.checked })}
@@ -268,10 +270,10 @@ function Legend({ model, context }: { model: ReliefModel; context: ReliefContext
         role="img"
         aria-label={`Legend from ${formatNumber(context.min)} to ${formatNumber(context.max)}`}
         data-testid="relief-legend"
-        className="h-4 rounded border border-gray-200"
+        className="h-4 rounded border border-neutral-200"
         style={{ background: legendGradient(model, context) }}
       />
-      <div className="mt-1 flex justify-between text-xs text-gray-600 tabular-nums">
+      <div className="mt-1 flex justify-between text-xs text-neutral-600 tabular-nums">
         <span>{formatNumber(context.min)}</span>
         <span>{formatNumber(context.max)}</span>
       </div>
@@ -314,7 +316,7 @@ function NumberInput({
       }}
       className={
         "w-32 rounded-md border bg-surface px-2 py-1.5 font-mono text-sm tabular-nums " +
-        (invalid ? "border-red-500" : "border-gray-300")
+        (invalid ? "border-red-500" : "border-neutral-300")
       }
     />
   );
@@ -352,13 +354,13 @@ function HillshadeSection({
   return (
     <fieldset
       disabled={disabled}
-      className="min-w-0 space-y-4 rounded-lg border border-gray-200 bg-surface p-4"
+      className="min-w-0 space-y-4 rounded-lg border border-neutral-200 bg-surface p-4"
     >
       <legend className="sr-only">Hillshade</legend>
-      <label className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+      <label className="flex items-center gap-2 text-sm font-semibold text-neutral-900">
         <input
           type="checkbox"
-          className="accent-blue-600"
+          className="accent-primary-600"
           checked={on}
           onChange={(event) => onChange(setHillshade(spec, event.target.checked))}
         />
@@ -430,10 +432,10 @@ function Range({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
-        <label htmlFor={id} className="text-sm font-medium text-gray-800">
+        <label htmlFor={id} className="text-sm font-medium text-neutral-800">
           {label}
         </label>
-        <output htmlFor={id} className="text-xs text-gray-600 tabular-nums">
+        <output htmlFor={id} className="text-xs text-neutral-600 tabular-nums">
           {fixed ? "expression" : format(value)}
         </output>
       </div>
@@ -447,7 +449,7 @@ function Range({
         disabled={fixed || undefined}
         aria-valuetext={format(value)}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="accent-blue-600"
+        className="accent-primary-600"
       />
     </div>
   );

@@ -177,7 +177,7 @@ export function EditableMap({
             )}
           </div>
           {status.kind === "ready" && (
-            <p className="rounded-md bg-surface/95 px-2 py-1 text-xs text-gray-700 shadow">
+            <p className="rounded-md bg-surface/95 px-2 py-1 text-xs text-neutral-700 shadow">
               {status.reshapable
                 ? HINT[mode]
                 : "This geometry cannot be reshaped here. Its attributes can still be changed."}
@@ -213,8 +213,8 @@ function ToolButton({
       onClick={onClick}
       className={cx(
         "inline-flex size-8 items-center justify-center rounded",
-        "focus-visible:outline-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:text-gray-400",
-        pressed ? "bg-blue-600 text-white" : "text-gray-700 hover:bg-gray-100",
+        "focus-visible:outline-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:text-neutral-400",
+        pressed ? "bg-primary-600 text-white" : "text-neutral-700 hover:bg-neutral-100",
       )}
     >
       {children}

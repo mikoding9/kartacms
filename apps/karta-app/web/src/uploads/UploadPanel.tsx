@@ -186,7 +186,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
     >
       {state.phase === "uploading" ? (
         <div className="space-y-3">
-          <p role="status" className="text-sm text-gray-800">
+          <p role="status" className="text-sm text-neutral-800">
             {state.cancelling ? "Cancelling" : "Uploading"}{" "}
             <span className="font-medium">{state.file.name}</span>
             {state.cancelling ? "…" : ` (${formatBytes(state.file.size)})`}
@@ -216,15 +216,17 @@ function Uploader({ settings }: { settings: UploadSettings }) {
             data-testid="drop-zone"
             className={cx(
               "flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed p-8 text-center",
-              "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-600",
-              dragging ? "border-blue-600 bg-blue-50" : "border-gray-300 hover:border-gray-400",
+              "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary-600",
+              dragging
+                ? "border-primary-600 bg-primary-50"
+                : "border-neutral-300 hover:border-neutral-400",
             )}
           >
-            <LuFileUp className="size-8 text-gray-400" aria-hidden />
-            <span className="text-sm font-medium text-gray-900">
+            <LuFileUp className="size-8 text-neutral-400" aria-hidden />
+            <span className="text-sm font-medium text-neutral-900">
               Drop a file here, or <span className="text-link underline">choose a file</span>
             </span>
-            <span id={helpId} className="text-xs text-gray-500">
+            <span id={helpId} className="text-xs text-neutral-500">
               {formats}, up to {formatBytes(settings.maxBytes)}. A Shapefile goes in a .zip with its
               .shp, .dbf, .shx and .prj files.
             </span>
@@ -249,7 +251,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
           )}
           {state.phase === "ready" && askKind(state.file) && (
             <fieldset className="space-y-1">
-              <legend className="text-sm font-medium text-gray-800">
+              <legend className="text-sm font-medium text-neutral-800">
                 Vector data or a raster?
               </legend>
               {(
@@ -262,13 +264,13 @@ function Uploader({ settings }: { settings: UploadSettings }) {
                   <input
                     type="radio"
                     name="upload-kind"
-                    className="mt-0.5 accent-blue-600"
+                    className="mt-0.5 accent-primary-600"
                     checked={state.kind === kind}
                     onChange={() => setState({ ...state, kind })}
                   />
                   <span>
-                    <span className="font-medium text-gray-900">{label}</span>{" "}
-                    <span className="text-xs text-gray-600">{help}</span>
+                    <span className="font-medium text-neutral-900">{label}</span>{" "}
+                    <span className="text-xs text-neutral-600">{help}</span>
                   </span>
                 </label>
               ))}
@@ -285,10 +287,10 @@ function Uploader({ settings }: { settings: UploadSettings }) {
             />
           )}
           {state.phase === "ready" && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gray-200 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-neutral-200 p-3">
               <p className="min-w-0 text-sm">
-                <span className="font-medium break-all text-gray-900">{state.file.name}</span>{" "}
-                <span className="text-gray-500">{formatBytes(state.file.size)}</span>
+                <span className="font-medium break-all text-neutral-900">{state.file.name}</span>{" "}
+                <span className="text-neutral-500">{formatBytes(state.file.size)}</span>
               </p>
               <div className="flex gap-2">
                 <Button onClick={() => setState({ phase: "idle" })}>Remove</Button>

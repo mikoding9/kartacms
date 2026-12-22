@@ -141,7 +141,7 @@ export function FontsPage() {
         <Card>
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Fonts</caption>
-            <thead className="text-xs text-gray-500 uppercase">
+            <thead className="text-xs text-neutral-500 uppercase">
               <tr>
                 <th scope="col" className="py-2 pr-3 font-medium">
                   Name
@@ -157,13 +157,13 @@ export function FontsPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {data.fonts.map((font) => (
                 <tr key={font.id ?? `bundled-${font.name}`} className="align-top">
-                  <td className="py-2 pr-3 font-medium text-gray-900">
-                    {font.name ?? <span className="text-gray-500">Name known once built</span>}
+                  <td className="py-2 pr-3 font-medium text-neutral-900">
+                    {font.name ?? <span className="text-neutral-500">Name known once built</span>}
                   </td>
-                  <td className="py-2 pr-3 text-gray-700">
+                  <td className="py-2 pr-3 text-neutral-700">
                     {font.builtIn ? (
                       "Bundled"
                     ) : (

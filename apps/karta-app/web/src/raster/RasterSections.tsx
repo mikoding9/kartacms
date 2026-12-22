@@ -34,8 +34,8 @@ const isBuilding = (data: LayerBuilds | undefined) =>
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-3 py-2">
-      <dt className="text-gray-500">{label}</dt>
-      <dd className="col-span-2 text-gray-900">{children}</dd>
+      <dt className="text-neutral-500">{label}</dt>
+      <dd className="col-span-2 text-neutral-900">{children}</dd>
     </div>
   );
 }
@@ -49,14 +49,14 @@ export function RasterFileSection({ layer }: { layer: Layer }) {
   if (!inspection) {
     return (
       <Card title="Raster">
-        <p className="text-sm text-gray-600">No details yet.</p>
+        <p className="text-sm text-neutral-600">No details yet.</p>
       </Card>
     );
   }
   const extent = (inspection.extent4326 ?? layer.extent)?.map((v) => v.toFixed(5)).join(", ");
   return (
     <Card title="Raster">
-      <dl className="divide-y divide-gray-100 text-sm">
+      <dl className="divide-y divide-neutral-100 text-sm">
         <Row label="Size">
           {inspection.width.toLocaleString()} × {inspection.height.toLocaleString()} pixels
         </Row>
@@ -80,13 +80,13 @@ export function RasterFileSection({ layer }: { layer: Layer }) {
         </Row>
         <Row label="Zooms">{zoomRange(layer.minZoom, layer.maxZoom)}</Row>
       </dl>
-      <h3 className="mt-4 mb-2 text-sm font-medium text-gray-800">
+      <h3 className="mt-4 mb-2 text-sm font-medium text-neutral-800">
         Bands ({inspection.bands.length})
       </h3>
-      <div className="overflow-x-auto rounded-md border border-gray-200">
+      <div className="overflow-x-auto rounded-md border border-neutral-200">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Bands</caption>
-          <thead className="border-b border-gray-200 bg-gray-50 text-xs text-gray-600">
+          <thead className="border-b border-neutral-200 bg-neutral-50 text-xs text-neutral-600">
             <tr>
               <th scope="col" className="px-3 py-1.5 font-medium">
                 Band
@@ -102,15 +102,15 @@ export function RasterFileSection({ layer }: { layer: Layer }) {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody className="divide-y divide-neutral-100">
             {inspection.bands.map((band) => (
               <tr key={band.index}>
                 <td className="px-3 py-1.5">
                   {band.index}
                   {band.colorInterpretation && band.colorInterpretation !== "Undefined" && (
-                    <span className="text-gray-500"> {band.colorInterpretation}</span>
+                    <span className="text-neutral-500"> {band.colorInterpretation}</span>
                   )}
-                  {band.hasColorTable && <span className="text-gray-500"> (colour table)</span>}
+                  {band.hasColorTable && <span className="text-neutral-500"> (colour table)</span>}
                 </td>
                 <td className="px-3 py-1.5 font-mono text-xs">{band.type}</td>
                 <td className="px-3 py-1.5 tabular-nums">{number(band.nodata)}</td>
@@ -198,14 +198,14 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
           ) : undefined
         }
       >
-        <dl className="divide-y divide-gray-100 text-sm">
+        <dl className="divide-y divide-neutral-100 text-sm">
           <Row label="Settings">{describeSettings(settings)}</Row>
           {isAdmin && proposed && describeSettings(proposed) !== describeSettings(settings) && (
             <Row label="Proposed">{describeSettings(proposed)}</Row>
           )}
           <Row label="COG">
             {sizes?.cog != null ? formatBytes(sizes.cog) : "—"}
-            <span className="text-gray-500"> Web Mercator</span>
+            <span className="text-neutral-500"> Web Mercator</span>
           </Row>
           <Row label="Tiles">{sizes?.tiles != null ? formatBytes(sizes.tiles) : "—"}</Row>
         </dl>
@@ -233,8 +233,8 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
           </div>
         )}
         {isAdmin && job && (
-          <div className="mt-4 space-y-2 border-t border-gray-100 pt-4">
-            <h3 className="text-sm font-medium text-gray-900">
+          <div className="mt-4 space-y-2 border-t border-neutral-100 pt-4">
+            <h3 className="text-sm font-medium text-neutral-900">
               {building ? "Processing" : "Last processing"}
             </h3>
             <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -264,7 +264,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
               </Alert>
             )}
             {job.status === "cancelled" && (
-              <p className="text-sm text-gray-600">Cancelled. The layer is served as before.</p>
+              <p className="text-sm text-neutral-600">Cancelled. The layer is served as before.</p>
             )}
           </div>
         )}

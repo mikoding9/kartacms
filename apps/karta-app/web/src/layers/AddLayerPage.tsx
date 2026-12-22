@@ -94,7 +94,7 @@ export function AddLayerPage() {
         </div>
       )}
       <fieldset className="mb-6">
-        <legend className="mb-2 text-sm font-medium text-gray-800">Source</legend>
+        <legend className="mb-2 text-sm font-medium text-neutral-800">Source</legend>
         <div className="grid gap-3 sm:grid-cols-3">
           <SourceOption
             icon={<LuDatabase className="size-5" aria-hidden />}
@@ -159,15 +159,17 @@ function SourceOption({
       onClick={onSelect}
       className={cx(
         "flex items-start gap-3 rounded-lg border bg-surface p-4 text-left",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600",
-        selected ? "border-blue-600 ring-1 ring-blue-600" : "border-gray-200 hover:border-gray-300",
-        disabled && "cursor-not-allowed opacity-60 hover:border-gray-200",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
+        selected
+          ? "border-primary-600 ring-1 ring-primary-600"
+          : "border-neutral-200 hover:border-neutral-300",
+        disabled && "cursor-not-allowed opacity-60 hover:border-neutral-200",
       )}
     >
-      <span className={selected ? "text-link" : "text-gray-500"}>{icon}</span>
+      <span className={selected ? "text-link" : "text-neutral-500"}>{icon}</span>
       <span>
-        <span className="block text-sm font-medium text-gray-900">{title}</span>
-        <span className="block text-xs text-gray-500">{description}</span>
+        <span className="block text-sm font-medium text-neutral-900">{title}</span>
+        <span className="block text-xs text-neutral-500">{description}</span>
       </span>
     </button>
   );
@@ -235,7 +237,7 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
       actions={
         <div className="relative w-64">
           <LuSearch
-            className="pointer-events-none absolute top-2 left-2.5 size-4 text-gray-400"
+            className="pointer-events-none absolute top-2 left-2.5 size-4 text-neutral-400"
             aria-hidden
           />
           <input
@@ -244,15 +246,15 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
             placeholder="Filter tables"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            className="w-full rounded-md border border-gray-300 bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30"
+            className="w-full rounded-md border border-neutral-300 bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30"
           />
         </div>
       }
     >
       {visible.length === 0 ? (
-        <p className="py-6 text-center text-sm text-gray-500">No tables match “{filter}”.</p>
+        <p className="py-6 text-center text-sm text-neutral-500">No tables match “{filter}”.</p>
       ) : (
-        <ul className="divide-y divide-gray-100 border-t border-gray-100">
+        <ul className="divide-y divide-neutral-100 border-t border-neutral-100">
           {visible.map((table) => {
             const key = `${table.schema}.${table.table}`;
             return (
@@ -267,8 +269,8 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
           })}
         </ul>
       )}
-      <details className="mt-4 text-sm text-gray-600">
-        <summary className="cursor-pointer text-gray-700">Don’t see your table?</summary>
+      <details className="mt-4 text-sm text-neutral-600">
+        <summary className="cursor-pointer text-neutral-700">Don’t see your table?</summary>
         <div className="mt-2">
           <GrantHelp />
         </div>
@@ -305,13 +307,13 @@ function SourceRow({
     <li className="flex flex-wrap items-start justify-between gap-3 py-3">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm font-medium text-gray-900">{name}</span>
+          <span className="font-mono text-sm font-medium text-neutral-900">{name}</span>
           <Badge>{KIND_LABEL[table.kind]}</Badge>
           {registeredLayer && <Badge tone="green">Registered</Badge>}
         </div>
-        <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-600">
+        <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-neutral-600">
           <div className="flex gap-1">
-            <dt className="text-gray-500">Geometry:</dt>
+            <dt className="text-neutral-500">Geometry:</dt>
             <dd>
               {table.geometryColumns.length === 0
                 ? "none"
@@ -323,11 +325,11 @@ function SourceRow({
             </dd>
           </div>
           <div className="flex gap-1">
-            <dt className="text-gray-500">Primary key:</dt>
+            <dt className="text-neutral-500">Primary key:</dt>
             <dd>{table.primaryKey.length ? table.primaryKey.join(", ") : "none"}</dd>
           </div>
           <div className="flex gap-1">
-            <dt className="text-gray-500">Rows:</dt>
+            <dt className="text-neutral-500">Rows:</dt>
             <dd>
               {table.estimatedRows < 0 ? "unknown" : `≈ ${table.estimatedRows.toLocaleString()}`}
             </dd>
@@ -452,10 +454,10 @@ function RegisterDialog({ table, onClose }: { table: SourceTable; onClose: () =>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-gray-900">
+          <Dialog.Title className="text-base font-semibold text-neutral-900">
             Register layer
           </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-gray-600">
+          <Dialog.Description className="mt-1 text-sm text-neutral-600">
             From <span className="font-mono">{`${table.schema}.${table.table}`}</span>. {APP_NAME}
             reads the table; it never changes it.
           </Dialog.Description>

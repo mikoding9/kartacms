@@ -198,15 +198,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <Tooltip.Provider delay={300}>
-      <div className="flex min-h-screen flex-col bg-gray-50 text-sm text-gray-900 md:h-screen md:flex-row">
-        <header className="flex shrink-0 items-center gap-2 border-b border-gray-200 bg-gray-100 px-3 py-2 md:hidden">
+      <div className="flex min-h-screen flex-col bg-neutral-50 text-sm text-neutral-900 md:h-screen md:flex-row">
+        <header className="flex shrink-0 items-center gap-2 border-b border-neutral-200 bg-neutral-100 px-3 py-2 md:hidden">
           <IconButton label="Open menu" onClick={() => setDrawerOpen(true)}>
             <LuMenu className="size-5" aria-hidden />
           </IconButton>
           <Link
             href="/"
             aria-label={`${APP_NAME} home`}
-            className="rounded-md focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="rounded-md focus-visible:outline-2 focus-visible:outline-primary-600"
           >
             <Logo className="h-7 w-auto" />
           </Link>
@@ -216,7 +216,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Dialog.Backdrop className="fixed inset-0 bg-black/30 md:hidden" />
             <Dialog.Popup
               aria-label="Menu"
-              className="fixed inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-gray-100 text-sm text-gray-900 shadow-xl md:hidden"
+              className="fixed inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col bg-neutral-100 text-sm text-neutral-900 shadow-xl md:hidden"
             >
               <SidebarContent collapsed={false} onClose={() => setDrawerOpen(false)} />
             </Dialog.Popup>
@@ -224,7 +224,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Dialog.Root>
         <aside
           className={cx(
-            "hidden shrink-0 flex-col border-r border-gray-200 bg-gray-100 transition-[width] duration-150 md:flex",
+            "hidden shrink-0 flex-col border-r border-neutral-200 bg-neutral-100 transition-[width] duration-150 md:flex",
             collapsed ? "w-16" : "w-56",
           )}
         >
@@ -295,7 +295,7 @@ function SidebarContent({
         <Link
           href="/"
           aria-label={`${APP_NAME} home`}
-          className="rounded-md px-1 focus-visible:outline-2 focus-visible:outline-blue-600"
+          className="rounded-md px-1 focus-visible:outline-2 focus-visible:outline-primary-600"
         >
           {collapsed ? <LogoMark label="" className="size-8" /> : <Logo className="h-8 w-auto" />}
         </Link>
@@ -328,7 +328,7 @@ function SidebarContent({
                 key={section.label ?? `section-${index}`}
                 className={cx(
                   section.atBottom ? "mt-auto pt-4" : index > 0 && "pt-4",
-                  collapsed && index > 0 && !section.atBottom && "mt-4 border-t border-gray-200",
+                  collapsed && index > 0 && !section.atBottom && "mt-4 border-t border-neutral-200",
                 )}
               >
                 {section.label && (
@@ -337,7 +337,7 @@ function SidebarContent({
                     className={
                       collapsed
                         ? "sr-only"
-                        : "px-3 pb-1 text-xs font-medium tracking-wide text-gray-500 uppercase"
+                        : "px-3 pb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase"
                     }
                   >
                     {section.label}
@@ -358,7 +358,7 @@ function SidebarContent({
           })}
         </ul>
       </nav>
-      <div className="shrink-0 border-t border-gray-200 p-3">
+      <div className="shrink-0 border-t border-neutral-200 p-3">
         {signOutFailed && (
           <p role="alert" className="mb-2 text-xs text-red-600">
             Signing out failed. Try again.
@@ -373,10 +373,10 @@ function SidebarContent({
             aria-label={collapsed ? "Sign out" : undefined}
             onClick={handleSignOut}
             className={cx(
-              "flex w-full items-center gap-2 rounded-md py-1.5 font-medium text-gray-700",
+              "flex w-full items-center gap-2 rounded-md py-1.5 font-medium text-neutral-700",
               collapsed ? "justify-center px-0" : "px-3",
-              "hover:bg-gray-200 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600",
-              "disabled:cursor-wait disabled:text-gray-500 disabled:hover:bg-transparent",
+              "hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600",
+              "disabled:cursor-wait disabled:text-neutral-500 disabled:hover:bg-transparent",
             )}
           >
             {signingOut ? (
@@ -405,9 +405,9 @@ function ThemeButton({ collapsed }: { collapsed: boolean }) {
         onClick={cycle}
         aria-label={`${label}. Change theme`}
         className={cx(
-          "mb-1 flex w-full items-center gap-2 rounded-md py-1.5 font-medium text-gray-700",
+          "mb-1 flex w-full items-center gap-2 rounded-md py-1.5 font-medium text-neutral-700",
           collapsed ? "justify-center px-0" : "px-3",
-          "hover:bg-gray-200 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600",
+          "hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600",
         )}
       >
         <Icon className="size-4 shrink-0" aria-hidden />
@@ -436,16 +436,16 @@ function NavLink({
           className={cx(
             "relative flex items-center gap-2 rounded-md py-1.5 font-medium",
             collapsed ? "justify-center px-0" : "px-3",
-            "focus-visible:outline-2 focus-visible:outline-blue-600",
+            "focus-visible:outline-2 focus-visible:outline-primary-600",
             active
               ? "bg-surface text-link-strong shadow-sm before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent"
-              : "text-gray-700 hover:bg-gray-200 hover:text-gray-900",
+              : "text-neutral-700 hover:bg-neutral-200 hover:text-neutral-900",
           )}
         >
           <Icon className="size-4 shrink-0" aria-hidden />
           <span className={collapsed ? "sr-only" : "truncate"}>{item.label}</span>
           {item.leavesShell && !collapsed && (
-            <LuArrowUpRight className="ml-auto size-3.5 shrink-0 text-gray-400" aria-hidden />
+            <LuArrowUpRight className="ml-auto size-3.5 shrink-0 text-neutral-400" aria-hidden />
           )}
         </Link>
       </WithTooltip>
@@ -475,7 +475,7 @@ function IconButton({
         aria-label={label}
         aria-keyshortcuts={keyShortcuts}
         onClick={onClick}
-        className="inline-flex size-8 items-center justify-center rounded-md text-gray-600 hover:bg-gray-200 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+        className="inline-flex size-8 items-center justify-center rounded-md text-neutral-600 hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
       >
         {children}
       </button>
@@ -499,7 +499,7 @@ function WithTooltip({
       <Tooltip.Trigger render={children} />
       <Tooltip.Portal>
         <Tooltip.Positioner side="right" sideOffset={8}>
-          <Tooltip.Popup className="rounded-md bg-gray-900 px-2 py-1 text-xs font-medium text-gray-50 shadow-md">
+          <Tooltip.Popup className="rounded-md bg-neutral-900 px-2 py-1 text-xs font-medium text-neutral-50 shadow-md">
             {label}
           </Tooltip.Popup>
         </Tooltip.Positioner>

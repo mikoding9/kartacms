@@ -76,7 +76,7 @@ export default function ApiReferencePage() {
 
   return (
     <div
-      className="min-h-screen bg-surface text-sm text-gray-900"
+      className="min-h-screen bg-surface text-sm text-neutral-900"
       style={{ "--scalar-custom-header-height": HEADER_HEIGHT } as CSSProperties}
     >
       <Header tileToken={tileToken} onTileToken={setTileToken} />
@@ -115,20 +115,20 @@ function Header({
 
   return (
     <header
-      className="sticky top-0 z-50 flex items-center gap-3 border-b border-gray-200 bg-gray-100 px-4"
+      className="sticky top-0 z-50 flex items-center gap-3 border-b border-neutral-200 bg-neutral-100 px-4"
       style={{ height: HEADER_HEIGHT }}
     >
       <Link
         href="/"
         aria-label={`${APP_NAME} home`}
-        className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-blue-600"
+        className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-primary-600"
       >
         <Logo className="h-7 w-auto" />
       </Link>
-      <span className="text-gray-300" aria-hidden>
+      <span className="text-neutral-300" aria-hidden>
         /
       </span>
-      <h1 className="font-medium text-gray-700">API reference</h1>
+      <h1 className="font-medium text-neutral-700">API reference</h1>
       <div className="ml-auto flex min-w-0 items-center gap-3">
         {user ? (
           <>
@@ -138,7 +138,7 @@ function Header({
               </p>
             ) : (
               tileToken && (
-                <p className="truncate text-xs text-gray-600" role="status">
+                <p className="truncate text-xs text-neutral-600" role="status">
                   Tile token in use for OGC and public delivery, until{" "}
                   <time dateTime={tileToken.expiresAt}>
                     {new Date(tileToken.expiresAt).toLocaleTimeString()}
@@ -160,7 +160,7 @@ function Header({
           </>
         ) : (
           user === null && (
-            <p className="truncate text-xs text-gray-600">
+            <p className="truncate text-xs text-neutral-600">
               Public layers and maps need no token. Sign in to try private data.
             </p>
           )

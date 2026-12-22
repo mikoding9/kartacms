@@ -200,7 +200,7 @@ function BuildStatus({ set }: { set: SpriteSet }) {
     <span className="flex flex-wrap items-center gap-2">
       {job ? (
         <>
-          <span className="text-gray-600">Build</span>
+          <span className="text-neutral-600">Build</span>
           <Link
             href={`/activity/jobs/${job.id}`}
             className="inline-flex"
@@ -279,7 +279,7 @@ function SpriteSetCard({
       title={set.name}
       description={
         <span className="flex flex-wrap items-center gap-3">
-          <span className="font-mono text-xs text-gray-500">karta-{set.slug}</span>
+          <span className="font-mono text-xs text-neutral-500">karta-{set.slug}</span>
           <BuildStatus set={set} />
         </span>
       }
@@ -323,7 +323,7 @@ function SpriteSetCard({
         </div>
       )}
       {set.icons.length === 0 ? (
-        <p className="text-sm text-gray-500">
+        <p className="text-sm text-neutral-500">
           No icons yet.{isAdmin ? " Upload SVG files of at most 256 KB each." : ""}
         </p>
       ) : (
@@ -334,7 +334,7 @@ function SpriteSetCard({
           {set.icons.map((icon) => (
             <li
               key={icon.id}
-              className="flex items-center gap-2 rounded-md border border-gray-200 p-2"
+              className="flex items-center gap-2 rounded-md border border-neutral-200 p-2"
             >
               <SpriteIcon spriteUrl={set.spriteUrl} index={index} name={icon.name} />
               <span className="min-w-0 flex-1 truncate font-mono text-xs" title={icon.name}>
@@ -344,7 +344,7 @@ function SpriteSetCard({
                 <span className="flex shrink-0">
                   <button
                     type="button"
-                    className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+                    className="rounded p-1 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
                     aria-label={`Rename icon ${icon.name}`}
                     onClick={() => onRenameIcon(icon)}
                   >
@@ -352,7 +352,7 @@ function SpriteSetCard({
                   </button>
                   <button
                     type="button"
-                    className="rounded p-1 text-gray-500 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-blue-600"
+                    className="rounded p-1 text-neutral-500 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-primary-600"
                     aria-label={`Delete icon ${icon.name}`}
                     onClick={() => onDeleteIcon(icon)}
                   >

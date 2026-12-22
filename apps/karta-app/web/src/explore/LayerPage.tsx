@@ -98,7 +98,7 @@ function BackLink() {
     <Link
       href="/explore"
       className={cx(
-        "inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-gray-600 hover:text-gray-900",
+        "inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-neutral-600 hover:text-neutral-900",
         FOCUS_RING,
       )}
     >
@@ -119,9 +119,9 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
       <header className="mt-6">
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{kindLabel(layer.kind)}</Badge>
-          {geometry && <span className="text-sm text-gray-500">{geometry}</span>}
+          {geometry && <span className="text-sm text-neutral-500">{geometry}</span>}
         </div>
-        <h1 className="mt-2 text-2xl font-semibold text-gray-900 sm:text-3xl">{layer.title}</h1>
+        <h1 className="mt-2 text-2xl font-semibold text-neutral-900 sm:text-3xl">{layer.title}</h1>
         {layer.keywords.length > 0 && (
           <ul aria-label="Keywords" className="mt-3 flex flex-wrap gap-2">
             {layer.keywords.map((keyword) => (
@@ -129,7 +129,7 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
                 <Link
                   href={`/explore?keyword=${encodeURIComponent(keyword)}`}
                   className={cx(
-                    "inline-block rounded-full border border-gray-300 px-3 py-0.5 text-sm text-gray-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800",
+                    "inline-block rounded-full border border-neutral-300 px-3 py-0.5 text-sm text-neutral-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-800",
                     FOCUS_RING,
                   )}
                 >
@@ -146,22 +146,22 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
           {style ? (
             <Suspense
               fallback={
-                <div className="h-72 animate-pulse rounded-lg bg-gray-100 sm:h-96 lg:h-[28rem]" />
+                <div className="h-72 animate-pulse rounded-lg bg-neutral-100 sm:h-96 lg:h-[28rem]" />
               }
             >
               <PreviewMap styleUrl={style.href} extent={layer.extent} title={layer.title} />
             </Suspense>
           ) : (
-            <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50 text-sm text-gray-500">
+            <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-neutral-50 text-sm text-neutral-500">
               No preview is available for this layer.
             </div>
           )}
 
           <Section title="About this layer">
             {layer.description ? (
-              <p className="text-base whitespace-pre-line text-gray-700">{layer.description}</p>
+              <p className="text-base whitespace-pre-line text-neutral-700">{layer.description}</p>
             ) : (
-              <p className="text-sm text-gray-500">No description yet.</p>
+              <p className="text-sm text-neutral-500">No description yet.</p>
             )}
           </Section>
         </div>
@@ -187,7 +187,7 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+      <h2 className="text-lg font-semibold text-neutral-900">{title}</h2>
       <div className="mt-3">{children}</div>
     </section>
   );
@@ -195,8 +195,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-gray-200 bg-white p-5 shadow-xs">
-      <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase">{title}</h2>
+    <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-xs">
+      <h2 className="text-sm font-semibold tracking-wide text-neutral-500 uppercase">{title}</h2>
       <div className="mt-3">{children}</div>
     </section>
   );
@@ -222,11 +222,13 @@ function DetailsCard({ layer }: { layer: CatalogueLayer }) {
 
   return (
     <Card title="Details">
-      <dl className="divide-y divide-gray-100 text-sm">
+      <dl className="divide-y divide-neutral-100 text-sm">
         {rows.map(([term, value]) => (
           <div key={term} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 py-2">
-            <dt className="text-gray-500">{term}</dt>
-            <dd className="whitespace-pre-line text-gray-900 [overflow-wrap:anywhere]">{value}</dd>
+            <dt className="text-neutral-500">{term}</dt>
+            <dd className="whitespace-pre-line text-neutral-900 [overflow-wrap:anywhere]">
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
@@ -238,7 +240,7 @@ function MapsCard({ maps }: { maps: CatalogueLayerPage["maps"] }) {
   return (
     <Card title="Maps using this layer">
       {maps.length === 0 ? (
-        <p className="text-sm text-gray-500">No public map uses this layer yet.</p>
+        <p className="text-sm text-neutral-500">No public map uses this layer yet.</p>
       ) : (
         <ul className="-mx-2 space-y-0.5">
           {maps.map((map) => (
@@ -246,14 +248,14 @@ function MapsCard({ maps }: { maps: CatalogueLayerPage["maps"] }) {
               <a
                 href={map.url}
                 className={cx(
-                  "group flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-gray-900 hover:bg-gray-50 hover:text-blue-700",
+                  "group flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-neutral-900 hover:bg-neutral-50 hover:text-primary-700",
                   FOCUS_RING,
                 )}
               >
                 <span className="min-w-0 truncate">{map.title}</span>
                 <LuArrowRight
                   aria-hidden
-                  className="size-4 shrink-0 text-gray-400 group-hover:text-blue-600"
+                  className="size-4 shrink-0 text-neutral-400 group-hover:text-primary-600"
                 />
               </a>
             </li>
@@ -268,11 +270,11 @@ function Attributes({ attributes }: { attributes: CatalogueLayer["attributes"] }
   return (
     <Section title="Attributes">
       {attributes.length === 0 ? (
-        <p className="text-sm text-gray-500">This layer has no attributes.</p>
+        <p className="text-sm text-neutral-500">This layer has no attributes.</p>
       ) : (
-        <div className="max-h-96 overflow-auto rounded-lg border border-gray-200">
+        <div className="max-h-96 overflow-auto rounded-lg border border-neutral-200">
           <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 bg-gray-50 text-xs text-gray-500 uppercase">
+            <thead className="sticky top-0 bg-neutral-50 text-xs text-neutral-500 uppercase">
               <tr>
                 <th scope="col" className="px-4 py-2 font-semibold">
                   Name
@@ -282,13 +284,13 @@ function Attributes({ attributes }: { attributes: CatalogueLayer["attributes"] }
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {attributes.map((attribute) => (
                 <tr key={attribute.name}>
-                  <td className="px-4 py-2 font-mono text-xs text-gray-900 [overflow-wrap:anywhere]">
+                  <td className="px-4 py-2 font-mono text-xs text-neutral-900 [overflow-wrap:anywhere]">
                     {attribute.name}
                   </td>
-                  <td className="px-4 py-2 text-gray-600">{attribute.type}</td>
+                  <td className="px-4 py-2 text-neutral-600">{attribute.type}</td>
                 </tr>
               ))}
             </tbody>
@@ -307,7 +309,7 @@ function UrlField({ label, value }: { label: string; value: string }) {
         value={value}
         aria-label={label}
         onFocus={(event) => event.target.select()}
-        className="h-9 min-w-0 flex-1 rounded-md border border-gray-200 bg-gray-50 px-3 font-mono text-xs text-gray-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+        className="h-9 min-w-0 flex-1 rounded-md border border-neutral-200 bg-neutral-50 px-3 font-mono text-xs text-neutral-800 focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 focus:outline-none"
       />
       <CopyButton text={value} label={label} />
     </div>
@@ -319,16 +321,16 @@ function Developers({ layer, links }: { layer: CatalogueLayer; links: LayerLink[
   return (
     <Section title="For developers">
       {links.length === 0 ? (
-        <p className="text-sm text-gray-500">This layer has no public links.</p>
+        <p className="text-sm text-neutral-500">This layer has no public links.</p>
       ) : (
         <>
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-neutral-600">
             Use these links to show the layer in your own maps and tools.
           </p>
           <ul className="mt-4 space-y-4">
             {links.map((link) => (
               <li key={`${link.rel}:${link.href}`}>
-                <p className="mb-1.5 text-sm font-medium text-gray-900">{link.title}</p>
+                <p className="mb-1.5 text-sm font-medium text-neutral-900">{link.title}</p>
                 <UrlField label={link.title} value={link.href} />
               </li>
             ))}
@@ -336,9 +338,9 @@ function Developers({ layer, links }: { layer: CatalogueLayer; links: LayerLink[
         </>
       )}
       {steps && (
-        <div className="mt-8 rounded-lg border border-gray-200 bg-gray-50 p-5">
-          <h3 className="text-base font-semibold text-gray-900">Add to QGIS</h3>
-          <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-gray-700 marker:text-gray-400">
+        <div className="mt-8 rounded-lg border border-neutral-200 bg-neutral-50 p-5">
+          <h3 className="text-base font-semibold text-neutral-900">Add to QGIS</h3>
+          <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-neutral-700 marker:text-neutral-400">
             {steps.map((step) => (
               <li key={step.text}>
                 {step.text}
@@ -363,11 +365,11 @@ function DetailSkeleton() {
         Loading…
       </p>
       <div aria-hidden className="animate-pulse">
-        <div className="h-4 w-40 rounded-md bg-gray-100" />
-        <div className="mt-8 h-8 w-72 max-w-full rounded-md bg-gray-200" />
+        <div className="h-4 w-40 rounded-md bg-neutral-100" />
+        <div className="mt-8 h-8 w-72 max-w-full rounded-md bg-neutral-200" />
         <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="h-72 rounded-lg bg-gray-100 sm:h-96" />
-          <div className="h-64 rounded-lg bg-gray-100" />
+          <div className="h-72 rounded-lg bg-neutral-100 sm:h-96" />
+          <div className="h-64 rounded-lg bg-neutral-100" />
         </div>
       </div>
     </div>

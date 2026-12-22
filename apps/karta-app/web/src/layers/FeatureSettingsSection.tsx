@@ -151,8 +151,10 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
         }}
       />
       <fieldset aria-describedby="search-attributes-help" className="space-y-1.5">
-        <legend className="text-sm font-medium text-gray-900">Searchable in the map viewer</legend>
-        <p id="search-attributes-help" className="text-xs text-gray-600">
+        <legend className="text-sm font-medium text-neutral-900">
+          Searchable in the map viewer
+        </legend>
+        <p id="search-attributes-help" className="text-xs text-neutral-600">
           {searchCandidates.length === 0
             ? "None available: the layer has no text attribute."
             : "Readers of a map with this layer find its features by these attributes, as their access allows. Up to 10; a large table may need an index on them."}
@@ -162,10 +164,10 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
             {searchCandidates.map((name) => {
               const checked = search.includes(name);
               return (
-                <label key={name} className="flex items-center gap-1.5 text-sm text-gray-800">
+                <label key={name} className="flex items-center gap-1.5 text-sm text-neutral-800">
                   <input
                     type="checkbox"
-                    className="accent-blue-600"
+                    className="accent-primary-600"
                     checked={checked}
                     disabled={!checked && search.length >= 10}
                     onChange={() => {

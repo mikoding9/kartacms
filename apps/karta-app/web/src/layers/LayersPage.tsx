@@ -51,9 +51,9 @@ export function LayersPage() {
             : "No layers are shared with your role yet. Ask an admin."}
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-surface">
+        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-surface">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
+            <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">
               <tr>
                 <th scope="col" className="px-4 py-2.5">
                   Title
@@ -72,9 +72,9 @@ export function LayersPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {data.layers.map((layer) => (
-                <tr key={layer.id} className="hover:bg-gray-50">
+                <tr key={layer.id} className="hover:bg-neutral-50">
                   <td className="px-4 py-2.5">
                     <span className="flex flex-wrap items-center gap-2">
                       <Link
@@ -91,14 +91,14 @@ export function LayersPage() {
                       <RemoteBadges layer={layer} />
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-xs text-gray-700">
+                  <td className="px-4 py-2.5 font-mono text-xs text-neutral-700">
                     {isRemote(layer)
                       ? protocolLabel(layer.remote?.protocol)
                       : isUploadedRaster(layer)
                         ? "Uploaded raster"
                         : sourceName(layer)}
                   </td>
-                  <td className="px-4 py-2.5 text-gray-700">
+                  <td className="px-4 py-2.5 text-neutral-700">
                     {layer.kind === "raster" ? (
                       <RasterKindText layer={layer} />
                     ) : (
@@ -108,7 +108,7 @@ export function LayersPage() {
                   <td className="px-4 py-2.5">
                     <VisibilityBadge visibility={layer.visibility} />
                   </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">
+                  <td className="px-4 py-2.5 whitespace-nowrap text-neutral-600">
                     <time dateTime={layer.updatedAt}>{formatDate(layer.updatedAt)}</time>
                   </td>
                 </tr>

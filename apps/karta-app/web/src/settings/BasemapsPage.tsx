@@ -147,7 +147,7 @@ export function BasemapsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Basemaps</caption>
-              <thead className="text-xs text-gray-500 uppercase">
+              <thead className="text-xs text-neutral-500 uppercase">
                 <tr>
                   <th scope="col" className="py-2 pr-3 font-medium">
                     Name
@@ -166,20 +166,25 @@ export function BasemapsPage() {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-neutral-100">
                 {data.basemaps.map((basemap) => (
                   <tr key={basemap.id} aria-label={basemap.name} className="align-middle">
                     <td className="py-2 pr-3">
-                      <span className="flex flex-wrap items-center gap-2 font-medium text-gray-900">
+                      <span className="flex flex-wrap items-center gap-2 font-medium text-neutral-900">
                         {basemap.name}
                         {basemap.isDefault && <Badge tone="blue">Default</Badge>}
                       </span>
                     </td>
-                    <td className="py-2 pr-3 text-gray-700">{TYPE_LABEL[basemap.type]}</td>
-                    <td className="py-2 pr-3 font-mono text-xs text-gray-700" title={basemap.url}>
+                    <td className="py-2 pr-3 text-neutral-700">{TYPE_LABEL[basemap.type]}</td>
+                    <td
+                      className="py-2 pr-3 font-mono text-xs text-neutral-700"
+                      title={basemap.url}
+                    >
                       {shortUrl(basemap.url)}
                     </td>
-                    <td className="py-2 pr-3 text-gray-700">{usedByText(basemap.usedBy ?? 0)}</td>
+                    <td className="py-2 pr-3 text-neutral-700">
+                      {usedByText(basemap.usedBy ?? 0)}
+                    </td>
                     <td className="py-2">
                       <span className="flex justify-end gap-1">
                         {!basemap.isDefault && (
@@ -227,7 +232,7 @@ export function BasemapsPage() {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-xs text-gray-500">
+          <p className="mt-3 text-xs text-neutral-500">
             The default basemap cannot be deleted. Make another one the default first.
           </p>
         </Card>
