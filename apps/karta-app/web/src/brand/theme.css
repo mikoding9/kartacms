@@ -11,6 +11,14 @@
  * Contrast (WCAG): white on blue-600 4.9:1, blue-600 on white 4.9:1, blue-700
  * on white 6.7:1, gray-500 on white 5.7:1 and on Cloud 5.2:1. Signal Orange
  * and Layer Blue are never text on a light background.
+ *
+ * Dark theme (D-115): the `dark` class on <html> (set by index.html's inline
+ * script and the theme store) swaps the variables below, so screens need no
+ * `dark:` classes. Where one colour has two jobs, use the semantic tokens:
+ * `bg-surface` for cards, panels and inputs (not bg-white), `text-link` and
+ * `text-link-strong` for blue text (not text-blue-600/700), `bg-danger` and
+ * `bg-danger-strong` for filled danger buttons (not bg-red-600/700). In dark:
+ * gray-500 on a surface 6.6:1, links 6.7:1, red-600 text 5.8:1.
  */
 @import "@fontsource-variable/inter";
 @import "@fontsource/space-grotesk/500.css";
@@ -25,6 +33,13 @@
   --color-slate: #4a5568;
   --color-cloud: #f3f5f9;
   --color-line: #d5dbe5;
+
+  /* Semantic tokens (light values; dark ones under .dark below). */
+  --color-surface: #ffffff;
+  --color-link: #1463ff;
+  --color-link-strong: #0f50d6;
+  --color-danger: #dc2626;
+  --color-danger-strong: #b91c1c;
 
   --color-blue-50: #eef4ff;
   --color-blue-100: #dce7ff;
@@ -56,6 +71,63 @@
   /* Controls 10 px, cards and dialogs 16 px. */
   --radius-md: 0.625rem;
   --radius-lg: 1rem;
+}
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+}
+
+/* Unlayered, so it wins over the theme layer's :root values. */
+.dark {
+  color-scheme: dark;
+
+  --color-surface: #172133;
+  --color-link: #7da6ff;
+  --color-link-strong: #9cbcff;
+  --color-danger: #dc2626;
+  --color-danger-strong: #b91c1c;
+
+  /* Page, sidebar and lines on an Ink base; text from muted to near-white. */
+  --color-gray-50: #0b1220;
+  --color-gray-100: #111a29;
+  --color-gray-200: #273246;
+  --color-gray-300: #3e4a63;
+  --color-gray-400: #7a869b;
+  --color-gray-500: #9ba6b8;
+  --color-gray-600: #b2bbca;
+  --color-gray-700: #c9d0db;
+  --color-gray-800: #dde3eb;
+  --color-gray-900: #eef2f7;
+  --color-gray-950: #f8fafc;
+
+  /* Tints become dark blue; 600/700 stay Karta Blue (buttons, rings, checkboxes);
+     800/900 are text only, so they turn light. */
+  --color-blue-50: #14244a;
+  --color-blue-100: #1a2d5a;
+  --color-blue-200: #24407a;
+  --color-blue-300: #2f4f8f;
+  --color-blue-800: #bcd1ff;
+  --color-blue-900: #dce7ff;
+
+  /* Status: dark tints behind, light tones for text. */
+  --color-red-50: #2a1518;
+  --color-red-200: #5b2329;
+  --color-red-300: #6b2a30;
+  --color-red-500: #f05252;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-green-50: #10251a;
+  --color-green-200: #1f4a31;
+  --color-green-600: #4ade80;
+  --color-green-700: #86efac;
+  --color-green-900: #dcfce7;
+  --color-amber-50: #2a2010;
+  --color-amber-200: #5a4318;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fde68a;
 }
 
 @layer base {

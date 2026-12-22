@@ -50,7 +50,7 @@ export function JobDetailPage({ id }: { id: string }) {
       <EmptyState
         title="Job not found"
         action={
-          <Link href="/activity/jobs" className="text-sm text-blue-600 hover:underline">
+          <Link href="/activity/jobs" className="text-sm text-link hover:underline">
             Back to jobs
           </Link>
         }
@@ -104,7 +104,7 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
   return (
     <div>
       <div className="mb-1 text-sm">
-        <Link href="/activity/jobs" className="text-blue-600 hover:underline">
+        <Link href="/activity/jobs" className="text-link hover:underline">
           Jobs
         </Link>
       </div>
@@ -248,10 +248,7 @@ function JobResult({ job }: { job: Job }) {
       <dl className="divide-y divide-gray-100 text-sm">
         {job.uploadId && (
           <Row label="Upload">
-            <Link
-              href={`/activity/uploads/${job.uploadId}`}
-              className="text-blue-600 hover:underline"
-            >
+            <Link href={`/activity/uploads/${job.uploadId}`} className="text-link hover:underline">
               {upload.data?.upload.filename ?? "Open the upload"}
             </Link>
           </Row>
@@ -261,7 +258,7 @@ function JobResult({ job }: { job: Job }) {
             <ul className="space-y-1">
               {layerIds.map((layerId) => (
                 <li key={layerId}>
-                  <Link href={`/layers/${layerId}`} className="text-blue-600 hover:underline">
+                  <Link href={`/layers/${layerId}`} className="text-link hover:underline">
                     {titles.get(layerId) ?? `Layer ${layerId.slice(0, 8)}`}
                   </Link>
                 </li>
@@ -272,7 +269,7 @@ function JobResult({ job }: { job: Job }) {
           job.layerId &&
           job.type !== "drop_uploaded_table" && (
             <Row label="Layer">
-              <Link href={`/layers/${job.layerId}`} className="text-blue-600 hover:underline">
+              <Link href={`/layers/${job.layerId}`} className="text-link hover:underline">
                 {titles.get(job.layerId) ?? `Layer ${job.layerId.slice(0, 8)}`}
               </Link>
             </Row>

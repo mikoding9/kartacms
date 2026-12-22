@@ -206,7 +206,7 @@ export function ApiKeysPage() {
 function KeyScope({ apiKey }: { apiKey: ApiKey }) {
   if (apiKey.kind === "map") {
     return apiKey.map ? (
-      <Link href={`/maps/${apiKey.map.id}`} className="text-blue-600 hover:underline">
+      <Link href={`/maps/${apiKey.map.id}`} className="text-link hover:underline">
         {apiKey.map.title}
       </Link>
     ) : (
@@ -291,7 +291,7 @@ function NewPersonalKeyDialog({
     <Dialog.Root open={open} onOpenChange={(next) => !next && close()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100vh-2rem)] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100vh-2rem)] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
           <Dialog.Title className="text-base font-semibold text-gray-900">
             New personal key
           </Dialog.Title>

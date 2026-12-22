@@ -83,7 +83,7 @@ export function AddLayerPage() {
         title="Add layer"
         description={`Register spatial data so ${APP_NAME} can style it and serve it as tiles and features.`}
         actions={
-          <Link href="/layers" className="text-sm text-blue-600 hover:underline">
+          <Link href="/layers" className="text-sm text-link hover:underline">
             Back to layers
           </Link>
         }
@@ -158,13 +158,13 @@ function SourceOption({
       disabled={disabled}
       onClick={onSelect}
       className={cx(
-        "flex items-start gap-3 rounded-lg border bg-white p-4 text-left",
+        "flex items-start gap-3 rounded-lg border bg-surface p-4 text-left",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600",
         selected ? "border-blue-600 ring-1 ring-blue-600" : "border-gray-200 hover:border-gray-300",
         disabled && "cursor-not-allowed opacity-60 hover:border-gray-200",
       )}
     >
-      <span className={selected ? "text-blue-600" : "text-gray-500"}>{icon}</span>
+      <span className={selected ? "text-link" : "text-gray-500"}>{icon}</span>
       <span>
         <span className="block text-sm font-medium text-gray-900">{title}</span>
         <span className="block text-xs text-gray-500">{description}</span>
@@ -180,7 +180,7 @@ function GrantHelp() {
         {APP_NAME} only sees tables its database role can read. The database owner must grant USAGE
         on the schema and SELECT on the table, for example:
       </p>
-      <pre className="overflow-x-auto rounded-md bg-gray-900 p-3 font-mono text-xs text-gray-100">
+      <pre className="overflow-x-auto rounded-md bg-ink p-3 font-mono text-xs text-cloud">
         {GRANT_SQL}
       </pre>
       <p>A table also needs a geometry column to be listed.</p>
@@ -244,7 +244,7 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
             placeholder="Filter tables"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            className="w-full rounded-md border border-gray-300 bg-white py-1.5 pr-3 pl-8 text-sm focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30"
+            className="w-full rounded-md border border-gray-300 bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30"
           />
         </div>
       }
@@ -350,7 +350,7 @@ function SourceRow({
         {registeredLayer ? (
           <Link
             href={`/layers/${registeredLayer.id}`}
-            className="text-sm text-blue-600 hover:underline"
+            className="text-sm text-link hover:underline"
           >
             Open layer
           </Link>
@@ -451,7 +451,7 @@ function RegisterDialog({ table, onClose }: { table: SourceTable; onClose: () =>
     <Dialog.Root open onOpenChange={(open) => !open && !busy && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-5 shadow-xl">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
           <Dialog.Title className="text-base font-semibold text-gray-900">
             Register layer
           </Dialog.Title>

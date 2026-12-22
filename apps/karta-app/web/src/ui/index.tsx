@@ -17,8 +17,8 @@ type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 const BUTTON: Record<ButtonVariant, string> = {
   primary: "bg-blue-600 text-white hover:bg-blue-700 disabled:bg-blue-300",
   secondary:
-    "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 disabled:text-gray-400",
-  danger: "bg-red-600 text-white hover:bg-red-700 disabled:bg-red-300",
+    "border border-gray-300 bg-surface text-gray-800 hover:bg-gray-50 disabled:text-gray-400",
+  danger: "bg-danger text-white hover:bg-danger-strong disabled:bg-red-300",
   ghost: "text-gray-700 hover:bg-gray-100 disabled:text-gray-400",
 };
 
@@ -63,7 +63,7 @@ export function Spinner({ className, label }: { className?: string; label?: stri
 }
 
 const CONTROL =
-  "w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 " +
+  "w-full rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm text-gray-900 " +
   "placeholder:text-gray-400 focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 " +
   "data-[invalid]:border-red-500 disabled:bg-gray-50";
 
@@ -155,7 +155,7 @@ export function Badge({
 }) {
   const tones = {
     gray: "bg-gray-100 text-gray-700",
-    blue: "bg-blue-50 text-blue-700",
+    blue: "bg-blue-50 text-link-strong",
     green: "bg-green-50 text-green-700",
     amber: "bg-amber-50 text-amber-800",
     red: "bg-red-50 text-red-700",
@@ -271,7 +271,7 @@ export function ConfirmDialog({
     <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-5 shadow-xl">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
           <Dialog.Title className="text-base font-semibold text-gray-900">{title}</Dialog.Title>
           {children && (
             <Dialog.Description render={<div />} className="mt-2 text-sm text-gray-600">
@@ -319,7 +319,7 @@ export function FormDialog({
     <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-white p-5 shadow-xl">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
           <Dialog.Title className="text-base font-semibold text-gray-900">{title}</Dialog.Title>
           {description && (
             <Dialog.Description render={<div />} className="mt-1 text-sm text-gray-600">
@@ -384,7 +384,7 @@ export function ColorField({
           value={HEX.test(value) ? value.toLowerCase() : "#000000"}
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
-          className="h-8 w-10 shrink-0 cursor-pointer rounded border border-gray-300 bg-white p-0.5 disabled:cursor-not-allowed"
+          className="h-8 w-10 shrink-0 cursor-pointer rounded border border-gray-300 bg-surface p-0.5 disabled:cursor-not-allowed"
         />
         <input
           id={`${id}-text`}

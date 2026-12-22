@@ -32,7 +32,7 @@ import {
 const AreaMap = lazy(() => import("./AreaMap.tsx").then((module) => ({ default: module.AreaMap })));
 
 const CONTROL =
-  "rounded-md border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 " +
+  "rounded-md border border-gray-300 bg-surface px-2 py-1 text-sm text-gray-900 " +
   "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 disabled:bg-gray-50";
 
 export interface RuleBuilderProps {
@@ -190,7 +190,7 @@ function Row({
   label: string;
 }) {
   return (
-    <div className="flex items-start gap-2 rounded-md border border-gray-200 bg-white p-2">
+    <div className="flex items-start gap-2 rounded-md border border-gray-200 bg-surface p-2">
       <div className="min-w-0 flex-1">{children}</div>
       <Button variant="ghost" aria-label={label} disabled={disabled} onClick={onRemove}>
         <LuTrash2 className="size-4" aria-hidden />

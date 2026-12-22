@@ -17,6 +17,7 @@ import { ApiError, api } from "../api/client.ts";
 import { useSession } from "../auth/session.ts";
 import { Logo } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
+import { useResolvedTheme } from "../theme/theme.ts";
 import { Button } from "../ui/index.tsx";
 import { documentFromSearch, scalarConfiguration } from "./scalarConfiguration.ts";
 
@@ -67,20 +68,24 @@ export default function ApiReferencePage() {
   // Read once: Scalar keeps the choice in the URL itself after that.
   const [initial] = useState(() => documentFromSearch(search));
   const [tileToken, setTileToken] = useState<TileToken>();
+  const theme = useResolvedTheme();
   const configuration = useMemo(
-    () => scalarConfiguration({ initial, tileToken: tileToken?.token }),
-    [initial, tileToken],
+    () => scalarConfiguration({ initial, tileToken: tileToken?.token, theme }),
+    [initial, tileToken, theme],
   );
 
   return (
     <div
-      className="min-h-screen bg-white text-sm text-gray-900"
+      className="min-h-screen bg-surface text-sm text-gray-900"
       style={{ "--scalar-custom-header-height": HEADER_HEIGHT } as CSSProperties}
     >
       <Header tileToken={tileToken} onTileToken={setTileToken} />
-      {/* A new token remounts Scalar: it reads prefilled authentication when it
-          loads a document. The URL keeps the document and the section. */}
-      <ApiReferenceReact key={tileToken?.token ?? "no-token"} configuration={configuration} />
+      {/* A new token or theme remounts Scalar: it reads prefilled authentication and
+          its colour mode when it loads a document. The URL keeps the document and the section. */}
+      <ApiReferenceReact
+        key={`${tileToken?.token ?? "no-token"}-${theme}`}
+        configuration={configuration}
+      />
     </div>
   );
 }
@@ -147,7 +152,7 @@ function Header({
             </Button>
             <Link
               href="/"
-              className="inline-flex shrink-0 items-center gap-1 font-medium text-blue-600 hover:underline"
+              className="inline-flex shrink-0 items-center gap-1 font-medium text-link hover:underline"
             >
               <LuArrowLeft className="size-4" aria-hidden />
               Back to the panel

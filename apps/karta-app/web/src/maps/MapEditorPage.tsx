@@ -73,7 +73,7 @@ export function MapEditorPage({ id }: { id: string }) {
       <EmptyState
         title="Map not found"
         action={
-          <Link href="/" className="text-sm text-blue-600 hover:underline">
+          <Link href="/" className="text-sm text-link hover:underline">
             Back to maps
           </Link>
         }
@@ -263,11 +263,11 @@ function MapEditor({
       </div>
       <aside
         aria-label="Map settings"
-        className="flex min-h-0 w-full flex-col border-gray-200 bg-white md:w-[26rem] md:border-l"
+        className="flex min-h-0 w-full flex-col border-gray-200 bg-surface md:w-[26rem] md:border-l"
       >
         <header className="border-b border-gray-200 p-4">
           <div className="mb-1 text-sm">
-            <Link href="/" className="text-blue-600 hover:underline">
+            <Link href="/" className="text-link hover:underline">
               Maps
             </Link>
           </div>

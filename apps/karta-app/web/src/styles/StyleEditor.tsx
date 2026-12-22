@@ -239,7 +239,7 @@ export function StyleEditor({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="order-2 min-w-0 space-y-4 xl:order-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <fieldset className="inline-flex rounded-md border border-gray-300 bg-white p-0.5">
+          <fieldset className="inline-flex rounded-md border border-gray-300 bg-surface p-0.5">
             <legend className="sr-only">Editor mode</legend>
             <ModeOption
               mode="visual"
@@ -335,7 +335,7 @@ export function StyleEditor({
       </div>
 
       <div className="order-1 xl:order-2">
-        <div className="h-80 overflow-hidden rounded-lg border border-gray-200 bg-white xl:sticky xl:top-0 xl:h-[32rem]">
+        <div className="h-80 overflow-hidden rounded-lg border border-gray-200 bg-surface xl:sticky xl:top-0 xl:h-[32rem]">
           <Suspense
             fallback={
               <div className="flex h-full items-center justify-center">
@@ -525,7 +525,7 @@ export function JsonEditor({
         aria-describedby={error ? "style-json-help style-json-error" : "style-json-help"}
         onChange={(event) => onChange(event.target.value)}
         className={
-          "w-full rounded-md border bg-white px-3 py-2 font-mono text-xs leading-5 text-gray-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 read-only:bg-gray-50 " +
+          "w-full rounded-md border bg-surface px-3 py-2 font-mono text-xs leading-5 text-gray-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 read-only:bg-gray-50 " +
           (error ? "border-red-500" : "border-gray-300")
         }
       />

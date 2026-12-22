@@ -51,7 +51,7 @@ export function LayersPage() {
             : "No layers are shared with your role yet. Ask an admin."}
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-surface">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
               <tr>
@@ -79,7 +79,7 @@ export function LayersPage() {
                     <span className="flex flex-wrap items-center gap-2">
                       <Link
                         href={`/layers/${layer.id}`}
-                        className="font-medium text-blue-600 hover:underline"
+                        className="font-medium text-link hover:underline"
                       >
                         {layer.title}
                       </Link>

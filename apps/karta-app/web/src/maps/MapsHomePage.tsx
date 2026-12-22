@@ -139,12 +139,12 @@ export function MapsHomePage() {
             <li
               key={map.id}
               aria-label={map.title}
-              className="flex flex-col rounded-lg border border-gray-200 bg-white p-4"
+              className="flex flex-col rounded-lg border border-gray-200 bg-surface p-4"
             >
               <div className="flex items-start justify-between gap-2">
                 <Link
                   href={`/maps/${map.id}`}
-                  className="min-w-0 text-base font-semibold text-gray-900 hover:text-blue-700 hover:underline"
+                  className="min-w-0 text-base font-semibold text-gray-900 hover:text-link-strong hover:underline"
                 >
                   {map.title}
                 </Link>

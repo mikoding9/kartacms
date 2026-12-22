@@ -350,7 +350,7 @@ export function MapCanvas({
   let overlay: ReactNode = null;
   if (status.kind === "error") {
     overlay = (
-      <div className="absolute inset-0 flex items-center justify-center bg-white/80 p-4">
+      <div className="absolute inset-0 flex items-center justify-center bg-surface/80 p-4">
         <div className="max-w-sm">
           <Alert title={status.title}>{status.message}</Alert>
         </div>
@@ -358,7 +358,7 @@ export function MapCanvas({
     );
   } else if (!started && tokenError) {
     overlay = (
-      <div className="absolute inset-0 flex items-center justify-center bg-white/80 p-4">
+      <div className="absolute inset-0 flex items-center justify-center bg-surface/80 p-4">
         <div className="max-w-sm">
           <Alert title="Map access could not be obtained">{tokenError.message}</Alert>
         </div>

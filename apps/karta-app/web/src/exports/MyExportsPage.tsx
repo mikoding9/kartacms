@@ -124,7 +124,7 @@ export function MyExportsPage() {
           Open a layer and choose Export to make a file of its data.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-surface">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Exports</caption>
             <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
@@ -170,7 +170,7 @@ export function MyExportsPage() {
                     {item.layer ? (
                       <Link
                         href={`/layers/${item.layer.id}`}
-                        className="font-medium text-blue-600 hover:underline"
+                        className="font-medium text-link hover:underline"
                       >
                         {item.layer.title}
                       </Link>
@@ -233,7 +233,7 @@ export function MyExportsPage() {
                       {item.downloadable && (
                         <a
                           href={`/api/exports/${encodeURIComponent(item.id)}/download`}
-                          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-blue-700 hover:bg-blue-50"
+                          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-link-strong hover:bg-blue-50"
                           aria-label={`Download ${item.filename}`}
                         >
                           <LuDownload className="size-4" aria-hidden />

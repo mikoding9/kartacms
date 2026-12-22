@@ -24,6 +24,7 @@ import { MapEditorPage } from "./maps/MapEditorPage.tsx";
 import { MapsHomePage } from "./maps/MapsHomePage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { BasemapsPage } from "./settings/BasemapsPage.tsx";
+import { ThemeSync } from "./theme/theme.ts";
 import { Spinner } from "./ui/index.tsx";
 
 /** The API reference brings Scalar; it loads only when someone opens it (D-108). */
@@ -37,6 +38,7 @@ const ApiReferencePage = lazy(() => import("./docs/ApiReferencePage.tsx"));
 export function App() {
   return (
     <SWRConfig value={{ fetcher, revalidateOnFocus: false }}>
+      <ThemeSync />
       <Switch>
         <Route path="/login" component={LoginPage} />
         <Route path="/invite/:token">

@@ -202,7 +202,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
           >
             <LuFileUp className="size-8 text-gray-400" aria-hidden />
             <span className="text-sm font-medium text-gray-900">
-              Drop a file here, or <span className="text-blue-600 underline">choose a file</span>
+              Drop a file here, or <span className="text-link underline">choose a file</span>
             </span>
             <span id={helpId} className="text-xs text-gray-500">
               {formats}, up to {formatBytes(settings.maxBytes)}. A Shapefile goes in a .zip with its

@@ -33,10 +33,7 @@ export function UploadsPage() {
         description={`Files uploaded to ${APP_NAME}. Each is loaded into a table and becomes one or more layers.`}
         actions={
           isAdmin ? (
-            <Link
-              href="/layers/new?source=upload"
-              className="text-sm text-blue-600 hover:underline"
-            >
+            <Link href="/layers/new?source=upload" className="text-sm text-link hover:underline">
               Upload a file
             </Link>
           ) : undefined
@@ -53,7 +50,7 @@ export function UploadsPage() {
           Upload a vector file or a raster from Add layer.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-surface">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Uploads</caption>
             <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
@@ -78,7 +75,7 @@ export function UploadsPage() {
                   <td className="px-4 py-2.5">
                     <Link
                       href={`/activity/uploads/${upload.id}`}
-                      className="font-medium text-blue-600 hover:underline"
+                      className="font-medium text-link hover:underline"
                     >
                       {upload.filename}
                     </Link>
@@ -133,7 +130,7 @@ export function UploadDetailPage({ id }: { id: string }) {
       <EmptyState
         title="Upload not found"
         action={
-          <Link href="/activity/uploads" className="text-sm text-blue-600 hover:underline">
+          <Link href="/activity/uploads" className="text-sm text-link hover:underline">
             Back to uploads
           </Link>
         }
@@ -151,7 +148,7 @@ export function UploadDetailPage({ id }: { id: string }) {
   return (
     <div>
       <div className="mb-1 text-sm">
-        <Link href="/activity/uploads" className="text-blue-600 hover:underline">
+        <Link href="/activity/uploads" className="text-link hover:underline">
           Uploads
         </Link>
       </div>
@@ -193,7 +190,7 @@ export function UploadDetailPage({ id }: { id: string }) {
               <ul className="space-y-1 text-sm">
                 {layers.map((layer) => (
                   <li key={layer.id}>
-                    <Link href={`/layers/${layer.id}`} className="text-blue-600 hover:underline">
+                    <Link href={`/layers/${layer.id}`} className="text-link hover:underline">
                       {layer.title}
                     </Link>
                   </li>

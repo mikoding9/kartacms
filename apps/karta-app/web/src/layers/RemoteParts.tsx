@@ -16,7 +16,7 @@ export const PMTILES_NOTE =
   "Without the proxy, clients must read PMTiles themselves. Clients that cannot should use the proxy.";
 
 const INPUT =
-  "min-w-0 rounded-md border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900 " +
+  "min-w-0 rounded-md border border-gray-300 bg-surface px-2 py-1 text-sm text-gray-900 " +
   "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 disabled:bg-gray-50";
 
 /** The proxy switch with its one-sentence explanation each way. */
@@ -57,7 +57,7 @@ export function ProxyToggle({
           <span
             aria-hidden
             className={cx(
-              "absolute top-0.5 left-0.5 size-4 rounded-full bg-white shadow transition-transform",
+              "absolute top-0.5 left-0.5 size-4 rounded-full bg-surface shadow transition-transform",
               checked && "translate-x-4",
             )}
           />

@@ -136,7 +136,7 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
           <p className="mt-2 text-sm text-gray-600">{phase.message}</p>
           <button
             type="button"
-            className="mt-4 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="mt-4 rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm font-medium hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-blue-600"
             onClick={() => setAttempt((value) => value + 1)}
           >
             Try again
@@ -315,7 +315,7 @@ function ViewerMap({
           onClick={fitMap}
           aria-label="Fit the map"
           title="Fit the map"
-          className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center rounded bg-white text-gray-800 shadow-[0_0_0_2px_rgba(0,0,0,0.1)] hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+          className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center rounded bg-surface text-gray-800 shadow-[0_0_0_2px_rgba(0,0,0,0.1)] hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600"
         >
           <LuMaximize className="size-4" aria-hidden />
         </button>
@@ -323,7 +323,7 @@ function ViewerMap({
       {webglFailed && (
         <p
           role="alert"
-          className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-md bg-white p-3 text-center text-sm shadow"
+          className="absolute inset-x-4 bottom-8 z-10 mx-auto max-w-sm rounded-md bg-surface p-3 text-center text-sm shadow"
         >
           This browser cannot show maps (WebGL unavailable).
         </p>
@@ -351,7 +351,7 @@ function ViewerHeader({
   return (
     <header
       className={
-        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg bg-white/95 text-gray-900 shadow-md " +
+        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg bg-surface/95 text-gray-900 shadow-md " +
         (embed ? "px-3 py-2" : "p-4")
       }
     >

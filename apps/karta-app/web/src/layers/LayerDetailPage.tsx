@@ -108,7 +108,7 @@ export function LayerDetailPage({
       <EmptyState
         title="Layer not found"
         action={
-          <Link href="/layers" className="text-sm text-blue-600 hover:underline">
+          <Link href="/layers" className="text-sm text-link hover:underline">
             Back to layers
           </Link>
         }
@@ -208,7 +208,7 @@ function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdm
                 "inline-block border-b-2 px-1 pb-2 text-sm font-medium",
                 "focus-visible:outline-2 focus-visible:outline-blue-600",
                 item.value === current
-                  ? "border-blue-600 text-blue-700"
+                  ? "border-blue-600 text-link-strong"
                   : "border-transparent text-gray-600 hover:border-gray-300 hover:text-gray-900",
               )}
             >
@@ -226,7 +226,7 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const raster = isUploadedRaster(layer);
   return (
     <div>
-      <div className="mb-6 h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-white">
+      <div className="mb-6 h-[28rem] overflow-hidden rounded-lg border border-gray-200 bg-surface">
         <Suspense
           fallback={
             <div className="flex h-full items-center justify-center">
@@ -391,7 +391,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   return (
     <>
       <div className="mb-1 text-sm">
-        <Link href="/layers" className="text-blue-600 hover:underline">
+        <Link href="/layers" className="text-link hover:underline">
           Layers
         </Link>
       </div>
@@ -550,7 +550,7 @@ function LayerMapsNotice({ maps, failed }: { maps: MapRef[] | undefined; failed:
       <ul aria-label="Maps using this layer" className="mt-1 list-disc pl-5">
         {maps.map((map) => (
           <li key={map.id}>
-            <Link href={`/maps/${map.id}`} className="text-blue-600 hover:underline">
+            <Link href={`/maps/${map.id}`} className="text-link hover:underline">
               {map.title}
             </Link>
           </li>
@@ -887,7 +887,7 @@ function SourceSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <Row label="Original file">
             <a
               href={`/api/layers/${encodeURIComponent(layer.id)}/upload/download`}
-              className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+              className="inline-flex items-center gap-1 text-link hover:underline"
             >
               <LuDownload className="size-4" aria-hidden />
               Download original file
@@ -945,7 +945,7 @@ function UploadedFrom({ uploadId }: { uploadId: string | null }) {
   return (
     <>
       Uploaded file{" "}
-      <Link href={`/activity/uploads/${uploadId}`} className="text-blue-600 hover:underline">
+      <Link href={`/activity/uploads/${uploadId}`} className="text-link hover:underline">
         {data ? data.upload.filename : "(open the upload)"}
       </Link>
     </>

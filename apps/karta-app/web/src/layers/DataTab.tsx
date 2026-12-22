@@ -107,7 +107,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
         <Alert tone="info">Showing only the rows your role can read.</Alert>
       )}
 
-      <div className="h-72 overflow-hidden rounded-lg border border-gray-200 bg-white">
+      <div className="h-72 overflow-hidden rounded-lg border border-gray-200 bg-surface">
         <Suspense
           fallback={
             <div className="flex h-full items-center justify-center">
@@ -269,7 +269,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
             {isAdmin ? (
               <>
                 Rows have no id: pick a feature id column in{" "}
-                <Link href={`/layers/${layer.id}`} className="text-blue-600 hover:underline">
+                <Link href={`/layers/${layer.id}`} className="text-link hover:underline">
                   Settings
                 </Link>{" "}
                 to link to single features.

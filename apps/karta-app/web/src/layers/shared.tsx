@@ -29,7 +29,7 @@ export function Card({
   return (
     <section
       aria-labelledby={title ? headingId : undefined}
-      className={cx("rounded-lg border border-gray-200 bg-white p-5", className)}
+      className={cx("rounded-lg border border-gray-200 bg-surface p-5", className)}
     >
       {(title || actions) && (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -50,7 +50,7 @@ export function Card({
 }
 
 const CONTROL =
-  "w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-900 " +
+  "w-full rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm text-gray-900 " +
   "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 disabled:bg-gray-50";
 
 /** A labelled native `<select>` styled like the kit's text fields. */

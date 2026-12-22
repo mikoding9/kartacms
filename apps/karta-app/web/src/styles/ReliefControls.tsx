@@ -46,7 +46,7 @@ export function ReliefControls({
   return (
     <div className="space-y-4">
       {reliefIndex(spec) === -1 ? (
-        <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4">
+        <div className="space-y-2 rounded-lg border border-gray-200 bg-surface p-4">
           <p className="text-sm text-gray-700">This style has no colour relief.</p>
           <Button disabled={disabled} onClick={() => onChange(addRelief(spec, context))}>
             Add colour relief
@@ -96,7 +96,7 @@ function ReliefSection({
   return (
     <fieldset
       disabled={disabled}
-      className="min-w-0 space-y-4 rounded-lg border border-gray-200 bg-white p-4"
+      className="min-w-0 space-y-4 rounded-lg border border-gray-200 bg-surface p-4"
     >
       <legend className="sr-only">Colour relief</legend>
       <h3 className="text-sm font-semibold text-gray-900">Colour relief</h3>
@@ -114,7 +114,7 @@ function ReliefSection({
                 set({ stops: presetStops(preset.colors, model.mode, context.min, context.max) });
               }
             }}
-            className="w-56 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm"
+            className="w-56 rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm"
           >
             <option value="">Apply a ramp…</option>
             {RAMP_PRESETS.map((preset) => (
@@ -124,7 +124,7 @@ function ReliefSection({
             ))}
           </select>
         </div>
-        <fieldset className="inline-flex rounded-md border border-gray-300 bg-white p-0.5">
+        <fieldset className="inline-flex rounded-md border border-gray-300 bg-surface p-0.5">
           <legend className="sr-only">Colouring</legend>
           {(
             [
@@ -160,7 +160,7 @@ function ReliefSection({
             onChange={(event) =>
               onChange(setReliefResampling(spec, event.target.value as "linear" | "nearest"))
             }
-            className="w-44 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm"
+            className="w-44 rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm"
           >
             <option value="nearest">Sharp (nearest)</option>
             <option value="linear">Smooth (linear)</option>
@@ -313,7 +313,7 @@ function NumberInput({
         }
       }}
       className={
-        "w-32 rounded-md border bg-white px-2 py-1.5 font-mono text-sm tabular-nums " +
+        "w-32 rounded-md border bg-surface px-2 py-1.5 font-mono text-sm tabular-nums " +
         (invalid ? "border-red-500" : "border-gray-300")
       }
     />
@@ -352,7 +352,7 @@ function HillshadeSection({
   return (
     <fieldset
       disabled={disabled}
-      className="min-w-0 space-y-4 rounded-lg border border-gray-200 bg-white p-4"
+      className="min-w-0 space-y-4 rounded-lg border border-gray-200 bg-surface p-4"
     >
       <legend className="sr-only">Hillshade</legend>
       <label className="flex items-center gap-2 text-sm font-semibold text-gray-900">

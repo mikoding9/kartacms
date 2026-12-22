@@ -75,7 +75,7 @@ export function ExportDialog({
     <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 flex max-h-[calc(100vh-2rem)] w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg bg-white shadow-xl">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 flex max-h-[calc(100vh-2rem)] w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg bg-surface shadow-xl">
           <div className="border-b border-gray-200 px-5 py-4">
             <Dialog.Title className="text-base font-semibold text-gray-900">
               Export “{layer.title}”
@@ -363,14 +363,14 @@ function ExportForm({
           <div className="mb-2 flex gap-2 text-xs">
             <button
               type="button"
-              className="text-blue-600 hover:underline"
+              className="text-link hover:underline"
               onClick={() => setChosen(attributes)}
             >
               All
             </button>
             <button
               type="button"
-              className="text-blue-600 hover:underline"
+              className="text-link hover:underline"
               onClick={() => setChosen(attributes.filter((name) => name === featureId))}
             >
               None
@@ -459,7 +459,7 @@ function FilterRows({
                 aria-label="Attribute"
                 value={name}
                 onChange={(event) => rename(name, event.target.value)}
-                className="rounded border border-gray-300 bg-white px-2 py-1 text-xs"
+                className="rounded border border-gray-300 bg-surface px-2 py-1 text-xs"
               >
                 {[attribute, ...unused].map((a) => (
                   <option key={a.name} value={a.name}>

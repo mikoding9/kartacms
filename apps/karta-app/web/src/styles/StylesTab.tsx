@@ -198,7 +198,7 @@ export function StylesTab({
           <EmptyState
             title="Style not found"
             action={
-              <Link href={base} className="text-sm text-blue-600 hover:underline">
+              <Link href={base} className="text-sm text-link hover:underline">
                 Show the default style
               </Link>
             }
