@@ -1199,3 +1199,15 @@ Reason: superseded steps (a function rewritten twice, an Editor role renamed, co
 - **Map overlays stay blue and orange:** drawing tools `#1463FF`, the feature highlight `#FF7A1A`. They are no longer brand colours, so they are named `map-draw` and `map-highlight` (`MAP_DRAW`, `MAP_HIGHLIGHT` in `brand/colors.ts`); the brand's browns and greens disappear on most basemaps.
 
 Reason: the brand was redesigned. Naming the scales by role makes this the last rebrand that touches every screen; the four choices fix contrast problems the new colours would otherwise bring.
+
+## Decisions from the Base UI pass
+
+<a id="d-140"></a>
+**D-140. Where Base UI has a component, the admin panel and the public catalogue use it, through wrappers in `web/src/ui/`, rather than a native element or a hand-built one. Extends [D-041](#d-041).**
+- **Covered:** Select, Combobox, Checkbox, RadioGroup and Radio, Switch, Slider, NumberField, Toggle and ToggleGroup, Fieldset, Collapsible (was `<details>`), Tooltip (on icon-only buttons, through `IconButton`), Input and Field, Button, AlertDialog (confirmations, which ask, so they are `alertdialog`), Dialog, Toast (one global manager, so `showToast` works outside React), Progress.
+- **Long lists:** a Select with more than 15 options becomes a searchable Combobox. An option whose value is the empty string (Any, Default) works: Base UI reads `""` as no value, so the wrapper maps it to an internal value.
+- **Kept native, on purpose:** `<form>`, because Base UI Form refuses to submit while a field is marked invalid, and our fields show server errors that the user fixes and resubmits; file inputs and the colour picker, which Base UI does not have; tabs that are page links; `title` on truncated text, where a tooltip would not be reachable by keyboard.
+- **The map viewer stays native:** it is embedded on other sites, and its few controls (a layer checkbox, tool buttons) don't justify adding Base UI to every embed.
+- **Styling:** screens pick a wrapper and a variant and never style Base UI parts, so light and dark come from the theme alone.
+
+Reason: one set of accessible, consistently styled controls, themed once, instead of native elements that look different on every browser and hand-built ones that each get keyboard and ARIA details slightly differently.
