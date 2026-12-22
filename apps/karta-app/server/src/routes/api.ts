@@ -89,6 +89,8 @@ export interface ApiDeps {
   now?: (() => Date) | undefined;
   /** Email is on (D-120): health says so, and forgot password works. Off by default. */
   email?: boolean | undefined;
+  /** Single sign-on (D-137): health names the provider for the sign-in button. */
+  sso?: { name: string } | undefined;
   /**
    * Rate limits on sign-in, the auth endpoints and forgot password (D-121).
    * main.ts always passes them; tests that sign in often leave them out.
@@ -113,7 +115,9 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.onError(apiErrorResponse);
 
   // Open routes, registered before the guards.
-  api.get("/health", (c) => c.json({ status: "ok", version: VERSION, email: deps.email === true }));
+  api.get("/health", (c) =>
+    c.json({ status: "ok", version: VERSION, email: deps.email === true, sso: deps.sso ?? null }),
+  );
   // The admin API's OpenAPI document is public (D-108).
   api.get("/openapi.json", (c) => c.json(groupDocument(API_GROUP, deps.publicAppUrl)));
   // better-auth's own limiter is off; this one keys on the address rule of D-121.

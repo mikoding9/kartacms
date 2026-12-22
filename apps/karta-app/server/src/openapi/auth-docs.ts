@@ -65,6 +65,33 @@ export const authDocs: RouteDoc[] = [
   },
   {
     method: "post",
+    path: "/auth/sign-in/social",
+    operationId: "signInSso",
+    tag: "Authentication",
+    summary: "Sign in with single sign-on",
+    description:
+      "Starts a sign-in through the operator's OpenID Connect provider (D-137), when `GET /api/health` names one in `sso`. Send the browser to the `url` answered; the provider sends it back to `/api/auth/callback/oidc`, which sets the session cookie and redirects to `callbackURL`, or to `errorCallbackURL` with `?error=`: `signup_disabled` (no Karta user, and accounts just in time are off), `account_not_linked` (the provider did not vouch for the email), `unable_to_create_session` (the user is disabled, or the provider's groups give no role), `unable_to_create_user` (no role for a new user). Rate-limited with sign-in.",
+    auth: "public",
+    body: z.object({
+      provider: z.literal("oidc"),
+      callbackURL: z.string().optional().meta({ description: "A path of this app; default /." }),
+      errorCallbackURL: z.string().optional(),
+    }),
+    bodyExamples: {
+      "Single sign-on": { provider: "oidc", callbackURL: "/", errorCallbackURL: "/login" },
+    },
+    responses: {
+      200: {
+        description:
+          "Where to send the browser; the response sets the cookie that carries the state.",
+        schema: z.object({ url: z.url(), redirect: z.boolean() }).catchall(z.unknown()),
+      },
+    },
+    errors: [{ status: 404, code: "PROVIDER_NOT_FOUND", when: "Single sign-on is off." }],
+    errorBody: AuthError,
+  },
+  {
+    method: "post",
     path: "/auth/sign-out",
     operationId: "signOut",
     tag: "Authentication",

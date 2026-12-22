@@ -399,8 +399,17 @@ better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside
 - Install seeds two roles into an empty table: Admin (`is_admin`) and Editor.
 - kartaCMS signs tile tokens itself: HS256 JWTs with audience `karta-tiles`, carrying user, role, an admin flag, an optional list of layer ids and, for a map token, the map id. A map token is never an admin token. better-auth's JWT plugin keeps its keys in the database, which the tile path must not read.
 - The token-signing secret (`KARTA_TILE_TOKEN_SECRET`) is one env value shared by all replicas. A second, previous value (`KARTA_TILE_TOKEN_PREVIOUS_SECRET`) is accepted for verification only, so the secret can be rotated without invalidating live tokens. Lifetime: `KARTA_TILE_TOKEN_TTL_SECONDS`, 300 by default.
-- OAuth/OIDC login comes after version 1, as another way to obtain a session.
+- Sign-in through one OpenID Connect provider (D-137) is another way to obtain the same session; see Single sign-on below.
 - Session cookies set the `Secure` flag only when the public app URL is HTTPS.
+
+### Single sign-on (D-137)
+
+- One OpenID Connect provider, from `KARTA_OIDC_*` only (`src/config.ts`, `src/auth/oidc.ts`): better-auth's generic OAuth plugin, provider id `oidc`, discovery from `<issuer>/.well-known/openid-configuration`, authorization code with PKCE, the ID token verified against the provider's JWKS, issuer and audience. Redirect URI: `<app>/api/auth/callback/oidc`.
+- `GET /api/health` names it in `sso: {name}` (null when off); the sign-in page shows "Sign in with <name>" above the password form, which always stays. `POST /api/auth/sign-in/social` (`provider: "oidc"`) answers the provider's URL and is rate-limited with sign-in. A refused sign-in comes back to `/login?error=` with `signup_disabled`, `account_not_linked`, `unable_to_create_session` or `unable_to_create_user`.
+- Linking: the first sign-in finds the user by email and adds an `oidc` account (its subject) when the provider says `email_verified`, or with `KARTA_OIDC_TRUST_EMAIL=true`. Later sign-ins find the account by subject.
+- Just in time (`KARTA_OIDC_CREATE_USERS`, off): better-auth's `user.create.before` hook, which only these users pass through (Karta inserts every other user itself), gives the mapped role or `KARTA_OIDC_DEFAULT_ROLE`; a default role that is an admin role is refused.
+- Groups to roles (`KARTA_OIDC_ROLE_CLAIM`, `KARTA_OIDC_ROLE_MAP`): `mapProfileToUser` reads the claim once per sign-in and keeps the result for that sign-in's hooks (in memory, by email, 2 minutes). `session.create.before` then sets the role, in a transaction with the catalog NOTIFY, unless it would demote the last active admin (logged, role kept). No mapped group: the default role, or no session. Password sign-ins don't touch roles.
+- A disabled user is refused before anything else. Signing out ends Karta's session, not the provider's.
 
 ## Diagram: components
 

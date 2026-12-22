@@ -96,6 +96,12 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Keywords on layers and maps, and a contact on layers. Thumbnails are captured in the browser when a map is saved, or from Layer detail, and served on `/pub/thumbnails/{id}` while the item is public; `cleanup` removes those nothing points at.
 - The served pages carry titles, descriptions and link-preview tags; `robots.txt` and `sitemap.xml` follow the catalogue setting.
 
+**Milestone 22d: single sign-on with OpenID Connect** (D-137)
+- With `KARTA_OIDC_ISSUER`, `KARTA_OIDC_CLIENT_ID` and `KARTA_OIDC_CLIENT_SECRET`, the sign-in page offers "Sign in with <provider>" beside the password form. Authorization code with PKCE, the ID token verified against the provider's keys.
+- Existing users are linked by an email the provider verified (or that the operator trusts). Accounts just in time are off by default; on, they get a default role that is never an admin role.
+- Optional groups-to-roles mapping, re-read at every sign-in through the provider; it never demotes the last active admin.
+- An integration test signs in through a stand-in provider: linking, refusals, accounts just in time and role mapping.
+
 **Milestone 22c: viewer search, measure and PNG** (D-134 to D-136)
 - An admin marks a layer's text attributes searchable (Features settings). The shared map viewer's search box finds features of a map's searchable layers, through the map and under the reader's access, row rules included, and opens the found feature's popup.
 - With `KARTA_GEOCODER_URL` set (Nominatim, Photon or Pelias, answering GeoJSON), the same box finds places. karta-app calls the geocoder itself, through its outbound guard. Unset, the default, there is no place search.
@@ -196,6 +202,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Security hardening
 
 - No Content Security Policy on the app site; MapLibre needs workers and `blob:` URLs, which a policy must allow. [`deploy/caddy/Caddyfile:36`; `docs/architecture/05-deployment.md:45`; `SECURITY.md`]
+- Single sign-on (D-137): one provider; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends (disable them in Karta to end it at once). Users who also have a password can still use it.
 - Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. [D-044]
@@ -210,6 +217,6 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ## Out of scope for version 1
 
-- Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": geometry editing in the browser, writing to user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, OAuth/OIDC login, SLD import and export.
+- Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": geometry editing in the browser, writing to user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is in (D-137); more providers and a settings UI for them are not.
 - The [roadmap](roadmap.md)'s "After version 1" and "Far future, not planned" sections.
 - Deferred in the decision log: the `write` permission action ([D-051](decisions/decision-log.md#d-051)), CQL2 filtering ([D-088](decisions/decision-log.md#d-088)), client SDKs ([D-110](decisions/decision-log.md#d-110)).

@@ -282,4 +282,95 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...base, KARTA_TRUST_PROXY: "true" }).trustProxy).toBe(true);
     expect(() => loadConfig({ ...base, KARTA_TRUST_PROXY: "yes" })).toThrow(/KARTA_TRUST_PROXY/);
   });
+
+  describe("single sign-on (D-137)", () => {
+    const sso = {
+      KARTA_OIDC_ISSUER: "https://login.example.org/realms/main/",
+      KARTA_OIDC_CLIENT_ID: "karta",
+      KARTA_OIDC_CLIENT_SECRET: "s3cret",
+    };
+
+    it("is off unless issuer, client id and secret are all set", () => {
+      expect(loadConfig(base).oidc).toBeUndefined();
+      expect(loadConfig({ ...base, KARTA_OIDC_ISSUER: "", KARTA_OIDC_CLIENT_ID: "" }).oidc).toBe(
+        undefined,
+      );
+      expect(() =>
+        loadConfig({
+          ...base,
+          KARTA_OIDC_ISSUER: sso.KARTA_OIDC_ISSUER,
+          KARTA_OIDC_CLIENT_ID: "k",
+        }),
+      ).toThrow(/together, or none/);
+    });
+
+    it("has safe defaults", () => {
+      expect(loadConfig({ ...base, ...sso }).oidc).toEqual({
+        issuer: "https://login.example.org/realms/main",
+        clientId: "karta",
+        clientSecret: "s3cret",
+        name: "single sign-on",
+        scopes: ["openid", "email", "profile"],
+        trustEmail: false,
+        createUsers: false,
+        defaultRole: undefined,
+        roleMapping: undefined,
+      });
+    });
+
+    it("reads the options", () => {
+      const oidc = loadConfig({
+        ...base,
+        ...sso,
+        KARTA_OIDC_NAME: " Keycloak ",
+        KARTA_OIDC_SCOPES: "openid email profile groups",
+        KARTA_OIDC_TRUST_EMAIL: "true",
+        KARTA_OIDC_CREATE_USERS: "true",
+        KARTA_OIDC_DEFAULT_ROLE: "Viewer",
+        KARTA_OIDC_ROLE_CLAIM: "realm_access.roles",
+        KARTA_OIDC_ROLE_MAP: '{"gis-admins":"Admin","gis-team":" Editor "}',
+      }).oidc;
+      expect(oidc).toMatchObject({
+        name: "Keycloak",
+        scopes: ["openid", "email", "profile", "groups"],
+        trustEmail: true,
+        createUsers: true,
+        defaultRole: "Viewer",
+        roleMapping: {
+          claim: "realm_access.roles",
+          map: [
+            ["gis-admins", "Admin"],
+            ["gis-team", "Editor"],
+          ],
+        },
+      });
+    });
+
+    it("refuses inconsistent or malformed options", () => {
+      const bad: [Record<string, string>, RegExp][] = [
+        [{ KARTA_OIDC_ISSUER: "login.example.org" }, /KARTA_OIDC_ISSUER/],
+        [{ KARTA_OIDC_SCOPES: "email profile" }, /must include "openid"/],
+        [{ KARTA_OIDC_CREATE_USERS: "true" }, /KARTA_OIDC_DEFAULT_ROLE or KARTA_OIDC_ROLE_MAP/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "groups" }, /set both KARTA_OIDC_ROLE_CLAIM/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "a b", KARTA_OIDC_ROLE_MAP: '{"x":"Viewer"}' }, /dotted path/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: "[]" }, /JSON object/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: "{}" }, /at least one group/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: '{"x":1}' }, /role name/],
+      ];
+      for (const [env, message] of bad) {
+        expect(() => loadConfig({ ...base, ...sso, ...env })).toThrow(message);
+      }
+    });
+
+    it("never quotes the client secret in an error", () => {
+      let message = "";
+      try {
+        loadConfig({ ...base, ...sso, KARTA_OIDC_ISSUER: "not a url" });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/KARTA_OIDC_ISSUER/);
+      expect(message).not.toContain("s3cret");
+    });
+  });
 });

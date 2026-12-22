@@ -248,7 +248,7 @@ Reason: rule 2 means no extra database round trip per tile request for auth or c
 - The first admin is created at first start from two env variables (email and password), and only if no user exists.
 - better-auth's tables (users, sessions and the others it needs) live in the `karta` schema. Roles and permissions stay kartaCMS tables. One role per user.
 - Tile tokens follow [D-044](#d-044). better-auth's JWT and API-key plugins are used if they fit that design; otherwise kartaCMS signs tokens itself. No session lookup on the tile path.
-- OAuth/OIDC stays out of version 1.
+- OAuth/OIDC stays out of version 1. Lifted by [D-137](#d-137): one OpenID Connect provider, from the environment.
 
 Reason: login, sessions and password storage are well solved and are not where kartaCMS adds value. better-auth runs inside `karta-app` with no outside service, and its Drizzle adapter fits [D-039](#d-039).
 
@@ -1159,4 +1159,17 @@ Reason: places help readers find their way, but a default third-party geocoder w
 - **PNG:** "Download PNG" saves the current view from MapLibre's canvas, with the map's title and the attribution drawn on it. Nothing is rendered on the server, so D-033 holds.
 
 Reason: both are expected of a web map viewer and need no server: the browser already has the geometry and the pixels.
+
+## Decisions from the Milestone 22d plan
+
+<a id="d-137"></a>
+**D-137. An operator can add sign-in with one OpenID Connect provider; it is another way to get the same session. Lifts "OAuth/OIDC stays out of version 1" from [D-045](#d-045).**
+- **What it is:** better-auth's generic OAuth plugin, provider id `oidc`, configured only from the environment: `KARTA_OIDC_ISSUER` (its discovery document), `KARTA_OIDC_CLIENT_ID`, `KARTA_OIDC_CLIENT_SECRET`, and optionally `KARTA_OIDC_NAME` for the button and `KARTA_OIDC_SCOPES`. Authorization code flow with PKCE; the ID token is verified against the provider's keys, with a nonce. The redirect URI is `<app>/api/auth/callback/oidc`. Unset, nothing changes.
+- **The same session afterwards:** a cookie session for `/api`, exactly like a password sign-in. The tile path, tokens and keys don't change (D-044). Signing out ends Karta's session only, not the provider's.
+- **Password sign-in stays** for everyone who has a password, the first admin included, so a broken provider never locks the operator out.
+- **Existing users are linked by email** on their first sign-in with the provider, when the provider says the email is verified (`email_verified`). An admin entered the local address, so it counts as attested. Providers that send no such claim (Entra ID) need `KARTA_OIDC_TRUST_EMAIL=true`, which the operator sets only for a provider whose emails are its own. A disabled user still can't start a session.
+- **Accounts just in time: off by default** (`KARTA_OIDC_CREATE_USERS`). Off, someone with no Karta user is refused. On, a new user gets the role named by `KARTA_OIDC_DEFAULT_ROLE`, which must not be an admin role, or the role their groups map to.
+- **Groups to roles, optional, re-read at every sign-in:** `KARTA_OIDC_ROLE_CLAIM` names the claim (a dotted path, such as `groups` or `realm_access.roles`), and `KARTA_OIDC_ROLE_MAP` is a JSON object from group to Karta role name, first match winning. With it set, the provider owns the role of everyone who signs in with it: a user with no mapped group gets the default role, or is refused without one. A mapping may name an admin role, because the operator wrote it. The last active admin is never demoted by a sign-in; the change is logged instead. Roles set by hand stay for users who sign in with a password.
+
+Reason: organisations want their existing accounts, and removing someone from the directory should end their access. One provider from the environment covers that without a settings UI holding secrets. The defaults change nothing until the operator opts in, and keeping passwords means the IdP is never a single point of failure for the operator.
 

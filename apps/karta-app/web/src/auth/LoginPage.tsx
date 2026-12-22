@@ -2,7 +2,7 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { Redirect, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import { useEmailEnabled } from "../api/health.ts";
+import { useEmailEnabled, useSso } from "../api/health.ts";
 import { Logo } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
@@ -25,6 +25,25 @@ export function signInErrorMessage(error: unknown): string {
     return "The email or password is incorrect.";
   }
   return "Signing in failed. Please try again.";
+}
+
+/**
+ * A human message for a single sign-on that came back refused (D-137): the
+ * callback redirects to /login with `?error=`.
+ */
+export function ssoErrorMessage(code: string): string {
+  switch (code) {
+    case "signup_disabled":
+      return `You have no ${APP_NAME} account yet. Ask an administrator to invite you with the email address you use there.`;
+    case "account_not_linked":
+      return "Your sign-in service did not confirm your email address, so it cannot be matched to your account. Ask an administrator.";
+    case "unable_to_create_session":
+      return "This account is disabled, or your groups give it no role. Ask an administrator.";
+    case "unable_to_create_user":
+      return "No role is set for new accounts. Ask an administrator.";
+    default:
+      return "Single sign-on failed. Please try again.";
+  }
 }
 
 /** What the forgot-password form always says after the server accepted it (D-120). */
@@ -52,6 +71,8 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const emailEnabled = useEmailEnabled() === true;
+  const sso = useSso();
+  const ssoError = params.get("error");
   const [forgot, setForgot] = useState(false);
 
   // Signed in already, or just now: go where the user was heading.
@@ -91,6 +112,17 @@ export function LoginPage() {
                 <Alert tone="success">Your password is set. Sign in with it.</Alert>
               )}
               {error && <Alert>{error}</Alert>}
+              {ssoError && !error && <Alert>{ssoErrorMessage(ssoError)}</Alert>}
+              {sso && (
+                <>
+                  <SsoButton name={sso.name} next={next} onError={setError} />
+                  <div className="flex items-center gap-3 text-xs text-gray-500">
+                    <span className="h-px flex-1 bg-gray-200" />
+                    or with a password
+                    <span className="h-px flex-1 bg-gray-200" />
+                  </div>
+                </>
+              )}
               <TextField
                 label="Email"
                 name="email"
@@ -139,6 +171,45 @@ export function LoginPage() {
         </p>
       </div>
     </main>
+  );
+}
+
+/**
+ * Starts single sign-on (D-137): the server answers the provider's URL, and the
+ * provider sends the browser back to `next`, or to this page with `?error=`.
+ */
+function SsoButton({
+  name,
+  next,
+  onError,
+}: {
+  name: string;
+  next: string;
+  onError: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setBusy(true);
+    try {
+      const back = next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
+      const { url } = await api<{ url: string }>("/api/auth/sign-in/social", {
+        method: "POST",
+        body: { provider: "oidc", callbackURL: next, errorCallbackURL: back },
+      });
+      window.location.assign(url);
+    } catch (caught) {
+      onError(
+        caught instanceof ApiError && caught.status === 429
+          ? "Too many sign-in attempts. Wait a minute and try again."
+          : "Single sign-on is not available right now. Try again, or sign in with a password.",
+      );
+      setBusy(false);
+    }
+  };
+  return (
+    <Button type="button" busy={busy} onClick={start}>
+      Sign in with {name}
+    </Button>
   );
 }
 

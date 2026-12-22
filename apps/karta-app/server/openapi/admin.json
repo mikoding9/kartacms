@@ -585,6 +585,88 @@
         "security": []
       }
     },
+    "/auth/sign-in/social": {
+      "post": {
+        "operationId": "signInSso",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Sign in with single sign-on",
+        "description": "Starts a sign-in through the operator's OpenID Connect provider (D-137), when `GET /api/health` names one in `sso`. Send the browser to the `url` answered; the provider sends it back to `/api/auth/callback/oidc`, which sets the session cookie and redirects to `callbackURL`, or to `errorCallbackURL` with `?error=`: `signup_disabled` (no Karta user, and accounts just in time are off), `account_not_linked` (the provider did not vouch for the email), `unable_to_create_session` (the user is disabled, or the provider's groups give no role), `unable_to_create_user` (no role for a new user). Rate-limited with sign-in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "const": "oidc"
+                  },
+                  "callbackURL": {
+                    "description": "A path of this app; default /.",
+                    "type": "string"
+                  },
+                  "errorCallbackURL": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider"
+                ]
+              },
+              "examples": {
+                "Single sign-on": {
+                  "value": {
+                    "provider": "oidc",
+                    "callbackURL": "/",
+                    "errorCallbackURL": "/login"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where to send the browser; the response sets the cookie that carries the state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "redirect": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "redirect"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`PROVIDER_NOT_FOUND`: Single sign-on is off.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthError"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/auth/sign-out": {
       "post": {
         "operationId": "signOut",
@@ -1781,7 +1863,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\".",
+        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137).",
         "responses": {
           "200": {
             "description": "The server is up.",
@@ -1799,12 +1881,32 @@
                     },
                     "email": {
                       "type": "boolean"
+                    },
+                    "sso": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Sign-in through this provider: POST /api/auth/sign-in/social with provider `oidc`."
                     }
                   },
                   "required": [
                     "status",
                     "version",
-                    "email"
+                    "email",
+                    "sso"
                   ]
                 }
               }

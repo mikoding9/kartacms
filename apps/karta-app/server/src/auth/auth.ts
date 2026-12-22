@@ -1,8 +1,10 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { eq } from "drizzle-orm";
+import type { OidcSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { createSignInClaims, oidcHooks, oidcPlugin } from "./oidc.js";
 
 export interface AuthOptions {
   db: Db;
@@ -10,6 +12,9 @@ export interface AuthOptions {
   secret: string;
   /** The public app URL: cookies are Secure only when it is HTTPS. */
   publicAppUrl: string;
+  /** Sign-in with one OpenID Connect provider (D-137); undefined: off. */
+  oidc?: OidcSettings | undefined;
+  log?: ((message: string) => void) | undefined;
 }
 
 /** Minimum password length for every account, including the first admin. */
@@ -19,9 +24,14 @@ export const MIN_PASSWORD_LENGTH = 12;
  * Self-hosted auth with better-auth (D-045): email and password, database
  * sessions, tables in the karta schema. Sign-up is disabled: the first admin
  * comes from the environment, and later users are created by admins.
- * Sessions are for /api only; they never go on the tile path (D-044).
+ * Sessions are for /api only; they never go on the tile path (D-044). With
+ * `oidc`, one OpenID Connect provider is another way to the same session (D-137).
  */
-export function createAuth({ db, secret, publicAppUrl }: AuthOptions) {
+export function createAuth({ db, secret, publicAppUrl, oidc, log }: AuthOptions) {
+  const claims = createSignInClaims();
+  const sso = oidc
+    ? oidcHooks(oidc, claims, db, log ?? ((m) => console.warn(`[karta-app] ${m}`)))
+    : undefined;
   return betterAuth({
     appName: "kartaCMS",
     baseURL: publicAppUrl,
@@ -46,10 +56,22 @@ export function createAuth({ db, secret, publicAppUrl }: AuthOptions) {
       disableSignUp: true,
       minPasswordLength: MIN_PASSWORD_LENGTH,
     },
+    plugins: oidc ? [oidcPlugin(oidc, claims)] : [],
+    account: {
+      accountLinking: {
+        // An existing user is linked on their first sign-in through the provider
+        // when it vouches for the email (D-137). The local address was entered
+        // by an admin, so it need not be verified here.
+        enabled: true,
+        requireLocalEmailVerified: false,
+      },
+    },
     user: {
       additionalFields: {
-        // One role per user (D-032); set by kartaCMS, never by the client.
-        roleId: { type: "string", required: true, input: false },
+        // One role per user (D-032); set by kartaCMS, never by the client. The
+        // column is NOT NULL; better-auth must not insist on it before the
+        // just-in-time hook of single sign-on gives it (D-137).
+        roleId: { type: "string", required: false, input: false },
         status: { type: "string", required: false, defaultValue: "active", input: false },
       },
     },
@@ -58,6 +80,9 @@ export function createAuth({ db, secret, publicAppUrl }: AuthOptions) {
       useSecureCookies: publicAppUrl.startsWith("https://"),
     },
     databaseHooks: {
+      // Only just-in-time users of single sign-on come through better-auth:
+      // Karta inserts every other user itself.
+      ...(sso ? { user: { create: { before: (user) => sso.beforeUserCreate(user) } } } : {}),
       session: {
         create: {
           // A disabled user cannot start a session.
@@ -66,7 +91,8 @@ export function createAuth({ db, secret, publicAppUrl }: AuthOptions) {
               .select({ status: schema.users.status })
               .from(schema.users)
               .where(eq(schema.users.id, session.userId));
-            return user?.status === "active";
+            if (user?.status !== "active") return false;
+            return sso ? sso.beforeSession(session.userId) : true;
           },
         },
       },

@@ -169,3 +169,54 @@ describe("safeNextPath", () => {
     expect(safeNextPath("/login?next=/x")).toBe("/");
   });
 });
+
+describe("LoginPage, single sign-on (D-137)", () => {
+  const health = (sso: { name: string } | null) => ({
+    body: { status: "ok", version: "0.1.0", email: false, sso },
+  });
+
+  it("offers no single sign-on when the server has none", async () => {
+    stubFetch({ "GET /api/me": { status: 401, body: {} }, "GET /api/health": health(null) });
+    renderAt("/login", app);
+    expect(await screen.findByText(/Ask an admin for a reset link/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Sign in with/ })).not.toBeInTheDocument();
+  });
+
+  it("starts single sign-on and keeps where the user was heading", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    const { calls } = stubFetch({
+      "GET /api/me": { status: 401, body: {} },
+      "GET /api/health": health({ name: "Keycloak" }),
+      "POST /api/auth/sign-in/social": {
+        status: 200,
+        body: { url: "https://idp.example.org/authorize?x=1", redirect: true },
+      },
+    });
+    renderAt("/login?next=%2Fmaps", app);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in with Keycloak" }));
+    const post = calls.find((call) => call.path === "/api/auth/sign-in/social");
+    expect(post?.body).toEqual({
+      provider: "oidc",
+      callbackURL: "/maps",
+      errorCallbackURL: "/login?next=%2Fmaps",
+    });
+    expect(assign).toHaveBeenCalledWith("https://idp.example.org/authorize?x=1");
+    // The password form stays.
+    expect(screen.getByLabelText("Password")).toBeVisible();
+  });
+
+  it.each([
+    ["signup_disabled", /no Karta account yet/],
+    ["account_not_linked", /did not confirm your email/],
+    ["unable_to_create_session", /disabled, or your groups give it no role/],
+    ["something_else", /Single sign-on failed/],
+  ])("explains a refused sign-in (%s)", async (code, message) => {
+    stubFetch({
+      "GET /api/me": { status: 401, body: {} },
+      "GET /api/health": health({ name: "Keycloak" }),
+    });
+    renderAt(`/login?error=${code}`, app);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+});
