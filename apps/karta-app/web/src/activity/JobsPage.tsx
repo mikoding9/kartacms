@@ -40,10 +40,7 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
           {jobs.map((job) => (
             <tr key={job.id} className="hover:bg-neutral-50">
               <td className="px-4 py-2.5">
-                <Link
-                  href={`/activity/jobs/${job.id}`}
-                  className="font-medium text-link hover:underline"
-                >
+                <Link href={`/jobs/${job.id}`} className="font-medium text-link hover:underline">
                   {jobTypeLabel(job.type)}
                 </Link>
               </td>
@@ -68,7 +65,7 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
 }
 
 /**
- * Activity › Jobs: background work, newest first; refreshes while any job is queued or running.
+ * Jobs (/jobs, admins, D-141): background work, newest first; refreshes while any job is queued or running.
  * Maintenance jobs (tile-cache purges, cleanups) are hidden unless asked for (D-076, D-081).
  */
 export function JobsPage() {

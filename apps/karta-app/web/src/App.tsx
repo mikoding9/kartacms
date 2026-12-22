@@ -16,6 +16,7 @@ import { InvitePage } from "./auth/InvitePage.tsx";
 import { LoginPage } from "./auth/LoginPage.tsx";
 import { RequireSession } from "./auth/RequireSession.tsx";
 import { MyExportsPage } from "./exports/MyExportsPage.tsx";
+import { FilesIndex } from "./files/FilesTabs.tsx";
 import { AddLayerPage } from "./layers/AddLayerPage.tsx";
 import { LayerDetailPage } from "./layers/LayerDetailPage.tsx";
 import { LayersPage } from "./layers/LayersPage.tsx";
@@ -100,24 +101,24 @@ export function App() {
                     <FontsPage />
                   </AdminOnly>
                 </Route>
-                <Route path="/activity/jobs">
+                <Route path="/jobs">
                   <AdminOnly>
                     <JobsPage />
                   </AdminOnly>
                 </Route>
-                <Route path="/activity/jobs/:id">
+                <Route path="/jobs/:id">
                   {(params) => (
                     <AdminOnly>
                       <JobDetailPage id={params.id} />
                     </AdminOnly>
                   )}
                 </Route>
-                <Route path="/activity/uploads">
+                <Route path="/files/uploads">
                   <AdminOnly>
                     <UploadsPage />
                   </AdminOnly>
                 </Route>
-                <Route path="/activity/uploads/:id">
+                <Route path="/files/uploads/:id">
                   {(params) => (
                     <AdminOnly>
                       <UploadDetailPage id={params.id} />
@@ -141,10 +142,11 @@ export function App() {
                     </AdminOnly>
                   )}
                 </Route>
-                <Route path="/exports" component={MyExportsPage} />
+                <Route path="/files" component={FilesIndex} />
+                <Route path="/files/exports" component={MyExportsPage} />
                 <Route path="/access/api-keys" component={ApiKeysPage} />
                 <Route path="/account" component={AccountPage} />
-                <Route path="/settings/basemaps">
+                <Route path="/assets/basemaps">
                   <AdminOnly>
                     <BasemapsPage />
                   </AdminOnly>

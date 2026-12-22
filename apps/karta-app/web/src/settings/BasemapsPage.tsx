@@ -1,5 +1,5 @@
 /**
- * Settings › Basemaps (D-070): the basemaps with the default marked. Admins
+ * Assets › Basemaps (/assets/basemaps, D-070, D-141): the basemaps with the default marked. Admins
  * add and edit them (with a Check of the URL first), make one the default and
  * delete the others. A key in a URL is public, and the form says so.
  */

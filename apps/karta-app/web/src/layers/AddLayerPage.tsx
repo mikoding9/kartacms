@@ -84,7 +84,7 @@ export function analyseSource(source: SourceTable): Analysis {
 /** Add a layer (docs/architecture/07-admin-panel.md, "Layers"). */
 export function AddLayerPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
-  // ?source=upload opens the upload directly (e.g. from Activity › Uploads).
+  // ?source=upload opens the upload directly (e.g. from Files › Uploads).
   const wanted = new URLSearchParams(useSearch()).get("source");
   const [source, setSource] = useState<"postgis" | "upload" | "remote">(
     isAdmin && (wanted === "upload" || wanted === "remote") ? wanted : "postgis",

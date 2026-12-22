@@ -112,7 +112,7 @@ function FileLine({ file, withSize = false }: { file: LayerFile; withSize?: bool
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
       <span className="min-w-0 break-all">
         {file.uploadId ? (
-          <Link href={`/activity/uploads/${file.uploadId}`} className="text-link hover:underline">
+          <Link href={`/files/uploads/${file.uploadId}`} className="text-link hover:underline">
             {name}
           </Link>
         ) : (

@@ -257,7 +257,7 @@ describe("Reprocess", () => {
     // The started job is shown.
     expect(await screen.findByRole("link", { name: "Open the job" })).toHaveAttribute(
       "href",
-      "/activity/jobs/j3",
+      "/jobs/j3",
     );
   });
 

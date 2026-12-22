@@ -22,18 +22,13 @@ export const THEME_CHOICES: { value: ThemeChoice; label: string }[] = [
 interface ThemeState {
   choice: ThemeChoice;
   setChoice: (choice: ThemeChoice) => void;
-  /** System → Light → Dark → System. */
-  cycle: () => void;
 }
-
-const NEXT: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
 
 export const useTheme = create<ThemeState>()(
   persist(
     (set) => ({
       choice: "system",
       setChoice: (choice) => set({ choice }),
-      cycle: () => set((state) => ({ choice: NEXT[state.choice] })),
     }),
     {
       name: THEME_STORAGE_KEY,

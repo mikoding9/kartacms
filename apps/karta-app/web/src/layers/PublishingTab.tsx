@@ -575,7 +575,7 @@ function CacheSection({
                 {purge.status === "succeeded" && typeof purge.result?.deleted === "number" && (
                   <span className="text-neutral-600">{deletedText(purge.result.deleted)}</span>
                 )}
-                <Link href={`/activity/jobs/${purge.id}`} className="text-link hover:underline">
+                <Link href={`/jobs/${purge.id}`} className="text-link hover:underline">
                   Open the job
                 </Link>
               </span>
@@ -759,7 +759,7 @@ function PublishSection({
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <JobStatusBadge status={job.status} />
                 <JobProgress job={job} />
-                <Link href={`/activity/jobs/${job.id}`} className="text-link hover:underline">
+                <Link href={`/jobs/${job.id}`} className="text-link hover:underline">
                   Open the job
                 </Link>
                 {building && (
@@ -859,10 +859,7 @@ export function HistorySection({ data }: { data: LayerBuilds }) {
               <tr key={build.id}>
                 <td className="px-3 py-2 whitespace-nowrap">
                   {build.jobId ? (
-                    <Link
-                      href={`/activity/jobs/${build.jobId}`}
-                      className="text-link hover:underline"
-                    >
+                    <Link href={`/jobs/${build.jobId}`} className="text-link hover:underline">
                       <RelativeTime iso={build.createdAt} />
                     </Link>
                   ) : (

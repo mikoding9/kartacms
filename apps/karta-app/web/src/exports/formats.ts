@@ -1,5 +1,5 @@
 /**
- * What the Export dialog and My exports share (D-097 to D-100): the formats,
+ * What the Export dialog and Files › Exports share (D-097 to D-100): the formats,
  * the coordinate systems, who may export, and the request body.
  */
 

@@ -1,9 +1,10 @@
 /**
- * Access › Roles (/access/roles, admins: D-083): roles with their user and
+ * People › Roles (/access/roles, admins: D-083, D-141): roles with their user and
  * permission counts. Admins create roles (the admin flag is fixed then), rename
  * them, and delete a role no user has. /access/roles/:id lists a role's layer
  * permissions, each linking to the layer's Permissions tab.
  */
+
 import { useState } from "react";
 import { LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -26,6 +27,7 @@ import {
   TextField,
   Tooltip,
 } from "../ui/index.tsx";
+import { PeopleTabs } from "./PeopleTabs.tsx";
 
 const MAX_ROLE_NAME = 60;
 
@@ -140,7 +142,7 @@ export function RolesPage() {
   return (
     <div>
       <PageHeader
-        title="Roles"
+        title="People"
         description="A role decides which layers its users read. Admin roles see and change everything."
         actions={
           <Button variant="primary" onClick={() => setAction({ kind: "create" })}>
@@ -149,6 +151,7 @@ export function RolesPage() {
           </Button>
         }
       />
+      <PeopleTabs current="roles" />
       {notice && (
         <div className="mb-4">
           <Alert tone="success">{notice}</Alert>

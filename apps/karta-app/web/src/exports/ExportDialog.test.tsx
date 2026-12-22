@@ -107,9 +107,9 @@ describe("ExportDialog", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]?.body).toEqual({ format: "gpkg", crs: "EPSG:4326" });
     const toast = await screen.findByText(/Export started/);
-    expect(within(toast).getByRole("link", { name: "My exports" })).toHaveAttribute(
+    expect(within(toast).getByRole("link", { name: "Files" })).toHaveAttribute(
       "href",
-      "/exports",
+      "/files/exports",
     );
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });

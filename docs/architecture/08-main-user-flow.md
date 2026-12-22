@@ -3,7 +3,7 @@
 | Step | What the person does | What kartaCMS does |
 |---|---|---|
 | 1. Add a layer | Layers › Add layer: choose a file to upload | `karta-app` signs an upload address, and the browser sends the file straight to storage |
-| 2. Watch the job | Activity › Jobs: progress and any errors | The job is recorded and queued; `karta-worker` loads the file into a new table in the `karta_data` schema |
+| 2. Watch the job | Jobs: progress and any errors | The job is recorded and queued; `karta-worker` loads the file into a new table in the `karta_data` schema |
 | 3. Check the layer | Layer detail: metadata and data table | In the same transaction that completes the job, the worker registers the new table as a private layer in live mode, with a starting style |
 | 4. Style it | Layer detail › Styles: edit, with a live preview over the default basemap | The style is saved as JSONB. Preview tiles come live from PostGIS; no map has to exist yet |
 | 5. Build a map | Map editor: add the layer, pick a basemap, set the order | `karta-app` assembles the map's style document on top of the basemap |

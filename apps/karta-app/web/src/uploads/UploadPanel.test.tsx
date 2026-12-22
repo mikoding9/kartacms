@@ -145,7 +145,7 @@ describe("Add layer › Upload a file", () => {
     const input = await openUpload();
     await events.upload(input, file(10));
     await events.click(screen.getByRole("button", { name: "Upload" }));
-    await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+    await vi.waitFor(() => expect(current()).toBe("/jobs/job1"));
     expect(calls.some((c) => c.path === "/api/uploads/up1/complete")).toBe(true);
     expect(calls.some((c) => c.path.endsWith("/abort"))).toBe(false);
   });
@@ -217,7 +217,7 @@ describe("Add layer › Upload a file", () => {
     await events.click(screen.getByRole("radio", { name: /A raster/ }));
     expect(kind).toBeInTheDocument();
     await events.click(screen.getByRole("button", { name: "Upload" }));
-    await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+    await vi.waitFor(() => expect(current()).toBe("/jobs/job1"));
     expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({
       kind: "raster",
     });
@@ -236,7 +236,7 @@ describe("Add layer › Upload a file", () => {
     const input = await openUpload();
     await events.upload(input, file(10, "dem.tif"));
     await events.click(screen.getByRole("button", { name: "Upload" }));
-    await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+    await vi.waitFor(() => expect(current()).toBe("/jobs/job1"));
     expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({});
   });
 
@@ -268,7 +268,7 @@ describe("Add layer › Upload a file", () => {
       const input = await openUpload();
       await events.upload(input, file(10, "places.csv"));
       await events.click(screen.getByRole("button", { name: "Upload" }));
-      await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+      await vi.waitFor(() => expect(current()).toBe("/jobs/job1"));
       expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({});
     });
 
@@ -278,7 +278,7 @@ describe("Add layer › Upload a file", () => {
       await events.upload(input, file(10, "places.csv"));
       await events.type(screen.getByLabelText("Coordinate system"), "3857");
       await events.click(screen.getByRole("button", { name: "Upload" }));
-      await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+      await vi.waitFor(() => expect(current()).toBe("/jobs/job1"));
       expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({
         sourceSrid: 3857,
       });

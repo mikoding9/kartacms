@@ -124,7 +124,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
         mutate("/api/uploads"),
         mutate(`/api/uploads/${upload.id}`),
       ]);
-      navigate(`/activity/jobs/${job.id}`);
+      navigate(`/jobs/${job.id}`);
     } catch (error) {
       controller.current = null;
       if (abort.signal.aborted && isAbortError(error)) {

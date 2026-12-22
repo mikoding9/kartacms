@@ -65,6 +65,20 @@ function renderUsers(routes: StubRoutes = {}) {
 }
 
 describe("UsersPage", () => {
+  it("is the Users tab of People (D-141)", async () => {
+    renderUsers();
+    expect(await screen.findByRole("heading", { name: "People", level: 1 })).toBeInTheDocument();
+    const tabs = screen.getByRole("navigation", { name: "People sections" });
+    expect(within(tabs).getByRole("link", { name: "Users" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(tabs).getByRole("link", { name: "Roles" })).toHaveAttribute(
+      "href",
+      "/access/roles",
+    );
+  });
+
   it("lists users with their role and status, and says when role changes reach tiles", async () => {
     renderUsers();
     const vera = await screen.findByRole("row", { name: "Vera Viewer" });

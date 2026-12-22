@@ -16,7 +16,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 **Milestone 2: uploads and the worker** (D-058 to D-061)
 - Admins upload GeoPackage, GeoJSON, FlatGeobuf or zipped Shapefile straight to storage, single or multipart (CSV, KML and KMZ since Milestone 17).
 - The worker loads the file into `karta_data` and registers a private live layer. Deleting the layer drops its table.
-- Jobs are recorded by kartaCMS and run on Hatchet. Activity › Jobs and Uploads show them, with retry and cancel.
+- Jobs are recorded by kartaCMS and run on Hatchet. Jobs and Files › Uploads show them, with retry and cancel.
 
 **Milestone 3: styles, sprites and glyphs** (D-062 to D-066)
 - Several MapLibre styles per layer, edited visually or as JSON with a live preview.
@@ -74,7 +74,8 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 
 **Brand** (D-114, D-139)
 - The admin panel, the map viewer and the public catalogue use the Karta brand: the tiled k logo, favicon, earth colours with Moss as the primary through a shared Tailwind theme (scales `primary-*` and `neutral-*`), and self-hosted Inter and Plus Jakarta Sans. Logo files and guidelines are in [`brand/`](brand/README.md). Map drawing tools stay blue and the feature highlight orange.
-- A dark theme (D-115, colours D-139): System, Light or Dark, chosen per browser on the Account page or from the sidebar. The public viewer and catalogue stay light.
+- A dark theme (D-115, colours D-139): System, Light or Dark, chosen per browser on the Account page. The public viewer and catalogue stay light.
+- A shorter sidebar (D-141): Users and Roles are one People page, My exports and Uploads one Files page (each with tabs), Basemaps sits under Assets, Jobs is top level, and the theme is set on the Account page only.
 - Controls on Base UI (D-140): selects (searchable past 15 options), checkboxes, radios, switches, sliders, number fields with steppers, toggles, tooltips on icon buttons, confirmation dialogs and toasts, in the admin panel and the public catalogue. The map viewer keeps native controls.
 
 **Milestone 16: replace a layer's data** (D-116 to D-118)
@@ -188,7 +189,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - Timestamp values in the row-rule builder carry no time zone (`datetime-local`). [`web/permissions/RuleBuilder.tsx:309-317`]
 - Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
 - The export box map's drawing is not covered by tests (MapLibre in jsdom).
-- My exports hides Download when an export can no longer be fetched, without saying why (a lost permission, or a changed access rule).
+- Files › Exports hides Download when an export can no longer be fetched, without saying why (a lost permission, or a changed access rule).
 - The panel polls job status while a job is active; no server-sent events. [D-061]
 
 ### Operations and deployment

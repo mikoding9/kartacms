@@ -14,6 +14,7 @@ import { Progress } from "@base-ui/react/progress";
 import type { ComponentProps, ReactNode, TextareaHTMLAttributes } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { LuCheck, LuCopy, LuLoaderCircle } from "react-icons/lu";
+import { Link } from "wouter";
 import { CONTROL } from "./controls.tsx";
 
 export * from "./controls.tsx";
@@ -207,6 +208,45 @@ export function ProgressBar({
         {valueText ?? (percent === null ? "" : `${Math.floor(percent)} %`)}
       </span>
     </Progress.Root>
+  );
+}
+
+/**
+ * Tabs that are pages: each one is a link with its own URL, the current one
+ * marked `aria-current="page"` (layer sections, People, Files).
+ */
+export function PageTabs({
+  label,
+  tabs,
+  current,
+}: {
+  /** Names the tab row for screen readers, e.g. "People sections". */
+  label: string;
+  tabs: { value: string; label: string; href: string }[];
+  current: string;
+}) {
+  return (
+    <nav aria-label={label} className="mb-6 border-b border-neutral-200">
+      <ul className="-mb-px flex gap-4">
+        {tabs.map((item) => (
+          <li key={item.value}>
+            <Link
+              href={item.href}
+              aria-current={item.value === current ? "page" : undefined}
+              className={cx(
+                "inline-block border-b-2 px-1 pb-2 text-sm font-medium",
+                "focus-visible:outline-2 focus-visible:outline-primary-600",
+                item.value === current
+                  ? "border-primary-600 text-link-strong"
+                  : "border-transparent text-neutral-600 hover:border-neutral-300 hover:text-neutral-900",
+              )}
+            >
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 

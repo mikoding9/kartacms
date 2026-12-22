@@ -1,4 +1,4 @@
-/** Labels, badges and polling rules shared by the Activity screens (jobs and uploads). */
+/** Labels, badges and polling rules shared by the Jobs and Uploads screens. */
 import { useEffect, useState } from "react";
 import useSWR, { type SWRResponse } from "swr";
 import type { ApiError } from "../api/client.ts";
