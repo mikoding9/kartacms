@@ -286,6 +286,9 @@ export function DataTable<T>({
       pagination: { pageIndex: view.page - 1, pageSize: view.size },
       columnVisibility,
     },
+    // The page is in the URL, and `update` resets it. TanStack's own reset sets
+    // state on every re-sort; `sorting` is a new array each render, so it would loop.
+    autoResetPageIndex: false,
     manualSorting: !client,
     manualPagination: !client,
     rowCount: client ? (narrowedRows?.length ?? 0) : (total ?? rows?.length ?? 0),
