@@ -197,6 +197,13 @@
       "when": 1797919265718,
       "tag": "0027_catalogue",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797919315886,
+      "tag": "0028_thumbnail_cleanup_grants",
+      "breakpoints": true
     }
   ]
 }
