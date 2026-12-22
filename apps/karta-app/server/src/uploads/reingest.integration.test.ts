@@ -386,6 +386,73 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
     expect(rows[0].n).toBe(1);
   });
 
+  it("sends a CSV's coordinate system to the worker, checked before storage is touched (D-119)", async () => {
+    // A new CSV: source_srid only when chosen.
+    const plain = await upload("stations.csv");
+    const first = await json(await api("POST", `/uploads/${plain}/complete`, {}));
+    expect(await payloadOf(first.job.id)).toEqual({ job_id: first.job.id, upload_id: plain });
+    const projected = await upload("Stations UTM.CSV");
+    const res = await api("POST", `/uploads/${projected}/complete`, { sourceSrid: 32748 });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expectDocumented("completeUpload", 200, body);
+    expect(await payloadOf(body.job.id)).toEqual({
+      job_id: body.job.id,
+      upload_id: projected,
+      source_srid: 32748,
+    });
+    expect(queue.enqueued.at(-1)).toMatchObject({
+      task: "vector_ingest",
+      input: { upload_id: projected, source_srid: 32748 },
+    });
+
+    // A CSV replacing a CSV-made layer.
+    const csvLayer = await vectorLayer("Stations", await doneUpload("stations.csv"));
+    const again = await upload("stations 2027.csv");
+    const replaced = await json(
+      await api("POST", `/uploads/${again}/complete`, {
+        replaceLayerId: csvLayer,
+        sourceSrid: 3857,
+      }),
+    );
+    expect(await payloadOf(replaced.job.id)).toEqual({
+      job_id: replaced.job.id,
+      upload_id: again,
+      layer_id: csvLayer,
+      source_srid: 3857,
+    });
+
+    // Refusals leave the multipart upload pending and storage untouched.
+    const completedBefore = storage.completed.length;
+    const enqueuedBefore = queue.enqueued.length;
+    const refused = async (filename: string, body: Record<string, unknown>) => {
+      const id = await upload(filename, 70 * MiB);
+      const parts = Array.from({ length: 5 }, (_, i) => ({ partNumber: i + 1, etag: "e" }));
+      const answer = await api("POST", `/uploads/${id}/complete`, { parts, ...body });
+      expect(await uploadRow(id)).toMatchObject({
+        status: "pending",
+        multipart_upload_id: expect.any(String),
+      });
+      return { status: answer.status, ...(await json(answer)) };
+    };
+    expect(await refused("a.gpkg", { sourceSrid: 3857 })).toEqual({
+      status: 400,
+      error: "invalid_body",
+      message: "A coordinate system can be chosen only for a CSV file.",
+    });
+    expect(await refused("a.kml", { sourceSrid: 4326 })).toMatchObject({ status: 400 });
+    expect(await refused("a.csv", { sourceSrid: 999_999 })).toEqual({
+      status: 422,
+      error: "srid_not_found",
+      message: "PostGIS does not know the coordinate system with SRID 999999.",
+    });
+    expect(await refused("a.csv", { sourceSrid: 999_999, replaceLayerId: csvLayer })).toMatchObject(
+      { status: 422, error: "srid_not_found" },
+    );
+    expect(storage.completed).toHaveLength(completedBefore);
+    expect(queue.enqueued).toHaveLength(enqueuedBefore);
+  });
+
   describe("GET /api/layers/:id/files", () => {
     it("lists a vector layer's loads: a multi-table first load, then replaces", async () => {
       const u1 = await doneUpload("parcels-and-roads.gpkg", 1234);

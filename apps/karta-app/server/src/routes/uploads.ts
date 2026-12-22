@@ -43,6 +43,11 @@ const CompleteBody = z.strictObject({
     description:
       "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the roles concerned lose access, and the settings reset to none (D-117).",
   }),
+  // D-119: the coordinate system of a CSV's coordinates; WGS84 when absent.
+  sourceSrid: z.number().int().min(1).max(999_999).optional().meta({
+    description:
+      "CSV only: the SRID of the file's coordinates, one PostGIS knows (D-119). Without it, the coordinates are longitude and latitude (EPSG:4326), and values outside ±180/±90 fail the job. Also with `replaceLayerId`.",
+  }),
 });
 
 const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
@@ -84,7 +89,7 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
     }
     const body = CompleteBody.safeParse(json);
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const { parts, kind, replaceLayerId, sourceTable, allowDroppedColumns } = body.data;
+    const { parts, kind, replaceLayerId, sourceTable, allowDroppedColumns, sourceSrid } = body.data;
     if (!replaceLayerId && (sourceTable !== undefined || allowDroppedColumns)) {
       return c.json(
         errorJson(
@@ -97,7 +102,9 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
     const replace = replaceLayerId
       ? { layerId: replaceLayerId, sourceTable, allowDroppedColumns }
       : undefined;
-    return c.json(await uploads.complete(c.req.param("id"), parts, c.var.user.id, kind, replace));
+    return c.json(
+      await uploads.complete(c.req.param("id"), parts, c.var.user.id, kind, replace, sourceSrid),
+    );
   });
 
   routes.post("/uploads/:id/abort", async (c) =>
@@ -161,7 +168,8 @@ export const uploadDocs: RouteDoc[] = [
           }),
           extensions: z.array(z.string()),
           vectorExtensions: z.array(z.string()).meta({
-            description: "Vector data. `.zip` is here, and is a raster only when completed as one.",
+            description:
+              "Vector data, CSV, KML and KMZ included (D-119). `.zip` is here, and is a raster only when completed as one.",
           }),
           rasterExtensions: z.array(z.string()),
         }),
@@ -298,6 +306,8 @@ export const uploadDocs: RouteDoc[] = [
       "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.",
       "",
       "With `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).",
+      "",
+      "A CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.",
     ].join("\n"),
     bodyOptional: true,
     auth: "admin",
@@ -320,12 +330,13 @@ export const uploadDocs: RouteDoc[] = [
         replaceLayerId: "0b9c4f0e-7d1a-4c3e-9a51-2f6d8e4b7c10",
         sourceTable: "parcels_2026",
       },
+      "A CSV with coordinates in Web Mercator": { sourceSrid: 3857 },
     },
     errors: [
       {
         status: 400,
         code: "invalid_body",
-        when: "`sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster.",
+        when: "`sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.",
       },
       { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
       {
@@ -351,6 +362,11 @@ export const uploadDocs: RouteDoc[] = [
         when: "Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
       },
       { status: 422, code: "layer_not_found", when: "No layer with the `replaceLayerId` id." },
+      {
+        status: 422,
+        code: "srid_not_found",
+        when: "PostGIS does not know the `sourceSrid` coordinate system.",
+      },
     ],
   },
   {

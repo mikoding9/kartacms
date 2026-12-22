@@ -67,8 +67,8 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
       maxBytes: 100,
       multipartThreshold: 64,
       partSize: 16,
-      extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
-      vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+      extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip", ".csv", ".kml", ".kmz"],
+      vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip", ".csv", ".kml", ".kmz"],
       rasterExtensions: [".tif", ".tiff", ".jp2", ".img", ".asc"],
     }),
     create: record("create", {
@@ -164,8 +164,8 @@ describe("upload routes", () => {
       maxBytes: 100,
       multipartThreshold: 64,
       partSize: 16,
-      extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
-      vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip"],
+      extensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip", ".csv", ".kml", ".kmz"],
+      vectorExtensions: [".gpkg", ".geojson", ".json", ".fgb", ".zip", ".csv", ".kml", ".kmz"],
       rasterExtensions: [".tif", ".tiff", ".jp2", ".img", ".asc"],
     });
     expect((await req(make(), "GET", "/api/uploads", { who: "none" })).status).toBe(401);
@@ -258,9 +258,9 @@ describe("upload routes", () => {
         .status,
     ).toBe(400);
     expect(calls.map((c) => c.args)).toEqual([
-      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined],
-      [UPLOAD.id, parts, ADMIN.id, undefined, undefined],
-      [UPLOAD.id, undefined, ADMIN.id, "raster", undefined],
+      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined, undefined],
+      [UPLOAD.id, parts, ADMIN.id, undefined, undefined, undefined],
+      [UPLOAD.id, undefined, ADMIN.id, "raster", undefined, undefined],
     ]);
   });
 
@@ -277,15 +277,16 @@ describe("upload routes", () => {
     // false is the default: accepted, and passed on as given.
     expect((await complete({ allowDroppedColumns: false })).status).toBe(200);
     expect(calls.map((c) => c.args)).toEqual([
-      [UPLOAD.id, undefined, ADMIN.id, undefined, { layerId }],
+      [UPLOAD.id, undefined, ADMIN.id, undefined, { layerId }, undefined],
       [
         UPLOAD.id,
         undefined,
         ADMIN.id,
         undefined,
         { layerId, sourceTable: "b", allowDroppedColumns: true },
+        undefined,
       ],
-      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined],
+      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined, undefined],
     ]);
     calls.length = 0;
     for (const body of [
@@ -312,6 +313,39 @@ describe("upload routes", () => {
         "POST",
         `/api/uploads/${UPLOAD.id}/complete`,
         { body: { replaceLayerId: layerId } },
+      );
+      expect(res.status).toBe(status);
+      expect(await json(res)).toEqual({ error: code, message: code });
+    }
+  });
+
+  it("passes a CSV's coordinate system to the service, alone or with a replace (D-119)", async () => {
+    const app = make();
+    const layerId = "44444444-4444-4444-8444-444444444444";
+    const complete = (body: unknown) =>
+      req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, { body });
+    expect((await complete({ sourceSrid: 3857 })).status).toBe(200);
+    expect((await complete({ sourceSrid: 32748, replaceLayerId: layerId })).status).toBe(200);
+    expect(calls.map((c) => c.args)).toEqual([
+      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined, 3857],
+      [UPLOAD.id, undefined, ADMIN.id, undefined, { layerId }, 32748],
+    ]);
+    calls.length = 0;
+    for (const sourceSrid of [0, -1, 1_000_000, 4326.5, "4326", null]) {
+      const res = await complete({ sourceSrid });
+      expect(res.status, JSON.stringify(sourceSrid)).toBe(400);
+      expect((await json(res)).error).toBe("invalid_body");
+    }
+    expect(calls).toEqual([]);
+    for (const [status, code] of [
+      [400, "invalid_body"],
+      [422, "srid_not_found"],
+    ] as const) {
+      const res = await req(
+        make({ uploads: { complete: fail(status, code) } }),
+        "POST",
+        `/api/uploads/${UPLOAD.id}/complete`,
+        { body: { sourceSrid: 99_999 } },
       );
       expect(res.status).toBe(status);
       expect(await json(res)).toEqual({ error: code, message: code });

@@ -10527,7 +10527,7 @@
           "Uploads"
         ],
         "summary": "Complete an upload",
-        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nAdmins only.",
+        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nA CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -10591,6 +10591,12 @@
                   "allowDroppedColumns": {
                     "description": "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the roles concerned lose access, and the settings reset to none (D-117).",
                     "type": "boolean"
+                  },
+                  "sourceSrid": {
+                    "description": "CSV only: the SRID of the file's coordinates, one PostGIS knows (D-119). Without it, the coordinates are longitude and latitude (EPSG:4326), and values outside ±180/±90 fail the job. Also with `replaceLayerId`.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 999999
                   }
                 },
                 "additionalProperties": false
@@ -10614,6 +10620,11 @@
                   "value": {
                     "replaceLayerId": "0b9c4f0e-7d1a-4c3e-9a51-2f6d8e4b7c10",
                     "sourceTable": "parcels_2026"
+                  }
+                },
+                "A CSV with coordinates in Web Mercator": {
+                  "value": {
+                    "sourceSrid": 3857
                   }
                 }
               }
@@ -10644,7 +10655,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster.\n\n`invalid_kind`: `kind` does not fit the file's extension.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.\n\n`invalid_kind`: `kind` does not fit the file's extension.\n\n`kind_mismatch`: The file's kind (vector or raster) differs from the `replaceLayerId` layer's.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10694,7 +10705,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: No layer with the `replaceLayerId` id.",
+            "description": "`layer_not_found`: No layer with the `replaceLayerId` id.\n\n`srid_not_found`: PostGIS does not know the `sourceSrid` coordinate system.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10894,7 +10905,7 @@
                       "items": {
                         "type": "string"
                       },
-                      "description": "Vector data. `.zip` is here, and is a raster only when completed as one."
+                      "description": "Vector data, CSV, KML and KMZ included (D-119). `.zip` is here, and is a raster only when completed as one."
                     },
                     "rasterExtensions": {
                       "type": "array",

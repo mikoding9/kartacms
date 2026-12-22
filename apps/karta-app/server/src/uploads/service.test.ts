@@ -86,11 +86,13 @@ describe("uploadKind (D-106)", () => {
     expect(uploadKind("f.zip", "vector")).toBe("vector");
     expect(uploadKind("f.zip", "raster")).toBe("raster");
     expect(uploadKind("g.gpkg")).toBe("vector");
+    for (const name of ["p.csv", "p.kml", "p.kmz"]) expect(uploadKind(name)).toBe("vector");
   });
 
   it("refuses a kind that does not fit the file", () => {
     expect(codeOf(() => uploadKind("a.tif", "vector"))).toBe("400 invalid_kind");
     expect(codeOf(() => uploadKind("g.gpkg", "raster"))).toBe("400 invalid_kind");
+    expect(codeOf(() => uploadKind("p.csv", "raster"))).toBe("400 invalid_kind");
   });
 
   it("accepts raster files for upload", () => {
@@ -130,12 +132,21 @@ describe("planUpload (D-060)", () => {
         planUpload({ filename: "a.gpkg", size: settings.maxBytes, contentType: "" }, settings),
       ),
     ).toBeUndefined();
-    for (const filename of ["a.kml", "a.csv", "a.vrt", "gpkg", "a.shp"]) {
+    for (const filename of ["a.xlsx", "a.vrt", "gpkg", "a.shp", "a.kml.txt"]) {
       expect(codeOf(() => planUpload({ filename, size: 10, contentType: "" }, settings))).toBe(
         "415 unsupported_format",
       );
     }
-    for (const filename of ["a.GPKG", "a.geojson", "a.json", "a.fgb", "a.zip"]) {
+    for (const filename of [
+      "a.GPKG",
+      "a.geojson",
+      "a.json",
+      "a.fgb",
+      "a.zip",
+      "a.csv",
+      "a.KML",
+      "a.kmz",
+    ]) {
       expect(
         codeOf(() => planUpload({ filename, size: 10, contentType: "" }, settings)),
       ).toBeUndefined();
