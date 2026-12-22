@@ -916,6 +916,8 @@ export interface HealthJson {
   status: string;
   version: string;
   email: boolean;
+  /** Single sign-on (D-137): the provider's name for the button, or null when off. */
+  sso?: { name: string } | null;
 }
 
 /** GET /api/invitations/:token */
