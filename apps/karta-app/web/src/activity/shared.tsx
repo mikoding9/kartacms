@@ -145,12 +145,17 @@ export function buildResultText(result: Job["result"]): string | null {
   return `Built ${parts.join(", ")}`;
 }
 
-/** A cleanup's result: "Deleted 2 builds and 1 orphaned file (3 MB)". */
+/**
+ * A cleanup's result: "Deleted 2 builds and 1 orphaned file (3 MB)", plus
+ * ", and dropped 1 replaced table" when a re-ingest's old tables went (D-117).
+ */
 export function cleanupResultText(result: Job["result"]): string | null {
   if (!result || typeof result.deleted_builds !== "number") return null;
   const orphans = result.deleted_orphans ?? 0;
+  const tables = result.dropped_tables ?? 0;
   return (
     `Deleted ${plural(result.deleted_builds, "build", "builds")} and ` +
-    `${plural(orphans, "orphaned file", "orphaned files")} (${formatBytes(result.bytes ?? 0)})`
+    `${plural(orphans, "orphaned file", "orphaned files")} (${formatBytes(result.bytes ?? 0)})` +
+    (tables > 0 ? `, and dropped ${plural(tables, "replaced table", "replaced tables")}` : "")
   );
 }

@@ -33,6 +33,12 @@ export interface UploadFileOptions {
   partRetries?: number;
   /** What a .zip holds; the server tells other files apart by extension (M12). */
   kind?: "vector" | "raster";
+  /** Replace this layer's data instead of adding layers (re-ingest, D-116). */
+  replaceLayerId?: string;
+  /** With `replaceLayerId`, vector only: the table in the file to load. */
+  sourceTable?: string;
+  /** With `replaceLayerId`, vector only: remove what the new columns no longer fit. */
+  allowDroppedColumns?: boolean;
   /** Makes the XMLHttpRequest; tests pass a fake. */
   createXhr?: () => XMLHttpRequest;
 }
@@ -101,9 +107,10 @@ export function acceptedExtensions(settings: UploadSettings): string[] {
 export function checkFile(
   file: Pick<File, "name" | "size">,
   settings: UploadSettings,
+  /** The extensions allowed here; every accepted one by default. */
+  accepted: string[] = acceptedExtensions(settings),
 ): string | null {
   const extension = extensionOf(file.name);
-  const accepted = acceptedExtensions(settings);
   if (!accepted.includes(extension)) {
     return `“${file.name}” is not a supported format. Upload one of: ${accepted.join(", ")}. A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files.`;
   }
@@ -221,6 +228,10 @@ export async function uploadFile(
     const body: CompleteUploadInput = {};
     if (parts) body.parts = parts;
     if (options.kind) body.kind = options.kind;
+    // Absent options are left out, never sent as false or null.
+    if (options.replaceLayerId) body.replaceLayerId = options.replaceLayerId;
+    if (options.sourceTable) body.sourceTable = options.sourceTable;
+    if (options.allowDroppedColumns) body.allowDroppedColumns = true;
     return await api<CompleteUploadResponse>(`${base}/complete`, { method: "POST", body });
   } catch (error) {
     inner.abort();

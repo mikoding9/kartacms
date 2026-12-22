@@ -464,7 +464,7 @@ export interface Job {
   /**
    * For a finished vector ingest: `{ layer_ids, tables }`. For a tile-cache purge:
    * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
-   * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes }`.
+   * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes, dropped_tables }`.
    */
   result: {
     layer_ids?: string[];
@@ -478,6 +478,7 @@ export interface Job {
     features?: number;
     deleted_builds?: number;
     deleted_orphans?: number;
+    dropped_tables?: number;
     bytes?: number;
     [key: string]: unknown;
   } | null;
@@ -513,11 +514,48 @@ export interface CompletedPart {
 export interface CompleteUploadInput {
   parts?: CompletedPart[];
   kind?: "vector" | "raster";
+  /** Replace this layer's data with the upload (re-ingest, D-116). */
+  replaceLayerId?: string;
+  /** Vector replace only: the table in the file to load, when it holds several. */
+  sourceTable?: string;
+  /** Vector replace only: remove row rules and settings the new columns no longer fit (D-117). */
+  allowDroppedColumns?: boolean;
 }
 
 export interface CompleteUploadResponse {
   upload: Upload;
   job: Job;
+}
+
+/** One file a layer's data came from (`GET /api/layers/:id/files`, D-116). */
+export interface LayerFile {
+  jobId: string;
+  type: "vector_ingest" | "raster_build";
+  /** The first load, a later replace, or a raster reprocessed from the same file. */
+  action: "load" | "replace" | "reprocess";
+  uploadId: string | null;
+  filename: string | null;
+  size: number | null;
+  finishedAt: string;
+  /** The newest entry whose upload is the layer's current upload. */
+  current: boolean;
+}
+
+/** A finished re-ingest's `job.result` (D-117, D-118); every field may be absent. */
+export interface ReingestResult {
+  layer_ids?: string[];
+  tables?: string[];
+  replaced_table?: string;
+  columns_added?: string[];
+  columns_removed?: string[];
+  features_before?: number | null;
+  features_after?: number | null;
+  removed_permissions?: { id: string; role_id: string; action: string }[];
+  reset?: ("feature_id_column" | "time_attribute")[];
+  style_warnings?: { style_id: string; style_name: string; columns: string[] }[];
+  rebuild_job_id?: string | null;
+  /** A raster replace: where the processing settings came from. */
+  settings_source?: "given" | "kept" | "proposed";
 }
 
 /** A reference to a layer: where only a link is needed (D-111). */
