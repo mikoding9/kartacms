@@ -4,8 +4,8 @@ How the Karta logo, colours and type are used. The admin panel and the map viewe
 
 ## Names
 
-- **Karta** is the brand and the short form.
-- **kartaCMS** is the product name in running text: lowercase k, capital CMS, no space.
+- **Karta** is the name people read: in the interface, in messages and in running text, with a capital K.
+- **kartaCMS** only where a reader could not tell what "Karta" refers to (a sentence that also names another product called Karta, or compares it with another CMS), and for the product with a version ("kartaCMS 0.1.0"), licence and legal text, the repository and text written for search engines. A sentence that mentions a map is not such a case. Spelled exactly so: lowercase k, capital CMS, no space or hyphen; never "Karta CMS" or "KartaCMS". The rule is in [D-114](../decisions/decision-log.md#d-114).
 - The logo wordmark is always lowercase: `karta`, or `karta` + `cms` in the product-name lockup.
 
 ## The logo
