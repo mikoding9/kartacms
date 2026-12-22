@@ -12,6 +12,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Replace a layer's data** (D-116 to D-118): upload a new file for an uploaded vector or raster layer from Layer detail. The layer keeps its styles, permissions, maps and URLs. Changes that would break row rules or drawing are refused unless allowed, published layers are rebuilt automatically, and Layer detail lists the files the data came from.
 
+- **CSV, KML and KMZ uploads** (D-119): a CSV with longitude and latitude, x/y or WKT columns becomes a layer, in WGS84 or a coordinate system chosen on upload; rows without coordinates are skipped and counted. KML and KMZ become one layer per folder. Network links in KML are never followed.
+
 ## [0.1.0] - 2026-12-22
 
 The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.

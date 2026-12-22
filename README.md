@@ -6,7 +6,7 @@ An open-source geospatial CMS for **publishing spatial data**. Register PostGIS 
 
 ## What it does
 
-- **Data in.** Register existing PostGIS tables without changing them, or upload GeoPackage, GeoJSON, FlatGeobuf or a zipped Shapefile, in parts, straight to object storage. Rasters too (GeoTIFF, JPEG 2000, ERDAS Imagine, ASCII Grid): imagery, elevation and other data rasters become Cloud Optimized GeoTIFFs and tiles.
+- **Data in.** Register existing PostGIS tables without changing them, or upload GeoPackage, GeoJSON, FlatGeobuf, a zipped Shapefile, a CSV with coordinates, or KML/KMZ, in parts, straight to object storage. Rasters too (GeoTIFF, JPEG 2000, ERDAS Imagine, ASCII Grid): imagery, elevation and other data rasters become Cloud Optimized GeoTIFFs and tiles.
 - **Layers, served three ways.** *Live* vector tiles from PostGIS, *cached* tiles that rebuild when the data changes, or *published* PMTiles files served from object storage. Remote layers (XYZ, WMS, vector tiles and TileJSON, PMTiles) can be added as they are or through a guarded proxy.
 - **Styling in the browser.** MapLibre styles with an editor, icon sets and fonts, colour relief and hillshade for data rasters.
 - **Maps.** Layers in order over a basemap, with a shareable viewer, public or private.

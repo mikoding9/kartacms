@@ -135,7 +135,7 @@ An uploaded raster is always published: the worker's `raster_build` makes a Web 
 
 Routes under `/api` (`src/routes/uploads.ts`, `src/routes/jobs.ts`). Reads need a signed-in user; every change needs an admin.
 
-- `GET /api/uploads/settings`: the size limit, the multipart threshold, the part size and the accepted extensions (`.gpkg`, `.geojson`, `.json`, `.fgb`, `.zip`).
+- `GET /api/uploads/settings`: the size limit, the multipart threshold, the part size and the accepted extensions (`.gpkg`, `.geojson`, `.json`, `.fgb`, `.zip`, and since Milestone 17 `.csv`, `.kml`, `.kmz`; D-119).
 - `POST /api/uploads` with `{ filename, size, contentType }`:
   - up to 64 MiB: one pre-signed PUT URL and the `Content-Type` header the browser must send (signed into the URL; `application/octet-stream` when the browser gives none);
   - above 64 MiB: a multipart upload, with the part size and the part count. Parts are 16 MiB, or larger if a file would need more than 10,000.
@@ -143,6 +143,7 @@ Routes under `/api` (`src/routes/uploads.ts`, `src/routes/jobs.ts`). Reads need 
 - `POST /api/uploads/:id/parts` signs up to 100 part URLs per call.
 - `POST /api/uploads/:id/complete` completes the multipart upload, checks the object's size with HEAD, marks the upload `uploaded` and records a `vector_ingest` job in one transaction, then enqueues it. A wrong size or missing parts answer `upload_incomplete` (409). A multipart upload whose completed size is wrong is marked failed, because it cannot be resumed.
   - With `replaceLayerId` (and, for vector, `sourceTable` and `allowDroppedColumns`) the job replaces that upload layer's data instead (D-116): `vector_ingest` or `raster_build` with `layer_id`, recorded against the layer. Refused with `layer_not_found` (422, D-111: a reference in the body), `layer_not_replaceable` (409, not an upload layer), `kind_mismatch` (400) or `replace_active` (409, a load or build of the layer is queued or running).
+  - With `sourceSrid` (a CSV only, D-119) the worker reads the CSV's coordinates in that coordinate system instead of WGS84; it goes into the payload as `source_srid`. Refused with `invalid_body` (400) for any other file, and `srid_not_found` (422) when PostGIS does not know the SRID.
 - `GET /api/layers/:id/files` (admins): the files the layer's data came from, newest first, with the action (`load`, `replace`, `reprocess`) and which one is current.
 - `POST /api/uploads/:id/abort` aborts the multipart upload, or deletes the single object, and marks the upload `aborted`.
 - `GET /api/uploads` (newest 200) and `GET /api/uploads/:id` (with its jobs and layers).
