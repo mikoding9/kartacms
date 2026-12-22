@@ -6,7 +6,7 @@ import type { Layer } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
-import { Alert, Button, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
+import { Alert, Button, EmptyState, PageHeader, TableSkeleton } from "../ui/index.tsx";
 import { isRemote, protocolLabel } from "./remote.ts";
 import {
   formatDate,
@@ -39,9 +39,7 @@ export function LayersPage() {
         actions={addButton}
       />
       {isLoading ? (
-        <div className="flex justify-center py-12">
-          <Spinner label="Loading layers" />
-        </div>
+        <TableSkeleton label="Loading layers" columns={5} />
       ) : error ? (
         <Alert title="The layers could not be loaded">{error.message}</Alert>
       ) : !data || data.layers.length === 0 ? (

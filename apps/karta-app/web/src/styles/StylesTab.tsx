@@ -21,6 +21,7 @@ import {
   TextField,
   Tooltip,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { geometryFamily } from "./model.ts";
 import { RasterStyleEditor } from "./RasterEditor.tsx";
 import { StyleEditor } from "./StyleEditor.tsx";
@@ -64,7 +65,6 @@ export function StylesTab({
   const [nameAction, setNameAction] = useState<NameAction | null>(null);
   const [toDelete, setToDelete] = useState<Style | null>(null);
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const onDirtyChange = useCallback((value: boolean) => setDirty(value), []);
 
@@ -104,7 +104,6 @@ export function StylesTab({
 
   async function makeDefault(style: Style) {
     setBusy(true);
-    setActionError(null);
     try {
       const result = await api<{ layer: Layer }>(`${key}/${style.id}/default`, { method: "POST" });
       await storeLayer(result.layer);
@@ -120,7 +119,7 @@ export function StylesTab({
         { revalidate: true },
       );
     } catch (caught) {
-      setActionError(toMessage(caught));
+      toast.error(toMessage(caught), "The default style could not be changed");
     } finally {
       setBusy(false);
     }
@@ -129,7 +128,6 @@ export function StylesTab({
   async function remove() {
     if (!toDelete) return;
     setBusy(true);
-    setActionError(null);
     try {
       await api<void>(`${key}/${toDelete.id}`, { method: "DELETE" });
       const removedId = toDelete.id;
@@ -140,8 +138,9 @@ export function StylesTab({
       );
       setToDelete(null);
       navigate(base);
+      toast.success(`“${toDelete.name}” was deleted.`);
     } catch (caught) {
-      setActionError(toMessage(caught));
+      toast.error(toMessage(caught), "The style could not be deleted");
       setToDelete(null);
     } finally {
       setBusy(false);
@@ -245,7 +244,6 @@ export function StylesTab({
                     <Button
                       variant="ghost"
                       onClick={() => {
-                        setActionError(null);
                         setToDelete(selected);
                       }}
                       disabled={selected.isDefault || dirty}
@@ -258,7 +256,6 @@ export function StylesTab({
                 </div>
               )}
             </div>
-            {actionError && <Alert>{actionError}</Alert>}
             {layer.kind === "raster" ? (
               <RasterStyleEditor
                 key={selected.id}

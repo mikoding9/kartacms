@@ -24,8 +24,9 @@ import {
   IconButton,
   PageHeader,
   ProgressBar,
-  Spinner,
+  TableSkeleton,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import {
   crsLabel,
@@ -51,18 +52,16 @@ export function MyExportsPage() {
     exportsRefreshInterval,
   );
   const { mutate } = useSWRConfig();
-  const [notice, setNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ExportJson | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   async function cancel(item: ExportJson) {
     setBusy(item.id);
-    setNotice(null);
     try {
       await api<unknown>(`/api/exports/${encodeURIComponent(item.id)}/cancel`, { method: "POST" });
       await mutate(key);
     } catch (caught) {
-      setNotice(toMessage(caught));
+      toast.error(toMessage(caught), "The export could not be cancelled");
     } finally {
       setBusy(null);
     }
@@ -71,7 +70,6 @@ export function MyExportsPage() {
   async function remove() {
     if (!deleting) return;
     setBusy(deleting.id);
-    setNotice(null);
     try {
       await api<void>(`/api/exports/${encodeURIComponent(deleting.id)}`, { method: "DELETE" });
       await mutate(
@@ -83,8 +81,9 @@ export function MyExportsPage() {
         { revalidate: true },
       );
       setDeleting(null);
+      toast.success(`${deleting.filename} was deleted.`);
     } catch (caught) {
-      setNotice(toMessage(caught));
+      toast.error(toMessage(caught), "The export could not be deleted");
       setDeleting(null);
     } finally {
       setBusy(null);
@@ -103,15 +102,8 @@ export function MyExportsPage() {
           <Checkbox checked={everyone} onCheckedChange={setEveryone} label="Everyone" />
         </div>
       )}
-      {notice && (
-        <div className="mb-4">
-          <Alert>{notice}</Alert>
-        </div>
-      )}
       {isLoading && !data ? (
-        <div className="flex justify-center py-12">
-          <Spinner label="Loading exports" />
-        </div>
+        <TableSkeleton label="Loading exports" columns={6} />
       ) : error && !data ? (
         <Alert title="The exports could not be loaded">{error.message}</Alert>
       ) : !data || data.exports.length === 0 ? (

@@ -5,11 +5,11 @@
  * tiles, so none bumps the revision.
  */
 import { type FormEvent, useState } from "react";
-import { LuCheck } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { FeatureSettings, Layer, LayerUpdate } from "../api/types.ts";
 import { Alert, Button, Checkbox, Fieldset, Spinner } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { Card, SelectField, useStoreLayer } from "./shared.tsx";
 
 export const featureSettingsKey = (layerId: string) =>
@@ -48,9 +48,7 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
     id?: string;
     time?: string;
     search?: string;
-    other?: string;
   }>({});
-  const [saved, setSaved] = useState(false);
 
   // The primary key is the default id when its kind allows it; then it is also a candidate.
   const pk = layer.primaryKey;
@@ -85,14 +83,13 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
     if (!dirty) return;
     setBusy(true);
     setErrors({});
-    setSaved(false);
     try {
       const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
         method: "PATCH",
         body: changes,
       });
       await storeLayer(result.layer);
-      setSaved(true);
+      toast.success("Saved.");
       // The data table's rows carry the feature id.
       void mutate(
         (key) => typeof key === "string" && key.startsWith(`/api/layers/${layer.id}/items`),
@@ -102,15 +99,17 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
       const message =
         caught instanceof ApiError ? caught.message : "Something went wrong. Try again.";
       const code = caught instanceof ApiError ? caught.code : "";
-      setErrors(
+      // An error about one setting goes beside it; any other is a toast.
+      const field =
         code === "invalid_feature_id_column"
-          ? { id: message }
+          ? "id"
           : code === "invalid_time_attribute"
-            ? { time: message }
+            ? "time"
             : code === "invalid_search_attributes"
-              ? { search: message }
-              : { other: message },
-      );
+              ? "search"
+              : null;
+      if (field) setErrors({ [field]: message });
+      else toast.error(message, "The feature settings could not be saved");
     } finally {
       setBusy(false);
     }
@@ -130,7 +129,6 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
             : "Gives each feature a stable id and URL. Must be unique and not null."
         }
         onChange={(event) => {
-          setSaved(false);
           setIdColumn(event.target.value);
         }}
       />
@@ -146,7 +144,6 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
             : "The datetime filter uses this attribute."
         }
         onChange={(event) => {
-          setSaved(false);
           setTime(event.target.value);
         }}
       />
@@ -172,7 +169,6 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
                   checked={checked}
                   disabled={!checked && search.length >= 10}
                   onCheckedChange={() => {
-                    setSaved(false);
                     setSearch((current) =>
                       checked ? current.filter((n) => n !== name) : [...current, name],
                     );
@@ -185,12 +181,6 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
         )}
         {errors.search && <p className="text-sm text-red-700">{errors.search}</p>}
       </Fieldset>
-      {errors.other && <Alert>{errors.other}</Alert>}
-      {saved && (
-        <p role="status" className="flex items-center gap-1 text-sm text-green-700">
-          <LuCheck className="size-4" aria-hidden /> Saved
-        </p>
-      )}
       <div className="flex justify-end">
         <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
           Save

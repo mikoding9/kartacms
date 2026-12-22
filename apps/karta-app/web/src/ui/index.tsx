@@ -18,6 +18,7 @@ import { Link } from "wouter";
 import { CONTROL } from "./controls.tsx";
 
 export * from "./controls.tsx";
+export * from "./skeleton.tsx";
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -66,7 +67,7 @@ export function Button({
 export function Spinner({ className, label }: { className?: string; label?: string }) {
   return (
     <LuLoaderCircle
-      className={cx("animate-spin", className ?? "size-5 text-neutral-500")}
+      className={cx("motion-safe:animate-spin", className ?? "size-5 text-neutral-500")}
       role={label ? "status" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}

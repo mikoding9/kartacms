@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Font, Job, SpriteSet } from "../api/types.ts";
-import { renderAt, stubFetch } from "../test/utils.tsx";
+import { findToast, renderAt, stubFetch } from "../test/utils.tsx";
 import { checkFontFile, FontsPage, fontsRefreshInterval } from "./FontsPage.tsx";
 import { checkIconFiles, IconsPage, spriteSetsRefreshInterval } from "./IconsPage.tsx";
 
@@ -144,7 +144,7 @@ describe("Icons page", () => {
     await userEvent.upload(input, [new File(["x"], "photo.png", { type: "image/png" })], {
       applyAccept: false,
     });
-    expect(await screen.findByText(/Only SVG files can be icons: photo.png/)).toBeInTheDocument();
+    expect(await findToast(/Only SVG files can be icons: photo.png/)).toBeInTheDocument();
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 

@@ -236,6 +236,12 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **Narrow screens**: below `md`, a top bar with a menu button opens the sidebar as a drawer, which closes after following a link.
 - **Theme** (D-115): System, Light or Dark, chosen on the Account page under Appearance; the sidebar has no theme button (D-141). Kept per browser. The public viewer stays light.
 
+### Feedback, loading and decoration (D-142)
+
+- **Toasts** for the result of an action, success or error; errors stay until dismissed. Inline only for a page that could not load, errors inside an open dialog or form, and standing explanations.
+- **Skeletons** in place of tables (`TableSkeleton`) and the maps grid (`CardGridSkeleton`); `busy` spinners on buttons; "Saving…" (`Saving`) beside controls that save on change. All motion is `motion-safe:`.
+- **Decoration**: a Klee-like mosaic of wavy bands in the main area's bottom-right corner, behind the content, not in the map editor.
+
 ### Controls (D-140)
 
 - **Base UI first**: every control is a Base UI component through a wrapper in `web/src/ui/` (`controls.tsx` and `index.tsx`): Select, Checkbox, RadioGroup and Radio (plain, card or segment), Switch, Slider, NumberField with steppers, Toggle and ToggleGroup, Fieldset, Collapsible, Tooltip, IconButton (an icon with its label as a tooltip), Input and Field, Button, AlertDialog for confirmations, Toast. Screens never style Base UI parts directly.

@@ -1,4 +1,4 @@
-import { type FormEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   LuCheck,
   LuCopy,
@@ -59,12 +59,14 @@ import {
   PageTabs,
   Radio,
   RadioGroup,
+  Saving,
   Spinner,
   TextArea,
   TextField,
   Tooltip,
 } from "../ui/index.tsx";
 import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
+import { toast } from "../ui/toast.tsx";
 import {
   Card,
   cx,
@@ -293,7 +295,6 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const { mutate } = useSWRConfig();
   const storeLayer = useStoreLayer();
   const [refreshing, setRefreshing] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: ReactNode } | null>(null);
   const published = layer.mode === "published";
   const remote = isRemote(layer);
   const raster = isUploadedRaster(layer);
@@ -316,7 +317,6 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
 
   async function newMap() {
     setCreatingMap(true);
-    setNotice(null);
     try {
       const result = await api<{ map: KartaMap }>("/api/maps", {
         method: "POST",
@@ -325,7 +325,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       void mutate("/api/maps");
       navigate(`/maps/${result.map.id}`);
     } catch (error) {
-      setNotice({ tone: "error", text: toMessage(error) });
+      toast.error(toMessage(error));
       setCreatingMap(false);
     }
   }
@@ -340,7 +340,6 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
 
   async function refresh(allowDroppedColumns = false) {
     setRefreshing(true);
-    setNotice(null);
     try {
       const result = await postRefresh(allowDroppedColumns);
       await storeLayer(result.layer);
@@ -349,7 +348,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         result.layer.mode === "cached"
           ? `Refreshed. The layer is now at revision ${result.layer.revision}; cached tiles are drawn again when they are next requested.`
           : `Refreshed. The layer is now at revision ${result.layer.revision}; clients will fetch fresh tiles.`;
-      setNotice({ tone: "success", text: changed ? `${revisionText} ${changed}` : revisionText });
+      toast.success(changed ? `${revisionText} ${changed}` : revisionText);
       // A cached layer's old tiles are purged: let the Publishing tab's cache section catch up.
       if (result.layer.mode === "cached") void mutate(`/api/layers/${layer.id}/cache`);
       if (result.columns?.removedPermissions.length) {
@@ -357,7 +356,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       }
     } catch (error) {
       if (droppedColumns.intercept(error, () => refresh(true))) return;
-      setNotice({ tone: "error", text: toMessage(error) });
+      toast.error(toMessage(error));
     } finally {
       setRefreshing(false);
     }
@@ -366,7 +365,6 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   /** A published layer's Refresh: publish again with the current build's maximum zoom (D-078). */
   async function rebuild(drop: RowRuleDrop = {}, allowDroppedColumns = false) {
     setRefreshing(true);
-    setNotice(null);
     try {
       // The build reads the columns the layer records: capture them first (D-132).
       const refreshed = await postRefresh(allowDroppedColumns);
@@ -380,22 +378,19 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       });
       // The Publishing tab shows the build and polls it.
       void mutate(buildsKey(layer.id), { ...builds, activeJob: result.job }, { revalidate: false });
-      setNotice({
-        tone: "success",
-        text: (
-          <>
-            Rebuild started. The layer serves the current file until the new one is ready.{" "}
-            {changed && <>{changed} </>}
-            <Link href={`/jobs/${result.job.id}`} className="underline">
-              Open the job
-            </Link>
-          </>
-        ),
-      });
+      toast.success(
+        <>
+          Rebuild started. The layer serves the current file until the new one is ready.{" "}
+          {changed && <>{changed} </>}
+          <Link href={`/jobs/${result.job.id}`} className="underline">
+            Open the job
+          </Link>
+        </>,
+      );
     } catch (error) {
       if (rowRules.intercept(error, (d) => rebuild(d, allowDroppedColumns))) return;
       if (droppedColumns.intercept(error, () => rebuild(drop, true))) return;
-      setNotice({ tone: "error", text: toMessage(error) });
+      toast.error(toMessage(error));
     } finally {
       setRefreshing(false);
     }
@@ -515,11 +510,6 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
               " Cached tiles are drawn again when they are next requested."}
           </p>
         ))}
-      {notice && (
-        <div className="mb-4">
-          <Alert tone={notice.tone}>{notice.text}</Alert>
-        </div>
-      )}
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={(open) => !deleting && setConfirmDelete(open)}
@@ -610,23 +600,6 @@ function usePatchLayer(layer: Layer) {
   };
 }
 
-function SaveStatus({ saved, error }: { saved: boolean; error: string | null }) {
-  if (error) return <Alert>{error}</Alert>;
-  if (saved)
-    return (
-      <p role="status" className="flex items-center gap-1 text-sm text-green-700">
-        <LuCheck className="size-4" aria-hidden /> Saved
-      </p>
-    );
-  return null;
-}
-
-/**
- * Under the preview (admins): "Use this view as the thumbnail" takes a picture of
- * the preview and uploads it (D-123). The current thumbnail shows beside it while
- * the layer is public (the route serves only public items), and the new one right
- * after it is taken.
- */
 function ThumbnailBar({
   layer,
   captureRef,
@@ -636,7 +609,6 @@ function ThumbnailBar({
 }) {
   const storeLayer = useStoreLayer();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const [local, setLocal] = useState<string | null>(null);
   useEffect(
     () => () => {
@@ -648,7 +620,6 @@ function ThumbnailBar({
 
   async function take() {
     setBusy(true);
-    setStatus(null);
     try {
       const capture = captureRef.current;
       if (!capture) throw new Error("The map is not ready.");
@@ -656,9 +627,9 @@ function ThumbnailBar({
       const thumbnailUrl = await uploadThumbnail({ kind: "layer", id: layer.id }, image);
       await storeLayer({ ...layer, thumbnailUrl });
       setLocal(previewUrl(image));
-      setStatus({ tone: "success", text: "Thumbnail saved" });
+      toast.success("Thumbnail saved");
     } catch (error) {
-      setStatus({ tone: "error", text: captureErrorMessage(error) });
+      toast.error(captureErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -677,17 +648,7 @@ function ThumbnailBar({
         {!busy && <LuImage className="size-3.5" aria-hidden />}
         Use this view as the thumbnail
       </Button>
-      {status?.tone === "success" && (
-        <p role="status" className="flex items-center gap-1 text-sm text-green-700">
-          <LuCheck className="size-4" aria-hidden /> {status.text}
-        </p>
-      )}
-      {status?.tone === "error" && (
-        <p role="alert" className="text-sm text-red-600">
-          {status.text}
-        </p>
-      )}
-      {!status && layer.visibility !== "public" && (
+      {layer.visibility !== "public" && (
         <p className="text-xs text-neutral-500">The catalogue shows it once the layer is public.</p>
       )}
     </div>
@@ -709,7 +670,6 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [titleError, setTitleError] = useState<string | undefined>();
-  const [saved, setSaved] = useState(false);
 
   const changes: LayerUpdate = {};
   if (form.title.trim() !== layer.title) changes.title = form.title.trim();
@@ -723,7 +683,6 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   const dirty = Object.keys(changes).length > 0;
 
   const set = (field: keyof typeof form) => (event: { target: { value: string } }) => {
-    setSaved(false);
     setForm((current) => ({ ...current, [field]: event.target.value }));
   };
 
@@ -751,12 +710,12 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
         contact: updated.contact ?? "",
       });
       setKeywords(updated.keywords ?? []);
-      setSaved(true);
+      toast.success("Saved.");
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "invalid_title") {
         setTitleError(caught.message);
       } else {
-        setError(toMessage(caught));
+        toast.error(toMessage(caught));
       }
     } finally {
       setBusy(false);
@@ -801,7 +760,6 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
           disabled={!isAdmin}
           description="Help people find the layer in the catalogue. Press Enter or type a comma after each."
           onChange={(next) => {
-            setSaved(false);
             setKeywords(next);
           }}
         />
@@ -813,7 +771,7 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
           onChange={set("contact")}
           disabled={!isAdmin}
         />
-        <SaveStatus saved={saved} error={error} />
+        {error && <Alert>{error}</Alert>}
         {isAdmin && (
           <div className="flex justify-end">
             <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
@@ -829,21 +787,18 @@ function DetailsSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
 function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const patch = usePatchLayer(layer);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   // A public layer is read whole by everyone, so its row rules go (D-083, D-086): ask first.
   const rowRules = useRowRulesConfirm(layer.id, "public");
 
   async function change(visibility: Layer["visibility"]) {
     if (visibility === layer.visibility || busy) return;
-    setError(null);
     const send = async (drop: RowRuleDrop = {}) => {
       setBusy(true);
-      setError(null);
       try {
         await patch({ visibility, ...drop });
       } catch (caught) {
         if (rowRules.intercept(caught, send)) return;
-        setError(toMessage(caught));
+        toast.error(toMessage(caught), "The visibility could not be changed");
       } finally {
         setBusy(false);
       }
@@ -886,15 +841,13 @@ function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean 
           />
         ))}
       </RadioGroup>
+      <div className="mt-2">
+        <Saving show={busy} />
+      </div>
       {busy && (
         <p className="mt-2 flex items-center gap-2 text-xs text-neutral-500">
           <Spinner className="size-3.5 text-neutral-500" /> Saving…
         </p>
-      )}
-      {error && (
-        <div className="mt-3">
-          <Alert>{error}</Alert>
-        </div>
       )}
       {rowRules.dialog}
     </Card>
@@ -907,7 +860,6 @@ function ZoomSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [max, setMax] = useState(String(layer.maxZoom));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
 
   const minZoom = Number(min);
   const maxZoom = Number(max);
@@ -924,7 +876,6 @@ function ZoomSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    setSaved(false);
     const problem = validate();
     if (problem) {
       setError(problem);
@@ -937,9 +888,9 @@ function ZoomSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
     setError(null);
     try {
       await patch(update);
-      setSaved(true);
+      toast.success("Saved.");
     } catch (caught) {
-      setError(toMessage(caught));
+      toast.error(toMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -958,7 +909,6 @@ function ZoomSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             max={24}
             value={min}
             onChange={(next) => {
-              setSaved(false);
               setMin(next);
             }}
             disabled={!isAdmin}
@@ -969,13 +919,12 @@ function ZoomSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             max={24}
             value={max}
             onChange={(next) => {
-              setSaved(false);
               setMax(next);
             }}
             disabled={!isAdmin}
           />
         </div>
-        <SaveStatus saved={saved} error={error} />
+        {error && <Alert>{error}</Alert>}
         {isAdmin && (
           <div className="flex justify-end">
             <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>

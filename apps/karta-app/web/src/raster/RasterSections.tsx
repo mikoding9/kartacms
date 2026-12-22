@@ -20,7 +20,7 @@ import type { Job, Layer, LayerBuilds } from "../api/types.ts";
 import { layerExportable } from "../exports/formats.ts";
 import { buildsKey, HistorySection } from "../layers/PublishingTab.tsx";
 import { Card } from "../layers/shared.tsx";
-import { Alert, Button, ConfirmDialog, Spinner } from "../ui/index.tsx";
+import { Alert, Button, ConfirmDialog, TableSkeleton } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import { ReprocessDialog } from "./ReprocessDialog.tsx";
 import { cogDownloadUrl, describeSettings } from "./raster.ts";
@@ -269,9 +269,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
           </div>
         )}
         {isAdmin && builds.isLoading && !builds.data && (
-          <div className="mt-4 flex justify-center">
-            <Spinner label="Loading builds" />
-          </div>
+          <TableSkeleton label="Loading builds" columns={5} framed={false} />
         )}
       </Card>
       {isAdmin && (builds.data?.builds.length ?? 0) > 0 && builds.data && (

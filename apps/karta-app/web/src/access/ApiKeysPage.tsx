@@ -14,7 +14,8 @@ import { type ApiError, api } from "../api/client.ts";
 import type { ApiKey, ApiKeyKind, ApiKeyStatus, CreatedApiKey } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card, formatDate, SelectField } from "../layers/shared.tsx";
-import { Alert, Button, CopyField, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
+import { Alert, Button, CopyField, EmptyState, PageHeader, TableSkeleton } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import {
   EMPTY_KEY_FORM,
   expiryText,
@@ -51,15 +52,10 @@ export function ApiKeysPage() {
   const { data, error, isLoading, mutate } = useSWR<{ keys: ApiKey[] }, ApiError>(url);
   const [creating, setCreating] = useState(false);
   const [toRevoke, setToRevoke] = useState<ApiKey | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   let content: React.ReactNode;
   if (isLoading) {
-    content = (
-      <div className="flex justify-center py-12">
-        <Spinner label="Loading keys" />
-      </div>
-    );
+    content = <TableSkeleton label="Loading keys" columns={3} />;
   } else if (error || !data) {
     content = (
       <Alert title="The keys could not be loaded">{error?.message ?? "No data received."}</Alert>
@@ -121,7 +117,6 @@ export function ApiKeysPage() {
                         variant="ghost"
                         aria-label={`Revoke ${key.name}`}
                         onClick={() => {
-                          setNotice(null);
                           setToRevoke(key);
                         }}
                       >
@@ -154,11 +149,6 @@ export function ApiKeysPage() {
           </Button>
         }
       />
-      {notice && (
-        <div className="mb-4">
-          <Alert tone="success">{notice}</Alert>
-        </div>
-      )}
       <div className="mb-4 flex flex-wrap gap-4">
         {isAdmin && (
           <SelectField
@@ -197,7 +187,7 @@ export function ApiKeysPage() {
         onClose={() => setToRevoke(null)}
         onRevoked={async (revoked) => {
           setToRevoke(null);
-          setNotice(`“${revoked.name}” was revoked. ${REVOKE_NOTE}`);
+          toast.success(`“${revoked.name}” was revoked. ${REVOKE_NOTE}`);
           await mutate();
         }}
       />

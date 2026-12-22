@@ -1,8 +1,8 @@
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Layer } from "../api/types.ts";
-import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
@@ -154,7 +154,7 @@ describe("LayerDetailPage", () => {
     const details = within(section("Details"));
     await userEvent.type(details.getByLabelText("Attribution"), "© Survey");
     await userEvent.click(details.getByRole("button", { name: "Save" }));
-    expect(await details.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
       { attribution: "© Survey" },
     ]);
@@ -167,7 +167,7 @@ describe("LayerDetailPage", () => {
     await userEvent.type(details.getByLabelText("Keywords"), "borders{Enter}Admin, borders,");
     await userEvent.type(details.getByLabelText("Contact"), "gis@example.org");
     await userEvent.click(details.getByRole("button", { name: "Save" }));
-    expect(await details.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
       { contact: "gis@example.org", keywords: ["borders", "Admin"] },
     ]);
@@ -249,7 +249,7 @@ describe("LayerDetailPage", () => {
     await userEvent.clear(min);
     await userEvent.type(min, "2");
     await userEvent.click(zoom.getByRole("button", { name: "Save zoom range" }));
-    expect(await zoom.findByText("Saved")).toBeInTheDocument();
+    expect(await findToast("Saved.")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ minZoom: 2 });
     expect(await screen.findByText("rev 4")).toBeInTheDocument();
   });
@@ -266,7 +266,7 @@ describe("LayerDetailPage", () => {
     await userEvent.clear(zoom.getByLabelText("Maximum zoom"));
     await userEvent.type(zoom.getByLabelText("Maximum zoom"), "20");
     await userEvent.click(zoom.getByRole("button", { name: "Save zoom range" }));
-    expect(await zoom.findByRole("alert")).toHaveTextContent("The server refused the zoom range.");
+    expect(await findToast("The server refused the zoom range.")).toBeInTheDocument();
   });
 
   it("switches visibility with a PATCH", async () => {
@@ -523,7 +523,7 @@ describe("LayerDetailPage", () => {
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("region", { name: "Edit history" })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
-    document.body.innerHTML = "";
+    cleanup();
     user.isAdmin = false;
     renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
     await screen.findByRole("heading", { name: "Country borders" });
@@ -535,7 +535,7 @@ describe("LayerDetailPage", () => {
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("region", { name: "Data source" })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
-    document.body.innerHTML = "";
+    cleanup();
     user.isAdmin = false;
     renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
     await screen.findByRole("heading", { name: "Country borders" });

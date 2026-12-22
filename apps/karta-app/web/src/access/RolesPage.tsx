@@ -24,9 +24,11 @@ import {
   FormDialog,
   PageHeader,
   Spinner,
+  TableSkeleton,
   TextField,
   Tooltip,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { PeopleTabs } from "./PeopleTabs.tsx";
 
 const MAX_ROLE_NAME = 60;
@@ -40,16 +42,11 @@ export function RolesPage() {
   const { mutate } = useSWRConfig();
   const { data, error, isLoading } = useRoles();
   const [action, setAction] = useState<Action | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const close = () => setAction(null);
 
   let content: React.ReactNode;
   if (isLoading) {
-    content = (
-      <div className="flex justify-center py-12">
-        <Spinner label="Loading roles" />
-      </div>
-    );
+    content = <TableSkeleton label="Loading roles" columns={3} />;
   } else if (error || !data) {
     content = (
       <Alert title="The roles could not be loaded">{error?.message ?? "No data received."}</Alert>
@@ -99,7 +96,6 @@ export function RolesPage() {
                       variant="ghost"
                       aria-label={`Rename ${role.name}`}
                       onClick={() => {
-                        setNotice(null);
                         setAction({ kind: "rename", role });
                       }}
                     >
@@ -120,7 +116,6 @@ export function RolesPage() {
                       focusableWhenDisabled
                       className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
                       onClick={() => {
-                        setNotice(null);
                         setAction({ kind: "delete", role });
                       }}
                     >
@@ -152,11 +147,6 @@ export function RolesPage() {
         }
       />
       <PeopleTabs current="roles" />
-      {notice && (
-        <div className="mb-4">
-          <Alert tone="success">{notice}</Alert>
-        </div>
-      )}
       {content}
       {(action?.kind === "create" || action?.kind === "rename") && (
         <RoleNameDialog
@@ -165,7 +155,7 @@ export function RolesPage() {
           onDone={async (role) => {
             close();
             await mutate(ROLES_KEY);
-            setNotice(
+            toast.success(
               action.kind === "create"
                 ? `“${role.name}” was created.`
                 : `Renamed to “${role.name}”.`,
@@ -180,7 +170,7 @@ export function RolesPage() {
           onDone={async () => {
             close();
             await mutate(ROLES_KEY);
-            setNotice(`“${action.role.name}” was deleted.`);
+            toast.success(`“${action.role.name}” was deleted.`);
           }}
         />
       )}

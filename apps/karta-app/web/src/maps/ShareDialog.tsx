@@ -38,6 +38,7 @@ import {
   CopyField,
   Radio,
   RadioGroup,
+  Saving,
   Spinner,
   Tooltip,
 } from "../ui/index.tsx";
@@ -236,6 +237,7 @@ function RolesSection({
                   }
                 />
                 {busy === role.id && <Spinner className="size-3.5 text-neutral-500" />}
+                <Saving show={busy === role.id} />
               </li>
             );
           })}
@@ -337,6 +339,9 @@ function VisibilitySection({
             />
           ))}
         </RadioGroup>
+        <div className="mt-2">
+          <Saving show={busy} />
+        </div>
       </div>
       {busy && !confirmPublic && (
         <p className="flex items-center gap-2 text-xs text-neutral-500">

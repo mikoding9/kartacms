@@ -15,7 +15,8 @@ import type {
   RemoteSource,
 } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
-import { Alert, Button, ConfirmDialog, FormDialog, TextField } from "../ui/index.tsx";
+import { Alert, Button, ConfirmDialog, FormDialog, Saving, TextField } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import {
   PMTILES_NOTE,
   ProbeSummary,
@@ -292,8 +293,6 @@ export function ProxySection({ layer }: { layer: Layer }) {
   const remote = layer.remote;
   const patch = usePatchRemote(layer);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [confirmOff, setConfirmOff] = useState(false);
   if (!remote) return null;
@@ -301,17 +300,15 @@ export function ProxySection({ layer }: { layer: Layer }) {
 
   async function send(body: RemoteLayerPatch, done: string) {
     setBusy(true);
-    setError(null);
-    setNotice(null);
     setWarnings([]);
     try {
       const answer = await patch(body);
       setWarnings(answer.warnings ?? []);
       const removed = (answer.removed ?? []).map((item) => REMOVED_LABEL[item]);
-      setNotice(removed.length > 0 ? `${done} Removed: ${removed.join(", ")}.` : done);
+      toast.success(removed.length > 0 ? `${done} Removed: ${removed.join(", ")}.` : done);
       return true;
     } catch (caught) {
-      setError(toMessage(caught));
+      toast.error(toMessage(caught));
       return false;
     } finally {
       setBusy(false);
@@ -329,11 +326,10 @@ export function ProxySection({ layer }: { layer: Layer }) {
             else setConfirmOff(true);
           }}
         />
+        <Saving show={busy} />
         {!on && remote.protocol === "pmtiles" && (
           <p className="text-xs text-neutral-600">{PMTILES_NOTE}</p>
         )}
-        {error && <Alert>{error}</Alert>}
-        {notice && !error && <Alert tone="success">{notice}</Alert>}
         <Warnings warnings={warnings} />
         {on && (
           <>
@@ -521,7 +517,7 @@ function ConnectionTest({ layer, remote }: { layer: Layer; remote: RemoteSource 
       setResult(answer);
     } catch (caught) {
       setResult(null);
-      setError(toMessage(caught));
+      toast.error(toMessage(caught));
     } finally {
       setBusy(false);
     }

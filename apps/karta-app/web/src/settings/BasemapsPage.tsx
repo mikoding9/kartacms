@@ -18,10 +18,11 @@ import {
   EmptyState,
   FormDialog,
   PageHeader,
-  Spinner,
+  TableSkeleton,
   TextField,
   Tooltip,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 
 const LIST = "/api/basemaps";
 
@@ -58,8 +59,6 @@ export function BasemapsPage() {
   const [editing, setEditing] = useState<Basemap | "new" | null>(null);
   const [toDelete, setToDelete] = useState<Basemap | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   if (!isAdmin) {
     return (
@@ -78,14 +77,12 @@ export function BasemapsPage() {
 
   async function makeDefault(basemap: Basemap) {
     setBusy(basemap.id);
-    setActionError(null);
-    setNotice(null);
     try {
       await api<{ basemap: Basemap }>(`${LIST}/${basemap.id}/default`, { method: "POST" });
       await refresh();
-      setNotice(`${basemap.name} is now the default basemap.`);
+      toast.success(`${basemap.name} is now the default basemap.`);
     } catch (caught) {
-      setActionError(toMessage(caught));
+      toast.error(toMessage(caught));
     } finally {
       setBusy(null);
     }
@@ -94,14 +91,13 @@ export function BasemapsPage() {
   async function remove() {
     if (!toDelete) return;
     setBusy(toDelete.id);
-    setActionError(null);
     try {
       await api<void>(`${LIST}/${toDelete.id}`, { method: "DELETE" });
       await refresh();
-      setNotice(`${toDelete.name} was deleted.`);
+      toast.success(`${toDelete.name} was deleted.`);
       setToDelete(null);
     } catch (caught) {
-      setActionError(toMessage(caught));
+      toast.error(toMessage(caught));
       setToDelete(null);
     } finally {
       setBusy(null);
@@ -120,20 +116,8 @@ export function BasemapsPage() {
           </Button>
         }
       />
-      {notice && (
-        <div className="mb-4">
-          <Alert tone="success">{notice}</Alert>
-        </div>
-      )}
-      {actionError && (
-        <div className="mb-4">
-          <Alert>{actionError}</Alert>
-        </div>
-      )}
       {isLoading ? (
-        <div className="flex justify-center py-12">
-          <Spinner label="Loading basemaps" />
-        </div>
+        <TableSkeleton label="Loading basemaps" columns={4} />
       ) : error || !data ? (
         <Alert title="The basemaps could not be loaded">
           {error?.message ?? "No data received."}
@@ -226,7 +210,6 @@ export function BasemapsPage() {
                             focusableWhenDisabled
                             className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
                             onClick={() => {
-                              setActionError(null);
                               setToDelete(basemap);
                             }}
                           >
@@ -253,7 +236,7 @@ export function BasemapsPage() {
             const created = editing === "new";
             setEditing(null);
             await refresh();
-            setNotice(created ? `${saved.name} was added.` : `${saved.name} was saved.`);
+            toast.success(created ? `${saved.name} was added.` : `${saved.name} was saved.`);
           }}
         />
       )}

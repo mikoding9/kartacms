@@ -76,6 +76,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The admin panel, the map viewer and the public catalogue use the Karta brand: the tiled k logo, favicon, earth colours with Moss as the primary through a shared Tailwind theme (scales `primary-*` and `neutral-*`), and self-hosted Inter and Plus Jakarta Sans. Logo files and guidelines are in [`brand/`](brand/README.md). Map drawing tools stay blue and the feature highlight orange.
 - A dark theme (D-115, colours D-139): System, Light or Dark, chosen per browser on the Account page. The public viewer and catalogue stay light.
 - A shorter sidebar (D-141): Users and Roles are one People page, My exports and Uploads one Files page (each with tabs), Basemaps sits under Assets, Jobs is top level, and the theme is set on the Account page only.
+- Results of actions are toasts; tables and the maps grid load as skeletons; a Klee-like mosaic decorates the main area (D-142).
 - Controls on Base UI (D-140): selects (searchable past 15 options), checkboxes, radios, switches, sliders, number fields with steppers, toggles, tooltips on icon buttons, confirmation dialogs and toasts, in the admin panel and the public catalogue. The map viewer keeps native controls.
 
 **Milestone 16: replace a layer's data** (D-116 to D-118)

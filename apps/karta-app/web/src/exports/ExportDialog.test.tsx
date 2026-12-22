@@ -11,7 +11,6 @@ import {
   stubFetch,
 } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
-import { clearToastsForTests, Toaster } from "../ui/toast.tsx";
 import { ExportDialog } from "./ExportDialog.tsx";
 
 vi.mock("./BoxMap.tsx", () => ({
@@ -22,7 +21,6 @@ vi.mock("./BoxMap.tsx", () => ({
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  clearToastsForTests();
 });
 
 const layer = makeLayer({
@@ -76,15 +74,12 @@ function renderDialog(
   });
   renderAt(
     `/layers/${layer.id}`,
-    <>
-      <ExportDialog
-        layer={layer}
-        open
-        onOpenChange={onOpenChange}
-        {...(options.filters ? { initialFilters: options.filters } : {})}
-      />
-      <Toaster />
-    </>,
+    <ExportDialog
+      layer={layer}
+      open
+      onOpenChange={onOpenChange}
+      {...(options.filters ? { initialFilters: options.filters } : {})}
+    />,
   );
   const sent = () => stub.calls.filter((call) => call.method === "POST" && call.path === BASE);
   const estimates = () => stub.calls.filter((call) => call.path === `${BASE}/estimate`);

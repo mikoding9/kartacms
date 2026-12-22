@@ -4,7 +4,6 @@
  * signs out your other sessions.
  */
 import { type FormEvent, useState } from "react";
-import { LuCheck } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -14,18 +13,11 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SESSION_KEY } from "../auth/session.ts";
 import { Card } from "../layers/shared.tsx";
 import { ThemePicker } from "../theme/ThemeControls.tsx";
-import { Alert, Badge, Button, PageHeader, TextField } from "../ui/index.tsx";
+import { Badge, Button, PageHeader, TextField } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
-
-function Saved({ text }: { text: string }) {
-  return (
-    <p role="status" className="flex items-center gap-1 text-sm text-green-700">
-      <LuCheck className="size-4" aria-hidden /> {text}
-    </p>
-  );
-}
 
 export function AccountPage() {
   const user = useCurrentUser();
@@ -68,16 +60,12 @@ function NameSection({ user }: { user: CurrentUser }) {
   const { mutate } = useSWRConfig();
   const [name, setName] = useState(user.name);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const trimmed = name.trim();
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (trimmed === "" || trimmed === user.name) return;
     setBusy(true);
-    setError(null);
-    setSaved(false);
     try {
       const result = await api<{ user: CurrentUser }>("/api/me", {
         method: "PATCH",
@@ -85,9 +73,9 @@ function NameSection({ user }: { user: CurrentUser }) {
       });
       await mutate(SESSION_KEY, result.user, { revalidate: false });
       setName(result.user.name);
-      setSaved(true);
+      toast.success("Saved.");
     } catch (caught) {
-      setError(toMessage(caught));
+      toast.error(toMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -103,12 +91,9 @@ function NameSection({ user }: { user: CurrentUser }) {
           autoComplete="name"
           error={trimmed === "" ? "Enter a name." : undefined}
           onChange={(event) => {
-            setSaved(false);
             setName(event.target.value);
           }}
         />
-        {error && <Alert>{error}</Alert>}
-        {saved && <Saved text="Saved" />}
         <div className="flex justify-end">
           <Button
             type="submit"
@@ -134,8 +119,6 @@ function PasswordSection() {
     repeat?: string;
   }>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -146,8 +129,6 @@ function PasswordSection() {
     }
     setProblems({});
     setBusy(true);
-    setError(null);
-    setSaved(false);
     try {
       await api("/api/auth/change-password", {
         method: "POST",
@@ -156,14 +137,14 @@ function PasswordSection() {
       setCurrent("");
       setPassword("");
       setRepeat("");
-      setSaved(true);
+      toast.success("Password changed.");
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "invalid_password") {
         setProblems({ current: "The current password is incorrect." });
       } else if (caught instanceof ApiError && /password_too_(short|long)/.test(caught.code)) {
         setProblems({ password: `Use ${MIN_PASSWORD} to ${MAX_PASSWORD} characters.` });
       } else {
-        setError(toMessage(caught));
+        toast.error(toMessage(caught));
       }
     } finally {
       setBusy(false);
@@ -199,8 +180,6 @@ function PasswordSection() {
           error={problems.repeat}
           onChange={(event) => setRepeat(event.target.value)}
         />
-        {error && <Alert>{error}</Alert>}
-        {saved && <Saved text="Password changed" />}
         <div className="flex justify-end">
           <Button
             type="submit"

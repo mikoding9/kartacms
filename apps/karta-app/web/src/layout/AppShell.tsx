@@ -31,6 +31,7 @@ import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
+import { Decoration } from "./Decoration.tsx";
 import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
 
 interface NavItem {
@@ -216,9 +217,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             {children}
           </main>
         ) : (
-          <main className="relative min-w-0 flex-1 overflow-y-auto">
-            <div className="p-6 md:p-8">{children}</div>
-          </main>
+          <div className="relative flex min-w-0 flex-1">
+            <Decoration />
+            <main className="relative min-w-0 flex-1 overflow-y-auto">
+              <div className="p-6 md:p-8">{children}</div>
+            </main>
+          </div>
         )}
         <Toaster />
       </div>

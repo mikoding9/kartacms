@@ -27,6 +27,7 @@ import {
   TextField,
 } from "../ui/index.tsx";
 import { KeywordsField } from "../ui/KeywordsField.tsx";
+import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   basemapParam,
@@ -142,12 +143,10 @@ function MapEditor({
   const valid = Object.keys(errors).length === 0;
 
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [slugTaken, setSlugTaken] = useState<string | null>(null);
   /** Why Save was refused in a way only a reload fixes; null when it was not. */
   const [conflict, setConflict] = useState<"changed" | "deleted" | null>(null);
   const [reloading, setReloading] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
   const { dialog: guardDialog } = useUnsavedChangesGuard(
     dirty,
@@ -219,15 +218,12 @@ function MapEditor({
   }
 
   const update = (change: Partial<MapDraft>) => {
-    setNotice(null);
     setDraft((current) => ({ ...current, ...change }));
   };
 
   async function save() {
     setSaving(true);
-    setSaveError(null);
     setSlugTaken(null);
-    setNotice(null);
     // Taken now, while the canvas shows the draft; sent only once the save succeeds.
     const capture = controllerRef.current?.captureThumbnail;
     let shot: Promise<Blob> | null = null;
@@ -249,7 +245,7 @@ function MapEditor({
       setDraft(draftFromMap(result.map));
       onSaved(result.map);
       void globalMutate("/api/maps");
-      setNotice("Saved.");
+      toast.success("Saved.");
       if (shot) void saveThumbnail(result.map.id, shot);
     } catch (error) {
       if (error instanceof ApiError && error.code === "map_changed") setConflict("changed");
@@ -257,7 +253,7 @@ function MapEditor({
         setConflict("deleted");
       else if (error instanceof ApiError && error.code === "map_slug_taken")
         setSlugTaken(error.message || "Another map uses this slug.");
-      else setSaveError(toMessage(error));
+      else toast.error(toMessage(error), "The map could not be saved");
     } finally {
       setSaving(false);
     }
@@ -340,7 +336,6 @@ function MapEditor({
                 disabled={!dirty || saving}
                 onClick={() => {
                   setDraft(savedDraft);
-                  setSaveError(null);
                   setSlugTaken(null);
                 }}
               >
@@ -357,16 +352,6 @@ function MapEditor({
           )}
           {!valid && dirty && (
             <p className="mt-2 text-xs text-red-600">Fix the details below to save.</p>
-          )}
-          {saveError && (
-            <div className="mt-3">
-              <Alert title="The map could not be saved">{saveError}</Alert>
-            </div>
-          )}
-          {notice && !dirty && (
-            <div className="mt-3">
-              <Alert tone="success">{notice}</Alert>
-            </div>
           )}
         </header>
         {/* A disabled fieldset turns the native controls of a read-only map off at once;
@@ -514,7 +499,7 @@ function MapEditor({
           try {
             await onReload();
           } catch (error) {
-            setSaveError(toMessage(error));
+            toast.error(toMessage(error), "The map could not be reloaded");
             setConflict(null);
             setReloading(false);
           }

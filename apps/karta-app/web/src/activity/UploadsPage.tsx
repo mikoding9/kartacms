@@ -4,7 +4,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { FilesTabs } from "../files/FilesTabs.tsx";
 import { Card } from "../layers/shared.tsx";
-import { Alert, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
+import { Alert, EmptyState, PageHeader, Spinner, TableSkeleton } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import { JobsTable } from "./JobsPage.tsx";
 import {
@@ -42,9 +42,7 @@ export function UploadsPage() {
       />
       <FilesTabs current="uploads" />
       {isLoading ? (
-        <div className="flex justify-center py-12">
-          <Spinner label="Loading uploads" />
-        </div>
+        <TableSkeleton label="Loading uploads" columns={4} />
       ) : error && !data ? (
         <Alert title="The uploads could not be loaded">{error.message}</Alert>
       ) : !data || data.uploads.length === 0 ? (
