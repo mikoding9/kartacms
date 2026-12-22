@@ -4,6 +4,7 @@
  * Alt+ArrowUp/Down on a row), visibility, opacity, style, remove and zoom to
  * layer; and the "Add layers" picker.
  */
+import { Toggle } from "@base-ui/react/toggle";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   LuArrowDown,
@@ -20,7 +21,18 @@ import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
 import type { Layer, MapLayerInput, Style } from "../api/types.ts";
 import { cx } from "../layers/shared.tsx";
-import { Badge, Button, FormDialog } from "../ui/index.tsx";
+import {
+  Badge,
+  Button,
+  Checkbox,
+  FormDialog,
+  IconButton,
+  Input,
+  NumberField,
+  Select,
+  Slider,
+  Tooltip,
+} from "../ui/index.tsx";
 import { addLayers, MAX_MAP_LAYERS, moveLayer, moveLayerTo } from "./draft.ts";
 
 /** What the panel knows of a layer: from GET /api/layers, or the map's own copy. */
@@ -35,7 +47,10 @@ export function MapLayersPanel({
   onChange,
   onStyles,
   onZoomTo,
+  disabled = false,
 }: {
+  /** Read-only: Base UI controls are not disabled by a surrounding fieldset (D-140). */
+  disabled?: boolean;
   /** Bottom first. */
   layers: MapLayerInput[];
   infoById: Map<string, LayerInfo>;
@@ -117,6 +132,7 @@ export function MapLayersPanel({
             {shown.map((layer, index) => (
               <LayerRow
                 key={layer.layerId}
+                disabled={disabled}
                 layer={layer}
                 info={infoById.get(layer.layerId)}
                 isTop={index === 0}
@@ -201,7 +217,9 @@ function LayerRow({
   onRemove,
   onStyles,
   onZoomTo,
+  disabled,
 }: {
+  disabled: boolean;
   layer: MapLayerInput;
   info: LayerInfo | undefined;
   isTop: boolean;
@@ -266,30 +284,31 @@ function LayerRow({
       )}
     >
       <div className="flex items-center gap-1">
-        <button
-          type="button"
+        <IconButton
+          label={`Reorder ${title}`}
           data-handle={layer.layerId}
-          aria-label={`Reorder ${title}`}
           aria-describedby="map-layers-help"
           onPointerDown={onArm}
-          className="cursor-grab rounded p-1 text-neutral-400 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-primary-600"
+          className="cursor-grab p-1 text-neutral-400 hover:bg-transparent hover:text-neutral-700"
         >
           <LuGripVertical className="size-4" aria-hidden />
-        </button>
-        <button
-          type="button"
-          aria-pressed={layer.visible}
-          aria-label={`Show ${title}`}
-          title={layer.visible ? "Visible: click to hide" : "Hidden: click to show"}
-          onClick={() => onChange({ visible: !layer.visible })}
-          className="rounded p-1 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
-        >
-          {layer.visible ? (
-            <LuEye className="size-4" aria-hidden />
-          ) : (
-            <LuEyeOff className="size-4 text-neutral-400" aria-hidden />
-          )}
-        </button>
+        </IconButton>
+        <Tooltip label={layer.visible ? "Visible: click to hide" : "Hidden: click to show"}>
+          {/* Base UI Toggle; pressed is the normal state here, so it keeps the row's look. */}
+          <Toggle
+            pressed={layer.visible}
+            disabled={disabled}
+            onPressedChange={(visible) => onChange({ visible })}
+            aria-label={`Show ${title}`}
+            className="rounded p-1 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
+          >
+            {layer.visible ? (
+              <LuEye className="size-4" aria-hidden />
+            ) : (
+              <LuEyeOff className="size-4 text-neutral-400" aria-hidden />
+            )}
+          </Toggle>
+        </Tooltip>
         <span
           className={cx(
             "min-w-0 flex-1 truncate font-medium",
@@ -299,16 +318,31 @@ function LayerRow({
         >
           {title}
         </span>
-        <IconButton label={`Move ${title} up`} disabled={isTop} onClick={() => onMove(1)}>
+        <IconButton
+          className="p-1"
+          label={`Move ${title} up`}
+          disabled={isTop}
+          onClick={() => onMove(1)}
+        >
           <LuArrowUp className="size-4" aria-hidden />
         </IconButton>
-        <IconButton label={`Move ${title} down`} disabled={isBottom} onClick={() => onMove(-1)}>
+        <IconButton
+          className="p-1"
+          label={`Move ${title} down`}
+          disabled={isBottom}
+          onClick={() => onMove(-1)}
+        >
           <LuArrowDown className="size-4" aria-hidden />
         </IconButton>
-        <IconButton label={`Zoom to ${title}`} disabled={!info?.extent} onClick={onZoomTo}>
+        <IconButton
+          className="p-1"
+          label={`Zoom to ${title}`}
+          disabled={!info?.extent}
+          onClick={onZoomTo}
+        >
           <LuZoomIn className="size-4" aria-hidden />
         </IconButton>
-        <IconButton label={`Remove ${title}`} onClick={onRemove}>
+        <IconButton className="p-1" label={`Remove ${title}`} onClick={onRemove}>
           <LuTrash2 className="size-4" aria-hidden />
         </IconButton>
       </div>
@@ -317,43 +351,42 @@ function LayerRow({
           <label htmlFor={`${id}-style`} className="w-14 shrink-0 text-xs text-neutral-600">
             Style
           </label>
-          <select
+          <Select
             id={`${id}-style`}
             aria-label={`Style of ${title}`}
+            disabled={disabled}
+            className="min-w-0 flex-1"
             value={layer.styleId ?? ""}
-            onChange={(event) => onChange({ styleId: event.target.value || null })}
-            className="min-w-0 flex-1 rounded-md border border-neutral-300 bg-surface px-2 py-1 text-xs"
-          >
-            <option value="">{defaultStyle ? `Default (${defaultStyle.name})` : "Default"}</option>
-            {styles?.map((style) => (
-              <option key={style.id} value={style.id}>
-                {style.name}
-              </option>
-            ))}
-            {/* A chosen style not (yet) in the list stays selectable. */}
-            {layer.styleId && styles && !styles.some((style) => style.id === layer.styleId) && (
-              <option value={layer.styleId}>Unknown style</option>
-            )}
-          </select>
+            onValueChange={(next) => onChange({ styleId: next || null })}
+            options={[
+              { value: "", label: defaultStyle ? `Default (${defaultStyle.name})` : "Default" },
+              ...(styles ?? []).map((style) => ({ value: style.id, label: style.name })),
+              // A chosen style not (yet) in the list stays selectable.
+              ...(layer.styleId && styles && !styles.some((style) => style.id === layer.styleId)
+                ? [{ value: layer.styleId, label: "Unknown style" }]
+                : []),
+            ]}
+          />
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-neutral-600">
             Opacity
           </label>
-          <input
+          <Slider
             id={`${id}-opacity`}
-            type="range"
             min={0}
             max={100}
             step={1}
             value={percent}
             aria-label={`Opacity of ${title}`}
-            aria-valuetext={`${percent} %`}
-            onChange={(event) => setPercent(Number(event.target.value))}
-            className="min-w-0 flex-1 accent-primary-600"
+            valueText={(value) => `${value} %`}
+            disabled={disabled}
+            onValueChange={setPercent}
+            className="min-w-0 flex-1"
           />
           <PercentField
             label={`Opacity of ${title} in percent`}
+            disabled={disabled}
             value={percent}
             onChange={setPercent}
           />
@@ -366,69 +399,31 @@ function LayerRow({
   );
 }
 
-/**
- * The opacity as a number, 0 to 100. It keeps its own text while typing, so
- * the field can be cleared and retyped; a valid number applies at once.
- */
+/** The opacity as a number, 0 to 100 (Base UI NumberField; leaving it clamps). */
 function PercentField({
   label,
   value,
+  disabled,
   onChange,
 }: {
   label: string;
   value: number;
+  disabled: boolean;
   onChange: (value: number) => void;
 }) {
-  const [text, setText] = useState(String(value));
-  const [editing, setEditing] = useState(false);
   return (
-    <input
-      type="number"
+    <NumberField
+      aria-label={label}
+      disabled={disabled}
       min={0}
       max={100}
       step={1}
-      value={editing ? text : String(value)}
-      aria-label={label}
-      onFocus={() => {
-        setText(String(value));
-        setEditing(true);
+      value={value}
+      onValueChange={(next) => {
+        if (next !== null && next >= 0 && next <= 100) onChange(next);
       }}
-      onBlur={() => setEditing(false)}
-      onChange={(event) => {
-        const next = event.target.value;
-        setText(next);
-        const number = Number(next);
-        if (next.trim() !== "" && Number.isFinite(number) && number >= 0 && number <= 100) {
-          onChange(number);
-        }
-      }}
-      className="w-16 rounded-md border border-neutral-300 bg-surface px-2 py-1 text-right text-xs tabular-nums"
+      className="w-28 shrink-0"
     />
-  );
-}
-
-function IconButton({
-  label,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="rounded p-1 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
-    >
-      {children}
-    </button>
   );
 }
 
@@ -483,13 +478,13 @@ function AddLayersDialog({
           className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-neutral-400"
           aria-hidden
         />
-        <input
+        <Input
           type="search"
           aria-label="Search layers"
           placeholder="Search by title or slug"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="w-full rounded-md border border-neutral-300 bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30"
+          className="pl-8"
         />
       </div>
       {allLayers === undefined ? (
@@ -506,34 +501,30 @@ function AddLayersDialog({
             const disabled = already;
             return (
               <li key={layer.id}>
-                <label
-                  className={cx(
-                    "flex items-center gap-2 py-1.5 text-sm",
-                    disabled ? "text-neutral-400" : "cursor-pointer text-neutral-900",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={already || selected.includes(layer.id)}
-                    disabled={disabled}
-                    onChange={(event) =>
-                      setSelected((current) =>
-                        event.target.checked
-                          ? [...current, layer.id]
-                          : current.filter((item) => item !== layer.id),
-                      )
-                    }
-                    className="accent-primary-600"
-                  />
-                  <span className="min-w-0 flex-1 truncate">{layer.title}</span>
-                  {already ? (
-                    <Badge>On the map</Badge>
-                  ) : raster ? (
-                    <Badge>Raster</Badge>
-                  ) : (
-                    <span className="text-xs text-neutral-500">{layer.geometryType ?? ""}</span>
-                  )}
-                </label>
+                <Checkbox
+                  className={cx("py-1.5", disabled ? "text-neutral-400" : "text-neutral-900")}
+                  checked={already || selected.includes(layer.id)}
+                  disabled={disabled}
+                  onCheckedChange={(checked) =>
+                    setSelected((current) =>
+                      checked
+                        ? [...current, layer.id]
+                        : current.filter((item) => item !== layer.id),
+                    )
+                  }
+                  label={
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 truncate">{layer.title}</span>
+                      {already ? (
+                        <Badge>On the map</Badge>
+                      ) : raster ? (
+                        <Badge>Raster</Badge>
+                      ) : (
+                        <span className="text-xs text-neutral-500">{layer.geometryType ?? ""}</span>
+                      )}
+                    </span>
+                  }
+                />
               </li>
             );
           })}

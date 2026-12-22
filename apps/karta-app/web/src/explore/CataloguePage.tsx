@@ -3,10 +3,14 @@
  * keyword filters and a sort order, all kept in the URL so a search can be
  * shared. Results come in pages of PAGE_SIZE with "Load more".
  */
+import { Button as BaseButton } from "@base-ui/react/button";
+import { Input } from "@base-ui/react/input";
+import { Toggle as BaseToggle } from "@base-ui/react/toggle";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuArrowRight, LuSearch, LuSearchX, LuTriangleAlert, LuX } from "react-icons/lu";
 import useSWRInfinite from "swr/infinite";
 import { Link, useSearchParams } from "wouter";
+import { Fieldset, IconButton, Select, ToggleGroup } from "../ui/controls.tsx";
 import {
   type CataloguePage as CatalogueAnswer,
   type CatalogueItem,
@@ -97,9 +101,9 @@ export function CataloguePage() {
             icon={<LuTriangleAlert aria-hidden className="size-6" />}
             title="The catalogue could not be loaded."
             action={
-              <button type="button" className={BUTTON_SECONDARY} onClick={() => mutate()}>
+              <BaseButton type="button" className={BUTTON_SECONDARY} onClick={() => mutate()}>
                 Try again
-              </button>
+              </BaseButton>
             }
           >
             Check your connection and try again.
@@ -135,14 +139,14 @@ export function CataloguePage() {
                 </p>
               )}
               {items.length < total && (
-                <button
+                <BaseButton
                   type="button"
                   className={BUTTON_SECONDARY}
                   disabled={loadingMore}
                   onClick={() => (error ? mutate() : setSize(size + 1))}
                 >
                   {loadingMore ? "Loading…" : error ? "Try again" : "Load more"}
-                </button>
+                </BaseButton>
               )}
             </div>
           </section>
@@ -212,7 +216,7 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
           aria-hidden
           className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-neutral-400"
         />
-        <input
+        <Input
           id={id}
           type="search"
           value={text}
@@ -223,25 +227,24 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
           className="h-12 w-full rounded-lg border border-neutral-300 bg-white pr-12 pl-12 text-base text-neutral-900 shadow-sm placeholder:text-neutral-400 focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 focus:outline-none"
         />
         {text && (
-          <button
-            type="button"
-            aria-label="Clear the search"
+          <IconButton
+            label="Clear the search"
             onClick={() => {
               setText("");
               onSearch("");
             }}
-            className={cx(
-              "absolute top-1/2 right-3 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800",
-              FOCUS_RING,
-            )}
+            className="absolute top-1/2 right-3 size-7 -translate-y-1/2 text-neutral-500"
           >
             <LuX aria-hidden className="size-4" />
-          </button>
+          </IconButton>
         )}
       </form>
     </search>
   );
 }
+
+/** The ToggleGroup value for "All": no type filter. */
+const ALL = "all";
 
 const TYPES: Array<{ value: CatalogueType | null; label: string }> = [
   { value: null, label: "All" },
@@ -264,29 +267,30 @@ function Toolbar({
   return (
     <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-4">
-        <fieldset className="inline-flex rounded-lg bg-neutral-100 p-1">
-          <legend className="sr-only">Show</legend>
-          {TYPES.map((option) => {
-            const active = filters.type === option.value;
-            return (
-              <button
-                key={option.label}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onType(option.value)}
-                className={cx(
-                  "rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-white text-neutral-900 shadow-sm"
-                    : "text-neutral-600 hover:text-neutral-900",
-                  FOCUS_RING,
-                )}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </fieldset>
+        <ToggleGroup
+          aria-label="Show"
+          value={[filters.type ?? ALL]}
+          onValueChange={(next) => {
+            // Pressing the shown type again keeps it: one is always shown.
+            const [type] = next;
+            if (type !== undefined) onType(type === ALL ? null : (type as CatalogueType));
+          }}
+          className="inline-flex rounded-lg bg-neutral-100 p-1"
+        >
+          {TYPES.map((option) => (
+            <BaseToggle
+              key={option.label}
+              value={option.value ?? ALL}
+              className={cx(
+                "rounded-md px-3.5 py-1.5 text-sm font-medium text-neutral-600 transition-colors hover:text-neutral-900",
+                "data-pressed:bg-white data-pressed:text-neutral-900 data-pressed:shadow-sm",
+                FOCUS_RING,
+              )}
+            >
+              {option.label}
+            </BaseToggle>
+          ))}
+        </ToggleGroup>
         {total !== null && (
           <p className="text-sm text-neutral-500" aria-live="polite">
             {total === 1 ? "1 result" : `${total} results`}
@@ -297,15 +301,16 @@ function Toolbar({
         <label htmlFor={sortId} className="text-sm text-neutral-600">
           Sort by
         </label>
-        <select
+        <Select<CatalogueSort>
           id={sortId}
+          className="w-48"
           value={filters.sort}
-          onChange={(event) => onSort(event.target.value === "title" ? "title" : "updated")}
-          className="h-9 rounded-md border border-neutral-300 bg-white pr-8 pl-3 text-sm text-neutral-900 shadow-xs focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 focus:outline-none"
-        >
-          <option value="updated">Recently updated</option>
-          <option value="title">Title (A to Z)</option>
-        </select>
+          options={[
+            { value: "updated", label: "Recently updated" },
+            { value: "title", label: "Title (A to Z)" },
+          ]}
+          onValueChange={onSort}
+        />
       </div>
     </div>
   );
@@ -326,19 +331,19 @@ function KeywordFilter({
   const shown = selected && !listed ? [{ keyword: selected, count: null }, ...keywords] : keywords;
   if (shown.length === 0) return null;
   return (
-    <fieldset className="mt-5">
-      <legend className="mb-2 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
-        Keywords
-      </legend>
+    <Fieldset
+      className="mt-5"
+      legend="Keywords"
+      legendClassName="mb-2 text-xs font-semibold tracking-wide text-neutral-500 uppercase"
+    >
       <div className="flex flex-wrap gap-2">
         {shown.map((item) => {
           const active = item.keyword.toLowerCase() === selectedKey;
           return (
-            <button
+            <BaseToggle
               key={item.keyword}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onSelect(active ? null : item.keyword)}
+              pressed={active}
+              onPressedChange={() => onSelect(active ? null : item.keyword)}
               className={cx(
                 "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors",
                 active
@@ -354,11 +359,11 @@ function KeywordFilter({
                 </span>
               )}
               {active && <LuX aria-hidden className="size-3.5" />}
-            </button>
+            </BaseToggle>
           );
         })}
       </div>
-    </fieldset>
+    </Fieldset>
   );
 }
 
@@ -394,7 +399,7 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
           <ul className="relative z-10 mt-3 flex flex-wrap gap-1.5" aria-label="Keywords">
             {item.keywords.slice(0, CARD_KEYWORDS).map((keyword) => (
               <li key={keyword}>
-                <button
+                <BaseButton
                   type="button"
                   onClick={() => onKeyword(keyword)}
                   title={`Show items with the keyword ${keyword}`}
@@ -404,7 +409,7 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
                   )}
                 >
                   {keyword}
-                </button>
+                </BaseButton>
               </li>
             ))}
             {extra > 0 && <li className="px-1 py-0.5 text-xs text-neutral-500">+{extra}</li>}
@@ -466,9 +471,9 @@ function EmptyResults({ filters, onClear }: { filters: Filters; onClear: () => v
       icon={<LuSearchX aria-hidden className="size-6" />}
       title={filters.q ? `Nothing matches “${filters.q}”.` : "Nothing matches these filters."}
       action={
-        <button type="button" className={BUTTON_PRIMARY} onClick={onClear}>
+        <BaseButton type="button" className={BUTTON_PRIMARY} onClick={onClear}>
           Clear filters
-        </button>
+        </BaseButton>
       }
     >
       Try other words, or show all maps and layers.

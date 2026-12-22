@@ -6,6 +6,7 @@ import rasterStyle from "../../../../../packages/schemas/styles/raster.json";
 import type { Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
 import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { rasterPaint, setRasterPaint } from "./RasterEditor.tsx";
 
 vi.mock("../auth/RequireSession.tsx", () => ({
@@ -99,7 +100,10 @@ describe("Raster style editor", () => {
     fireEvent.change(screen.getByRole("slider", { name: "Hue rotation" }), {
       target: { value: "90" },
     });
-    await userEvent.selectOptions(screen.getByLabelText("Resampling"), "nearest");
+    await chooseOption(
+      screen.getByRole("combobox", { name: "Resampling" }),
+      "Sharp pixels (nearest)",
+    );
     expect(screen.getByText("Unsaved changes.")).toBeInTheDocument();
     const paint = {
       "raster-opacity": 0.6,

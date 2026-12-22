@@ -61,7 +61,11 @@ describe("BasemapsPage", () => {
     expect(liberty.getByText("Default")).toBeInTheDocument();
     expect(liberty.getByText("Vector style")).toBeInTheDocument();
     expect(liberty.getByText("No maps")).toBeInTheDocument();
-    expect(liberty.getByRole("button", { name: "Delete Liberty" })).toBeDisabled();
+    // Disabled but focusable, so its reason shows in a tooltip.
+    expect(liberty.getByRole("button", { name: "Delete Liberty" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(liberty.getByRole("button", { name: "Delete Liberty" })).toHaveAccessibleDescription(
       /default basemap cannot be deleted/,
     );
@@ -162,7 +166,7 @@ describe("BasemapsPage", () => {
   it("deletes a basemap after saying which maps switch", async () => {
     const { calls } = renderPage({ "DELETE /api/basemaps/bm-osm": { status: 204 } });
     await userEvent.click(await screen.findByRole("button", { name: "Delete OSM" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete “OSM”?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete “OSM”?" });
     expect(within(dialog).getByText(/2 maps chose this basemap/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete basemap" }));
     await waitFor(() => expect(calls.some((call) => call.method === "DELETE")).toBe(true));

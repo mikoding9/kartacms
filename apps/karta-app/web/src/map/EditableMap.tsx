@@ -9,7 +9,7 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { LuMapPin, LuMousePointer2, LuPenLine, LuPentagon, LuTrash2 } from "react-icons/lu";
 import type { Geometry } from "../api/types.ts";
-import { Alert, Spinner } from "../ui/index.tsx";
+import { Alert, IconButton, Spinner, Toggle, ToggleGroup, Tooltip } from "../ui/index.tsx";
 import {
   type DrawMode,
   drawModes,
@@ -56,8 +56,6 @@ type EditorStatus =
   | { kind: "loading" }
   | { kind: "ready"; reshapable: boolean }
   | { kind: "error"; message: string };
-
-const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
 export function EditableMap({
   slug,
@@ -143,35 +141,41 @@ export function EditableMap({
             aria-label="Edit geometry"
             className="flex flex-wrap items-center gap-1 rounded-md bg-surface/95 p-1 shadow"
           >
-            <ToolButton
-              label="Select and reshape"
-              pressed={mode === "select"}
-              disabled={!canDraw}
-              onClick={() => editorRef.current?.setMode("select")}
+            {/* One tool at a time (Base UI ToggleGroup); the editor reports the mode back. */}
+            <ToggleGroup
+              aria-label="Tool"
+              value={[mode]}
+              onValueChange={(next) => {
+                const tool = next[0] as EditorMode | undefined;
+                if (tool) editorRef.current?.setMode(tool);
+              }}
+              className="flex flex-wrap items-center gap-1"
             >
-              <LuMousePointer2 aria-hidden className="size-4" />
-            </ToolButton>
-            {modes.map((drawMode) => {
-              const Icon = DRAW_ICON[drawMode];
-              return (
-                <ToolButton
-                  key={drawMode}
-                  label={DRAW_LABEL[drawMode]}
-                  pressed={mode === drawMode}
-                  disabled={!canDraw}
-                  onClick={() => editorRef.current?.setMode(drawMode)}
-                >
-                  <Icon aria-hidden className="size-4" />
-                </ToolButton>
-              );
-            })}
-            <ToolButton
+              <ToolToggle value="select" label="Select and reshape" disabled={!canDraw}>
+                <LuMousePointer2 aria-hidden className="size-4" />
+              </ToolToggle>
+              {modes.map((drawMode) => {
+                const Icon = DRAW_ICON[drawMode];
+                return (
+                  <ToolToggle
+                    key={drawMode}
+                    value={drawMode}
+                    label={DRAW_LABEL[drawMode]}
+                    disabled={!canDraw}
+                  >
+                    <Icon aria-hidden className="size-4" />
+                  </ToolToggle>
+                );
+              })}
+            </ToggleGroup>
+            <IconButton
               label="Remove shape"
               disabled={!canDraw || !selected}
               onClick={() => editorRef.current?.removeSelected()}
+              className="size-8 text-neutral-700"
             >
               <LuTrash2 aria-hidden className="size-4" />
-            </ToolButton>
+            </IconButton>
             {status.kind === "loading" && (
               <Spinner className="size-4" label="Loading drawing tools" />
             )}
@@ -190,34 +194,27 @@ export function EditableMap({
   );
 }
 
-function ToolButton({
+function ToolToggle({
+  value,
   label,
-  pressed,
   disabled,
-  onClick,
   children,
 }: {
+  value: EditorMode;
   label: string;
-  pressed?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
+  disabled: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      disabled={disabled}
-      onClick={onClick}
-      className={cx(
-        "inline-flex size-8 items-center justify-center rounded",
-        "focus-visible:outline-2 focus-visible:outline-primary-600 disabled:cursor-not-allowed disabled:text-neutral-400",
-        pressed ? "bg-primary-600 text-on-primary" : "text-neutral-700 hover:bg-neutral-100",
-      )}
-    >
-      {children}
-    </button>
+    <Tooltip label={label}>
+      <Toggle
+        value={value}
+        aria-label={label}
+        disabled={disabled}
+        className="size-8 justify-center"
+      >
+        {children}
+      </Toggle>
+    </Tooltip>
   );
 }

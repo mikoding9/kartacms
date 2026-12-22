@@ -1,15 +1,22 @@
 /**
  * The admin panel's small UI kit, on Base UI (@base-ui/react, base-ui.com) and
  * Tailwind. Brand neutrals with one primary colour (primary-600; the scales are
- * in brand/theme.css). Screens build from these
- * instead of styling raw elements, so the panel stays consistent.
+ * in brand/theme.css). Screens build from these instead of styling raw
+ * elements, so the panel stays consistent. Where Base UI has a component, the
+ * kit uses it (D-140); the form controls are in controls.tsx.
  */
+import { AlertDialog } from "@base-ui/react/alert-dialog";
+import { Button as BaseButton } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
 import { Field } from "@base-ui/react/field";
+import { Input as BaseInput } from "@base-ui/react/input";
 import { Progress } from "@base-ui/react/progress";
-import type { ButtonHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+import type { ComponentProps, ReactNode, TextareaHTMLAttributes } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { LuCheck, LuCopy, LuLoaderCircle } from "react-icons/lu";
+import { CONTROL } from "./controls.tsx";
+
+export * from "./controls.tsx";
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -30,9 +37,13 @@ export function Button({
   disabled,
   type = "button",
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; busy?: boolean }) {
+}: Omit<ComponentProps<typeof BaseButton>, "className"> & {
+  variant?: ButtonVariant;
+  busy?: boolean;
+  className?: string;
+}) {
   return (
-    <button
+    <BaseButton
       type={type}
       disabled={disabled || busy}
       aria-busy={busy || undefined}
@@ -47,7 +58,7 @@ export function Button({
     >
       {busy && <Spinner className="size-4" />}
       {children}
-    </button>
+    </BaseButton>
   );
 }
 
@@ -61,11 +72,6 @@ export function Spinner({ className, label }: { className?: string; label?: stri
     />
   );
 }
-
-const CONTROL =
-  "w-full rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm text-neutral-900 " +
-  "placeholder:text-neutral-400 focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 " +
-  "data-[invalid]:border-red-500 disabled:bg-neutral-50";
 
 interface FieldProps {
   label: string;
@@ -89,7 +95,9 @@ export function TextField({
       {description && (
         <Field.Description className="text-xs text-neutral-500">{description}</Field.Description>
       )}
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      <Field.Error match={Boolean(error)} className="text-xs text-red-600">
+        {error}
+      </Field.Error>
     </Field.Root>
   );
 }
@@ -101,22 +109,17 @@ export function TextArea({
   className,
   ...textarea
 }: FieldProps & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "className">) {
-  const id = useId();
   return (
-    <div className={cx("flex flex-col gap-1", className)}>
-      <label htmlFor={id} className="text-sm font-medium text-neutral-800">
-        {label}
-      </label>
-      <textarea
-        id={id}
-        className={CONTROL}
-        aria-invalid={error ? true : undefined}
-        rows={3}
-        {...textarea}
-      />
-      {description && <p className="text-xs text-neutral-500">{description}</p>}
-      {error && <p className="text-xs text-red-600">{error}</p>}
-    </div>
+    <Field.Root invalid={Boolean(error)} className={cx("flex flex-col gap-1", className)}>
+      <Field.Label className="text-sm font-medium text-neutral-800">{label}</Field.Label>
+      <Field.Control render={<textarea rows={3} {...textarea} />} className={CONTROL} />
+      {description && (
+        <Field.Description className="text-xs text-neutral-500">{description}</Field.Description>
+      )}
+      <Field.Error match={Boolean(error)} className="text-xs text-red-600">
+        {error}
+      </Field.Error>
+    </Field.Root>
   );
 }
 
@@ -245,7 +248,7 @@ export function EmptyState({
   );
 }
 
-/** A confirmation dialog (Base UI Dialog). `onConfirm` may be async; the button shows progress. */
+/** A confirmation dialog (Base UI AlertDialog: it asks, so it is an alertdialog). `onConfirm` may be async; the button shows progress. */
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -268,25 +271,29 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-neutral-900">{title}</Dialog.Title>
+    <AlertDialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className="fixed inset-0 bg-black/30" />
+        <AlertDialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
+          <AlertDialog.Title className="text-base font-semibold text-neutral-900">
+            {title}
+          </AlertDialog.Title>
           {children && (
-            <Dialog.Description render={<div />} className="mt-2 text-sm text-neutral-600">
+            <AlertDialog.Description render={<div />} className="mt-2 text-sm text-neutral-600">
               {children}
-            </Dialog.Description>
+            </AlertDialog.Description>
           )}
           <div className="mt-5 flex justify-end gap-2">
-            <Dialog.Close render={<Button variant="secondary" />}>{cancelLabel}</Dialog.Close>
+            <AlertDialog.Close render={<Button variant="secondary" />}>
+              {cancelLabel}
+            </AlertDialog.Close>
             <Button variant={tone} busy={busy} onClick={onConfirm}>
               {confirmLabel}
             </Button>
           </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </AlertDialog.Popup>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   );
 }
 
@@ -386,7 +393,7 @@ export function ColorField({
           onChange={(event) => onChange(event.target.value)}
           className="h-8 w-10 shrink-0 cursor-pointer rounded border border-neutral-300 bg-surface p-0.5 disabled:cursor-not-allowed"
         />
-        <input
+        <BaseInput
           id={`${id}-text`}
           type="text"
           inputMode="text"
@@ -477,7 +484,7 @@ export function CopyField({
         {multiline ? (
           <textarea rows={3} {...controlProps} />
         ) : (
-          <input type="text" {...controlProps} />
+          <BaseInput type="text" {...controlProps} />
         )}
         <Button className="shrink-0" aria-label={`Copy ${label.toLowerCase()}`} onClick={copy}>
           {state === "copied" ? (

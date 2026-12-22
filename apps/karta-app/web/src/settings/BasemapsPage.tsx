@@ -20,6 +20,7 @@ import {
   PageHeader,
   Spinner,
   TextField,
+  Tooltip,
 } from "../ui/index.tsx";
 
 const LIST = "/api/basemaps";
@@ -188,43 +189,50 @@ export function BasemapsPage() {
                     <td className="py-2">
                       <span className="flex justify-end gap-1">
                         {!basemap.isDefault && (
+                          <Tooltip label="Make default">
+                            <Button
+                              variant="ghost"
+                              busy={busy === basemap.id}
+                              onClick={() => makeDefault(basemap)}
+                              aria-label={`Make ${basemap.name} the default`}
+                            >
+                              {busy !== basemap.id && <LuStar className="size-4" aria-hidden />}
+                            </Button>
+                          </Tooltip>
+                        )}
+                        <Tooltip label="Edit">
                           <Button
                             variant="ghost"
-                            busy={busy === basemap.id}
-                            onClick={() => makeDefault(basemap)}
-                            aria-label={`Make ${basemap.name} the default`}
-                            title="Make default"
+                            aria-label={`Edit ${basemap.name}`}
+                            onClick={() => setEditing(basemap)}
                           >
-                            {busy !== basemap.id && <LuStar className="size-4" aria-hidden />}
+                            <LuPencil className="size-4" aria-hidden />
                           </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          aria-label={`Edit ${basemap.name}`}
-                          title="Edit"
-                          onClick={() => setEditing(basemap)}
-                        >
-                          <LuPencil className="size-4" aria-hidden />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          aria-label={`Delete ${basemap.name}`}
-                          title={
+                        </Tooltip>
+                        <Tooltip
+                          label={
                             basemap.isDefault
                               ? "The default basemap cannot be deleted. Make another one the default first."
                               : "Delete"
                           }
-                          aria-describedby={
-                            basemap.isDefault ? "basemap-default-reason" : undefined
-                          }
-                          disabled={basemap.isDefault}
-                          onClick={() => {
-                            setActionError(null);
-                            setToDelete(basemap);
-                          }}
                         >
-                          <LuTrash2 className="size-4" aria-hidden />
-                        </Button>
+                          <Button
+                            variant="ghost"
+                            aria-label={`Delete ${basemap.name}`}
+                            aria-describedby={
+                              basemap.isDefault ? "basemap-default-reason" : undefined
+                            }
+                            disabled={basemap.isDefault}
+                            focusableWhenDisabled
+                            className="data-disabled:cursor-not-allowed data-disabled:text-neutral-400"
+                            onClick={() => {
+                              setActionError(null);
+                              setToDelete(basemap);
+                            }}
+                          >
+                            <LuTrash2 className="size-4" aria-hidden />
+                          </Button>
+                        </Tooltip>
                       </span>
                     </td>
                   </tr>

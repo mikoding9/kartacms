@@ -6,7 +6,7 @@ import { useId } from "react";
 import { LuCircleCheck, LuCircleX, LuPlus, LuTrash2 } from "react-icons/lu";
 import type { RemoteProbe } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
-import { Button } from "../ui/index.tsx";
+import { Button, Checkbox, Fieldset, IconButton, Input, Switch } from "../ui/index.tsx";
 import { formatBytes, MAX_RULES, newRuleRow, type RuleRow } from "./remote.ts";
 import { cx } from "./shared.tsx";
 
@@ -14,10 +14,6 @@ export const PROXY_OFF_HELP = `Browsers read the remote server directly. ${APP_N
 export const PROXY_ON_HELP = `${APP_NAME} fetches the tiles, can add a secret, and applies its permissions.`;
 export const PMTILES_NOTE =
   "Without the proxy, clients must read PMTiles themselves. Clients that cannot should use the proxy.";
-
-const INPUT =
-  "min-w-0 rounded-md border border-neutral-300 bg-surface px-2 py-1 text-sm text-neutral-900 " +
-  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 disabled:bg-neutral-50";
 
 /** The proxy switch with its one-sentence explanation each way. */
 export function ProxyToggle({
@@ -34,36 +30,15 @@ export function ProxyToggle({
   const id = useId();
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="flex cursor-pointer items-center gap-3">
-        <span className="relative inline-flex">
-          <input
-            id={id}
-            type="checkbox"
-            role="switch"
-            aria-checked={checked}
-            checked={checked}
-            disabled={disabled}
-            aria-describedby={`${id}-help`}
-            onChange={(event) => onChange(event.target.checked)}
-            className="peer sr-only"
-          />
-          <span
-            aria-hidden
-            className={cx(
-              "h-5 w-9 rounded-full transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-600",
-              checked ? "bg-primary-600" : "bg-neutral-300",
-            )}
-          />
-          <span
-            aria-hidden
-            className={cx(
-              "absolute top-0.5 left-0.5 size-4 rounded-full bg-surface shadow transition-transform",
-              checked && "translate-x-4",
-            )}
-          />
-        </span>
-        <span className="text-sm font-medium text-neutral-900">Proxy through {APP_NAME}</span>
-      </label>
+      <Switch
+        id={id}
+        checked={checked}
+        disabled={disabled ?? false}
+        aria-describedby={`${id}-help`}
+        onCheckedChange={onChange}
+        label={`Proxy through ${APP_NAME}`}
+        className="gap-3"
+      />
       <p id={`${id}-help`} className="text-xs text-neutral-600">
         {checked ? PROXY_ON_HELP : PROXY_OFF_HELP}
       </p>
@@ -91,8 +66,7 @@ export function RulesEditor({
   const set = (key: number, change: Partial<RuleRow>) =>
     onChange(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));
   return (
-    <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="text-sm font-medium text-neutral-800">{label}</legend>
+    <Fieldset className="space-y-2" disabled={disabled ?? false} legend={label}>
       <p className="text-xs text-neutral-500">
         {kind === "header"
           ? `Headers ${APP_NAME} sends upstream, e.g. Authorization: Bearer {secret}.`
@@ -102,41 +76,40 @@ export function RulesEditor({
         <ul aria-label={label} className="space-y-2">
           {rows.map((row, index) => (
             <li key={row.key} className="flex flex-wrap items-center gap-2">
-              <input
+              <Input
                 aria-label={`${label}: name ${index + 1}`}
                 placeholder={kind === "header" ? "Header" : "Parameter"}
                 value={row.name}
+                disabled={disabled}
                 spellCheck={false}
                 onChange={(event) => set(row.key, { name: event.target.value })}
-                className={cx(INPUT, "w-40 font-mono")}
+                className="w-40! min-w-0 font-mono"
               />
-              <input
+              <Input
                 aria-label={`${label}: value ${index + 1}`}
                 placeholder={row.remove ? "(removed)" : "Value"}
                 value={row.remove ? "" : row.value}
-                disabled={row.remove}
+                disabled={disabled || row.remove}
                 spellCheck={false}
                 onChange={(event) => set(row.key, { value: event.target.value })}
-                className={cx(INPUT, "flex-1 font-mono")}
+                className="w-auto! min-w-0 flex-1 font-mono"
               />
               {kind === "query" && (
-                <label className="flex items-center gap-1 text-xs text-neutral-700">
-                  <input
-                    type="checkbox"
-                    checked={row.remove}
-                    onChange={(event) => set(row.key, { remove: event.target.checked })}
-                    className="accent-primary-600"
-                  />
-                  Remove
-                </label>
+                <Checkbox
+                  label="Remove"
+                  checked={row.remove}
+                  disabled={disabled ?? false}
+                  onCheckedChange={(next) => set(row.key, { remove: next })}
+                  className="items-center gap-1 text-xs text-neutral-700"
+                />
               )}
-              <Button
-                variant="ghost"
-                aria-label={`Delete ${noun} rule ${index + 1}`}
+              <IconButton
+                label={`Delete ${noun} rule ${index + 1}`}
+                disabled={disabled}
                 onClick={() => onChange(rows.filter((item) => item.key !== row.key))}
               >
                 <LuTrash2 className="size-4" aria-hidden />
-              </Button>
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -146,7 +119,7 @@ export function RulesEditor({
         Add {noun} rule
       </Button>
       {error && <p className="text-xs text-red-600">{error}</p>}
-    </fieldset>
+    </Fieldset>
   );
 }
 

@@ -179,7 +179,7 @@ describe("MapsHomePage", () => {
       "DELETE /api/maps/m2": { status: 204 },
     });
     await userEvent.click(await screen.findByRole("button", { name: "Delete Rivers" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete “Rivers”?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete “Rivers”?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete map" }));
     await waitFor(() =>
       expect(screen.queryByRole("link", { name: "Rivers" })).not.toBeInTheDocument(),

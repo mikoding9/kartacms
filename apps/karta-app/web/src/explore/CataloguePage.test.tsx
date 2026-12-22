@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import type { CatalogueItem, CataloguePage } from "./api.ts";
 import { ExploreRoutes } from "./ExploreApp.tsx";
 
@@ -160,11 +161,10 @@ describe("/explore", () => {
   });
 
   it("changes the sort order", async () => {
-    const user = userEvent.setup();
     const { calls } = stubFetch({ "GET /pub/catalogue": { body: answer() } });
     const { current } = renderAt("/explore", <ExploreRoutes />);
     await screen.findByText("Rivers");
-    await user.selectOptions(screen.getByLabelText("Sort by"), "title");
+    await chooseOption(screen.getByRole("combobox", { name: "Sort by" }), "Title (A to Z)");
     expect(current()).toBe("/explore?sort=title");
     await waitFor(() => expect(lastQuery(calls).get("sort")).toBe("title"));
   });

@@ -346,7 +346,7 @@ describe("LayerDetailPage", () => {
     });
     await screen.findByRole("heading", { name: "Country borders" });
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("no longer has the column “species”");
     const removes = within(dialog).getByRole("list", { name: "What the refresh removes" });
     expect(removes).toHaveTextContent("The row rule of Foresters (read)");
@@ -365,7 +365,7 @@ describe("LayerDetailPage", () => {
     const { calls, location } = renderDetail({ [`DELETE ${PATH}`]: { status: 204 } });
     await screen.findByRole("heading", { name: "Country borders" });
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("public.country_borders itself is not touched");
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete layer" }));
@@ -386,7 +386,7 @@ describe("LayerDetailPage", () => {
     });
     await screen.findByRole("heading", { name: "Country borders" });
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(await within(dialog).findByText("It is removed from these 2 maps:")).toBeInTheDocument();
     const list = within(dialog).getByRole("list", { name: "Maps using this layer" });
     expect(within(list).getByRole("link", { name: "City" })).toHaveAttribute("href", "/maps/m1");
@@ -397,7 +397,7 @@ describe("LayerDetailPage", () => {
     renderDetail();
     await screen.findByRole("heading", { name: "Country borders" });
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(await within(dialog).findByText("No map uses this layer.")).toBeInTheDocument();
   });
 
@@ -423,7 +423,7 @@ describe("LayerDetailPage", () => {
     });
     await screen.findByRole("heading", { name: "Country borders" });
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete layer" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Upload layers cannot be deleted yet.",
@@ -446,7 +446,10 @@ describe("LayerDetailPage", () => {
     expect(within(nav).queryByRole("link", { name: "Publishing" })).not.toBeInTheDocument();
     expect(within(nav).queryByRole("link", { name: "Permissions" })).not.toBeInTheDocument();
     expect(within(section("Details")).getByLabelText("Title")).toBeDisabled();
-    expect(within(section("Visibility")).getByRole("radio", { name: /Public/ })).toBeDisabled();
+    expect(within(section("Visibility")).getByRole("radio", { name: /Public/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("shows an upload layer's file and warns that its data table is dropped", async () => {
@@ -485,7 +488,7 @@ describe("LayerDetailPage", () => {
       "/activity/uploads/up1",
     );
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(
       "the data table karta_data.roads_ab12 loaded from the uploaded file is dropped too",
     );

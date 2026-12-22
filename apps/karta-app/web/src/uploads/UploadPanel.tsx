@@ -11,7 +11,7 @@ import { ApiError } from "../api/client.ts";
 import type { UploadSettings } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { Card, cx } from "../layers/shared.tsx";
-import { Alert, Button, ProgressBar, Spinner } from "../ui/index.tsx";
+import { Alert, Button, Fieldset, ProgressBar, Radio, RadioGroup, Spinner } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "./CsvOptions.tsx";
 import {
   acceptedExtensions,
@@ -250,31 +250,31 @@ function Uploader({ settings }: { settings: UploadSettings }) {
             </Alert>
           )}
           {state.phase === "ready" && askKind(state.file) && (
-            <fieldset className="space-y-1">
-              <legend className="text-sm font-medium text-neutral-800">
-                Vector data or a raster?
-              </legend>
-              {(
-                [
-                  ["vector", "Vector data", "A Shapefile or other vector files."],
-                  ["raster", "A raster", "One raster with its sidecar files, e.g. .asc and .prj."],
-                ] as const
-              ).map(([kind, label, help]) => (
-                <label key={kind} className="flex items-start gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="upload-kind"
-                    className="mt-0.5 accent-primary-600"
-                    checked={state.kind === kind}
-                    onChange={() => setState({ ...state, kind })}
+            <Fieldset className="space-y-1" legend="Vector data or a raster?">
+              <RadioGroup
+                value={state.kind}
+                onValueChange={(kind: "vector" | "raster") => setState({ ...state, kind })}
+                className="space-y-1"
+              >
+                {(
+                  [
+                    ["vector", "Vector data", "A Shapefile or other vector files."],
+                    [
+                      "raster",
+                      "A raster",
+                      "One raster with its sidecar files, e.g. .asc and .prj.",
+                    ],
+                  ] as const
+                ).map(([kind, label, help]) => (
+                  <Radio
+                    key={kind}
+                    value={kind}
+                    label={<span className="font-medium text-neutral-900">{label}</span>}
+                    description={help}
                   />
-                  <span>
-                    <span className="font-medium text-neutral-900">{label}</span>{" "}
-                    <span className="text-xs text-neutral-600">{help}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
+                ))}
+              </RadioGroup>
+            </Fieldset>
           )}
           {state.phase === "ready" && isCsv(state.file.name) && (
             <CsvOptions

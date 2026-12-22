@@ -8,7 +8,7 @@ import { LuChevronDown, LuChevronRight } from "react-icons/lu";
 import useSWRInfinite from "swr/infinite";
 import { formatDateTime } from "../activity/shared.tsx";
 import type { Layer } from "../api/types.ts";
-import { Alert, Badge, Button, Spinner } from "../ui/index.tsx";
+import { Alert, Badge, Button, IconButton, Spinner } from "../ui/index.tsx";
 import {
   describeEdit,
   EDIT_ACTION_LABEL,
@@ -111,20 +111,19 @@ function EditRow({ edit }: { edit: FeatureEdit }) {
     <Fragment>
       <tr aria-label={`${label} feature ${edit.featureId}`}>
         <td className="py-2 align-top">
-          <button
-            type="button"
+          <IconButton
             aria-expanded={open}
             aria-controls={open ? detailsId : undefined}
-            aria-label={open ? "Hide changes" : "Show changes"}
+            label={open ? "Hide changes" : "Show changes"}
             onClick={() => setOpen(!open)}
-            className="rounded p-0.5 text-neutral-600 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
+            className="p-0.5!"
           >
             {open ? (
               <LuChevronDown className="size-4" aria-hidden />
             ) : (
               <LuChevronRight className="size-4" aria-hidden />
             )}
-          </button>
+          </IconButton>
         </td>
         <td className="py-2 pr-3 whitespace-nowrap text-neutral-700">
           <time dateTime={edit.createdAt}>{formatDateTime(edit.createdAt)}</time>

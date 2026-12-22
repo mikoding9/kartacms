@@ -1,6 +1,7 @@
+import { Button as BaseButton } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
-import { Tooltip } from "@base-ui/react/tooltip";
-import type { ReactElement, ReactNode } from "react";
+import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
+import type { ReactNode } from "react";
 import { useEffect, useId, useState } from "react";
 import type { IconType } from "react-icons";
 import {
@@ -32,7 +33,7 @@ import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { THEME_ICONS, themeLabel } from "../theme/ThemeControls.tsx";
 import { useTheme } from "../theme/theme.ts";
-import { Spinner } from "../ui/index.tsx";
+import { Spinner, Tooltip } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
 
@@ -197,7 +198,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [toggle, fullBleed]);
 
   return (
-    <Tooltip.Provider delay={300}>
+    <BaseTooltip.Provider delay={300}>
       <div className="flex min-h-screen flex-col bg-neutral-50 text-sm text-neutral-900 md:h-screen md:flex-row">
         <header className="flex shrink-0 items-center gap-2 border-b border-neutral-200 bg-neutral-100 px-3 py-2 md:hidden">
           <IconButton label="Open menu" onClick={() => setDrawerOpen(true)}>
@@ -243,7 +244,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         <Toaster />
       </div>
-    </Tooltip.Provider>
+    </BaseTooltip.Provider>
   );
 }
 
@@ -365,8 +366,8 @@ function SidebarContent({
           </p>
         )}
         <ThemeButton collapsed={collapsed} />
-        <WithTooltip label="Sign out" show={collapsed}>
-          <button
+        <Tooltip label="Sign out" side="right" disabled={!collapsed}>
+          <BaseButton
             type="button"
             disabled={signingOut}
             aria-busy={signingOut || undefined}
@@ -385,8 +386,8 @@ function SidebarContent({
               <LuLogOut className="size-4 shrink-0" aria-hidden />
             )}
             {!collapsed && (signingOut ? "Signing out…" : "Sign out")}
-          </button>
-        </WithTooltip>
+          </BaseButton>
+        </Tooltip>
       </div>
     </div>
   );
@@ -399,8 +400,8 @@ function ThemeButton({ collapsed }: { collapsed: boolean }) {
   const Icon = THEME_ICONS[choice];
   const label = `Theme: ${themeLabel(choice)}`;
   return (
-    <WithTooltip label={`${label} (click to change)`} show={collapsed}>
-      <button
+    <Tooltip label={`${label} (click to change)`} side="right" disabled={!collapsed}>
+      <BaseButton
         type="button"
         onClick={cycle}
         aria-label={`${label}. Change theme`}
@@ -412,8 +413,8 @@ function ThemeButton({ collapsed }: { collapsed: boolean }) {
       >
         <Icon className="size-4 shrink-0" aria-hidden />
         {!collapsed && label}
-      </button>
-    </WithTooltip>
+      </BaseButton>
+    </Tooltip>
   );
 }
 
@@ -429,7 +430,7 @@ function NavLink({
   const Icon = item.icon;
   return (
     <li>
-      <WithTooltip label={item.label} show={collapsed}>
+      <Tooltip label={item.label} side="right" disabled={!collapsed}>
         <Link
           href={item.href}
           aria-current={active ? "page" : undefined}
@@ -448,7 +449,7 @@ function NavLink({
             <LuArrowUpRight className="ml-auto size-3.5 shrink-0 text-neutral-400" aria-hidden />
           )}
         </Link>
-      </WithTooltip>
+      </Tooltip>
     </li>
   );
 }
@@ -469,8 +470,8 @@ function IconButton({
   children: ReactNode;
 }) {
   return (
-    <WithTooltip label={hint ? `${label} (${hint})` : label} show>
-      <button
+    <Tooltip label={hint ? `${label} (${hint})` : label} side="right">
+      <BaseButton
         type="button"
         aria-label={label}
         aria-keyshortcuts={keyShortcuts}
@@ -478,32 +479,7 @@ function IconButton({
         className="inline-flex size-8 items-center justify-center rounded-md text-neutral-600 hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
       >
         {children}
-      </button>
-    </WithTooltip>
-  );
-}
-
-/** Wraps a link or button in a tooltip to its right when `show`; otherwise renders it as is. */
-function WithTooltip({
-  label,
-  show,
-  children,
-}: {
-  label: string;
-  show: boolean;
-  children: ReactElement;
-}) {
-  if (!show) return children;
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger render={children} />
-      <Tooltip.Portal>
-        <Tooltip.Positioner side="right" sideOffset={8}>
-          <Tooltip.Popup className="rounded-md bg-neutral-900 px-2 py-1 text-xs font-medium text-neutral-50 shadow-md">
-            {label}
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
+      </BaseButton>
+    </Tooltip>
   );
 }

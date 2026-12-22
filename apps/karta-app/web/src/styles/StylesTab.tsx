@@ -19,6 +19,7 @@ import {
   FormDialog,
   Spinner,
   TextField,
+  Tooltip,
 } from "../ui/index.tsx";
 import { geometryFamily } from "./model.ts";
 import { RasterStyleEditor } from "./RasterEditor.tsx";
@@ -234,22 +235,26 @@ export function StylesTab({
                       Make default
                     </Button>
                   )}
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      setActionError(null);
-                      setToDelete(selected);
-                    }}
-                    disabled={selected.isDefault || dirty}
-                    title={
+                  <Tooltip
+                    label={
                       selected.isDefault
                         ? "The default style cannot be deleted. Make another style the default first."
-                        : lockedReason
+                        : (lockedReason ?? "Delete")
                     }
-                    aria-label={`Delete style ${selected.name}`}
                   >
-                    <LuTrash2 className="size-4" aria-hidden />
-                  </Button>
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setActionError(null);
+                        setToDelete(selected);
+                      }}
+                      disabled={selected.isDefault || dirty}
+                      focusableWhenDisabled
+                      aria-label={`Delete style ${selected.name}`}
+                    >
+                      <LuTrash2 className="size-4" aria-hidden />
+                    </Button>
+                  </Tooltip>
                 </div>
               )}
             </div>

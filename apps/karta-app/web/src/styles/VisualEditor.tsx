@@ -3,14 +3,24 @@
  * appearance, labels, and an icon for points. It edits the model only; the
  * layers are written from it (model.ts).
  */
-import { type ReactNode, useId, useState } from "react";
+import { createContext, type ReactNode, useContext, useId, useState } from "react";
 import { LuRefreshCw } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { AttributeStats, Layer, SpriteSet } from "../api/types.ts";
 import { SpriteIcon, useSpriteIndex } from "../assets/sprite.tsx";
-import { cx, SelectField } from "../layers/shared.tsx";
-import { Alert, Button, ColorField, Spinner, TextField } from "../ui/index.tsx";
+import { SelectField } from "../layers/shared.tsx";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  ColorField,
+  Fieldset,
+  NumberField as KitNumberField,
+  Radio,
+  RadioGroup,
+  Spinner,
+} from "../ui/index.tsx";
 import {
   categoryColor,
   classColors,
@@ -36,6 +46,12 @@ export const MAX_CATEGORIES = 12;
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+
+/**
+ * The editor's `disabled`, for every control inside it: Base UI controls are not
+ * disabled by a surrounding fieldset, so each one is told (D-140).
+ */
+const EditorDisabled = createContext(false);
 
 function statsUrl(layerId: string, attribute: string, classes = 5) {
   return `/api/layers/${layerId}/attributes/${encodeURIComponent(attribute)}/stats?classes=${classes}`;
@@ -65,81 +81,94 @@ export function VisualEditor({
   const numeric = attributes.filter((attribute) => isNumericType(attribute.type));
 
   return (
-    <fieldset disabled={disabled} className="min-w-0 space-y-4">
-      <legend className="sr-only">Visual style</legend>
-      {sourceLayers !== undefined && (
-        <Section title="Source layer">
-          <SelectField
-            label="Source layer"
-            description="The layer inside the remote tiles that this style draws."
-            {...(sourceLayers.length === 0 ? { placeholder: "No source layers known" } : {})}
-            options={[
-              ...sourceLayers.map((name) => ({ value: name, label: name })),
-              // A stored name no longer listed stays selectable.
-              ...(model.sourceLayer && !sourceLayers.includes(model.sourceLayer)
-                ? [{ value: model.sourceLayer, label: `${model.sourceLayer} (not listed)` }]
-                : []),
-            ]}
-            value={model.sourceLayer ?? ""}
-            onChange={(event) => set({ sourceLayer: event.target.value || null })}
-          />
-        </Section>
-      )}
-      <Section title="Colour by">
-        <div role="radiogroup" aria-label="Colour by" className="grid gap-2 sm:grid-cols-3">
-          <KindOption
-            checked={model.kind === "simple"}
-            label="One colour"
-            help="Every feature alike."
-            onSelect={() => set({ kind: "simple" })}
-          />
-          <KindOption
-            checked={model.kind === "categorized"}
-            label="Categories"
-            help="A colour per value of an attribute."
-            disabled={attributes.length === 0}
-            onSelect={() => set({ kind: "categorized" })}
-          />
-          <KindOption
-            checked={model.kind === "graduated"}
-            label="Classes"
-            help={
-              numeric.length === 0 ? "Needs a numeric attribute." : "Colour ramp over a number."
-            }
-            disabled={numeric.length === 0}
-            onSelect={() => set({ kind: "graduated" })}
-          />
-        </div>
-        {model.kind === "categorized" && (
-          <CategorizedEditor
-            layer={layer}
-            settings={model.categorized}
-            onChange={(categorized) => set({ categorized })}
-          />
+    <EditorDisabled.Provider value={disabled}>
+      <Fieldset
+        disabled={disabled}
+        legend="Visual style"
+        legendClassName="sr-only"
+        className="min-w-0 space-y-4"
+      >
+        {sourceLayers !== undefined && (
+          <Section title="Source layer">
+            <SelectField
+              disabled={disabled}
+              label="Source layer"
+              description="The layer inside the remote tiles that this style draws."
+              {...(sourceLayers.length === 0 ? { placeholder: "No source layers known" } : {})}
+              options={[
+                ...sourceLayers.map((name) => ({ value: name, label: name })),
+                // A stored name no longer listed stays selectable.
+                ...(model.sourceLayer && !sourceLayers.includes(model.sourceLayer)
+                  ? [{ value: model.sourceLayer, label: `${model.sourceLayer} (not listed)` }]
+                  : []),
+              ]}
+              value={model.sourceLayer ?? ""}
+              onChange={(event) => set({ sourceLayer: event.target.value || null })}
+            />
+          </Section>
         )}
-        {model.kind === "graduated" && (
-          <GraduatedEditor
-            layer={layer}
-            settings={model.graduated}
-            onChange={(graduated) => set({ graduated })}
-          />
-        )}
-      </Section>
-
-      <Section title="Appearance">
-        <Appearance family={family} model={model} set={set} />
-      </Section>
-
-      {(family === "point" || family === "geometry") && (
-        <Section title="Icon">
-          <IconEditor model={model} set={set} />
+        <Section title="Colour by">
+          <RadioGroup
+            aria-label="Colour by"
+            value={model.kind}
+            disabled={disabled}
+            onValueChange={(kind) => set({ kind })}
+            className="grid gap-2 sm:grid-cols-3"
+          >
+            <Radio
+              variant="card"
+              value="simple"
+              label="One colour"
+              description="Every feature alike."
+            />
+            <Radio
+              variant="card"
+              value="categorized"
+              label="Categories"
+              description="A colour per value of an attribute."
+              disabled={attributes.length === 0}
+            />
+            <Radio
+              variant="card"
+              value="graduated"
+              label="Classes"
+              description={
+                numeric.length === 0 ? "Needs a numeric attribute." : "Colour ramp over a number."
+              }
+              disabled={numeric.length === 0}
+            />
+          </RadioGroup>
+          {model.kind === "categorized" && (
+            <CategorizedEditor
+              layer={layer}
+              settings={model.categorized}
+              onChange={(categorized) => set({ categorized })}
+            />
+          )}
+          {model.kind === "graduated" && (
+            <GraduatedEditor
+              layer={layer}
+              settings={model.graduated}
+              onChange={(graduated) => set({ graduated })}
+            />
+          )}
         </Section>
-      )}
 
-      <Section title="Labels">
-        <LabelEditor layer={layer} model={model} fonts={fonts} set={set} />
-      </Section>
-    </fieldset>
+        <Section title="Appearance">
+          <Appearance family={family} model={model} set={set} />
+        </Section>
+
+        {(family === "point" || family === "geometry") && (
+          <Section title="Icon">
+            <IconEditor model={model} set={set} />
+          </Section>
+        )}
+
+        <Section title="Labels">
+          <LabelEditor layer={layer} model={model} fonts={fonts} set={set} />
+        </Section>
+      </Fieldset>
+    </EditorDisabled.Provider>
   );
 }
 
@@ -158,44 +187,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function KindOption({
-  checked,
-  label,
-  help,
-  disabled,
-  onSelect,
-}: {
-  checked: boolean;
-  label: string;
-  help: string;
-  disabled?: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <label
-      className={cx(
-        "flex cursor-pointer items-start gap-2 rounded-md border p-2.5",
-        checked ? "border-primary-600 bg-primary-50/50" : "border-neutral-200",
-        disabled && "cursor-not-allowed opacity-60",
-      )}
-    >
-      <input
-        type="radio"
-        name="style-kind"
-        checked={checked}
-        disabled={disabled}
-        onChange={onSelect}
-        className="mt-0.5 accent-primary-600"
-      />
-      <span>
-        <span className="block text-sm font-medium text-neutral-900">{label}</span>
-        <span className="block text-xs text-neutral-600">{help}</span>
-      </span>
-    </label>
-  );
-}
-
-/** A number input that keeps what is typed and reports only valid numbers in range. */
+/**
+ * A number in a range (Base UI NumberField). A value out of range or empty is
+ * shown with a message and not reported; the steppers and leaving the field
+ * clamp it.
+ */
 function NumberField({
   label,
   value,
@@ -211,28 +207,37 @@ function NumberField({
   step: number;
   onChange: (value: number) => void;
 }) {
-  const [text, setText] = useState<string | null>(null);
-  const shown = text ?? String(value);
-  const number = Number(shown);
-  const invalid = shown.trim() === "" || !Number.isFinite(number) || number < min || number > max;
+  const id = useId();
+  const disabled = useContext(EditorDisabled);
+  // What was typed, while it differs from `value`; a new `value` from outside wins.
+  const [typed, setTyped] = useState<{ number: number | null; base: number } | null>(null);
+  const current = typed !== null && typed.base === value ? typed.number : value;
+  const invalid = current === null || current < min || current > max;
   return (
-    <TextField
-      label={label}
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      value={shown}
-      error={text !== null && invalid ? `Between ${min} and ${max}.` : undefined}
-      onChange={(event) => {
-        const next = event.target.value;
-        setText(next);
-        const parsed = Number(next);
-        if (next.trim() !== "" && Number.isFinite(parsed) && parsed >= min && parsed <= max)
-          onChange(parsed);
-      }}
-      onBlur={() => setText(null)}
-    />
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-800">
+        {label}
+      </label>
+      <KitNumberField
+        id={id}
+        value={current}
+        min={min}
+        max={max}
+        step={step}
+        disabled={disabled}
+        invalid={invalid}
+        aria-describedby={invalid ? `${id}-error` : undefined}
+        onValueChange={(next) => {
+          setTyped({ number: next, base: value });
+          if (next !== null && next >= min && next <= max) onChange(next);
+        }}
+      />
+      {invalid && (
+        <p id={`${id}-error`} className="text-xs text-red-600">
+          Between {min} and {max}.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -342,6 +347,7 @@ function CategorizedEditor({
   settings: CategorizedSettings | null;
   onChange: (settings: CategorizedSettings) => void;
 }) {
+  const disabled = useContext(EditorDisabled);
   const { load, loading, error } = useStatsLoader(layer.id);
   const [more, setMore] = useState<number | null>(null);
 
@@ -365,6 +371,7 @@ function CategorizedEditor({
     <div className="space-y-3">
       <div className="flex items-end gap-2">
         <SelectField
+          disabled={disabled}
           className="flex-1"
           label="Attribute"
           value={settings?.attribute ?? ""}
@@ -445,6 +452,7 @@ function GraduatedEditor({
   settings: GraduatedSettings | null;
   onChange: (settings: GraduatedSettings) => void;
 }) {
+  const disabled = useContext(EditorDisabled);
   const { load, loading, error } = useStatsLoader(layer.id);
   const numeric = layer.attributes.filter((attribute) => isNumericType(attribute.type));
   const current: GraduatedSettings = settings ?? {
@@ -477,6 +485,7 @@ function GraduatedEditor({
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField
+          disabled={disabled}
           label="Attribute"
           value={current.attribute}
           placeholder="Choose a numeric attribute"
@@ -487,6 +496,7 @@ function GraduatedEditor({
           onChange={(event) => void reclassify({ ...current, attribute: event.target.value })}
         />
         <SelectField
+          disabled={disabled}
           label="Method"
           value={current.method}
           options={METHODS}
@@ -495,6 +505,7 @@ function GraduatedEditor({
           }
         />
         <SelectField
+          disabled={disabled}
           label="Classes"
           value={String(current.classes)}
           options={Array.from({ length: 9 }, (_, index) => ({
@@ -504,6 +515,7 @@ function GraduatedEditor({
           onChange={(event) => void reclassify({ ...current, classes: Number(event.target.value) })}
         />
         <SelectField
+          disabled={disabled}
           label="Colour ramp"
           value={current.ramp}
           options={(Object.keys(RAMPS) as RampName[]).map((ramp) => ({
@@ -567,32 +579,28 @@ function LabelEditor({
   fonts: string[];
   set: (change: Partial<EditorModel>) => void;
 }) {
+  const disabled = useContext(EditorDisabled);
   const label = model.label;
   const fontOptions = [...new Set([...(label ? [label.font] : []), ...fonts])];
   return (
     <div className="space-y-3">
-      <label className="flex items-center gap-2 text-sm text-neutral-800">
-        <input
-          type="checkbox"
-          className="accent-primary-600"
-          checked={label !== null}
-          disabled={layer.attributes.length === 0}
-          onChange={(event) =>
-            set({
-              label: event.target.checked
-                ? defaultLabel(layer.attributes[0]?.name ?? "", fonts)
-                : null,
-            })
-          }
-        />
-        Show labels
-      </label>
+      <Checkbox
+        label="Show labels"
+        checked={label !== null}
+        disabled={disabled || layer.attributes.length === 0}
+        onCheckedChange={(checked) =>
+          set({
+            label: checked ? defaultLabel(layer.attributes[0]?.name ?? "", fonts) : null,
+          })
+        }
+      />
       {layer.attributes.length === 0 && (
         <p className="text-xs text-neutral-500">The layer has no attributes to label with.</p>
       )}
       {label && (
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField
+            disabled={disabled}
             label="Label attribute"
             value={label.attribute}
             options={layer.attributes.map((attribute) => ({
@@ -602,6 +610,7 @@ function LabelEditor({
             onChange={(event) => set({ label: { ...label, attribute: event.target.value } })}
           />
           <SelectField
+            disabled={disabled}
             label="Font"
             value={label.font}
             options={fontOptions.map((font) => ({ value: font, label: font }))}
@@ -646,6 +655,7 @@ function IconEditor({
   model: EditorModel;
   set: (change: Partial<EditorModel>) => void;
 }) {
+  const disabled = useContext(EditorDisabled);
   const icon = model.icon;
   const { data, error, isLoading } = useSWR<{ spriteSets: SpriteSet[] }, ApiError>(
     icon ? "/api/sprite-sets" : null,
@@ -664,17 +674,14 @@ function IconEditor({
 
   return (
     <div className="space-y-3">
-      <label className="flex items-center gap-2 text-sm text-neutral-800">
-        <input
-          type="checkbox"
-          className="accent-primary-600"
-          checked={icon !== null}
-          onChange={(event) =>
-            set({ icon: event.target.checked ? { set: "default", name: "", size: 1 } : null })
-          }
-        />
-        Draw points with an icon
-      </label>
+      <Checkbox
+        label="Draw points with an icon"
+        checked={icon !== null}
+        disabled={disabled}
+        onCheckedChange={(checked) =>
+          set({ icon: checked ? { set: "default", name: "", size: 1 } : null })
+        }
+      />
       {icon && (
         <>
           {isLoading && <Spinner className="size-4 text-neutral-500" label="Loading icons" />}
@@ -682,6 +689,7 @@ function IconEditor({
           {data && (
             <div className="grid gap-4 sm:grid-cols-2">
               <SelectField
+                disabled={disabled}
                 label="Sprite set"
                 value={icon.set}
                 options={sets.map((spriteSet) => ({
@@ -706,34 +714,33 @@ function IconEditor({
             </p>
           )}
           {chosenSet && chosenSet.icons.length > 0 && (
-            <div role="radiogroup" aria-label="Icon" className="flex flex-wrap gap-2">
-              {chosenSet.icons.map((item) => {
-                const checked = item.name === icon.name;
-                return (
-                  <label
-                    key={item.id}
-                    title={item.name}
-                    className={cx(
-                      "flex w-24 cursor-pointer flex-col items-center gap-1 rounded-md border p-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-600",
-                      checked ? "border-primary-600 bg-primary-50/50" : "border-neutral-200",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="style-icon"
-                      value={item.name}
-                      checked={checked}
-                      onChange={() => set({ icon: { ...icon, name: item.name } })}
-                      className="sr-only"
-                    />
-                    <SpriteIcon spriteUrl={chosenSet.spriteUrl} index={index} name={item.name} />
-                    <span className="w-full truncate text-center font-mono text-xs">
-                      {item.name}
+            <RadioGroup
+              aria-label="Icon"
+              value={icon.name}
+              disabled={disabled}
+              onValueChange={(name) => set({ icon: { ...icon, name } })}
+              className="flex flex-wrap gap-2"
+            >
+              {chosenSet.icons.map((item) => (
+                <Radio
+                  key={item.id}
+                  variant="card"
+                  value={item.name}
+                  className="w-28 p-2"
+                  label={
+                    <span className="flex flex-col items-center gap-1">
+                      <SpriteIcon spriteUrl={chosenSet.spriteUrl} index={index} name={item.name} />
+                      <span
+                        title={item.name}
+                        className="w-full truncate text-center font-mono text-xs"
+                      >
+                        {item.name}
+                      </span>
                     </span>
-                  </label>
-                );
-              })}
-            </div>
+                  }
+                />
+              ))}
+            </RadioGroup>
           )}
           {data && !chosenSet && (
             <Alert>The sprite set “{icon.set}” does not exist any more. Choose another set.</Alert>

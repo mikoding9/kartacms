@@ -1,7 +1,8 @@
 /**
  * What a CSV upload needs (D-119): a hint about its columns and the coordinate
  * system of its x/y values. Empty means longitude and latitude (EPSG:4326).
- * Used by the upload panel and the Replace data dialog.
+ * Used by the upload panel and the Replace data dialog. The SRID is a code, not
+ * a quantity, so it is a text field (no steppers); parseSrid checks it.
  */
 import { TextField } from "../ui/index.tsx";
 
@@ -34,11 +35,8 @@ export function CsvOptions({
         label="Coordinate system"
         description="Leave empty for longitude and latitude."
         placeholder="WGS84 (EPSG:4326)"
-        type="number"
         inputMode="numeric"
-        min={1}
-        max={999999}
-        step={1}
+        spellCheck={false}
         value={value}
         error={error ?? undefined}
         onChange={(event) => onChange(event.target.value)}

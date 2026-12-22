@@ -6,6 +6,7 @@ import type { LayerPermissions, PermissionJson, RoleJson } from "../api/types.ts
 import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
 import type { TileTokenSource } from "../map/tileToken.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch, tokenRoute } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
@@ -169,21 +170,21 @@ describe("Permissions tab", () => {
     await userEvent.click(editor.getByRole("radio", { name: /Rows matching a rule/ }));
 
     // The first condition starts on the first attribute.
-    expect(editor.getByLabelText("Attribute")).toHaveValue("region");
+    expect(editor.getByRole("combobox", { name: "Attribute" })).toHaveTextContent("region");
     await userEvent.type(editor.getByLabelText("Value"), "West");
     expect(editor.getByTestId("rule-words")).toHaveTextContent(
       "Guests reads only rows where region is “West”.",
     );
 
     await userEvent.click(editor.getByRole("button", { name: "Add condition" }));
-    const attributes = editor.getAllByLabelText("Attribute");
-    await userEvent.selectOptions(attributes[1] as HTMLElement, "population");
-    const operators = editor.getAllByLabelText("Operator");
+    const attributes = editor.getAllByRole("combobox", { name: "Attribute" });
+    await chooseOption(attributes[1] as HTMLElement, "population");
+    const operators = editor.getAllByRole("combobox", { name: "Operator" });
     // Text operators like "contains" are not offered on a number.
-    expect(
-      within(operators[1] as HTMLElement).queryByRole("option", { name: "contains" }),
-    ).not.toBeInTheDocument();
-    await userEvent.selectOptions(operators[1] as HTMLElement, "ge");
+    await userEvent.click(operators[1] as HTMLElement);
+    expect(await screen.findByRole("option", { name: "≥" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "contains" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("option", { name: "≥" }));
     await userEvent.type(editor.getAllByLabelText("Value")[1] as HTMLElement, "lots");
     expect(editor.getByText("Value must be a number")).toBeInTheDocument();
     expect(editor.getByTestId("rule-words")).toHaveTextContent("Fix the problems above");
@@ -197,7 +198,7 @@ describe("Permissions tab", () => {
       "Guests reads only rows where region is “West” and population ≥ 1000.",
     );
 
-    await userEvent.selectOptions(editor.getByLabelText("Rows match"), "any");
+    await chooseOption(editor.getByRole("combobox", { name: "Rows match" }), "any of these");
     expect(editor.getByTestId("rule-words")).toHaveTextContent(
       "region is “West” or population ≥ 1000",
     );
@@ -288,9 +289,12 @@ describe("Permissions tab", () => {
     await userEvent.click(table.getByRole("button", { name: "Edit access of Guests" }));
     const editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
     const rule = editor.getByRole("radio", { name: /Rows matching a rule/ });
-    expect(rule).toBeDisabled();
+    expect(rule).toHaveAttribute("aria-disabled", "true");
     expect(rule.closest("label")).toHaveTextContent("Row rules apply in live mode only.");
-    expect(editor.getByRole("radio", { name: /Whole layer/ })).toBeEnabled();
+    expect(editor.getByRole("radio", { name: /Whole layer/ })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("has an Export checkbox per role, only with read, saved with the role's rule", async () => {
@@ -316,7 +320,7 @@ describe("Permissions tab", () => {
       name: "Viewer may export",
     });
     expect(viewer).not.toBeChecked();
-    expect(viewer).toBeEnabled();
+    expect(viewer).not.toHaveAttribute("aria-disabled", "true");
     expect(
       within(table.getByRole("row", { name: "Staff" })).getByRole("checkbox", {
         name: "Staff may export",
@@ -326,7 +330,7 @@ describe("Permissions tab", () => {
       within(table.getByRole("row", { name: "Guests" })).getByRole("checkbox", {
         name: "Guests may export",
       }),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     expect(table.getByText(/Exports use the role's row rule/)).toBeInTheDocument();
 
     await userEvent.click(viewer);
@@ -394,7 +398,7 @@ describe("Permissions tab", () => {
       name: "Viewer may edit",
     });
     expect(viewer).not.toBeChecked();
-    expect(viewer).toBeEnabled();
+    expect(viewer).not.toHaveAttribute("aria-disabled", "true");
     expect(
       within(table.getByRole("row", { name: "Staff" })).getByRole("checkbox", {
         name: "Staff may edit",
@@ -404,7 +408,7 @@ describe("Permissions tab", () => {
       within(table.getByRole("row", { name: "Guests" })).getByRole("checkbox", {
         name: "Guests may edit",
       }),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     expect(table.getByText(/Edits are limited to the rows this role reads\./)).toBeInTheDocument();
     expect(table.queryByText(/Only layers loaded from an upload/)).not.toBeInTheDocument();
 
@@ -440,14 +444,18 @@ describe("Permissions tab", () => {
     const viewer = within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
       name: "Viewer may edit",
     });
-    expect(viewer).toBeDisabled();
-    expect(viewer).toHaveAttribute("title", "Only layers loaded from an upload can be edited.");
+    expect(viewer).toHaveAttribute("aria-disabled", "true");
+    // The reason shows in a tooltip on the box (the note under the table says it in a sentence).
+    await userEvent.hover(viewer.parentElement as HTMLElement);
+    expect(
+      await screen.findByText("Only layers loaded from an upload can be edited."),
+    ).toBeInTheDocument();
     // A role that has write already can still lose it.
     expect(
       within(table.getByRole("row", { name: "Staff" })).getByRole("checkbox", {
         name: "Staff may edit",
       }),
-    ).toBeEnabled();
+    ).not.toHaveAttribute("aria-disabled", "true");
     expect(
       table.getByText(/Only layers loaded from an upload can be edited\./),
     ).toBeInTheDocument();
@@ -456,7 +464,7 @@ describe("Permissions tab", () => {
       within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
         name: "Viewer may export",
       }),
-    ).toBeEnabled();
+    ).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("keeps the edit permission when the access is edited", async () => {
@@ -521,7 +529,7 @@ describe("Permissions tab", () => {
   it("previews the layer as a role with a token for that role and layer", async () => {
     const { calls } = renderTab({ "POST /api/tile-tokens": tokenRoute() });
     const viewAs = within(await screen.findByRole("region", { name: "View as a role" }));
-    await userEvent.selectOptions(viewAs.getByLabelText("Role"), "r-viewer");
+    await chooseOption(viewAs.getByRole("combobox", { name: "Role" }), "Viewer");
     expect(await viewAs.findByTestId("layer-map")).toHaveTextContent(
       "as role (Viewer cannot read this layer)",
     );

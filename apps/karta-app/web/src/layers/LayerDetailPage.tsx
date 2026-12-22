@@ -53,10 +53,15 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
+  IconButton,
+  Input,
   PageHeader,
+  Radio,
+  RadioGroup,
   Spinner,
   TextArea,
   TextField,
+  Tooltip,
 } from "../ui/index.tsx";
 import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
 import {
@@ -64,6 +69,7 @@ import {
   cx,
   formatGeometry,
   ModeBadge,
+  NumberTextField,
   RemoteBadges,
   RowsLimitedBadge,
   sourceName,
@@ -467,25 +473,29 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                 </Button>
               )}
               {remote || raster ? null : published ? (
-                <Button
-                  onClick={() => void rebuild()}
-                  busy={refreshing}
-                  title="Builds the published file again from the data."
-                  aria-describedby="layer-refresh-help"
-                >
-                  {!refreshing && <LuHammer className="size-4" aria-hidden />}
-                  Rebuild
-                </Button>
+                <Tooltip label="Builds the published file again from the data.">
+                  <Button
+                    onClick={() => void rebuild()}
+                    busy={refreshing}
+                    aria-describedby="layer-refresh-help"
+                  >
+                    {!refreshing && <LuHammer className="size-4" aria-hidden />}
+                    Rebuild
+                  </Button>
+                </Tooltip>
               ) : (
-                <Button
-                  onClick={() => void refresh()}
-                  busy={refreshing}
-                  title={`Use after the data or its columns changed outside ${APP_NAME}: reads the columns again and bumps the revision so clients refetch.`}
-                  aria-describedby="layer-refresh-help"
+                <Tooltip
+                  label={`Use after the data or its columns changed outside ${APP_NAME}: reads the columns again and bumps the revision so clients refetch.`}
                 >
-                  {!refreshing && <LuRefreshCw className="size-4" aria-hidden />}
-                  Refresh
-                </Button>
+                  <Button
+                    onClick={() => void refresh()}
+                    busy={refreshing}
+                    aria-describedby="layer-refresh-help"
+                  >
+                    {!refreshing && <LuRefreshCw className="size-4" aria-hidden />}
+                    Refresh
+                  </Button>
+                </Tooltip>
               )}
               <Button
                 variant="danger"
@@ -878,36 +888,25 @@ function VisibilitySection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean 
 
   return (
     <Card title="Visibility">
-      <fieldset disabled={!isAdmin || busy} aria-busy={busy || undefined}>
-        <legend className="sr-only">Visibility</legend>
-        <div className="space-y-2">
-          {options.map((option) => (
-            <label
-              key={option.value}
-              className={cx(
-                "flex cursor-pointer items-start gap-3 rounded-md border p-3",
-                layer.visibility === option.value
-                  ? "border-primary-600 bg-primary-50/50"
-                  : "border-neutral-200",
-                (!isAdmin || busy) && "cursor-not-allowed",
-              )}
-            >
-              <input
-                type="radio"
-                name={`visibility-${layer.id}`}
-                value={option.value}
-                checked={layer.visibility === option.value}
-                onChange={() => void change(option.value)}
-                className="mt-0.5 accent-primary-600"
-              />
-              <span>
-                <span className="block text-sm font-medium text-neutral-900">{option.label}</span>
-                <span className="block text-xs text-neutral-600">{option.help}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <RadioGroup
+        aria-label="Visibility"
+        aria-busy={busy || undefined}
+        value={layer.visibility}
+        disabled={!isAdmin || busy}
+        onValueChange={(next: Layer["visibility"]) => void change(next)}
+        className="space-y-2"
+      >
+        {options.map((option) => (
+          <Radio
+            key={option.value}
+            value={option.value}
+            label={option.label}
+            description={option.help}
+            disabled={!isAdmin || busy}
+            variant="card"
+          />
+        ))}
+      </RadioGroup>
       {busy && (
         <p className="mt-2 flex items-center gap-2 text-xs text-neutral-500">
           <Spinner className="size-3.5 text-neutral-500" /> Saving…
@@ -974,29 +973,25 @@ function ZoomSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
     >
       <form className="space-y-4" onSubmit={save} noValidate>
         <div className="grid grid-cols-2 gap-4">
-          <TextField
+          <NumberTextField
             label="Minimum zoom"
-            type="number"
             min={0}
             max={24}
-            step={1}
             value={min}
-            onChange={(event) => {
+            onChange={(next) => {
               setSaved(false);
-              setMin(event.target.value);
+              setMin(next);
             }}
             disabled={!isAdmin}
           />
-          <TextField
+          <NumberTextField
             label="Maximum zoom"
-            type="number"
             min={0}
             max={24}
-            step={1}
             value={max}
-            onChange={(event) => {
+            onChange={(next) => {
               setSaved(false);
-              setMax(event.target.value);
+              setMax(next);
             }}
             disabled={!isAdmin}
           />
@@ -1118,20 +1113,24 @@ function CopyField({ label, value }: { label: string; value: string }) {
     <div>
       <p className="mb-1 text-sm font-medium text-neutral-800">{label}</p>
       <div className="flex gap-2">
-        <input
+        <Input
           readOnly
           aria-label={label}
           value={value}
           onFocus={(event) => event.target.select()}
-          className="min-w-0 flex-1 rounded-md border border-neutral-300 bg-neutral-50 px-3 py-1.5 font-mono text-xs text-neutral-800"
+          className="w-auto! min-w-0 flex-1 bg-neutral-50 font-mono text-xs"
         />
-        <Button onClick={copy} aria-label={`Copy ${label}`}>
+        <IconButton
+          label={`Copy ${label}`}
+          onClick={copy}
+          className="border border-neutral-300 bg-surface px-3"
+        >
           {copied ? (
             <LuCheck className="size-4 text-green-600" aria-hidden />
           ) : (
             <LuCopy className="size-4" aria-hidden />
           )}
-        </Button>
+        </IconButton>
       </div>
     </div>
   );

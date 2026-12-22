@@ -5,8 +5,11 @@
  * at most 20 keywords of at most 50 characters, trimmed, duplicates ignored
  * without regard to case.
  */
+import { Button as BaseButton } from "@base-ui/react/button";
+import { Input as BaseInput } from "@base-ui/react/input";
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { LuX } from "react-icons/lu";
+import { Tooltip } from "./controls.tsx";
 
 export const MAX_KEYWORDS = 20;
 export const MAX_KEYWORD_LENGTH = 50;
@@ -121,21 +124,23 @@ export function KeywordsField({
               >
                 <span className="truncate">{keyword}</span>
                 {!disabled && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${keyword}`}
-                    onClick={() => remove(keyword)}
-                    className="rounded-full p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
-                  >
-                    <LuX className="size-3" aria-hidden />
-                  </button>
+                  <Tooltip label={`Remove ${keyword}`}>
+                    <BaseButton
+                      type="button"
+                      aria-label={`Remove ${keyword}`}
+                      onClick={() => remove(keyword)}
+                      className="rounded-full p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+                    >
+                      <LuX className="size-3" aria-hidden />
+                    </BaseButton>
+                  </Tooltip>
                 )}
               </li>
             ))}
           </ul>
         )}
         {!disabled && (
-          <input
+          <BaseInput
             id={id}
             value={text}
             disabled={full}

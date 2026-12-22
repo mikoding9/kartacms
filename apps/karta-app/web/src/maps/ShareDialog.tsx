@@ -30,8 +30,17 @@ import type {
   MapRoleChoice,
   MapVisibility,
 } from "../api/types.ts";
-import { cx } from "../layers/shared.tsx";
-import { Alert, Button, ConfirmDialog, CopyField, Spinner } from "../ui/index.tsx";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  CopyField,
+  Radio,
+  RadioGroup,
+  Spinner,
+  Tooltip,
+} from "../ui/index.tsx";
 import { embedSnippet, keyLink, viewerUrl } from "./share.ts";
 
 export const mapKeysUrl = (mapId: string) =>
@@ -82,9 +91,11 @@ export function ShareDialog({
                   : "Share it with roles that can read every layer on it. Viewers see the saved map."}
               </Dialog.Description>
             </div>
-            <Dialog.Close render={<Button variant="ghost" aria-label="Close" />}>
-              <LuX className="size-4" aria-hidden />
-            </Dialog.Close>
+            <Tooltip label="Close">
+              <Dialog.Close render={<Button variant="ghost" aria-label="Close" />}>
+                <LuX className="size-4" aria-hidden />
+              </Dialog.Close>
+            </Tooltip>
           </div>
           {draftSlug.trim() !== map.slug && (
             <div className="mt-4">
@@ -200,28 +211,20 @@ function RolesSection({
           {data.roles.map((role) => {
             const shared = role.shared !== null;
             const blocked = !shared && !isAdmin && role.unreadable.length > 0;
-            const id = `map-role-${role.id}`;
             return (
               <li key={role.id} className="flex items-start gap-3 p-3">
-                <input
-                  id={id}
-                  type="checkbox"
+                <Checkbox
+                  className="min-w-0 flex-1"
                   checked={shared}
                   disabled={busy !== null || blocked}
-                  onChange={() => {
+                  onCheckedChange={() => {
                     if (shared) void change(role, false);
                     else if (isAdmin && role.unreadable.length > 0) setConfirm(role);
                     else void change(role, true);
                   }}
-                  aria-describedby={`${id}-help`}
-                  className="mt-0.5 accent-primary-600"
-                />
-                <div className="min-w-0 text-sm">
-                  <label htmlFor={id} className="font-medium text-neutral-900">
-                    {role.name}
-                  </label>
-                  <p id={`${id}-help`} className="text-xs text-neutral-600">
-                    {shared && role.shared?.grants && role.unreadable.length > 0
+                  label={<span className="font-medium text-neutral-900">{role.name}</span>}
+                  description={
+                    shared && role.shared?.grants && role.unreadable.length > 0
                       ? `Reads ${titles(role.unreadable)} through this map, which its role can't on its own.`
                       : shared
                         ? "Shared. Reads the layers as its role allows."
@@ -229,9 +232,9 @@ function RolesSection({
                           ? `Can't read ${titles(role.unreadable)}. Only an admin can share the map with this role.`
                           : role.unreadable.length > 0
                             ? `Can't read ${titles(role.unreadable)} on its own.`
-                            : "Reads every layer on this map."}
-                  </p>
-                </div>
+                            : "Reads every layer on this map."
+                  }
+                />
                 {busy === role.id && <Spinner className="size-3.5 text-neutral-500" />}
               </li>
             );
@@ -313,39 +316,28 @@ function VisibilitySection({
 
   return (
     <Section title="Visibility">
-      <fieldset disabled={busy} aria-busy={busy || undefined}>
-        <legend className="sr-only">Visibility</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
+      <div aria-busy={busy || undefined}>
+        <RadioGroup
+          aria-label="Visibility"
+          value={map.visibility}
+          disabled={busy}
+          onValueChange={(value) => {
+            if (value === "public") setConfirmPublic(true);
+            else void change("private");
+          }}
+          className="grid gap-2 sm:grid-cols-2"
+        >
           {options.map((option) => (
-            <label
+            <Radio
               key={option.value}
-              className={cx(
-                "flex cursor-pointer items-start gap-3 rounded-md border p-3",
-                map.visibility === option.value
-                  ? "border-primary-600 bg-primary-50/50"
-                  : "border-neutral-200",
-                busy && "cursor-not-allowed",
-              )}
-            >
-              <input
-                type="radio"
-                name={`map-visibility-${map.id}`}
-                value={option.value}
-                checked={map.visibility === option.value}
-                onChange={() => {
-                  if (option.value === "public") setConfirmPublic(true);
-                  else void change("private");
-                }}
-                className="mt-0.5 accent-primary-600"
-              />
-              <span>
-                <span className="block text-sm font-medium text-neutral-900">{option.label}</span>
-                <span className="block text-xs text-neutral-600">{option.help}</span>
-              </span>
-            </label>
+              variant="card"
+              value={option.value}
+              label={option.label}
+              description={option.help}
+            />
           ))}
-        </div>
-      </fieldset>
+        </RadioGroup>
+      </div>
       {busy && !confirmPublic && (
         <p className="flex items-center gap-2 text-xs text-neutral-500">
           <Spinner className="size-3.5 text-neutral-500" /> Saving…

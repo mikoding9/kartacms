@@ -19,6 +19,7 @@ import {
   ConfirmDialog,
   EmptyState,
   FormDialog,
+  IconButton,
   PageHeader,
   Spinner,
   TextField,
@@ -192,29 +193,23 @@ export function MapsHomePage() {
               {(isAdmin || editable) && (
                 <div className="mt-4 flex gap-1 border-t border-neutral-100 pt-3">
                   {isAdmin && (
-                    <Button
-                      variant="ghost"
-                      aria-label={`Duplicate ${map.title}`}
-                      title="Duplicate"
+                    <IconButton
+                      label={`Duplicate ${map.title}`}
                       onClick={() => setTitleAction({ kind: "duplicate", map })}
                     >
                       <LuCopy className="size-4" aria-hidden />
-                    </Button>
+                    </IconButton>
                   )}
                   {editable && (
                     <>
-                      <Button
-                        variant="ghost"
-                        aria-label={`Rename ${map.title}`}
-                        title="Rename"
+                      <IconButton
+                        label={`Rename ${map.title}`}
                         onClick={() => setTitleAction({ kind: "rename", map })}
                       >
                         <LuPencil className="size-4" aria-hidden />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        aria-label={`Delete ${map.title}`}
-                        title="Delete"
+                      </IconButton>
+                      <IconButton
+                        label={`Delete ${map.title}`}
                         className="ml-auto"
                         onClick={() => {
                           setDeleteError(null);
@@ -222,7 +217,7 @@ export function MapsHomePage() {
                         }}
                       >
                         <LuTrash2 className="size-4" aria-hidden />
-                      </Button>
+                      </IconButton>
                     </>
                   )}
                 </div>

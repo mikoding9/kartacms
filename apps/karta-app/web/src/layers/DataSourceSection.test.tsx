@@ -296,7 +296,7 @@ describe("Replace data dialog", () => {
     await events.click(within(dialog).getByRole("button", { name: "Upload and replace" }));
     expect(await within(dialog).findByText(message)).toBeInTheDocument();
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Coordinate system")).toHaveValue(99999);
+    expect(within(dialog).getByLabelText("Coordinate system")).toHaveValue("99999");
   });
 
   it("shows the job's progress while it runs", async () => {

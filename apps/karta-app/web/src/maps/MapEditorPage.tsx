@@ -21,6 +21,7 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
+  Fieldset,
   Spinner,
   TextArea,
   TextField,
@@ -368,13 +369,15 @@ function MapEditor({
             </div>
           )}
         </header>
-        {/* A disabled fieldset turns every control of a read-only map off at once. */}
-        <fieldset
+        {/* A disabled fieldset turns the native controls of a read-only map off at once;
+            Base UI controls are told (D-140). */}
+        <Fieldset
           disabled={readOnly}
           aria-label={readOnly ? "Map settings (read-only)" : undefined}
           className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto p-4"
         >
           <MapLayersPanel
+            disabled={readOnly}
             layers={draft.layers}
             infoById={infoById}
             allLayers={layersData?.layers}
@@ -392,6 +395,7 @@ function MapEditor({
             </h2>
             <SelectField
               label="Basemap"
+              disabled={readOnly}
               value={basemapValue(draft)}
               options={basemapOptions}
               onChange={(event) =>
@@ -490,7 +494,7 @@ function MapEditor({
               </div>
             )}
           </section>
-        </fieldset>
+        </Fieldset>
       </aside>
 
       <ConfirmDialog

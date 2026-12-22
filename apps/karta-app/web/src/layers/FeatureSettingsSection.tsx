@@ -9,7 +9,7 @@ import { LuCheck } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { FeatureSettings, Layer, LayerUpdate } from "../api/types.ts";
-import { Alert, Button, Spinner } from "../ui/index.tsx";
+import { Alert, Button, Checkbox, Fieldset, Spinner } from "../ui/index.tsx";
 import { Card, SelectField, useStoreLayer } from "./shared.tsx";
 
 export const featureSettingsKey = (layerId: string) =>
@@ -150,10 +150,12 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
           setTime(event.target.value);
         }}
       />
-      <fieldset aria-describedby="search-attributes-help" className="space-y-1.5">
-        <legend className="text-sm font-medium text-neutral-900">
-          Searchable in the map viewer
-        </legend>
+      <Fieldset
+        aria-describedby="search-attributes-help"
+        className="space-y-1.5"
+        legend="Searchable in the map viewer"
+        legendClassName="text-sm font-medium text-neutral-900"
+      >
         <p id="search-attributes-help" className="text-xs text-neutral-600">
           {searchCandidates.length === 0
             ? "None available: the layer has no text attribute."
@@ -164,27 +166,25 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
             {searchCandidates.map((name) => {
               const checked = search.includes(name);
               return (
-                <label key={name} className="flex items-center gap-1.5 text-sm text-neutral-800">
-                  <input
-                    type="checkbox"
-                    className="accent-primary-600"
-                    checked={checked}
-                    disabled={!checked && search.length >= 10}
-                    onChange={() => {
-                      setSaved(false);
-                      setSearch((current) =>
-                        checked ? current.filter((n) => n !== name) : [...current, name],
-                      );
-                    }}
-                  />
-                  <span className="font-mono text-xs">{name}</span>
-                </label>
+                <Checkbox
+                  key={name}
+                  label={<span className="font-mono text-xs">{name}</span>}
+                  checked={checked}
+                  disabled={!checked && search.length >= 10}
+                  onCheckedChange={() => {
+                    setSaved(false);
+                    setSearch((current) =>
+                      checked ? current.filter((n) => n !== name) : [...current, name],
+                    );
+                  }}
+                  className="items-center gap-1.5"
+                />
               );
             })}
           </div>
         )}
         {errors.search && <p className="text-sm text-red-700">{errors.search}</p>}
-      </fieldset>
+      </Fieldset>
       {errors.other && <Alert>{errors.other}</Alert>}
       {saved && (
         <p role="status" className="flex items-center gap-1 text-sm text-green-700">

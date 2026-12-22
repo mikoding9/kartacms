@@ -24,9 +24,11 @@ import {
   ConfirmDialog,
   EmptyState,
   FormDialog,
+  IconButton,
   PageHeader,
   Spinner,
   TextField,
+  Tooltip,
 } from "../ui/index.tsx";
 import { SpriteIcon, useSpriteIndex } from "./sprite.tsx";
 
@@ -304,9 +306,11 @@ function SpriteSetCard({
               Rename
             </Button>
             {set.slug !== "default" && (
-              <Button variant="ghost" onClick={onDelete} aria-label={`Delete set ${set.name}`}>
-                <LuTrash2 className="size-4" aria-hidden />
-              </Button>
+              <Tooltip label="Delete set">
+                <Button variant="ghost" onClick={onDelete} aria-label={`Delete set ${set.name}`}>
+                  <LuTrash2 className="size-4" aria-hidden />
+                </Button>
+              </Tooltip>
             )}
           </>
         ) : undefined
@@ -342,22 +346,20 @@ function SpriteSetCard({
               </span>
               {isAdmin && (
                 <span className="flex shrink-0">
-                  <button
-                    type="button"
-                    className="rounded p-1 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
-                    aria-label={`Rename icon ${icon.name}`}
+                  <IconButton
+                    label={`Rename icon ${icon.name}`}
+                    className="p-1 text-neutral-500"
                     onClick={() => onRenameIcon(icon)}
                   >
                     <LuPencil className="size-3.5" aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded p-1 text-neutral-500 hover:bg-red-50 hover:text-red-700 focus-visible:outline-2 focus-visible:outline-primary-600"
-                    aria-label={`Delete icon ${icon.name}`}
+                  </IconButton>
+                  <IconButton
+                    label={`Delete icon ${icon.name}`}
+                    className="p-1 text-neutral-500 hover:bg-red-50 hover:text-red-700"
                     onClick={() => onDeleteIcon(icon)}
                   >
                     <LuTrash2 className="size-3.5" aria-hidden />
-                  </button>
+                  </IconButton>
                 </span>
               )}
             </li>

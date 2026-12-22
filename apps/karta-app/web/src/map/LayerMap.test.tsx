@@ -1,8 +1,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetTokenCounter, stubFetch, tokenRoute } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { useBasemapChoice } from "./basemapChoice.ts";
 import { LayerMap } from "./LayerMap.tsx";
 import { resetTileTokenForTests } from "./tileToken.ts";
@@ -203,16 +203,13 @@ describe("LayerMap", () => {
   });
 
   it("reloads the style with the picked basemap and keeps the camera", async () => {
-    const user = userEvent.setup();
     renderMap();
     const map = await createdMap();
     loadStyle(map);
     const select = await screen.findByRole("combobox", { name: "Basemap" });
-    await waitFor(() =>
-      expect(screen.getByRole("option", { name: "OpenFreeMap (default)" })).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(select).toHaveTextContent("OpenFreeMap (default)"));
 
-    await user.selectOptions(select, "none");
+    await chooseOption(select, "No basemap");
     expect(map.setStyle).toHaveBeenLastCalledWith("/pub/layers/roads/style.json?basemap=none", {
       diff: false,
     });
@@ -222,11 +219,11 @@ describe("LayerMap", () => {
       expect.objectContaining({ center: [10, 20], zoom: 7 }),
     );
 
-    await user.selectOptions(select, "bm-osm");
+    await chooseOption(select, "OSM raster");
     expect(map.setStyle).toHaveBeenLastCalledWith("/pub/layers/roads/style.json?basemap=bm-osm", {
       diff: false,
     });
-    await user.selectOptions(select, "");
+    await chooseOption(select, "OpenFreeMap (default)");
     expect(map.setStyle).toHaveBeenLastCalledWith("/pub/layers/roads/style.json", { diff: false });
   });
 

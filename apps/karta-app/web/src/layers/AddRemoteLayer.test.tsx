@@ -8,6 +8,7 @@ import type {
   RemoteProtocol,
 } from "../api/types.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { AddLayerPage } from "./AddLayerPage.tsx";
 
 vi.mock("../auth/RequireSession.tsx", () => ({
@@ -141,10 +142,13 @@ describe("Add layer › Remote", () => {
     expect(screen.getByText("Test the connection, then choose at least one layer.")).toBeVisible();
     await testConnection();
     const list = within(await screen.findByRole("list", { name: "WMS layers" }));
-    expect(list.getByRole("checkbox", { name: /UTM only/ })).toBeDisabled();
+    expect(list.getByRole("checkbox", { name: /UTM only/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await userEvent.click(list.getByRole("checkbox", { name: /Road network/ }));
-    await userEvent.selectOptions(list.getByRole("combobox", { name: "Style of roads" }), "night");
-    await userEvent.selectOptions(screen.getByLabelText("Format"), "image/jpeg");
+    await chooseOption(list.getByRole("combobox", { name: "Style of roads" }), "Night");
+    await chooseOption(screen.getByLabelText("Format"), "image/jpeg");
     expect(screen.getByLabelText("Title")).toHaveValue("Road network");
     await create();
     await waitFor(() => expect(createBody(calls)).toBeDefined());

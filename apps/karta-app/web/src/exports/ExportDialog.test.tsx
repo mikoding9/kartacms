@@ -10,6 +10,7 @@ import {
   type StubRoutes,
   stubFetch,
 } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { clearToastsForTests, Toaster } from "../ui/toast.tsx";
 import { ExportDialog } from "./ExportDialog.tsx";
 
@@ -117,8 +118,9 @@ describe("ExportDialog", () => {
     const { sent } = renderDialog();
     const d = await dialog();
     const system = d.getByRole("combobox", { name: "Coordinate system" });
+    await userEvent.click(system);
     expect(
-      within(system)
+      within(await screen.findByRole("listbox"))
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual([
@@ -127,7 +129,7 @@ describe("ExportDialog", () => {
       "The layer's own (EPSG:25832)",
       "Other EPSG code…",
     ]);
-    await userEvent.selectOptions(system, "other");
+    await userEvent.click(screen.getByRole("option", { name: "Other EPSG code…" }));
     expect(exportButton(d)).toBeDisabled();
     expect(d.getByText("Enter an EPSG code, e.g. 25832.")).toBeInTheDocument();
     await userEvent.type(d.getByRole("textbox", { name: "EPSG code" }), "31467");
@@ -142,7 +144,7 @@ describe("ExportDialog", () => {
     await userEvent.click(d.getByRole("radio", { name: /KML/ }));
     const system = d.getByRole("combobox", { name: "Coordinate system" });
     expect(system).toBeDisabled();
-    expect(system).toHaveValue("EPSG:4326");
+    expect(system).toHaveTextContent("WGS84 (EPSG:4326)");
     expect(d.getByText("GeoJSON and KML are always WGS84.")).toBeInTheDocument();
     await userEvent.click(exportButton(d));
     await waitFor(() => expect(sent()[0]?.body).toEqual({ format: "kml" }));
@@ -168,7 +170,8 @@ describe("ExportDialog", () => {
     const d = await dialog();
     const id = d.getByRole("checkbox", { name: /gid/ });
     expect(id).toBeChecked();
-    expect(id).toBeDisabled();
+    // Base UI's checkbox is a span: disabled shows as aria-disabled.
+    expect(id).toHaveAttribute("aria-disabled", "true");
     expect(d.queryByRole("checkbox", { name: /geom/ })).not.toBeInTheDocument();
     await userEvent.click(d.getByRole("checkbox", { name: /population_total/ }));
 
@@ -221,10 +224,7 @@ describe("ExportDialog", () => {
     const d = await dialog();
     expect(d.getByText("All rows.")).toBeInTheDocument();
     await userEvent.click(d.getByRole("button", { name: "Add a filter" }));
-    await userEvent.selectOptions(
-      d.getByRole("combobox", { name: "Attribute" }),
-      "population_total",
-    );
+    await chooseOption(d.getByRole("combobox", { name: "Attribute" }), "population_total");
     await userEvent.type(d.getByRole("textbox", { name: "Filter population_total" }), "7");
     await userEvent.click(exportButton(d));
     await waitFor(() =>

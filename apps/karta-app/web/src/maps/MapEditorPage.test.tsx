@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basemap, KartaMap, MapSaveBody, Style } from "../api/types.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import type { OverlayLayerInput } from "./overlay.ts";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
@@ -194,8 +195,14 @@ describe("MapEditorPage", () => {
     await ready();
     await userEvent.click(screen.getByRole("button", { name: "Add layers" }));
     const dialog = await screen.findByRole("dialog", { name: "Add layers" });
-    expect(within(dialog).getByRole("checkbox", { name: /Parks/ })).toBeDisabled();
-    expect(within(dialog).getByRole("checkbox", { name: /Elevation/ })).toBeEnabled();
+    // Base UI's checkbox is a span: disabled shows as aria-disabled.
+    expect(within(dialog).getByRole("checkbox", { name: /Parks/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(within(dialog).getByRole("checkbox", { name: /Elevation/ })).not.toHaveAttribute(
+      "aria-disabled",
+    );
     await userEvent.type(within(dialog).getByLabelText("Search layers"), "lak");
     expect(within(dialog).queryByRole("checkbox", { name: /Roads/ })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /Lakes/ }));
@@ -269,9 +276,9 @@ describe("MapEditorPage", () => {
     await userEvent.type(percent, "40");
     expect(screen.getByLabelText("Opacity of Parks")).toHaveValue("40");
 
-    const select = screen.getByLabelText("Style of Roads");
-    expect(within(select).getByRole("option", { name: "Default (Grey)" })).toBeInTheDocument();
-    await userEvent.selectOptions(select, "Bold");
+    const select = screen.getByRole("combobox", { name: "Style of Roads" });
+    expect(select).toHaveTextContent("Default (Grey)");
+    await chooseOption(select, "Bold");
 
     await waitFor(() =>
       expect(canvas.props?.layers).toEqual([
@@ -285,14 +292,12 @@ describe("MapEditorPage", () => {
     renderEditor();
     await ready();
     const select = screen.getByRole("combobox", { name: "Basemap" });
-    expect(
-      within(select).getByRole("option", { name: "Instance default (Liberty)" }),
-    ).toBeInTheDocument();
-    await userEvent.selectOptions(select, "None");
+    expect(select).toHaveTextContent("Instance default (Liberty)");
+    await chooseOption(select, "None");
     expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?basemap=none");
-    await userEvent.selectOptions(select, "Dark");
+    await chooseOption(select, "Dark");
     expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json?basemap=bm-dark");
-    await userEvent.selectOptions(select, "Instance default (Liberty)");
+    await chooseOption(select, "Instance default (Liberty)");
     expect(canvas.props?.styleUrl).toBe("/pub/maps/city/style.json");
   });
 
@@ -439,7 +444,7 @@ describe("MapEditorPage", () => {
     await ready();
     await userEvent.click(screen.getByRole("button", { name: "Show Roads" }));
     await userEvent.click(saveButton());
-    let dialog = await screen.findByRole("dialog", { name: "Someone else saved this map" });
+    let dialog = await screen.findByRole("alertdialog", { name: "Someone else saved this map" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Show Roads" })).toHaveAttribute(
@@ -449,7 +454,7 @@ describe("MapEditorPage", () => {
 
     revision = 5;
     await userEvent.click(saveButton());
-    dialog = await screen.findByRole("dialog", { name: "Someone else saved this map" });
+    dialog = await screen.findByRole("alertdialog", { name: "Someone else saved this map" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
     expect(await screen.findByRole("heading", { name: "City r5" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show Roads" })).toHaveAttribute(
@@ -467,9 +472,11 @@ describe("MapEditorPage", () => {
       },
     });
     await ready();
-    await userEvent.selectOptions(screen.getByLabelText("Style of Roads"), "Bold");
+    await chooseOption(screen.getByRole("combobox", { name: "Style of Roads" }), "Bold");
     await userEvent.click(saveButton());
-    const dialog = await screen.findByRole("dialog", { name: "Something on this map was deleted" });
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Something on this map was deleted",
+    });
     expect(within(dialog).getByText(/was deleted meanwhile/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
@@ -482,7 +489,7 @@ describe("MapEditorPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove Parks" }));
     expect(rows()).toEqual(["Roads"]);
     await userEvent.click(screen.getByRole("link", { name: "Maps" }));
-    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
     expect(within(dialog).getByText(/The map has unsaved changes/)).toBeInTheDocument();
     expect(current()).toBe("/maps/m1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
@@ -504,7 +511,7 @@ describe("MapEditorPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
     const share = await screen.findByRole("dialog", { name: "Share “City”" });
     await userEvent.click(within(share).getByRole("radio", { name: /Public/ }));
-    const confirm = await screen.findByRole("dialog", { name: "Make this map public?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Make this map public?" });
     await userEvent.click(within(confirm).getByRole("button", { name: "Make public" }));
     await waitFor(() => expect(within(share).getByRole("radio", { name: /Public/ })).toBeChecked());
     expect(calls.find((call) => call.path === "/api/maps/m1/visibility")?.body).toEqual({

@@ -3,6 +3,8 @@
  * metadata, the public maps that use it, and its links for developers with
  * steps to add it to QGIS.
  */
+import { Button as BaseButton } from "@base-ui/react/button";
+import { Input } from "@base-ui/react/input";
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
 import { LuArrowLeft, LuArrowRight, LuLayers, LuTriangleAlert } from "react-icons/lu";
 import useSWR from "swr";
@@ -78,9 +80,9 @@ export function LayerPage({ slug }: { slug: string }) {
         icon={<LuTriangleAlert aria-hidden className="size-6" />}
         title="The layer could not be loaded."
         action={
-          <button type="button" className={BUTTON_SECONDARY} onClick={() => mutate()}>
+          <BaseButton type="button" className={BUTTON_SECONDARY} onClick={() => mutate()}>
             Try again
-          </button>
+          </BaseButton>
         }
       >
         Check your connection and try again.
@@ -304,7 +306,7 @@ function Attributes({ attributes }: { attributes: CatalogueLayer["attributes"] }
 function UrlField({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center gap-2">
-      <input
+      <Input
         readOnly
         value={value}
         aria-label={label}

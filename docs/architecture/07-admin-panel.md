@@ -232,3 +232,10 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **Collapse**: from the `md` width up, a button beside the logo (or Ctrl+B / ⌘B, ignored while typing) shrinks the sidebar to icons, with each label as a tooltip and still as the link's accessible name. The choice is kept in the browser. The map editor keeps its own choice, collapsed by default to give the map room.
 - **Narrow screens**: below `md`, a top bar with a menu button opens the sidebar as a drawer, which closes after following a link.
 - **Theme** (D-115): a button above Sign out cycles System, Light and Dark; the Account page has the same choice under Appearance. Kept per browser. The public viewer stays light.
+
+### Controls (D-140)
+
+- **Base UI first**: every control is a Base UI component through a wrapper in `web/src/ui/` (`controls.tsx` and `index.tsx`): Select, Checkbox, RadioGroup and Radio (plain, card or segment), Switch, Slider, NumberField with steppers, Toggle and ToggleGroup, Fieldset, Collapsible, Tooltip, IconButton (an icon with its label as a tooltip), Input and Field, Button, AlertDialog for confirmations, Toast. Screens never style Base UI parts directly.
+- **Long lists are searchable**: a Select with more than 15 options becomes a Combobox (type to filter), such as attribute or style pickers.
+- **Kept native**: `<form>`, file inputs, the colour picker in ColorField, page links styled as tabs, and the map viewer, which is embedded on other sites and stays free of Base UI to keep it light.
+- **Tests**: a Select is a button and a listbox, so tests pick an option with `chooseOption` from `ui/testing.ts`.

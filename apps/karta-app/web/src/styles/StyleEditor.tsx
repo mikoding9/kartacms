@@ -13,7 +13,16 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { LuBraces, LuPalette } from "react-icons/lu";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
-import { Alert, Button, ConfirmDialog, Spinner } from "../ui/index.tsx";
+import {
+  Alert,
+  Button,
+  ConfirmDialog,
+  Field,
+  Radio,
+  RadioGroup,
+  SEGMENTS,
+  Spinner,
+} from "../ui/index.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import {
   BUNDLED_FONTS,
@@ -239,23 +248,11 @@ export function StyleEditor({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="order-2 min-w-0 space-y-4 xl:order-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <fieldset className="inline-flex rounded-md border border-neutral-300 bg-surface p-0.5">
-            <legend className="sr-only">Editor mode</legend>
-            <ModeOption
-              mode="visual"
-              current={draft.mode}
-              onSelect={switchTo}
-              icon={<LuPalette className="size-4" aria-hidden />}
-              label="Visual"
-            />
-            <ModeOption
-              mode="json"
-              current={draft.mode}
-              onSelect={switchTo}
-              icon={<LuBraces className="size-4" aria-hidden />}
-              label="JSON"
-            />
-          </fieldset>
+          <ModeSwitch
+            current={draft.mode}
+            onSelect={switchTo}
+            visualIcon={<LuPalette className="size-4" aria-hidden />}
+          />
           {isAdmin && (
             <div className="flex items-center gap-2">
               <Button onClick={discard} disabled={!draft.edited || saving}>
@@ -384,38 +381,31 @@ export function StyleEditor({
   );
 }
 
-export function ModeOption({
-  mode,
+/** Visual or JSON: the editor's segmented mode switch (Base UI RadioGroup). */
+export function ModeSwitch({
   current,
   onSelect,
-  icon,
-  label,
+  visualIcon,
 }: {
-  mode: Mode;
   current: Mode;
   onSelect: (mode: Mode) => void;
-  icon: React.ReactNode;
-  label: string;
+  visualIcon: React.ReactNode;
 }) {
-  const checked = mode === current;
   return (
-    <label
-      className={
-        "flex cursor-pointer items-center gap-1.5 rounded px-3 py-1 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-600 " +
-        (checked ? "bg-primary-600 text-on-primary" : "text-neutral-700 hover:bg-neutral-100")
-      }
+    <RadioGroup
+      aria-label="Editor mode"
+      value={current}
+      onValueChange={onSelect}
+      className={SEGMENTS}
     >
-      <input
-        type="radio"
-        name="style-editor-mode"
-        value={mode}
-        checked={checked}
-        onChange={() => onSelect(mode)}
-        className="sr-only"
+      <Radio variant="segment" value="visual" icon={visualIcon} label="Visual" />
+      <Radio
+        variant="segment"
+        value="json"
+        icon={<LuBraces className="size-4" aria-hidden />}
+        label="JSON"
       />
-      {icon}
-      {label}
-    </label>
+    </RadioGroup>
   );
 }
 
@@ -493,47 +483,47 @@ export function JsonEditor({
           <span className="font-mono text-xs">metadata["{EDITOR_KEY}"]</span> are removed.
         </Alert>
       )}
-      <label htmlFor="style-json" className="block text-sm font-medium text-neutral-800">
-        Style JSON
-      </label>
-      <p id="style-json-help" className="text-xs text-neutral-500">
-        {help ??
-          (ownSourceLayer ? (
-            <>
-              <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre style layers
-              without <span className="font-mono">source</span>; each names its{" "}
-              <span className="font-mono">source-layer</span>. The server checks them when you save.
-            </>
-          ) : (
-            <>
-              <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre style layers
-              without <span className="font-mono">source</span> or{" "}
-              <span className="font-mono">source-layer</span>. The server checks them against the
-              MapLibre style spec when you save.
-            </>
-          ))}
-      </p>
-      <textarea
-        id="style-json"
-        value={text}
-        readOnly={disabled}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        rows={24}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? "style-json-help style-json-error" : "style-json-help"}
-        onChange={(event) => onChange(event.target.value)}
-        className={
-          "w-full rounded-md border bg-surface px-3 py-2 font-mono text-xs leading-5 text-neutral-900 focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 read-only:bg-neutral-50 " +
-          (error ? "border-red-500" : "border-neutral-300")
-        }
-      />
-      {error && (
-        <p id="style-json-error" role="alert" className="text-xs text-red-600">
+      <Field.Root invalid={Boolean(error)} className="space-y-2">
+        <Field.Label className="block text-sm font-medium text-neutral-800">Style JSON</Field.Label>
+        <Field.Description className="text-xs text-neutral-500">
+          {help ??
+            (ownSourceLayer ? (
+              <>
+                <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre style layers
+                without <span className="font-mono">source</span>; each names its{" "}
+                <span className="font-mono">source-layer</span>. The server checks them when you
+                save.
+              </>
+            ) : (
+              <>
+                <span className="font-mono">{"{ layers, metadata? }"}</span>: MapLibre style layers
+                without <span className="font-mono">source</span> or{" "}
+                <span className="font-mono">source-layer</span>. The server checks them against the
+                MapLibre style spec when you save.
+              </>
+            ))}
+        </Field.Description>
+        <Field.Control
+          render={
+            <textarea
+              value={text}
+              readOnly={disabled}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              rows={24}
+              onChange={(event) => onChange(event.target.value)}
+            />
+          }
+          className={
+            "w-full rounded-md border bg-surface px-3 py-2 font-mono text-xs leading-5 text-neutral-900 focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 read-only:bg-neutral-50 " +
+            (error ? "border-red-500" : "border-neutral-300")
+          }
+        />
+        <Field.Error match={Boolean(error)} role="alert" className="text-xs text-red-600">
           {error}
-        </p>
-      )}
+        </Field.Error>
+      </Field.Root>
     </div>
   );
 }

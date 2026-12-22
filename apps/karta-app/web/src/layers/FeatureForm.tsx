@@ -17,7 +17,7 @@ import type {
   Layer,
   LayerAttribute,
 } from "../api/types.ts";
-import { Alert, Button, ConfirmDialog } from "../ui/index.tsx";
+import { Alert, Button, Checkbox, ConfirmDialog, Input, Select } from "../ui/index.tsx";
 import {
   type Draft,
   type FieldDraft,
@@ -27,7 +27,6 @@ import {
   sameField,
   toDraft,
 } from "./items.ts";
-import { cx } from "./shared.tsx";
 
 export type SavedAction = "insert" | "update" | "delete";
 
@@ -290,12 +289,12 @@ function ReadOnlyId({ name, value }: { name: string; value: string | number | nu
         <span className="font-mono">{name}</span>{" "}
         <span className="font-normal text-neutral-500">(feature id)</span>
       </label>
-      <input
+      <Input
         id={id}
         readOnly
         value={value === null ? "" : String(value)}
         placeholder="Set when saved"
-        className="w-full rounded-md border border-neutral-200 bg-neutral-50 px-3 py-1.5 font-mono text-sm text-neutral-700"
+        className="border-neutral-200 bg-neutral-50 font-mono text-neutral-700"
       />
     </div>
   );
@@ -309,10 +308,6 @@ const INPUT_TYPE: Record<Exclude<FieldInput, "boolean" | "json">, string> = {
   timestamp: "datetime-local",
   timestamptz: "text",
 };
-
-const CONTROL =
-  "w-full rounded-md border bg-surface px-3 py-1.5 text-sm text-neutral-900 placeholder:text-neutral-400 " +
-  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30";
 
 function AttributeField({
   attribute,
@@ -334,7 +329,6 @@ function AttributeField({
     id,
     "aria-invalid": error ? true : undefined,
     "aria-describedby": error ? errorId : undefined,
-    className: cx(CONTROL, error ? "border-red-500" : "border-neutral-300"),
   };
   // Typing a value ends the empty state; "Empty" sets it again.
   const type = (text: string) => onChange({ text, empty: false });
@@ -342,32 +336,34 @@ function AttributeField({
   let control: React.ReactNode;
   if (input === "boolean") {
     control = (
-      <select
-        {...common}
+      <Select
+        id={id}
+        invalid={Boolean(error)}
+        aria-describedby={error ? errorId : undefined}
         value={field.empty ? "" : field.text}
-        onChange={(event) =>
-          onChange({ text: event.target.value, empty: event.target.value === "" })
-        }
-      >
-        <option value="">Empty</option>
-        <option value="true">true</option>
-        <option value="false">false</option>
-      </select>
+        onValueChange={(next) => onChange({ text: next, empty: next === "" })}
+        options={[
+          { value: "", label: "Empty" },
+          { value: "true", label: "true" },
+          { value: "false", label: "false" },
+        ]}
+      />
     );
   } else if (input === "json") {
     control = (
-      <textarea
+      <Input
         {...common}
-        rows={2}
-        className={cx(common.className, "font-mono")}
+        render={<textarea rows={2} />}
+        className="font-mono"
         value={shown}
         placeholder={field.empty ? "Empty" : undefined}
         onChange={(event) => type(event.target.value)}
       />
     );
   } else {
+    // Not NumberField: feature values keep their exact text (bigint, numeric).
     control = (
-      <input
+      <Input
         {...common}
         type={INPUT_TYPE[input]}
         step={
@@ -396,15 +392,13 @@ function AttributeField({
           <span className="font-normal text-neutral-500">{attribute.type}</span>
         </label>
         {input !== "boolean" && (
-          <label className="inline-flex items-center gap-1 text-xs text-neutral-600">
-            <input
-              type="checkbox"
-              checked={field.empty}
-              aria-label={`${attribute.name} is empty`}
-              onChange={(event) => onChange({ text: field.text, empty: event.target.checked })}
-            />
-            Empty
-          </label>
+          <Checkbox
+            label="Empty"
+            aria-label={`${attribute.name} is empty`}
+            checked={field.empty}
+            onCheckedChange={(checked) => onChange({ text: field.text, empty: checked })}
+            className="items-center gap-1 text-xs text-neutral-600"
+          />
         )}
       </div>
       {control}

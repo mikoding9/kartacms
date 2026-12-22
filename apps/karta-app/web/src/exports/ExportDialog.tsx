@@ -20,9 +20,20 @@ import type {
 } from "../api/types.ts";
 import { FilterControl } from "../layers/FilterControl.tsx";
 import { type ColumnFilter, type Filters, filterInput } from "../layers/items.ts";
-import { cx, SelectField } from "../layers/shared.tsx";
+import { SelectField } from "../layers/shared.tsx";
 import { cogDownloadUrl, isUploadedRaster } from "../raster/raster.ts";
-import { Alert, Button, Spinner } from "../ui/index.tsx";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Fieldset,
+  IconButton,
+  Radio,
+  RadioGroup,
+  Select,
+  Spinner,
+  TextField,
+} from "../ui/index.tsx";
 import { showToast } from "../ui/toast.tsx";
 import {
   type BBox,
@@ -108,26 +119,17 @@ function RasterExport({ layer, onDone }: { layer: Layer; onDone: () => void }) {
   return (
     <>
       <div className="space-y-3 px-5 py-4">
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium text-neutral-800">Format</legend>
-          <label className="flex items-start gap-2 rounded-md border border-primary-600 bg-primary-50/50 p-3 text-sm">
-            <input
-              type="radio"
-              name="raster-format"
-              className="mt-0.5 accent-primary-600"
-              checked
-              readOnly
+        <Fieldset legend="Format" legendClassName="mb-2 text-sm font-medium text-neutral-800">
+          {/* One format for now; a group, so more can join it. */}
+          <RadioGroup value="cog" onValueChange={() => {}}>
+            <Radio
+              variant="card"
+              value="cog"
+              label="Cloud-Optimized GeoTIFF (Web Mercator)"
+              description="For QGIS and most GIS tools. Clipping and other systems come later."
             />
-            <span>
-              <span className="block font-medium text-neutral-900">
-                Cloud-Optimized GeoTIFF (Web Mercator)
-              </span>
-              <span className="block text-xs text-neutral-600">
-                For QGIS and most GIS tools. Clipping and other systems come later.
-              </span>
-            </span>
-          </label>
-        </fieldset>
+          </RadioGroup>
+        </Fieldset>
       </div>
       <div className="flex justify-end gap-2 border-t border-neutral-200 px-5 py-3">
         <Dialog.Close render={<Button variant="secondary" />}>Cancel</Dialog.Close>
@@ -230,35 +232,23 @@ function ExportForm({
       }}
     >
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium text-neutral-800">Format</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
+        <Fieldset legend="Format" legendClassName="mb-2 text-sm font-medium text-neutral-800">
+          <RadioGroup
+            value={format}
+            onValueChange={setFormat}
+            className="grid gap-2 sm:grid-cols-2"
+          >
             {FORMATS.map((item) => (
-              <label
+              <Radio
                 key={item.value}
-                className={cx(
-                  "flex cursor-pointer items-start gap-3 rounded-md border p-3",
-                  format === item.value
-                    ? "border-primary-600 bg-primary-50/50"
-                    : "border-neutral-200",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="export-format"
-                  value={item.value}
-                  checked={format === item.value}
-                  onChange={() => setFormat(item.value)}
-                  className="mt-0.5 accent-primary-600"
-                />
-                <span>
-                  <span className="block text-sm font-medium text-neutral-900">{item.label}</span>
-                  <span className="block text-xs text-neutral-600">{item.help}</span>
-                </span>
-              </label>
+                variant="card"
+                value={item.value}
+                label={item.label}
+                description={item.help}
+              />
             ))}
-          </div>
-        </fieldset>
+          </RadioGroup>
+        </Fieldset>
 
         <div className="space-y-2">
           <SelectField
@@ -274,17 +264,15 @@ function ExportForm({
             onChange={(event) => setCrs(event.target.value)}
           />
           {!fixed && crs === OTHER_CRS && (
-            <label className="flex max-w-sm flex-col gap-1">
-              <span className="text-sm font-medium text-neutral-800">EPSG code</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder="e.g. 25832"
-                value={otherCrs}
-                onChange={(event) => setOtherCrs(event.target.value)}
-                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
-              />
-            </label>
+            <TextField
+              label="EPSG code"
+              className="max-w-sm"
+              type="text"
+              inputMode="numeric"
+              placeholder="e.g. 25832"
+              value={otherCrs}
+              onChange={(event) => setOtherCrs(event.target.value)}
+            />
           )}
           {longNames.length > 0 && (
             <Alert tone="warning">
@@ -294,48 +282,31 @@ function ExportForm({
           )}
         </div>
 
-        <fieldset className="space-y-2">
-          <legend className="mb-2 text-sm font-medium text-neutral-800">Area</legend>
-          <div className="flex gap-4 text-sm">
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="export-area"
-                checked={area === "all"}
-                onChange={() => setArea("all")}
-                className="accent-primary-600"
-              />
-              Whole layer
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="export-area"
-                checked={area === "box"}
-                onChange={() => setArea("box")}
-                className="accent-primary-600"
-              />
-              A box
-            </label>
-          </div>
+        <Fieldset
+          legend="Area"
+          legendClassName="mb-2 text-sm font-medium text-neutral-800"
+          className="space-y-2"
+        >
+          <RadioGroup value={area} onValueChange={setArea} className="flex gap-4">
+            <Radio value="all" label="Whole layer" />
+            <Radio value="box" label="A box" />
+          </RadioGroup>
           {area === "box" && (
             <>
               <div className="grid grid-cols-4 gap-2">
                 {(["West", "South", "East", "North"] as const).map((edge, index) => (
-                  <label key={edge} className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-neutral-700">{edge}</span>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={boxText[index] ?? ""}
-                      onChange={(event) =>
-                        setBoxText((current) =>
-                          current.map((text, i) => (i === index ? event.target.value : text)),
-                        )
-                      }
-                      className="rounded-md border border-neutral-300 px-2 py-1 font-mono text-sm"
-                    />
-                  </label>
+                  <TextField
+                    key={edge}
+                    label={edge}
+                    type="text"
+                    inputMode="decimal"
+                    value={boxText[index] ?? ""}
+                    onChange={(event) =>
+                      setBoxText((current) =>
+                        current.map((text, i) => (i === index ? event.target.value : text)),
+                      )
+                    }
+                  />
                 ))}
               </div>
               <p className="text-xs text-neutral-500">
@@ -356,12 +327,11 @@ function ExportForm({
               </Suspense>
             </>
           )}
-        </fieldset>
+        </Fieldset>
 
         <FilterRows layer={layer} filters={filters} onChange={setFilters} />
 
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium text-neutral-800">Attributes</legend>
+        <Fieldset legend="Attributes" legendClassName="mb-2 text-sm font-medium text-neutral-800">
           <div className="mb-2 flex gap-2 text-xs">
             <button
               type="button"
@@ -382,29 +352,30 @@ function ExportForm({
             {attributes.map((name) => {
               const isId = name === featureId;
               return (
-                <label key={name} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={isId || chosen.includes(name)}
-                    disabled={isId}
-                    onChange={(event) =>
-                      setChosen((current) =>
-                        event.target.checked
-                          ? [...current, name]
-                          : current.filter((item) => item !== name),
-                      )
-                    }
-                    className="size-4 accent-primary-600"
-                  />
-                  <span className="font-mono">{name}</span>
-                  {isId && (
-                    <span className="text-xs text-neutral-500">feature id, always kept</span>
-                  )}
-                </label>
+                <Checkbox
+                  key={name}
+                  checked={isId || chosen.includes(name)}
+                  disabled={isId}
+                  onCheckedChange={(checked) =>
+                    setChosen((current) =>
+                      checked ? [...current, name] : current.filter((item) => item !== name),
+                    )
+                  }
+                  label={
+                    <>
+                      <span className="font-mono">{name}</span>
+                      {isId && (
+                        <span className="ml-2 text-xs text-neutral-500">
+                          feature id, always kept
+                        </span>
+                      )}
+                    </>
+                  }
+                />
               );
             })}
           </div>
-        </fieldset>
+        </Fieldset>
       </div>
 
       <div className="space-y-3 border-t border-neutral-200 px-5 py-4">
@@ -450,8 +421,7 @@ function FilterRows({
     onChange(next);
   };
   return (
-    <fieldset>
-      <legend className="mb-2 text-sm font-medium text-neutral-800">Filters</legend>
+    <Fieldset legend="Filters" legendClassName="mb-2 text-sm font-medium text-neutral-800">
       {used.length === 0 && <p className="mb-2 text-sm text-neutral-500">All rows.</p>}
       <ul className="space-y-2">
         {Object.entries(filters).map(([name, filter]) => {
@@ -459,18 +429,13 @@ function FilterRows({
           if (!attribute) return null;
           return (
             <li key={name} className="flex items-start gap-2">
-              <select
+              <Select
                 aria-label="Attribute"
+                className="w-40"
                 value={name}
-                onChange={(event) => rename(name, event.target.value)}
-                className="rounded border border-neutral-300 bg-surface px-2 py-1 text-xs"
-              >
-                {[attribute, ...unused].map((a) => (
-                  <option key={a.name} value={a.name}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(next) => rename(name, next)}
+                options={[attribute, ...unused].map((a) => ({ value: a.name, label: a.name }))}
+              />
               <div className="flex-1">
                 <FilterControl
                   attribute={attribute}
@@ -478,10 +443,8 @@ function FilterRows({
                   onChange={(next) => onChange({ ...filters, [name]: next })}
                 />
               </div>
-              <Button
-                variant="ghost"
-                className="px-1.5 py-1"
-                aria-label={`Remove filter on ${name}`}
+              <IconButton
+                label={`Remove filter on ${name}`}
                 onClick={() => {
                   const next = { ...filters };
                   delete next[name];
@@ -489,7 +452,7 @@ function FilterRows({
                 }}
               >
                 <LuX className="size-4" aria-hidden />
-              </Button>
+              </IconButton>
             </li>
           );
         })}
@@ -507,7 +470,7 @@ function FilterRows({
           Add a filter
         </Button>
       )}
-    </fieldset>
+    </Fieldset>
   );
 }
 

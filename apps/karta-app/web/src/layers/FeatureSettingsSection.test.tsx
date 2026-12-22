@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FeatureSettings } from "../api/types.ts";
 import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 
 const layer = makeLayer({
@@ -33,6 +34,14 @@ function renderSection(routes: Parameters<typeof stubFetch>[0]) {
   return stub;
 }
 
+/** The labels a Select offers, read by opening it. */
+async function optionLabels(combobox: HTMLElement): Promise<(string | null)[]> {
+  await userEvent.click(combobox);
+  const labels = (await screen.findAllByRole("option")).map((option) => option.textContent);
+  await userEvent.keyboard("{Escape}");
+  return labels;
+}
+
 describe("FeatureSettingsSection", () => {
   it("offers the candidates and saves only what changed", async () => {
     const { calls } = renderSection({
@@ -40,18 +49,12 @@ describe("FeatureSettingsSection", () => {
       [`PATCH ${PATH}`]: ({ body }) => ({ body: { layer: { ...layer, ...(body as object) } } }),
     });
     const id = await screen.findByLabelText("Feature id");
-    expect([...(id as HTMLSelectElement).options].map((option) => option.text)).toEqual([
-      "Primary key (id)",
-      "code",
-    ]);
+    expect(await optionLabels(id)).toEqual(["Primary key (id)", "code"]);
     const time = screen.getByLabelText("Time attribute");
-    expect([...(time as HTMLSelectElement).options].map((option) => option.text)).toEqual([
-      "None",
-      "observed",
-    ]);
+    expect(await optionLabels(time)).toEqual(["None", "observed"]);
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
-    await userEvent.selectOptions(time, "observed");
+    await chooseOption(time, "observed");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(calls.filter((call) => call.method === "PATCH").map((call) => call.body)).toEqual([
@@ -87,7 +90,7 @@ describe("FeatureSettingsSection", () => {
         },
       },
     });
-    await userEvent.selectOptions(await screen.findByLabelText("Feature id"), "code");
+    await chooseOption(await screen.findByLabelText("Feature id"), "code");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/code is not unique/)).toBeInTheDocument();
     expect(screen.getByLabelText("Feature id")).toHaveAttribute("aria-invalid", "true");

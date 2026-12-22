@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiKey } from "../api/types.ts";
 import { renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { ApiKeysPage, keysUrl } from "./ApiKeysPage.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
@@ -91,11 +92,11 @@ describe("ApiKeysPage", () => {
   it("filters by kind and status", async () => {
     const { calls } = renderPage();
     await screen.findByRole("row", { name: "Partner site" });
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Kind" }), "personal");
+    await chooseOption(screen.getByRole("combobox", { name: "Kind" }), "Personal keys");
     await waitFor(() =>
       expect(calls.at(-1)?.url).toBe("/api/api-keys?kind=personal&status=active"),
     );
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "");
+    await chooseOption(screen.getByRole("combobox", { name: "Status" }), "All statuses");
     await waitFor(() => expect(calls.at(-1)?.url).toBe("/api/api-keys?kind=personal"));
   });
 
@@ -145,10 +146,7 @@ describe("ApiKeysPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "New personal key" }));
     const dialog = await screen.findByRole("dialog", { name: "New personal key" });
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Script");
-    await userEvent.selectOptions(
-      within(dialog).getByRole("combobox", { name: "Expires" }),
-      "date",
-    );
+    await chooseOption(within(dialog).getByRole("combobox", { name: "Expires" }), "On a date");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create key" }));
     expect(within(dialog).getByText("Choose a date.")).toBeInTheDocument();
     expect(calls.some((call) => call.method === "POST")).toBe(false);
@@ -162,7 +160,7 @@ describe("ApiKeysPage", () => {
     await userEvent.click(
       within(row("QGIS laptop")).getByRole("button", { name: "Revoke QGIS laptop" }),
     );
-    const confirm = await screen.findByRole("dialog", { name: "Revoke “QGIS laptop”?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Revoke “QGIS laptop”?" });
     expect(confirm).toHaveTextContent(/within about 5 minutes at worst, usually within seconds/);
     await userEvent.click(within(confirm).getByRole("button", { name: "Revoke key" }));
     expect(await screen.findByText(/“QGIS laptop” was revoked/)).toBeInTheDocument();

@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "../api/client.ts";
 import type { Job, Layer } from "../api/types.ts";
 import { SelectField } from "../layers/shared.tsx";
-import { Alert, Button, TextField } from "../ui/index.tsx";
+import { Alert, Button, Checkbox, Fieldset, Radio, RadioGroup, TextField } from "../ui/index.tsx";
 import {
   describeSettings,
   draftFrom,
@@ -115,25 +115,23 @@ export function ReprocessDialog({
                 Proposed: {describeSettings(raster.proposed)}
               </p>
             )}
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium text-neutral-800">Kind</legend>
-              {(Object.keys(KIND_LABEL) as RasterKind[]).map((kind) => (
-                <label key={kind} className="flex items-start gap-2 text-sm">
-                  <input
-                    type="radio"
-                    name="raster-kind"
-                    className="mt-0.5 accent-primary-600"
-                    checked={draft.kind === kind}
-                    onChange={() => update({ kind })}
+            <Fieldset legend="Kind" className="space-y-2">
+              <RadioGroup
+                value={draft.kind}
+                onValueChange={(kind: RasterKind) => update({ kind })}
+                className="space-y-2"
+              >
+                {(Object.keys(KIND_LABEL) as RasterKind[]).map((kind) => (
+                  <Radio
+                    key={kind}
+                    value={kind}
+                    label={<span className="font-medium text-neutral-900">{KIND_LABEL[kind]}</span>}
+                    description={KIND_HELP[kind]}
                   />
-                  <span>
-                    <span className="block font-medium text-neutral-900">{KIND_LABEL[kind]}</span>
-                    <span className="block text-xs text-neutral-600">{KIND_HELP[kind]}</span>
-                  </span>
-                </label>
-              ))}
+                ))}
+              </RadioGroup>
               {errors.kind && <p className="text-xs text-red-600">{errors.kind}</p>}
-            </fieldset>
+            </Fieldset>
 
             {draft.kind === "data" && (
               <div className="space-y-3">
@@ -144,39 +142,21 @@ export function ReprocessDialog({
                   error={errors.band}
                   onChange={(event) => update({ band: event.target.value })}
                 />
-                <label className="flex items-center gap-2 text-sm text-neutral-800">
-                  <input
-                    type="checkbox"
-                    className="accent-primary-600"
-                    checked={draft.elevation}
-                    onChange={(event) =>
-                      update({
-                        elevation: event.target.checked,
-                        ...(event.target.checked ? { categorical: false } : {}),
-                      })
-                    }
-                  />
-                  Elevation (adds a hillshade to new styles)
-                </label>
-                <label className="flex items-start gap-2 text-sm text-neutral-800">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 accent-primary-600"
-                    checked={draft.categorical}
-                    onChange={(event) =>
-                      update({
-                        categorical: event.target.checked,
-                        ...(event.target.checked ? { elevation: false } : {}),
-                      })
-                    }
-                  />
-                  <span>
-                    Categories (class codes, such as land cover)
-                    <span className="block text-xs text-neutral-500">
-                      Values are never blended, so no in-between codes appear at class edges.
-                    </span>
-                  </span>
-                </label>
+                <Checkbox
+                  label="Elevation (adds a hillshade to new styles)"
+                  checked={draft.elevation}
+                  onCheckedChange={(checked) =>
+                    update({ elevation: checked, ...(checked ? { categorical: false } : {}) })
+                  }
+                />
+                <Checkbox
+                  label="Categories (class codes, such as land cover)"
+                  description="Values are never blended, so no in-between codes appear at class edges."
+                  checked={draft.categorical}
+                  onCheckedChange={(checked) =>
+                    update({ categorical: checked, ...(checked ? { elevation: false } : {}) })
+                  }
+                />
               </div>
             )}
 
@@ -187,7 +167,7 @@ export function ReprocessDialog({
                     <SelectField
                       key={colour}
                       label={colour}
-                      value={draft.bands[index]}
+                      value={draft.bands[index] ?? ""}
                       options={bandOptions}
                       onChange={(event) => {
                         const next = [...draft.bands] as ReprocessDraft["bands"];

@@ -9,7 +9,17 @@ import { attributeKind, operatorsFor } from "@karta/job-types/row-rule";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
 import { LuMapPinned, LuPlus, LuSquarePlus, LuTrash2 } from "react-icons/lu";
 import { cx } from "../layers/shared.tsx";
-import { Button, Spinner } from "../ui/index.tsx";
+import {
+  Button,
+  Checkbox,
+  CONTROL,
+  Field,
+  Fieldset,
+  Input,
+  Select,
+  Spinner,
+  Tooltip,
+} from "../ui/index.tsx";
 import {
   type AreaDraft,
   type ConditionDraft,
@@ -30,10 +40,6 @@ import {
 
 // MapLibre is most of the bundle: load it only where an area is shown.
 const AreaMap = lazy(() => import("./AreaMap.tsx").then((module) => ({ default: module.AreaMap })));
-
-const CONTROL =
-  "rounded-md border border-neutral-300 bg-surface px-2 py-1 text-sm text-neutral-900 " +
-  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 disabled:bg-neutral-50";
 
 export interface RuleBuilderProps {
   /** The layer's slug, for the area map. */
@@ -77,7 +83,7 @@ function GroupEditor({
   const label = depth === 0 ? "Rule" : "Group";
 
   return (
-    <fieldset
+    <Fieldset
       aria-label={label}
       className={cx(
         "space-y-3 rounded-md border p-3",
@@ -85,49 +91,44 @@ function GroupEditor({
       )}
     >
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex items-center gap-2">
-          <span className="text-neutral-700">Rows match</span>
-          <select
-            className={CONTROL}
-            value={group.mode}
-            disabled={disabled}
+        <div className="flex items-center gap-2">
+          <span className="text-neutral-700" aria-hidden>
+            Rows match
+          </span>
+          <Select
             aria-label="Rows match"
-            onChange={(event) =>
-              edit(group.id, (node) =>
-                node.kind === "group"
-                  ? { ...node, mode: event.target.value as "all" | "any" }
-                  : node,
-              )
-            }
-          >
-            <option value="all">all of these</option>
-            <option value="any">any of these</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-neutral-700">
-          <input
-            type="checkbox"
-            className="accent-primary-600"
-            checked={group.not}
-            disabled={disabled}
-            onChange={(event) =>
-              edit(group.id, (node) =>
-                node.kind === "group" ? { ...node, not: event.target.checked } : node,
-              )
+            className="w-40"
+            value={group.mode}
+            disabled={disabled === true}
+            options={[
+              { value: "all", label: "all of these" },
+              { value: "any", label: "any of these" },
+            ]}
+            onValueChange={(mode) =>
+              edit(group.id, (node) => (node.kind === "group" ? { ...node, mode } : node))
             }
           />
-          Not (rows that do not match)
-        </label>
+        </div>
+        <Checkbox
+          label="Not (rows that do not match)"
+          checked={group.not}
+          disabled={disabled === true}
+          onCheckedChange={(not) =>
+            edit(group.id, (node) => (node.kind === "group" ? { ...node, not } : node))
+          }
+        />
         {depth > 0 && (
-          <Button
-            variant="ghost"
-            className="ml-auto"
-            aria-label="Remove group"
-            disabled={disabled}
-            onClick={() => onChange(removeNode(value, group.id))}
-          >
-            <LuTrash2 className="size-4" aria-hidden />
-          </Button>
+          <Tooltip label="Remove group">
+            <Button
+              variant="ghost"
+              className="ml-auto"
+              aria-label="Remove group"
+              disabled={disabled === true}
+              onClick={() => onChange(removeNode(value, group.id))}
+            >
+              <LuTrash2 className="size-4" aria-hidden />
+            </Button>
+          </Tooltip>
         )}
       </div>
       <NodeErrors id={group.id} errors={props.errors} />
@@ -141,7 +142,7 @@ function GroupEditor({
                 node={item}
                 slug={props.slug}
                 errors={props.errors}
-                disabled={disabled}
+                disabled={disabled === true}
                 onChange={(next) => edit(item.id, () => next)}
                 onRemove={() => onChange(removeNode(value, item.id))}
               />
@@ -150,7 +151,7 @@ function GroupEditor({
                 node={item}
                 attributes={attributes}
                 errors={props.errors}
-                disabled={disabled}
+                disabled={disabled === true}
                 onChange={(next) => edit(item.id, () => next)}
                 onRemove={() => onChange(removeNode(value, item.id))}
               />
@@ -159,22 +160,25 @@ function GroupEditor({
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={disabled} onClick={() => add(newCondition(attributes))}>
+        <Button disabled={disabled === true} onClick={() => add(newCondition(attributes))}>
           <LuPlus className="size-4" aria-hidden />
           Add condition
         </Button>
-        <Button disabled={disabled} onClick={() => add(newArea())}>
+        <Button disabled={disabled === true} onClick={() => add(newArea())}>
           <LuMapPinned className="size-4" aria-hidden />
           Add area
         </Button>
         {depth < 3 && (
-          <Button disabled={disabled} onClick={() => add(newGroup([newCondition(attributes)]))}>
+          <Button
+            disabled={disabled === true}
+            onClick={() => add(newGroup([newCondition(attributes)]))}
+          >
             <LuSquarePlus className="size-4" aria-hidden />
             Add group
           </Button>
         )}
       </div>
-    </fieldset>
+    </Fieldset>
   );
 }
 
@@ -192,9 +196,11 @@ function Row({
   return (
     <div className="flex items-start gap-2 rounded-md border border-neutral-200 bg-surface p-2">
       <div className="min-w-0 flex-1">{children}</div>
-      <Button variant="ghost" aria-label={label} disabled={disabled} onClick={onRemove}>
-        <LuTrash2 className="size-4" aria-hidden />
-      </Button>
+      <Tooltip label={label}>
+        <Button variant="ghost" aria-label={label} disabled={disabled === true} onClick={onRemove}>
+          <LuTrash2 className="size-4" aria-hidden />
+        </Button>
+      </Tooltip>
     </div>
   );
 }
@@ -218,40 +224,38 @@ function ConditionEditor({
   const ops = operatorsFor(kind);
   const known = attributes.some((a) => a.name === node.attr);
   return (
-    <Row onRemove={onRemove} disabled={disabled} label="Remove condition">
+    <Row onRemove={onRemove} disabled={disabled === true} label="Remove condition">
       <div className="flex flex-wrap items-center gap-2">
-        <select
+        <Select
           aria-label="Attribute"
-          className={CONTROL}
+          className="w-48"
           value={node.attr}
-          disabled={disabled}
-          onChange={(event) => onChange(withAttribute(node, event.target.value, attributes))}
-        >
-          {!known && <option value={node.attr}>{node.attr || "Choose an attribute"}</option>}
-          {attributes.map((attribute) => (
-            <option key={attribute.name} value={attribute.name}>
-              {attribute.name}
-              {attributeKind(attribute.type) === "other" ? ` (${attribute.type})` : ""}
-            </option>
-          ))}
-        </select>
-        <select
+          disabled={disabled === true}
+          placeholder={node.attr || "Choose an attribute"}
+          options={[
+            ...(!known && node.attr ? [{ value: node.attr, label: node.attr }] : []),
+            ...attributes.map((attribute) => ({
+              value: attribute.name,
+              label:
+                attributeKind(attribute.type) === "other"
+                  ? `${attribute.name} (${attribute.type})`
+                  : attribute.name,
+            })),
+          ]}
+          onValueChange={(attr) => onChange(withAttribute(node, attr, attributes))}
+        />
+        <Select<ConditionDraft["op"]>
           aria-label="Operator"
-          className={CONTROL}
+          className="w-44"
           value={node.op}
-          disabled={disabled}
-          onChange={(event) =>
-            onChange({ ...node, op: event.target.value as ConditionDraft["op"] })
-          }
-        >
-          {!ops.includes(node.op) && <option value={node.op}>{OP_LABEL[node.op]}</option>}
-          {ops.map((op) => (
-            <option key={op} value={op}>
-              {OP_LABEL[op]}
-            </option>
-          ))}
-        </select>
-        <ValueInput node={node} kind={kind} disabled={disabled} onChange={onChange} />
+          disabled={disabled === true}
+          options={(ops.includes(node.op) ? ops : [node.op, ...ops]).map((op) => ({
+            value: op,
+            label: OP_LABEL[op],
+          }))}
+          onValueChange={(op) => onChange({ ...node, op })}
+        />
+        <ValueInput node={node} kind={kind} disabled={disabled === true} onChange={onChange} />
       </div>
       <NodeErrors id={node.id} errors={errors} />
     </Row>
@@ -273,51 +277,39 @@ function ValueInput({
   const set = (value: string) => onChange({ ...node, value });
   const common = {
     "aria-label": "Value",
-    className: cx(CONTROL, "min-w-40 flex-1"),
+    className: "min-w-40 flex-1 w-auto",
     value: node.value,
-    disabled,
+    disabled: disabled === true,
+    onValueChange: set,
   };
   if (takesList(node.op)) {
-    return (
-      <input
-        {...common}
-        type="text"
-        placeholder="Values, separated by commas"
-        onChange={(event) => set(event.target.value)}
-      />
-    );
+    return <Input {...common} type="text" placeholder="Values, separated by commas" />;
   }
   switch (kind) {
     case "boolean":
       return (
-        <select {...common} onChange={(event) => set(event.target.value)}>
-          <option value="true">true</option>
-          <option value="false">false</option>
-        </select>
+        <Select
+          aria-label="Value"
+          className="w-28"
+          value={node.value}
+          disabled={disabled === true}
+          options={[
+            { value: "true", label: "true" },
+            { value: "false", label: "false" },
+          ]}
+          onValueChange={set}
+        />
       );
     case "number":
-      return (
-        <input
-          {...common}
-          type="text"
-          inputMode="decimal"
-          onChange={(event) => set(event.target.value)}
-        />
-      );
+      // Text, not a NumberField: a rule value is kept as typed (big integers, decimals).
+      return <Input {...common} type="text" inputMode="decimal" />;
     case "date":
-      return <input {...common} type="date" onChange={(event) => set(event.target.value)} />;
+      return <Input {...common} type="date" />;
     case "timestamp":
     case "timestamptz":
-      return (
-        <input
-          {...common}
-          type="datetime-local"
-          step={1}
-          onChange={(event) => set(event.target.value)}
-        />
-      );
+      return <Input {...common} type="datetime-local" step={1} />;
     default:
-      return <input {...common} type="text" onChange={(event) => set(event.target.value)} />;
+      return <Input {...common} type="text" />;
   }
 }
 
@@ -342,24 +334,29 @@ function AreaEditor({
       ? (parsed.geometry as { type: "Polygon" | "MultiPolygon"; coordinates: unknown })
       : null;
   return (
-    <Row onRemove={onRemove} disabled={disabled} label="Remove area">
+    <Row onRemove={onRemove} disabled={disabled === true} label="Remove area">
       <div className="space-y-2">
-        <label className="block text-sm text-neutral-700">
-          The geometry intersects this area
-          <textarea
-            className={cx(CONTROL, "mt-1 block w-full font-mono text-xs")}
-            rows={4}
-            spellCheck={false}
-            value={node.text}
-            disabled={disabled}
-            placeholder='{"type": "Polygon", "coordinates": [[[lon, lat], …]]}'
-            onChange={(event) => onChange({ ...node, text: event.target.value })}
+        <Field.Root disabled={disabled === true}>
+          <Field.Label className="block text-sm text-neutral-700">
+            The geometry intersects this area
+          </Field.Label>
+          <Field.Control
+            render={
+              <textarea
+                rows={4}
+                spellCheck={false}
+                value={node.text}
+                placeholder='{"type": "Polygon", "coordinates": [[[lon, lat], …]]}'
+                onChange={(event) => onChange({ ...node, text: event.target.value })}
+              />
+            }
+            className={cx(CONTROL, "mt-1 block font-mono text-xs")}
           />
-        </label>
-        <p className="text-xs text-neutral-500">
-          Paste GeoJSON in WGS84 longitude and latitude: a Polygon or MultiPolygon, or a feature
-          holding one.
-        </p>
+          <Field.Description className="mt-1 text-xs text-neutral-500">
+            Paste GeoJSON in WGS84 longitude and latitude: a Polygon or MultiPolygon, or a feature
+            holding one.
+          </Field.Description>
+        </Field.Root>
         <NodeErrors id={node.id} errors={errors} />
         {geometry && (
           <Suspense

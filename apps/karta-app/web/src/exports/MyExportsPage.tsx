@@ -4,7 +4,7 @@
  * everyone's. Download is a plain link to the API, which checks the caller and
  * redirects to a signed URL that names the file.
  */
-import { useId, useState } from "react";
+import { useState } from "react";
 import { LuCircleStop, LuDownload, LuTrash2 } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
@@ -16,8 +16,10 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
+  IconButton,
   PageHeader,
   ProgressBar,
   Spinner,
@@ -40,7 +42,6 @@ const toMessage = (error: unknown) =>
 export function MyExportsPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
   const [everyone, setEveryone] = useState(false);
-  const checkboxId = useId();
   const all = isAdmin && everyone;
   const key = exportsKey(all);
   const { data, error, isLoading } = usePolledSWR<{ exports: ExportJson[] }>(
@@ -96,16 +97,7 @@ export function MyExportsPage() {
       />
       {isAdmin && (
         <div className="mb-4 flex items-center gap-2">
-          <input
-            id={checkboxId}
-            type="checkbox"
-            checked={everyone}
-            onChange={(event) => setEveryone(event.target.checked)}
-            className="size-4 accent-primary-600"
-          />
-          <label htmlFor={checkboxId} className="text-sm text-neutral-800">
-            Everyone
-          </label>
+          <Checkbox checked={everyone} onCheckedChange={setEveryone} label="Everyone" />
         </div>
       )}
       {notice && (
@@ -252,14 +244,12 @@ export function MyExportsPage() {
                           Cancel
                         </Button>
                       )}
-                      <Button
-                        variant="ghost"
-                        className="px-2 py-1"
-                        aria-label={`Delete ${item.filename}`}
+                      <IconButton
+                        label={`Delete ${item.filename}`}
                         onClick={() => setDeleting(item)}
                       >
                         <LuTrash2 className="size-4" aria-hidden />
-                      </Button>
+                      </IconButton>
                     </div>
                   </td>
                 </tr>

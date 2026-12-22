@@ -3,6 +3,7 @@
  * upload (D-116): the file the data came from, the earlier ones, and Replace
  * data…, which uploads a new file for the same layer (ReplaceDataDialog).
  */
+import { Button as BaseButton } from "@base-ui/react/button";
 import { useState } from "react";
 import { LuFileUp } from "react-icons/lu";
 import useSWR from "swr";
@@ -87,14 +88,14 @@ export function DataSourceSection({ layer }: { layer: Layer }) {
                 ))}
               </ul>
               {earlier.length > EARLIER_SHOWN && (
-                <button
+                <BaseButton
                   type="button"
                   className="mt-2 text-sm text-link hover:underline"
                   aria-expanded={showAll}
                   onClick={() => setShowAll(!showAll)}
                 >
                   {showAll ? "Show fewer" : `Show all ${earlier.length} earlier files`}
-                </button>
+                </BaseButton>
               )}
             </div>
           )}

@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { Toggle } from "@base-ui/react/toggle";
 import { type FormEvent, useMemo, useState } from "react";
 import { LuCloudDownload, LuDatabase, LuSearch, LuUpload } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
@@ -7,7 +8,19 @@ import { ApiError, api } from "../api/client.ts";
 import type { Layer, RegisterLayerInput, SourceTable } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
-import { Alert, Badge, Button, EmptyState, PageHeader, Spinner, TextField } from "../ui/index.tsx";
+import {
+  Alert,
+  Badge,
+  Button,
+  Collapsible,
+  EmptyState,
+  Fieldset,
+  Input,
+  PageHeader,
+  Spinner,
+  TextField,
+  ToggleGroup,
+} from "../ui/index.tsx";
 import { UploadPanel } from "../uploads/UploadPanel.tsx";
 import { AddRemoteLayer } from "./AddRemoteLayer.tsx";
 import { Card, cx, SelectField, titleFromTableName } from "./shared.tsx";
@@ -93,15 +106,27 @@ export function AddLayerPage() {
           <Alert tone="info">Only administrators can add layers. You can browse the sources.</Alert>
         </div>
       )}
-      <fieldset className="mb-6">
-        <legend className="mb-2 text-sm font-medium text-neutral-800">Source</legend>
-        <div className="grid gap-3 sm:grid-cols-3">
+      <Fieldset
+        className="mb-6"
+        legend="Source"
+        legendClassName="mb-2 text-sm font-medium text-neutral-800"
+      >
+        <ToggleGroup
+          value={[source]}
+          onValueChange={(next) => {
+            const chosen = next[0];
+            if (chosen === "postgis" || chosen === "upload" || chosen === "remote") {
+              setSource(chosen);
+            }
+          }}
+          className="grid gap-3 sm:grid-cols-3"
+        >
           <SourceOption
             icon={<LuDatabase className="size-5" aria-hidden />}
             title="PostGIS table"
             description="A table or view in the database."
+            value="postgis"
             selected={source === "postgis"}
-            onSelect={() => setSource("postgis")}
           />
           <SourceOption
             icon={<LuUpload className="size-5" aria-hidden />}
@@ -111,9 +136,9 @@ export function AddLayerPage() {
                 ? "GeoPackage, GeoJSON, a zipped Shapefile, CSV, KML and more, or a raster such as a GeoTIFF."
                 : "Only administrators can upload files."
             }
+            value="upload"
             selected={source === "upload"}
             disabled={!isAdmin}
-            onSelect={() => setSource("upload")}
           />
           <SourceOption
             icon={<LuCloudDownload className="size-5" aria-hidden />}
@@ -123,12 +148,12 @@ export function AddLayerPage() {
                 ? "XYZ or vector tiles, WMS, TileJSON or a PMTiles file."
                 : "Only administrators can add remote sources."
             }
+            value="remote"
             selected={source === "remote"}
             disabled={!isAdmin}
-            onSelect={() => setSource("remote")}
           />
-        </div>
-      </fieldset>
+        </ToggleGroup>
+      </Fieldset>
       {source === "postgis" && <PostgisSources isAdmin={isAdmin} />}
       {source === "upload" && isAdmin && <UploadPanel />}
       {source === "remote" && isAdmin && <AddRemoteLayer />}
@@ -136,27 +161,26 @@ export function AddLayerPage() {
   );
 }
 
+/** One source card: a Base UI Toggle in the source ToggleGroup (D-140). */
 function SourceOption({
   icon,
   title,
   description,
+  value,
   selected = false,
   disabled = false,
-  onSelect,
 }: {
   icon: React.ReactNode;
   title: string;
   description: string;
+  value: string;
   selected?: boolean;
   disabled?: boolean;
-  onSelect?: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
+    <Toggle
+      value={value}
       disabled={disabled}
-      onClick={onSelect}
       className={cx(
         "flex items-start gap-3 rounded-lg border bg-surface p-4 text-left",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
@@ -171,7 +195,7 @@ function SourceOption({
         <span className="block text-sm font-medium text-neutral-900">{title}</span>
         <span className="block text-xs text-neutral-500">{description}</span>
       </span>
-    </button>
+    </Toggle>
   );
 }
 
@@ -240,13 +264,13 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
             className="pointer-events-none absolute top-2 left-2.5 size-4 text-neutral-400"
             aria-hidden
           />
-          <input
+          <Input
             type="search"
             aria-label="Filter tables"
             placeholder="Filter tables"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            className="w-full rounded-md border border-neutral-300 bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30"
+            className="pl-8"
           />
         </div>
       }
@@ -269,12 +293,13 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
           })}
         </ul>
       )}
-      <details className="mt-4 text-sm text-neutral-600">
-        <summary className="cursor-pointer text-neutral-700">Don’t see your table?</summary>
-        <div className="mt-2">
-          <GrantHelp />
-        </div>
-      </details>
+      <Collapsible
+        summary="Don’t see your table?"
+        className="mt-4 text-sm text-neutral-600"
+        triggerClassName="text-neutral-700"
+      >
+        <GrantHelp />
+      </Collapsible>
       {registering && <RegisterDialog table={registering} onClose={() => setRegistering(null)} />}
     </Card>
   );

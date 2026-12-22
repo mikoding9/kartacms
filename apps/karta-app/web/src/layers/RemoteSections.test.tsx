@@ -151,7 +151,7 @@ describe("Remote layer detail", () => {
     await userEvent.click(again.getByRole("button", { name: "Cancel" }));
 
     await userEvent.click(proxy.getByRole("button", { name: "Remove" }));
-    const confirm = within(await screen.findByRole("dialog", { name: "Remove the secret?" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Remove the secret?" }));
     await userEvent.click(confirm.getByRole("button", { name: "Remove secret" }));
     await waitFor(() => expect(patches(calls)).toEqual([{ secret: "n3w" }, { secret: null }]));
     expect(await proxy.findByText("Not set")).toBeInTheDocument();
@@ -163,7 +163,7 @@ describe("Remote layer detail", () => {
     await screen.findByRole("heading", { name: "OSM tiles" });
     const proxy = section("Proxy");
     await userEvent.click(proxy.getByRole("switch", { name: "Proxy through Karta" }));
-    const confirm = within(await screen.findByRole("dialog", { name: "Turn off the proxy?" }));
+    const confirm = within(await screen.findByRole("alertdialog", { name: "Turn off the proxy?" }));
     expect(confirm.getByText("The rules and the secret are removed.")).toBeInTheDocument();
     await userEvent.click(confirm.getByRole("button", { name: "Turn off" }));
     await waitFor(() => expect(patches(calls)).toEqual([{ proxy: false }]));

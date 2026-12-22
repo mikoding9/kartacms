@@ -62,7 +62,7 @@ import type { Basemap, DemEncoding, StyleLayer } from "../api/types.ts";
 import { formatValue } from "../raster/raster.ts";
 import { createValueReader } from "../raster/readout.ts";
 import { applyPreview } from "../styles/preview.ts";
-import { Alert, Button, Spinner } from "../ui/index.tsx";
+import { Alert, Button, Select, Spinner } from "../ui/index.tsx";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import { featurePopupContent } from "./featurePopup.ts";
 import {
@@ -591,27 +591,26 @@ export function LayerMap({
 
       <div className="absolute top-2 left-2 z-10 flex items-center gap-2">
         {showPicker && (
-          <label className="flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-xs text-neutral-700 shadow">
-            <span>Basemap</span>
-            <select
-              className="rounded border border-neutral-300 bg-surface px-1 py-0.5 text-xs"
+          <div className="flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-xs text-neutral-700 shadow">
+            <span aria-hidden>Basemap</span>
+            <Select
+              aria-label="Basemap"
+              className="w-48 py-0.5 text-xs"
               disabled={editing}
               value={choice ?? ""}
-              onChange={(event) => setChoice(event.target.value === "" ? null : event.target.value)}
-            >
-              <option value="">
-                {defaultBasemap ? `${defaultBasemap.name} (default)` : "Default basemap"}
-              </option>
-              {basemaps
-                ?.filter((basemap) => basemap.id !== defaultBasemap?.id)
-                .map((basemap) => (
-                  <option key={basemap.id} value={basemap.id}>
-                    {basemap.name}
-                  </option>
-                ))}
-              <option value="none">No basemap</option>
-            </select>
-          </label>
+              onValueChange={(next) => setChoice(next === "" ? null : next)}
+              options={[
+                {
+                  value: "",
+                  label: defaultBasemap ? `${defaultBasemap.name} (default)` : "Default basemap",
+                },
+                ...(basemaps ?? [])
+                  .filter((basemap) => basemap.id !== defaultBasemap?.id)
+                  .map((basemap) => ({ value: basemap.id, label: basemap.name })),
+                { value: "none", label: "No basemap" },
+              ]}
+            />
+          </div>
         )}
         <Button
           className="bg-surface/90 px-2 py-1 text-xs shadow"

@@ -6,6 +6,7 @@ import polygonStyle from "../../../../../packages/schemas/styles/polygon.json";
 import type { Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { defaultModel, EDITOR_KEY, modelToSpec } from "./model.ts";
 
 const paintOf = (layer: StyleLayer | undefined) => (layer?.paint ?? {}) as Record<string, unknown>;
@@ -138,7 +139,11 @@ describe("Styles tab", () => {
     expect(screen.getByText(/they were read from its layers/)).toBeInTheDocument();
     expect(screen.getByLabelText("Fill colour")).toHaveValue("#2563eb");
     expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Delete style Default" })).toBeDisabled();
+    // Disabled but focusable, so its tooltip can say why (Base UI Button).
+    expect(screen.getByRole("button", { name: "Delete style Default" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("is read-only for non-admins", async () => {
@@ -288,7 +293,7 @@ describe("Styles tab", () => {
     expect(screen.getByText(/saving from JSON makes this style JSON-only/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save style" }));
     // The stored style is visual: a dialog says what saving JSON does.
-    const dialog = await screen.findByRole("dialog", { name: "Save as a JSON-only style?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Save as a JSON-only style?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Save from JSON" }));
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
     const body = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };
@@ -368,7 +373,7 @@ describe("Styles tab", () => {
     });
     await screen.findByLabelText("Fill colour");
     await userEvent.click(screen.getByRole("radio", { name: /Categories/ }));
-    await userEvent.selectOptions(screen.getByLabelText("Attribute"), "name");
+    await chooseOption(screen.getByRole("combobox", { name: "Attribute" }), "name (text)");
     const categories = await screen.findByRole("list", { name: "Categories" });
     expect(within(categories).getByLabelText("“north”")).toBeInTheDocument();
     expect(within(categories).getByLabelText("“south”")).toBeInTheDocument();
@@ -393,8 +398,8 @@ describe("Styles tab", () => {
     });
     await screen.findByLabelText("Fill colour");
     await userEvent.click(screen.getByRole("radio", { name: /Classes/ }));
-    await userEvent.selectOptions(screen.getByLabelText("Classes"), "2");
-    await userEvent.selectOptions(screen.getByLabelText("Attribute"), "pop");
+    await chooseOption(screen.getByRole("combobox", { name: "Classes" }), "2");
+    await chooseOption(screen.getByRole("combobox", { name: "Attribute" }), "pop (bigint)");
     const classes = await screen.findByRole("list", { name: "Classes" });
     expect(within(classes).getByText("below 20")).toBeInTheDocument();
     expect(within(classes).getByText("20 and above")).toBeInTheDocument();
@@ -405,12 +410,14 @@ describe("Styles tab", () => {
     renderStyles(`/layers/${layer.id}/styles/s-visual`);
     await screen.findByLabelText("Fill colour");
     await userEvent.click(screen.getByRole("checkbox", { name: "Show labels" }));
-    const font = screen.getByLabelText("Font");
+    await userEvent.click(screen.getByRole("combobox", { name: "Font" }));
+    const fonts = await screen.findByRole("listbox");
     expect(
-      within(font)
+      within(fonts)
         .getAllByRole("option")
         .map((option) => option.textContent),
     ).toEqual(["Noto Sans Regular", "Open Sans Bold"]);
+    await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(mapProps.preview?.at(-1)?.type).toBe("symbol"));
   });
 
@@ -421,7 +428,7 @@ describe("Styles tab", () => {
     await userEvent.type(field, "#00ff00");
     await userEvent.click(screen.getByRole("link", { name: "By colour attribute" }));
     expect(
-      await screen.findByRole("dialog", { name: "Leave without saving?" }),
+      await screen.findByRole("alertdialog", { name: "Leave without saving?" }),
     ).toBeInTheDocument();
     expect(current()).toBe(`/layers/${layer.id}/styles/s-visual`);
     await userEvent.click(screen.getByRole("button", { name: "Leave" }));

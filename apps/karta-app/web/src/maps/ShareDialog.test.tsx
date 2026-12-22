@@ -4,6 +4,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiKey, KartaMap } from "../api/types.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 
 afterEach(() => {
@@ -166,7 +167,7 @@ describe("ShareDialog › Roles (D-133)", () => {
     const planning = await within(roles).findByRole("checkbox", { name: "Planning" });
     expect(planning).toHaveAccessibleDescription("Can't read “Roads” on its own.");
     await userEvent.click(planning);
-    const confirm = await screen.findByRole("dialog", { name: "Share with Planning?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Share with Planning?" });
     expect(
       within(confirm).getByRole("list", { name: "Layers the share grants" }),
     ).toHaveTextContent("Roads");
@@ -193,7 +194,8 @@ describe("ShareDialog › Roles (D-133)", () => {
     );
     const roles = within(dialog()).getByRole("region", { name: "Roles" });
     const planning = await within(roles).findByRole("checkbox", { name: "Planning" });
-    expect(planning).toBeDisabled();
+    // Base UI's checkbox is a span: disabled shows as aria-disabled.
+    expect(planning).toHaveAttribute("aria-disabled", "true");
     expect(planning).toHaveAccessibleDescription(
       "Can't read “Roads”. Only an admin can share the map with this role.",
     );
@@ -220,7 +222,7 @@ describe("ShareDialog", () => {
       { onMapChange },
     );
     await userEvent.click(within(dialog()).getByRole("radio", { name: /Public/ }));
-    const confirm = await screen.findByRole("dialog", { name: "Make this map public?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Make this map public?" });
     const list = within(confirm).getByRole("list", { name: "Private layers" });
     expect(
       within(list)
@@ -264,7 +266,7 @@ describe("ShareDialog", () => {
       },
     });
     await userEvent.click(within(dialog()).getByRole("radio", { name: /Public/ }));
-    const confirm = await screen.findByRole("dialog", { name: "Make this map public?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Make this map public?" });
     const rules = await within(confirm).findByRole("list", { name: "Row rules bypassed" });
     expect(rules).toHaveTextContent("Viewer reads only rows where name is “West”");
     expect(confirm).toHaveTextContent(/Row rules do not apply through a public map/);
@@ -323,7 +325,7 @@ describe("ShareDialog", () => {
     await userEvent.click(within(dialog()).getByRole("button", { name: "New key" }));
     const form = within(dialog()).getByRole("form", { name: "New key" });
     await userEvent.type(within(form).getByRole("textbox", { name: "Name" }), "Partner site");
-    await userEvent.selectOptions(within(form).getByRole("combobox", { name: "Expires" }), "30d");
+    await chooseOption(within(form).getByRole("combobox", { name: "Expires" }), "In 30 days");
     await userEvent.click(within(form).getByRole("button", { name: "Create key" }));
 
     expect(await within(dialog()).findByRole("textbox", { name: "Key" })).toHaveValue(SECRET);
@@ -366,7 +368,7 @@ describe("ShareDialog", () => {
     });
     const row = await within(dialog()).findByRole("row", { name: "Partner site" });
     await userEvent.click(within(row).getByRole("button", { name: "Revoke Partner site" }));
-    const confirm = await screen.findByRole("dialog", { name: "Revoke “Partner site”?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Revoke “Partner site”?" });
     expect(confirm).toHaveTextContent(
       /stops working within about 5 minutes at worst, usually within seconds/,
     );
