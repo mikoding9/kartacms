@@ -994,3 +994,24 @@ Reason: a published layer that silently kept serving last month's file after a r
 - **Not in this milestone:** Excel files (one more driver with the same rules, if someone asks), and text encodings other than UTF-8.
 
 Reason: a spreadsheet with coordinates and a KML from Google Earth or My Maps are the files people without GIS tools have. GDAL reads both already; what matters is keeping the reading local (no network) and the coordinate rules predictable.
+
+## Decisions from the Milestone 18 plan
+
+<a id="d-120"></a>
+**D-120. With a mail server configured, Karta emails invite and reset links, and users can ask for a reset link themselves. Completes [D-082](#d-082).**
+- **Configuration:** `KARTA_SMTP_URL` (`smtp://` or `smtps://`, user and password in the URL) and `KARTA_MAIL_FROM`. Both unset: email is off, and everything works as before. One set without the other: `karta-app` refuses to start. `/api/health` says whether email is on (`"email": true`), so the sign-in page can offer "Forgot password?".
+- **One module:** `src/mail/` in `karta-app`, on nodemailer, is the only code that sends mail, like the storage module (D-056). Messages are plain text with a simple HTML version, signed with the product name, and their links are built from the public app URL (rule 10).
+- **Sent inline, after the commit:** creating a user or a link sends its email with a short timeout once the link is stored. The admin always gets the link back, together with the delivery: sent to the address, or failed with the reason, so they can copy the link instead. No job is recorded: one message is not worth a job, and nothing retries it.
+- **Forgot password:** `POST /api/password-resets` with an email, without a session. The answer is the same whether or not the address belongs to a user; the email goes out after the answer, so timing says nothing either. Only an active user gets a link: a reset link if they have a password, otherwise an invite link, exactly the links an admin makes (D-082), and making one ends their earlier unused links. Email off: `404 email_off`.
+- **Not in this milestone:** other emails (export ready, job failed, access given). The mail module makes them cheap later.
+
+Reason: copying links by hand is fine for a handful of users and a burden past that, and a forgotten password should not need an admin. The admin keeps the link in every case, so a broken mail server never locks anyone out.
+
+<a id="d-121"></a>
+**D-121. Sign-in, the auth endpoints and forgot password are rate-limited in process, by client address and, for forgot password, by email address.**
+- **The client address:** the connection's address, unless `KARTA_TRUST_PROXY=true`, when it is the last entry of `X-Forwarded-For` (the address the proxy in front saw). Compose's `prod` profile sets it, because Caddy is in front; a deployment that exposes `karta-app` directly must leave it off, or clients could choose their address.
+- **Limits** (fixed windows, in memory, per replica): sign-in 10 a minute per address; every other `POST /api/auth/*` 60 a minute per address; forgot password 10 an hour per address and 3 an hour per email address. Over a limit: `429 rate_limited` with `Retry-After`. The forgot-password limit per email answers like a success, so it reveals nothing.
+- **better-auth's own limiter is off.** It reads `X-Forwarded-For` whatever the deployment, so a client talking to `karta-app` directly could spread its attempts over invented addresses. One limiter, with one rule for the address, replaces it.
+- **Per replica:** with several replicas a client gets the limit at each one. The docs say so; a shared store can come with a deployment that needs it.
+
+Reason: sign-in had no limit Karta controlled, and forgot password sends mail on an anonymous request, so both need one before email is turned on. Memory needs no schema and fits the one-machine deployment.
