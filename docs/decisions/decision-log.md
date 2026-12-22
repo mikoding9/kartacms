@@ -920,3 +920,17 @@ Reason: `off` must mean no more runs, not "no more runs after whatever Hatchet s
 - **Saving a map answers `layer_not_found` to a non-admin for a layer they can't read**, the same as for a missing one.
 
 Reason: a review of the access-control model (M8 and what builds on it) found these. None allowed privilege escalation or SQL injection; the first allowed a map's owner to widen what an admin's map key exposes.
+
+## Brand
+
+<a id="d-114"></a>
+**D-114. The admin panel and the map viewer wear the Karta brand. The logo files and guidelines live in `docs/brand/`; the logo and name are not under the code licences.**
+- **Tokens:** one Tailwind theme file (`web/src/brand/theme.css`) shared by both pages. It names the brand colours (`primary`, `accent`, `ink`, `slate`, `cloud`, `line`) and remaps Tailwind's `blue` and `gray` scales to brand-derived shades (`blue-600` is Karta Blue `#1463FF`, `gray-900` is Ink, `gray-600` is Slate, `gray-50` is Cloud), so existing classes follow the brand. New code uses the semantic names. Red, green and amber stay Tailwind's, for status.
+- **Fonts:** Inter for the interface and Space Grotesk for headings, self-hosted from npm (`@fontsource`), never from a font service. Headings (`h1`–`h3`) are Space Grotesk. The admin keeps its 14 px interface text, a deliberate deviation from the guidelines' 16 px body size, for dense tables and forms.
+- **Logo:** always the karta lockup from the files, never rebuilt from text: in the sidebar, on the sign-in and invite pages and in the API reference header; the mark alone in the mobile top bar. Light sidebar on Cloud.
+- **Names users read:** the interface says "Karta" (`APP_NAME` in `web/src/brand/name.ts`, the one place it is defined; the HTML title takes it at build time). "kartaCMS" (`PRODUCT_NAME`) only where a reader could not tell what "Karta" refers to (a sentence naming another product called Karta, or comparing with another CMS) and in About, licence and legal text, the repository link and search-engine text; a sentence mentioning a map is not such a case. "Karta" with a capital K in sentences; "kartaCMS" exactly as written. Technical names never change: packages, services, schemas, environment variables, route prefixes, `karta_` keys, `karta-` icon sets, `karta:` metadata, CSS custom properties, identifiers in code. Server-written messages follow the same rule in a later pass.
+- **Map overlays:** drawing tools (export box, permission area) are Karta Blue; the feature highlight is Signal Orange. Style-editor defaults and palettes for users' data are not brand colours and are unchanged.
+- **Viewer:** brand colours, font and favicon only, no visible logo or badge, because it is embedded on other people's sites.
+- **Licence:** the logo and the name are not licensed under AGPL-3.0 or MIT; they may be used unmodified to refer to the project (`docs/brand/README.md`). No dark mode in version 1.
+
+Reason: one consistent identity before wider use, at the lowest cost: remapping the two colour scales changes the look without touching every screen, and self-hosting keeps a fresh install free of third-party services (as D-064 does for glyphs).

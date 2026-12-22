@@ -3,6 +3,7 @@
  * bounding box, not the geometry, so the outline is the box, or a ring for a point.
  */
 import type { GeoJSONSourceSpecification, LngLatBoundsLike, Map as MapLibreMap } from "maplibre-gl";
+import { SIGNAL_ORANGE } from "../brand/colors.ts";
 
 export type BBox = [number, number, number, number];
 
@@ -22,7 +23,7 @@ interface FeatureCollection {
 export const HIGHLIGHT_SOURCE = "karta-highlight";
 const LINE_LAYER = "karta-highlight-line";
 const POINT_LAYER = "karta-highlight-point";
-const COLOR = "#f59e0b";
+const COLOR = SIGNAL_ORANGE;
 
 /** A point when the box has no size, else the box as a polygon. */
 export function highlightFeature([west, south, east, north]: BBox): Feature {

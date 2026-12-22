@@ -4,6 +4,7 @@ import { Link, useLocation } from "wouter";
 import type { ApiError } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { APP_NAME } from "../brand/name.ts";
 import { isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
 import { Alert, Button, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
 import { isRemote, protocolLabel } from "./remote.ts";
@@ -34,7 +35,7 @@ export function LayersPage() {
     <div>
       <PageHeader
         title="Layers"
-        description="Spatial data registered in kartaCMS, served as tiles and features."
+        description={`Spatial data registered in ${APP_NAME}, served as tiles and features.`}
         actions={addButton}
       />
       {isLoading ? (

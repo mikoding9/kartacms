@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { type Connect, defineConfig, type Plugin } from "vite";
+import { APP_NAME } from "./src/brand/name.ts";
 
 // The Hono dev server runs on the host; Vite forwards the three route prefixes to it.
 // Storage is never proxied: a signed URL includes the host in its signature.
@@ -35,8 +36,16 @@ function viewerRoutes(): Plugin {
   };
 }
 
+/** Puts the app name (src/brand/name.ts) into the HTML pages' %KARTA_APP_NAME%. */
+function appName(): Plugin {
+  return {
+    name: "karta-app-name",
+    transformIndexHtml: (html) => html.replaceAll("%KARTA_APP_NAME%", APP_NAME),
+  };
+}
+
 export default defineConfig({
-  plugins: [viewerRoutes(), react(), tailwindcss()],
+  plugins: [viewerRoutes(), appName(), react(), tailwindcss()],
   build: {
     // Two pages: the admin panel and the shared map viewer (D-073). React and
     // MapLibre (with PMTiles) go into named chunks that both pages share.

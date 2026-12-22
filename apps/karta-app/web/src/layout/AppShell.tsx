@@ -20,6 +20,8 @@ import {
 import { Link, useLocation } from "wouter";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
+import { Logo, LogoMark } from "../brand/Logo.tsx";
+import { APP_NAME } from "../brand/name.ts";
 import { Badge, Button } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 
@@ -160,9 +162,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="flex shrink-0 flex-row items-center gap-4 border-b border-gray-200 bg-gray-100 px-4 py-2 md:w-56 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:p-0">
         <Link
           href="/"
-          className="text-base font-semibold tracking-tight text-gray-900 md:px-5 md:pt-5 md:pb-4"
+          aria-label={`${APP_NAME} home`}
+          className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-blue-600 md:mx-3 md:mt-4 md:mb-3 md:px-2"
         >
-          karta<span className="text-blue-600">CMS</span>
+          <LogoMark label="" className="size-8 md:hidden" />
+          <Logo className="hidden h-8 w-auto md:block" />
         </Link>
         <nav aria-label="Main" className="flex-1 md:px-3">
           <ul className="flex flex-row gap-1 md:flex-col">
@@ -247,10 +251,10 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
         href={item.href}
         aria-current={active ? "page" : undefined}
         className={
-          "flex items-center gap-2 rounded-md px-3 py-1.5 font-medium " +
+          "relative flex items-center gap-2 rounded-md px-3 py-1.5 font-medium " +
           "focus-visible:outline-2 focus-visible:outline-blue-600 " +
           (active
-            ? "bg-white text-blue-700 shadow-sm"
+            ? "bg-white text-blue-700 shadow-sm before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent"
             : "text-gray-700 hover:bg-gray-200 hover:text-gray-900")
         }
       >

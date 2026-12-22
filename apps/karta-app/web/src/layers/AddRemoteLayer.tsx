@@ -18,6 +18,7 @@ import type {
   RemoteProbeResult,
   RemoteProtocol,
 } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, TextArea, TextField } from "../ui/index.tsx";
 import {
   PMTILES_NOTE,
@@ -219,7 +220,7 @@ export function AddRemoteLayer() {
   if (created) {
     return (
       <Card title="Layer added">
-        <Alert tone="warning" title="kartaCMS could not reach the remote server">
+        <Alert tone="warning" title={`${APP_NAME} could not reach the remote server`}>
           <ul className="list-disc pl-5">
             {created.warnings?.map((warning) => (
               <li key={warning}>{warning}</li>

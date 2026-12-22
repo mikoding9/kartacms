@@ -12,6 +12,7 @@ import {
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
+import { KARTA_BLUE } from "../brand/colors.ts";
 import { layerStyleUrl } from "../map/basemapChoice.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { currentTileToken, useTileToken } from "../map/tileToken.ts";
@@ -79,13 +80,13 @@ export function AreaMap({ slug, geometry }: { slug: string; geometry: Geometry }
         id: `${SOURCE}-fill`,
         type: "fill",
         source: SOURCE,
-        paint: { "fill-color": "#2563eb", "fill-opacity": 0.15 },
+        paint: { "fill-color": KARTA_BLUE, "fill-opacity": 0.15 },
       });
       map.addLayer({
         id: `${SOURCE}-line`,
         type: "line",
         source: SOURCE,
-        paint: { "line-color": "#2563eb", "line-width": 2 },
+        paint: { "line-color": KARTA_BLUE, "line-width": 2 },
       });
       setLoaded(true);
     });

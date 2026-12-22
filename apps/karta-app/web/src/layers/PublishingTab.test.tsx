@@ -242,7 +242,7 @@ describe("Publishing tab", () => {
     await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
     const age = mode.getByLabelText("Maximum age");
     expect(age).toHaveValue("3600");
-    expect(age).toHaveAccessibleDescription("Edits made outside kartaCMS show within this time.");
+    expect(age).toHaveAccessibleDescription("Edits made outside Karta show within this time.");
     expect(mode.getByText(/redrawn after the maximum age/)).toBeInTheDocument();
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
     expect(await mode.findByText("Saved")).toBeInTheDocument();
@@ -681,9 +681,7 @@ describe("Rebuild on a published layer", () => {
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
     const rebuild = screen.getByRole("button", { name: "Rebuild" });
-    expect(rebuild).toHaveAccessibleDescription(
-      "Edits made outside kartaCMS show after a rebuild.",
-    );
+    expect(rebuild).toHaveAccessibleDescription("Edits made outside Karta show after a rebuild.");
     await userEvent.click(rebuild);
     expect(await screen.findByText(/Rebuild started/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the job" })).toHaveAttribute(

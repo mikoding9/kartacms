@@ -2,6 +2,7 @@
  * The one way the admin panel talks to /api: same-origin JSON with the session
  * cookie. Errors become ApiError with the server's stable `error` code.
  */
+import { APP_NAME } from "../brand/name.ts";
 
 export class ApiError extends Error {
   constructor(
@@ -55,7 +56,7 @@ export async function api<T>(path: string, request: ApiRequest = {}): Promise<T>
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError(0, "network", "kartaCMS cannot be reached. Check your connection.");
+    throw new ApiError(0, "network", `${APP_NAME} cannot be reached. Check your connection.`);
   }
 
   if (response.status === 204) return undefined as T;

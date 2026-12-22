@@ -5,14 +5,13 @@
 import { useId } from "react";
 import { LuCircleCheck, LuCircleX, LuPlus, LuTrash2 } from "react-icons/lu";
 import type { RemoteProbe } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 import { Button } from "../ui/index.tsx";
 import { formatBytes, MAX_RULES, newRuleRow, type RuleRow } from "./remote.ts";
 import { cx } from "./shared.tsx";
 
-export const PROXY_OFF_HELP =
-  "Browsers read the remote server directly. kartaCMS only decides which maps list it.";
-export const PROXY_ON_HELP =
-  "kartaCMS fetches the tiles, can add a secret, and applies its permissions.";
+export const PROXY_OFF_HELP = `Browsers read the remote server directly. ${APP_NAME} only decides which maps list it.`;
+export const PROXY_ON_HELP = `${APP_NAME} fetches the tiles, can add a secret, and applies its permissions.`;
 export const PMTILES_NOTE =
   "Without the proxy, clients must read PMTiles themselves. Clients that cannot should use the proxy.";
 
@@ -63,7 +62,7 @@ export function ProxyToggle({
             )}
           />
         </span>
-        <span className="text-sm font-medium text-gray-900">Proxy through kartaCMS</span>
+        <span className="text-sm font-medium text-gray-900">Proxy through {APP_NAME}</span>
       </label>
       <p id={`${id}-help`} className="text-xs text-gray-600">
         {checked ? PROXY_ON_HELP : PROXY_OFF_HELP}
@@ -96,8 +95,8 @@ export function RulesEditor({
       <legend className="text-sm font-medium text-gray-800">{label}</legend>
       <p className="text-xs text-gray-500">
         {kind === "header"
-          ? "Headers kartaCMS sends upstream, e.g. Authorization: Bearer {secret}."
-          : "Parameters kartaCMS sets or removes in the upstream URL, e.g. key={secret}."}
+          ? `Headers ${APP_NAME} sends upstream, e.g. Authorization: Bearer {secret}.`
+          : `Parameters ${APP_NAME} sets or removes in the upstream URL, e.g. key={secret}.`}
       </p>
       {rows.length > 0 && (
         <ul aria-label={label} className="space-y-2">

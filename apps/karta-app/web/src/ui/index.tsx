@@ -1,6 +1,7 @@
 /**
  * The admin panel's small UI kit, on Base UI (@base-ui/react, base-ui.com) and
- * Tailwind. Neutral greys with one accent (blue-600). Screens build from these
+ * Tailwind. Brand greys with one primary colour (blue-600, Karta Blue: the
+ * theme in brand/theme.css remaps both scales, D-114). Screens build from these
  * instead of styling raw elements, so the panel stays consistent.
  */
 import { Dialog } from "@base-ui/react/dialog";

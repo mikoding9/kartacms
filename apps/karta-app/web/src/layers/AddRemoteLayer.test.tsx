@@ -215,14 +215,14 @@ describe("Add layer › Remote", () => {
       "POST /api/remote/probe": { body: okProbe(null) },
     });
     const proxy = step(/Proxy/);
-    const toggle = proxy.getByRole("switch", { name: "Proxy through kartaCMS" });
+    const toggle = proxy.getByRole("switch", { name: "Proxy through Karta" });
     expect(toggle).not.toBeChecked();
     expect(proxy.getByText(/Browsers read the remote server directly/)).toBeVisible();
     expect(proxy.queryByText("Header rules")).not.toBeInTheDocument();
     expect(proxy.queryByLabelText("Secret")).not.toBeInTheDocument();
 
     await userEvent.click(toggle);
-    expect(proxy.getByText(/kartaCMS fetches the tiles/)).toBeVisible();
+    expect(proxy.getByText(/Karta fetches the tiles/)).toBeVisible();
     await userEvent.click(proxy.getByRole("button", { name: "Add header rule" }));
     await userEvent.type(proxy.getByLabelText("Header rules: name 1"), "Authorization");
     await userEvent.type(proxy.getByLabelText("Header rules: value 1"), "Bearer {{secret}");

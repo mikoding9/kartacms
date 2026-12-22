@@ -14,6 +14,7 @@ import { accessMessage, ROLES_KEY, USERS_KEY, useRoles, useUsers } from "../api/
 import { ApiError, api } from "../api/client.ts";
 import type { InviteLink, RoleJson, UserJson } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { APP_NAME } from "../brand/name.ts";
 import { Card, SelectField } from "../layers/shared.tsx";
 import {
   Alert,
@@ -354,7 +355,7 @@ function AddUserDialog({
       open
       onOpenChange={(open) => !open && !busy && onClose()}
       title="Add user"
-      description="kartaCMS answers with an invite link for you to send. The user sets their own password on it."
+      description={`${APP_NAME} answers with an invite link for you to send. The user sets their own password on it.`}
       submitLabel="Add user"
       busy={busy}
       onSubmit={() => void submit()}
@@ -575,7 +576,7 @@ function LinkDialog({
             {invite ? `Invite link for ${user.name}` : `Password reset link for ${user.name}`}
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-gray-600">
-            kartaCMS doesn't send email: copy the link and send it to them.
+            {APP_NAME} doesn't send email: copy the link and send it to them.
           </Dialog.Description>
           <div className="mt-4 space-y-3">
             <CopyField

@@ -63,15 +63,15 @@ describe("analyseSource", () => {
 });
 
 describe("AddLayerPage", () => {
-  it("explains grants when kartaCMS can read no tables", async () => {
+  it("explains grants when Karta can read no tables", async () => {
     stubFetch({
       "GET /api/sources/postgis": { body: { tables: [] } },
       "GET /api/layers": { body: { layers: [] } },
     });
     renderAt("/layers/new", <AddLayerPage />);
-    expect(await screen.findByText("No tables kartaCMS can read")).toBeInTheDocument();
+    expect(await screen.findByText("No tables Karta can read")).toBeInTheDocument();
     expect(
-      screen.getByText(/kartaCMS only sees tables its database role can read/),
+      screen.getByText(/Karta only sees tables its database role can read/),
     ).toBeInTheDocument();
     expect(screen.getByText(/GRANT USAGE ON SCHEMA myschema TO karta_app;/)).toHaveTextContent(
       "GRANT SELECT ON myschema.mytable TO karta_app;",

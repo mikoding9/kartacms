@@ -120,7 +120,7 @@ describe("UsersPage", () => {
       "http://localhost:5173/invite/abc",
     );
     expect(linkDialog).toHaveTextContent(
-      "kartaCMS doesn't send email: copy the link and send it to them.",
+      "Karta doesn't send email: copy the link and send it to them.",
     );
     expect(linkDialog).toHaveTextContent(/Works once, until/);
     const post = calls.find((call) => call.method === "POST" && call.path === "/api/users");

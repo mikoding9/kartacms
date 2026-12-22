@@ -1,5 +1,6 @@
 /** Reading and comparing style documents in the editor. */
 import type { StyleLayer, StyleSpec } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 
 /** JSON with object keys sorted, so two specs compare equal whatever their key order (jsonb reorders). */
 export function canonicalJson(value: unknown): string {
@@ -60,7 +61,7 @@ export function parseSpec(text: string, context: SpecContext = {}): ParsedSpec {
     const sourceLayers = context.sourceLayers;
     if (sourceLayers !== undefined) {
       if ("source" in layer)
-        return { ok: false, error: `layers[${index}]: leave out “source”; kartaCMS adds it.` };
+        return { ok: false, error: `layers[${index}]: leave out “source”; ${APP_NAME} adds it.` };
       const own = layer["source-layer"];
       if (layer.type !== "background" && (typeof own !== "string" || own === ""))
         return { ok: false, error: `layers[${index}] needs a “source-layer”.` };
@@ -72,7 +73,7 @@ export function parseSpec(text: string, context: SpecContext = {}): ParsedSpec {
     } else if ("source" in layer || "source-layer" in layer)
       return {
         ok: false,
-        error: `layers[${index}]: leave out “source” and “source-layer”; kartaCMS adds them.`,
+        error: `layers[${index}]: leave out “source” and “source-layer”; ${APP_NAME} adds them.`,
       };
     if (ids.has(layer.id))
       return { ok: false, error: `layers[${index}]: the id “${layer.id}” is used twice.` };

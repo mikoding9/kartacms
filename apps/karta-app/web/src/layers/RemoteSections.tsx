@@ -14,6 +14,7 @@ import type {
   RemoteProbeResult,
   RemoteSource,
 } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, ConfirmDialog, FormDialog, TextField } from "../ui/index.tsx";
 import {
   PMTILES_NOTE,
@@ -59,7 +60,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function Warnings({ warnings }: { warnings: string[] }) {
   if (warnings.length === 0) return null;
   return (
-    <Alert tone="warning" title="kartaCMS could not reach the remote server">
+    <Alert tone="warning" title={`${APP_NAME} could not reach the remote server`}>
       <ul className="list-disc pl-5">
         {warnings.map((warning) => (
           <li key={warning}>{warning}</li>
@@ -211,7 +212,7 @@ function EditSourceDialog({
       open
       onOpenChange={(open) => !open && !busy && onClose()}
       title="Edit source"
-      description="kartaCMS tests the address again when you save."
+      description={`${APP_NAME} tests the address again when you save.`}
       submitLabel="Save"
       busy={busy}
       onSubmit={() => void submit()}

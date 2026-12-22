@@ -40,6 +40,7 @@ const LayerMap = lazy(() =>
   import("../map/LayerMap.tsx").then((module) => ({ default: module.LayerMap })),
 );
 
+import { APP_NAME } from "../brand/name.ts";
 import {
   Alert,
   Badge,
@@ -432,7 +433,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                 <Button
                   onClick={refresh}
                   busy={refreshing}
-                  title="Use after the data changed outside kartaCMS: bumps the revision so clients refetch."
+                  title={`Use after the data changed outside ${APP_NAME}: bumps the revision so clients refetch.`}
                   aria-describedby="layer-refresh-help"
                 >
                   {!refreshing && <LuRefreshCw className="size-4" aria-hidden />}
@@ -468,11 +469,11 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         !raster &&
         (published ? (
           <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
-            Edits made outside kartaCMS show after a rebuild.
+            Edits made outside {APP_NAME} show after a rebuild.
           </p>
         ) : (
           <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
-            Refresh after the data changed outside kartaCMS: it bumps the revision so clients and
+            Refresh after the data changed outside {APP_NAME}: it bumps the revision so clients and
             caches fetch fresh tiles.
             {layer.mode === "cached" &&
               " Cached tiles are drawn again when they are next requested."}
@@ -494,23 +495,23 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
       >
         {remote ? (
           <p>
-            The layer, its styles and its settings are removed from kartaCMS. The remote server is
+            The layer, its styles and its settings are removed from {APP_NAME}. The remote server is
             not touched.
           </p>
         ) : raster ? (
           <p>
-            The layer, its styles and its files are removed from kartaCMS. The uploaded file stays
+            The layer, its styles and its files are removed from {APP_NAME}. The uploaded file stays
             in Activity › Uploads.
           </p>
         ) : layer.sourceType === "upload" ? (
           <p>
-            The layer, its styles and its settings are removed from kartaCMS, and the data table{" "}
+            The layer, its styles and its settings are removed from {APP_NAME}, and the data table{" "}
             <span className="font-mono">{sourceName(layer)}</span> loaded from the uploaded file is
             dropped too. This cannot be undone.
           </p>
         ) : (
           <p>
-            The layer, its styles and its settings are removed from kartaCMS. The table{" "}
+            The layer, its styles and its settings are removed from {APP_NAME}. The table{" "}
             <span className="font-mono">{sourceName(layer)}</span> itself is not touched.
           </p>
         )}

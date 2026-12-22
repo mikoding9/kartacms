@@ -19,6 +19,7 @@ import {
 } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, PermissionJson, RoleJson, RowRulesReason } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 import { Card, cx, SelectField } from "../layers/shared.tsx";
 import { createTileTokenSource } from "../map/tileToken.ts";
 import { Alert, Badge, Button, Spinner } from "../ui/index.tsx";
@@ -47,8 +48,7 @@ export const ROW_RULES_REASON: Record<RowRulesReason, string> = {
 };
 
 /** D-096: without the proxy, kartaCMS only decides where the layer is listed. */
-export const UNPROXIED_NOTE =
-  "This layer is not proxied. kartaCMS only decides which styles and maps list it; anyone with the remote address can still read the remote server.";
+export const UNPROXIED_NOTE = `This layer is not proxied. ${APP_NAME} only decides which styles and maps list it; anyone with the remote address can still read the remote server.`;
 
 type Choice = "none" | "whole" | "rule";
 

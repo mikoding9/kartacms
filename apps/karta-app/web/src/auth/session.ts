@@ -8,6 +8,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 
 /** SWR key of the current user. Its data is `null` when nobody is signed in. */
 export const SESSION_KEY = "/api/me";
@@ -24,7 +25,7 @@ async function fetchCurrentUser(): Promise<CurrentUser | null> {
       headers: { accept: "application/json" },
     });
   } catch {
-    throw new ApiError(0, "network", "kartaCMS cannot be reached. Check your connection.");
+    throw new ApiError(0, "network", `${APP_NAME} cannot be reached. Check your connection.`);
   }
   if (response.status === 401) return null;
   if (!response.ok) {
