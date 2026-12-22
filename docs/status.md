@@ -72,6 +72,9 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Switching a schedule (`cleanup`, `tile_cache_sweep`) to `off` also removes it on Hatchet's side and cancels its waiting runs.
 - A map with an active map key is edited only by admins; an export is downloadable only under the access rule it was made with; callers under a row rule get no whole-table counts or extents; row-rule validation never throws; an unreadable layer looks missing when a map is saved.
 
+**Brand** (D-114)
+- The admin panel and the map viewer use the Karta brand: logo, favicon, brand colours through a shared Tailwind theme, and self-hosted Inter and Space Grotesk. Logo files and guidelines are in [`brand/`](brand/README.md). No dark mode.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).

@@ -1,0 +1,30 @@
+/* Karta brand tokens. Source of truth for these values: brand-guidelines.md */
+:root {
+  --karta-blue: #1463ff;
+  --karta-orange: #ff7a1a;
+  --karta-layer-blue: #7da6ff;
+  --karta-ink: #0e1726;
+  --karta-slate: #4a5568;
+  --karta-cloud: #f3f5f9;
+  --karta-line: #d5dbe5;
+  --karta-white: #ffffff;
+
+  --karta-color-primary: var(--karta-blue);
+  --karta-color-accent: var(--karta-orange);
+  --karta-color-text: var(--karta-ink);
+  --karta-color-text-secondary: var(--karta-slate);
+  --karta-color-background: var(--karta-cloud);
+  --karta-color-surface: var(--karta-white);
+  --karta-color-border: var(--karta-line);
+
+  --karta-font-heading: "Space Grotesk", system-ui, sans-serif;
+  --karta-font-body: "Inter", system-ui, sans-serif;
+  --karta-tracking-wordmark: -0.04em;
+  --karta-tracking-heading: -0.02em;
+  --karta-leading-heading: 1.1;
+  --karta-leading-body: 1.5;
+
+  --karta-radius-card: 16px;
+  --karta-radius-inner: 12px;
+  --karta-radius-small: 10px;
+}
