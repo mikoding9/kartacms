@@ -70,6 +70,8 @@ export interface Layer {
   featureIdColumn?: string | null;
   /** The attribute `datetime` filters on; null: none (D-088). */
   timeAttribute?: string | null;
+  /** Text attributes the shared map viewer searches; empty: not searched (D-134). */
+  searchAttributes?: string[];
   /** The column features are identified by, or null when none is usable. */
   effectiveFeatureId?: string | null;
   /**
@@ -323,6 +325,8 @@ export type LayerUpdate = {
   featureIdColumn?: string | null;
   /** Admin only. Must be one of `timeCandidates`. */
   timeAttribute?: string | null;
+  /** Admin only. At most 10 of `searchCandidates` (D-134). */
+  searchAttributes?: string[];
 } & RowRuleDrop;
 
 /** GET /api/layers/:id/feature-settings (admin). */
@@ -334,6 +338,10 @@ export interface FeatureSettings {
   idCandidates: string[];
   /** Attributes of kind date, timestamp or timestamptz. */
   timeCandidates: string[];
+  /** The text attributes the viewer searches (D-134); absent from older servers. */
+  searchAttributes?: string[];
+  /** The layer's text attributes: those that can be searchable. */
+  searchCandidates?: string[];
 }
 
 /**

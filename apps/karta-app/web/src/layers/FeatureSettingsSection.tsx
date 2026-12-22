@@ -1,7 +1,8 @@
 /**
  * Layer detail › Overview › Features (admin, feature layers): the column OGC API
- * Features identifies features by and the attribute `datetime` filters on (D-088,
- * D-089). Neither changes tiles, so neither bumps the revision.
+ * Features identifies features by, the attribute `datetime` filters on (D-088,
+ * D-089), and the text attributes the map viewer searches (D-134). None changes
+ * tiles, so none bumps the revision.
  */
 import { type FormEvent, useState } from "react";
 import { LuCheck } from "react-icons/lu";
@@ -19,7 +20,7 @@ export function FeatureSettingsSection({ layer }: { layer: Layer }) {
   return (
     <Card
       title="Features"
-      description="How OGC API Features identifies and filters this layer's features. Tiles are not affected."
+      description="How OGC API Features identifies and filters this layer's features, and what the map viewer's search looks in. Tiles are not affected."
     >
       {error ? (
         <Alert>{error.message}</Alert>
@@ -39,8 +40,16 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
   const storeLayer = useStoreLayer();
   const [idColumn, setIdColumn] = useState(settings.featureIdColumn ?? "");
   const [time, setTime] = useState(settings.timeAttribute ?? "");
+  const savedSearch = settings.searchAttributes ?? [];
+  const searchCandidates = settings.searchCandidates ?? [];
+  const [search, setSearch] = useState<string[]>(savedSearch);
   const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<{ id?: string; time?: string; other?: string }>({});
+  const [errors, setErrors] = useState<{
+    id?: string;
+    time?: string;
+    search?: string;
+    other?: string;
+  }>({});
   const [saved, setSaved] = useState(false);
 
   // The primary key is the default id when its kind allows it; then it is also a candidate.
@@ -64,6 +73,11 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
   const changes: LayerUpdate = {};
   if ((idColumn || null) !== settings.featureIdColumn) changes.featureIdColumn = idColumn || null;
   if ((time || null) !== settings.timeAttribute) changes.timeAttribute = time || null;
+  // Kept in the candidates' order, so the same choice compares equal.
+  const searchInOrder = searchCandidates.filter((name) => search.includes(name));
+  if (searchInOrder.join("\u0000") !== savedSearch.join("\u0000")) {
+    changes.searchAttributes = searchInOrder;
+  }
   const dirty = Object.keys(changes).length > 0;
 
   async function save(event: FormEvent) {
@@ -93,7 +107,9 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
           ? { id: message }
           : code === "invalid_time_attribute"
             ? { time: message }
-            : { other: message },
+            : code === "invalid_search_attributes"
+              ? { search: message }
+              : { other: message },
       );
     } finally {
       setBusy(false);
@@ -134,6 +150,39 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
           setTime(event.target.value);
         }}
       />
+      <fieldset aria-describedby="search-attributes-help" className="space-y-1.5">
+        <legend className="text-sm font-medium text-gray-900">Searchable in the map viewer</legend>
+        <p id="search-attributes-help" className="text-xs text-gray-600">
+          {searchCandidates.length === 0
+            ? "None available: the layer has no text attribute."
+            : "Readers of a map with this layer find its features by these attributes, as their access allows. Up to 10; a large table may need an index on them."}
+        </p>
+        {searchCandidates.length > 0 && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {searchCandidates.map((name) => {
+              const checked = search.includes(name);
+              return (
+                <label key={name} className="flex items-center gap-1.5 text-sm text-gray-800">
+                  <input
+                    type="checkbox"
+                    className="accent-blue-600"
+                    checked={checked}
+                    disabled={!checked && search.length >= 10}
+                    onChange={() => {
+                      setSaved(false);
+                      setSearch((current) =>
+                        checked ? current.filter((n) => n !== name) : [...current, name],
+                      );
+                    }}
+                  />
+                  <span className="font-mono text-xs">{name}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+        {errors.search && <p className="text-sm text-red-700">{errors.search}</p>}
+      </fieldset>
       {errors.other && <Alert>{errors.other}</Alert>}
       {saved && (
         <p role="status" className="flex items-center gap-1 text-sm text-green-700">
