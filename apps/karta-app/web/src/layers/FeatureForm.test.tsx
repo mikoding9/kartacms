@@ -1,0 +1,270 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Geometry, Item } from "../api/types.ts";
+import { makeLayer, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { FeatureForm } from "./FeatureForm.tsx";
+
+const layer = makeLayer({
+  sourceType: "upload",
+  sourceSchema: "karta_data",
+  geometryType: "MultiPoint",
+  attributes: [
+    { name: "karta_fid", type: "integer" },
+    { name: "geom", type: "geometry" },
+    { name: "name", type: "text" },
+    { name: "capacity", type: "integer" },
+    { name: "rating", type: "double precision" },
+    { name: "open", type: "boolean" },
+    { name: "opened_on", type: "date" },
+    { name: "tags", type: "jsonb" },
+  ],
+  effectiveFeatureId: "karta_fid",
+  canEdit: true,
+  editBlock: null,
+});
+const ITEMS = `/api/layers/${layer.id}/items`;
+const point: Geometry = { type: "Point", coordinates: [1, 2] };
+
+const item = (overrides: Partial<Item> = {}): Item => ({
+  id: 7,
+  properties: {
+    karta_fid: 7,
+    name: "Depot",
+    capacity: 12,
+    rating: 4.5,
+    open: true,
+    opened_on: "2024-05-01",
+    tags: { a: 1 },
+  },
+  geometry: point,
+  etag: "abc123",
+  ...overrides,
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function renderForm(routes: StubRoutes, props: Partial<Parameters<typeof FeatureForm>[0]> = {}) {
+  const stub = stubFetch(routes);
+  const onSaved = vi.fn();
+  const onCancel = vi.fn();
+  const onLoadVersion = vi.fn();
+  render(
+    <FeatureForm
+      layer={layer}
+      featureId="karta_fid"
+      item={item()}
+      geometry={point}
+      geometryChanged={false}
+      onSaved={onSaved}
+      onCancel={onCancel}
+      onLoadVersion={onLoadVersion}
+      {...props}
+    />,
+  );
+  const headersOf = (index: number) =>
+    (stub.fetchMock.mock.calls[index]?.[1]?.headers ?? {}) as Record<string, string>;
+  return { ...stub, onSaved, onCancel, onLoadVersion, headersOf };
+}
+
+const saved = (overrides: Partial<Item> = {}) => ({ body: { item: item(overrides), revision: 9 } });
+
+describe("FeatureForm", () => {
+  it("shows a field per attribute by type, the feature id read only", () => {
+    renderForm({});
+    const form = screen.getByRole("form", { name: "Feature 7" });
+    expect(within(form).getByLabelText("karta_fid (feature id)")).toHaveAttribute("readonly");
+    expect(within(form).getByLabelText("karta_fid (feature id)")).toHaveValue("7");
+    expect(within(form).getByLabelText("name text")).toHaveValue("Depot");
+    expect(within(form).getByLabelText("capacity integer")).toHaveAttribute("type", "number");
+    expect(within(form).getByLabelText("capacity integer")).toHaveValue(12);
+    expect(within(form).getByLabelText("open boolean")).toHaveValue("true");
+    expect(within(form).getByLabelText("opened_on date")).toHaveAttribute("type", "date");
+    expect(within(form).getByLabelText("tags jsonb")).toHaveValue('{"a":1}');
+    // The geometry column is drawn on the map, not a field.
+    expect(within(form).queryByLabelText(/^geom/)).toBeNull();
+  });
+
+  it("sends only the changed attributes with the etag in If-Match", async () => {
+    const { calls, onSaved, headersOf } = renderForm({ [`PATCH ${ITEMS}/7`]: saved() });
+    const name = screen.getByLabelText("name text");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Main depot");
+    await userEvent.click(screen.getByRole("checkbox", { name: "rating is empty" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls[0]?.method).toBe("PATCH");
+    expect(calls[0]?.body).toEqual({ properties: { name: "Main depot", rating: null } });
+    expect(headersOf(0)["If-Match"]).toBe('"abc123"');
+    expect(onSaved).toHaveBeenCalledWith({ action: "update", revision: 9, item: item() });
+  });
+
+  it("sends the geometry when it was reshaped", async () => {
+    const moved: Geometry = { type: "Point", coordinates: [3, 4] };
+    const { calls, onSaved } = renderForm(
+      { [`PATCH ${ITEMS}/7`]: saved({ geometry: moved }) },
+      { geometry: moved, geometryChanged: true },
+    );
+    expect(screen.getByText("Geometry changed")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls[0]?.body).toEqual({ geometry: moved });
+  });
+
+  it("says when there is nothing to save", async () => {
+    const { calls } = renderForm({});
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("status")).toHaveTextContent("No changes to save.");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("checks an integer before sending", async () => {
+    const { calls } = renderForm({});
+    await userEvent.click(screen.getByRole("checkbox", { name: "capacity is empty" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "capacity is empty" }));
+    const capacity = screen.getByLabelText("capacity integer");
+    await userEvent.clear(capacity);
+    await userEvent.type(capacity, "1.5");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("capacity must be an integer.")).toBeInTheDocument();
+    expect(capacity).toHaveAttribute("aria-invalid", "true");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("shows a value PostgreSQL refused on its field", async () => {
+    renderForm({
+      [`PATCH ${ITEMS}/7`]: {
+        status: 400,
+        body: {
+          error: "invalid_value",
+          message: "name must be at most 20 characters.",
+          attribute: "name",
+        },
+      },
+    });
+    await userEvent.type(screen.getByLabelText("name text"), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("name must be at most 20 characters.")).toBeInTheDocument();
+    expect(screen.getByLabelText("name text")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("shows why a geometry was refused", async () => {
+    renderForm(
+      {
+        [`PATCH ${ITEMS}/7`]: {
+          status: 400,
+          body: {
+            error: "invalid_geometry",
+            message: "The geometry is not valid.",
+            reason: "This layer holds points; the geometry is a LineString.",
+          },
+        },
+      },
+      { geometryChanged: true },
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The geometry was refused");
+    expect(alert).toHaveTextContent("This layer holds points; the geometry is a LineString.");
+  });
+
+  it("shows a value outside the role's rows", async () => {
+    renderForm({
+      [`PATCH ${ITEMS}/7`]: {
+        status: 403,
+        body: {
+          error: "out_of_scope",
+          message: "The new values are outside the rows your role may edit.",
+        },
+      },
+    });
+    await userEvent.type(screen.getByLabelText("name text"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The new values are outside the rows your role may edit.",
+    );
+  });
+
+  it("offers their version after a conflict", async () => {
+    const theirs = item({ etag: "def456", properties: { ...item().properties, name: "Theirs" } });
+    const { onLoadVersion } = renderForm({
+      [`PATCH ${ITEMS}/7`]: {
+        status: 412,
+        body: {
+          error: "edit_conflict",
+          message: "Someone changed this feature since you opened it.",
+          current: theirs,
+        },
+      },
+    });
+    await userEvent.type(screen.getByLabelText("name text"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("Someone changed this feature since you opened it."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Load their version" }));
+    expect(onLoadVersion).toHaveBeenCalledWith(theirs);
+  });
+
+  it("says when the feature is gone after a conflict", async () => {
+    renderForm({
+      [`PATCH ${ITEMS}/7`]: {
+        status: 412,
+        body: { error: "edit_conflict", message: "Someone changed…", current: null },
+      },
+    });
+    await userEvent.type(screen.getByLabelText("name text"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("It was deleted, or it is no longer in the rows you can edit."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load their version" })).toBeNull();
+  });
+
+  it("adds a new feature with the values set and the drawn geometry", async () => {
+    const { calls, onSaved } = renderForm(
+      { [`POST ${ITEMS}`]: { status: 201, body: { item: item({ id: 8 }), revision: 4 } } },
+      { item: null, geometry: point, geometryChanged: true },
+    );
+    expect(screen.getByRole("form", { name: "New feature" })).toBeInTheDocument();
+    expect(screen.getByLabelText("karta_fid (feature id)")).toHaveAttribute(
+      "placeholder",
+      "Set when saved",
+    );
+    expect(screen.queryByRole("button", { name: "Delete feature" })).toBeNull();
+    await userEvent.type(screen.getByLabelText("name text"), "New depot");
+    await userEvent.selectOptions(screen.getByLabelText("open boolean"), "false");
+    await userEvent.type(screen.getByLabelText("capacity integer"), "3");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.body).toEqual({
+      properties: { name: "New depot", open: false, capacity: 3 },
+      geometry: point,
+    });
+    expect(onSaved).toHaveBeenCalledWith({ action: "insert", revision: 4, item: item({ id: 8 }) });
+  });
+
+  it("deletes after confirmation, with If-Match", async () => {
+    const { calls, onSaved, headersOf } = renderForm({
+      [`DELETE ${ITEMS}/7`]: { body: { revision: 10 } },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Delete feature" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Feature 7 is removed from the layer. This cannot be undone.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete feature" }));
+    await waitFor(() =>
+      expect(onSaved).toHaveBeenCalledWith({ action: "delete", revision: 10, item: null }),
+    );
+    expect(calls[0]?.method).toBe("DELETE");
+    expect(headersOf(0)["If-Match"]).toBe('"abc123"');
+  });
+
+  it("cancels", async () => {
+    const { onCancel } = renderForm({});
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalled();
+  });
+});

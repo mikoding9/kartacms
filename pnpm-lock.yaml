@@ -122,6 +122,12 @@ importers:
       swr:
         specifier: ^2.5.1
         version: 2.5.1(react@19.3.1)
+      terra-draw:
+        specifier: ^1.41.0
+        version: 1.41.0
+      terra-draw-maplibre-gl-adapter:
+        specifier: ^1.5.0
+        version: 1.5.0(maplibre-gl@6.23.0(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.41.0)
       wouter:
         specifier: ^3.13.0
         version: 3.13.0(react@19.3.1)
@@ -3145,6 +3151,15 @@ packages:
   tapable@2.3.6:
     resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
+
+  terra-draw-maplibre-gl-adapter@1.5.0:
+    resolution: {integrity: sha512-wUv7WDIKln+cWkJOJZ68cOLwFhcBXlSN3GF56Dx8GLnmTTnQEZbIyzWRHjsxhn+TOXvxBOlCDl5JmCghIW3L4g==}
+    peerDependencies:
+      maplibre-gl: '>=4'
+      terra-draw: ^1.0.0
+
+  terra-draw@1.41.0:
+    resolution: {integrity: sha512-HdL+yqMPMumcyNmaRAOwsjzrF+LTC4mxZ36YV4/5iEXXKVpp3aiQfAJpHbvSvQXDnZvG8a9EDkV4lUfAk2txSQ==}
 
   tinybench@6.2.5:
     resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
@@ -6650,6 +6665,13 @@ snapshots:
   tailwindcss@4.3.5: {}
 
   tapable@2.3.6: {}
+
+  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@6.23.0(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(terra-draw@1.41.0):
+    dependencies:
+      maplibre-gl: 6.23.0(@types/react@19.3.4)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
+      terra-draw: 1.41.0
+
+  terra-draw@1.41.0: {}
 
   tinybench@6.2.5: {}
 

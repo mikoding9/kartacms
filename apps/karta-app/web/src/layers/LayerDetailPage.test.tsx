@@ -51,6 +51,7 @@ function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
     [`GET ${PATH}/maps`]: { body: { maps: [] } },
+    [`GET ${PATH}/edits`]: { body: { edits: [], next: null } },
     [`GET ${PATH}/feature-settings`]: {
       body: {
         featureIdColumn: null,
@@ -435,6 +436,24 @@ describe("LayerDetailPage", () => {
     expect(
       within(section("Data source")).getByRole("button", { name: /Replace data/ }),
     ).toBeInTheDocument();
+  });
+
+  it("shows Edit history to admins on an upload layer only (D-128)", async () => {
+    renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
+    const history = await screen.findByRole("region", { name: "Edit history" });
+    expect(await within(history).findByText("No edits yet.")).toBeInTheDocument();
+  });
+
+  it("has no Edit history for a registered table or a non-admin", async () => {
+    renderDetail();
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("region", { name: "Edit history" })).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+    document.body.innerHTML = "";
+    user.isAdmin = false;
+    renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
+    await screen.findByRole("heading", { name: "Country borders" });
+    expect(screen.queryByRole("region", { name: "Edit history" })).not.toBeInTheDocument();
   });
 
   it("has no Data source section for a registered table or a non-admin", async () => {

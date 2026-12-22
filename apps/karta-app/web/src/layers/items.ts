@@ -1,6 +1,10 @@
 /**
  * Helpers for the Data tab (D-090): which filter each column offers, the item API's
- * query string, and how a cell's value is shown.
+ * query string, and how a cell's value is shown. Then the feature form's fields
+ * (D-129): which input each attribute gets, how a value becomes the text in it,
+ * and how the text goes back to a JSON value for the item API. PostgreSQL checks
+ * the value itself (D-125); the form only catches what an input can tell at once,
+ * such as "abc" in an integer.
  */
 import { type AttributeKind, attributeKind } from "@karta/job-types/row-rule";
 import type { LayerAttribute } from "../api/types.ts";
@@ -105,3 +109,113 @@ export function orderColumns(attributes: LayerAttribute[], featureId: string | n
 export function formatElapsed(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
+
+// The feature form (D-129).
+
+export type FieldInput =
+  "text" | "integer" | "number" | "boolean" | "date" | "timestamp" | "timestamptz" | "json";
+
+const INTEGER_TYPES = new Set(["smallint", "integer", "bigint", "int2", "int4", "int8"]);
+
+export function fieldInput(attribute: LayerAttribute): FieldInput {
+  const type = attribute.type.trim().toLowerCase();
+  if (type === "json" || type === "jsonb") return "json";
+  if (INTEGER_TYPES.has(type)) return "integer";
+  switch (attributeKind(type)) {
+    case "number":
+      return "number";
+    case "boolean":
+      return "boolean";
+    case "date":
+      return "date";
+    case "timestamp":
+      return "timestamp";
+    case "timestamptz":
+      return "timestamptz";
+    default:
+      return "text";
+  }
+}
+
+/** A field as edited: its text, or empty (SQL null). A boolean's text is "true" or "false". */
+export interface FieldDraft {
+  text: string;
+  empty: boolean;
+}
+
+export type Draft = Record<string, FieldDraft>;
+
+/** The text an input shows for a stored value. */
+export function toFieldText(input: FieldInput, value: unknown): string {
+  if (value === null || value === undefined) return "";
+  switch (input) {
+    case "json":
+      return JSON.stringify(value);
+    case "timestamp":
+      // datetime-local takes `YYYY-MM-DDTHH:MM[:SS]`, without fractions or a zone.
+      return String(value)
+        .replace(" ", "T")
+        .replace(/\.\d+$/, "");
+    case "boolean":
+      return value === true || value === "true" ? "true" : "false";
+    default:
+      return typeof value === "object" ? JSON.stringify(value) : String(value);
+  }
+}
+
+export function toDraft(attributes: LayerAttribute[], properties: Record<string, unknown>): Draft {
+  const draft: Draft = {};
+  for (const attribute of attributes) {
+    const value = properties[attribute.name];
+    draft[attribute.name] = {
+      text: toFieldText(fieldInput(attribute), value),
+      empty: value === null || value === undefined,
+    };
+  }
+  return draft;
+}
+
+export type FieldValue = { ok: true; value: unknown } | { ok: false; error: string };
+
+/** The JSON value to send for a field, or why its text cannot be one. */
+export function fieldValue(name: string, input: FieldInput, field: FieldDraft): FieldValue {
+  if (field.empty) return { ok: true, value: null };
+  const text = field.text;
+  switch (input) {
+    case "integer": {
+      const trimmed = text.trim();
+      if (!/^-?\d+$/.test(trimmed)) return { ok: false, error: `${name} must be an integer.` };
+      const value = Number(trimmed);
+      // Past 2^53 a number loses digits: send the text and let PostgreSQL read it.
+      return { ok: true, value: Number.isSafeInteger(value) ? value : trimmed };
+    }
+    case "number": {
+      const trimmed = text.trim();
+      const value = Number(trimmed);
+      if (trimmed === "" || !Number.isFinite(value)) {
+        return { ok: false, error: `${name} must be a number.` };
+      }
+      return { ok: true, value };
+    }
+    case "boolean":
+      return { ok: true, value: text === "true" };
+    case "json":
+      try {
+        return { ok: true, value: JSON.parse(text) };
+      } catch {
+        return { ok: false, error: `${name} must be valid JSON.` };
+      }
+    case "date":
+    case "timestamp":
+    case "timestamptz":
+      if (text.trim() === "") return { ok: false, error: `${name} needs ${label(input)}.` };
+      return { ok: true, value: text.trim() };
+    default:
+      return { ok: true, value: text };
+  }
+}
+
+const label = (input: FieldInput) => (input === "date" ? "a date" : "a date and time");
+
+export const sameField = (a: FieldDraft | undefined, b: FieldDraft | undefined) =>
+  (a?.empty ?? true) === (b?.empty ?? true) && (a?.empty || (a?.text ?? "") === (b?.text ?? ""));

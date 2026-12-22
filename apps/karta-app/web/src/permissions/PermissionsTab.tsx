@@ -3,7 +3,8 @@
  * non-admin role reads of the layer, none, the whole layer, or the rows a rule
  * matches (D-083, D-084), with the rule builder, and a preview of the layer
  * as a role. Row rules are offered only while the server allows them (live,
- * private, vector, no build running: D-086).
+ * private, vector, no build running: D-086). Export (D-099) and edit (D-125)
+ * are saved per role beside read.
  */
 import { describeRowRule, type RowRule } from "@karta/job-types/row-rule";
 import { lazy, Suspense, useMemo, useState } from "react";
@@ -46,6 +47,16 @@ export const ROW_RULES_REASON: Record<RowRulesReason, string> = {
   not_vector: "Row rules are for vector layers only.",
   remote: "Row rules do not apply to remote layers.",
 };
+
+/** `write` on a permission (D-125); absent from older servers. */
+const writeOf = (permission: PermissionJson | undefined): boolean => permission?.write === true;
+
+export const NOT_EDITABLE_NOTE = "Only layers loaded from an upload can be edited.";
+
+/** True when the layer can never be edited as it is (not only while a replace runs). */
+export function editStructurallyBlocked(layer: Pick<Layer, "editBlock">): boolean {
+  return layer.editBlock === "not_upload" || layer.editBlock === "no_feature_id";
+}
 
 /** D-096: without the proxy, kartaCMS only decides where the layer is listed. */
 export const UNPROXIED_NOTE = `This layer is not proxied. ${APP_NAME} only decides which styles and maps list it; anyone with the remote address can still read the remote server.`;
@@ -124,7 +135,10 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                   Access
                 </th>
                 <th scope="col" className="py-2 pr-3 font-medium">
-                  Export
+                  Can export
+                </th>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Can edit
                 </th>
                 <th scope="col" className="py-2 font-medium">
                   <span className="sr-only">Actions</span>
@@ -139,7 +153,20 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                     <AccessText permission={byRole.get(role.id)} />
                   </td>
                   <td className="py-2 pr-3">
-                    <ExportToggle layer={layer} role={role} permission={byRole.get(role.id)} />
+                    <PermissionToggle
+                      kind="export"
+                      layer={layer}
+                      role={role}
+                      permission={byRole.get(role.id)}
+                    />
+                  </td>
+                  <td className="py-2 pr-3">
+                    <PermissionToggle
+                      kind="write"
+                      layer={layer}
+                      role={role}
+                      permission={byRole.get(role.id)}
+                    />
                   </td>
                   <td className="py-2 text-right">
                     <Button
@@ -159,7 +186,9 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
         {others.length > 0 && (
           <p className="mt-3 text-xs text-gray-500">
             Export needs read. Exports use the role's row rule.
-            {layer.visibility === "public" && " Any signed-in user may export a public layer."}
+            {layer.visibility === "public" && " Any signed-in user may export a public layer."} Edit
+            needs read. Edits are limited to the rows this role reads.
+            {editStructurallyBlocked(layer) && ` ${NOT_EDITABLE_NOTE}`}
           </p>
         )}
       </Card>
@@ -178,12 +207,18 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
   );
 }
 
-/** The role's export permission (D-099): only with read, saved at once. */
-function ExportToggle({
+/**
+ * The role's export (D-099) or edit (D-125) permission: only with read, saved
+ * at once, the other one kept as it is. Edit is off for layers that cannot be
+ * edited (not from an upload, or without a feature id).
+ */
+function PermissionToggle({
+  kind,
   layer,
   role,
   permission,
 }: {
+  kind: "export" | "write";
   layer: Layer;
   role: RoleJson;
   permission: PermissionJson | undefined;
@@ -191,7 +226,10 @@ function ExportToggle({
   const { mutate } = useSWRConfig();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const checked = permission?.export === true;
+  const current = { export: permission?.export === true, write: writeOf(permission) };
+  const checked = current[kind];
+  // A role that already has write keeps the box enabled, so it can be taken away.
+  const blocked = kind === "write" && editStructurallyBlocked(layer) && !checked;
 
   async function toggle(next: boolean) {
     if (!permission) return;
@@ -200,7 +238,10 @@ function ExportToggle({
     try {
       await api<{ permission: PermissionJson }>(
         `/api/layers/${encodeURIComponent(layer.id)}/permissions/${encodeURIComponent(role.id)}`,
-        { method: "PUT", body: { rowFilter: permission.rowFilter, export: next } },
+        {
+          method: "PUT",
+          body: { rowFilter: permission.rowFilter, ...current, [kind]: next },
+        },
       );
       await Promise.all([
         mutate(layerPermissionsKey(layer.id)),
@@ -217,10 +258,12 @@ function ExportToggle({
     <div className="flex flex-col gap-1">
       <input
         type="checkbox"
-        aria-label={`${role.name} may export`}
-        title={permission ? undefined : "Give the role read access first."}
+        aria-label={`${role.name} may ${kind === "export" ? "export" : "edit"}`}
+        title={
+          blocked ? NOT_EDITABLE_NOTE : permission ? undefined : "Give the role read access first."
+        }
         checked={checked}
-        disabled={!permission || busy}
+        disabled={!permission || busy || blocked}
         onChange={(event) => void toggle(event.target.checked)}
         className="size-4 accent-blue-600"
       />
@@ -284,10 +327,12 @@ function AccessEditor({
       } else {
         await api<{ permission: PermissionJson }>(url, {
           method: "PUT",
-          // Export is kept as it was; it needs read, so "none" removes it too (D-099).
+          // Export and edit are kept as they were; they need read, so "none"
+          // removes them too (D-099, D-125).
           body: {
             rowFilter: sent ? (sent.rule as RowRule) : null,
             export: permission?.export === true,
+            write: writeOf(permission),
           },
         });
       }

@@ -367,7 +367,7 @@ describe("LayerMap", () => {
         }),
       }),
     );
-    expect(map.addLayer).toHaveBeenCalledTimes(2);
+    expect(map.addLayer).toHaveBeenCalledTimes(3);
     expect(map.fitBounds).toHaveBeenLastCalledWith(box, expect.objectContaining({ maxZoom: 17 }));
 
     // A style load drops added sources: the outline is added again, without moving the camera.
@@ -376,6 +376,75 @@ describe("LayerMap", () => {
     loadStyle(map);
     expect(map.addSource).toHaveBeenCalledTimes(1);
     expect(map.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it("draws the row's geometry once it arrives, without moving the camera again", async () => {
+    const box: [number, number, number, number] = [10, 20, 11, 21];
+    const line = {
+      type: "LineString" as const,
+      coordinates: [
+        [10, 20],
+        [11, 21],
+      ],
+    };
+    const wrap = (highlight: unknown) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <LayerMap slug="roads" highlight={highlight as never} />
+      </SWRConfig>
+    );
+    const view = render(wrap({ bbox: box, geometry: null }));
+    const map = await createdMap();
+    loadStyle(map);
+    expect(map.fitBounds).toHaveBeenLastCalledWith(box, expect.objectContaining({ maxZoom: 17 }));
+    const setData = vi.fn();
+    map.getSource.mockImplementation((id: string) =>
+      id === "karta-highlight" ? { setData } : undefined,
+    );
+    map.fitBounds.mockClear();
+
+    view.rerender(wrap({ bbox: box, geometry: line }));
+    expect(setData).toHaveBeenLastCalledWith({
+      type: "FeatureCollection",
+      features: [{ type: "Feature", properties: {}, geometry: line }],
+    });
+    expect(map.fitBounds).not.toHaveBeenCalled();
+  });
+
+  it("reloads the layer's tiles when tilesVersion changes", async () => {
+    const wrap = (tilesVersion: number) => (
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <LayerMap slug="roads" tilesVersion={tilesVersion} />
+      </SWRConfig>
+    );
+    const view = render(wrap(0));
+    const map = await createdMap();
+    loadStyle(map);
+    const source = {
+      tiles: [`${origin}/ogc/collections/roads/tiles/{z}/{y}/{x}`],
+      setTiles: vi.fn(),
+    };
+    map.getSource.mockReturnValue(source);
+    expect(source.setTiles).not.toHaveBeenCalled();
+    view.rerender(wrap(1));
+    expect(source.setTiles).toHaveBeenCalledWith(source.tiles);
+  });
+
+  it("hands the map over, and opens no popup and locks the basemap while editing", async () => {
+    const onMapReady = vi.fn();
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <LayerMap slug="roads" editing onMapReady={onMapReady} />
+      </SWRConfig>,
+    );
+    const map = await createdMap();
+    loadStyle(map);
+    expect(onMapReady).toHaveBeenCalledWith(map);
+    map.queryRenderedFeatures.mockReturnValue([
+      { id: 7, source: "karta:roads", properties: { name: "Main St" } },
+    ]);
+    act(() => map.fire("click", { point: { x: 1, y: 1 }, lngLat: { lng: 0, lat: 0 } }));
+    expect(fake.popups).toHaveLength(0);
+    expect(await screen.findByRole("combobox")).toBeDisabled();
   });
 
   it("removes the map on unmount", async () => {

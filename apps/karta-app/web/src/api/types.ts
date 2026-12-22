@@ -73,6 +73,13 @@ export interface Layer {
   /** The column features are identified by, or null when none is usable. */
   effectiveFeatureId?: string | null;
   /**
+   * Whether the caller may edit the layer's features now (D-125): an admin or a role
+   * with `write`, and `editBlock` is null. Absent from older servers: no editing.
+   */
+  canEdit?: boolean;
+  /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
+  editBlock?: EditBlock | null;
+  /**
    * A remote layer's source (D-091). Admins get every field; others only
    * `protocol` and `proxy`. Never the secret itself (D-093).
    */
@@ -329,6 +336,12 @@ export interface FeatureSettings {
   timeCandidates: string[];
 }
 
+/**
+ * Why a layer's features cannot be edited (D-125): not loaded from an upload
+ * (registered table, remote, raster), no feature id, or a replace is queued or running.
+ */
+export type EditBlock = "not_upload" | "no_feature_id" | "replace_active";
+
 /** One row of GET /api/layers/:id/items (D-090): attributes, the geometry summarised. */
 export interface ItemRow {
   id: string | number | null;
@@ -336,6 +349,43 @@ export interface ItemRow {
   geometryType: string | null;
   /** [west, south, east, north] in WGS84. */
   bbox: [number, number, number, number] | null;
+  /** A hash of the whole row, for `If-Match` (D-125). Absent from older servers. */
+  etag?: string;
+}
+
+export type Position = number[];
+
+/** A GeoJSON geometry (RFC 7946), in WGS84. */
+export type Geometry =
+  | { type: "Point"; coordinates: Position }
+  | { type: "MultiPoint"; coordinates: Position[] }
+  | { type: "LineString"; coordinates: Position[] }
+  | { type: "MultiLineString"; coordinates: Position[][] }
+  | { type: "Polygon"; coordinates: Position[][] }
+  | { type: "MultiPolygon"; coordinates: Position[][][] }
+  | { type: "GeometryCollection"; geometries: Geometry[] };
+
+/** One feature from the item API with its geometry (GET /api/layers/:id/items/:fid, D-125). */
+export interface Item {
+  id: string | number;
+  /** The registered attributes except the geometry column. */
+  properties: Record<string, unknown>;
+  /** WGS84, 7 decimals. */
+  geometry: Geometry | null;
+  /** A hash of the whole row; send it as `If-Match` to change or delete the feature. */
+  etag: string;
+}
+
+/** POST /api/layers/:id/items and PATCH /api/layers/:id/items/:fid. */
+export interface ItemWriteResult {
+  item: Item;
+  /** The layer's revision after the edit. */
+  revision: number;
+}
+
+/** DELETE /api/layers/:id/items/:fid. */
+export interface ItemDeleteResult {
+  revision: number;
 }
 
 /** GET /api/layers/:id/items */
@@ -866,6 +916,8 @@ export interface PermissionJson {
   action: "read";
   /** The role may also export the layer (D-099); it needs read, and uses the read row rule. */
   export?: boolean;
+  /** The role may also edit the layer's features (D-125); it needs read, and uses the read row rule. */
+  write?: boolean;
   rowFilter: RowRule | null;
   /** The rule in words (describeRowRule); null without a rule. */
   rowFilterText: string | null;

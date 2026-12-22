@@ -189,6 +189,7 @@ describe("Permissions tab", () => {
         ],
       },
       export: false,
+      write: false,
     });
   });
 
@@ -307,6 +308,7 @@ describe("Permissions tab", () => {
       expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
         rowFilter: { attr: "region", op: "eq", value: "West" },
         export: true,
+        write: false,
       }),
     );
   });
@@ -330,6 +332,132 @@ describe("Permissions tab", () => {
       expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
         rowFilter: null,
         export: true,
+        write: false,
+      }),
+    );
+  });
+
+  it("has a Can edit checkbox per role, only with read, keeping export", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}`]: { body: { layer: { ...layer, editBlock: null } } },
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({
+              rowFilter: { attr: "region", op: "eq", value: "West" },
+              rowFilterText: "region is “West”",
+              export: true,
+            }),
+            permission({
+              id: "p2",
+              roleId: "r-staff",
+              roleName: "Staff",
+              write: true,
+            }),
+          ],
+        },
+      },
+      [`PUT ${PATH}/permissions/r-viewer`]: ({ body }) => ({
+        body: { permission: permission(body as never) },
+      }),
+    });
+    const table = await roles();
+    expect(table.getByRole("columnheader", { name: "Can edit" })).toBeInTheDocument();
+    const viewer = within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
+      name: "Viewer may edit",
+    });
+    expect(viewer).not.toBeChecked();
+    expect(viewer).toBeEnabled();
+    expect(
+      within(table.getByRole("row", { name: "Staff" })).getByRole("checkbox", {
+        name: "Staff may edit",
+      }),
+    ).toBeChecked();
+    expect(
+      within(table.getByRole("row", { name: "Guests" })).getByRole("checkbox", {
+        name: "Guests may edit",
+      }),
+    ).toBeDisabled();
+    expect(table.getByText(/Edits are limited to the rows this role reads\./)).toBeInTheDocument();
+    expect(table.queryByText(/Only layers loaded from an upload/)).not.toBeInTheDocument();
+
+    await userEvent.click(viewer);
+    await vi.waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+        rowFilter: { attr: "region", op: "eq", value: "West" },
+        export: true,
+        write: true,
+      }),
+    );
+  });
+
+  it("turns Can edit off with a note on a layer that cannot be edited", async () => {
+    renderTab({
+      [`GET ${PATH}`]: { body: { layer: { ...layer, editBlock: "not_upload" } } },
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({}),
+            permission({
+              id: "p2",
+              roleId: "r-staff",
+              roleName: "Staff",
+              write: true,
+            }),
+          ],
+        },
+      },
+    });
+    const table = await roles();
+    const viewer = within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
+      name: "Viewer may edit",
+    });
+    expect(viewer).toBeDisabled();
+    expect(viewer).toHaveAttribute("title", "Only layers loaded from an upload can be edited.");
+    // A role that has write already can still lose it.
+    expect(
+      within(table.getByRole("row", { name: "Staff" })).getByRole("checkbox", {
+        name: "Staff may edit",
+      }),
+    ).toBeEnabled();
+    expect(
+      table.getByText(/Only layers loaded from an upload can be edited\./),
+    ).toBeInTheDocument();
+    // Export is not affected.
+    expect(
+      within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
+        name: "Viewer may export",
+      }),
+    ).toBeEnabled();
+  });
+
+  it("keeps the edit permission when the access is edited", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({
+              id: "p2",
+              roleId: "r-staff",
+              roleName: "Staff",
+              write: true,
+            }),
+          ],
+        },
+      },
+      [`PUT ${PATH}/permissions/r-staff`]: { body: { permission: permission({ id: "p2" }) } },
+    });
+    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Staff" }));
+    const editor = within(await screen.findByRole("region", { name: "Access of Staff" }));
+    await userEvent.click(editor.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+        rowFilter: null,
+        export: false,
+        write: true,
       }),
     );
   });
@@ -347,6 +475,7 @@ describe("Permissions tab", () => {
       expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
         rowFilter: null,
         export: false,
+        write: false,
       }),
     );
 

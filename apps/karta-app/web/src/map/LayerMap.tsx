@@ -20,7 +20,15 @@
  * - `previewLayers` (the style editor's unsaved edits) replace the layer's own
  *   style layers after every style load and whenever they change (styles/preview.ts).
  * - `highlight` (the Data tab's selected row, D-090) outlines a bounding box and
- *   zooms to it; the outline is drawn again after every style load (highlight.ts).
+ *   zooms to it; once the row's geometry is given (D-129) it is drawn instead,
+ *   without moving the camera again. The outline is drawn again after every style
+ *   load (highlight.ts).
+ * - `tilesVersion` (D-126): a change reloads the layer's tiles in place (same
+ *   URLs, `setTiles`), e.g. after a feature edit bumped the revision.
+ * - `editing` (D-129): the Data tab's edit mode draws on this map (terra-draw,
+ *   map/editing.ts), so clicks open no popup and the basemap stays as it is (a
+ *   style reload would drop the drawing). `onMapReady` hands the map over after
+ *   every style load, and null when it is removed.
  * - `valueEncoding` (a data raster, D-104): hovering or clicking reads the value
  *   under the cursor from the tile shown there (raster/readout.ts), and shows it.
  * - `captureRef` gets a function that takes a thumbnail of what the map shows
@@ -57,7 +65,13 @@ import { applyPreview } from "../styles/preview.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import { featurePopupContent } from "./featurePopup.ts";
-import { applyHighlight, type BBox, fitToBox } from "./highlight.ts";
+import {
+  applyHighlight,
+  type BBox,
+  fitToBox,
+  type HighlightTarget,
+  toTarget,
+} from "./highlight.ts";
 import { registerPmtilesProtocol } from "./pmtilesProtocol.ts";
 import { captureMap } from "./thumbnail.ts";
 import { sharedTileTokenSource, type TileTokenSource, useTileToken } from "./tileToken.ts";
@@ -78,7 +92,8 @@ interface Controller {
   fit: () => void;
   url: () => string;
   preview: () => void;
-  highlight: (bbox: BBox | null) => void;
+  highlight: (target: HighlightTarget | null) => void;
+  reloadTiles: () => void;
 }
 
 /** How long the preview waits for edits to settle (dragging a colour picker) before redrawing. */
@@ -109,6 +124,9 @@ export function LayerMap({
   highlight,
   valueEncoding,
   captureRef,
+  tilesVersion,
+  editing = false,
+  onMapReady,
 }: {
   slug: string;
   className?: string;
@@ -122,12 +140,21 @@ export function LayerMap({
   tokenSource?: TileTokenSource | undefined;
   /** The message when the style answers 404. */
   notVisibleTitle?: string;
-  /** A [west, south, east, north] box in WGS84 to outline and zoom to; null clears it. */
-  highlight?: BBox | null | undefined;
+  /**
+   * A [west, south, east, north] box in WGS84 to outline and zoom to, or a box with
+   * the geometry to draw instead of it; null clears it.
+   */
+  highlight?: BBox | HighlightTarget | null | undefined;
   /** A data raster's encoding: show the value under the cursor. */
   valueEncoding?: DemEncoding | undefined;
   /** Set to a function that takes a thumbnail of the current view; null while there is no map. */
   captureRef?: RefObject<(() => Promise<Blob>) | null> | undefined;
+  /** Change it to reload the layer's tiles in place. */
+  tilesVersion?: number | undefined;
+  /** Another tool draws on the map: no popups, and the basemap cannot change. */
+  editing?: boolean;
+  /** Gets the map after every style load, and null when it is removed. */
+  onMapReady?: ((map: MapLibreMap | null) => void) | undefined;
 }) {
   const shared = useTileToken(tokenSource === undefined);
   const [own, setOwn] = useState<{ token: string | undefined; error: ApiError | null }>({
@@ -177,8 +204,26 @@ export function LayerMap({
   const styleUrl = layerStyleUrl(slug, choice, styleId);
   const captureRefRef = useRef(captureRef);
   captureRefRef.current = captureRef;
-  const latest = useRef({ slug, styleUrl, previewLayers, onStyleLoad, highlight, valueEncoding });
-  latest.current = { slug, styleUrl, previewLayers, onStyleLoad, highlight, valueEncoding };
+  const latest = useRef({
+    slug,
+    styleUrl,
+    previewLayers,
+    onStyleLoad,
+    highlight,
+    valueEncoding,
+    editing,
+    onMapReady,
+  });
+  latest.current = {
+    slug,
+    styleUrl,
+    previewLayers,
+    onStyleLoad,
+    highlight,
+    valueEncoding,
+    editing,
+    onMapReady,
+  };
   const [readout, setReadout] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -199,9 +244,9 @@ export function LayerMap({
       styleRetried: false,
       tileRefreshing: false,
       lastTileRefresh: 0,
-      highlight: latest.current.highlight ?? null,
+      highlight: toTarget(latest.current.highlight),
       // A highlight asked for before the style loaded is zoomed to once it has.
-      fitHighlight: latest.current.highlight != null,
+      fitHighlight: toTarget(latest.current.highlight)?.bbox != null,
     };
 
     let map: MapLibreMap;
@@ -319,7 +364,7 @@ export function LayerMap({
       state.camera = null;
       if (state.highlight) {
         applyHighlight(map, state.highlight);
-        if (state.fitHighlight) fitToBox(map, state.highlight);
+        if (state.fitHighlight && state.highlight.bbox) fitToBox(map, state.highlight.bbox);
       }
       state.fitHighlight = false;
       const style = map.getStyle();
@@ -328,6 +373,7 @@ export function LayerMap({
       if (style) latest.current.onStyleLoad?.(style);
       preview();
       setStatus({ kind: "ready" });
+      latest.current.onMapReady?.(map);
     });
 
     map.on("error", (event: MapErrorEvent) => {
@@ -358,6 +404,7 @@ export function LayerMap({
         .filter((feature) => typeof feature.source === "string" && feature.source === sourceId());
 
     map.on("click", (event: MapMouseEvent) => {
+      if (latest.current.editing) return;
       if (latest.current.valueEncoding) {
         readValue(event);
         return;
@@ -375,6 +422,7 @@ export function LayerMap({
     });
 
     map.on("mousemove", (event: MapMouseEvent) => {
+      if (latest.current.editing) return;
       if (latest.current.valueEncoding) {
         readValue(event);
         return;
@@ -421,14 +469,35 @@ export function LayerMap({
       setReadout(null);
     });
 
-    const highlight = (bbox: BBox | null) => {
-      state.highlight = bbox;
-      if (!state.styleLoaded) {
-        state.fitHighlight = bbox !== null;
+    const sameBox = (a: BBox | null | undefined, b: BBox | null | undefined) =>
+      (a ?? null) === (b ?? null) || (!!a && !!b && a.every((value, index) => value === b[index]));
+    const highlight = (target: HighlightTarget | null) => {
+      const previous = state.highlight;
+      if (
+        previous &&
+        target &&
+        sameBox(previous.bbox, target.bbox) &&
+        previous.geometry === target.geometry
+      ) {
         return;
       }
-      applyHighlight(map, bbox);
-      if (bbox) fitToBox(map, bbox);
+      state.highlight = target;
+      // Only a new box moves the camera: the geometry arriving for the same row does not.
+      const moved = !!target?.bbox && !sameBox(previous?.bbox, target.bbox);
+      if (!state.styleLoaded) {
+        state.fitHighlight = moved || state.fitHighlight;
+        return;
+      }
+      applyHighlight(map, target);
+      if (moved && target?.bbox) fitToBox(map, target.bbox);
+    };
+
+    const reloadTiles = () => {
+      if (disposed || !state.styleLoaded) return;
+      const source = map.getSource(sourceId()) as
+        | { tiles?: string[]; setTiles?: (tiles: string[]) => unknown }
+        | undefined;
+      if (source?.tiles && source.setTiles) source.setTiles([...source.tiles]);
     };
 
     controllerRef.current = {
@@ -437,6 +506,7 @@ export function LayerMap({
       url: () => state.url,
       preview,
       highlight,
+      reloadTiles,
     };
     const capture = captureRefRef.current;
     if (capture) {
@@ -449,6 +519,7 @@ export function LayerMap({
       controllerRef.current = null;
       if (capture) capture.current = null;
       popup?.remove();
+      latest.current.onMapReady?.(null);
       map.remove();
     };
   }, [started]);
@@ -461,8 +532,16 @@ export function LayerMap({
 
   // The selected row: outline it and zoom to it.
   useEffect(() => {
-    controllerRef.current?.highlight(highlight ?? null);
+    controllerRef.current?.highlight(toTarget(highlight));
   }, [highlight]);
+
+  // The layer's data changed (an edit): fetch its tiles again.
+  const firstTilesVersion = useRef(tilesVersion);
+  useEffect(() => {
+    if (tilesVersion === firstTilesVersion.current) return;
+    firstTilesVersion.current = tilesVersion;
+    controllerRef.current?.reloadTiles();
+  }, [tilesVersion]);
 
   // Unsaved edits: redraw once they settle.
   useEffect(() => {
@@ -516,6 +595,7 @@ export function LayerMap({
             <span>Basemap</span>
             <select
               className="rounded border border-gray-300 bg-surface px-1 py-0.5 text-xs"
+              disabled={editing}
               value={choice ?? ""}
               onChange={(event) => setChoice(event.target.value === "" ? null : event.target.value)}
             >
