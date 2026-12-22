@@ -96,6 +96,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Keywords on layers and maps, and a contact on layers. Thumbnails are captured in the browser when a map is saved, or from Layer detail, and served on `/pub/thumbnails/{id}` while the item is public; `cleanup` removes those nothing points at.
 - The served pages carry titles, descriptions and link-preview tags; `robots.txt` and `sitemap.xml` follow the catalogue setting.
 
+**Milestone 22a: refresh a registered table's columns** (D-132)
+- Refresh reads the table's columns, geometry type, SRID and extent again and reports what changed; a row rule, feature-id column or time attribute that uses a gone column is refused, or removed when the admin allows it (fail closed). A published layer's Rebuild refreshes first; a remote layer can't be refreshed.
+- The permissions lists mark a row rule that no longer fits the table's live columns.
+
 **Milestone 21: backup, restore and upgrade** (D-130, D-131)
 - `scripts/backup.sh` dumps the `karta` database (or only kartaCMS's schemas) and copies the storage prefix and `.env`; `scripts/restore.sh` replaces the database, fills the storage prefix and starts a fresh Hatchet with a new token. [`docs/operations.md`](operations.md) describes backup, restore and upgrades.
 - CI backs up, removes every volume and `.env`, restores, and checks that a published layer and a public map still serve.
@@ -111,7 +115,6 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Data and processing
 
-- A column the table owner adds later never reaches tiles; there is no action to capture the columns again, and Refresh only bumps the revision. [`server/registry/layers.ts:506-523`]
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
 - Only upload layers can be edited; a registered PostGIS table stays read-only, even when its owner would grant Karta write. Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. The edit log is never pruned. [D-125, D-126, D-128]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
@@ -144,11 +147,9 @@ Each item says what is missing and where to look. None is a known security hole;
 - Layers without a feature id page by offset (capped at 100,000), in the table's physical order, which is not guaranteed stable on large tables. [`server/data/query.ts:42-43`]
 - A remote PMTiles file changed upstream is re-read only after an edit or within 10 minutes; there is no ETag check on range reads. [`server/remote/pmtiles-source.ts:39`]
 - After the operator re-points an allowlisted host name, pooled proxy sockets may keep the old address for up to 30 s idle. [`server/net/safe-fetch.ts:558`]
-- `POST /api/layers/:id/refresh` bumps the revision of remote layers too, which is harmless but pointless. [`server/registry/layers.ts:506-523`]
 - Unexpected errors (500) are Hono's plain text, not the JSON `{error, message}` body. [`server/errors.ts:22` rethrows]
 - An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
 - `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
-- `GET /api/roles/:id/permissions` doesn't mark rules that no longer fit the layer (for example after a column is dropped); the tile path denies them, but the panel shows them as normal. [`server/permissions/service.ts:136-155`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
 - Maps cannot be shared with roles, only made public or shared with a key.

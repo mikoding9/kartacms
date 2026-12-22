@@ -22,6 +22,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Backup, restore and upgrade** (D-130, D-131): `scripts/backup.sh` backs up the database, the storage prefix and `.env`; `scripts/restore.sh` restores them onto a fresh or rolled-back machine. [`docs/operations.md`](docs/operations.md) covers both and how to upgrade between versions. CI proves the round trip on every change.
 
+- **Refresh reads a table's columns again** (D-132): a column the table owner adds later reaches the layer. Refresh reports columns added, removed or retyped and styles that read a gone column; it asks before removing a row rule, the feature-id column or the time attribute that uses one. Rebuild on a published layer refreshes first, and the permissions lists mark rules that no longer fit.
+
 ## [0.1.0] - 2026-12-22
 
 The first release. It covers the version 1 scope: publishing spatial data. [`docs/status.md`](docs/status.md) lists what shipped per milestone, the known limitations and what is out of scope.

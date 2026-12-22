@@ -94,7 +94,7 @@ The ETag is a hash of the tile bytes, stored with the tile. Responses keep `no-c
 
 Every vector layer from a table or an upload can be cached. A cached layer must have a maximum age, from 1 minute to 30 days (1 hour by default). Switching mode does not bump the revision; leaving cached mode enqueues a purge.
 
-The cache is an unlogged table in PostgreSQL. Exactly three things bump the layer revision, in the same transaction as the change: a re-ingest, a change to layer configuration that alters tile contents, and the refresh action (D-051). Old tiles stop being served at once.
+The cache is an unlogged table in PostgreSQL. Exactly four things bump the layer revision, in the same transaction as the change: a re-ingest, a change to layer configuration that alters tile contents, the refresh action (D-051), and a saved feature edit (D-126). Old tiles stop being served at once.
 
 The maximum age bounds how long an edit made outside kartaCMS can stay hidden when nobody presses refresh. The purge task only reclaims space (D-076). Cached layers have no row rules, so the key is layer + revision + z/y/x.
 
