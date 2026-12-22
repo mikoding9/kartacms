@@ -88,6 +88,7 @@ const MAP: CachedMap = {
   visibility: "public",
   view: null,
   ownerId: null,
+  roles: new Map(),
   layers: [{ layerId: SECRET.id, styleId: null, visible: true, opacity: 1 }],
 };
 

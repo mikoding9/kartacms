@@ -31,16 +31,28 @@ let checkResult: Awaited<ReturnType<BasemapService["check"]>> = { ok: true, name
 function make(over: { get?: object } = {}) {
   const maps: MapService = {
     list: record("list", []),
-    get: record("get", over.get ?? { id: "m" }) as MapService["get"],
-    create: record("create", { id: "m" }) as MapService["create"],
-    replace: record("replace", { id: "m" }) as MapService["replace"],
-    update: record("update", { id: "m" }) as MapService["update"],
-    duplicate: record("duplicate", { id: "m2" }) as MapService["duplicate"],
+    get: record("get", over.get ?? { id: "m", roles: [] }) as unknown as MapService["get"],
+    create: record("create", { id: "m", roles: [] }) as unknown as MapService["create"],
+    replace: record("replace", { id: "m", roles: [] }) as unknown as MapService["replace"],
+    update: record("update", { id: "m", roles: [] }) as unknown as MapService["update"],
+    duplicate: record("duplicate", { id: "m2", roles: [] }) as unknown as MapService["duplicate"],
     remove: record("remove", undefined),
     usingLayer: record("usingLayer", [{ id: "m", slug: "m", title: "M" }]),
-    setVisibility: record("setVisibility", { id: "m" }) as MapService["setVisibility"],
+    setVisibility: record("setVisibility", {
+      id: "m",
+      roles: [],
+    }) as unknown as MapService["setVisibility"],
     checkEditable: record("checkEditable", undefined),
     setThumbnail: record("setThumbnail", undefined),
+    shareWithRole: record("shareWithRole", {
+      id: "m",
+      roles: [],
+    }) as unknown as MapService["shareWithRole"],
+    unshareRole: record("unshareRole", {
+      id: "m",
+      roles: [],
+    }) as unknown as MapService["unshareRole"],
+    roleChoices: record("roleChoices", []) as MapService["roleChoices"],
   };
   const basemaps: BasemapService = {
     list: record("bList", []),
@@ -132,7 +144,7 @@ describe("map routes", () => {
   it("parses a save, ignores read-only fields, and passes the document on", async () => {
     const res = await send("/api/maps/M", jsonBody("PUT", doc()));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ map: { id: "m", canEdit: true } });
+    expect(await res.json()).toEqual({ map: { id: "m", roles: [], canEdit: true } });
     expect(calls).toEqual([
       {
         name: "replace",
@@ -212,7 +224,7 @@ describe("map routes", () => {
   it("sets the visibility, admins only, and refuses anything but public or private", async () => {
     const res = await send("/api/maps/M/visibility", jsonBody("POST", { visibility: "public" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ map: { id: "m", canEdit: true } });
+    expect(await res.json()).toEqual({ map: { id: "m", roles: [], canEdit: true } });
     expect(calls).toEqual([{ name: "setVisibility", args: ["M", "public"] }]);
     expect(changes).toBe(1);
     for (const body of [{}, { visibility: "shared" }, { visibility: "public", x: 1 }]) {
@@ -278,7 +290,7 @@ describe("map routes", () => {
     }
   });
 
-  it("answers canEdit for the caller: admins, or the owner of a private map with no active key", async () => {
+  it("answers canEdit for the caller: admins, or the owner of a private map with no active key or admin share", async () => {
     const answer = async (map: object, who: string) => {
       const app = make({ get: map });
       const res = await app.request("/api/maps/M", { headers: { "x-test-user": who } });
@@ -289,8 +301,14 @@ describe("map routes", () => {
       owner: { id: ADMIN.id, name: "Ada" },
       visibility: "private",
       activeKeyCount: 0,
+      roles: [] as { id: string; name: string; grants: boolean }[],
     };
     expect(await answer(own, "editor")).toBe(true);
+    // An admin shared it with a role (D-133); the owner's own share doesn't block.
+    const team = { id: "r-team", name: "Team" };
+    expect(await answer({ ...own, roles: [{ ...team, grants: true }] }, "editor")).toBe(false);
+    expect(await answer({ ...own, roles: [{ ...team, grants: true }] }, "admin")).toBe(true);
+    expect(await answer({ ...own, roles: [{ ...team, grants: false }] }, "editor")).toBe(true);
     // An admin made a map key for it (D-113).
     expect(await answer({ ...own, activeKeyCount: 1 }, "editor")).toBe(false);
     expect(await answer({ ...own, activeKeyCount: 1 }, "admin")).toBe(true);

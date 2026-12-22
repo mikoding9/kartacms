@@ -52,6 +52,7 @@ const mapOf = (
   visibility,
   view: null,
   ownerId: null,
+  roles: new Map(),
   layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
 });
 

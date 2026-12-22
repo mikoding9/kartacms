@@ -64,6 +64,9 @@ const OPEN_CHANGES = [
   route("PATCH", `/maps/${ID}`),
   route("DELETE", `/maps/${ID}`),
   route("POST", `/maps/${ID}/duplicate`),
+  // Sharing with roles (D-133): the service lets an owner share only what the role reads.
+  route("PUT", `/maps/${ID}/roles/${ID}`),
+  route("DELETE", `/maps/${ID}/roles/${ID}`),
   // A map's thumbnail (D-123): the service checks the map as for an edit.
   route("PUT", `/maps/${ID}/thumbnail`),
   // Exports (D-099, D-100): the service checks the layer and that an export is one's own.

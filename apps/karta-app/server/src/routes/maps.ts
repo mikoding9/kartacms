@@ -13,8 +13,10 @@ import {
   MAX_MAP_SLUG,
   MAX_MAP_TITLE,
   type MapActor,
+  type MapRoleJson,
   type MapService,
   type MapVisibility,
+  type RoleUnreadable,
 } from "../maps/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
@@ -86,14 +88,31 @@ const VisibilityBody = z.strictObject({ visibility: z.enum(["public", "private"]
 
 const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
 
-/** With `canEdit` for the caller (D-085). */
+/**
+ * With `canEdit` for the caller (D-085, D-133). Roles are listed in full to
+ * admins and the owner; another reader sees only their own role.
+ */
 function forCaller<
-  T extends { owner: { id: string } | null; visibility: MapVisibility; activeKeyCount: number },
+  T extends {
+    owner: { id: string } | null;
+    visibility: MapVisibility;
+    activeKeyCount: number;
+    roles: MapRoleJson[];
+  },
 >(map: T, user: CurrentUser): T & { canEdit: boolean } {
   const ownerId = map.owner?.id ?? null;
   const { visibility, activeKeyCount } = map;
-  return { ...map, canEdit: canEditMap({ ownerId, visibility, activeKeyCount }, user) };
+  const adminShared = map.roles.some((r) => r.grants);
+  const roles =
+    user.isAdmin || ownerId === user.id ? map.roles : map.roles.filter((r) => r.id === user.roleId);
+  return {
+    ...map,
+    roles,
+    canEdit: canEditMap({ ownerId, visibility, activeKeyCount, adminShared }, user),
+  };
 }
+
+const ShareRoleBody = z.strictObject({ grantLayers: z.boolean().optional() });
 
 /**
  * Saved maps (D-026, D-067 to D-069), under /api. Non-admins read their own
@@ -104,6 +123,7 @@ function forCaller<
 export function mapRoutes(
   maps: MapService,
   unreadable: UnreadableLayers = async (_, ids) => [...ids],
+  roleUnreadable: RoleUnreadable = async (_, ids) => [...ids],
 ): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
@@ -120,7 +140,12 @@ export function mapRoutes(
   const actorOf = (user: CurrentUser): MapActor | undefined =>
     user.isAdmin
       ? undefined
-      : { id: user.id, isAdmin: false, unreadable: (ids) => unreadable(user, ids) };
+      : {
+          id: user.id,
+          isAdmin: false,
+          roleId: user.roleId,
+          unreadable: (ids) => unreadable(user, ids),
+        };
 
   routes.get("/maps", async (c) => {
     const user = c.var.user;
@@ -182,6 +207,42 @@ export function mapRoutes(
     return c.json({ map: forCaller(map, c.var.user) });
   });
 
+  // Sharing with roles (D-133): admins on any map, an owner on their own.
+  routes.put("/maps/:id/roles/:roleId", async (c) => {
+    const text = await c.req.text();
+    let raw: unknown = {};
+    if (text.trim() !== "") {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        raw = undefined;
+      }
+    }
+    const body = ShareRoleBody.safeParse(raw);
+    if (!body.success) return c.json(invalidBody(body.error), 400);
+    const user = c.var.user;
+    const map = await maps.shareWithRole(
+      c.req.param("id"),
+      c.req.param("roleId"),
+      { grantLayers: body.data.grantLayers, userId: user.id },
+      roleUnreadable,
+      actorOf(user),
+    );
+    return c.json({ map: forCaller(map, user) });
+  });
+
+  routes.get("/maps/:id/roles", async (c) =>
+    c.json({
+      roles: await maps.roleChoices(c.req.param("id"), roleUnreadable, actorOf(c.var.user)),
+    }),
+  );
+
+  routes.delete("/maps/:id/roles/:roleId", async (c) => {
+    const user = c.var.user;
+    const map = await maps.unshareRole(c.req.param("id"), c.req.param("roleId"), actorOf(user));
+    return c.json({ map: forCaller(map, user) });
+  });
+
   routes.delete("/maps/:id", async (c) => {
     await maps.remove(c.req.param("id"), actorOf(c.var.user));
     return c.body(null, 204);
@@ -238,11 +299,26 @@ const mapSummaryFields = {
     .strictObject({ id: Uuid, name: z.string() })
     .nullable()
     .meta({ description: "Who made the map; null once they are deleted." }),
+  roles: z
+    .array(
+      z.strictObject({
+        id: Uuid,
+        name: z.string(),
+        grants: z.boolean().meta({
+          description:
+            "An admin shared it: the role reads the map's layers it has no permission on, whole, through the map. An owner's share grants nothing.",
+        }),
+      }),
+    )
+    .meta({
+      description:
+        "The roles the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own role.",
+    }),
   createdAt: Timestamp,
   updatedAt: Timestamp,
   canEdit: z.boolean().meta({
     description:
-      "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113).",
+      "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113) and no share an admin made (D-133).",
   }),
 };
 
@@ -456,6 +532,80 @@ export const mapDocs: RouteDoc[] = [
     body: VisibilityBody,
     responses: { 200: { description: "The map.", schema: OneMap } },
     errors: [mapNotFound, tooLarge],
+  },
+  {
+    method: "put",
+    path: "/maps/:id/roles/:roleId",
+    operationId: "shareMapWithRole",
+    tag: "Maps",
+    summary: "Share a map with a role",
+    description:
+      "Members of the role then see the map and open it read-only (D-133). Through the map they read each layer as their role's permission allows, row rules included. An admin's share also lets them read, whole, the layers the role has no permission on: it is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a role that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
+    auth: "user",
+    params: { id: "The map's id.", roleId: "The role's id; not an admin role." },
+    bodyOptional: true,
+    body: ShareRoleBody,
+    responses: { 200: { description: "The map.", schema: OneMap } },
+    errors: [
+      mapNotFound,
+      notEditable,
+      {
+        status: 400,
+        code: "admin_role",
+        when: "The role is an admin role: admins read every map.",
+      },
+      { status: 404, code: "role_not_found", when: "No such role." },
+      {
+        status: 409,
+        code: "share_grants_layers",
+        when: "An admin's share would let the role read `layers` it can't read now, and `grantLayers` is not true.",
+      },
+      {
+        status: 409,
+        code: "role_cannot_read",
+        when: "A non-admin owner shares with a role that can't read `layers` on the map.",
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/maps/:id/roles",
+    operationId: "listMapRoleChoices",
+    tag: "Maps",
+    summary: "List the roles a map can be shared with",
+    description:
+      "Every non-admin role, whether the map is shared with it (and whether that share grants), and the map's layers the role can't read on its own (D-133). An owner can share only with roles whose `unreadable` is empty. Admins and the map's owner.",
+    auth: "user",
+    params: { id: "The map's id." },
+    responses: {
+      200: {
+        description: "The roles, by name.",
+        schema: z.strictObject({
+          roles: z.array(
+            z.strictObject({
+              id: Uuid,
+              name: z.string(),
+              shared: z.strictObject({ grants: z.boolean() }).nullable(),
+              unreadable: z.array(z.strictObject({ id: Uuid, title: z.string() })),
+            }),
+          ),
+        }),
+      },
+    },
+    errors: [mapNotFound, notEditable],
+  },
+  {
+    method: "delete",
+    path: "/maps/:id/roles/:roleId",
+    operationId: "unshareMapWithRole",
+    tag: "Maps",
+    summary: "Stop sharing a map with a role",
+    description:
+      "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the role doesn't have changes nothing.",
+    auth: "user",
+    params: { id: "The map's id.", roleId: "The role's id." },
+    responses: { 200: { description: "The map.", schema: OneMap } },
+    errors: [mapNotFound, notEditable],
   },
   {
     method: "delete",

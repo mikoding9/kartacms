@@ -374,6 +374,7 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
     visibility: "private",
     view: null,
     ownerId: null,
+    roles: new Map(),
     layers: [
       { layerId: "id-secret", styleId: null, visible: true, opacity: 1 },
       { layerId: "id-parks", styleId: "s-label", visible: false, opacity: 0.5 },
@@ -545,6 +546,7 @@ describe("styles for a caller under a row rule (D-113)", () => {
     visibility: "private",
     view: null,
     ownerId: "u1",
+    roles: new Map(),
     layers: [{ layerId: ruled.id, styleId: null, visible: true, opacity: 1 }],
   };
   const setup = () =>
