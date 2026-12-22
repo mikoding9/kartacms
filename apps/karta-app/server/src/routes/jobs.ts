@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
+import { APP_NAME } from "../brand.js";
 import { apiErrorResponse } from "../errors.js";
 import { JOB_STATUSES, JOB_TYPES, type JobService, jobToJson } from "../jobs/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
@@ -53,7 +54,7 @@ export function jobRoutes(jobs: JobService): Hono<AuthEnv> {
 /** A job as the API returns it (`JobJson`): no payload, no Hatchet run id. */
 export const JobSchema = named(
   "Job",
-  "A background job. kartaCMS owns the record (rule 8): its status, progress and result are the source of truth.",
+  `A background job. ${APP_NAME} owns the record (rule 8): its status, progress and result are the source of truth.`,
   z.strictObject({
     id: Uuid,
     type: z.enum(JOB_TYPES).meta({

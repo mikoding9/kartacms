@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { DatabaseError } from "pg";
+import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -311,7 +312,7 @@ export function createLayerRegistry(
         throw new RegistryError(
           404,
           "table_not_found",
-          `No table ${input.schema}.${input.table} with a geometry column that kartaCMS can read. ` +
+          `No table ${input.schema}.${input.table} with a geometry column that ${APP_NAME} can read. ` +
             "The database owner grants access (USAGE on the schema, SELECT on the table).",
         );
       }

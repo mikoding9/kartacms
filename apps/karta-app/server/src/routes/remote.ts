@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
+import { APP_NAME } from "../brand.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { REMOTE_PROTOCOLS, RemoteOptions, RemoteRuleSchema } from "../remote/options.js";
@@ -226,7 +227,7 @@ export const remoteDocs: RouteDoc[] = [
     description: [
       "Tests the source, then makes a private layer from it, with a starting style (D-091).",
       "",
-      "- With `proxy: true`, tiles go through kartaCMS, which adds the header and query rules and the secret (D-092). The test must pass.",
+      `- With \`proxy: true\`, tiles go through ${APP_NAME}, which adds the header and query rules and the secret (D-092). The test must pass.`,
       "- With the proxy off, browsers read the source directly; a failed test is only a warning.",
       "- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.",
     ].join("\n"),

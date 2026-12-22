@@ -3,7 +3,9 @@
  * The rest of /api/auth/* serves the admin panel's own flows and is not
  * described. better-auth answers errors as `{code, message}`.
  */
+
 import { z } from "zod";
+import { APP_NAME } from "../brand.js";
 import { named, Timestamp } from "./schemas.js";
 import type { RouteDoc } from "./types.js";
 
@@ -79,8 +81,7 @@ export const authDocs: RouteDoc[] = [
     operationId: "getSession",
     tag: "Authentication",
     summary: "The current session",
-    description:
-      "The session and its user, or `null` when signed out. For kartaCMS's view of the user (role, admin), use `GET /api/me`.",
+    description: `The session and its user, or \`null\` when signed out. For ${APP_NAME}'s view of the user (role, admin), use \`GET /api/me\`.`,
     auth: "public",
     responses: {
       200: {

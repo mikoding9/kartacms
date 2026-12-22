@@ -3,7 +3,9 @@
  * gathered by group. A new route file adds its `…Docs` here; the coverage test
  * fails until it does.
  */
+
 import { z } from "zod";
+import { APP_NAME } from "../brand.js";
 import { apiKeyDocs } from "../routes/api-keys.js";
 import { assetDocs } from "../routes/assets.js";
 import { basemapDocs } from "../routes/basemaps.js";
@@ -63,7 +65,7 @@ const documentDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
 
 export const API_GROUP: DocGroup = {
   prefix: "/api",
-  title: "kartaCMS admin API",
+  title: `${APP_NAME} admin API`,
   description: [
     "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, roles, API keys and exports.",
     "",
@@ -149,9 +151,9 @@ export const API_GROUP: DocGroup = {
 
 export const PUB_GROUP: DocGroup = {
   prefix: "/pub",
-  title: "kartaCMS public delivery",
+  title: `${APP_NAME} public delivery`,
   description: [
-    "kartaCMS's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects and the remote-layer proxy.",
+    `${APP_NAME}'s own delivery endpoints, beside the OGC API on \`/ogc\`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects and the remote-layer proxy.`,
     "",
     "Public layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
   ].join("\n"),

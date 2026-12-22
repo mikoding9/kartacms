@@ -48,10 +48,10 @@ describe("validateLayerStyle (D-062)", () => {
 
   it("refuses source and source-layer, extra keys and a missing layers array", () => {
     expect(problems({ layers: [{ id: "a", type: "fill", source: "x" }] })).toContain(
-      "layers[0].source: not allowed; kartaCMS adds the layer's own source.",
+      "layers[0].source: not allowed; Karta adds the layer's own source.",
     );
     expect(problems({ layers: [{ id: "a", type: "fill", "source-layer": "x" }] })).toContain(
-      "layers[0].source-layer: not allowed; kartaCMS adds the layer's own source.",
+      "layers[0].source-layer: not allowed; Karta adds the layer's own source.",
     );
     expect(problems({ layers: [{ id: "a", type: "fill" }], version: 8 })).toEqual([
       'version: not allowed; a layer style has only "layers" and "metadata".',

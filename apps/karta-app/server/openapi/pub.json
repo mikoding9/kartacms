@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "kartaCMS public delivery",
+    "title": "Karta public delivery",
     "version": "0.1.0",
-    "description": "kartaCMS's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects and the remote-layer proxy.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
+    "description": "Karta's own delivery endpoints, beside the OGC API on `/ogc`: assembled map styles, sprites, glyphs, data-raster tiles, file redirects and the remote-layer proxy.\n\nPublic layers and maps need no credentials. Private ones take a tile token from `POST /api/tile-tokens`, as `Authorization: Bearer` or `?token=`.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -44,7 +44,7 @@
           "Sprites and glyphs"
         ],
         "summary": "A glyph range",
-        "description": "Glyphs of one range for a font stack (D-064): the first font of the stack that kartaCMS has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).",
+        "description": "Glyphs of one range for a font stack (D-064): the first font of the stack that Karta has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).",
         "parameters": [
           {
             "name": "fontstack",
@@ -345,7 +345,7 @@
                         ],
                         "additionalProperties": {}
                       },
-                      "description": "The basemap's layers, then kartaCMS's, named `karta:<layer slug>:<style layer id>`."
+                      "description": "The basemap's layers, then Karta's, named `karta:<layer slug>:<style layer id>`."
                     },
                     "sprite": {
                       "description": "The basemap's sprite, then one `karta-<slug>` entry per sprite set.",
@@ -374,7 +374,7 @@
                       ]
                     },
                     "glyphs": {
-                      "description": "A vector basemap's own glyphs, otherwise kartaCMS's `/pub/fonts/…`.",
+                      "description": "A vector basemap's own glyphs, otherwise Karta's `/pub/fonts/…`.",
                       "type": "string"
                     },
                     "center": {
@@ -858,7 +858,7 @@
                         ],
                         "additionalProperties": {}
                       },
-                      "description": "The basemap's layers, then kartaCMS's, named `karta:<layer slug>:<style layer id>`."
+                      "description": "The basemap's layers, then Karta's, named `karta:<layer slug>:<style layer id>`."
                     },
                     "sprite": {
                       "description": "The basemap's sprite, then one `karta-<slug>` entry per sprite set.",
@@ -887,7 +887,7 @@
                       ]
                     },
                     "glyphs": {
-                      "description": "A vector basemap's own glyphs, otherwise kartaCMS's `/pub/fonts/…`.",
+                      "description": "A vector basemap's own glyphs, otherwise Karta's `/pub/fonts/…`.",
                       "type": "string"
                     },
                     "center": {

@@ -530,7 +530,7 @@ def test_refuses_no_georeferencing(env: Env) -> None:
 
 def test_refuses_too_many_pixels(env: Env) -> None:
     upload = env.upload(make("rgb", env.tmp / "big.tif"))
-    refused(env, upload, "kartaCMS accepts at most", limits=RasterLimits(max_pixels=1000))
+    refused(env, upload, "Karta accepts at most", limits=RasterLimits(max_pixels=1000))
 
 
 def test_refuses_settings_that_do_not_fit(env: Env) -> None:

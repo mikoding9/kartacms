@@ -2,11 +2,13 @@
  * Validation of a stored layer style (D-062): the shape kartaCMS stores, then
  * the MapLibre style spec on the style the layer would be assembled into.
  */
+
 import {
   type LayerSpecification,
   type StyleSpecification,
   validateStyleMin,
 } from "@maplibre/maplibre-gl-style-spec";
+import { APP_NAME } from "../brand.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
 import { KARTA_PREFIX } from "./assemble.js";
 import type { SpriteEntry } from "./types.js";
@@ -171,7 +173,7 @@ function shapeProblems(spec: unknown, ctx: ValidationContext): string[] {
       problems.push(`layers[${i}].type: a non-empty string is required.`);
     }
     if ("source" in layer) {
-      problems.push(`layers[${i}].source: not allowed; kartaCMS adds the layer's own source.`);
+      problems.push(`layers[${i}].source: not allowed; ${APP_NAME} adds the layer's own source.`);
     }
     if (ctx.kind === "raster" && ctx.tileEncoding === "dem") {
       problems.push(...demProblems(layer, i));
@@ -185,7 +187,7 @@ function shapeProblems(spec: unknown, ctx: ValidationContext): string[] {
       }
     } else if ("source-layer" in layer) {
       problems.push(
-        `layers[${i}].source-layer: not allowed; kartaCMS adds the layer's own source.`,
+        `layers[${i}].source-layer: not allowed; ${APP_NAME} adds the layer's own source.`,
       );
     }
   });

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
+import { APP_NAME } from "../brand.js";
 import { featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
@@ -450,7 +451,7 @@ export const RemoteSourceSchema = named(
     url: z.string().meta({ description: "The address as given." }),
     urlTemplate: z.string().meta({ description: "The tile URL template derived from it." }),
     options: RemoteOptions,
-    proxy: z.boolean().meta({ description: "Tiles go through kartaCMS's proxy (D-092)." }),
+    proxy: z.boolean().meta({ description: `Tiles go through ${APP_NAME}'s proxy (D-092).` }),
     headerRules: z.array(RemoteRuleJson),
     queryRules: z.array(RemoteRuleJson),
     hasSecret: z.boolean(),
@@ -619,8 +620,7 @@ export const layerDocs: RouteDoc[] = [
     operationId: "listPostgisSources",
     tag: "Layers",
     summary: "List PostGIS tables to register",
-    description:
-      "Tables, views and materialized views with a geometry column that kartaCMS's database role can read: what the database owner has granted. kartaCMS's own schemas are left out.",
+    description: `Tables, views and materialized views with a geometry column that ${APP_NAME}'s database role can read: what the database owner has granted. ${APP_NAME}'s own schemas are left out.`,
     auth: "admin",
     responses: {
       200: {
@@ -678,8 +678,7 @@ export const layerDocs: RouteDoc[] = [
     operationId: "registerLayer",
     tag: "Layers",
     summary: "Register a PostGIS table",
-    description:
-      "Makes a layer from a table or view kartaCMS can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.",
+    description: `Makes a layer from a table or view ${APP_NAME} can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.`,
     auth: "admin",
     body: RegisterBody,
     bodyExamples: {
@@ -712,7 +711,7 @@ export const layerDocs: RouteDoc[] = [
       {
         status: 404,
         code: "table_not_found",
-        when: "No such table with a geometry column that kartaCMS can read.",
+        when: `No such table with a geometry column that ${APP_NAME} can read.`,
       },
       { status: 409, code: "already_registered", when: "The table is already a layer." },
       { status: 422, code: "srid_unknown", when: "The geometry column has no SRID in its type." },
@@ -720,7 +719,7 @@ export const layerDocs: RouteDoc[] = [
       {
         status: 422,
         code: "primary_key_missing",
-        when: "The table has no primary key; kartaCMS never adds one (rule 1).",
+        when: `The table has no primary key; ${APP_NAME} never adds one (rule 1).`,
       },
     ],
   },
@@ -840,8 +839,7 @@ export const layerDocs: RouteDoc[] = [
     operationId: "refreshLayer",
     tag: "Layers",
     summary: "Refresh a layer",
-    description:
-      "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after editing the data outside kartaCMS. A cached layer's old tiles are purged by a job.",
+    description: `Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after editing the data outside ${APP_NAME}. A cached layer's old tiles are purged by a job.`,
     auth: "admin",
     params: LAYER_ID,
     responses: { 200: { description: "The layer, with its new revision.", schema: LayerBody } },
