@@ -23,6 +23,12 @@ class VectorIngestJob(BaseModel):
         max_length=1000,
         min_length=1,
     )
+    source_srid: int | None = Field(
+        None,
+        description="A CSV file's coordinate system, as a PostGIS SRID the uploader chose (D-119). Absent: WGS84 (EPSG:4326). Only for a .csv upload.",
+        ge=1,
+        le=999999,
+    )
     allow_dropped_columns: bool | None = Field(
         None,
         description="Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.",

@@ -980,3 +980,17 @@ Reason: loading beside the old table keeps the layer serving until the new data 
 - **Live layer:** nothing more; tiles read the new table at once.
 
 Reason: a published layer that silently kept serving last month's file after a replace would be worse than no replace at all. Enqueueing from the worker is the smallest change that keeps the job record first (rule 8).
+
+## Decisions from the Milestone 17 plan
+
+<a id="d-119"></a>
+**D-119. CSV, KML and KMZ uploads become vector layers. Extends [D-059](#d-059).**
+- **Accepted files and drivers:** `.csv` with GDAL's `CSV` driver; `.kml` with the read-only `KML` driver; `.kmz` with the same `KML` driver through `/vsizip/`, on the zip's `doc.kml`, or else its only `.kml` at the root, under the same unzip limits as a Shapefile zip. `LIBKML` is never allowed: it can follow NetworkLinks over the network. The hardening of D-059 applies unchanged.
+- **CSV coordinates:** from a longitude and latitude column pair (`lon*`, `lng`, `long*`, `x`, `easting` with `lat*`, `y`, `northing`, matched without case), or from a WKT column (`wkt`, `geom*`, `the_geom`). The coordinate columns are not kept as attributes. Column types are detected, and an empty value is null. Comma, semicolon and tab separators are detected; the text must be UTF-8, with or without a byte-order mark.
+- **CSV coordinate system:** WGS84, unless the uploader chooses another one in the upload dialog (`sourceSrid`, an SRID PostGIS knows; it travels in the job payload as `source_srid`, an admin's choice as in D-116). With the default, coordinates outside ±180/±90 fail the job: they look projected, and the message says to choose the coordinate system.
+- **A WKT column** gives the layer the geometry type its rows share (a point, or a multi line or multi polygon); only rows of different families leave it mixed.
+- **CSV rows without coordinates** are skipped, and the job result counts them (`skipped_features`). A file in which no coordinate column is found fails, and the message lists the column names looked for.
+- **KML:** each folder becomes a table, like any file with several tables. `Name` and `Description` are kept as attributes. `ExtendedData`, KML styling and NetworkLinks are not read; altitudes are dropped (`-dim XY`), and the layer gets the usual starting style.
+- **Not in this milestone:** Excel files (one more driver with the same rules, if someone asks), and text encodings other than UTF-8.
+
+Reason: a spreadsheet with coordinates and a KML from Google Earth or My Maps are the files people without GIS tools have. GDAL reads both already; what matters is keeping the reading local (no network) and the coordinate rules predictable.

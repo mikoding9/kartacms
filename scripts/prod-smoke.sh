@@ -75,6 +75,11 @@
 #                         column), wait for the re-ingest and the automatic rebuild, check
 #                         the layer's file history, and check that a file with another
 #                         geometry type is refused (M16).
+#   SMOKE_FORMATS         `true` (default) or `false`: with an upload check, upload a
+#                         CSV with lat/lon (a point layer that serves tiles, rows
+#                         without coordinates skipped), a CSV with projected
+#                         coordinates (refused) and a KML with two folders (two
+#                         layers), then delete them (M17).
 #   SMOKE_ASSETS          `true` (default) or `false`: fetch a bundled glyph range,
 #                         make a sprite set with one icon, wait for its build and
 #                         fetch the sheets; with an upload check, also give the
@@ -110,6 +115,8 @@ smoke_features="${SMOKE_FEATURES:-true}"
 smoke_exports="${SMOKE_EXPORTS:-true}"
 smoke_rasters="${SMOKE_RASTERS:-true}"
 smoke_replace="${SMOKE_REPLACE:-true}"
+smoke_formats="${SMOKE_FORMATS:-true}"
+case "$smoke_formats" in true | false) ;; *) die "SMOKE_FORMATS must be true or false" ;; esac
 case "$smoke_replace" in true | false) ;; *) die "SMOKE_REPLACE must be true or false" ;; esac
 case "$smoke_rasters" in true | false) ;; *) die "SMOKE_RASTERS must be true or false" ;; esac
 case "$smoke_exports" in true | false) ;; *) die "SMOKE_EXPORTS must be true or false" ;; esac
@@ -754,20 +761,21 @@ PY
 }
 
 # --- Replace a layer's data (M16) ------------------------------------------------------
-# put_upload FILE NAME COMPLETE_JSON: one single-PUT upload, completed with COMPLETE_JSON;
+# put_upload FILE NAME COMPLETE_JSON [TYPE]: one single-PUT upload (content type TYPE,
+# GeoJSON by default), completed with COMPLETE_JSON;
 # prints the job id, or nothing (the reason on stderr).
 put_upload() {
-  local file="$1" name="$2" complete="$3" size code upload_id url
+  local file="$1" name="$2" complete="$3" type="${4:-application/geo+json}" size code upload_id url
   size="$(wc -c <"$file" | tr -d ' ')"
   code="$(req POST "$app/api/uploads" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
-    -d "{\"filename\":\"$name\",\"size\":$size,\"contentType\":\"application/geo+json\"}")"
+    -d "{\"filename\":\"$name\",\"size\":$size,\"contentType\":\"$type\"}")"
   upload_id="$(json 'd["upload"]["id"]' || true)"
   url="$(json 'd["url"]' || true)"
   if [[ "$code" != 201 || -z "$url" ]]; then
     echo "POST /api/uploads: $(why "$code")" >&2
     return 0
   fi
-  code="$(req PUT "$url" -H 'Content-Type: application/geo+json' --data-binary @"$file" --max-time 120)"
+  code="$(req PUT "$url" -H "Content-Type: $type" --data-binary @"$file" --max-time 120)"
   if [[ "$code" != 200 ]]; then
     echo "PUT to storage: HTTP $code" >&2
     return 0
@@ -865,6 +873,91 @@ PY
   else
     fail "replace: layer after the refused replace (HTTP $code)"
   fi
+}
+
+# --- CSV and KML uploads (M17) ----------------------------------------------------------
+# formats_check: a CSV with lat/lon becomes a point layer that serves tiles, its rows
+# without coordinates skipped and counted; projected coordinates under the default WGS84
+# are refused; a KML with two folders becomes two layers (D-119).
+formats_check() {
+  local file="$tmp/smoke-points.csv" kml="$tmp/smoke-trip.kml" code job status layer slug token ids id
+  python3 -I - "$file" <<'PY'
+import sys
+rows = ["name,Latitude,Longitude,count"]
+rows += [f"Point {i},{-6.3 + (i // 20) * 0.004:.4f},{106.7 + (i % 20) * 0.004:.4f},{i}" for i in range(300)]
+rows += ["No place 1,,,1", "No place 2,,,2"]
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    f.write("\n".join(rows) + "\n")
+PY
+  job="$(put_upload "$file" "smoke_points_$(date +%s).csv" '{}' text/csv)"
+  status="$([[ -n "$job" ]] && wait_job "$job" || echo none)"
+  layer="$(json 'd["job"]["result"]["layer_ids"][0]' 2>/dev/null || true)"
+  [[ -n "$layer" ]] && upload_layers+=("$layer")
+  if [[ "$status" == succeeded && "$(json 'd["job"]["result"].get("skipped_features") == 2' || true)" == true ]]; then
+    ok "formats: a CSV with lat/lon became a layer, 2 rows without coordinates skipped"
+  else
+    fail "formats: CSV upload ended $status ($(json 'd["job"]["error"] or d["job"]["result"]' || echo 'no job'))"
+    return
+  fi
+  code="$(req GET "$app/api/layers/$layer" -b "$jar")"
+  slug="$(json 'd["layer"]["slug"]' || true)"
+  if [[ "$(json 'd["layer"]["geometryType"].lower().endswith("point") and [c["name"] for c in d["layer"]["attributes"] if c["name"] != "karta_fid"] == ["name", "count"]' || true)" == true ]]; then
+    ok "formats: the CSV layer has points and keeps name and count, not the coordinates"
+  else
+    fail "formats: CSV layer (HTTP $code, $(json '(d["layer"]["geometryType"], [c["name"] for c in d["layer"]["attributes"]])' || echo '?'))"
+  fi
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  code="$(req GET "$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0" -H "Authorization: Bearer $token")"
+  unset token
+  if [[ "$code" == 200 ]]; then
+    ok "formats: the CSV layer serves tiles"
+  else
+    fail "formats: CSV layer tile (HTTP $code)"
+  fi
+
+  printf 'name,x,y\nA,11887000,-692000\nB,11888000,-693000\n' >"$file"
+  job="$(put_upload "$file" "smoke_projected_$(date +%s).csv" '{}' text/csv)"
+  status="$([[ -n "$job" ]] && wait_job "$job" || echo none)"
+  if [[ "$status" == failed && "$(json '"projected" in (d["job"]["error"] or "")' || true)" == true ]]; then
+    ok "formats: projected coordinates without a chosen coordinate system are refused"
+  else
+    fail "formats: projected CSV ended $status"
+    for id in $(json '" ".join((d["job"]["result"] or {}).get("layer_ids", []))' 2>/dev/null || true); do upload_layers+=("$id"); done
+  fi
+
+  cat >"$kml" <<'KML'
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Smoke trip</name>
+<Folder><name>Stops</name>
+<Placemark><name>A</name><description>first</description><Point><coordinates>106.80,-6.20,0</coordinates></Point></Placemark>
+<Placemark><name>B</name><Point><coordinates>106.90,-6.30,0</coordinates></Point></Placemark>
+</Folder>
+<Folder><name>Route</name>
+<Placemark><name>R</name><LineString><coordinates>106.80,-6.20 106.90,-6.30</coordinates></LineString></Placemark>
+</Folder>
+</Document></kml>
+KML
+  job="$(put_upload "$kml" "smoke_trip_$(date +%s).kml" '{}' application/vnd.google-earth.kml+xml)"
+  status="$([[ -n "$job" ]] && wait_job "$job" || echo none)"
+  ids="$(json '" ".join((d["job"]["result"] or {}).get("layer_ids", []))' 2>/dev/null || true)"
+  for id in $ids; do upload_layers+=("$id"); done
+  if [[ "$status" == succeeded && "$(json 'len(d["job"]["result"]["layer_ids"]) == 2' || true)" == true ]]; then
+    ok "formats: a KML with two folders became two layers"
+  else
+    fail "formats: KML upload ended $status ($(json 'd["job"]["error"] or d["job"]["result"]' || echo 'no job'))"
+  fi
+
+  for id in $layer $ids; do
+    code="$(req DELETE "$app/api/layers/$id" -b "$jar" -H "Origin: $app")"
+    if [[ "$code" == 204 ]]; then
+      upload_layers=("${upload_layers[@]/$id/}")
+    else
+      fail "formats: deleting layer $id ($(why "$code"))"
+      return
+    fi
+  done
+  ok "formats: CSV and KML smoke-test layers deleted"
 }
 
 # --- Raster layers (M12) ----------------------------------------------------------------
@@ -2151,6 +2244,11 @@ elif [[ "$signed_in" != true ]]; then
 else
   [[ "$smoke_upload" == single || "$smoke_upload" == both ]] && upload_check single
   [[ "$smoke_upload" == multipart || "$smoke_upload" == both ]] && upload_check multipart
+  if [[ "$smoke_formats" == true ]]; then
+    formats_check
+  else
+    info "formats: SMOKE_FORMATS=false, CSV and KML checks skipped"
+  fi
 fi
 
 # --- Done ---------------------------------------------------------------------------

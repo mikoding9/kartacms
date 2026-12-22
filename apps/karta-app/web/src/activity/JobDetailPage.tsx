@@ -23,6 +23,7 @@ import {
   JobStatusBadge,
   jobRefreshInterval,
   jobTypeLabel,
+  skippedText,
   Time,
   usePolledSWR,
 } from "./shared.tsx";
@@ -238,6 +239,8 @@ function JobResult({ job }: { job: Job }) {
   const deleted = succeeded ? job.result?.deleted : undefined;
   const built = succeeded && isBuild ? buildResultText(job.result) : null;
   const cleaned = succeeded && isCleanup ? cleanupResultText(job.result) : null;
+  const skipped =
+    succeeded && job.type === "vector_ingest" ? (job.result?.skipped_features ?? 0) : 0;
 
   if (!job.uploadId && layerIds.length === 0 && !job.layerId && !isPurge && !cleaned) {
     return null;
@@ -276,6 +279,7 @@ function JobResult({ job }: { job: Job }) {
           )
         )}
         {isPurge && !job.layerId && <Row label="Layers">All layers (scheduled sweep)</Row>}
+        {skipped > 0 && <Row label="Rows">{skippedText(skipped)}</Row>}
         {built && <Row label="Build">{built}</Row>}
         {isRaster && job.status === "running" && <Row label="Step">{rasterStep(job.progress)}</Row>}
         {cleaned && <Row label="Files">{cleaned}</Row>}

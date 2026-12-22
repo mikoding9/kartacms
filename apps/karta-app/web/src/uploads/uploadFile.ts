@@ -39,6 +39,8 @@ export interface UploadFileOptions {
   sourceTable?: string;
   /** With `replaceLayerId`, vector only: remove what the new columns no longer fit. */
   allowDroppedColumns?: boolean;
+  /** A CSV only: the SRID of its x/y columns; EPSG:4326 when absent (D-119). */
+  sourceSrid?: number;
   /** Makes the XMLHttpRequest; tests pass a fake. */
   createXhr?: () => XMLHttpRequest;
 }
@@ -62,6 +64,9 @@ const CONTENT_TYPES: Record<string, string> = {
   ".json": "application/json",
   ".fgb": "application/octet-stream",
   ".zip": "application/zip",
+  ".csv": "text/csv",
+  ".kml": "application/vnd.google-earth.kml+xml",
+  ".kmz": "application/vnd.google-earth.kmz",
   ".tif": "image/tiff",
   ".tiff": "image/tiff",
   ".jp2": "image/jp2",
@@ -103,6 +108,11 @@ export function acceptedExtensions(settings: UploadSettings): string[] {
   ];
 }
 
+/** True for a .csv, which takes a coordinate system (D-119). */
+export function isCsv(filename: string): boolean {
+  return extensionOf(filename) === ".csv";
+}
+
 /** Why the file cannot be uploaded, checked before anything is sent; null when it can. */
 export function checkFile(
   file: Pick<File, "name" | "size">,
@@ -112,7 +122,8 @@ export function checkFile(
 ): string | null {
   const extension = extensionOf(file.name);
   if (!accepted.includes(extension)) {
-    return `“${file.name}” is not a supported format. Upload one of: ${accepted.join(", ")}. A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files.`;
+    const spreadsheet = accepted.includes(".csv") ? " Save a spreadsheet as CSV." : "";
+    return `“${file.name}” is not a supported format. Upload one of: ${accepted.join(", ")}. A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files.${spreadsheet}`;
   }
   if (file.size === 0) return `“${file.name}” is empty.`;
   if (file.size > settings.maxBytes) {
@@ -232,6 +243,7 @@ export async function uploadFile(
     if (options.replaceLayerId) body.replaceLayerId = options.replaceLayerId;
     if (options.sourceTable) body.sourceTable = options.sourceTable;
     if (options.allowDroppedColumns) body.allowDroppedColumns = true;
+    if (options.sourceSrid !== undefined) body.sourceSrid = options.sourceSrid;
     return await api<CompleteUploadResponse>(`${base}/complete`, { method: "POST", body });
   } catch (error) {
     inner.abort();

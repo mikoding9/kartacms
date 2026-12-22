@@ -14,7 +14,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The admin panel shows the layer over OpenFreeMap Liberty. The storage libraries (s3mini, obstore) were checked against RustFS.
 
 **Milestone 2: uploads and the worker** (D-058 to D-061)
-- Admins upload GeoPackage, GeoJSON, FlatGeobuf or zipped Shapefile straight to storage, single or multipart.
+- Admins upload GeoPackage, GeoJSON, FlatGeobuf or zipped Shapefile straight to storage, single or multipart (CSV, KML and KMZ since Milestone 17).
 - The worker loads the file into `karta_data` and registers a private live layer. Deleting the layer drops its table.
 - Jobs are recorded by kartaCMS and run on Hatchet. Activity › Jobs and Uploads show them, with retry and cancel.
 
@@ -81,6 +81,10 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A vector replace loads beside the old table and swaps in one transaction. A different geometry family is refused; row rules, the feature-id column or time attribute that no longer fit are refused unless the admin allows removing them (fail closed). Style columns that are gone are reported.
 - A published layer is rebuilt automatically; the old table is dropped by cleanup after the grace period.
 
+**Milestone 17: CSV and KML uploads** (D-119)
+- CSV files with longitude and latitude (or x/y, easting/northing) columns, or a WKT column, become point (or other) layers. WGS84 by default; the uploader can choose another coordinate system, and projected-looking coordinates under the default are refused. Rows without coordinates are skipped and counted.
+- KML and KMZ files from Google Earth or My Maps become one layer per folder, read with the network-free `KML` driver.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -91,7 +95,8 @@ Each item says what is missing and where to look. None is a known security hole;
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
 - A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. [D-116, D-117]
-- Vector upload formats are GeoPackage, GeoJSON, FlatGeobuf and zipped Shapefile only; KML and CSV with coordinates were left for later. [`worker/tasks/vector_ingest.py:61-67`]
+- CSV uploads must be UTF-8; there is no encoding option. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]
+- KML uploads keep only each placemark's name and description: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
 - Abandoned uploads (never completed, never aborted) are never swept; their multipart parts stay in storage. [D-060; `worker/tasks/cleanup.py:1-23` covers builds and exports only]
 - Original upload files are kept forever, even after their layer is deleted; there is no API to delete an upload. [D-060; `server/routes/uploads.ts` has no DELETE]
 - Deleted icons, sprite sets, fonts and superseded sprite and glyph sheets are "left for the cleanup task", but the cleanup task does not handle them, so they stay in storage. [`server/assets/sprites.ts:263, 393`; `server/assets/fonts.ts:171`; `worker/tasks/cleanup.py:1-23`]

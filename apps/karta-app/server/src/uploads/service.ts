@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
@@ -15,8 +15,20 @@ export interface LayerRef {
   title: string;
 }
 
-/** Formats vector ingest accepts (D-059). The worker checks the real format. */
-export const VECTOR_EXTENSIONS = [".gpkg", ".geojson", ".json", ".fgb", ".zip"] as const;
+/**
+ * Formats vector ingest accepts (D-059): CSV, KML and KMZ too (D-119). The
+ * worker checks the real format.
+ */
+export const VECTOR_EXTENSIONS = [
+  ".gpkg",
+  ".geojson",
+  ".json",
+  ".fgb",
+  ".zip",
+  ".csv",
+  ".kml",
+  ".kmz",
+] as const;
 /**
  * Rasters (D-106): GeoTIFF (COG and BigTIFF included), JPEG 2000, ERDAS
  * Imagine and ASCII Grid. A zip is vector unless completed as a raster. The
@@ -208,6 +220,21 @@ export interface ReplaceTarget {
   allowDroppedColumns?: boolean | undefined;
 }
 
+/**
+ * Whether PostGIS knows the SRID a CSV's coordinates are in (D-119): 422
+ * srid_not_found otherwise.
+ */
+export async function checkSourceSrid(tx: DbOrTx, srid: number): Promise<void> {
+  const found = await tx.execute(sql`select 1 from spatial_ref_sys where srid = ${srid}`);
+  if (found.rows.length === 0) {
+    throw new ApiError(
+      422,
+      "srid_not_found",
+      `PostGIS does not know the coordinate system with SRID ${srid}.`,
+    );
+  }
+}
+
 /** The jobs that replace or build a layer's data: one at a time per layer (D-116). */
 const REPLACE_JOB_TYPES = ["vector_ingest", "raster_build"];
 
@@ -271,7 +298,8 @@ export interface UploadService {
   /**
    * Completes the upload and records its job: `vector_ingest`, or
    * `raster_build` for a raster (by extension, or a zip with kind raster).
-   * With `replace`, the job replaces that layer's data (D-116).
+   * With `replace`, the job replaces that layer's data (D-116). With
+   * `sourceSrid`, a CSV's coordinates are in that coordinate system (D-119).
    */
   complete(
     id: string,
@@ -279,6 +307,7 @@ export interface UploadService {
     userId: string | null,
     kind?: UploadKind | undefined,
     replace?: ReplaceTarget | undefined,
+    sourceSrid?: number | undefined,
   ): Promise<{ upload: UploadJson; job: JobJson }>;
   abort(id: string): Promise<UploadJson>;
   list(): Promise<UploadJson[]>;
@@ -404,11 +433,21 @@ export function createUploadService(
       );
     },
 
-    async complete(id, parts, userId, askedKind, replace) {
+    async complete(id, parts, userId, askedKind, replace, sourceSrid) {
       const upload = await load(id);
       if (upload.status !== "pending") throw notPending(upload);
-      // Checked before storage is touched: a wrong kind or target changes nothing.
+      // Checked before storage is touched: a wrong kind, target or SRID changes nothing.
       const kind = uploadKind(upload.filename, askedKind);
+      if (sourceSrid !== undefined) {
+        if (extensionOf(upload.filename) !== ".csv") {
+          throw new ApiError(
+            400,
+            "invalid_body",
+            "A coordinate system can be chosen only for a CSV file.",
+          );
+        }
+        await checkSourceSrid(db, sourceSrid);
+      }
       if (replace) {
         if (
           kind === "raster" &&
@@ -513,6 +552,7 @@ export function createUploadService(
                       ? { source_table: replace.sourceTable }
                       : {}),
                     ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
+                    ...(sourceSrid !== undefined ? { source_srid: sourceSrid } : {}),
                   },
                   uploadId: id,
                   layerId: layerId ?? null,

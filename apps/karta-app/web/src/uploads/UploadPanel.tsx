@@ -1,6 +1,7 @@
 /**
  * Add layer › Upload a file: pick or drop a file, send it to storage, then follow its job.
  * A .zip may hold vector data or a raster: the panel asks, and says so on completion (M12).
+ * A .csv takes the coordinate system of its x/y columns (D-119).
  */
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { LuFileUp } from "react-icons/lu";
@@ -11,12 +12,14 @@ import type { UploadSettings } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { Card, cx } from "../layers/shared.tsx";
 import { Alert, Button, ProgressBar, Spinner } from "../ui/index.tsx";
+import { CsvOptions, parseSrid, SRID_INVALID } from "./CsvOptions.tsx";
 import {
   acceptedExtensions,
   checkFile,
   extensionOf,
   formatBytes,
   isAbortError,
+  isCsv,
   StorageError,
   type UploadProgress,
   uploadFile,
@@ -56,6 +59,8 @@ function Uploader({ settings }: { settings: UploadSettings }) {
   const controller = useRef<AbortController | null>(null);
   const [state, setState] = useState<State>({ phase: "idle" });
   const [dragging, setDragging] = useState(false);
+  const [srid, setSrid] = useState("");
+  const [sridError, setSridError] = useState<string | null>(null);
 
   // Leaving the page cancels an upload in progress.
   useEffect(() => () => controller.current?.abort(), []);
@@ -71,6 +76,8 @@ function Uploader({ settings }: { settings: UploadSettings }) {
   function choose(file: File | undefined) {
     if (!file || uploading) return;
     const problem = checkFile(file, settings);
+    setSrid("");
+    setSridError(null);
     setState(
       problem
         ? {
@@ -84,6 +91,12 @@ function Uploader({ settings }: { settings: UploadSettings }) {
   }
 
   async function start(file: File, kind: "vector" | "raster") {
+    const sourceSrid = isCsv(file.name) ? parseSrid(srid) : undefined;
+    if (sourceSrid === null) {
+      setSridError(SRID_INVALID);
+      return;
+    }
+    setSridError(null);
     const abort = new AbortController();
     controller.current = abort;
     setState({
@@ -96,6 +109,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
       const { upload, job } = await uploadFile(file, {
         signal: abort.signal,
         ...(askKind(file) ? { kind } : {}),
+        ...(sourceSrid !== undefined ? { sourceSrid } : {}),
         onProgress: (progress) =>
           setState((current) =>
             current.phase === "uploading" && current.file === file
@@ -118,6 +132,12 @@ function Uploader({ settings }: { settings: UploadSettings }) {
           phase: "idle",
           notice: { tone: "info", text: `The upload of “${file.name}” was cancelled.` },
         });
+        return;
+      }
+      // An SRID PostGIS does not know: keep the file and say so beside the field.
+      if (error instanceof ApiError && error.code === "srid_not_found") {
+        setState({ phase: "ready", file, kind });
+        setSridError(error.message);
         return;
       }
       const text =
@@ -253,6 +273,16 @@ function Uploader({ settings }: { settings: UploadSettings }) {
                 </label>
               ))}
             </fieldset>
+          )}
+          {state.phase === "ready" && isCsv(state.file.name) && (
+            <CsvOptions
+              value={srid}
+              error={sridError}
+              onChange={(value) => {
+                setSrid(value);
+                setSridError(null);
+              }}
+            />
           )}
           {state.phase === "ready" && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-gray-200 p-3">

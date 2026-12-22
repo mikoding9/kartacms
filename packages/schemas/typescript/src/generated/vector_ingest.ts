@@ -21,6 +21,10 @@ export interface VectorIngestJob {
    */
   source_table?: string;
   /**
+   * A CSV file's coordinate system, as a PostGIS SRID the uploader chose (D-119). Absent: WGS84 (EPSG:4326). Only for a .csv upload.
+   */
+  source_srid?: number;
+  /**
    * Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.
    */
   allow_dropped_columns?: boolean;

@@ -240,6 +240,81 @@ describe("Add layer › Upload a file", () => {
     expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({});
   });
 
+  describe("a CSV", () => {
+    const csvSettings: StubRoutes = {
+      "GET /api/uploads/settings": {
+        body: { ...SETTINGS, extensions: [...SETTINGS.extensions, ".csv", ".kml", ".kmz"] },
+      },
+    };
+    const hint = "A CSV needs a lat and lon column (or x and y), or a WKT column.";
+
+    it("shows the hint and a coordinate system field for a CSV only", async () => {
+      setup(() => ({}), csvSettings);
+      const input = await openUpload();
+      await events.upload(input, file(10, "places.kml"));
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Coordinate system")).not.toBeInTheDocument();
+
+      await events.upload(input, file(10, "Places.CSV"));
+      expect(screen.getByText(hint)).toBeInTheDocument();
+      const field = screen.getByLabelText("Coordinate system");
+      expect(field).toHaveValue(null);
+      expect(field).toHaveAttribute("placeholder", "WGS84 (EPSG:4326)");
+      expect(screen.getByText("Leave empty for longitude and latitude.")).toBeInTheDocument();
+    });
+
+    it("sends no SRID when the field is empty", async () => {
+      const { calls, current } = setup(() => ({}), csvSettings);
+      const input = await openUpload();
+      await events.upload(input, file(10, "places.csv"));
+      await events.click(screen.getByRole("button", { name: "Upload" }));
+      await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+      expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({});
+    });
+
+    it("sends the SRID typed", async () => {
+      const { calls, current } = setup(() => ({}), csvSettings);
+      const input = await openUpload();
+      await events.upload(input, file(10, "places.csv"));
+      await events.type(screen.getByLabelText("Coordinate system"), "3857");
+      await events.click(screen.getByRole("button", { name: "Upload" }));
+      await vi.waitFor(() => expect(current()).toBe("/activity/jobs/job1"));
+      expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({
+        sourceSrid: 3857,
+      });
+    });
+
+    it("checks the SRID before uploading", async () => {
+      const { calls } = setup(() => ({}), csvSettings);
+      const input = await openUpload();
+      await events.upload(input, file(10, "places.csv"));
+      await events.type(screen.getByLabelText("Coordinate system"), "1000000");
+      await events.click(screen.getByRole("button", { name: "Upload" }));
+      expect(screen.getByText("Enter an SRID from 1 to 999999, e.g. 3857.")).toBeInTheDocument();
+      expect(calls.some((c) => c.method === "POST")).toBe(false);
+    });
+
+    it("shows an SRID PostGIS does not know beside the field, and keeps the file", async () => {
+      const message = "PostGIS does not know the coordinate system with SRID 99999.";
+      const { calls } = setup(() => ({}), {
+        ...csvSettings,
+        "POST /api/uploads/up1/complete": {
+          status: 422,
+          body: { error: "srid_not_found", message },
+        },
+      });
+      const input = await openUpload();
+      await events.upload(input, file(10, "places.csv"));
+      await events.type(screen.getByLabelText("Coordinate system"), "99999");
+      await events.click(screen.getByRole("button", { name: "Upload" }));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.getByLabelText("Coordinate system")).toHaveValue(99999);
+      expect(screen.getByText("places.csv")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(calls.at(-1)?.path).toBe("/api/uploads/up1/abort");
+    });
+  });
+
   it("shows the server's refusal before any bytes are sent", async () => {
     const { xhr } = setup(() => ({}), {
       "POST /api/uploads": {

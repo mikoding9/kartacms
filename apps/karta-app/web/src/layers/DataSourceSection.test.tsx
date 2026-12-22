@@ -245,6 +245,60 @@ describe("Replace data dialog", () => {
     await vi.waitFor(() => expect(calls.filter((c) => c.path === FILES_PATH)).toHaveLength(2));
   });
 
+  it("takes a CSV's coordinate system and says how many rows were skipped", async () => {
+    const result = {
+      layer_ids: [layer.id],
+      tables: ["roads_2"],
+      columns_added: [],
+      columns_removed: [],
+      features_before: 10,
+      features_after: 8,
+      skipped_features: 2,
+    };
+    const { calls } = setup({
+      "GET /api/uploads/settings": {
+        body: { ...SETTINGS, vectorExtensions: [...(SETTINGS.vectorExtensions ?? []), ".csv"] },
+      },
+      "GET /api/jobs/job1": { body: { job: succeeded(result) } },
+    });
+    const dialog = await openDialog();
+    expect(within(dialog).queryByLabelText("Coordinate system")).not.toBeInTheDocument();
+    await events.upload(await within(dialog).findByLabelText("New file"), file(10, "roads.csv"));
+    expect(
+      within(dialog).getByText("A CSV needs a lat and lon column (or x and y), or a WKT column."),
+    ).toBeInTheDocument();
+    await events.type(within(dialog).getByLabelText("Coordinate system"), "32748");
+    await events.click(within(dialog).getByRole("button", { name: "Upload and replace" }));
+
+    expect(await within(dialog).findByText("The data was replaced")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/api/uploads/up1/complete")?.body).toEqual({
+      replaceLayerId: layer.id,
+      sourceSrid: 32748,
+    });
+    expect(within(dialog).getByText("10 → 8")).toBeInTheDocument();
+    expect(within(dialog).getByText("Skipped 2 rows without coordinates")).toBeInTheDocument();
+  });
+
+  it("shows an SRID PostGIS does not know beside the field", async () => {
+    const message = "PostGIS does not know the coordinate system with SRID 99999.";
+    setup({
+      "GET /api/uploads/settings": {
+        body: { ...SETTINGS, vectorExtensions: [...(SETTINGS.vectorExtensions ?? []), ".csv"] },
+      },
+      "POST /api/uploads/up1/complete": {
+        status: 422,
+        body: { error: "srid_not_found", message },
+      },
+    });
+    const dialog = await openDialog();
+    await events.upload(await within(dialog).findByLabelText("New file"), file(10, "roads.csv"));
+    await events.type(within(dialog).getByLabelText("Coordinate system"), "99999");
+    await events.click(within(dialog).getByRole("button", { name: "Upload and replace" }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Coordinate system")).toHaveValue(99999);
+  });
+
   it("shows the job's progress while it runs", async () => {
     setup({
       "GET /api/jobs/job1": { body: { job: { ...JOB, status: "running", progress: 0.4 } } },

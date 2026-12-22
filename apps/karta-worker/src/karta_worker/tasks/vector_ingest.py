@@ -24,6 +24,14 @@ the time attribute; refused unless ``allow_dropped_columns``), point the layer
 at the new table with a new revision, retire the old table (dropped later by
 ``cleanup``), and for a published layer record a rebuild (D-118), enqueued
 through :mod:`karta_worker.queue` after commit.
+
+CSV, KML and KMZ (D-119): a CSV is read with fixed open options (coordinate
+columns by name, WKT by name, types detected); its coordinate system is WGS84
+unless the payload's ``source_srid`` names another, and with the default an
+extent outside longitude and latitude is refused. After the load, rows without
+geometry are deleted and counted (``skipped_features`` in the result), and a WKT
+column gets the one type its rows have. KML is loaded in 2D, one table per
+folder; a KMZ is read through ``/vsizip/`` on its ``doc.kml``.
 """
 
 from __future__ import annotations
@@ -78,17 +86,47 @@ INPUT_DRIVERS: dict[str, str] = {
     ".json": "GeoJSON",
     ".fgb": "FlatGeobuf",
     ".zip": "ESRI Shapefile",
+    ".csv": "CSV",
+    ".kml": "KML",
+    ".kmz": "KML",  # through /vsizip/, on its doc.kml (D-119)
 }
 FORMAT_NAMES: dict[str, str] = {
     "GPKG": "GeoPackage",
     "GeoJSON": "GeoJSON",
     "FlatGeobuf": "FlatGeobuf",
     "ESRI Shapefile": "Shapefile",
+    "CSV": "CSV",
+    "KML": "KML",
 }
 UNSUPPORTED_FORMAT = (
     f"{APP_NAME} cannot load this kind of file. Upload a GeoPackage (.gpkg), GeoJSON "
-    "(.geojson, .json), FlatGeobuf (.fgb) or a zipped Shapefile (.zip)."
+    "(.geojson, .json), FlatGeobuf (.fgb), a zipped Shapefile (.zip), a CSV file (.csv) "
+    "or a KML file (.kml, .kmz)."
 )
+
+# Input open options for CSV (D-119), on ogrinfo and ogr2ogr alike: coordinate
+# columns found without case and not kept, types detected, empty text is null.
+CSV_OPEN_OPTIONS = (
+    "X_POSSIBLE_NAMES=lon*,lng,long*,x,easting",
+    "Y_POSSIBLE_NAMES=lat*,y,northing",
+    "GEOM_POSSIBLE_NAMES=wkt,geom*,the_geom",
+    "KEEP_GEOM_COLUMNS=NO",
+    "AUTODETECT_TYPE=YES",
+    "EMPTY_STRING_AS_NULL=YES",
+)
+CSV_NO_COORDINATES = (
+    'No coordinate columns were found in "{file}". Name them lat and lon (or '
+    "latitude/longitude, x/y, easting/northing), or put WKT geometries in a column named wkt."
+)
+CSV_PROJECTED = (
+    "The coordinates look projected, not longitude and latitude. Upload the file again and "
+    "choose its coordinate system."
+)
+CSV_NO_ROWS = "No row of the file has coordinates."
+KMZ_NO_DOCUMENT = "The KMZ file has no KML document (doc.kml) in it."
+NOT_UTF8 = "The file is not UTF-8 text. Save it as UTF-8 (in Excel: CSV UTF-8) and upload it again."
+# PostgreSQL's refusal of bad text, and GDAL's PostgreSQL driver's (it checks first).
+_NOT_UTF8 = re.compile(r'invalid byte sequence for encoding "UTF8"|Non UTF-8 content found', re.I)
 
 # Progress: detecting layers, then loading (by feature count), then completing.
 PROBE_DONE = 0.05
@@ -162,12 +200,8 @@ def input_driver(filename: str) -> str:
 _SAFE_MEMBER = re.compile(r"^[^\x00-\x1f\x7f\\]+$")
 
 
-def zip_shapefiles(names: list[str]) -> list[str]:
-    """The ``.shp`` members of a zip that have their ``.shx`` and ``.dbf`` beside them.
-
-    Member names that could escape the zip (``..``, absolute paths, backslashes,
-    control characters) and macOS resource files are ignored.
-    """
+def _safe_members(names: Iterable[str]) -> list[str]:
+    """Member names that cannot escape the zip, without macOS resource files."""
     usable = []
     for name in names:
         if name.endswith("/") or not _SAFE_MEMBER.match(name) or name.startswith("/"):
@@ -178,6 +212,27 @@ def zip_shapefiles(names: list[str]) -> list[str]:
         if parts[-1].startswith("._"):
             continue
         usable.append(name)
+    return usable
+
+
+def kmz_document(names: list[str]) -> str:
+    """The KML document of a KMZ: ``doc.kml`` at the root, else its only ``.kml`` there."""
+    root = [n for n in _safe_members(names) if "/" not in n and n.lower().endswith(".kml")]
+    for name in root:
+        if name.lower() == "doc.kml":
+            return name
+    if len(root) == 1:
+        return root[0]
+    raise IngestError(KMZ_NO_DOCUMENT)
+
+
+def zip_shapefiles(names: list[str]) -> list[str]:
+    """The ``.shp`` members of a zip that have their ``.shx`` and ``.dbf`` beside them.
+
+    Member names that could escape the zip (``..``, absolute paths, backslashes,
+    control characters) and macOS resource files are ignored.
+    """
+    usable = _safe_members(names)
     by_lower = {n.lower(): n for n in usable}
     found = []
     for name in usable:
@@ -246,12 +301,46 @@ class LayerPlan:
     feature_count: int | None
     assign_srs: str | None = None
     base: str = ""
+    skipped: int = 0
+    """CSV: rows without coordinates, deleted after the load."""
     title: str = ""
     table: str = ""
 
 
-def plan_layers(info: dict[str, Any], *, source: str, driver: str) -> list[LayerPlan]:
-    """The layers with geometry in an ``ogrinfo -json`` report, checked (D-059)."""
+def flat_geometry_type(geometry_type: str) -> str:
+    """The 2D type: ``PointZ`` -> ``Point``, ``LineString25D`` -> ``LineString``."""
+    return re.sub(r"\s*(?:ZM|Z|M|25D)$", "", geometry_type) or geometry_type
+
+
+def looks_projected(extent: Any) -> bool:
+    """An extent ``[minx, miny, maxx, maxy]`` outside longitude and latitude ranges."""
+    if not isinstance(extent, list) or len(extent) != 4:
+        return False
+    try:
+        minx, miny, maxx, maxy = (float(v) for v in extent)
+    except TypeError, ValueError:
+        return False
+    return (
+        min(minx, maxx) < -180
+        or max(minx, maxx) > 180
+        or min(miny, maxy) < -90
+        or (max(miny, maxy) > 90)
+    )
+
+
+def plan_layers(
+    info: dict[str, Any],
+    *,
+    source: str,
+    driver: str,
+    filename: str = "",
+    csv_srs: str | None = None,
+) -> list[LayerPlan]:
+    """The layers with geometry in an ``ogrinfo -json`` report, checked (D-059, D-119).
+
+    ``csv_srs`` is the coordinate system the uploader chose for a CSV file
+    (``EPSG:3857``); without it a CSV is longitude and latitude.
+    """
     if info.get("driverShortName") != driver:
         raise IngestError(f"The file is not a {FORMAT_NAMES.get(driver, driver)} file.")
     plans = []
@@ -259,12 +348,18 @@ def plan_layers(info: dict[str, Any], *, source: str, driver: str) -> list[Layer
         name = str(layer.get("name") or "")
         fields = layer.get("geometryFields") or []
         if not fields:
+            if driver == "CSV":
+                raise IngestError(CSV_NO_COORDINATES.format(file=filename or name))
             continue  # an attribute table without geometry cannot be a layer
         geom = fields[0]
         crs = geom.get("coordinateSystem")
         assign = None
         if not crs or not (crs.get("wkt") or crs.get("projjson")):
-            if driver == "GeoJSON":
+            if driver == "CSV":
+                if csv_srs is None and looks_projected(geom.get("extent")):
+                    raise IngestError(CSV_PROJECTED)
+                assign = csv_srs or "EPSG:4326"
+            elif driver == "GeoJSON":
                 assign = "EPSG:4326"  # GeoJSON is WGS84 by definition (RFC 7946)
             elif driver == "ESRI Shapefile":
                 raise IngestError(
@@ -277,13 +372,16 @@ def plan_layers(info: dict[str, Any], *, source: str, driver: str) -> list[Layer
                     "file and upload it again."
                 )
         count = layer.get("featureCount")
+        geometry_type = str(geom.get("type") or "Unknown")
+        if driver == "KML":
+            geometry_type = flat_geometry_type(geometry_type)  # loaded with -dim XY
         plans.append(
             LayerPlan(
                 source=source,
                 source_layer=None if driver == "ESRI Shapefile" else name,
                 driver=driver,
                 name=name,
-                geometry_type=str(geom.get("type") or "Unknown"),
+                geometry_type=geometry_type,
                 feature_count=count if isinstance(count, int) and count >= 0 else None,
                 assign_srs=assign,
             )
@@ -303,6 +401,36 @@ def name_layers(plans: list[LayerPlan], filename: str) -> None:
 def promote_to_multi(geometry_type: str) -> bool:
     """PROMOTE_TO_MULTI for lines and polygons (contract), not for points."""
     return "point" not in geometry_type.lower()
+
+
+def generic_geometry(geometry_type: str) -> bool:
+    """A type that names no family (``Unknown (any)``, ``Geometry``): a CSV's WKT column."""
+    return re.search(r"point|line|polygon", geometry_type, re.I) is None
+
+
+# GeometryType() values -> the multi type of their family.
+_NARROW = {
+    "POINT": "MultiPoint",
+    "MULTIPOINT": "MultiPoint",
+    "LINESTRING": "MultiLineString",
+    "MULTILINESTRING": "MultiLineString",
+    "POLYGON": "MultiPolygon",
+    "MULTIPOLYGON": "MultiPolygon",
+}
+
+
+def narrowed_type(found: Iterable[str]) -> str | None:
+    """The column type for the geometry types a generic column holds, or None (mixed).
+
+    Points stay ``Point`` unless some are multi; lines and polygons become multi,
+    as ``PROMOTE_TO_MULTI`` makes them for other files.
+    """
+    found = {t.upper() for t in found}
+    kinds = {_NARROW.get(t) for t in found}
+    if len(kinds) != 1 or None in kinds:
+        return None
+    (multi,) = kinds
+    return "Point" if found == {"POINT"} else multi
 
 
 # --- Re-ingest (D-117) ------------------------------------------------------------------
@@ -518,12 +646,20 @@ def column_changes(
 # --- Tool arguments ---------------------------------------------------------------------
 
 
+def open_option_args(driver: str) -> list[str]:
+    """``-oo`` input open options for the driver (CSV only)."""
+    if driver != "CSV":
+        return []
+    return [arg for option in CSV_OPEN_OPTIONS for arg in ("-oo", option)]
+
+
 def ogrinfo_args(source: str, driver: str, config: dict[str, str]) -> list[str]:
     return [
         "ogrinfo",
         *gdal.config_args(config),
         "-if",
         driver,
+        *open_option_args(driver),
         "-ro",
         "-json",
         "-so",
@@ -550,6 +686,7 @@ def ogr2ogr_args(
         "YES",
         "-if",
         plan.driver,
+        *open_option_args(plan.driver),
         "-f",
         "PostgreSQL",
         pg,
@@ -576,7 +713,11 @@ def ogr2ogr_args(
         "65536",
         "-progress",
     ]
-    if promote_to_multi(plan.geometry_type):
+    if plan.driver == "KML":
+        args += ["-dim", "XY"]  # KML altitudes are dropped (D-119)
+    # A CSV's WKT column has no type until loaded; it is narrowed afterwards.
+    narrow_later = plan.driver == "CSV" and generic_geometry(plan.geometry_type)
+    if promote_to_multi(plan.geometry_type) and not narrow_later:
         args += ["-nlt", "PROMOTE_TO_MULTI"]
     if plan.assign_srs:
         args += ["-a_srs", plan.assign_srs]
@@ -845,6 +986,7 @@ class _Ingest:
                     "reset": misfit.reset,
                     "style_warnings": warnings,
                     "rebuild_job_id": rebuild_job_id,
+                    **skipped_result([plan]),
                 }
                 self.job.complete(conn, result, layer_id)
         except psycopg.Error as e:
@@ -944,12 +1086,47 @@ class _Ingest:
     def _gdal_config(self, key: str) -> dict[str, str]:
         return gdal.hardened_read_config(self.deps.storage, self.deps.storage.vsis3_path(key))
 
+    def _csv_srs(self) -> str | None:
+        """The coordinate system chosen for a CSV upload, as ``auth:code`` (or WKT)."""
+        srid = self.payload.source_srid
+        if srid is None:
+            return None
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT auth_name, auth_srid, srtext FROM spatial_ref_sys WHERE srid = %s",
+                (srid,),
+            ).fetchone()
+        if row is None:
+            raise IngestError(f"PostGIS does not know the coordinate system with SRID {srid}.")
+        if row["auth_name"] and row["auth_srid"] is not None:
+            return f"{row['auth_name']}:{row['auth_srid']}"
+        if row["srtext"]:
+            return str(row["srtext"])
+        raise IngestError(f"PostGIS has no definition for the coordinate system with SRID {srid}.")
+
     def _probe(self, key: str) -> list[LayerPlan]:
         driver = input_driver(self.filename)
         remote = self.deps.storage.vsis3_path(key)
         config = self._gdal_config(key)
         env = gdal.tool_environment(config, base=self.deps.environ)
-        if driver == "ESRI Shapefile":
+        csv_srs = None
+        if driver == "CSV":
+            csv_srs = self._csv_srs()
+        elif self.payload.source_srid is not None:
+            log.info(
+                "job %s: source_srid %s ignored for %s (not a CSV file)",
+                self.job_id,
+                self.payload.source_srid,
+                self.filename,
+            )
+        if PurePosixPath(self.filename.lower()).suffix == ".kmz":
+            members = list_zip(self.deps.storage, key)
+            document = kmz_document([m.filename for m in members])
+            size = next(m.file_size for m in members if m.filename == document)
+            if size > MAX_UNZIPPED_BYTES:
+                raise IngestError(f"The KMZ file expands to more than {APP_NAME} accepts.")
+            sources = [f"/vsizip/{remote}/{document}"]
+        elif driver == "ESRI Shapefile":
             members = list_zip(self.deps.storage, key)
             shapefiles = zip_shapefiles([m.filename for m in members])
             if not shapefiles:
@@ -987,7 +1164,9 @@ class _Ingest:
                 info = json.loads(result.stdout)
             except ValueError as e:
                 raise IngestError(f"The file could not be read as {FORMAT_NAMES[driver]}.") from e
-            plans += plan_layers(info, source=source, driver=driver)
+            plans += plan_layers(
+                info, source=source, driver=driver, filename=self.filename, csv_srs=csv_srs
+            )
         if not plans:
             raise IngestError("The file has no tables with geometry.")
         name_layers(plans, self.filename)
@@ -1044,6 +1223,8 @@ class _Ingest:
                     should_stop=lambda: self.should_stop() or not self.job.heartbeat(),
                 )
             except gdal.ToolFailed as e:
+                if _NOT_UTF8.search(e.result.stderr):
+                    raise IngestError(NOT_UTF8) from e
                 message = gdal_message(e.result.stderr, self.filename)
                 if "spatial_ref_sys" in e.result.stderr:
                     message = "its coordinate reference system is not known to PostGIS"
@@ -1053,10 +1234,55 @@ class _Ingest:
             except gdal.ToolCancelled as e:
                 raise Stopped from e
             with self.db.connect(load=True) as conn:
+                if plan.driver == "CSV":
+                    self._drop_rows_without_geometry(conn, plan)
+                    if generic_geometry(plan.geometry_type):
+                        self._narrow_geometry(conn, plan)
                 conn.execute(sql.SQL("ANALYZE {}").format(sql.Identifier(self.schema, plan.table)))
             done += weight
             self.job.progress(PROBE_DONE + (LOAD_DONE - PROBE_DONE) * done / total)
             self.check_stop()
+
+    def _drop_rows_without_geometry(self, conn: psycopg.Connection, plan: LayerPlan) -> None:
+        """CSV rows without coordinates are skipped and counted (D-119)."""
+        table = sql.Identifier(self.schema, plan.table)
+        plan.skipped = conn.execute(
+            sql.SQL("DELETE FROM {} WHERE geom IS NULL").format(table)
+        ).rowcount
+        if conn.execute(sql.SQL("SELECT 1 FROM {} LIMIT 1").format(table)).fetchone() is None:
+            raise IngestError(CSV_NO_ROWS)
+        if plan.skipped:
+            log.info(
+                "job %s: skipped %d rows without coordinates in %s",
+                self.job_id,
+                plan.skipped,
+                plan.table,
+            )
+
+    def _narrow_geometry(self, conn: psycopg.Connection, plan: LayerPlan) -> None:
+        """Give a CSV's WKT column the one type its rows have, so the layer is not mixed."""
+        table = sql.Identifier(self.schema, plan.table)
+        found = [
+            r["t"]
+            for r in conn.execute(
+                sql.SQL("SELECT DISTINCT GeometryType(geom) AS t FROM {}").format(table)
+            ).fetchall()
+        ]
+        target = narrowed_type(found)
+        if target is None:
+            return
+        srid = conn.execute(
+            "SELECT postgis_typmod_srid(a.atttypmod) AS srid FROM pg_attribute a "
+            "WHERE a.attrelid = to_regclass(%s) AND a.attname = 'geom'",
+            (table.as_string(conn),),
+        ).fetchone()["srid"]
+        using = sql.SQL("geom") if target == "Point" else sql.SQL("ST_Multi(geom)")
+        conn.execute(
+            sql.SQL("ALTER TABLE {} ALTER COLUMN geom TYPE geometry({}, {}) USING {}").format(
+                table, sql.SQL(target), sql.Literal(int(srid)), using
+            )
+        )
+        plan.geometry_type = target
 
     def _gdal_config_for(self, plan: LayerPlan) -> dict[str, str]:
         return gdal.hardened_read_config(self.deps.storage, _vsis3_object(plan.source))
@@ -1090,7 +1316,8 @@ class _Ingest:
                 ).rowcount
                 if updated == 0:
                     raise IngestError("The upload changed while it was being loaded.")
-                result = {"layer_ids": layer_ids, "tables": tables}
+                result: dict[str, Any] = {"layer_ids": layer_ids, "tables": tables}
+                result.update(skipped_result(plans))
                 self.job.complete(conn, result, layer_ids[0])
         except psycopg.Error as e:
             diag = getattr(e, "diag", None)
@@ -1149,12 +1376,22 @@ class _Ingest:
         return {"status": "stopped"}
 
 
+def skipped_result(plans: list[LayerPlan]) -> dict[str, int]:
+    """``skipped_features`` for a CSV upload (D-119); nothing for other files."""
+    if not any(p.driver == "CSV" for p in plans):
+        return {}
+    return {"skipped_features": sum(p.skipped for p in plans)}
+
+
+_ZIP_MEMBER = re.compile(r"\.(?:zip|kmz)/", re.I)
+
+
 def _vsis3_object(source: str) -> str:
-    """The ``/vsis3/`` object behind a GDAL path (the zip itself for ``/vsizip/``)."""
+    """The ``/vsis3/`` object behind a GDAL path (the zip or KMZ itself for ``/vsizip/``)."""
     if source.startswith("/vsizip/"):
         inner = source.removeprefix("/vsizip/")
-        index = inner.lower().find(".zip/")
-        return inner[: index + 4] if index >= 0 else inner
+        match = _ZIP_MEMBER.search(inner)
+        return inner[: match.end() - 1] if match else inner
     return source
 
 
