@@ -1,6 +1,6 @@
 """cleanup: delete superseded builds, expired exports, orphaned files and retired tables.
 
-Decisions D-052, D-081, D-100 and D-117.
+Decisions D-052, D-081, D-100, D-117 and D-123.
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -29,6 +29,12 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    dropped (``DROP TABLE IF EXISTS``, quoted identifiers), then the row is
    deleted, in one short transaction per table. Rows naming another schema
    are left alone.
+6. **Orphaned thumbnails** (D-123): objects named ``thumbnails/<id>`` that
+   no ``karta.layers.thumbnail_id`` or ``karta.maps.thumbnail_id`` points
+   at, once their last-modified time is older than the grace period. A new
+   thumbnail always gets a new key, so the one it replaced becomes such an
+   orphan. A storage error on one object is logged and counted
+   (``thumbnail_errors``), and the run goes on.
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
@@ -67,6 +73,7 @@ JOB_TYPE = "cleanup"
 EXECUTION_TIMEOUT = timedelta(minutes=30)
 BUILDS_PREFIX = "builds/"
 EXPORTS_PREFIX = "exports/"
+THUMBNAILS_PREFIX = "thumbnails/"
 
 CRON_ENV = "KARTA_CLEANUP_CRON"
 DEFAULT_CRON = "0 * * * *"
@@ -82,6 +89,7 @@ _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _BUILD_KEY = re.compile(rf"^{re.escape(BUILDS_PREFIX)}({_UUID})/({_UUID})\.(?:pmtiles|tif)$")
 _EXPORT_KEY = re.compile(rf"^{re.escape(EXPORTS_PREFIX)}({_UUID})/[^/]+$")
+_THUMBNAIL_KEY = re.compile(rf"^{re.escape(THUMBNAILS_PREFIX)}({_UUID})$")
 
 INSERT_JOB_SQL = """
 INSERT INTO karta.jobs (id, type, status, payload, hatchet_run_id, started_at)
@@ -123,6 +131,12 @@ ORDER BY e.expires_at
 """  # noqa: S608 (fixed text, no input)
 DELETE_EXPORT_SQL = f"DELETE FROM karta.exports e WHERE e.id = %s AND {_EXPORT_GONE}"  # noqa: S608
 KNOWN_EXPORTS_SQL = "SELECT id FROM karta.exports WHERE id = ANY(%s::uuid[])"
+# Thumbnails a layer or a map points at (D-123).
+KNOWN_THUMBNAILS_SQL = """
+SELECT thumbnail_id AS id FROM karta.layers WHERE thumbnail_id = ANY(%(ids)s::uuid[])
+UNION
+SELECT thumbnail_id AS id FROM karta.maps WHERE thumbnail_id = ANY(%(ids)s::uuid[])
+"""
 # Retired tables (D-117): past the grace period, in the data schema, unused.
 _TABLE_UNUSED = """
 NOT EXISTS (
@@ -225,6 +239,12 @@ def parse_export_key(key: str) -> uuid.UUID | None:
     return uuid.UUID(match.group(1)) if match else None
 
 
+def parse_thumbnail_key(key: str) -> uuid.UUID | None:
+    """``thumbnails/<thumbnail id>`` -> the thumbnail id, else None."""
+    match = _THUMBNAIL_KEY.match(key)
+    return uuid.UUID(match.group(1)) if match else None
+
+
 def parse_build_key(key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
     """``builds/<layer id>/<build id>.pmtiles`` (or ``.tif``) -> (layer id, build id), else None."""
     match = _BUILD_KEY.match(key)
@@ -256,26 +276,31 @@ def cleanup(
     keep_going: Callable[[], bool] = lambda: True,
     only_layers: Sequence[uuid.UUID | str] | None = None,
     only_exports: Sequence[uuid.UUID | str] | None = None,
+    only_thumbnails: Sequence[uuid.UUID | str] | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, Any]:
     """Delete superseded builds, expired exports and orphaned files; returns the counts.
 
-    ``only_layers`` limits the build steps to some layers and ``only_exports``
-    the export steps to some exports; given either, the other kind is limited
-    to what it names (nothing when absent). Retired tables follow
+    ``only_layers`` limits the build steps to some layers, ``only_exports``
+    the export steps to some exports and ``only_thumbnails`` the thumbnail
+    step to some thumbnail ids; given any of them, the other kinds are limited
+    to what they name (nothing when absent). Retired tables follow
     ``only_layers`` (their ``layer_id``). Tests use them so they never touch
     files they did not make. ``keep_going`` is asked before each item; when it
     says no, the run stops with ``complete: False``.
     """
-    scoped = only_layers is not None or only_exports is not None
+    scoped = any(o is not None for o in (only_layers, only_exports, only_thumbnails))
     layers = [str(i) for i in only_layers or []] if scoped else None
     exports = [str(i) for i in only_exports or []] if scoped else None
+    thumbnails = [str(i) for i in only_thumbnails or []] if scoped else None
     counts = {
         "deleted_builds": 0,
         "deleted_orphans": 0,
         "deleted_exports": 0,
         "deleted_export_orphans": 0,
         "dropped_tables": 0,
+        "deleted_thumbnails": 0,
+        "thumbnail_errors": 0,
         "bytes": 0,
     }
 
@@ -348,7 +373,79 @@ def cleanup(
         return {**counts, "complete": False}
     if not _drop_retired_tables(db, counts, layers, keep_going, grace):
         return {**counts, "complete": False}
+    if not cleanup_thumbnails(db, storage, counts, thumbnails, keep_going, now() - grace):
+        return {**counts, "complete": False}
     return {**counts, "complete": True}
+
+
+def _known_thumbnails(db: Database, ids: list[str]) -> set[str]:
+    with db.connect() as conn:
+        rows = conn.execute(KNOWN_THUMBNAILS_SQL, {"ids": ids}).fetchall()
+    return {str(r["id"]) for r in rows}
+
+
+def cleanup_thumbnails(
+    db: Database,
+    storage: Storage,
+    counts: dict[str, int],
+    only: list[str] | None,
+    keep_going: Callable[[], bool],
+    cutoff: datetime,
+) -> bool:
+    """Step 6: thumbnails no layer or map points at (D-123). False when stopped.
+
+    ``only`` limits the step to those thumbnail ids (None: all). A storage
+    error, listing or deleting, is logged and counted in ``thumbnail_errors``;
+    it does not fail the run.
+    """
+    if only == []:
+        return True
+    wanted = set(only) if only is not None else None
+    for batch in _batches(_listed(storage, THUMBNAILS_PREFIX, counts), 500):
+        if not keep_going():
+            return False
+        candidates: dict[str, Any] = {}
+        for obj in batch:
+            thumbnail_id = parse_thumbnail_key(obj.key)
+            if thumbnail_id is None:
+                log.warning("cleanup: ignoring %s, not a thumbnail name", obj.key)
+                continue
+            if wanted is not None and str(thumbnail_id) not in wanted:
+                continue
+            if obj.last_modified <= cutoff:
+                candidates[str(thumbnail_id)] = obj
+        if not candidates:
+            continue
+        known = _known_thumbnails(db, list(candidates))
+        for thumbnail_id, obj in candidates.items():
+            if thumbnail_id in known:
+                continue
+            if not keep_going():
+                return False
+            # Checked again just before: an upload points its row at a new
+            # object at once, so one this old is not about to be used, but be sure.
+            if _known_thumbnails(db, [thumbnail_id]):
+                continue
+            try:
+                storage.delete(obj.key)
+            except Exception:
+                counts["thumbnail_errors"] += 1
+                log.warning("cleanup: could not delete thumbnail %s", obj.key, exc_info=True)
+                continue
+            counts["deleted_thumbnails"] += 1
+            counts["bytes"] += obj.size
+            log.info("cleanup: deleted orphaned thumbnail %s", obj.key)
+    return True
+
+
+def _listed(storage: Storage, prefix: str, counts: dict[str, int]) -> Iterable[Any]:
+    """``storage.list(prefix)``; a listing error is logged and counted, and ends the list."""
+    try:
+        yield from storage.list(prefix)
+    except Exception:
+        # The rest waits for the next run.
+        counts["thumbnail_errors"] += 1
+        log.warning("cleanup: could not list %s", prefix, exc_info=True)
 
 
 def _drop_retired_tables(
@@ -469,11 +566,12 @@ def run(
     stop: Callable[[], bool] = lambda: False,
     only_layers: Sequence[uuid.UUID | str] | None = None,
     only_exports: Sequence[uuid.UUID | str] | None = None,
+    only_thumbnails: Sequence[uuid.UUID | str] | None = None,
 ) -> dict[str, Any]:
     """The ``cleanup`` task: records its own job row, then cleans up.
 
-    ``grace`` overrides the setting (tests use it, with ``only_layers`` and
-    ``only_exports``).
+    ``grace`` overrides the setting (tests use it, with ``only_layers``,
+    ``only_exports`` and ``only_thumbnails``).
     """
     db = db or Database.from_env()
     storage = storage or Storage.from_env()
@@ -496,6 +594,7 @@ def run(
             keep_going=lambda: not stop() and job.heartbeat(),
             only_layers=only_layers,
             only_exports=only_exports,
+            only_thumbnails=only_thumbnails,
         )
         result = {k: v for k, v in outcome.items() if k != "complete"}
         if not outcome["complete"]:
@@ -514,13 +613,16 @@ def run(
         raise CleanupError("internal error") from e
     log.info(
         "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "
-        "%d orphaned export files (%d bytes) and %d retired tables",
+        "%d orphaned export files, %d orphaned thumbnails (%d bytes, %d storage errors) "
+        "and %d retired tables",
         job_id,
         result["deleted_builds"],
         result["deleted_orphans"],
         result["deleted_exports"],
         result["deleted_export_orphans"],
+        result["deleted_thumbnails"],
         result["bytes"],
+        result["thumbnail_errors"],
         result["dropped_tables"],
     )
     return {"job_id": str(job_id), **result}
@@ -557,9 +659,11 @@ __all__ = [
     "check_settings",
     "cleanup",
     "cleanup_crons",
+    "cleanup_thumbnails",
     "parse_build_key",
     "parse_duration",
     "parse_export_key",
+    "parse_thumbnail_key",
     "register",
     "run",
 ]
