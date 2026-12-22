@@ -65,6 +65,32 @@ const PublishBody = z.strictObject({
   wholeLayerRead: z.array(z.uuid()).max(1000).optional(),
 });
 
+/** Refresh (D-051, D-132): the body may be empty. */
+const RefreshBody = z.strictObject({ allowDroppedColumns: z.boolean().optional() });
+
+/** What a refresh changed in the layer's columns (D-132); null for rasters. */
+const RefreshedColumnsSchema = z
+  .strictObject({
+    added: z.array(z.string()),
+    removed: z.array(z.string()),
+    retyped: z.array(z.string()),
+    geometryTypeChanged: z.boolean(),
+    sridChanged: z.boolean(),
+    removedPermissions: z.array(
+      z.strictObject({
+        id: z.uuid(),
+        roleId: z.uuid(),
+        roleName: z.string(),
+        action: z.string(),
+      }),
+    ),
+    reset: z.array(z.string()),
+    styleWarnings: z.array(
+      z.strictObject({ styleId: z.uuid(), styleName: z.string(), columns: z.array(z.string()) }),
+    ),
+  })
+  .nullable();
+
 /** Reprocess of a raster layer (D-103): the settings, checked against its inspection. */
 const ReprocessBody = z.strictObject({ settings: RasterSettings });
 
@@ -362,10 +388,24 @@ export function layerRoutes(
     return c.body(null, 204);
   });
 
-  // The refresh action (D-051): bumps the revision so clients and caches refetch.
+  // The refresh action (D-051): bumps the revision so clients and caches refetch,
+  // and captures a table's columns again (D-132).
   routes.post("/layers/:id/refresh", async (c) => {
-    const layer = await registry.refresh(c.req.param("id"), c.var.user.id);
-    return c.json({ layer: await presentChanged(present, layer, c.var.user) });
+    const text = await c.req.text();
+    let raw: unknown = {};
+    if (text.trim() !== "") {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        raw = undefined;
+      }
+    }
+    const body = RefreshBody.safeParse(raw);
+    if (!body.success) {
+      return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
+    }
+    const { layer, columns } = await registry.refresh(c.req.param("id"), c.var.user.id, body.data);
+    return c.json({ layer: await presentChanged(present, layer, c.var.user), columns });
   });
 
   // The tile cache (D-075, D-076). Admins only, reads included: the guard
@@ -641,6 +681,10 @@ const LayerPermissionSchema = named(
       description: "The role may also edit the layer's features, within the same row rule (D-125).",
     }),
     rowFilterText: z.string().nullable().meta({ description: "The rule in plain words." }),
+    ruleFits: z.boolean().meta({
+      description:
+        "False when the row rule no longer fits the layer's columns (D-132): the role is denied the layer until the rule is fixed or a refresh removes it.",
+    }),
     createdAt: Timestamp,
     updatedAt: Timestamp,
   }),
@@ -893,11 +937,36 @@ export const layerDocs: RouteDoc[] = [
     operationId: "refreshLayer",
     tag: "Layers",
     summary: "Refresh a layer",
-    description: `Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after editing the data outside ${APP_NAME}. A cached layer's old tiles are purged by a job.`,
+    description: `Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside ${APP_NAME}. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.`,
+    bodyOptional: true,
     auth: "admin",
     params: LAYER_ID,
-    responses: { 200: { description: "The layer, with its new revision.", schema: LayerBody } },
-    errors: [layerNotFound],
+    body: RefreshBody,
+    responses: {
+      200: {
+        description: "The layer, with its new revision, and what changed in its columns.",
+        schema: z.strictObject({ layer: LayerSchema, columns: RefreshedColumnsSchema }),
+      },
+    },
+    errors: [
+      layerNotFound,
+      {
+        status: 409,
+        code: "columns_no_longer_fit",
+        when: "A row rule, the feature-id column or the time attribute uses a column the table no longer has. With `allowDroppedColumns`, those permissions are deleted and the settings reset (fail closed).",
+      },
+      {
+        status: 409,
+        code: "geometry_family_changed",
+        when: "The geometry column now holds another family (point, line, polygon).",
+      },
+      {
+        status: 409,
+        code: "source_unreadable",
+        when: "The table or its geometry column is gone, or Karta's read access was revoked.",
+      },
+      { status: 409, code: "not_refreshable", when: "The layer is a remote layer." },
+    ],
   },
   {
     method: "get",

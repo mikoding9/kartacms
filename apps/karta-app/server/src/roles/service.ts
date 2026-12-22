@@ -9,6 +9,7 @@ import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { liveAttributesFor, ruleFits } from "../permissions/fit.js";
 import { pgError } from "../registry/layers.js";
 
 export const MAX_ROLE_NAME = 60;
@@ -40,6 +41,12 @@ export interface PermissionJson {
   /** The role may also edit the layer's features, within the same row rule (D-125). */
   write: boolean;
   rowFilterText: string | null;
+  /**
+   * False when the row rule no longer validates against the layer's columns,
+   * for example after a column was dropped (D-132). The tile path then denies
+   * the role the layer (fail closed); a refresh can remove the rule.
+   */
+  ruleFits: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -209,15 +216,16 @@ export function createRoleService(db: Db): RoleService {
         .orderBy(asc(schema.layers.title), asc(schema.layers.id));
       const exported = new Set(rows.filter((r) => r.action === "export").map((r) => r.layerId));
       const written = new Set(rows.filter((r) => r.action === "write").map((r) => r.layerId));
-      return rows
-        .filter((r) => r.action === "read")
-        .map((r) => ({
-          ...r,
-          rowFilter: (r.rowFilter ?? null) as RowRule | null,
-          export: exported.has(r.layerId),
-          write: written.has(r.layerId),
-          rowFilterText: rowFilterText(r.rowFilter),
-        }));
+      const reads = rows.filter((r) => r.action === "read");
+      const live = await liveAttributesFor(db, reads);
+      return reads.map((r) => ({
+        ...r,
+        rowFilter: (r.rowFilter ?? null) as RowRule | null,
+        export: exported.has(r.layerId),
+        write: written.has(r.layerId),
+        rowFilterText: rowFilterText(r.rowFilter),
+        ruleFits: ruleFits(r.rowFilter, live.get(r.layerId)),
+      }));
     },
   };
 }

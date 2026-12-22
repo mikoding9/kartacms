@@ -14,6 +14,16 @@ import {
   jobToJson,
 } from "../jobs/service.js";
 import { dropRowRules, type RowRuleDrop } from "../permissions/drop.js";
+import {
+  type ColumnAttribute,
+  checkFit,
+  columnChanges,
+  hasMisfit,
+  misfitMessage,
+  misfitReset,
+  type StyleWarning,
+  styleWarnings,
+} from "./columns.js";
 import { RegistryError, type RegistryStatus } from "./errors.js";
 import { listSourceTables, type SourceTable } from "./introspect.js";
 import { jobSettings, type RasterSettingsInput, rasterSettingsProblems } from "./raster.js";
@@ -165,6 +175,31 @@ export function isCacheable(layer: Pick<Layer, "kind" | "sourceType">): boolean 
   );
 }
 
+export interface RefreshOptions {
+  /** Delete the row rules that no longer fit, and reset the feature-id column and time attribute. */
+  allowDroppedColumns?: boolean | undefined;
+}
+
+/** What a refresh changed in the layer's description of its table (D-132). */
+export interface RefreshedColumns {
+  added: string[];
+  removed: string[];
+  /** Columns whose type changed. */
+  retyped: string[];
+  geometryTypeChanged: boolean;
+  sridChanged: boolean;
+  removedPermissions: { id: string; roleId: string; roleName: string; action: string }[];
+  /** `feature_id_column`, `time_attribute`: settings reset to none. */
+  reset: string[];
+  styleWarnings: StyleWarning[];
+}
+
+export interface RefreshResult {
+  layer: Layer;
+  /** Null for layers without a table: rasters. */
+  columns: RefreshedColumns | null;
+}
+
 /** Highest zoom kartaCMS serves; matches the WebMercatorQuad matrices it declares. */
 export const MAX_ZOOM = 24;
 
@@ -177,7 +212,13 @@ export interface LayerRegistry {
   update(id: string, changes: LayerUpdate, userId?: string | null): Promise<Layer>;
   /** userId: who asked, recorded on the drop job of an upload layer. */
   remove(id: string, userId?: string | null): Promise<void>;
-  refresh(id: string, userId?: string | null): Promise<Layer>;
+  /**
+   * The refresh action (D-051). A vector layer read from a table also captures
+   * its columns, geometry type, SRID and extent again (D-132): refused when a
+   * row rule, the feature-id column or the time attribute no longer fits,
+   * unless `allowDroppedColumns` removes them (fail closed).
+   */
+  refresh(id: string, userId?: string | null, options?: RefreshOptions): Promise<RefreshResult>;
   cacheStats(id: string): Promise<LayerCacheStats>;
   /**
    * Starts a purge of all of the layer's cached tiles, in any mode. Returns
@@ -321,6 +362,116 @@ const REGISTRY_STATUS: Record<string, RegistryStatus> = {
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Reads the layer's table again through karta.describe_source, the one
+ * description of a table (D-117), and checks what depends on the old columns
+ * (D-132). Deletes the permissions that no longer fit only when allowed; the
+ * caller writes the returned values in the same transaction.
+ */
+async function describeAgain(
+  tx: DbOrTx,
+  layer: Layer,
+  options: RefreshOptions,
+): Promise<{ change: RefreshedColumns; values: Partial<typeof schema.layers.$inferInsert> }> {
+  let described: {
+    geometry_type: string;
+    srid: number;
+    attributes: ColumnAttribute[] | null;
+    extent: number[] | null;
+  };
+  let families: { old: string; new: string };
+  try {
+    const result = await tx.execute<typeof described>(sql`
+      select geometry_type, srid, attributes, extent
+      from karta.describe_source(${layer.sourceSchema}, ${layer.sourceTable}, ${layer.geometryColumn})
+    `);
+    const row = result.rows[0];
+    if (!row) throw new Error("karta.describe_source returned no row.");
+    described = row;
+    const fam = await tx.execute<{ old: string; new: string }>(
+      sql`select karta.style_family(${layer.geometryType}) as old, karta.style_family(${row.geometry_type}) as new`,
+    );
+    families = fam.rows[0] ?? { old: "", new: "" };
+  } catch (e) {
+    const pg = pgError(e);
+    if (pg?.code === REGISTRY_SQLSTATE) {
+      // The table is gone, its geometry column is gone, or the grant was revoked.
+      throw new RegistryError(
+        409,
+        "source_unreadable",
+        `${APP_NAME} can no longer read ${layer.sourceSchema}.${layer.sourceTable}: ${pg.message} ` +
+          "The database owner grants access (USAGE on the schema, SELECT on the table).",
+      );
+    }
+    throw e;
+  }
+  if (families.old !== families.new) {
+    throw new RegistryError(
+      409,
+      "geometry_family_changed",
+      `The column ${layer.geometryColumn} now holds ${described.geometry_type} geometries; this layer draws ` +
+        `${layer.geometryType}. Its styles would no longer draw it: register the table again as a new layer.`,
+    );
+  }
+  const attributes = described.attributes ?? [];
+  const rules = await tx
+    .select({
+      id: schema.permissions.id,
+      roleId: schema.permissions.roleId,
+      roleName: schema.roles.name,
+      action: schema.permissions.action,
+      rowFilter: schema.permissions.rowFilter,
+    })
+    .from(schema.permissions)
+    .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
+    .where(
+      and(
+        eq(schema.permissions.layerId, layer.id),
+        sql`${schema.permissions.rowFilter} is not null`,
+      ),
+    )
+    .orderBy(schema.permissions.createdAt, schema.permissions.id);
+  const misfit = checkFit(layer, rules, attributes);
+  if (hasMisfit(misfit) && !options.allowDroppedColumns) {
+    throw new ApiError(409, "columns_no_longer_fit", misfitMessage(misfit), {
+      missing: misfit.missing,
+      permissions: misfit.permissions,
+      featureIdColumn: misfit.featureIdColumn,
+      timeAttribute: misfit.timeAttribute,
+    });
+  }
+  // Fail closed (D-055, D-117): the role loses the access, it is not widened.
+  for (const permission of misfit.permissions) {
+    await tx.delete(schema.permissions).where(eq(schema.permissions.id, permission.id));
+    await notifyCatalog(tx, { entity: "permission", id: permission.id, action: "delete" });
+  }
+  const styles = await tx
+    .select({ id: schema.styles.id, name: schema.styles.name, spec: schema.styles.spec })
+    .from(schema.styles)
+    .where(eq(schema.styles.layerId, layer.id))
+    .orderBy(schema.styles.createdAt, schema.styles.id);
+  const changes = columnChanges((layer.attributes ?? []) as ColumnAttribute[], attributes);
+  return {
+    change: {
+      ...changes,
+      geometryTypeChanged: described.geometry_type !== layer.geometryType,
+      sridChanged: described.srid !== layer.srid,
+      removedPermissions: misfit.permissions,
+      reset: misfitReset(misfit),
+      styleWarnings: styleWarnings(styles, attributes),
+    },
+    values: {
+      attributes,
+      geometryType: described.geometry_type,
+      srid: described.srid,
+      extent: described.extent,
+      ...(misfit.featureIdColumn ? { featureIdColumn: null } : {}),
+      ...(misfit.timeAttribute ? { timeAttribute: null } : {}),
+      updatedAt: new Date(),
+    },
+  };
+}
 
 /**
  * Records a tile-cache purge of the layer in the caller's transaction,
@@ -647,13 +798,34 @@ export function createLayerRegistry(
       await options.jobs.enqueue(job);
     },
 
-    async refresh(id, userId = null) {
-      await get(id);
+    async refresh(id, userId = null, refreshOptions = {}) {
+      const before = await get(id);
+      if (before.sourceType === "remote") {
+        throw new RegistryError(
+          409,
+          "not_refreshable",
+          "A remote layer's data is not in Karta: there is nothing to refresh.",
+        );
+      }
+      const described = before.kind === "vector";
       // The refresh action (D-051): a new revision, so every cache key changes.
-      const { layer, purge } = await db.transaction(async (tx) => {
+      const { layer, purge, columns } = await db.transaction(async (tx) => {
+        let columns: RefreshedColumns | null = null;
+        let set: Partial<typeof schema.layers.$inferInsert> = {};
+        if (described) {
+          const [current] = await tx
+            .select()
+            .from(schema.layers)
+            .where(eq(schema.layers.id, id))
+            .for("update");
+          if (!current) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+          const { change, values } = await describeAgain(tx, current, refreshOptions);
+          columns = change;
+          set = values;
+        }
         const [layer] = await tx
           .update(schema.layers)
-          .set({ revision: sql`${schema.layers.revision} + 1` })
+          .set({ ...set, revision: sql`${schema.layers.revision} + 1` })
           .where(eq(schema.layers.id, id))
           .returning();
         if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
@@ -663,10 +835,10 @@ export function createLayerRegistry(
           layer.mode === "cached"
             ? await recordPurge(tx, options.jobs, id, "stale", userId)
             : undefined;
-        return { layer, purge };
+        return { layer, purge, columns };
       });
       if (purge?.created) await options.jobs.enqueue(purge.job);
-      return layer;
+      return { layer, columns };
     },
 
     async cacheStats(id) {

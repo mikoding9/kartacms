@@ -247,7 +247,7 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
 
   it("bumps the revision on refresh, and never puts it in the cache", async () => {
     const layer = (await registry.list()).find((l) => l.slug === "parks");
-    const refreshed = await registry.refresh(layer?.id ?? "");
+    const { layer: refreshed } = await registry.refresh(layer?.id ?? "");
     expect(refreshed.revision).toBe(2);
   });
 
@@ -414,7 +414,9 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     );
     const refreshed = await api(`/layers/${id}/refresh`, "POST");
     expectDocumented("refreshLayer", 200, refreshed.body);
-    expect(refreshed.body).toEqual((await api(`/layers/${id}`)).body);
+    const { columns, ...refreshedLayer } = refreshed.body as { columns: unknown };
+    expect(refreshedLayer).toEqual((await api(`/layers/${id}`)).body);
+    expect(columns).toMatchObject({ added: [], removed: [] });
 
     const emptied = await api(`/layers/${id}/cache`, "DELETE");
     expect(emptied.status).toBe(202);

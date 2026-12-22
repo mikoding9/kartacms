@@ -20,6 +20,7 @@ import { canExport } from "../exports/access.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { type PermissionJson, rowFilterText } from "../roles/service.js";
 import { type LayerAccess, layerAccess, roleAccess } from "../tiles/access.js";
+import { liveAttributesFor, ruleFits } from "./fit.js";
 
 /** Why a row rule cannot be added to the layer now; null when it can. */
 export type RowRuleBlock = "not_live" | "public" | "build_active" | "not_vector";
@@ -159,15 +160,16 @@ export function createPermissionService(
       new Set(rows.filter((r) => r.action === action).map((r) => `${r.roleId}/${r.layerId}`));
     const exported = marked("export");
     const written = marked("write");
-    return rows
-      .filter((r) => r.action === "read")
-      .map((r) => ({
-        ...r,
-        rowFilter: (r.rowFilter ?? null) as RowRule | null,
-        export: exported.has(`${r.roleId}/${r.layerId}`),
-        write: written.has(`${r.roleId}/${r.layerId}`),
-        rowFilterText: rowFilterText(r.rowFilter),
-      }));
+    const reads = rows.filter((r) => r.action === "read");
+    const live = await liveAttributesFor(tx, reads);
+    return reads.map((r) => ({
+      ...r,
+      rowFilter: (r.rowFilter ?? null) as RowRule | null,
+      export: exported.has(`${r.roleId}/${r.layerId}`),
+      write: written.has(`${r.roleId}/${r.layerId}`),
+      rowFilterText: rowFilterText(r.rowFilter),
+      ruleFits: ruleFits(r.rowFilter, live.get(r.layerId)),
+    }));
   }
 
   async function lockedLayer(tx: DbOrTx, id: string) {
