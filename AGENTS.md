@@ -14,7 +14,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 ## Stack
 
 - **Database access and migrations**: Drizzle and drizzle-kit (D-039). Tile SQL is hand-written and runs through Drizzle's raw SQL. What drizzle-kit cannot generate (the unlogged tile cache, roles and grants, extensions) goes in hand-written SQL files in the same migration sequence.
-- **Auth**: better-auth with its Drizzle adapter, self-hosted (D-045).
+- **Auth**: better-auth with its Drizzle adapter, self-hosted (D-045), with optional sign-in through one OpenID Connect provider from the environment (D-137).
 - **Object storage**: s3mini in `karta-app`, obstore in `karta-worker`, not the AWS SDKs (D-056). Each sits behind one small storage module, and nothing else imports the library directly. In the worker, GDAL reads datasets itself through `/vsis3/`, configured from the same storage settings.
 - **Admin SPA**: React, Tailwind CSS, Base UI, react-icons, Zustand, SWR, wouter and MapLibre GL JS (D-041). Base UI is the library at base-ui.com, installed as `@base-ui/react`; it is **not** the npm package `baseui` (Uber's Base Web). The SPA root element has `isolation: isolate`, as Base UI requires for its popups.
 
@@ -78,7 +78,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 
 ## Out of scope for version 1
 
-Writing to registered user tables (editing covers only the tables Karta owns in `karta_data`, D-125), serving WMS or WMTS, server-rendered map images, tiles in grids other than Web Mercator, multi-tenancy, a Helm chart, OAuth/OIDC login, SLD import and export.
+Writing to registered user tables (editing covers only the tables Karta owns in `karta_data`, D-125), serving WMS or WMTS, server-rendered map images, tiles in grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. Sign-in with one OpenID Connect provider is in (D-137); other OAuth providers and a settings UI for them are not.
 
 ## Licence
 

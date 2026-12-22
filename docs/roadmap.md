@@ -204,6 +204,15 @@ People with the `write` permission fix and maintain the data of upload layers in
 5. Permissions: "Can edit" per role; Edit history on Layer detail.
 6. The prod smoke test edits an attribute and reads it back from the feature and the tile.
 
+## Milestone 22d: single sign-on with OpenID Connect
+
+An operator can let people sign in with the organisation's accounts (D-137).
+
+1. `KARTA_OIDC_*` settings; better-auth's generic OAuth plugin with PKCE and verified ID tokens; existing users linked by verified email.
+2. Optional accounts just in time with a non-admin default role, and optional groups-to-roles mapping re-read at each sign-in.
+3. The sign-in page offers "Sign in with <provider>" beside the password form, and explains a refusal.
+4. An integration test signs in through a stand-in provider: linking, refusal, just-in-time accounts and role mapping.
+
 ## Milestone 22c: viewer search, measure and PNG
 
 Readers find features and places, measure, and save the view (D-134 to D-136).

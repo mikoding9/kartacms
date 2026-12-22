@@ -75,7 +75,7 @@ Out of version 1:
 - Geometry editing in the browser (maybe after), and writing to user tables
 - Serving WMS and WMTS, and server-rendered map images. Clients that need WMS can run GeoServer or QGIS Server on the same database.
 - Tiles in grids other than Web Mercator
-- Multi-tenancy, a Helm chart, OAuth/OIDC login, SLD import and export
+- Multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is supported (D-137); several providers or social logins are not.
 
 ## Projections
 

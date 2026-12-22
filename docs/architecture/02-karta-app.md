@@ -399,7 +399,7 @@ better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside
 - Install seeds two roles into an empty table: Admin (`is_admin`) and Editor.
 - kartaCMS signs tile tokens itself: HS256 JWTs with audience `karta-tiles`, carrying user, role, an admin flag, an optional list of layer ids and, for a map token, the map id. A map token is never an admin token. better-auth's JWT plugin keeps its keys in the database, which the tile path must not read.
 - The token-signing secret (`KARTA_TILE_TOKEN_SECRET`) is one env value shared by all replicas. A second, previous value (`KARTA_TILE_TOKEN_PREVIOUS_SECRET`) is accepted for verification only, so the secret can be rotated without invalidating live tokens. Lifetime: `KARTA_TILE_TOKEN_TTL_SECONDS`, 300 by default.
-- OAuth/OIDC login comes after version 1, as another way to obtain a session.
+- Sign-in through one OpenID Connect provider (D-137) is another way to obtain the same session; see Single sign-on below.
 - Session cookies set the `Secure` flag only when the public app URL is HTTPS.
 
 ## Diagram: components
