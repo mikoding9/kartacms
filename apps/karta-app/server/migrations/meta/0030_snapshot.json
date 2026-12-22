@@ -113,12 +113,8 @@
           "tableFrom": "accounts",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -272,12 +268,8 @@
           "tableFrom": "api_keys",
           "tableTo": "maps",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "map_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["map_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -286,12 +278,8 @@
           "tableFrom": "api_keys",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -579,12 +567,8 @@
           "tableFrom": "builds",
           "tableTo": "layers",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -593,12 +577,8 @@
           "tableFrom": "builds",
           "tableTo": "jobs",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["job_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -784,12 +764,8 @@
           "tableFrom": "exports",
           "tableTo": "layers",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -798,12 +774,8 @@
           "tableFrom": "exports",
           "tableTo": "jobs",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["job_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -812,12 +784,8 @@
           "tableFrom": "exports",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["requested_by"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -934,12 +902,8 @@
           "tableFrom": "feature_edits",
           "tableTo": "layers",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -948,12 +912,8 @@
           "tableFrom": "feature_edits",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1058,12 +1018,8 @@
           "tableFrom": "fonts",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "uploaded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["uploaded_by"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1147,12 +1103,8 @@
           "tableFrom": "icons",
           "tableTo": "sprite_sets",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "sprite_set_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["sprite_set_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1289,12 +1241,8 @@
           "tableFrom": "invitations",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1303,12 +1251,8 @@
           "tableFrom": "invitations",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1480,12 +1424,8 @@
           "tableFrom": "jobs",
           "tableTo": "layers",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1494,12 +1434,8 @@
           "tableFrom": "jobs",
           "tableTo": "uploads",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "upload_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["upload_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1508,12 +1444,8 @@
           "tableFrom": "jobs",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1792,12 +1724,8 @@
           "tableFrom": "layers",
           "tableTo": "uploads",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "upload_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["upload_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -1806,12 +1734,8 @@
           "tableFrom": "layers",
           "tableTo": "builds",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "current_build_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["current_build_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1820,12 +1744,8 @@
           "tableFrom": "layers",
           "tableTo": "styles",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "default_style_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["default_style_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1951,12 +1871,8 @@
           "tableFrom": "map_layers",
           "tableTo": "maps",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "map_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["map_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1965,12 +1881,8 @@
           "tableFrom": "map_layers",
           "tableTo": "layers",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1979,12 +1891,8 @@
           "tableFrom": "map_layers",
           "tableTo": "styles",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "style_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["style_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -1992,10 +1900,7 @@
       "compositePrimaryKeys": {
         "map_layers_map_id_layer_id_pk": {
           "name": "map_layers_map_id_layer_id_pk",
-          "columns": [
-            "map_id",
-            "layer_id"
-          ]
+          "columns": ["map_id", "layer_id"]
         }
       },
       "uniqueConstraints": {},
@@ -2067,12 +1972,8 @@
           "tableFrom": "map_roles",
           "tableTo": "maps",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "map_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["map_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2081,12 +1982,8 @@
           "tableFrom": "map_roles",
           "tableTo": "roles",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "role_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["role_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2095,12 +1992,8 @@
           "tableFrom": "map_roles",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -2108,10 +2001,7 @@
       "compositePrimaryKeys": {
         "map_roles_map_id_role_id_pk": {
           "name": "map_roles_map_id_role_id_pk",
-          "columns": [
-            "map_id",
-            "role_id"
-          ]
+          "columns": ["map_id", "role_id"]
         }
       },
       "uniqueConstraints": {},
@@ -2245,12 +2135,8 @@
           "tableFrom": "maps",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         },
@@ -2259,12 +2145,8 @@
           "tableFrom": "maps",
           "tableTo": "basemaps",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "basemap_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["basemap_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -2376,12 +2258,8 @@
           "tableFrom": "permissions",
           "tableTo": "roles",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "role_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["role_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -2390,12 +2268,8 @@
           "tableFrom": "permissions",
           "tableTo": "layers",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2497,12 +2371,8 @@
           "tableFrom": "remote_sources",
           "tableTo": "layers",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2559,10 +2429,7 @@
       "compositePrimaryKeys": {
         "retired_tables_schema_name_table_name_pk": {
           "name": "retired_tables_schema_name_table_name_pk",
-          "columns": [
-            "schema_name",
-            "table_name"
-          ]
+          "columns": ["schema_name", "table_name"]
         }
       },
       "uniqueConstraints": {},
@@ -2727,12 +2594,8 @@
           "tableFrom": "sessions",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2921,12 +2784,8 @@
           "tableFrom": "styles",
           "tableTo": "layers",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3057,12 +2916,8 @@
           "tableFrom": "uploads",
           "tableTo": "users",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "uploaded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["uploaded_by"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -3176,12 +3031,8 @@
           "tableFrom": "users",
           "tableTo": "roles",
           "schemaTo": "karta",
-          "columnsFrom": [
-            "role_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["role_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3265,157 +3116,87 @@
     "karta.api_key_kind": {
       "name": "api_key_kind",
       "schema": "karta",
-      "values": [
-        "map",
-        "personal"
-      ]
+      "values": ["map", "personal"]
     },
     "karta.basemap_type": {
       "name": "basemap_type",
       "schema": "karta",
-      "values": [
-        "vector_style",
-        "raster_tiles"
-      ]
+      "values": ["vector_style", "raster_tiles"]
     },
     "karta.build_format": {
       "name": "build_format",
       "schema": "karta",
-      "values": [
-        "pmtiles",
-        "cog"
-      ]
+      "values": ["pmtiles", "cog"]
     },
     "karta.export_format": {
       "name": "export_format",
       "schema": "karta",
-      "values": [
-        "gpkg",
-        "geojson",
-        "csv",
-        "shapefile",
-        "flatgeobuf",
-        "kml"
-      ]
+      "values": ["gpkg", "geojson", "csv", "shapefile", "flatgeobuf", "kml"]
     },
     "karta.feature_edit_action": {
       "name": "feature_edit_action",
       "schema": "karta",
-      "values": [
-        "insert",
-        "update",
-        "delete"
-      ]
+      "values": ["insert", "update", "delete"]
     },
     "karta.font_status": {
       "name": "font_status",
       "schema": "karta",
-      "values": [
-        "pending",
-        "ready",
-        "failed"
-      ]
+      "values": ["pending", "ready", "failed"]
     },
     "karta.invitation_kind": {
       "name": "invitation_kind",
       "schema": "karta",
-      "values": [
-        "invite",
-        "reset"
-      ]
+      "values": ["invite", "reset"]
     },
     "karta.job_status": {
       "name": "job_status",
       "schema": "karta",
-      "values": [
-        "queued",
-        "running",
-        "succeeded",
-        "failed",
-        "cancelled"
-      ]
+      "values": ["queued", "running", "succeeded", "failed", "cancelled"]
     },
     "karta.layer_kind": {
       "name": "layer_kind",
       "schema": "karta",
-      "values": [
-        "vector",
-        "raster"
-      ]
+      "values": ["vector", "raster"]
     },
     "karta.layer_mode": {
       "name": "layer_mode",
       "schema": "karta",
-      "values": [
-        "live",
-        "cached",
-        "published"
-      ]
+      "values": ["live", "cached", "published"]
     },
     "karta.layer_source_type": {
       "name": "layer_source_type",
       "schema": "karta",
-      "values": [
-        "postgis_table",
-        "upload",
-        "remote"
-      ]
+      "values": ["postgis_table", "upload", "remote"]
     },
     "karta.permission_action": {
       "name": "permission_action",
       "schema": "karta",
-      "values": [
-        "read",
-        "export",
-        "write"
-      ]
+      "values": ["read", "export", "write"]
     },
     "karta.remote_protocol": {
       "name": "remote_protocol",
       "schema": "karta",
-      "values": [
-        "xyz",
-        "wms",
-        "vector_xyz",
-        "tilejson",
-        "pmtiles"
-      ]
+      "values": ["xyz", "wms", "vector_xyz", "tilejson", "pmtiles"]
     },
     "karta.tile_encoding": {
       "name": "tile_encoding",
       "schema": "karta",
-      "values": [
-        "image",
-        "dem"
-      ]
+      "values": ["image", "dem"]
     },
     "karta.upload_status": {
       "name": "upload_status",
       "schema": "karta",
-      "values": [
-        "pending",
-        "uploaded",
-        "processing",
-        "done",
-        "failed",
-        "aborted"
-      ]
+      "values": ["pending", "uploaded", "processing", "done", "failed", "aborted"]
     },
     "karta.user_status": {
       "name": "user_status",
       "schema": "karta",
-      "values": [
-        "active",
-        "disabled"
-      ]
+      "values": ["active", "disabled"]
     },
     "karta.visibility": {
       "name": "visibility",
       "schema": "karta",
-      "values": [
-        "public",
-        "private"
-      ]
+      "values": ["public", "private"]
     }
   },
   "schemas": {
