@@ -427,6 +427,63 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       ).toBe(true);
     });
 
+    it("pages, sorts, filters and searches the list (D-143)", async () => {
+      type Row = {
+        id: string;
+        filename: string;
+        format: string;
+        status: string;
+        layer: { title: string } | null;
+      };
+      const list = async (query: string) => {
+        const res = await api("GET", `/exports?all=true&limit=200&${query}`);
+        expect(res.status, query).toBe(200);
+        const body = await json(res);
+        expectDocumented("listExports", 200, body);
+        return body as { exports: Row[]; total: number };
+      };
+      const everyone = await list("");
+      expect(everyone.total).toBe(everyone.exports.length);
+      expect(everyone.total).toBeGreaterThan(1);
+
+      const first = await json(await api("GET", "/exports?all=true&limit=1&offset=1"));
+      expect(first.exports).toHaveLength(1);
+      expect(first.exports[0].id).toBe(everyone.exports[1]?.id);
+      expect(first.total).toBe(everyone.total);
+
+      const up = (await list("sort=filename")).exports.map((e) => e.filename);
+      const down = (await list("sort=-filename")).exports.map((e) => e.filename);
+      expect(up).toEqual([...up].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)));
+      expect(down).toEqual([...up].reverse());
+
+      const gpkg = await list("format=gpkg");
+      expect(gpkg.total).toBe(everyone.exports.filter((e) => e.format === "gpkg").length);
+      expect(gpkg.exports.every((e) => e.format === "gpkg")).toBe(true);
+
+      const ended = await list("status=cancelled,failed");
+      expect(ended.exports.every((e) => ["cancelled", "failed"].includes(e.status))).toBe(true);
+      expect(ended.total).toBe(
+        everyone.exports.filter((e) => ["cancelled", "failed"].includes(e.status)).length,
+      );
+
+      const title = everyone.exports.find((e) => e.layer)?.layer?.title ?? "";
+      const byTitle = await list(`q=${encodeURIComponent(title.toUpperCase())}`);
+      expect(byTitle.total).toBeGreaterThan(0);
+      expect(
+        byTitle.exports.every(
+          (e) =>
+            e.layer?.title.toLowerCase().includes(title.toLowerCase()) ||
+            e.filename.toLowerCase().includes(title.toLowerCase()),
+        ),
+      ).toBe(true);
+
+      for (const bad of ["format=nope", "all=yes", "sort=layer", "status=done", "page=2"]) {
+        const res = await api("GET", `/exports?${bad}`);
+        expect(res.status, bad).toBe(400);
+        expect((await json(res)).error).toBe("invalid_query");
+      }
+    });
+
     it("hides another user's export", async () => {
       expect(await error(await api("GET", `/exports/${exportId}`, undefined, "val"))).toBe(
         "404 export_not_found",

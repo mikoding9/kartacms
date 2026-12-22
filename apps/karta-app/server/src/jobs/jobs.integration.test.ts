@@ -190,17 +190,61 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     expect(await status()).toEqual({ status: "uploaded", error: null });
   });
 
+  it("pages, sorts and searches the list, with % and _ taken literally (D-143)", async () => {
+    const made = [];
+    for (const [error, minutesAgo, finished] of [
+      ["D143 100% broken", 30, true],
+      ["D143 a_b broken", 20, false],
+      ["D143 axb broken", 10, true],
+    ] as const) {
+      const job = await jobs.start({ type: "noop", payload: {} });
+      await testDb.query(
+        "karta_owner",
+        `update karta.jobs set status = 'failed', error = $2,
+           created_at = now() - make_interval(mins => $3),
+           finished_at = case when $4 then now() - make_interval(mins => $3) end
+         where id = $1`,
+        [job.id, error, minutesAgo, finished],
+      );
+      made.push(job.id);
+    }
+    const [oldest, middle, newest] = made;
+    const ids = async (filter: Parameters<JobService["list"]>[0]) => {
+      const page = await jobs.list(filter);
+      return { ids: page.jobs.map((job) => job.id), total: page.total };
+    };
+    expect(await ids({ q: "d143" })).toEqual({ ids: [newest, middle, oldest], total: 3 });
+    expect(await ids({ q: "d143", sort: { field: "created", descending: false } })).toEqual({
+      ids: [oldest, middle, newest],
+      total: 3,
+    });
+    expect(await ids({ q: "d143", limit: 1, offset: 1 })).toEqual({ ids: [middle], total: 3 });
+    expect(await ids({ q: "100%" })).toEqual({ ids: [oldest], total: 1 });
+    expect(await ids({ q: "a_b" })).toEqual({ ids: [middle], total: 1 });
+    // Unfinished jobs go last in both directions.
+    for (const descending of [true, false]) {
+      const { ids: order } = await ids({ q: "d143", sort: { field: "finished", descending } });
+      expect(order.at(-1)).toBe(middle);
+    }
+    expect(await ids({ q: "d143", status: ["queued", "running"] })).toEqual({ ids: [], total: 0 });
+    expect((await ids({ q: "d143", status: ["failed"], type: ["noop"] })).total).toBe(3);
+  });
+
   it("lists newest first with filters and a limit, and answers 404 for unknown ids", async () => {
     const a = await jobs.start({ type: "noop", payload: {} });
     const b = await jobs.start({ type: "drop_uploaded_table", payload: { table: "t_0000" } });
-    const all = await jobs.list();
+    const all = (await jobs.list()).jobs;
     expect(all[0]?.id).toBe(b.id);
     expect(all[1]?.id).toBe(a.id);
-    expect((await jobs.list({ type: "drop_uploaded_table" })).map((j) => j.id)).toEqual([b.id]);
-    const succeeded = await jobs.list({ status: "succeeded" });
+    const dropped = await jobs.list({ type: ["drop_uploaded_table"] });
+    expect(dropped.jobs.map((j) => j.id)).toEqual([b.id]);
+    expect(dropped.total).toBe(1);
+    const succeeded = (await jobs.list({ status: ["succeeded"] })).jobs;
     expect(succeeded.length).toBeGreaterThan(0);
     expect(succeeded.every((j) => j.status === "succeeded")).toBe(true);
-    expect(await jobs.list({ limit: 1 })).toHaveLength(1);
+    const first = await jobs.list({ limit: 1 });
+    expect(first.jobs).toHaveLength(1);
+    expect(first.total).toBeGreaterThan(1);
     expect((await jobs.get(a.id)).id).toBe(a.id);
     expect(await apiError(jobs.get("nope"))).toBe("404 job_not_found");
     expect(await apiError(jobs.get("00000000-0000-4000-8000-000000000000"))).toBe(

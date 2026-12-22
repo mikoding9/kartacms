@@ -118,7 +118,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     const detail = await uploads.get(upload.id);
     expect(detail.jobs.map((j) => j.id)).toEqual([done.job.id]);
     expect(detail.layers).toEqual([]);
-    expect((await uploads.list())[0]?.id).toBe(upload.id);
+    expect((await uploads.list()).uploads[0]?.id).toBe(upload.id);
   });
 
   it("uses multipart above 64 MiB: signs parts, checks them, completes", async () => {
@@ -170,6 +170,35 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     expect(await row(id)).toMatchObject({ status: "failed", multipart_upload_id: null });
     expect(storage.objects.size).toBe(0);
     expect(queue.enqueued).toEqual([]);
+  });
+
+  it("pages, sorts and searches uploads by filename, % and _ literal (D-143)", async () => {
+    const made: string[] = [];
+    for (const [filename, size] of [
+      ["d143_b.geojson", 300],
+      ["d143-a.geojson", 100],
+      ["d143%c.geojson", 200],
+    ] as const) {
+      const created = await uploads.create({ filename, size, contentType: "" }, null);
+      made.push(created.upload.id);
+    }
+    const [underscore, dash, percent] = made;
+    const ids = async (filter: Parameters<UploadService["list"]>[0]) => {
+      const page = await uploads.list(filter);
+      return { ids: page.uploads.map((u) => u.id), total: page.total };
+    };
+    expect(await ids({ q: "D143", sort: { field: "size", descending: false } })).toEqual({
+      ids: [dash, percent, underscore],
+      total: 3,
+    });
+    expect(await ids({ q: "d143", sort: { field: "size", descending: true }, limit: 2 })).toEqual({
+      ids: [underscore, percent],
+      total: 3,
+    });
+    expect(await ids({ q: "d143_" })).toEqual({ ids: [underscore], total: 1 });
+    expect(await ids({ q: "d143%" })).toEqual({ ids: [percent], total: 1 });
+    expect((await ids({ q: "d143", status: ["pending"] })).total).toBe(3);
+    expect((await ids({ q: "d143", status: ["done", "failed"] })).total).toBe(0);
   });
 
   it("aborts single and multipart uploads", async () => {
@@ -254,7 +283,9 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       [layerId],
     );
     expect(styles.rows[0].n).toBe(0);
-    const [job] = await jobs.list({ type: "drop_uploaded_table" });
+    const {
+      jobs: [job],
+    } = await jobs.list({ type: ["drop_uploaded_table"] });
     expect(job).toMatchObject({ status: "queued", uploadId: upload.id, hatchetRunId: "run-1" });
     expect(queue.enqueued).toEqual([
       {

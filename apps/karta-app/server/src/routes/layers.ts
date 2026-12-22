@@ -25,6 +25,68 @@ import { RasterSettings } from "../registry/raster.js";
 import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
 import { JobSchema } from "./jobs.js";
+import {
+  anyOf,
+  contains,
+  Limit,
+  Offset,
+  pageOf,
+  parseListQuery,
+  Search,
+  sortParam,
+  Total,
+} from "./list-query.js";
+
+/** What `GET /api/layers` sorts by (D-143). */
+const LAYER_SORTS = ["title", "updated", "created", "kind", "mode"] as const;
+
+const LayerListQuery = z.strictObject({
+  kind: anyOf(["vector", "raster"], "layers of this kind").optional(),
+  mode: anyOf(["live", "cached", "published"], "layers in this mode").optional(),
+  visibility: anyOf(["private", "public"], "layers with this visibility").optional(),
+  source: anyOf(["postgis_table", "upload", "remote"], "layers from this source").optional(),
+  q: Search("the title, slug or keywords").optional(),
+  sort: sortParam(LAYER_SORTS, "title").optional(),
+  limit: Limit.optional().meta({
+    description: "Rows per page, 1 to 200. Without it, every layer that matches.",
+  }),
+  offset: Offset.optional(),
+});
+type LayerListFilter = z.output<typeof LayerListQuery>;
+
+/** Filters, sorts and pages the layers the caller reads, in memory (D-143). */
+function listLayers(layers: LayerView[], filter: LayerListFilter) {
+  const q = filter.q;
+  const matches = layers.filter(
+    (layer) =>
+      (!filter.kind || filter.kind.includes(layer.kind)) &&
+      (!filter.mode || filter.mode.includes(layer.mode)) &&
+      (!filter.visibility || filter.visibility.includes(layer.visibility)) &&
+      (!filter.source || filter.source.includes(layer.sourceType)) &&
+      (!q ||
+        contains(layer.title, q) ||
+        contains(layer.slug, q) ||
+        layer.keywords.some((keyword) => contains(keyword, q))),
+  );
+  const sort = filter.sort ?? { field: "title", descending: false };
+  const time = (value: Date | string) => new Date(value).getTime();
+  const key = (layer: LayerView): string | number =>
+    sort.field === "title"
+      ? layer.title.toLocaleLowerCase()
+      : sort.field === "updated"
+        ? time(layer.updatedAt)
+        : sort.field === "created"
+          ? time(layer.createdAt)
+          : layer[sort.field];
+  const sign = sort.descending ? -1 : 1;
+  const sorted = matches.toSorted((a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    const byKey = ka < kb ? -1 : ka > kb ? 1 : 0;
+    return sign * (byKey || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  });
+  return { layers: pageOf(sorted, filter.offset ?? 0, filter.limit), total: matches.length };
+}
 
 const RegisterBody = z.strictObject({
   schema: z.string().min(1),
@@ -305,9 +367,12 @@ export function layerRoutes(
   // PostGIS tables the app's role can read, with what registration needs to know.
   routes.get("/sources/postgis", async (c) => c.json({ tables: await registry.listSources() }));
 
-  routes.get("/layers", async (c) =>
-    c.json({ layers: await present.many(await registry.list(), c.var.user) }),
-  );
+  routes.get("/layers", async (c) => {
+    const parsed = parseListQuery(c, LayerListQuery);
+    if ("response" in parsed) return parsed.response;
+    const readable = await present.many(await registry.list(), c.var.user);
+    return c.json(listLayers(readable, parsed.data));
+  });
 
   routes.post("/layers", async (c) => {
     const body = RegisterBody.safeParse(await c.req.json().catch(() => undefined));
@@ -781,12 +846,13 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "List layers",
     description:
-      "Newest first. An admin sees every layer; any other user only the layers their role can read (D-085).",
+      "An admin sees every layer; any other user only the layers their role can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.",
     auth: "user",
+    query: LayerListQuery,
     responses: {
       200: {
-        description: "The layers.",
-        schema: z.strictObject({ layers: z.array(LayerSchema) }),
+        description: "The layers (one page with `limit`), and how many match.",
+        schema: z.strictObject({ layers: z.array(LayerSchema), total: Total }),
       },
     },
   },

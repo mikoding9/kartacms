@@ -1238,3 +1238,16 @@ Reason: admins had 14 sidebar items in five sections. Grouping related pages and
 
 Reason: inline notices pushed the page around and lingered after they mattered; a centred spinner says nothing about what is coming. The corner the content rarely reaches was empty, and the brand comes from the same paintings.
 
+## Decisions from the table pass
+
+<a id="d-143"></a>
+**D-143. Lists in the admin panel are one `DataTable` on TanStack Table: sortable, searchable, filterable and paged, with the view in the URL. Lists that grow (jobs, uploads, exports, layers) page, sort and filter on the server.**
+- **Library:** `@tanstack/react-table` (headless, about 15 KB gzipped, no dependencies). It holds sorting, filters, paging and column visibility; the kit (`web/src/ui/DataTable.tsx`) draws the table with the theme and Base UI controls.
+- **What a table has:** sortable headers, a search box, per-column filters (Selects), a footer with "1–50 of 1,234", page buttons and a page size (25, 50, 100), a column menu kept per browser, a sticky header, the loading skeleton, the empty state, and "No matches" with "Clear filters". Sorting, search, filters and the page are in the URL (`?q=&sort=&page=&size=` and each filter), so links and Back keep the view. Polled lists keep their page while refreshing.
+- **Server mode** for jobs, uploads, exports and layers; **client mode** (the same table, sorted and paged in the browser) for users, roles, API keys, basemaps, fonts and icons, which stay small.
+- **List queries** (the catalogue's names, D-122): `limit` (1 to 200, default 50), `offset` (0 to 100 000), `sort` (one allowed field, `-` in front for descending; ties broken by id), `q` (1 to 200 characters, case-insensitive substring, `%` and `_` taken literally), and the list's filters, each one value or several separated by commas. The answer adds `total`, the rows that match before paging. Anything else is `400 invalid_query`.
+- **Jobs** lose the cap of the 50 newest: every job can be reached. **Layers** without `limit` still answer every layer the caller reads, as the pickers need; the list is filtered by permission first, then filtered, sorted and paged in memory (the catalog of layers stays small).
+- **Not yet:** selecting rows for bulk actions, the Data tab (its columns come from the layer and it already pages on the server), CSV download of a list.
+
+Reason: jobs past the 50th were unreachable, and the other lists returned everything, unsorted except by date, each table built by hand with its own markup.
+

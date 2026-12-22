@@ -162,6 +162,13 @@
       "when": 1797931189764,
       "tag": "0022_map_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797965529252,
+      "tag": "0023_list_queries",
+      "breakpoints": true
     }
   ]
 }

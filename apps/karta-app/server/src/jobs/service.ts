@@ -11,10 +11,11 @@ import type {
   VectorIngestJob,
   VectorTileBuildJob,
 } from "@karta/job-types";
-import { and, desc, eq, inArray, notInArray, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import type { JobQueue } from "./queue.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
@@ -62,13 +63,30 @@ export interface NewJob<T extends JobType = JobType> {
   createdBy?: string | null | undefined;
 }
 
+/** What `GET /api/jobs` sorts by (D-143). */
+export const JOB_SORTS = ["created", "started", "finished", "type", "status"] as const;
+export type JobSort = (typeof JOB_SORTS)[number];
+
 export interface JobFilter {
-  status?: JobStatus | undefined;
-  type?: string | undefined;
+  /** Any of these statuses. */
+  status?: readonly JobStatus[] | undefined;
+  /** Any of these types. */
+  type?: readonly string[] | undefined;
   /** Include maintenance jobs (D-076). An explicit `type` returns its jobs regardless. */
   maintenance?: boolean | undefined;
+  /** Text in the type or the error message, ignoring case. */
+  q?: string | undefined;
+  /** Newest first by default; ties go by id. */
+  sort?: Sort<JobSort> | undefined;
   /** 1 to 200; 50 by default. */
   limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+/** A page of jobs and how many match before paging. */
+export interface JobPage {
+  jobs: JobRow[];
+  total: number;
 }
 
 /** The job as the API returns it: no payload, no Hatchet run id. */
@@ -116,7 +134,7 @@ export interface JobService {
   enqueue(job: JobRow): Promise<JobRow>;
   /** record + commit + enqueue. */
   start<T extends JobType>(job: NewJob<T>): Promise<JobRow>;
-  list(filter?: JobFilter): Promise<JobRow[]>;
+  list(filter?: JobFilter): Promise<JobPage>;
   get(id: string): Promise<JobRow>;
   /** failed/cancelled → queued, then a new run (contract: job_not_retryable otherwise). */
   retry(id: string): Promise<JobRow>;
@@ -204,17 +222,44 @@ export function createJobService(
 
     async list(filter = {}) {
       const where: SQL[] = [];
-      if (filter.status) where.push(eq(schema.jobs.status, filter.status));
-      if (filter.type) where.push(eq(schema.jobs.type, filter.type));
+      if (filter.status?.length) where.push(inArray(schema.jobs.status, [...filter.status]));
+      if (filter.type?.length) where.push(inArray(schema.jobs.type, [...filter.type]));
       else if (!filter.maintenance) {
         where.push(notInArray(schema.jobs.type, [...MAINTENANCE_JOB_TYPES]));
       }
-      return db
-        .select()
-        .from(schema.jobs)
-        .where(where.length ? and(...where) : undefined)
-        .orderBy(desc(schema.jobs.createdAt), desc(schema.jobs.id))
-        .limit(Math.min(Math.max(filter.limit ?? 50, 1), 200));
+      if (filter.q) {
+        const pattern = containsPattern(filter.q);
+        const match = or(
+          sql`${schema.jobs.type}::text ilike ${pattern}`,
+          sql`${schema.jobs.error} ilike ${pattern}`,
+        );
+        if (match) where.push(match);
+      }
+      const condition = where.length ? and(...where) : undefined;
+      const sort = filter.sort ?? { field: "created", descending: true };
+      const column = {
+        created: schema.jobs.createdAt,
+        started: schema.jobs.startedAt,
+        finished: schema.jobs.finishedAt,
+        type: schema.jobs.type,
+        status: schema.jobs.status,
+      }[sort.field];
+      // Unstarted and unfinished jobs go last either way.
+      const direction = sort.descending ? sql`desc nulls last` : sql`asc nulls last`;
+      const [rows, [counted]] = await Promise.all([
+        db
+          .select()
+          .from(schema.jobs)
+          .where(condition)
+          .orderBy(
+            sql`${column} ${direction}`,
+            sort.descending ? desc(schema.jobs.id) : schema.jobs.id,
+          )
+          .limit(Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), 200))
+          .offset(Math.max(filter.offset ?? 0, 0)),
+        db.select({ total: count() }).from(schema.jobs).where(condition),
+      ]);
+      return { jobs: rows, total: counted?.total ?? 0 };
     },
 
     get,

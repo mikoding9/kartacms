@@ -346,6 +346,19 @@ Every error on `/api` and `/pub` is JSON, `{error, message, …details}`. `error
 - A map's owner is `owner: {id, name} | null`.
 - `/ogc` follows the OGC standards instead.
 
+### List queries (D-143)
+
+Four admin lists page, sort and filter on the server. Common parameters: `limit` 1 to 200 (default 50), `offset` 0 to 100 000, `sort` (a field below, `-field` for descending, ties by id), `q` (1 to 200 characters, case-insensitive substring, `%` and `_` literal). A filter takes one value or several, comma-separated. The answer keeps its list key and adds `total` (matches before paging). Unknown parameters or values: `400 invalid_query`.
+
+| Endpoint | `q` matches | Filters | `sort` fields (default) |
+|---|---|---|---|
+| `GET /api/jobs` (admins) | type, error message | `status`, `type`, `maintenance` (D-076) | `created`, `started`, `finished`, `type`, `status` (`-created`) |
+| `GET /api/uploads` (admins) | filename | `status` | `created`, `filename`, `size`, `status` (`-created`) |
+| `GET /api/exports` | filename, layer title | `status` (the job's), `format`, `all` (admins) | `created`, `filename`, `size`, `expires`, `format` (`-created`) |
+| `GET /api/layers` | title, slug, keywords | `kind`, `mode`, `visibility`, `source` | `title`, `updated`, `created`, `kind`, `mode` (`title`) |
+
+`GET /api/layers` pages only when `limit` is given; without it, it answers every layer the caller reads, filtered and sorted. Its rows are filtered by permission first (D-085), then in memory.
+
 ## Route groups and the service behind each
 
 | Routes | Service | What the service does |
