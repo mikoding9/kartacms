@@ -216,7 +216,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **`/docs/api`**, readable without signing in, outside the panel's layout. It shows the three OpenAPI documents with Scalar (`@scalar/api-reference-react`): Admin API, OGC API and Public delivery, switchable, with the choice kept in the URL.
 - **Nothing external**: Scalar's hosted proxy, CDN fonts and telemetry are off. The page is a lazily loaded chunk, so the panel's own bundle does not grow.
 - **Try it**: calls to `/api` use the session. For `/ogc` and `/pub`, a signed-in user can fetch a tile token with one button; signed out, public data needs no token.
-- **Theme**: the panel's light colours and fonts; no dark mode yet, as in the panel.
+- **Theme**: the panel's colours and fonts, light or dark with the panel (D-115).
 - The sidebar links to it as **API reference**.
 
 
@@ -226,3 +226,4 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **No user block**: the name, email and role are on the Account page, not in the sidebar.
 - **Collapse**: from the `md` width up, a button beside the logo (or Ctrl+B / ⌘B, ignored while typing) shrinks the sidebar to icons, with each label as a tooltip and still as the link's accessible name. The choice is kept in the browser. The map editor keeps its own choice, collapsed by default to give the map room.
 - **Narrow screens**: below `md`, a top bar with a menu button opens the sidebar as a drawer, which closes after following a link.
+- **Theme** (D-115): a button above Sign out cycles System, Light and Dark; the Account page has the same choice under Appearance. Kept per browser. The public viewer stays light.

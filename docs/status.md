@@ -73,7 +73,8 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A map with an active map key is edited only by admins; an export is downloadable only under the access rule it was made with; callers under a row rule get no whole-table counts or extents; row-rule validation never throws; an unreadable layer looks missing when a map is saved.
 
 **Brand** (D-114)
-- The admin panel and the map viewer use the Karta brand: logo, favicon, brand colours through a shared Tailwind theme, and self-hosted Inter and Space Grotesk. Logo files and guidelines are in [`brand/`](brand/README.md). No dark mode.
+- The admin panel and the map viewer use the Karta brand: logo, favicon, brand colours through a shared Tailwind theme, and self-hosted Inter and Space Grotesk. Logo files and guidelines are in [`brand/`](brand/README.md).
+- A dark theme (D-115): System, Light or Dark, chosen per browser on the Account page or from the sidebar. The public viewer stays light.
 
 ## Known limitations and open items
 
