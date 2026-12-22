@@ -1124,3 +1124,16 @@ Reason: a restore that has never run is a hope, not a backup. Replacing the data
 - **The permissions lists** (a layer's and a role's) mark a row rule that no longer fits with `ruleFits: false`. It is checked against the table's live columns in the system catalogs, so it shows before anyone refreshes; this is the admin path, never the tile path (D-044), which already denies such a rule.
 
 Reason: an owner's later column must be reachable without deleting and registering the layer again, which would lose its styles, maps and permissions. The checks are the ones a replace makes, so a change of the table never widens access silently.
+
+## Decisions from the Milestone 22b plan
+
+**D-133. A map can be shared with roles; an admin's share grants the map's layers, an owner's never widens access. Refines [D-071](#d-071), [D-085](#d-085) and [D-113](#d-113).**
+- **What it is:** a row per map and role in `karta.map_roles`, with `grants`: true when an admin made it. Admin roles can't be chosen, because admins read every map. Members of a role see the maps shared with it in their maps list and open them read-only, in the panel and in the viewer at `/m/<slug>` with their session.
+- **Through the map (`?map=`, D-071), for a role it is shared with:** a layer the role has a permission on reads as that permission, so row rules still apply (the reader is a signed-in role, not anonymous). A layer the role has no permission on reads whole when an admin made the share, and not at all when the owner did. A rule that doesn't fit, or a rule on a layer that isn't live, still denies (D-086).
+- **Who shares:** admins, on any map. A non-admin owner, on their own map while they may edit it, and only with roles that can already read every layer on it (409 `role_cannot_read` otherwise). Their share grants nothing, so a later permission change never leaves it wider than the role's own access.
+- **An admin's share that grants layers asks first:** when the role can't read some of the map's layers, the API refuses with 409 `share_grants_layers` naming them, unless the request says `grantLayers: true`. The Share dialog lists them, as Make public does (D-071).
+- **Editing:** a map with a share an admin made is edited by admins only, as a map with an admin's key (D-113): the owner adding a layer would widen what the share grants.
+- **The tile path** reads the shares from the cached map (role id → grants), loaded with the catalog and invalidated by the map's NOTIFY: no database round trip (D-044).
+
+Reason: organisations share maps with teams, not only with everyone or by key. Grants follow who made the share, so a non-admin's sharing never reaches data their colleagues couldn't already read.
+
