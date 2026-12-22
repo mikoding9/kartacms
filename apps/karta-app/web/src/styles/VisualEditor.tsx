@@ -148,9 +148,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section
       aria-labelledby={id}
-      className="space-y-3 rounded-lg border border-gray-200 bg-surface p-4"
+      className="space-y-3 rounded-lg border border-neutral-200 bg-surface p-4"
     >
-      <h3 id={id} className="text-sm font-semibold text-gray-900">
+      <h3 id={id} className="text-sm font-semibold text-neutral-900">
         {title}
       </h3>
       {children}
@@ -175,7 +175,7 @@ function KindOption({
     <label
       className={cx(
         "flex cursor-pointer items-start gap-2 rounded-md border p-2.5",
-        checked ? "border-blue-600 bg-blue-50/50" : "border-gray-200",
+        checked ? "border-primary-600 bg-primary-50/50" : "border-neutral-200",
         disabled && "cursor-not-allowed opacity-60",
       )}
     >
@@ -185,11 +185,11 @@ function KindOption({
         checked={checked}
         disabled={disabled}
         onChange={onSelect}
-        className="mt-0.5 accent-blue-600"
+        className="mt-0.5 accent-primary-600"
       />
       <span>
-        <span className="block text-sm font-medium text-gray-900">{label}</span>
-        <span className="block text-xs text-gray-600">{help}</span>
+        <span className="block text-sm font-medium text-neutral-900">{label}</span>
+        <span className="block text-xs text-neutral-600">{help}</span>
       </span>
     </label>
   );
@@ -382,12 +382,14 @@ function CategorizedEditor({
           </Button>
         )}
       </div>
-      {loading && <Spinner className="size-4 text-gray-500" label="Loading values" />}
+      {loading && <Spinner className="size-4 text-neutral-500" label="Loading values" />}
       {error && <Alert>{error}</Alert>}
       {settings?.attribute && !loading && (
         <>
           {settings.categories.length === 0 ? (
-            <p className="text-sm text-gray-500">No values: every feature gets the other colour.</p>
+            <p className="text-sm text-neutral-500">
+              No values: every feature gets the other colour.
+            </p>
           ) : (
             <ul aria-label="Categories" className="grid gap-3 sm:grid-cols-2">
               {settings.categories.map((category, index) => (
@@ -409,7 +411,7 @@ function CategorizedEditor({
             </ul>
           )}
           {more !== null && more > 0 && (
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-neutral-500">
               {more} more value{more === 1 ? "" : "s"} {more === 1 ? "is" : "are"} drawn in the
               other colour.
             </p>
@@ -514,7 +516,7 @@ function GraduatedEditor({
           }}
         />
       </div>
-      {loading && <Spinner className="size-4 text-gray-500" label="Loading classes" />}
+      {loading && <Spinner className="size-4 text-neutral-500" label="Loading classes" />}
       {error && <Alert>{error}</Alert>}
       {current.attribute && !loading && (
         <ol aria-label="Classes" className="space-y-1 text-sm">
@@ -533,11 +535,11 @@ function GraduatedEditor({
               <li key={text} className="flex items-center gap-2">
                 <span
                   aria-hidden
-                  className="inline-block size-4 rounded border border-gray-300"
+                  className="inline-block size-4 rounded border border-neutral-300"
                   style={{ backgroundColor: color }}
                 />
-                <span className="font-mono text-xs text-gray-500">{color}</span>
-                <span className="text-gray-800">{text}</span>
+                <span className="font-mono text-xs text-neutral-500">{color}</span>
+                <span className="text-neutral-800">{text}</span>
               </li>
             );
           })}
@@ -569,10 +571,10 @@ function LabelEditor({
   const fontOptions = [...new Set([...(label ? [label.font] : []), ...fonts])];
   return (
     <div className="space-y-3">
-      <label className="flex items-center gap-2 text-sm text-gray-800">
+      <label className="flex items-center gap-2 text-sm text-neutral-800">
         <input
           type="checkbox"
-          className="accent-blue-600"
+          className="accent-primary-600"
           checked={label !== null}
           disabled={layer.attributes.length === 0}
           onChange={(event) =>
@@ -586,7 +588,7 @@ function LabelEditor({
         Show labels
       </label>
       {layer.attributes.length === 0 && (
-        <p className="text-xs text-gray-500">The layer has no attributes to label with.</p>
+        <p className="text-xs text-neutral-500">The layer has no attributes to label with.</p>
       )}
       {label && (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -654,7 +656,7 @@ function IconEditor({
 
   if (model.kind !== "simple") {
     return (
-      <p className="text-sm text-gray-500">
+      <p className="text-sm text-neutral-500">
         Icons are for one-colour styles; categories and classes draw circles.
       </p>
     );
@@ -662,10 +664,10 @@ function IconEditor({
 
   return (
     <div className="space-y-3">
-      <label className="flex items-center gap-2 text-sm text-gray-800">
+      <label className="flex items-center gap-2 text-sm text-neutral-800">
         <input
           type="checkbox"
-          className="accent-blue-600"
+          className="accent-primary-600"
           checked={icon !== null}
           onChange={(event) =>
             set({ icon: event.target.checked ? { set: "default", name: "", size: 1 } : null })
@@ -675,7 +677,7 @@ function IconEditor({
       </label>
       {icon && (
         <>
-          {isLoading && <Spinner className="size-4 text-gray-500" label="Loading icons" />}
+          {isLoading && <Spinner className="size-4 text-neutral-500" label="Loading icons" />}
           {error && <Alert>{error.message}</Alert>}
           {data && (
             <div className="grid gap-4 sm:grid-cols-2">
@@ -699,7 +701,7 @@ function IconEditor({
             </div>
           )}
           {chosenSet && chosenSet.icons.length === 0 && (
-            <p className="text-sm text-gray-500">
+            <p className="text-sm text-neutral-500">
               This set has no icons yet. Upload some under Assets › Icons.
             </p>
           )}
@@ -712,8 +714,8 @@ function IconEditor({
                     key={item.id}
                     title={item.name}
                     className={cx(
-                      "flex w-24 cursor-pointer flex-col items-center gap-1 rounded-md border p-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-blue-600",
-                      checked ? "border-blue-600 bg-blue-50/50" : "border-gray-200",
+                      "flex w-24 cursor-pointer flex-col items-center gap-1 rounded-md border p-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-600",
+                      checked ? "border-primary-600 bg-primary-50/50" : "border-neutral-200",
                     )}
                   >
                     <input

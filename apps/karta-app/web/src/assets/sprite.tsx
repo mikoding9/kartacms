@@ -54,7 +54,7 @@ export function SpriteIcon({
         role="img"
         aria-label={`${name} (not in the built sheet yet)`}
         title="Not in the built sheet yet"
-        className="inline-block shrink-0 rounded border border-dashed border-gray-300"
+        className="inline-block shrink-0 rounded border border-dashed border-neutral-300"
         style={{ width: box, height: box }}
       />
     );

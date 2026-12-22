@@ -1,0 +1,57 @@
+/* Karta brand tokens. Source of truth for these values: brand-guidelines.md */
+:root {
+  --karta-soil: #4a2e1f;
+  --karta-clay: #8c4a26;
+  --karta-ochre: #d9a441;
+  --karta-wheat: #e8c98a;
+  --karta-moss: #3f4a2a;
+  --karta-sage: #7c8a4e;
+  --karta-ink: #3b2a20;
+  --karta-stone: #5a4636;
+  --karta-paper: #fbf7ef;
+  --karta-sand: #f1e9da;
+  --karta-line: #e3d8c6;
+  --karta-white: #ffffff;
+
+  --karta-color-primary: var(--karta-moss);
+  --karta-color-on-primary: var(--karta-white);
+  --karta-color-accent: var(--karta-ochre);
+  --karta-color-on-accent: var(--karta-ink);
+  --karta-color-link: var(--karta-moss);
+  --karta-color-text: var(--karta-ink);
+  --karta-color-text-secondary: var(--karta-stone);
+  --karta-color-background: var(--karta-paper);
+  --karta-color-surface: var(--karta-white);
+  --karta-color-border: var(--karta-line);
+  --karta-color-nav-active: var(--karta-clay);
+
+  /* Drawing tools and highlights on a map. Not brand colours: they must stand out on any basemap. */
+  --karta-map-draw: #1463ff;
+  --karta-map-highlight: #ff7a1a;
+
+  --karta-font-heading: "Plus Jakarta Sans", system-ui, sans-serif;
+  --karta-font-body: "Inter", system-ui, sans-serif;
+  --karta-tracking-wordmark: -0.03em;
+  --karta-tracking-heading: -0.02em;
+  --karta-leading-heading: 1.15;
+  --karta-leading-body: 1.5;
+
+  --karta-radius-card: 16px;
+  --karta-radius-inner: 12px;
+  --karta-radius-small: 10px;
+}
+
+/* Dark theme (admin panel). Surfaces are brown-blacks from Soil and Ink. */
+.dark {
+  --karta-color-primary: #a6b276;
+  --karta-color-primary-hover: #bac591;
+  --karta-color-on-primary: var(--karta-ink);
+  --karta-color-link: #b8c68a;
+  --karta-color-nav-active: var(--karta-ochre);
+  --karta-color-text: #f6f0e5;
+  --karta-color-text-secondary: #b3a38e;
+  --karta-color-background: #17120e;
+  --karta-color-sidebar: #1e1813;
+  --karta-color-surface: #271f19;
+  --karta-color-border: #3a2f26;
+}

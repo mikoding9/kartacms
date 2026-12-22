@@ -239,7 +239,7 @@ export function StyleEditor({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="order-2 min-w-0 space-y-4 xl:order-1">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <fieldset className="inline-flex rounded-md border border-gray-300 bg-surface p-0.5">
+          <fieldset className="inline-flex rounded-md border border-neutral-300 bg-surface p-0.5">
             <legend className="sr-only">Editor mode</legend>
             <ModeOption
               mode="visual"
@@ -335,7 +335,7 @@ export function StyleEditor({
       </div>
 
       <div className="order-1 xl:order-2">
-        <div className="h-80 overflow-hidden rounded-lg border border-gray-200 bg-surface xl:sticky xl:top-0 xl:h-[32rem]">
+        <div className="h-80 overflow-hidden rounded-lg border border-neutral-200 bg-surface xl:sticky xl:top-0 xl:h-[32rem]">
           <Suspense
             fallback={
               <div className="flex h-full items-center justify-center">
@@ -360,7 +360,7 @@ export function StyleEditor({
             />
           </Suspense>
         </div>
-        <p className="mt-2 text-xs text-gray-500">
+        <p className="mt-2 text-xs text-neutral-500">
           The preview shows unsaved changes; other clients see the saved style.
         </p>
       </div>
@@ -401,8 +401,8 @@ export function ModeOption({
   return (
     <label
       className={
-        "flex cursor-pointer items-center gap-1.5 rounded px-3 py-1 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-blue-600 " +
-        (checked ? "bg-blue-600 text-white" : "text-gray-700 hover:bg-gray-100")
+        "flex cursor-pointer items-center gap-1.5 rounded px-3 py-1 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary-600 " +
+        (checked ? "bg-primary-600 text-on-primary" : "text-neutral-700 hover:bg-neutral-100")
       }
     >
       <input
@@ -442,7 +442,7 @@ function JsonOnlyNotice({
         </Button>
       )}
       <section aria-label="Style JSON">
-        <pre className="max-h-96 overflow-auto rounded-md border border-gray-200 bg-gray-50 p-3 font-mono text-xs text-gray-800">
+        <pre className="max-h-96 overflow-auto rounded-md border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs text-neutral-800">
           {prettyJson(spec)}
         </pre>
       </section>
@@ -493,10 +493,10 @@ export function JsonEditor({
           <span className="font-mono text-xs">metadata["{EDITOR_KEY}"]</span> are removed.
         </Alert>
       )}
-      <label htmlFor="style-json" className="block text-sm font-medium text-gray-800">
+      <label htmlFor="style-json" className="block text-sm font-medium text-neutral-800">
         Style JSON
       </label>
-      <p id="style-json-help" className="text-xs text-gray-500">
+      <p id="style-json-help" className="text-xs text-neutral-500">
         {help ??
           (ownSourceLayer ? (
             <>
@@ -525,8 +525,8 @@ export function JsonEditor({
         aria-describedby={error ? "style-json-help style-json-error" : "style-json-help"}
         onChange={(event) => onChange(event.target.value)}
         className={
-          "w-full rounded-md border bg-surface px-3 py-2 font-mono text-xs leading-5 text-gray-900 focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 read-only:bg-gray-50 " +
-          (error ? "border-red-500" : "border-gray-300")
+          "w-full rounded-md border bg-surface px-3 py-2 font-mono text-xs leading-5 text-neutral-900 focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 read-only:bg-neutral-50 " +
+          (error ? "border-red-500" : "border-neutral-300")
         }
       />
       {error && (

@@ -31,8 +31,8 @@ const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
 const LINK_BUTTON =
-  "inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white " +
-  "hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600";
+  "inline-flex items-center gap-2 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary " +
+  "hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600";
 
 type TitleAction = { kind: "create" } | { kind: "duplicate" | "rename"; map: MapSummary };
 
@@ -152,24 +152,24 @@ export function MapsHomePage() {
             <li
               key={map.id}
               aria-label={map.title}
-              className="flex flex-col rounded-lg border border-gray-200 bg-surface p-4"
+              className="flex flex-col rounded-lg border border-neutral-200 bg-surface p-4"
             >
               <div className="flex items-start justify-between gap-2">
                 <Link
                   href={`/maps/${map.id}`}
-                  className="min-w-0 text-base font-semibold text-gray-900 hover:text-link-strong hover:underline"
+                  className="min-w-0 text-base font-semibold text-neutral-900 hover:text-link-strong hover:underline"
                 >
                   {map.title}
                 </Link>
                 <SharingBadge map={map} />
               </div>
               {map.description && (
-                <p className="mt-1 line-clamp-2 text-sm text-gray-600">{map.description}</p>
+                <p className="mt-1 line-clamp-2 text-sm text-neutral-600">{map.description}</p>
               )}
-              <dl className="mt-3 space-y-1 text-sm text-gray-600">
+              <dl className="mt-3 space-y-1 text-sm text-neutral-600">
                 <div className="flex items-center gap-1.5">
                   <dt className="sr-only">Layers</dt>
-                  <LuLayers className="size-4 text-gray-400" aria-hidden />
+                  <LuLayers className="size-4 text-neutral-400" aria-hidden />
                   <dd>{map.layerCount === 1 ? "1 layer" : `${map.layerCount} layers`}</dd>
                 </div>
                 <div>
@@ -190,7 +190,7 @@ export function MapsHomePage() {
                 )}
               </dl>
               {(isAdmin || editable) && (
-                <div className="mt-4 flex gap-1 border-t border-gray-100 pt-3">
+                <div className="mt-4 flex gap-1 border-t border-neutral-100 pt-3">
                   {isAdmin && (
                     <Button
                       variant="ghost"

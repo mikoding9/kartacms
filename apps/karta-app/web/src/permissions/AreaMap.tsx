@@ -12,7 +12,7 @@ import {
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
-import { KARTA_BLUE } from "../brand/colors.ts";
+import { MAP_DRAW } from "../brand/colors.ts";
 import { layerStyleUrl } from "../map/basemapChoice.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { currentTileToken, useTileToken } from "../map/tileToken.ts";
@@ -80,13 +80,13 @@ export function AreaMap({ slug, geometry }: { slug: string; geometry: Geometry }
         id: `${SOURCE}-fill`,
         type: "fill",
         source: SOURCE,
-        paint: { "fill-color": KARTA_BLUE, "fill-opacity": 0.15 },
+        paint: { "fill-color": MAP_DRAW, "fill-opacity": 0.15 },
       });
       map.addLayer({
         id: `${SOURCE}-line`,
         type: "line",
         source: SOURCE,
-        paint: { "line-color": KARTA_BLUE, "line-width": 2 },
+        paint: { "line-color": MAP_DRAW, "line-width": 2 },
       });
       setLoaded(true);
     });
@@ -111,12 +111,12 @@ export function AreaMap({ slug, geometry }: { slug: string; geometry: Geometry }
     <div
       role="img"
       aria-label="The area on a map"
-      className="relative h-48 w-full overflow-hidden rounded-md border border-gray-200 bg-gray-100"
+      className="relative h-48 w-full overflow-hidden rounded-md border border-neutral-200 bg-neutral-100"
     >
       <div ref={containerRef} className="absolute inset-0" />
       {!loaded && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <Spinner className="size-5 text-gray-400" />
+          <Spinner className="size-5 text-neutral-400" />
         </div>
       )}
     </div>

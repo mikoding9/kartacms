@@ -91,13 +91,13 @@ export function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+    <main className="flex min-h-screen items-center justify-center bg-neutral-50 p-6">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex justify-center">
           <Logo className="h-11 w-auto" />
         </div>
-        <div className="rounded-lg border border-gray-200 bg-surface p-6 shadow-sm">
-          <h1 className="mb-4 text-base font-semibold text-gray-900">
+        <div className="rounded-lg border border-neutral-200 bg-surface p-6 shadow-sm">
+          <h1 className="mb-4 text-base font-semibold text-neutral-900">
             {forgot && emailEnabled ? "Forgot password" : "Sign in"}
           </h1>
           {forgot && emailEnabled ? (
@@ -116,10 +116,10 @@ export function LoginPage() {
               {sso && (
                 <>
                   <SsoButton name={sso.name} next={next} onError={setError} />
-                  <div className="flex items-center gap-3 text-xs text-gray-500">
-                    <span className="h-px flex-1 bg-gray-200" />
+                  <div className="flex items-center gap-3 text-xs text-neutral-500">
+                    <span className="h-px flex-1 bg-neutral-200" />
                     or with a password
-                    <span className="h-px flex-1 bg-gray-200" />
+                    <span className="h-px flex-1 bg-neutral-200" />
                   </div>
                 </>
               )}
@@ -164,7 +164,7 @@ export function LoginPage() {
             </form>
           )}
         </div>
-        <p className="mt-4 text-center text-xs text-gray-500">
+        <p className="mt-4 text-center text-xs text-neutral-500">
           {emailEnabled
             ? "Accounts are created by an admin."
             : "Accounts are created by an admin. Forgot your password? Ask an admin for a reset link."}
@@ -261,7 +261,7 @@ function ForgotPasswordForm({
 
   return (
     <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-      <p className="text-sm text-gray-600">
+      <p className="text-sm text-neutral-600">
         Enter the email you sign in with. {APP_NAME} emails you a link to set a new password.
       </p>
       {error && <Alert>{error}</Alert>}

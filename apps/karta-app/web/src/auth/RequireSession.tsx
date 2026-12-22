@@ -44,7 +44,7 @@ export function RequireSession({ children }: { children: ReactNode }) {
   if (user === null) return <Redirect to={loginPath(location, search)} replace />;
   if (error && !isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
+      <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-6">
         <div className="flex w-full max-w-sm flex-col gap-3">
           <Alert title={`${APP_NAME} cannot be reached`}>{error.message}</Alert>
           <Button onClick={retry}>Try again</Button>
@@ -53,8 +53,8 @@ export function RequireSession({ children }: { children: ReactNode }) {
     );
   }
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50">
-      <Spinner className="size-6 text-gray-400" label="Loading" />
+    <div className="flex min-h-screen items-center justify-center bg-neutral-50">
+      <Spinner className="size-6 text-neutral-400" label="Loading" />
     </div>
   );
 }

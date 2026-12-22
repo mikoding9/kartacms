@@ -50,10 +50,10 @@ export function UploadsPage() {
           Upload a vector file or a raster from Add layer.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-surface">
+        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-surface">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Uploads</caption>
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
+            <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">
               <tr>
                 <th scope="col" className={TH}>
                   File
@@ -69,9 +69,9 @@ export function UploadsPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {data.uploads.map((upload) => (
-                <tr key={upload.id} className="hover:bg-gray-50">
+                <tr key={upload.id} className="hover:bg-neutral-50">
                   <td className="px-4 py-2.5">
                     <Link
                       href={`/activity/uploads/${upload.id}`}
@@ -80,13 +80,13 @@ export function UploadsPage() {
                       {upload.filename}
                     </Link>
                   </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap text-gray-700">
+                  <td className="px-4 py-2.5 whitespace-nowrap text-neutral-700">
                     {formatBytes(upload.size)}
                   </td>
                   <td className="px-4 py-2.5">
                     <UploadStatusBadge status={upload.status} />
                   </td>
-                  <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">
+                  <td className="px-4 py-2.5 whitespace-nowrap text-neutral-600">
                     <Time iso={upload.createdAt} />
                   </td>
                 </tr>
@@ -102,8 +102,8 @@ export function UploadsPage() {
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-3 py-2">
-      <dt className="text-gray-500">{label}</dt>
-      <dd className="col-span-2 text-gray-900">{children}</dd>
+      <dt className="text-neutral-500">{label}</dt>
+      <dd className="col-span-2 text-neutral-900">{children}</dd>
     </div>
   );
 }
@@ -159,7 +159,7 @@ export function UploadDetailPage({ id }: { id: string }) {
       <div className="space-y-6">
         <div className="grid gap-6 lg:grid-cols-2">
           <Card title="File">
-            <dl className="divide-y divide-gray-100 text-sm">
+            <dl className="divide-y divide-neutral-100 text-sm">
               <Row label="Size">{formatBytes(upload.size)}</Row>
               <Row label="Type">
                 <span className="font-mono text-xs">{upload.contentType}</span>
@@ -181,7 +181,7 @@ export function UploadDetailPage({ id }: { id: string }) {
           </Card>
           <Card title="Layers">
             {layers.length === 0 ? (
-              <p className="text-sm text-gray-500">
+              <p className="text-sm text-neutral-500">
                 {upload.status === "done"
                   ? "The layers made from this file have been deleted."
                   : "Layers appear here once the file has been loaded."}
@@ -200,11 +200,11 @@ export function UploadDetailPage({ id }: { id: string }) {
           </Card>
         </div>
         <section aria-labelledby="upload-jobs">
-          <h2 id="upload-jobs" className="mb-3 text-base font-semibold text-gray-900">
+          <h2 id="upload-jobs" className="mb-3 text-base font-semibold text-neutral-900">
             Jobs
           </h2>
           {jobs.length === 0 ? (
-            <p className="text-sm text-gray-500">No jobs for this upload yet.</p>
+            <p className="text-sm text-neutral-500">No jobs for this upload yet.</p>
           ) : (
             <JobsTable jobs={jobs} caption="Jobs for this upload" />
           )}

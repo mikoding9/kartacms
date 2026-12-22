@@ -13,8 +13,8 @@ body,
 
 body {
   font-family: var(--font-sans);
-  color: var(--color-gray-900);
-  background: var(--color-gray-50);
+  color: var(--color-neutral-900);
+  background: var(--color-neutral-50);
 }
 
 /* The feature popup is built from DOM nodes (popup.ts), styled here. */
@@ -23,7 +23,7 @@ body {
   overflow: auto;
   font-size: 0.75rem;
   line-height: 1.4;
-  color: var(--color-gray-800);
+  color: var(--color-neutral-800);
 }
 
 .karta-viewer-popup-title {
@@ -33,7 +33,7 @@ body {
 
 .karta-viewer-popup-note {
   margin-top: 0.25rem;
-  color: var(--color-gray-500);
+  color: var(--color-neutral-500);
 }
 
 .karta-viewer-popup dl {
@@ -46,7 +46,7 @@ body {
 
 .karta-viewer-popup dt {
   font-weight: 500;
-  color: var(--color-gray-600);
+  color: var(--color-neutral-600);
 }
 
 .karta-viewer-popup dd {

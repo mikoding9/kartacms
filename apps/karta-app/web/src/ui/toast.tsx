@@ -70,7 +70,7 @@ function ToastItem({ toast }: { toast: Toast }) {
         type="button"
         aria-label="Dismiss"
         onClick={() => dismiss(toast.id)}
-        className="rounded p-0.5 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-blue-600"
+        className="rounded p-0.5 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-primary-600"
       >
         <LuX className="size-4" aria-hidden />
       </button>

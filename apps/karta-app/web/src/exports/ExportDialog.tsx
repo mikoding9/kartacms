@@ -76,11 +76,11 @@ export function ExportDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 flex max-h-[calc(100vh-2rem)] w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg bg-surface shadow-xl">
-          <div className="border-b border-gray-200 px-5 py-4">
-            <Dialog.Title className="text-base font-semibold text-gray-900">
+          <div className="border-b border-neutral-200 px-5 py-4">
+            <Dialog.Title className="text-base font-semibold text-neutral-900">
               Export “{layer.title}”
             </Dialog.Title>
-            <Dialog.Description className="mt-1 text-sm text-gray-600">
+            <Dialog.Description className="mt-1 text-sm text-neutral-600">
               {isUploadedRaster(layer)
                 ? "The raster as one file."
                 : "A file of the layer's data, made in the background."}
@@ -109,32 +109,32 @@ function RasterExport({ layer, onDone }: { layer: Layer; onDone: () => void }) {
     <>
       <div className="space-y-3 px-5 py-4">
         <fieldset>
-          <legend className="mb-2 text-sm font-medium text-gray-800">Format</legend>
-          <label className="flex items-start gap-2 rounded-md border border-blue-600 bg-blue-50/50 p-3 text-sm">
+          <legend className="mb-2 text-sm font-medium text-neutral-800">Format</legend>
+          <label className="flex items-start gap-2 rounded-md border border-primary-600 bg-primary-50/50 p-3 text-sm">
             <input
               type="radio"
               name="raster-format"
-              className="mt-0.5 accent-blue-600"
+              className="mt-0.5 accent-primary-600"
               checked
               readOnly
             />
             <span>
-              <span className="block font-medium text-gray-900">
+              <span className="block font-medium text-neutral-900">
                 Cloud-Optimized GeoTIFF (Web Mercator)
               </span>
-              <span className="block text-xs text-gray-600">
+              <span className="block text-xs text-neutral-600">
                 For QGIS and most GIS tools. Clipping and other systems come later.
               </span>
             </span>
           </label>
         </fieldset>
       </div>
-      <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-3">
+      <div className="flex justify-end gap-2 border-t border-neutral-200 px-5 py-3">
         <Dialog.Close render={<Button variant="secondary" />}>Cancel</Dialog.Close>
         <a
           href={cogDownloadUrl(layer.id)}
           onClick={onDone}
-          className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+          className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700"
         >
           <LuDownload className="size-4" aria-hidden />
           Download
@@ -231,14 +231,16 @@ function ExportForm({
     >
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
         <fieldset>
-          <legend className="mb-2 text-sm font-medium text-gray-800">Format</legend>
+          <legend className="mb-2 text-sm font-medium text-neutral-800">Format</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {FORMATS.map((item) => (
               <label
                 key={item.value}
                 className={cx(
                   "flex cursor-pointer items-start gap-3 rounded-md border p-3",
-                  format === item.value ? "border-blue-600 bg-blue-50/50" : "border-gray-200",
+                  format === item.value
+                    ? "border-primary-600 bg-primary-50/50"
+                    : "border-neutral-200",
                 )}
               >
                 <input
@@ -247,11 +249,11 @@ function ExportForm({
                   value={item.value}
                   checked={format === item.value}
                   onChange={() => setFormat(item.value)}
-                  className="mt-0.5 accent-blue-600"
+                  className="mt-0.5 accent-primary-600"
                 />
                 <span>
-                  <span className="block text-sm font-medium text-gray-900">{item.label}</span>
-                  <span className="block text-xs text-gray-600">{item.help}</span>
+                  <span className="block text-sm font-medium text-neutral-900">{item.label}</span>
+                  <span className="block text-xs text-neutral-600">{item.help}</span>
                 </span>
               </label>
             ))}
@@ -273,14 +275,14 @@ function ExportForm({
           />
           {!fixed && crs === OTHER_CRS && (
             <label className="flex max-w-sm flex-col gap-1">
-              <span className="text-sm font-medium text-gray-800">EPSG code</span>
+              <span className="text-sm font-medium text-neutral-800">EPSG code</span>
               <input
                 type="text"
                 inputMode="numeric"
                 placeholder="e.g. 25832"
                 value={otherCrs}
                 onChange={(event) => setOtherCrs(event.target.value)}
-                className="rounded-md border border-gray-300 px-3 py-1.5 text-sm"
+                className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm"
               />
             </label>
           )}
@@ -293,7 +295,7 @@ function ExportForm({
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="mb-2 text-sm font-medium text-gray-800">Area</legend>
+          <legend className="mb-2 text-sm font-medium text-neutral-800">Area</legend>
           <div className="flex gap-4 text-sm">
             <label className="flex items-center gap-2">
               <input
@@ -301,7 +303,7 @@ function ExportForm({
                 name="export-area"
                 checked={area === "all"}
                 onChange={() => setArea("all")}
-                className="accent-blue-600"
+                className="accent-primary-600"
               />
               Whole layer
             </label>
@@ -311,7 +313,7 @@ function ExportForm({
                 name="export-area"
                 checked={area === "box"}
                 onChange={() => setArea("box")}
-                className="accent-blue-600"
+                className="accent-primary-600"
               />
               A box
             </label>
@@ -321,7 +323,7 @@ function ExportForm({
               <div className="grid grid-cols-4 gap-2">
                 {(["West", "South", "East", "North"] as const).map((edge, index) => (
                   <label key={edge} className="flex flex-col gap-1">
-                    <span className="text-xs font-medium text-gray-700">{edge}</span>
+                    <span className="text-xs font-medium text-neutral-700">{edge}</span>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -331,12 +333,12 @@ function ExportForm({
                           current.map((text, i) => (i === index ? event.target.value : text)),
                         )
                       }
-                      className="rounded-md border border-gray-300 px-2 py-1 font-mono text-sm"
+                      className="rounded-md border border-neutral-300 px-2 py-1 font-mono text-sm"
                     />
                   </label>
                 ))}
               </div>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-neutral-500">
                 In WGS84 degrees. Draw it on the map, or type it.
               </p>
               <Suspense
@@ -359,7 +361,7 @@ function ExportForm({
         <FilterRows layer={layer} filters={filters} onChange={setFilters} />
 
         <fieldset>
-          <legend className="mb-2 text-sm font-medium text-gray-800">Attributes</legend>
+          <legend className="mb-2 text-sm font-medium text-neutral-800">Attributes</legend>
           <div className="mb-2 flex gap-2 text-xs">
             <button
               type="button"
@@ -392,10 +394,12 @@ function ExportForm({
                           : current.filter((item) => item !== name),
                       )
                     }
-                    className="size-4 accent-blue-600"
+                    className="size-4 accent-primary-600"
                   />
                   <span className="font-mono">{name}</span>
-                  {isId && <span className="text-xs text-gray-500">feature id, always kept</span>}
+                  {isId && (
+                    <span className="text-xs text-neutral-500">feature id, always kept</span>
+                  )}
                 </label>
               );
             })}
@@ -403,7 +407,7 @@ function ExportForm({
         </fieldset>
       </div>
 
-      <div className="space-y-3 border-t border-gray-200 px-5 py-4">
+      <div className="space-y-3 border-t border-neutral-200 px-5 py-4">
         <EstimateLine estimate={estimate} enabled={request !== null} />
         {problem && <p className="text-sm text-red-700">{problem}</p>}
         {error && <Alert>{error}</Alert>}
@@ -447,8 +451,8 @@ function FilterRows({
   };
   return (
     <fieldset>
-      <legend className="mb-2 text-sm font-medium text-gray-800">Filters</legend>
-      {used.length === 0 && <p className="mb-2 text-sm text-gray-500">All rows.</p>}
+      <legend className="mb-2 text-sm font-medium text-neutral-800">Filters</legend>
+      {used.length === 0 && <p className="mb-2 text-sm text-neutral-500">All rows.</p>}
       <ul className="space-y-2">
         {Object.entries(filters).map(([name, filter]) => {
           const attribute = filterable.find((a) => a.name === name);
@@ -459,7 +463,7 @@ function FilterRows({
                 aria-label="Attribute"
                 value={name}
                 onChange={(event) => rename(name, event.target.value)}
-                className="rounded border border-gray-300 bg-surface px-2 py-1 text-xs"
+                className="rounded border border-neutral-300 bg-surface px-2 py-1 text-xs"
               >
                 {[attribute, ...unused].map((a) => (
                   <option key={a.name} value={a.name}>
@@ -580,19 +584,19 @@ function EstimateLine({ estimate, enabled }: { estimate: EstimateState; enabled:
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm" aria-live="polite">
       {estimate.loading ? (
-        <span className="flex items-center gap-2 text-gray-500">
-          <Spinner className="size-4 text-gray-400" /> Estimating…
+        <span className="flex items-center gap-2 text-neutral-500">
+          <Spinner className="size-4 text-neutral-400" /> Estimating…
         </span>
       ) : exact !== null ? (
-        <span className="text-gray-900" data-testid="export-estimate">
+        <span className="text-neutral-900" data-testid="export-estimate">
           {count(exact)}
         </span>
       ) : data ? (
-        <span className="text-gray-900" data-testid="export-estimate">
+        <span className="text-neutral-900" data-testid="export-estimate">
           {data.estimated === null ? "Feature count not known." : `About ${count(data.estimated)}`}
         </span>
       ) : null}
-      {data && <span className="text-gray-500">Limit {count(data.limit)}.</span>}
+      {data && <span className="text-neutral-500">Limit {count(data.limit)}.</span>}
       {estimate.error && <span className="text-red-700">{estimate.error}</span>}
       {(data || estimate.error) && exact === null && (
         <Button

@@ -29,17 +29,17 @@ export function Card({
   return (
     <section
       aria-labelledby={title ? headingId : undefined}
-      className={cx("rounded-lg border border-gray-200 bg-surface p-5", className)}
+      className={cx("rounded-lg border border-neutral-200 bg-surface p-5", className)}
     >
       {(title || actions) && (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             {title && (
-              <h2 id={headingId} className="text-base font-semibold text-gray-900">
+              <h2 id={headingId} className="text-base font-semibold text-neutral-900">
                 {title}
               </h2>
             )}
-            {description && <div className="mt-1 text-sm text-gray-600">{description}</div>}
+            {description && <div className="mt-1 text-sm text-neutral-600">{description}</div>}
           </div>
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </div>
@@ -50,8 +50,8 @@ export function Card({
 }
 
 const CONTROL =
-  "w-full rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm text-gray-900 " +
-  "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 disabled:bg-gray-50";
+  "w-full rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm text-neutral-900 " +
+  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 disabled:bg-neutral-50";
 
 /** A labelled native `<select>` styled like the kit's text fields. */
 export function SelectField({
@@ -74,7 +74,7 @@ export function SelectField({
   const descriptionId = `${id}-description`;
   return (
     <div className={cx("flex flex-col gap-1", className)}>
-      <label htmlFor={id} className="text-sm font-medium text-gray-800">
+      <label htmlFor={id} className="text-sm font-medium text-neutral-800">
         {label}
       </label>
       <select
@@ -92,7 +92,7 @@ export function SelectField({
         ))}
       </select>
       {description && (
-        <p id={descriptionId} className="text-xs text-gray-500">
+        <p id={descriptionId} className="text-xs text-neutral-500">
           {description}
         </p>
       )}

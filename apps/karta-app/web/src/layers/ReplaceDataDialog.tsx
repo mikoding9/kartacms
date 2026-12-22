@@ -230,10 +230,10 @@ export function ReplaceDataDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100vh-2rem)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-gray-900">
+          <Dialog.Title className="text-base font-semibold text-neutral-900">
             Replace the data of “{layer.title}”
           </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-gray-600">
+          <Dialog.Description className="mt-1 text-sm text-neutral-600">
             Upload a new file for this layer. Its styles, permissions and maps stay; {APP_NAME}{" "}
             checks that they still fit the new data.
           </Dialog.Description>
@@ -242,7 +242,7 @@ export function ReplaceDataDialog({
             <JobView layer={layer} job={job} loadError={jobData.error} />
           ) : state.phase === "uploading" ? (
             <div className="mt-4 space-y-3">
-              <p role="status" className="text-sm text-gray-800">
+              <p role="status" className="text-sm text-neutral-800">
                 {state.cancelling ? "Cancelling" : "Uploading"}{" "}
                 <span className="font-medium break-all">{state.file.name}</span>
                 {state.cancelling ? "…" : ` (${formatBytes(state.file.size)})`}
@@ -275,7 +275,7 @@ export function ReplaceDataDialog({
               }}
             >
               <div className="flex flex-col gap-1">
-                <label htmlFor={inputId} className="text-sm font-medium text-gray-800">
+                <label htmlFor={inputId} className="text-sm font-medium text-neutral-800">
                   New file
                 </label>
                 <input
@@ -284,10 +284,10 @@ export function ReplaceDataDialog({
                   type="file"
                   accept={allowed.join(",")}
                   aria-describedby={helpId}
-                  className="text-sm text-gray-800 file:mr-3 file:rounded-md file:border file:border-gray-300 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-gray-800 hover:file:bg-gray-50"
+                  className="text-sm text-neutral-800 file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-surface file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-neutral-800 hover:file:bg-neutral-50"
                   onChange={(event) => choose(event.target.files?.[0])}
                 />
-                <p id={helpId} className="text-xs text-gray-500">
+                <p id={helpId} className="text-xs text-neutral-500">
                   {allowed.join(", ")}, up to {formatBytes(settings.data.maxBytes)}.
                   {vector
                     ? " A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files."
@@ -295,8 +295,8 @@ export function ReplaceDataDialog({
                 </p>
                 {file && (
                   <p className="text-sm">
-                    <span className="font-medium break-all text-gray-900">{file.name}</span>{" "}
-                    <span className="text-gray-500">{formatBytes(file.size)}</span>
+                    <span className="font-medium break-all text-neutral-900">{file.name}</span>{" "}
+                    <span className="text-neutral-500">{formatBytes(file.size)}</span>
                   </p>
                 )}
               </div>
@@ -325,10 +325,10 @@ export function ReplaceDataDialog({
 
               {vector && (
                 <div>
-                  <label className="flex items-start gap-2 text-sm text-gray-800">
+                  <label className="flex items-start gap-2 text-sm text-neutral-800">
                     <input
                       type="checkbox"
-                      className="mt-0.5 accent-blue-600"
+                      className="mt-0.5 accent-primary-600"
                       checked={allowDropped}
                       aria-describedby={allowHelpId}
                       onChange={(event) => setAllowDropped(event.target.checked)}
@@ -337,7 +337,7 @@ export function ReplaceDataDialog({
                       Remove permissions and settings that no longer fit
                     </span>
                   </label>
-                  <p id={allowHelpId} className="mt-1 ml-6 text-xs text-gray-500">
+                  <p id={allowHelpId} className="mt-1 ml-6 text-xs text-neutral-500">
                     When a column the layer depends on is missing from the new file, the replace
                     stops unless this is on. With it on, roles whose row rule uses a missing column
                     lose access to the layer, and a feature-id column or time attribute that is gone
@@ -346,7 +346,9 @@ export function ReplaceDataDialog({
                 </div>
               )}
 
-              <p className="rounded-md bg-gray-50 p-2 text-sm text-gray-700">{modeNote(layer)}</p>
+              <p className="rounded-md bg-neutral-50 p-2 text-sm text-neutral-700">
+                {modeNote(layer)}
+              </p>
 
               {error && <Alert title="The data could not be replaced">{error}</Alert>}
 
@@ -403,7 +405,7 @@ function JobView({
     );
   }
   const jobLink = (
-    <Link href={`/activity/jobs/${job.id}`} className="text-link hover:underline">
+    <Link href={`/activity/jobs/${job.id}`} className="link-inline">
       Open the job
     </Link>
   );
@@ -415,7 +417,7 @@ function JobView({
           <JobProgress job={job} />
           {jobLink}
         </div>
-        <p role="status" className="text-sm text-gray-600">
+        <p role="status" className="text-sm text-neutral-600">
           {job.status === "queued" ? "Waiting to start." : "Loading the new data."} You can close
           this; the job goes on.
         </p>
@@ -430,7 +432,7 @@ function JobView({
         >
           <p className="whitespace-pre-line">{job.error ?? "The layer is unchanged."}</p>
         </Alert>
-        <p className="text-sm text-gray-600">The layer still serves its old data. {jobLink}</p>
+        <p className="text-sm text-neutral-600">The layer still serves its old data. {jobLink}</p>
       </div>
     );
   }
@@ -479,7 +481,7 @@ function ResultSummary({ layer, result }: { layer: Layer; result: ReingestResult
 
   return (
     <div className="space-y-3 text-sm">
-      <dl className="divide-y divide-gray-100 rounded-md border border-gray-200">
+      <dl className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
         {vector && (
           <SummaryRow label="Columns added">
             {added.length > 0 ? <ColumnList columns={added} /> : "None"}
@@ -570,8 +572,8 @@ function ResultSummary({ layer, result }: { layer: Layer; result: ReingestResult
 function SummaryRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-3 px-3 py-1.5">
-      <dt className="text-gray-600">{label}</dt>
-      <dd className="text-right text-gray-900">{children}</dd>
+      <dt className="text-neutral-600">{label}</dt>
+      <dd className="text-right text-neutral-900">{children}</dd>
     </div>
   );
 }

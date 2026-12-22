@@ -120,7 +120,7 @@ describe("DataTab", () => {
     expect(params(itemCalls()[0] as StubRequest).get("limit")).toBe("50");
 
     const first = within(table).getAllByRole("row")[2] as HTMLElement;
-    expect(within(first).getByText("null")).toHaveClass("text-gray-400");
+    expect(within(first).getByText("null")).toHaveClass("text-neutral-400");
     expect(within(first).getByText('{"list":[1,2,3]}')).toBeInTheDocument();
     const cut = within(table).getByTitle(long);
     expect(cut.textContent?.length).toBeLessThan(100);

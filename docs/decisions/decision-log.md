@@ -924,7 +924,7 @@ Reason: a review of the access-control model (M8 and what builds on it) found th
 ## Brand
 
 <a id="d-114"></a>
-**D-114. The admin panel and the map viewer wear the Karta brand. The logo files and guidelines live in `docs/brand/`; the logo and name are not under the code licences.**
+**D-114. The admin panel and the map viewer wear the Karta brand. The logo files and guidelines live in `docs/brand/`; the logo and name are not under the code licences.** Its colours, fonts, logo and remapped scales are superseded by [D-139](#d-139); the naming rule, the licence, the viewer and the map-overlay colours still hold.
 - **Tokens:** one Tailwind theme file (`web/src/brand/theme.css`) shared by both pages. It names the brand colours (`primary`, `accent`, `ink`, `slate`, `cloud`, `line`) and remaps Tailwind's `blue` and `gray` scales to brand-derived shades (`blue-600` is Karta Blue `#1463FF`, `gray-900` is Ink, `gray-600` is Slate, `gray-50` is Cloud), so existing classes follow the brand. New code uses the semantic names. Red, green and amber stay Tailwind's, for status.
 - **Fonts:** Inter for the interface and Space Grotesk for headings, self-hosted from npm (`@fontsource`), never from a font service. Headings (`h1`–`h3`) are Space Grotesk. The admin keeps its 14 px interface text, a deliberate deviation from the guidelines' 16 px body size, for dense tables and forms.
 - **Logo:** always the karta lockup from the files, never rebuilt from text: in the sidebar, on the sign-in and invite pages and in the API reference header; the mark alone in the mobile top bar. Light sidebar on Cloud.
@@ -937,7 +937,7 @@ Reason: a review of the access-control model (M8 and what builds on it) found th
 Reason: one consistent identity before wider use, at the lowest cost: remapping the two colour scales changes the look without touching every screen, and self-hosting keeps a fresh install free of third-party services (as D-064 does for glyphs).
 
 <a id="d-115"></a>
-**D-115. The admin panel has a dark theme: System (the default), Light or Dark, chosen per browser. Supersedes D-114's "no dark mode".**
+**D-115. The admin panel has a dark theme: System (the default), Light or Dark, chosen per browser. Supersedes D-114's "no dark mode".** Its palette, the button colours and the accent bar are superseded by [D-139](#d-139); the switch, the variable approach, the semantic tokens and what is not themed still hold.
 - **Switch:** an Appearance section on the Account page, and a button above Sign out that cycles System, Light and Dark. Kept in local storage (`karta.theme`), not on the account, so no server change. An inline script in `index.html` sets the `dark` class on `<html>` before the first paint; on System the panel follows the OS as it changes.
 - **Palette as variables:** under `.dark`, `theme.css` redefines the gray scale onto an Ink-based dark ramp, the blue tints, and the status shades in use (red, green, amber). Utilities read these variables, so screens need no `dark:` classes. Every text pair used is at least 4.5:1, links about 6.7:1 on cards.
 - **Semantic tokens where one colour has two jobs:** `bg-surface` (cards, panels, inputs; was `bg-white`), `text-link` and `text-link-strong` (was `text-blue-600`/`700`, lighter in dark because Karta Blue on Ink is only 3.6:1), `bg-danger` and `bg-danger-strong` (the danger button, so `text-red-600` can lighten for error text). Buttons keep Karta Blue with white text in both themes.
@@ -1184,3 +1184,18 @@ Reason: organisations want their existing accounts, and removing someone from th
 
 Reason: superseded steps (a function rewritten twice, an Editor role renamed, columns added one milestone at a time) made the migrations harder to read than the schema they build. Nothing is deployed, so the history can still be cleaned up without cost.
 
+## Decisions from the brand change
+
+<a id="d-139"></a>
+**D-139. Karta has a new brand: a tiled lowercase k in earth colours, Moss as the primary colour and Plus Jakarta Sans for headings. Supersedes the brand parts of [D-114](#d-114) and [D-115](#d-115).**
+- **Source:** `docs/brand/` holds the new logo files, guidelines and tokens. The guidelines also record the four choices below, so the guidelines and `web/src/brand/theme.css` agree.
+- **Scales named by role:** Tailwind's `blue-*` and `gray-*`, remapped since D-114, are renamed `primary-*` and `neutral-*` (a separate commit with no visual change), so a rebrand changes values, not class names. Tailwind's own `blue` and `gray` are free again. `primary-600` is Moss `#3F4A2A`, `primary-400` Sage; `neutral-50` is Paper, `100` Sand, `200` Line, `600` Stone, `900` Ink. The page is Paper, the sidebar Sand, cards white.
+- **Links:** Moss on white is 9.4:1, but against Ink body text only 1.45:1, so colour alone does not mark a link. Links inside running text are underlined (`link-inline`: thin, offset, darker on hover). Menu items, buttons and row actions are not.
+- **Active-menu bar:** Clay in light (5.6:1 on Sand) and Ochre in dark (7.8:1 on the sidebar). Ochre on Sand is 1.9:1, too faint.
+- **Text on the primary:** a new `on-primary` token, white in light (9.4:1), Ink in dark, where the primary is `#A6B276`, the lighter green of the on-dark logo (Ink on it 6.0:1, 7.1:1 against a card). Moss would barely show as a button on dark surfaces, and Ink on Sage is only 3.6:1.
+- **Dark palette:** brown-blacks from Soil and Ink replace the Ink-blue ramp: page `#17120E`, sidebar `#1E1813`, cards `#271F19`; text `#F6F0E5` (14.3:1 on a card), secondary `#B3A38E` (6.6:1), placeholders and icons `#958571` (4.5:1), links `#B8C68A` (8.9:1). Every pair is at D-115's level or above. Status colours keep their dark tints.
+- **Fonts:** Plus Jakarta Sans for headings, self-hosted (`@fontsource-variable`), replacing Space Grotesk; Inter unchanged.
+- **Logo and icons:** the new lockup, mark and their `-on-dark` files; the favicon is the small mark on Sand; the browser theme colour is Moss.
+- **Map overlays stay blue and orange:** drawing tools `#1463FF`, the feature highlight `#FF7A1A`. They are no longer brand colours, so they are named `map-draw` and `map-highlight` (`MAP_DRAW`, `MAP_HIGHLIGHT` in `brand/colors.ts`); the brand's browns and greens disappear on most basemaps.
+
+Reason: the brand was redesigned. Naming the scales by role makes this the last rebrand that touches every screen; the four choices fix contrast problems the new colours would otherwise bring.

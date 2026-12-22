@@ -64,21 +64,21 @@ export function DataSourceSection({ layer }: { layer: Layer }) {
       ) : error ? (
         <Alert title="The files could not be loaded">{error.message}</Alert>
       ) : !current ? (
-        <p className="text-sm text-gray-600">No file is recorded for this layer.</p>
+        <p className="text-sm text-neutral-600">No file is recorded for this layer.</p>
       ) : (
         <div className="space-y-4">
           <div>
-            <h3 className="mb-1 text-sm font-medium text-gray-800">Current file</h3>
+            <h3 className="mb-1 text-sm font-medium text-neutral-800">Current file</h3>
             <FileLine file={current} withSize />
           </div>
           {earlier.length > 0 && (
             <div>
-              <h3 className="mb-1 text-sm font-medium text-gray-800">
+              <h3 className="mb-1 text-sm font-medium text-neutral-800">
                 Earlier files ({earlier.length})
               </h3>
               <ul
                 aria-label="Earlier files"
-                className="divide-y divide-gray-100 rounded-md border border-gray-200"
+                className="divide-y divide-neutral-100 rounded-md border border-neutral-200"
               >
                 {shown.map((file) => (
                   <li key={file.jobId} className="px-3 py-1.5">
@@ -115,13 +115,13 @@ function FileLine({ file, withSize = false }: { file: LayerFile; withSize?: bool
             {name}
           </Link>
         ) : (
-          <span className="text-gray-700">{name}</span>
+          <span className="text-neutral-700">{name}</span>
         )}
         {withSize && file.size !== null && (
-          <span className="text-gray-500"> {formatBytes(file.size)}</span>
+          <span className="text-neutral-500"> {formatBytes(file.size)}</span>
         )}
       </span>
-      <span className="flex items-center gap-2 text-xs text-gray-500">
+      <span className="flex items-center gap-2 text-xs text-neutral-500">
         <Badge>{ACTION_LABEL[file.action] ?? file.action}</Badge>
         <Time iso={file.finishedAt} />
       </span>

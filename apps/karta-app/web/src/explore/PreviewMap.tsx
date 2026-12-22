@@ -74,13 +74,13 @@ export function PreviewMap({
   return (
     <section
       aria-label={`Preview map: ${title}`}
-      className="relative h-72 overflow-hidden rounded-lg border border-gray-200 bg-gray-100 sm:h-96 lg:h-[28rem]"
+      className="relative h-72 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 sm:h-96 lg:h-[28rem]"
     >
       <div ref={containerRef} className="h-full w-full" />
       {webglFailed && (
         <p
           role="alert"
-          className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-gray-600"
+          className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-neutral-600"
         >
           This browser cannot show maps (WebGL unavailable).
         </p>

@@ -5,7 +5,7 @@
  */
 import type { GeoJSONSourceSpecification, LngLatBoundsLike, Map as MapLibreMap } from "maplibre-gl";
 import type { Geometry } from "../api/types.ts";
-import { SIGNAL_ORANGE } from "../brand/colors.ts";
+import { MAP_HIGHLIGHT } from "../brand/colors.ts";
 
 export type BBox = [number, number, number, number];
 
@@ -29,7 +29,7 @@ export const HIGHLIGHT_SOURCE = "karta-highlight";
 const FILL_LAYER = "karta-highlight-fill";
 const LINE_LAYER = "karta-highlight-line";
 const POINT_LAYER = "karta-highlight-point";
-const COLOR = SIGNAL_ORANGE;
+const COLOR = MAP_HIGHLIGHT;
 
 const POLYGONS = ["Polygon", "MultiPolygon"];
 const LINES = ["LineString", "MultiLineString", "Polygon", "MultiPolygon"];

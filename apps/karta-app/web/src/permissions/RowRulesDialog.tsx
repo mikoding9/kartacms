@@ -133,14 +133,14 @@ export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
       )}
       <ul aria-label="Roles with row rules" className="mt-3 space-y-2">
         {pending?.roles.map((role) => (
-          <li key={role.id} className="rounded-md border border-gray-200 p-2">
-            <p className="font-medium text-gray-900">{role.name}</p>
-            {role.rule && <p className="text-xs text-gray-600">Reads rows where {role.rule}</p>}
+          <li key={role.id} className="rounded-md border border-neutral-200 p-2">
+            <p className="font-medium text-neutral-900">{role.name}</p>
+            {role.rule && <p className="text-xs text-neutral-600">Reads rows where {role.rule}</p>}
             {change !== "public" && (
-              <label className="mt-1 flex items-center gap-2 text-gray-800">
+              <label className="mt-1 flex items-center gap-2 text-neutral-800">
                 <input
                   type="checkbox"
-                  className="accent-blue-600"
+                  className="accent-primary-600"
                   aria-label={`Give ${role.name} whole-layer read instead`}
                   checked={whole.has(role.id)}
                   onChange={(event) =>

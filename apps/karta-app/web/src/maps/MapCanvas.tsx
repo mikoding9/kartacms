@@ -374,7 +374,7 @@ export function MapCanvas({
   } else if (!started || status.kind === "loading") {
     overlay = (
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <Spinner className="size-6 text-gray-500" label="Loading map" />
+        <Spinner className="size-6 text-neutral-500" label="Loading map" />
       </div>
     );
   }
@@ -382,7 +382,7 @@ export function MapCanvas({
   return (
     <section
       aria-label={`Map preview of ${title}`}
-      className="relative h-full min-h-48 w-full overflow-hidden bg-gray-100"
+      className="relative h-full min-h-48 w-full overflow-hidden bg-neutral-100"
     >
       <div className="absolute inset-0">
         <div ref={containerRef} className="h-full w-full" />

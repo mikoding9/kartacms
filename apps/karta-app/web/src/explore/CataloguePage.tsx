@@ -126,7 +126,7 @@ export function CataloguePage() {
               ))}
             </ul>
             <div className="mt-10 flex flex-col items-center gap-3">
-              <p className="text-sm text-gray-500">
+              <p className="text-sm text-neutral-500">
                 Showing {items.length} of {total}
               </p>
               {error && (
@@ -154,21 +154,21 @@ export function CataloguePage() {
 
 function Hero({ page }: { page: CatalogueAnswer | undefined }) {
   return (
-    <div className="border-b border-gray-200 bg-linear-to-b from-blue-50/70 to-white">
+    <div className="border-b border-neutral-200 bg-linear-to-b from-primary-50/70 to-white">
       <div className="mx-auto max-w-7xl px-4 pt-10 pb-8 sm:px-6 sm:pt-14 lg:px-8">
         {page ? (
           <>
-            <h1 className="text-3xl font-semibold text-gray-900 sm:text-4xl">{page.title}</h1>
+            <h1 className="text-3xl font-semibold text-neutral-900 sm:text-4xl">{page.title}</h1>
             {page.intro && (
-              <p className="mt-3 max-w-2xl text-base whitespace-pre-line text-gray-600 sm:text-lg">
+              <p className="mt-3 max-w-2xl text-base whitespace-pre-line text-neutral-600 sm:text-lg">
                 {page.intro}
               </p>
             )}
           </>
         ) : (
           <div aria-hidden className="animate-pulse">
-            <div className="h-9 w-48 rounded-md bg-gray-200" />
-            <div className="mt-4 h-5 w-full max-w-xl rounded-md bg-gray-100" />
+            <div className="h-9 w-48 rounded-md bg-neutral-200" />
+            <div className="mt-4 h-5 w-full max-w-xl rounded-md bg-neutral-100" />
           </div>
         )}
       </div>
@@ -210,7 +210,7 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
         </label>
         <LuSearch
           aria-hidden
-          className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-gray-400"
+          className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-neutral-400"
         />
         <input
           id={id}
@@ -220,7 +220,7 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
           onChange={(event) => setText(event.target.value)}
           placeholder="Search by title, description or keyword"
           autoComplete="off"
-          className="h-12 w-full rounded-lg border border-gray-300 bg-white pr-12 pl-12 text-base text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+          className="h-12 w-full rounded-lg border border-neutral-300 bg-white pr-12 pl-12 text-base text-neutral-900 shadow-sm placeholder:text-neutral-400 focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 focus:outline-none"
         />
         {text && (
           <button
@@ -231,7 +231,7 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
               onSearch("");
             }}
             className={cx(
-              "absolute top-1/2 right-3 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800",
+              "absolute top-1/2 right-3 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800",
               FOCUS_RING,
             )}
           >
@@ -264,7 +264,7 @@ function Toolbar({
   return (
     <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-4">
-        <fieldset className="inline-flex rounded-lg bg-gray-100 p-1">
+        <fieldset className="inline-flex rounded-lg bg-neutral-100 p-1">
           <legend className="sr-only">Show</legend>
           {TYPES.map((option) => {
             const active = filters.type === option.value;
@@ -276,7 +276,9 @@ function Toolbar({
                 onClick={() => onType(option.value)}
                 className={cx(
                   "rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors",
-                  active ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900",
+                  active
+                    ? "bg-white text-neutral-900 shadow-sm"
+                    : "text-neutral-600 hover:text-neutral-900",
                   FOCUS_RING,
                 )}
               >
@@ -286,20 +288,20 @@ function Toolbar({
           })}
         </fieldset>
         {total !== null && (
-          <p className="text-sm text-gray-500" aria-live="polite">
+          <p className="text-sm text-neutral-500" aria-live="polite">
             {total === 1 ? "1 result" : `${total} results`}
           </p>
         )}
       </div>
       <div className="flex items-center gap-2">
-        <label htmlFor={sortId} className="text-sm text-gray-600">
+        <label htmlFor={sortId} className="text-sm text-neutral-600">
           Sort by
         </label>
         <select
           id={sortId}
           value={filters.sort}
           onChange={(event) => onSort(event.target.value === "title" ? "title" : "updated")}
-          className="h-9 rounded-md border border-gray-300 bg-white pr-8 pl-3 text-sm text-gray-900 shadow-xs focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+          className="h-9 rounded-md border border-neutral-300 bg-white pr-8 pl-3 text-sm text-neutral-900 shadow-xs focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 focus:outline-none"
         >
           <option value="updated">Recently updated</option>
           <option value="title">Title (A to Z)</option>
@@ -325,7 +327,7 @@ function KeywordFilter({
   if (shown.length === 0) return null;
   return (
     <fieldset className="mt-5">
-      <legend className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase">
+      <legend className="mb-2 text-xs font-semibold tracking-wide text-neutral-500 uppercase">
         Keywords
       </legend>
       <div className="flex flex-wrap gap-2">
@@ -340,14 +342,16 @@ function KeywordFilter({
               className={cx(
                 "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors",
                 active
-                  ? "border-blue-600 bg-blue-600 text-white"
-                  : "border-gray-300 bg-white text-gray-700 hover:border-gray-400 hover:bg-gray-50",
+                  ? "border-primary-600 bg-primary-600 text-on-primary"
+                  : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50",
                 FOCUS_RING,
               )}
             >
               {item.keyword}
               {item.count !== null && (
-                <span className={active ? "text-blue-100" : "text-gray-400"}>{item.count}</span>
+                <span className={active ? "text-primary-100" : "text-neutral-400"}>
+                  {item.count}
+                </span>
               )}
               {active && <LuX aria-hidden className="size-3.5" />}
             </button>
@@ -365,14 +369,14 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
     "rounded-sm after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
   );
   return (
-    <article className="group relative flex w-full flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs transition hover:border-gray-300 hover:shadow-md focus-within:ring-2 focus-within:ring-blue-600">
+    <article className="group relative flex w-full flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xs transition hover:border-neutral-300 hover:shadow-md focus-within:ring-2 focus-within:ring-primary-600">
       <Thumbnail url={item.thumbnailUrl} type={item.type} className="aspect-[16/10]" />
       <div className="flex flex-1 flex-col p-4">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={item.type === "map" ? "blue" : "gray"}>{typeLabel(item)}</Badge>
-          {geometry && <span className="text-xs text-gray-500">{geometry}</span>}
+          {geometry && <span className="text-xs text-neutral-500">{geometry}</span>}
         </div>
-        <h3 className="mt-2 text-base leading-snug font-semibold text-gray-900 group-hover:text-blue-700">
+        <h3 className="mt-2 text-base leading-snug font-semibold text-neutral-900 group-hover:text-primary-700">
           {item.type === "map" ? (
             <a href={item.url} className={titleClass}>
               {item.title}
@@ -384,7 +388,7 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
           )}
         </h3>
         {item.description && (
-          <p className="mt-1.5 line-clamp-3 text-sm text-gray-600">{item.description}</p>
+          <p className="mt-1.5 line-clamp-3 text-sm text-neutral-600">{item.description}</p>
         )}
         {item.keywords.length > 0 && (
           <ul className="relative z-10 mt-3 flex flex-wrap gap-1.5" aria-label="Keywords">
@@ -395,7 +399,7 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
                   onClick={() => onKeyword(keyword)}
                   title={`Show items with the keyword ${keyword}`}
                   className={cx(
-                    "rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700 hover:bg-blue-50 hover:text-blue-800",
+                    "rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 hover:bg-primary-50 hover:text-primary-800",
                     FOCUS_RING,
                   )}
                 >
@@ -403,16 +407,16 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
                 </button>
               </li>
             ))}
-            {extra > 0 && <li className="px-1 py-0.5 text-xs text-gray-500">+{extra}</li>}
+            {extra > 0 && <li className="px-1 py-0.5 text-xs text-neutral-500">+{extra}</li>}
           </ul>
         )}
-        <div className="mt-auto flex items-center justify-between pt-4 text-xs text-gray-500">
+        <div className="mt-auto flex items-center justify-between pt-4 text-xs text-neutral-500">
           <span>
             Updated <time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time>
           </span>
           <LuArrowRight
             aria-hidden
-            className="size-4 text-gray-400 transition group-hover:translate-x-0.5 group-hover:text-blue-600"
+            className="size-4 text-neutral-400 transition group-hover:translate-x-0.5 group-hover:text-primary-600"
           />
         </div>
       </div>
@@ -432,12 +436,12 @@ function CardSkeletons() {
       >
         {Array.from({ length: 8 }, (_, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
-          <div key={index} className="overflow-hidden rounded-lg border border-gray-200">
-            <div className="aspect-[16/10] bg-gray-100" />
+          <div key={index} className="overflow-hidden rounded-lg border border-neutral-200">
+            <div className="aspect-[16/10] bg-neutral-100" />
             <div className="space-y-2 p-4">
-              <div className="h-4 w-16 rounded-full bg-gray-100" />
-              <div className="h-5 w-3/4 rounded-md bg-gray-200" />
-              <div className="h-4 w-full rounded-md bg-gray-100" />
+              <div className="h-4 w-16 rounded-full bg-neutral-100" />
+              <div className="h-5 w-3/4 rounded-md bg-neutral-200" />
+              <div className="h-4 w-full rounded-md bg-neutral-100" />
             </div>
           </div>
         ))}

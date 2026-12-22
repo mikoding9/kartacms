@@ -194,13 +194,13 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
   if (phase.kind === "unavailable") return <NotAvailable />;
   if (phase.kind === "failed") {
     return (
-      <main className="flex h-full items-center justify-center p-6 text-gray-900">
+      <main className="flex h-full items-center justify-center p-6 text-neutral-900">
         <div className="max-w-md text-center">
           <h1 className="text-lg font-semibold">The map could not be loaded</h1>
-          <p className="mt-2 text-sm text-gray-600">{phase.message}</p>
+          <p className="mt-2 text-sm text-neutral-600">{phase.message}</p>
           <button
             type="button"
-            className="mt-4 rounded-md border border-gray-300 bg-surface px-3 py-1.5 text-sm font-medium hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="mt-4 rounded-md border border-neutral-300 bg-surface px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-primary-600"
             onClick={() => setAttempt((value) => value + 1)}
           >
             Try again
@@ -212,7 +212,7 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
   if (phase.kind === "loading") {
     return (
       <main className="flex h-full items-center justify-center">
-        <p role="status" className="text-sm text-gray-600">
+        <p role="status" className="text-sm text-neutral-600">
           Loading map…
         </p>
       </main>
@@ -233,10 +233,10 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
 /** The same page for every reason a map cannot be shown, so private maps do not leak. */
 export function NotAvailable() {
   return (
-    <main className="flex h-full items-center justify-center p-6 text-gray-900">
+    <main className="flex h-full items-center justify-center p-6 text-neutral-900">
       <div className="max-w-md text-center">
         <h1 className="text-lg font-semibold">This map is not available</h1>
-        <p className="mt-2 text-sm text-gray-600">
+        <p className="mt-2 text-sm text-neutral-600">
           The link may be wrong or no longer work, or the map is not shared.
         </p>
       </div>
@@ -487,7 +487,7 @@ function ViewerMap({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-gray-100">
+    <div className="relative h-full w-full overflow-hidden bg-neutral-100">
       <section aria-label={`Map: ${meta.title}`} className="absolute inset-0">
         <div ref={containerRef} className="h-full w-full" />
       </section>
@@ -538,7 +538,7 @@ function ViewerMap({
           onClick={fitMap}
           aria-label="Fit the map"
           title="Fit the map"
-          className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center rounded bg-surface text-gray-800 shadow-[0_0_0_2px_rgba(0,0,0,0.1)] hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+          className="absolute top-[107px] right-[10px] z-10 flex size-[29px] items-center justify-center rounded bg-surface text-neutral-800 shadow-[0_0_0_2px_rgba(0,0,0,0.1)] hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600"
         >
           <LuMaximize className="size-4" aria-hidden />
         </button>
@@ -577,7 +577,7 @@ function ViewerHeader({
   return (
     <header
       className={
-        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg bg-surface/95 text-gray-900 shadow-md " +
+        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg bg-surface/95 text-neutral-900 shadow-md " +
         (embed ? "px-3 py-2" : "p-4")
       }
     >
@@ -592,7 +592,7 @@ function ViewerHeader({
             aria-expanded={descriptionOpen}
             aria-controls={`${id}-description`}
             onClick={() => setDescriptionOpen((open) => !open)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-gray-600 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="inline-flex items-center gap-1 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
           >
             {descriptionOpen ? "Hide description" : "Show description"}
             {descriptionOpen ? (
@@ -604,7 +604,7 @@ function ViewerHeader({
           <p
             id={`${id}-description`}
             hidden={!descriptionOpen}
-            className="mt-1 max-h-40 overflow-y-auto text-sm whitespace-pre-line text-gray-700"
+            className="mt-1 max-h-40 overflow-y-auto text-sm whitespace-pre-line text-neutral-700"
           >
             {meta.description}
           </p>
@@ -617,7 +617,7 @@ function ViewerHeader({
             aria-expanded={layersOpen}
             aria-controls={`${id}-layers`}
             onClick={() => setLayersOpen((open) => !open)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
           >
             <LuLayers className="size-3.5" aria-hidden />
             Layers
@@ -640,7 +640,7 @@ function ViewerHeader({
               >
                 <input
                   type="checkbox"
-                  className="size-4 accent-blue-600"
+                  className="size-4 accent-primary-600"
                   checked={visible[layer.layerId] !== false}
                   onChange={(event) => onToggle(layer, event.target.checked)}
                 />

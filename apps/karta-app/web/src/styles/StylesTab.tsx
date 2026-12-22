@@ -178,10 +178,10 @@ export function StylesTab({
                   aria-current={current ? "page" : undefined}
                   className={cx(
                     "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm",
-                    "focus-visible:outline-2 focus-visible:outline-blue-600",
+                    "focus-visible:outline-2 focus-visible:outline-primary-600",
                     current
-                      ? "bg-blue-50 font-medium text-blue-800"
-                      : "text-gray-800 hover:bg-gray-100",
+                      ? "bg-primary-50 font-medium text-primary-800"
+                      : "text-neutral-800 hover:bg-neutral-100",
                   )}
                 >
                   <span className="truncate">{style.name}</span>
@@ -209,7 +209,9 @@ export function StylesTab({
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2">
-                <h2 className="truncate text-base font-semibold text-gray-900">{selected.name}</h2>
+                <h2 className="truncate text-base font-semibold text-neutral-900">
+                  {selected.name}
+                </h2>
                 {selected.isDefault && <Badge tone="green">Default</Badge>}
               </div>
               {isAdmin && (

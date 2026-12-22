@@ -573,7 +573,7 @@ export function LayerMap({
   } else if (!started || status.kind === "loading") {
     overlay = (
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <Spinner className="size-6 text-gray-500" label="Loading map" />
+        <Spinner className="size-6 text-neutral-500" label="Loading map" />
       </div>
     );
   }
@@ -581,7 +581,7 @@ export function LayerMap({
   return (
     <section
       aria-label={`Map preview of ${slug}`}
-      className={cx("relative h-full min-h-48 w-full overflow-hidden bg-gray-100", className)}
+      className={cx("relative h-full min-h-48 w-full overflow-hidden bg-neutral-100", className)}
     >
       {/* MapLibre's CSS sets position: relative on the map element itself, so the
           positioned box is a wrapper and the map element just fills it. */}
@@ -591,10 +591,10 @@ export function LayerMap({
 
       <div className="absolute top-2 left-2 z-10 flex items-center gap-2">
         {showPicker && (
-          <label className="flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-xs text-gray-700 shadow">
+          <label className="flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-xs text-neutral-700 shadow">
             <span>Basemap</span>
             <select
-              className="rounded border border-gray-300 bg-surface px-1 py-0.5 text-xs"
+              className="rounded border border-neutral-300 bg-surface px-1 py-0.5 text-xs"
               disabled={editing}
               value={choice ?? ""}
               onChange={(event) => setChoice(event.target.value === "" ? null : event.target.value)}
@@ -627,7 +627,7 @@ export function LayerMap({
         <p
           role="status"
           aria-label="Value under the cursor"
-          className="absolute top-12 left-2 z-10 rounded-md bg-surface/90 px-2 py-1 font-mono text-xs text-gray-900 shadow"
+          className="absolute top-12 left-2 z-10 rounded-md bg-surface/90 px-2 py-1 font-mono text-xs text-neutral-900 shadow"
         >
           {readout}
         </p>

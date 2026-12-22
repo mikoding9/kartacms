@@ -16,8 +16,8 @@ export const PMTILES_NOTE =
   "Without the proxy, clients must read PMTiles themselves. Clients that cannot should use the proxy.";
 
 const INPUT =
-  "min-w-0 rounded-md border border-gray-300 bg-surface px-2 py-1 text-sm text-gray-900 " +
-  "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 disabled:bg-gray-50";
+  "min-w-0 rounded-md border border-neutral-300 bg-surface px-2 py-1 text-sm text-neutral-900 " +
+  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 disabled:bg-neutral-50";
 
 /** The proxy switch with its one-sentence explanation each way. */
 export function ProxyToggle({
@@ -50,8 +50,8 @@ export function ProxyToggle({
           <span
             aria-hidden
             className={cx(
-              "h-5 w-9 rounded-full transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-600",
-              checked ? "bg-blue-600" : "bg-gray-300",
+              "h-5 w-9 rounded-full transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-600",
+              checked ? "bg-primary-600" : "bg-neutral-300",
             )}
           />
           <span
@@ -62,9 +62,9 @@ export function ProxyToggle({
             )}
           />
         </span>
-        <span className="text-sm font-medium text-gray-900">Proxy through {APP_NAME}</span>
+        <span className="text-sm font-medium text-neutral-900">Proxy through {APP_NAME}</span>
       </label>
-      <p id={`${id}-help`} className="text-xs text-gray-600">
+      <p id={`${id}-help`} className="text-xs text-neutral-600">
         {checked ? PROXY_ON_HELP : PROXY_OFF_HELP}
       </p>
       {error && <p className="text-xs text-red-600">{error}</p>}
@@ -92,8 +92,8 @@ export function RulesEditor({
     onChange(rows.map((row) => (row.key === key ? { ...row, ...change } : row)));
   return (
     <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="text-sm font-medium text-gray-800">{label}</legend>
-      <p className="text-xs text-gray-500">
+      <legend className="text-sm font-medium text-neutral-800">{label}</legend>
+      <p className="text-xs text-neutral-500">
         {kind === "header"
           ? `Headers ${APP_NAME} sends upstream, e.g. Authorization: Bearer {secret}.`
           : `Parameters ${APP_NAME} sets or removes in the upstream URL, e.g. key={secret}.`}
@@ -120,12 +120,12 @@ export function RulesEditor({
                 className={cx(INPUT, "flex-1 font-mono")}
               />
               {kind === "query" && (
-                <label className="flex items-center gap-1 text-xs text-gray-700">
+                <label className="flex items-center gap-1 text-xs text-neutral-700">
                   <input
                     type="checkbox"
                     checked={row.remove}
                     onChange={(event) => set(row.key, { remove: event.target.checked })}
-                    className="accent-blue-600"
+                    className="accent-primary-600"
                   />
                   Remove
                 </label>

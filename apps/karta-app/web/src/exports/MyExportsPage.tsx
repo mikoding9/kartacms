@@ -101,9 +101,9 @@ export function MyExportsPage() {
             type="checkbox"
             checked={everyone}
             onChange={(event) => setEveryone(event.target.checked)}
-            className="size-4 accent-blue-600"
+            className="size-4 accent-primary-600"
           />
-          <label htmlFor={checkboxId} className="text-sm text-gray-800">
+          <label htmlFor={checkboxId} className="text-sm text-neutral-800">
             Everyone
           </label>
         </div>
@@ -124,10 +124,10 @@ export function MyExportsPage() {
           Open a layer and choose Export to make a file of its data.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 bg-surface">
+        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-surface">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Exports</caption>
-            <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
+            <thead className="border-b border-neutral-200 bg-neutral-50 text-xs font-medium tracking-wide text-neutral-600 uppercase">
               <tr>
                 <th scope="col" className={TH}>
                   Layer
@@ -163,7 +163,7 @@ export function MyExportsPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {data.exports.map((item) => (
                 <tr key={item.id} aria-label={item.filename} className="align-top">
                   <td className={TD}>
@@ -175,7 +175,7 @@ export function MyExportsPage() {
                         {item.layer.title}
                       </Link>
                     ) : (
-                      <span className="text-gray-500">Deleted layer</span>
+                      <span className="text-neutral-500">Deleted layer</span>
                     )}
                     {item.stale && (
                       <div className="mt-1">
@@ -188,12 +188,12 @@ export function MyExportsPage() {
                   {all && <td className={TD}>{item.requestedBy?.name ?? "—"}</td>}
                   <td className={`${TD} whitespace-nowrap`}>
                     {formatLabel(item.format)}
-                    <div className="text-xs text-gray-500">{crsLabel(item.crs)}</div>
+                    <div className="text-xs text-neutral-500">{crsLabel(item.crs)}</div>
                   </td>
-                  <td className={`${TD} max-w-xs text-gray-700`}>
-                    {item.filtersText ?? <span className="text-gray-500">All rows</span>}
+                  <td className={`${TD} max-w-xs text-neutral-700`}>
+                    {item.filtersText ?? <span className="text-neutral-500">All rows</span>}
                     {item.attributes && (
-                      <div className="text-xs text-gray-500">
+                      <div className="text-xs text-neutral-500">
                         {item.attributes.length}{" "}
                         {item.attributes.length === 1 ? "attribute" : "attributes"}
                       </div>
@@ -222,10 +222,10 @@ export function MyExportsPage() {
                   <td className={`${TD} whitespace-nowrap`}>
                     {item.featureCount === null ? "—" : item.featureCount.toLocaleString()}
                   </td>
-                  <td className={`${TD} whitespace-nowrap text-gray-600`}>
+                  <td className={`${TD} whitespace-nowrap text-neutral-600`}>
                     <Time iso={item.createdAt} />
                   </td>
-                  <td className={`${TD} whitespace-nowrap text-gray-600`}>
+                  <td className={`${TD} whitespace-nowrap text-neutral-600`}>
                     <Time iso={item.expiresAt} />
                   </td>
                   <td className={TD}>
@@ -233,7 +233,7 @@ export function MyExportsPage() {
                       {item.downloadable && (
                         <a
                           href={`/api/exports/${encodeURIComponent(item.id)}/download`}
-                          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-link-strong hover:bg-blue-50"
+                          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-link-strong hover:bg-primary-50"
                           aria-label={`Download ${item.filename}`}
                         >
                           <LuDownload className="size-4" aria-hidden />

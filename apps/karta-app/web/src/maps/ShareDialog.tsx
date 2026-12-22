@@ -73,10 +73,10 @@ export function ShareDialog({
         <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100vh-2rem)] w-[min(42rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <Dialog.Title className="text-base font-semibold text-gray-900">
+              <Dialog.Title className="text-base font-semibold text-neutral-900">
                 Share “{map.title}”
               </Dialog.Title>
-              <Dialog.Description className="mt-1 text-sm text-gray-600">
+              <Dialog.Description className="mt-1 text-sm text-neutral-600">
                 {isAdmin
                   ? "Share it with roles, make it public, or give out keys for it. Viewers see the saved map."
                   : "Share it with roles that can read every layer on it. Viewers see the saved map."}
@@ -116,7 +116,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   const id = `share-${title.toLowerCase().replace(/\W+/g, "-")}`;
   return (
     <section aria-labelledby={id} className="space-y-2">
-      <h3 id={id} className="text-sm font-semibold text-gray-900">
+      <h3 id={id} className="text-sm font-semibold text-neutral-900">
         {title}
       </h3>
       {children}
@@ -179,23 +179,23 @@ function RolesSection({
 
   return (
     <Section title="Roles">
-      <p className="text-xs text-gray-600">
+      <p className="text-xs text-neutral-600">
         Members of a role see the map in their list and open it with their own account. They read
         each layer as their role allows, row rules included.
       </p>
       {loadError && <Alert>{loadError.message}</Alert>}
       {!data && !loadError && (
-        <p className="flex items-center gap-2 text-xs text-gray-500">
-          <Spinner className="size-3.5 text-gray-500" /> Loading roles…
+        <p className="flex items-center gap-2 text-xs text-neutral-500">
+          <Spinner className="size-3.5 text-neutral-500" /> Loading roles…
         </p>
       )}
       {data && data.roles.length === 0 && (
-        <p className="text-sm text-gray-600">There are no roles besides Admin yet.</p>
+        <p className="text-sm text-neutral-600">There are no roles besides Admin yet.</p>
       )}
       {data && data.roles.length > 0 && (
         <ul
           aria-label="Roles"
-          className="divide-y divide-gray-200 rounded-md border border-gray-200"
+          className="divide-y divide-neutral-200 rounded-md border border-neutral-200"
         >
           {data.roles.map((role) => {
             const shared = role.shared !== null;
@@ -214,13 +214,13 @@ function RolesSection({
                     else void change(role, true);
                   }}
                   aria-describedby={`${id}-help`}
-                  className="mt-0.5 accent-blue-600"
+                  className="mt-0.5 accent-primary-600"
                 />
                 <div className="min-w-0 text-sm">
-                  <label htmlFor={id} className="font-medium text-gray-900">
+                  <label htmlFor={id} className="font-medium text-neutral-900">
                     {role.name}
                   </label>
-                  <p id={`${id}-help`} className="text-xs text-gray-600">
+                  <p id={`${id}-help`} className="text-xs text-neutral-600">
                     {shared && role.shared?.grants && role.unreadable.length > 0
                       ? `Reads ${titles(role.unreadable)} through this map, which its role can't on its own.`
                       : shared
@@ -232,7 +232,7 @@ function RolesSection({
                             : "Reads every layer on this map."}
                   </p>
                 </div>
-                {busy === role.id && <Spinner className="size-3.5 text-gray-500" />}
+                {busy === role.id && <Spinner className="size-3.5 text-neutral-500" />}
               </li>
             );
           })}
@@ -322,8 +322,8 @@ function VisibilitySection({
               className={cx(
                 "flex cursor-pointer items-start gap-3 rounded-md border p-3",
                 map.visibility === option.value
-                  ? "border-blue-600 bg-blue-50/50"
-                  : "border-gray-200",
+                  ? "border-primary-600 bg-primary-50/50"
+                  : "border-neutral-200",
                 busy && "cursor-not-allowed",
               )}
             >
@@ -336,19 +336,19 @@ function VisibilitySection({
                   if (option.value === "public") setConfirmPublic(true);
                   else void change("private");
                 }}
-                className="mt-0.5 accent-blue-600"
+                className="mt-0.5 accent-primary-600"
               />
               <span>
-                <span className="block text-sm font-medium text-gray-900">{option.label}</span>
-                <span className="block text-xs text-gray-600">{option.help}</span>
+                <span className="block text-sm font-medium text-neutral-900">{option.label}</span>
+                <span className="block text-xs text-neutral-600">{option.help}</span>
               </span>
             </label>
           ))}
         </div>
       </fieldset>
       {busy && !confirmPublic && (
-        <p className="flex items-center gap-2 text-xs text-gray-500">
-          <Spinner className="size-3.5 text-gray-500" /> Saving…
+        <p className="flex items-center gap-2 text-xs text-neutral-500">
+          <Spinner className="size-3.5 text-neutral-500" /> Saving…
         </p>
       )}
       {error && <Alert>{error}</Alert>}
@@ -367,7 +367,7 @@ function VisibilitySection({
               These private layers become readable through this map, at every zoom and over their
               whole extent:
             </p>
-            <ul aria-label="Private layers" className="mt-1 list-disc pl-5 text-gray-800">
+            <ul aria-label="Private layers" className="mt-1 list-disc pl-5 text-neutral-800">
               {privateLayers.map((item) => (
                 <li key={item.layerId}>
                   {item.layer.title}
@@ -395,7 +395,7 @@ function LayerRowRules({ layerId }: { layerId: string }) {
   const rules = data?.permissions.filter((permission) => permission.rowFilter !== null) ?? [];
   if (rules.length === 0) return null;
   return (
-    <ul aria-label="Row rules bypassed" className="list-[circle] pl-5 text-xs text-gray-600">
+    <ul aria-label="Row rules bypassed" className="list-[circle] pl-5 text-xs text-neutral-600">
       {rules.map((permission) => (
         <li key={permission.id}>
           {permission.roleName} reads only rows where {permission.rowFilterText}
@@ -485,7 +485,7 @@ function KeysSection({
   const keys = data?.keys ?? [];
   return (
     <Section title="Keys for this map">
-      <p className="text-sm text-gray-600">
+      <p className="text-sm text-neutral-600">
         A key opens this map, even while it is private, and reads its layers in other clients. Give
         each person or site its own key, so you can revoke one without the others.
       </p>
@@ -508,12 +508,12 @@ function KeysSection({
       ) : error ? (
         <Alert title="The keys could not be loaded">{error.message}</Alert>
       ) : keys.length === 0 ? (
-        <p className="text-sm text-gray-500">No keys yet.</p>
+        <p className="text-sm text-neutral-500">No keys yet.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Keys for this map</caption>
-            <thead className="text-xs text-gray-500 uppercase">
+            <thead className="text-xs text-neutral-500 uppercase">
               <tr>
                 <th scope="col" className="py-2 pr-3 font-medium">
                   Name
@@ -532,15 +532,15 @@ function KeysSection({
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {keys.map((key) => (
                 <tr key={key.id} aria-label={key.name}>
-                  <td className="py-2 pr-3 font-medium text-gray-900">{key.name}</td>
-                  <td className="py-2 pr-3 font-mono text-xs text-gray-700">{keyHint(key)}</td>
+                  <td className="py-2 pr-3 font-medium text-neutral-900">{key.name}</td>
+                  <td className="py-2 pr-3 font-mono text-xs text-neutral-700">{keyHint(key)}</td>
                   <td className="py-2 pr-3">
                     <KeyStatusBadge status={key.status} />
                   </td>
-                  <td className="py-2 pr-3 text-gray-700">{expiryText(key)}</td>
+                  <td className="py-2 pr-3 text-neutral-700">{expiryText(key)}</td>
                   <td className="py-2 text-right">
                     {key.status !== "revoked" && (
                       <Button
@@ -564,7 +564,7 @@ function KeysSection({
           noValidate
           onSubmit={create}
           aria-label="New key"
-          className="space-y-3 rounded-md border border-gray-200 p-3"
+          className="space-y-3 rounded-md border border-neutral-200 p-3"
         >
           <KeyFormFields
             form={form}
@@ -645,7 +645,7 @@ function EmbedSection({
     );
   } else {
     content = (
-      <p className="text-sm text-gray-600">
+      <p className="text-sm text-neutral-600">
         Make the map public to embed it, or create a key: the embed code with the key then appears
         here.
       </p>

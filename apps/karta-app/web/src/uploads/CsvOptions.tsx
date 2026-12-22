@@ -29,7 +29,7 @@ export function CsvOptions({
 }) {
   return (
     <div className="space-y-3">
-      <p className="rounded-md bg-gray-50 p-2 text-sm text-gray-700">{CSV_HINT}</p>
+      <p className="rounded-md bg-neutral-50 p-2 text-sm text-neutral-700">{CSV_HINT}</p>
       <TextField
         label="Coordinate system"
         description="Leave empty for longitude and latitude."

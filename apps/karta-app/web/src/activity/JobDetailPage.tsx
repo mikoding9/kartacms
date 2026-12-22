@@ -71,8 +71,8 @@ export function JobDetailPage({ id }: { id: string }) {
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-3 gap-3 py-2">
-      <dt className="text-gray-500">{label}</dt>
-      <dd className="col-span-2 text-gray-900">{children}</dd>
+      <dt className="text-neutral-500">{label}</dt>
+      <dd className="col-span-2 text-neutral-900">{children}</dd>
     </div>
   );
 }
@@ -114,7 +114,7 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
         description={
           <span className="flex flex-wrap items-center gap-2">
             <JobStatusBadge status={job.status} />
-            <span className="font-mono text-xs text-gray-500">{job.id}</span>
+            <span className="font-mono text-xs text-neutral-500">{job.id}</span>
           </span>
         }
         actions={
@@ -154,7 +154,7 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
       )}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Status">
-          <dl className="divide-y divide-gray-100 text-sm">
+          <dl className="divide-y divide-neutral-100 text-sm">
             <Row label="Status">
               <JobStatusBadge status={job.status} />
             </Row>
@@ -248,7 +248,7 @@ function JobResult({ job }: { job: Job }) {
 
   return (
     <Card title="Result">
-      <dl className="divide-y divide-gray-100 text-sm">
+      <dl className="divide-y divide-neutral-100 text-sm">
         {job.uploadId && (
           <Row label="Upload">
             <Link href={`/activity/uploads/${job.uploadId}`} className="text-link hover:underline">

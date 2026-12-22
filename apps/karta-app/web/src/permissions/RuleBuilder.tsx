@@ -32,8 +32,8 @@ import {
 const AreaMap = lazy(() => import("./AreaMap.tsx").then((module) => ({ default: module.AreaMap })));
 
 const CONTROL =
-  "rounded-md border border-gray-300 bg-surface px-2 py-1 text-sm text-gray-900 " +
-  "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30 disabled:bg-gray-50";
+  "rounded-md border border-neutral-300 bg-surface px-2 py-1 text-sm text-neutral-900 " +
+  "focus:border-primary-600 focus:outline-2 focus:outline-primary-600/30 disabled:bg-neutral-50";
 
 export interface RuleBuilderProps {
   /** The layer's slug, for the area map. */
@@ -81,12 +81,12 @@ function GroupEditor({
       aria-label={label}
       className={cx(
         "space-y-3 rounded-md border p-3",
-        depth === 0 ? "border-gray-200" : "border-dashed border-gray-300 bg-gray-50/60",
+        depth === 0 ? "border-neutral-200" : "border-dashed border-neutral-300 bg-neutral-50/60",
       )}
     >
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-2">
-          <span className="text-gray-700">Rows match</span>
+          <span className="text-neutral-700">Rows match</span>
           <select
             className={CONTROL}
             value={group.mode}
@@ -104,10 +104,10 @@ function GroupEditor({
             <option value="any">any of these</option>
           </select>
         </label>
-        <label className="flex items-center gap-2 text-gray-700">
+        <label className="flex items-center gap-2 text-neutral-700">
           <input
             type="checkbox"
-            className="accent-blue-600"
+            className="accent-primary-600"
             checked={group.not}
             disabled={disabled}
             onChange={(event) =>
@@ -190,7 +190,7 @@ function Row({
   label: string;
 }) {
   return (
-    <div className="flex items-start gap-2 rounded-md border border-gray-200 bg-surface p-2">
+    <div className="flex items-start gap-2 rounded-md border border-neutral-200 bg-surface p-2">
       <div className="min-w-0 flex-1">{children}</div>
       <Button variant="ghost" aria-label={label} disabled={disabled} onClick={onRemove}>
         <LuTrash2 className="size-4" aria-hidden />
@@ -344,7 +344,7 @@ function AreaEditor({
   return (
     <Row onRemove={onRemove} disabled={disabled} label="Remove area">
       <div className="space-y-2">
-        <label className="block text-sm text-gray-700">
+        <label className="block text-sm text-neutral-700">
           The geometry intersects this area
           <textarea
             className={cx(CONTROL, "mt-1 block w-full font-mono text-xs")}
@@ -356,7 +356,7 @@ function AreaEditor({
             onChange={(event) => onChange({ ...node, text: event.target.value })}
           />
         </label>
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-neutral-500">
           Paste GeoJSON in WGS84 longitude and latitude: a Polygon or MultiPolygon, or a feature
           holding one.
         </p>

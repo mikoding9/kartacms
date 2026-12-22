@@ -78,7 +78,7 @@ export function ApiKeysPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">API keys</caption>
-            <thead className="text-xs text-gray-500 uppercase">
+            <thead className="text-xs text-neutral-500 uppercase">
               <tr>
                 {(isAdmin
                   ? ["Name", "Kind", "Map or owner", "Key", "Status", "Created", "Expires"]
@@ -93,26 +93,28 @@ export function ApiKeysPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
+            <tbody className="divide-y divide-neutral-100">
               {data.keys.map((key) => (
                 <tr key={key.id} aria-label={key.name} className="align-middle">
-                  <td className="py-2 pr-3 font-medium text-gray-900">{key.name}</td>
+                  <td className="py-2 pr-3 font-medium text-neutral-900">{key.name}</td>
                   {isAdmin && (
                     <>
-                      <td className="py-2 pr-3 text-gray-700">{KIND_LABEL[key.kind]}</td>
-                      <td className="py-2 pr-3 text-gray-700">
+                      <td className="py-2 pr-3 text-neutral-700">{KIND_LABEL[key.kind]}</td>
+                      <td className="py-2 pr-3 text-neutral-700">
                         <KeyScope apiKey={key} />
                       </td>
                     </>
                   )}
-                  <td className="py-2 pr-3 font-mono text-xs text-gray-700">{keyHint(key)}</td>
+                  <td className="py-2 pr-3 font-mono text-xs text-neutral-700">{keyHint(key)}</td>
                   <td className="py-2 pr-3">
                     <KeyStatusBadge status={key.status} />
                   </td>
-                  <td className="py-2 pr-3 whitespace-nowrap text-gray-700">
+                  <td className="py-2 pr-3 whitespace-nowrap text-neutral-700">
                     {formatDate(key.createdAt)}
                   </td>
-                  <td className="py-2 pr-3 whitespace-nowrap text-gray-700">{expiryText(key)}</td>
+                  <td className="py-2 pr-3 whitespace-nowrap text-neutral-700">
+                    {expiryText(key)}
+                  </td>
                   <td className="py-2 text-right">
                     {key.status !== "revoked" && (
                       <Button
@@ -210,7 +212,7 @@ function KeyScope({ apiKey }: { apiKey: ApiKey }) {
         {apiKey.map.title}
       </Link>
     ) : (
-      <span className="text-gray-500">—</span>
+      <span className="text-neutral-500">—</span>
     );
   }
   if (!apiKey.user) {
@@ -227,7 +229,7 @@ function KeyScope({ apiKey }: { apiKey: ApiKey }) {
     <span title={apiKey.user.email}>
       {apiKey.userName || apiKey.user.name || apiKey.user.email}
       {apiKey.status === "active" && (
-        <span className="block text-xs text-gray-500">
+        <span className="block text-xs text-neutral-500">
           Reads what the owner's role reads, while the owner is active.
         </span>
       )}
@@ -292,17 +294,17 @@ function NewPersonalKeyDialog({
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100vh-2rem)] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-gray-900">
+          <Dialog.Title className="text-base font-semibold text-neutral-900">
             New personal key
           </Dialog.Title>
-          <Dialog.Description className="mt-1 text-sm text-gray-600">
+          <Dialog.Description className="mt-1 text-sm text-neutral-600">
             A personal key reads what your role reads, for QGIS and scripts. It is read-only.
           </Dialog.Description>
           {created ? (
             <div className="mt-4">
               <SecretOnce secret={created.secret}>
-                <div className="space-y-3 rounded-md bg-gray-50 p-3">
-                  <p className="text-sm text-gray-700">
+                <div className="space-y-3 rounded-md bg-neutral-50 p-3">
+                  <p className="text-sm text-neutral-700">
                     In QGIS, add an OGC API connection to this address and set the HTTP header{" "}
                     <code className="font-mono">Authorization</code> to{" "}
                     <code className="font-mono">Bearer</code> followed by the key. A client that
