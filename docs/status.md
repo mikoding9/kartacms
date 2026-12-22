@@ -96,6 +96,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Keywords on layers and maps, and a contact on layers. Thumbnails are captured in the browser when a map is saved, or from Layer detail, and served on `/pub/thumbnails/{id}` while the item is public; `cleanup` removes those nothing points at.
 - The served pages carry titles, descriptions and link-preview tags; `robots.txt` and `sitemap.xml` follow the catalogue setting.
 
+**Milestone 20: feature editing** (D-125 to D-129)
+- People with the `write` permission (admins always; a role per layer, limited by its row rule) edit the features of upload layers on the Data tab: attributes in a form, add and delete, and draw or reshape points, lines and polygons on the map.
+- Each change is one checked SQL statement: the etag in `If-Match` refuses a stale edit, the row rule refuses new values outside it, and geometries must match the layer's type and be valid.
+- A saved edit bumps the layer revision; a cached layer's old tiles become unreachable, and a published layer is rebuilt. Every edit is logged, and admins see the Edit history on Layer detail.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -104,6 +109,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 - A column the table owner adds later never reaches tiles; there is no action to capture the columns again, and Refresh only bumps the revision. [`server/registry/layers.ts:506-523`]
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
+- Only upload layers can be edited; a registered PostGIS table stays read-only, even when its owner would grant Karta write. Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. The edit log is never pruned. [D-125, D-126, D-128]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
 - A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. [D-116, D-117]
 - CSV uploads must be UTF-8; there is no encoding option. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]
@@ -155,7 +161,6 @@ Each item says what is missing and where to look. None is a known security hole;
 - The browser's Back button doesn't trigger the unsaved-changes warning (wouter has no navigation blocker); in-app links and tab close do. [`web/ui/useUnsavedChangesGuard.tsx:6-8`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. [`web/layers/RemoteSections.tsx:229, 238`]
-- The Data tab outlines a row's bounding box on the preview, not its geometry. [`web/layers/DataTab.tsx:6, 98, 118`]
 - Timestamp values in the row-rule builder carry no time zone (`datetime-local`). [`web/permissions/RuleBuilder.tsx:309-317`]
 - Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
 - The export box map's drawing is not covered by tests (MapLibre in jsdom).
