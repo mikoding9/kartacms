@@ -3,6 +3,7 @@ import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { type BundledGlyphs, isGlyphRange, parseFontStack } from "../assets/glyphs.js";
+import { APP_NAME } from "../brand.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { errorJson } from "../errors.js";
 import { metadataView, rasterTileJson } from "../ogc/tileset.js";
@@ -592,16 +593,18 @@ const styleFields = {
   name: z.string(),
   sources: z.record(z.string(), z.looseObject({ type: z.string() })),
   layers: z.array(z.looseObject({ id: z.string(), type: z.string() })).meta({
-    description:
-      "The basemap's layers, then kartaCMS's, named `karta:<layer slug>:<style layer id>`.",
+    description: `The basemap's layers, then ${APP_NAME}'s, named \`karta:<layer slug>:<style layer id>\`.`,
   }),
   sprite: z
     .union([z.string(), z.array(z.strictObject({ id: z.string(), url: z.string() }))])
     .optional()
     .meta({ description: "The basemap's sprite, then one `karta-<slug>` entry per sprite set." }),
-  glyphs: z.string().optional().meta({
-    description: "A vector basemap's own glyphs, otherwise kartaCMS's `/pub/fonts/…`.",
-  }),
+  glyphs: z
+    .string()
+    .optional()
+    .meta({
+      description: `A vector basemap's own glyphs, otherwise ${APP_NAME}'s \`/pub/fonts/…\`.`,
+    }),
   center: z.array(z.number()).optional(),
   zoom: z.number().optional(),
   bearing: z.number().optional(),
@@ -899,8 +902,7 @@ export const pubDocs: RouteDoc[] = [
     operationId: "getGlyphs",
     tag: "Sprites and glyphs",
     summary: "A glyph range",
-    description:
-      "Glyphs of one range for a font stack (D-064): the first font of the stack that kartaCMS has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).",
+    description: `Glyphs of one range for a font stack (D-064): the first font of the stack that ${APP_NAME} has, bundled or uploaded, answers; stacks are not merged. Glyphs are public: no token is read (D-065).`,
     auth: "public",
     params: {
       fontstack: "Font names separated by commas, e.g. `Noto Sans Regular,Open Sans Regular`.",

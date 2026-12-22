@@ -40,6 +40,7 @@ from psycopg import sql
 
 from karta_job_types import VectorIngestJob
 from karta_worker import gdal
+from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.storage import Storage
@@ -72,7 +73,7 @@ FORMAT_NAMES: dict[str, str] = {
     "ESRI Shapefile": "Shapefile",
 }
 UNSUPPORTED_FORMAT = (
-    "kartaCMS cannot load this kind of file. Upload a GeoPackage (.gpkg), GeoJSON "
+    f"{APP_NAME} cannot load this kind of file. Upload a GeoPackage (.gpkg), GeoJSON "
     "(.geojson, .json), FlatGeobuf (.fgb) or a zipped Shapefile (.zip)."
 )
 
@@ -533,7 +534,7 @@ class _Ingest:
                 m.file_size for m in members if m.filename.rsplit(".", 1)[0].lower() in wanted
             )
             if unzipped > MAX_UNZIPPED_BYTES:
-                raise IngestError("The zip file expands to more than kartaCMS accepts.")
+                raise IngestError(f"The zip file expands to more than {APP_NAME} accepts.")
             sources = [f"/vsizip/{remote}/{member}" for member in shapefiles]
         else:
             sources = [remote]

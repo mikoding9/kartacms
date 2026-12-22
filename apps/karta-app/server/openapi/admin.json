@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "kartaCMS admin API",
+    "title": "Karta admin API",
     "version": "0.1.0",
     "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, roles, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Routes marked **Internal** serve the admin panel and may change without notice.\n\nThe API is not stable before version 1.0.0.",
     "license": {
@@ -371,7 +371,7 @@
           "Authentication"
         ],
         "summary": "The current session",
-        "description": "The session and its user, or `null` when signed out. For kartaCMS's view of the user (role, admin), use `GET /api/me`.",
+        "description": "The session and its user, or `null` when signed out. For Karta's view of the user (role, admin), use `GET /api/me`.",
         "responses": {
           "200": {
             "description": "The session, or null.",
@@ -2359,7 +2359,7 @@
           "Layers"
         ],
         "summary": "Register a PostGIS table",
-        "description": "Makes a layer from a table or view kartaCMS can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.\n\nAdmins only.",
+        "description": "Makes a layer from a table or view Karta can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.\n\nAdmins only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2464,7 +2464,7 @@
             }
           },
           "404": {
-            "description": "`table_not_found`: No such table with a geometry column that kartaCMS can read.",
+            "description": "`table_not_found`: No such table with a geometry column that Karta can read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2484,7 +2484,7 @@
             }
           },
           "422": {
-            "description": "`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; kartaCMS never adds one (rule 1).",
+            "description": "`srid_unknown`: The geometry column has no SRID in its type.\n\n`composite_primary_key`: The primary key has several columns.\n\n`primary_key_missing`: The table has no primary key; Karta never adds one (rule 1).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5004,7 +5004,7 @@
           "Layers"
         ],
         "summary": "Refresh a layer",
-        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after editing the data outside kartaCMS. A cached layer's old tiles are purged by a job.\n\nAdmins only.",
+        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after editing the data outside Karta. A cached layer's old tiles are purged by a job.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -6258,7 +6258,7 @@
           "Remote sources"
         ],
         "summary": "Add a remote layer",
-        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through kartaCMS, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.\n\nAdmins only.",
+        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.\n\nAdmins only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9010,7 +9010,7 @@
           "Layers"
         ],
         "summary": "List PostGIS tables to register",
-        "description": "Tables, views and materialized views with a geometry column that kartaCMS's database role can read: what the database owner has granted. kartaCMS's own schemas are left out.\n\nAdmins only.",
+        "description": "Tables, views and materialized views with a geometry column that Karta's database role can read: what the database owner has granted. Karta's own schemas are left out.\n\nAdmins only.",
         "responses": {
           "200": {
             "description": "The tables, by schema and name.",
@@ -9589,7 +9589,7 @@
             }
           },
           "422": {
-            "description": "`invalid_svg`: A file is not an .svg, or not an SVG kartaCMS accepts; `message` says why.",
+            "description": "`invalid_svg`: A file is not an .svg, or not an SVG Karta accepts; `message` says why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11884,7 +11884,7 @@
           "filename",
           "job"
         ],
-        "description": "A font styles can name in `text-font`: bundled with kartaCMS, or uploaded."
+        "description": "A font styles can name in `text-font`: bundled with Karta, or uploaded."
       },
       "Job": {
         "type": "object",
@@ -12013,7 +12013,7 @@
           "finishedAt",
           "createdBy"
         ],
-        "description": "A background job. kartaCMS owns the record (rule 8): its status, progress and result are the source of truth."
+        "description": "A background job. Karta owns the record (rule 8): its status, progress and result are the source of truth."
       },
       "Layer": {
         "type": "object",
@@ -12936,7 +12936,7 @@
           },
           "proxy": {
             "type": "boolean",
-            "description": "Tiles go through kartaCMS's proxy (D-092)."
+            "description": "Tiles go through Karta's proxy (D-092)."
           },
           "headerRules": {
             "type": "array",

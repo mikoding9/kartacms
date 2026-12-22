@@ -313,7 +313,7 @@ describe("starting styles and validation for remote and raster layers", () => {
       { slug: "parks", sprites: [], glyphs },
     );
     expect(r.ok ? [] : r.problems).toEqual([
-      "layers[0].source-layer: not allowed; kartaCMS adds the layer's own source.",
+      "layers[0].source-layer: not allowed; Karta adds the layer's own source.",
     ]);
   });
 });

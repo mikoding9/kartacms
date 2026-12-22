@@ -15,6 +15,7 @@
  * are listed by each collection's queryables, not here.
  */
 
+import { APP_NAME } from "../brand.js";
 import { VERSION } from "../version.js";
 import { DEFAULT_LIMIT, DEFAULT_MAX_LIMIT } from "./items-query.js";
 
@@ -42,10 +43,9 @@ export function openApiDocument(
   return {
     openapi: "3.0.3",
     info: {
-      title: "kartaCMS OGC API",
+      title: `${APP_NAME} OGC API`,
       version: VERSION,
-      description:
-        "OGC API - Tiles 1.0 (vector tiles, and map tiles of imagery rasters, in WebMercatorQuad) and OGC API - Features 1.0 for the layers published by this kartaCMS instance. Private layers need a tile token or an API key, sent as `Authorization: Bearer <token>` or as the `token` or `api_key` query parameter.",
+      description: `OGC API - Tiles 1.0 (vector tiles, and map tiles of imagery rasters, in WebMercatorQuad) and OGC API - Features 1.0 for the layers published by this ${APP_NAME} instance. Private layers need a tile token or an API key, sent as \`Authorization: Bearer <token>\` or as the \`token\` or \`api_key\` query parameter.`,
       license: { name: "AGPL-3.0", url: "https://www.gnu.org/licenses/agpl-3.0.html" },
     },
     servers: [{ url: ogcBaseUrl }],

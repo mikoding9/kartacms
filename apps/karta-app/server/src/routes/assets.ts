@@ -6,6 +6,7 @@ import { MAX_FONT_BYTES } from "../assets/fonts.js";
 import { type IconFile, MAX_ICONS_PER_REQUEST, type SpriteSetService } from "../assets/sprites.js";
 import { MAX_SVG_BYTES } from "../assets/svg.js";
 import type { AuthEnv } from "../auth/guard.js";
+import { APP_NAME } from "../brand.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
@@ -205,7 +206,7 @@ export const SpriteSetSchema = named(
 /** A font (`FontJson`). */
 export const FontSchema = named(
   "Font",
-  "A font styles can name in `text-font`: bundled with kartaCMS, or uploaded.",
+  `A font styles can name in \`text-font\`: bundled with ${APP_NAME}, or uploaded.`,
   z.strictObject({
     id: Uuid.nullable().meta({ description: "Null for a bundled font." }),
     name: z.string().nullable().meta({
@@ -334,7 +335,7 @@ export const assetDocs: RouteDoc[] = [
       {
         status: 422,
         code: "invalid_svg",
-        when: "A file is not an .svg, or not an SVG kartaCMS accepts; `message` says why.",
+        when: `A file is not an .svg, or not an SVG ${APP_NAME} accepts; \`message\` says why.`,
       },
     ],
   },

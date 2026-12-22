@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from karta_worker import gdal
+from karta_worker.brand import APP_NAME
 
 __all__ = [
     "ALLOWED_DRIVERS",
@@ -75,7 +76,7 @@ FORMAT_NAMES = {
     "AAIGrid": "Arc/Info ASCII Grid",
 }
 UNSUPPORTED_FORMAT = (
-    "kartaCMS cannot process this kind of raster. Upload a GeoTIFF (.tif, .tiff), "
+    f"{APP_NAME} cannot process this kind of raster. Upload a GeoTIFF (.tif, .tiff), "
     "JPEG 2000 (.jp2), Erdas Imagine (.img) or Arc/Info ASCII Grid (.asc) file, alone "
     "or zipped with its sidecar files."
 )
@@ -250,7 +251,7 @@ def inspect(info: Mapping[str, Any], *, driver: str, limits: RasterLimits) -> di
     metadata = info.get("metadata") or {}
     if metadata.get("SUBDATASETS"):
         raise RasterError(
-            "The file holds several datasets (subdatasets); kartaCMS cannot process it."
+            f"The file holds several datasets (subdatasets); {APP_NAME} cannot process it."
         )
     width, height = (int(v) for v in info.get("size") or (0, 0))
     bands = info.get("bands") or []
@@ -258,7 +259,7 @@ def inspect(info: Mapping[str, Any], *, driver: str, limits: RasterLimits) -> di
         raise RasterError("The file has no raster bands.")
     if width * height > limits.max_pixels:
         raise RasterError(
-            f"The raster has {width * height:,} pixels; kartaCMS accepts at most "
+            f"The raster has {width * height:,} pixels; {APP_NAME} accepts at most "
             f"{limits.max_pixels:,}."
         )
     transform = info.get("geoTransform")

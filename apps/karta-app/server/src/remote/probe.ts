@@ -9,9 +9,11 @@
  * fetches anything and expands only the five predefined entities: a document
  * that declares entities is refused outright (billion laughs, XXE).
  */
+
 import { performance } from "node:perf_hooks";
 import zlib from "node:zlib";
 import { SaxesParser } from "saxes";
+import { APP_NAME } from "../brand.js";
 import type { RemoteRule } from "../db/schema.js";
 import { OutboundError, type SafeFetcher, type SafeFetchInit } from "../net/types.js";
 import { absoluteUrl } from "../styles/assemble.js";
@@ -732,7 +734,7 @@ export async function probePmtiles(
     }
     const tileType = TILE_TYPES[header.tileType];
     if (!tileType) {
-      throw new ProbeFailure("The PMTiles file holds tiles of a type kartaCMS cannot serve.");
+      throw new ProbeFailure(`The PMTiles file holds tiles of a type ${APP_NAME} cannot serve.`);
     }
     let metadata: Record<string, unknown> = {};
     if (header.metadataLength > 0) {

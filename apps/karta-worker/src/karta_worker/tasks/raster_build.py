@@ -47,6 +47,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import RasterBuildJob
 from karta_worker import gdal, pmtiles, raster
+from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
 from karta_worker.raster import RasterError, RasterLimits
@@ -373,7 +374,7 @@ class _Build:
             member = raster.zip_raster([m.filename for m in members])
             unzipped = sum(m.file_size for m in members)
             if unzipped > MAX_UNZIPPED_BYTES:
-                raise RasterError("The zip file expands to more than kartaCMS accepts.")
+                raise RasterError(f"The zip file expands to more than {APP_NAME} accepts.")
             return Source(
                 path=f"/vsizip/{remote}/{member}",
                 driver=raster.input_driver(member),

@@ -1,4 +1,5 @@
 /** The /ogc landing page, conformance declaration and tiling scheme list. */
+import { PRODUCT_NAME } from "../brand.js";
 import { href, type Link, MEDIA, REL } from "./links.js";
 import { EPSG_3857, WEB_MERCATOR_QUAD_ID, WEB_MERCATOR_QUAD_URI } from "./tms.js";
 
@@ -47,9 +48,8 @@ export function landingPage(baseUrl: string): Record<string, unknown> {
   const conformance = href(root, "conformance");
   const collections = href(root, "collections");
   return {
-    title: "kartaCMS",
-    description:
-      "Vector tiles, map tiles of imagery rasters, and features of the layers published by this kartaCMS instance (OGC API - Tiles and Features).",
+    title: PRODUCT_NAME,
+    description: `Vector tiles, map tiles of imagery rasters, and features of the layers published by this ${PRODUCT_NAME} instance (OGC API - Tiles and Features).`,
     links: [
       { href: root, rel: "self", type: MEDIA.json, title: "This document" },
       {
