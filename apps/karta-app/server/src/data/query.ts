@@ -100,7 +100,7 @@ export function parseKey(kind: FeatureIdKind, value: string | number): string | 
 }
 
 /** A bound key, cast to the id column's family so its index serves the comparison. */
-function keyParam(kind: FeatureIdKind, value: string): SQL {
+export function keyParam(kind: FeatureIdKind, value: string): SQL {
   switch (kind) {
     case "integer":
       return sql`${value}::bigint`;
@@ -111,14 +111,17 @@ function keyParam(kind: FeatureIdKind, value: string): SQL {
   }
 }
 
-interface Source {
+/** The layer's table and geometry column, as SQL on the alias `t`. */
+export interface Source {
   table: SQL;
   geom: SQL;
   srid: number;
   geometryColumn: string;
 }
 
-function source(layer: CachedLayer): Source {
+export function source(
+  layer: Pick<CachedLayer, "slug" | "sourceSchema" | "sourceTable" | "geometryColumn" | "srid">,
+): Source {
   const { sourceSchema, sourceTable, geometryColumn, srid } = layer;
   if (!sourceSchema || !sourceTable || !geometryColumn || !srid) {
     throw new Error(`Layer ${layer.slug} has no source table to read features from.`);
@@ -232,7 +235,13 @@ function featureJson(q: Pick<FeatureQuery, "layer" | "crs">, src: Source): SQL {
   }, 'geometry', ${geometrySql(src, q.crs)}, 'properties', ${propertiesSql(q.layer)})`;
 }
 
-/** One row of the panel's table (D-090): no full geometry, a WGS84 box. */
+/**
+ * A row's etag (D-125): the hash of the whole row as text, so it changes when
+ * any column does. No column is added to the table.
+ */
+export const ROW_ETAG = sql`md5(t::text)`;
+
+/** One row of the panel's table (D-090): no full geometry, a WGS84 box, the etag. */
 function itemJson(q: Pick<FeatureQuery, "layer">, src: Source): SQL {
   const id = featureIdInfo(q.layer);
   const g = src.geom;
@@ -243,7 +252,8 @@ function itemJson(q: Pick<FeatureQuery, "layer">, src: Source): SQL {
     'properties', ${propertiesSql(q.layer)},
     'geometryType', case when ${g} is null then null else replace(ST_GeometryType(${g}), 'ST_', '') end,
     'bbox', case when ${g} is null or ST_IsEmpty(${g}) then null
-      else (select json_build_array(ST_XMin(b), ST_YMin(b), ST_XMax(b), ST_YMax(b)) from (select ${box} as b) as e) end)`;
+      else (select json_build_array(ST_XMin(b), ST_YMin(b), ST_XMax(b), ST_YMax(b)) from (select ${box} as b) as e) end,
+    'etag', ${ROW_ETAG})`;
 }
 
 /** Columns of a page statement. */

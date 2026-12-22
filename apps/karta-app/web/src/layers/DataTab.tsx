@@ -2,19 +2,46 @@
  * Layer detail › Data (/layers/:id/data, D-090): the rows behind a feature layer,
  * from the item API with the session. Filters are equality and contains per column;
  * columns are not sortable (a sort on an unindexed column scans the table). The
- * count is PostgreSQL's estimate until "Count rows" asks for the exact one. A row's
- * bounding box outlines it on the preview above.
+ * count is PostgreSQL's estimate until "Count rows" asks for the exact one. A
+ * selected row is outlined on the preview above: its bounding box at once, then
+ * its real geometry from `GET …/items/:fid` (D-129).
+ *
+ * Editing (D-125, D-129), when `layer.canEdit`: each row gets Edit and the card
+ * gets "Add feature". Either opens the feature form beside the map and puts the
+ * map in edit mode (EditableMap, terra-draw loaded only then). The item being
+ * edited is the one fetched when editing began, so a refetch cannot swap it
+ * under the form. After a save the rows, the layer and the map's tiles are
+ * loaded again, and a note says when the tiles show the change for the mode.
  */
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { LuChevronLeft, LuChevronRight, LuHash, LuX, LuZoomIn } from "react-icons/lu";
-import useSWR from "swr";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  LuChevronLeft,
+  LuChevronRight,
+  LuHash,
+  LuPencil,
+  LuPlus,
+  LuX,
+  LuZoomIn,
+} from "react-icons/lu";
+import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { ItemCount, ItemPage, ItemRow, Layer } from "../api/types.ts";
+import type {
+  Geometry,
+  Item,
+  ItemCount,
+  ItemPage,
+  ItemRow,
+  Layer,
+  LayerMode,
+} from "../api/types.ts";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { layerExportable } from "../exports/formats.ts";
-import type { BBox } from "../map/highlight.ts";
+import type { EditSession } from "../map/EditableMap.tsx";
+import { drawModes, geometryBBox, geometryFamily } from "../map/editing.ts";
+import type { BBox, HighlightTarget } from "../map/highlight.ts";
 import { Alert, Button, CopyField, Spinner } from "../ui/index.tsx";
+import { FeatureForm, type SavedAction, type SavedResult } from "./FeatureForm.tsx";
 import { FilterControl } from "./FilterControl.tsx";
 import {
   activeFilters,
@@ -30,8 +57,8 @@ import {
 import { Card, cx } from "./shared.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
-const LayerMap = lazy(() =>
-  import("../map/LayerMap.tsx").then((module) => ({ default: module.LayerMap })),
+const EditableMap = lazy(() =>
+  import("../map/EditableMap.tsx").then((module) => ({ default: module.EditableMap })),
 );
 
 /** How long typing in a filter settles before the rows are fetched again. */
@@ -42,12 +69,40 @@ const toMessage = (error: unknown) =>
 
 const sameFilters = (a: Filters, b: Filters) => JSON.stringify(a) === JSON.stringify(b);
 
+export const itemUrl = (layerId: string, id: string | number) =>
+  `/api/layers/${encodeURIComponent(layerId)}/items/${encodeURIComponent(String(id))}`;
+
+/** What the panel says after a save: when the map shows it depends on the mode (D-126). */
+export function savedMessage(action: SavedAction, mode: LayerMode): string {
+  const done = action === "delete" ? "Deleted." : "Saved.";
+  if (mode === "cached") return `${done} Map tiles update on the next load.`;
+  if (mode === "published") return `${done} The published tiles update after the rebuild finishes.`;
+  return done;
+}
+
+interface Selection {
+  key: string;
+  id: string | number | null;
+  bbox: BBox | null;
+}
+
+/** The feature being edited: a new one, or an item frozen when editing began. */
+type Editing =
+  | { kind: "new"; version: number }
+  | { kind: "item"; id: string | number; item: Item | null; version: number };
+
 export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [draft, setDraft] = useState<Filters>({});
   const [applied, setApplied] = useState<Filters>({});
   const [cursor, setCursor] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<{ key: string; bbox: BBox } | null>(null);
+  const [selected, setSelected] = useState<Selection | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [drawn, setDrawn] = useState<{ key: string; geometry: Geometry | null } | null>(null);
+  const [tilesVersion, setTilesVersion] = useState(0);
+  const [saved, setSaved] = useState<string | null>(null);
+  const versionRef = useRef(0);
+  const { mutate } = useSWRConfig();
 
   const appliedRef = useRef(applied);
   appliedRef.current = applied;
@@ -95,7 +150,108 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   const rowKey = (row: ItemRow, index: number) =>
     row.id !== null ? `id:${row.id}` : `row:${page}:${index}`;
   const select = (row: ItemRow, index: number) => {
-    if (row.bbox) setSelected({ key: rowKey(row, index), bbox: row.bbox });
+    if (row.bbox) setSelected({ key: rowKey(row, index), id: row.id, bbox: row.bbox });
+  };
+
+  // The selected row's real geometry (D-129); its box shows until it arrives.
+  const { data: selectedItem } = useSWR<{ item: Item }, ApiError>(
+    selected?.id != null ? itemUrl(layer.id, selected.id) : null,
+  );
+  const highlight = useMemo<HighlightTarget | null>(() => {
+    if (!selected) return null;
+    const geometry =
+      selectedItem && String(selectedItem.item.id) === String(selected.id)
+        ? selectedItem.item.geometry
+        : null;
+    return { bbox: selected.bbox, geometry };
+  }, [selected, selectedItem]);
+
+  // Editing (D-125): only for editors, and only on a layer with a geometry to draw.
+  const canEdit = layer.canEdit === true;
+  const family = geometryFamily(layer.geometryType);
+  const startEdit = (row: ItemRow, index: number) => {
+    if (row.id === null) return;
+    setSaved(null);
+    setSelected({ key: rowKey(row, index), id: row.id, bbox: row.bbox });
+    versionRef.current += 1;
+    setEditing({ kind: "item", id: row.id, item: null, version: versionRef.current });
+  };
+  const startNew = () => {
+    setSaved(null);
+    setSelected(null);
+    versionRef.current += 1;
+    setEditing({ kind: "new", version: versionRef.current });
+  };
+  const stopEdit = () => {
+    setEditing(null);
+    setDrawn(null);
+  };
+
+  // Freeze the item when it arrives, so a refetch does not replace it under the form.
+  const { data: editData, error: editError } = useSWR<{ item: Item }, ApiError>(
+    editing?.kind === "item" && !editing.item ? itemUrl(layer.id, editing.id) : null,
+  );
+  useEffect(() => {
+    if (editing?.kind !== "item" || editing.item || !editData) return;
+    if (String(editData.item.id) !== String(editing.id)) return;
+    setEditing({ ...editing, item: editData.item });
+  }, [editing, editData]);
+
+  const editItem = editing?.kind === "item" ? editing.item : null;
+  const sessionKey =
+    editing === null
+      ? null
+      : editing.kind === "new"
+        ? `new:${editing.version}`
+        : editItem
+          ? `item:${editing.id}:${editItem.etag}:${editing.version}`
+          : null;
+  const geometry =
+    drawn && drawn.key === sessionKey ? drawn.geometry : (editItem?.geometry ?? null);
+  const geometryChanged = drawn !== null && drawn.key === sessionKey;
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the key names the item and version.
+  const session = useMemo<EditSession | null>(
+    () =>
+      sessionKey === null
+        ? null
+        : {
+            key: sessionKey,
+            geometryType: layer.geometryType,
+            geometry: editItem?.geometry ?? null,
+            draw: editing?.kind === "new",
+            onChange: (next) => {
+              const key = sessionKeyRef.current;
+              if (key) setDrawn({ key, geometry: next });
+            },
+          },
+    [sessionKey],
+  );
+
+  const onSaved = async (result: SavedResult) => {
+    stopEdit();
+    setSaved(savedMessage(result.action, layer.mode));
+    setTilesVersion((current) => current + 1);
+    if (result.item) {
+      const item = result.item;
+      void mutate(itemUrl(layer.id, item.id), { item }, { revalidate: false });
+      setSelected({ key: `id:${item.id}`, id: item.id, bbox: geometryBBox(item.geometry) });
+    } else {
+      setSelected(null);
+    }
+    const prefix = `/api/layers/${encodeURIComponent(layer.id)}/items`;
+    await Promise.all([
+      mutate((key) => typeof key === "string" && key.startsWith(`${prefix}?`)),
+      mutate(`/api/layers/${encodeURIComponent(layer.id)}`),
+    ]);
+  };
+
+  const loadVersion = (item: Item) => {
+    versionRef.current += 1;
+    setDrawn(null);
+    setEditing({ kind: "item", id: item.id, item, version: versionRef.current });
   };
 
   const chips = Object.entries(applied);
@@ -106,17 +262,66 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
       {layer.access === "rows" && (
         <Alert tone="info">Showing only the rows your role can read.</Alert>
       )}
+      {isAdmin && layer.editBlock === "replace_active" && (
+        <Alert tone="info">
+          The layer's data is being replaced. Editing is back once that finishes.
+        </Alert>
+      )}
+      {saved && <Alert tone="success">{saved}</Alert>}
 
-      <div className="h-72 overflow-hidden rounded-lg border border-gray-200 bg-surface">
-        <Suspense
-          fallback={
-            <div className="flex h-full items-center justify-center">
-              <Spinner label="Loading map" />
-            </div>
-          }
+      <div className={cx("grid gap-4", editing && "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
+        <div
+          className={cx(
+            "overflow-hidden rounded-lg border border-gray-200 bg-surface",
+            editing ? "h-[34rem]" : "h-72",
+          )}
         >
-          <LayerMap slug={layer.slug} highlight={selected?.bbox ?? null} />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center">
+                <Spinner label="Loading map" />
+              </div>
+            }
+          >
+            <EditableMap
+              slug={layer.slug}
+              highlight={highlight}
+              tilesVersion={tilesVersion}
+              session={session}
+            />
+          </Suspense>
+        </div>
+        {editing && (
+          <section
+            aria-label="Feature"
+            className="rounded-lg border border-gray-200 bg-surface p-4"
+          >
+            {editing.kind === "item" && !editItem ? (
+              editError ? (
+                <div className="space-y-3">
+                  <Alert title="The feature could not be loaded">{editError.message}</Alert>
+                  <Button onClick={stopEdit}>Close</Button>
+                </div>
+              ) : (
+                <div className="flex justify-center py-6">
+                  <Spinner label="Loading feature" />
+                </div>
+              )
+            ) : (
+              <FeatureForm
+                key={sessionKey ?? "none"}
+                layer={layer}
+                featureId={featureId}
+                item={editItem}
+                geometry={geometry}
+                geometryChanged={geometryChanged}
+                onSaved={(result) => void onSaved(result)}
+                onCancel={stopEdit}
+                onLoadVersion={loadVersion}
+              />
+            )}
+          </section>
+        )}
       </div>
 
       <Card
@@ -124,6 +329,12 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
         description={<RowEstimate page={data} filtered={filtered || layer.access === "rows"} />}
         actions={
           <>
+            {canEdit && drawModes(family).length > 0 && (
+              <Button onClick={startNew}>
+                <LuPlus className="size-4" aria-hidden />
+                Add feature
+              </Button>
+            )}
             <CountRows layerId={layer.id} filters={applied} />
             {layerExportable(layer, isAdmin) && (
               <ExportButton layer={layer} filters={applied} label="Export these rows" />
@@ -221,6 +432,20 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                         >
                           <LuZoomIn className="size-4" aria-hidden />
                         </Button>
+                        {canEdit && row.id !== null && (
+                          <Button
+                            variant="ghost"
+                            className="px-1.5 py-1"
+                            aria-label={`Edit row ${row.id}`}
+                            title="Edit"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              startEdit(row, index);
+                            }}
+                          >
+                            <LuPencil className="size-4" aria-hidden />
+                          </Button>
+                        )}
                         <span className="text-gray-700">
                           {row.geometryType ?? <span className="text-gray-400">null</span>}
                         </span>

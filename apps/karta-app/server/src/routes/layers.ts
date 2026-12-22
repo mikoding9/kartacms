@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import { Keywords } from "../catalogue/keywords.js";
+import type { EditBlock } from "../data/editable.js";
 import { featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
@@ -74,6 +75,8 @@ const PermissionBody = z.strictObject({
     .refine((v) => v !== undefined, "rowFilter is required; null for the whole layer."),
   // The export permission beside read (D-099); absent leaves it as it is.
   export: z.boolean().optional(),
+  // The write permission beside read (D-125); absent leaves it as it is.
+  write: z.boolean().optional(),
 });
 
 /** Stands in when no permission service is given: nothing readable, nothing to change. */
@@ -131,6 +134,10 @@ export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   access: LayerUserAccess["read"] | null;
   /** Whether the caller may export the layer (D-099). */
   canExport: boolean;
+  /** Whether the caller may edit the layer's features now (D-125): write, and no `editBlock`. */
+  canEdit: boolean;
+  /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
+  editBlock: EditBlock | null;
 };
 
 /** Turns layers into what the caller sees of them (D-111). */
@@ -146,10 +153,11 @@ export interface LayerPresenter {
  * `remote` for remote layers (D-091: the source for admins, only the protocol
  * and the proxy flag for others, never the secret, D-093), `build` for an
  * uploaded raster (its current build's tile and value encoding and file sizes,
- * D-102, D-103), and what the caller may do with it: `access` and `canExport`.
+ * D-102, D-103), and what the caller may do with it: `access`, `canExport`,
+ * and `canEdit` with the layer's `editBlock` (D-125).
  */
 export function layerPresenter(
-  registry: Pick<LayerRegistry, "rasterBuilds">,
+  registry: Pick<LayerRegistry, "rasterBuilds" | "editBlocks">,
   permissions: Pick<PermissionService, "access"> = noPermissions,
   remote?: Pick<RemoteService, "forLayers"> | undefined,
 ): LayerPresenter {
@@ -161,6 +169,7 @@ export function layerPresenter(
     const rasters = readable.some((l) => l.kind === "raster" && l.sourceType === "upload")
       ? await registry.rasterBuilds(readable)
       : new Map<string, RasterBuildJson>();
+    const blocks = await registry.editBlocks(readable);
     return readable.map((l) => {
       const row = rows.get(l.id);
       const mine = access?.get(l.id);
@@ -174,6 +183,8 @@ export function layerPresenter(
           : {}),
         access: mine ? mine.read : null,
         canExport: mine ? mine.export : isExportable(l),
+        canEdit: (mine ? mine.write : user.isAdmin) && (blocks.get(l.id) ?? null) === null,
+        editBlock: blocks.get(l.id) ?? null,
       };
     });
   }
@@ -411,6 +422,7 @@ export function layerRoutes(
       c.req.param("roleId"),
       body.data.rowFilter,
       body.data.export,
+      body.data.write,
     );
     return c.json({ permission });
   });
@@ -590,20 +602,28 @@ const layerShape = {
  */
 export const LayerSchema = named(
   "Layer",
-  "A layer, as the caller sees it: with how much of it they read and whether they may export it. Every response holding a layer holds this object.",
+  "A layer, as the caller sees it: with how much of it they read and whether they may export and edit it. Every response holding a layer holds this object.",
   z.strictObject({
     ...layerShape,
     access: z.enum(["whole", "rows"]).nullable().meta({
       description: "`whole`, or `rows` when a row rule limits the caller's role; null for admins.",
     }),
     canExport: z.boolean(),
+    canEdit: z.boolean().meta({
+      description:
+        "The caller may edit the layer's features now: an admin, or a role with `write`, and `editBlock` is null (D-125).",
+    }),
+    editBlock: z.enum(["not_upload", "no_feature_id", "replace_active"]).nullable().meta({
+      description:
+        "Why the layer cannot be edited now: `not_upload` (a registered table, a remote or raster layer), `no_feature_id`, or `replace_active` (its data is being replaced). Null when it can.",
+    }),
   }),
 );
 
 /** A layer's read permission for a role (`PermissionJson`). */
 const LayerPermissionSchema = named(
   "LayerPermission",
-  "A role's permission to read a layer, with its row rule and whether the role may also export it.",
+  "A role's permission to read a layer, with its row rule and whether the role may also export and edit it.",
   z.strictObject({
     id: Uuid,
     roleId: Uuid,
@@ -611,11 +631,15 @@ const LayerPermissionSchema = named(
     layerId: Uuid,
     layerSlug: z.string(),
     layerTitle: z.string(),
-    action: z.enum(["read", "export"]).meta({
-      description: "Always `read`: the export permission shows as `export` (D-099).",
+    action: z.enum(["read", "export", "write"]).meta({
+      description:
+        "Always `read`: the export and write permissions show as `export` and `write` (D-099, D-125).",
     }),
     rowFilter: RowRuleJson.nullable().meta({ description: "Null: the whole layer." }),
     export: z.boolean(),
+    write: z.boolean().meta({
+      description: "The role may also edit the layer's features, within the same row rule (D-125).",
+    }),
     rowFilterText: z.string().nullable().meta({ description: "The rule in plain words." }),
     createdAt: Timestamp,
     updatedAt: Timestamp,
@@ -1089,7 +1113,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Let a role read a layer",
     description:
-      "Gives the role read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
+      "Gives the role read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
     auth: "admin",
     params: { ...LAYER_ID, roleId: "The role's id." },
     body: PermissionBody,
@@ -1104,6 +1128,11 @@ export const layerDocs: RouteDoc[] = [
         status: 400,
         code: "invalid_row_rule",
         when: "The rule does not fit the layer's attributes; `errors` says why.",
+      },
+      {
+        status: 400,
+        code: "not_editable",
+        when: "`write: true` on a layer that is not from an upload or has no feature id.",
       },
       layerNotFound,
       { status: 404, code: "role_not_found", when: "No such role." },
@@ -1121,7 +1150,8 @@ export const layerDocs: RouteDoc[] = [
     operationId: "deleteLayerPermission",
     tag: "Layers",
     summary: "Stop a role reading a layer",
-    description: "Removes the role's read permission and, with it, its export permission.",
+    description:
+      "Removes the role's read permission and, with it, its export and write permissions.",
     auth: "admin",
     params: { ...LAYER_ID, roleId: "The role's id." },
     responses: { 204: { description: "Removed, or there was none." } },

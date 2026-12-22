@@ -34,6 +34,8 @@ export interface ApiRequest {
    * the Blob's own type when it is a Blob (a thumbnail, D-123).
    */
   body?: unknown;
+  /** Extra request headers, e.g. `If-Match` for a feature edit (D-125). */
+  headers?: Record<string, string>;
   signal?: AbortSignal;
 }
 
@@ -51,6 +53,7 @@ export async function api<T>(path: string, request: ApiRequest = {}): Promise<T>
         accept: "application/json",
         ...(hasJson ? { "content-type": "application/json" } : {}),
         ...(isBlob ? { "content-type": (request.body as Blob).type } : {}),
+        ...request.headers,
       },
       ...(isForm || isBlob
         ? { body: request.body as FormData | Blob }

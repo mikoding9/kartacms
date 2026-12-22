@@ -106,7 +106,14 @@ describe("canExport (D-099)", () => {
   const snapshot = (permission?: Partial<CachedPermission>) => ({
     permissionsByRole: new Map(
       permission
-        ? [["viewer", new Map([["L", { id: "p", rowFilter: null, export: false, ...permission }]])]]
+        ? [
+            [
+              "viewer",
+              new Map([
+                ["L", { id: "p", rowFilter: null, export: false, write: false, ...permission }],
+              ]),
+            ],
+          ]
         : [],
     ),
   });

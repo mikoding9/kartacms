@@ -41,7 +41,10 @@ GRANT USAGE ON SCHEMA karta TO karta_app, karta_worker;
 GRANT USAGE ON SCHEMA :"data_schema" TO karta_app;
 GRANT USAGE, CREATE ON SCHEMA :"data_schema" TO karta_worker;
 
--- Tables the worker creates from uploads are readable by the app (D-050).
+-- Tables the worker creates from uploads are readable by the app (D-050),
+-- and their rows editable, never their structure (D-127).
 ALTER DEFAULT PRIVILEGES FOR ROLE karta_worker IN SCHEMA :"data_schema"
-  GRANT SELECT ON TABLES TO karta_app;
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO karta_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE karta_worker IN SCHEMA :"data_schema"
+  GRANT USAGE ON SEQUENCES TO karta_app;
 SQL

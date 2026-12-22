@@ -96,7 +96,8 @@ export const API_GROUP: DocGroup = {
     },
     {
       name: "Items",
-      description: "A layer's features as JSON, with the caller's row rules applied.",
+      description:
+        "A layer's features as JSON, with the caller's row rules applied; editing them, and the edit log.",
     },
     {
       name: "Remote sources",

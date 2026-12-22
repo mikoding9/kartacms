@@ -82,6 +82,9 @@ const RolePermissionSchema = z.strictObject({
   export: z.boolean().meta({
     description: "The role may also export the layer, with the same row rule.",
   }),
+  write: z.boolean().meta({
+    description: "The role may also edit the layer's features, within the same row rule.",
+  }),
   rowFilterText: z.string().nullable().meta({ description: "The row rule in plain words." }),
   createdAt: Timestamp,
   updatedAt: Timestamp,

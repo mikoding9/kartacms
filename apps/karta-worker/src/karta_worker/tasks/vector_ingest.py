@@ -58,7 +58,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
-from karta_worker import gdal
+from karta_worker import gdal, grants
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
@@ -895,12 +895,8 @@ class _Ingest:
             with self.db.transaction() as conn:
                 layer = self._check_layer(self._read_layer(conn, lock=True))
                 old_table = str(layer["source_table"])
-                if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'karta_app'").fetchone():
-                    conn.execute(
-                        sql.SQL("GRANT SELECT ON {} TO karta_app").format(
-                            sql.Identifier(self.schema, table)
-                        )
-                    )
+                if grants.app_role_exists(conn):  # D-050, D-127
+                    grants.grant_table_for_editing(conn, self.schema, table)
                 new = conn.execute(
                     "SELECT geometry_type, srid, attributes, extent "
                     "FROM karta.describe_source(%s, %s, 'geom')",
@@ -1293,16 +1289,10 @@ class _Ingest:
         tables = [p.table for p in plans]
         try:
             with self.db.transaction() as conn:
-                app_role = conn.execute(
-                    "SELECT 1 FROM pg_roles WHERE rolname = 'karta_app'"
-                ).fetchone()
+                app_role = grants.app_role_exists(conn)
                 for plan in plans:
-                    if app_role is not None:  # D-050: only if the role exists
-                        conn.execute(
-                            sql.SQL("GRANT SELECT ON {} TO karta_app").format(
-                                sql.Identifier(self.schema, plan.table)
-                            )
-                        )
+                    if app_role:  # D-050, D-127: only if the role exists
+                        grants.grant_table_for_editing(conn, self.schema, plan.table)
                     row = conn.execute(
                         "SELECT karta.register_layer('upload', %s, %s, 'geom', NULL, %s, "
                         "%s::jsonb, %s) AS id",

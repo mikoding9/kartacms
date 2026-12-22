@@ -68,7 +68,7 @@ export interface DemEncoding {
 }
 // export arrives with exports; write is reserved for after version 1 (D-051, D-083).
 // export needs read and uses the read row rule (D-099).
-export const permissionAction = karta.enum("permission_action", ["read", "export"]);
+export const permissionAction = karta.enum("permission_action", ["read", "export", "write"]);
 export const exportFormat = karta.enum("export_format", [
   "gpkg",
   "geojson",
@@ -374,6 +374,35 @@ export const instanceSettings = karta.table("instance_settings", {
   value: jsonb("value").$type<Record<string, unknown>>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * The edit log (D-128): one row per saved feature edit, written in the same
+ * transaction as the edit. `before` and `after` are GeoJSON Features in WGS84
+ * (null for an insert's before and a delete's after). Admins read it.
+ */
+export const featureEditAction = karta.enum("feature_edit_action", ["insert", "update", "delete"]);
+
+export const featureEdits = karta.table(
+  "feature_edits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    layerId: uuid("layer_id")
+      .notNull()
+      .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
+    // The feature id as text, whatever the id column's type.
+    featureId: text("feature_id").notNull(),
+    action: featureEditAction("action").notNull(),
+    // Null once the user is deleted; the edit stays in the log.
+    userId: uuid("user_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("feature_edits_layer_created_idx").on(t.layerId, t.createdAt),
+    index("feature_edits_layer_feature_idx").on(t.layerId, t.featureId),
+  ],
+);
 
 export const mapLayers = karta.table(
   "map_layers",

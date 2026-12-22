@@ -1,0 +1,150 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Geometry } from "../api/types.ts";
+import { EditableMap, type EditSession } from "./EditableMap.tsx";
+import type { Editor, EditorOptions } from "./editing.ts";
+
+const fake = vi.hoisted(() => ({
+  map: { id: "map" },
+  starts: [] as { options: EditorOptions; editor: Editor }[],
+  loadResult: true,
+  layerMapProps: [] as Record<string, unknown>[],
+}));
+
+vi.mock("./LayerMap.tsx", () => ({
+  LayerMap: (props: { onMapReady?: (map: unknown) => void; editing?: boolean }) => {
+    fake.layerMapProps.push(props);
+    const { onMapReady } = props;
+    useEffect(() => {
+      onMapReady?.(fake.map);
+    }, [onMapReady]);
+    return <div data-testid="layer-map">{props.editing ? "editing" : "viewing"}</div>;
+  },
+}));
+
+vi.mock("./editing.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./editing.ts")>();
+  return {
+    ...actual,
+    startEditor: vi.fn(async (_map: unknown, options: EditorOptions) => {
+      let mode: string = "select";
+      const editor = {
+        setMode: vi.fn((next: string) => {
+          mode = next;
+          options.onState?.({ mode: next as never, selected: false });
+        }),
+        mode: () => mode as never,
+        load: vi.fn(() => fake.loadResult),
+        geometry: vi.fn(() => null),
+        removeSelected: vi.fn(() => true),
+        stop: vi.fn(),
+      } satisfies Editor;
+      fake.starts.push({ options, editor });
+      return editor;
+    }),
+  };
+});
+
+const polygon: Geometry = {
+  type: "Polygon",
+  coordinates: [
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 0],
+    ],
+  ],
+};
+
+const session = (overrides: Partial<EditSession> = {}): EditSession => ({
+  key: "item:1:e1:1",
+  geometryType: "MultiPolygon",
+  geometry: polygon,
+  draw: false,
+  onChange: vi.fn(),
+  ...overrides,
+});
+
+beforeEach(() => {
+  fake.starts.length = 0;
+  fake.layerMapProps.length = 0;
+  fake.loadResult = true;
+});
+
+describe("EditableMap", () => {
+  it("is a plain preview without a session, and loads no drawing tools", () => {
+    render(<EditableMap slug="parks" highlight={[0, 0, 1, 1]} session={null} />);
+    expect(screen.getByTestId("layer-map")).toHaveTextContent("viewing");
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(fake.starts).toHaveLength(0);
+    expect(fake.layerMapProps.at(-1)?.highlight).toEqual([0, 0, 1, 1]);
+  });
+
+  it("loads the feature's geometry for reshaping, with the layer's drawing tool", async () => {
+    const onChange = vi.fn();
+    render(<EditableMap slug="parks" session={session({ onChange })} />);
+    const toolbar = await screen.findByRole("toolbar", { name: "Edit geometry" });
+    await waitFor(() => expect(fake.starts).toHaveLength(1));
+    const { editor, options } = fake.starts[0] as (typeof fake.starts)[number];
+    expect(editor.load).toHaveBeenCalledWith(polygon);
+    expect(editor.setMode).toHaveBeenLastCalledWith("select");
+    expect(options.geometryType).toBe("MultiPolygon");
+    expect(screen.getByTestId("layer-map")).toHaveTextContent("editing");
+    // The highlight gives way to the drawing.
+    expect(fake.layerMapProps.at(-1)?.highlight).toBeNull();
+
+    expect(await screen.findByRole("button", { name: "Select and reshape" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText(/Drag a vertex to move it/)).toBeInTheDocument();
+    expect(toolbar).not.toHaveTextContent("Draw point");
+    expect(screen.queryByRole("button", { name: "Draw line" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Draw polygon" }));
+    expect(editor.setMode).toHaveBeenLastCalledWith("polygon");
+    expect(screen.getByRole("button", { name: "Draw polygon" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByText(/Click the first corner or press Enter to finish/)).toBeInTheDocument();
+
+    options.onChange(polygon);
+    expect(onChange).toHaveBeenCalledWith(polygon);
+  });
+
+  it("offers every drawing tool on a generic layer and starts drawing a new feature", async () => {
+    render(
+      <EditableMap
+        slug="things"
+        session={session({ key: "new:1", geometryType: "Geometry", geometry: null, draw: true })}
+      />,
+    );
+    await screen.findByRole("button", { name: "Draw point" });
+    expect(screen.getByRole("button", { name: "Draw line" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Draw polygon" })).toBeInTheDocument();
+    await waitFor(() => expect(fake.starts[0]?.editor.setMode).toHaveBeenLastCalledWith("point"));
+  });
+
+  it("says when a geometry cannot be reshaped", async () => {
+    fake.loadResult = false;
+    render(<EditableMap slug="parks" session={session()} />);
+    expect(
+      await screen.findByText(
+        "This geometry cannot be reshaped here. Its attributes can still be changed.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Draw polygon" })).toBeDisabled();
+  });
+
+  it("stops the editor when the session ends", async () => {
+    const view = render(<EditableMap slug="parks" session={session()} />);
+    await waitFor(() => expect(fake.starts).toHaveLength(1));
+    await screen.findByText(/Drag a vertex/);
+    view.rerender(<EditableMap slug="parks" session={null} />);
+    expect(fake.starts[0]?.editor.stop).toHaveBeenCalled();
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+});

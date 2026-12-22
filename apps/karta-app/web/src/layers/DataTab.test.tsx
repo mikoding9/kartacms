@@ -1,17 +1,48 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ItemPage, ItemRow, Layer } from "../api/types.ts";
+import type { Item, ItemPage, ItemRow, Layer } from "../api/types.ts";
 import { makeLayer, renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
-import { DataTab } from "./DataTab.tsx";
+import { DataTab, savedMessage } from "./DataTab.tsx";
 
-vi.mock("../map/LayerMap.tsx", () => ({
-  LayerMap: ({ slug, highlight }: { slug: string; highlight?: number[] | null }) => (
-    <div data-testid="layer-map">
-      map {slug} {highlight ? `highlight ${highlight.join(",")}` : "no highlight"}
+vi.mock("../map/EditableMap.tsx", () => ({
+  EditableMap: ({
+    slug,
+    highlight,
+    tilesVersion,
+    session,
+  }: {
+    slug: string;
+    highlight?: { bbox: number[] | null; geometry: { type: string } | null } | null;
+    tilesVersion?: number;
+    session: {
+      key: string;
+      draw: boolean;
+      geometry: unknown;
+      onChange: (geometry: unknown) => void;
+    } | null;
+  }) => (
+    <div>
+      <div data-testid="layer-map">
+        map {slug}{" "}
+        {highlight
+          ? `highlight ${highlight.bbox?.join(",")}${highlight.geometry ? ` geometry ${highlight.geometry.type}` : ""}`
+          : "no highlight"}
+      </div>
+      <div data-testid="tiles">tiles {tilesVersion}</div>
+      {session && (
+        <div data-testid="session">
+          session {session.key} {session.draw ? "draw" : "reshape"}
+          <button type="button" onClick={() => session.onChange(MOVED)}>
+            Fake draw
+          </button>
+        </div>
+      )}
     </div>
   ),
 }));
+
+const MOVED = { type: "Point", coordinates: [9, 9] };
 
 const layer = makeLayer({
   attributes: [
@@ -39,6 +70,14 @@ const page = (overrides: Partial<ItemPage> = {}): ItemPage => ({
   estimatedCount: 1234,
   featureId: "gid",
   elapsedMs: 12,
+  ...overrides,
+});
+
+const item = (gid: number, overrides: Partial<Item> = {}): Item => ({
+  id: gid,
+  properties: { name: `Place ${gid}`, gid, open: true, tags: { a: 1 } },
+  geometry: { type: "Point", coordinates: [gid, gid] },
+  etag: `etag-${gid}`,
   ...overrides,
 });
 
@@ -213,20 +252,29 @@ describe("DataTab", () => {
     expect(screen.queryByRole("button", { name: "Export these rows" })).not.toBeInTheDocument();
   });
 
-  it("highlights a row and zooms the preview to it", async () => {
-    renderTab(() => ({ body: page() }));
+  it("highlights a row and zooms the preview to it, then draws its geometry", async () => {
+    renderTab(() => ({ body: page() }), {
+      routes: {
+        [`GET ${ITEMS}/2`]: { body: { item: item(2) } },
+        [`GET ${ITEMS}/1`]: { status: 404, body: { error: "item_not_found", message: "No." } },
+      },
+    });
     await screen.findByText("Place 1");
     expect(await screen.findByTestId("layer-map")).toHaveTextContent("no highlight");
 
     await userEvent.click(screen.getByRole("button", { name: "Zoom to row 2" }));
     expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 2,2,2,2");
+    expect(await screen.findByText(/highlight 2,2,2,2 geometry Point/)).toBeInTheDocument();
     const rows = screen.getAllByRole("row");
     expect(rows.find((item) => item.getAttribute("aria-selected") === "true")).toHaveTextContent(
       "Place 2",
     );
 
+    // The box stays when the geometry cannot be loaded.
     await userEvent.click(screen.getByText("Place 1"));
     expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 1,1,1,1");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId("layer-map")).not.toHaveTextContent("geometry");
   });
 
   it("notes a row rule for non-admins", async () => {
@@ -252,5 +300,169 @@ describe("DataTab", () => {
     // Without an id, the columns keep the attributes' order.
     const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent);
     expect(headers).toEqual(["Geometry", "name", "gid", "open", "tags"]);
+  });
+
+  describe("editing (D-125, D-129)", () => {
+    const editable = {
+      ...layer,
+      sourceType: "upload" as const,
+      sourceSchema: "karta_data",
+      geometryType: "MultiPoint",
+      canEdit: true,
+      editBlock: null,
+    };
+
+    it("has no edit controls for a role that may not edit", async () => {
+      renderTab(() => ({ body: page() }), {
+        layer: { ...editable, canEdit: false },
+        isAdmin: false,
+      });
+      await screen.findByText("Place 1");
+      expect(screen.queryByRole("button", { name: "Edit row 1" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add feature" })).toBeNull();
+    });
+
+    it("says editing waits while the data is being replaced", async () => {
+      renderTab(() => ({ body: page() }), {
+        layer: { ...editable, canEdit: false, editBlock: "replace_active" },
+      });
+      await screen.findByText("Place 1");
+      expect(
+        screen.getByText("The layer's data is being replaced. Editing is back once that finishes."),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit row 1" })).toBeNull();
+    });
+
+    it("does not tell a non-admin about a replace", async () => {
+      renderTab(() => ({ body: page() }), {
+        layer: { ...editable, canEdit: false, editBlock: "replace_active" },
+        isAdmin: false,
+      });
+      await screen.findByText("Place 1");
+      expect(screen.queryByText(/is being replaced/)).toBeNull();
+    });
+
+    it("edits a row: form and map, PATCH with If-Match, then reloads rows and tiles", async () => {
+      let revision = 3;
+      const { calls, fetchMock } = renderTab(() => ({ body: page() }), {
+        layer: editable,
+        routes: {
+          [`GET ${ITEMS}/2`]: () => ({ body: { item: item(2) } }),
+          [`PATCH ${ITEMS}/2`]: () => {
+            revision += 1;
+            return {
+              body: {
+                item: item(2, { geometry: MOVED as Item["geometry"], etag: "etag-2b" }),
+                revision,
+              },
+            };
+          },
+          [`GET /api/layers/${layer.id}`]: { body: { layer: editable } },
+        },
+      });
+      await screen.findByText("Place 1");
+      await userEvent.click(screen.getByRole("button", { name: "Edit row 2" }));
+      const form = await screen.findByRole("form", { name: "Feature 2" });
+      expect(screen.getByTestId("session")).toHaveTextContent("session item:2:etag-2:");
+      expect(screen.getByTestId("session")).toHaveTextContent("reshape");
+
+      await userEvent.click(screen.getByRole("button", { name: "Fake draw" }));
+      expect(within(form).getByText("Geometry changed")).toBeInTheDocument();
+      const before = calls.filter((call) => call.path === ITEMS).length;
+      await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+
+      expect(await screen.findByText("Saved.")).toBeInTheDocument();
+      const patch = calls.find((call) => call.method === "PATCH") as StubRequest;
+      expect(patch.body).toEqual({ geometry: MOVED });
+      const patchIndex = calls.indexOf(patch);
+      const init = fetchMock.mock.calls[patchIndex]?.[1] as RequestInit;
+      expect((init.headers as Record<string, string>)["If-Match"]).toBe('"etag-2"');
+      expect(screen.queryByRole("form")).toBeNull();
+      expect(screen.queryByTestId("session")).toBeNull();
+      expect(screen.getByTestId("tiles")).toHaveTextContent("tiles 1");
+      await waitFor(() =>
+        expect(calls.filter((call) => call.path === ITEMS).length).toBeGreaterThan(before),
+      );
+      // The saved feature stays selected, with its new geometry.
+      expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 9,9,9,9 geometry Point");
+    });
+
+    it("adds a feature: drawing starts at once, POST with the geometry", async () => {
+      const { calls } = renderTab(() => ({ body: page() }), {
+        layer: { ...editable, mode: "cached" },
+        routes: {
+          [`POST ${ITEMS}`]: {
+            status: 201,
+            body: { item: item(3, { geometry: MOVED as Item["geometry"] }), revision: 4 },
+          },
+          [`GET /api/layers/${layer.id}`]: { body: { layer: editable } },
+        },
+      });
+      await screen.findByText("Place 1");
+      await userEvent.click(screen.getByRole("button", { name: "Add feature" }));
+      expect(screen.getByRole("form", { name: "New feature" })).toBeInTheDocument();
+      expect(screen.getByTestId("session")).toHaveTextContent("draw");
+      await userEvent.click(screen.getByRole("button", { name: "Fake draw" }));
+      await userEvent.type(screen.getByLabelText("name text"), "Place 3");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(
+        await screen.findByText("Saved. Map tiles update on the next load."),
+      ).toBeInTheDocument();
+      expect(calls.find((call) => call.method === "POST")?.body).toEqual({
+        properties: { name: "Place 3" },
+        geometry: MOVED,
+      });
+    });
+
+    it("cancels without a request", async () => {
+      const { calls } = renderTab(() => ({ body: page() }), {
+        layer: editable,
+        routes: { [`GET ${ITEMS}/1`]: { body: { item: item(1) } } },
+      });
+      await screen.findByText("Place 1");
+      await userEvent.click(screen.getByRole("button", { name: "Edit row 1" }));
+      await screen.findByRole("form", { name: "Feature 1" });
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("form")).toBeNull();
+      expect(calls.some((call) => call.method !== "GET")).toBe(false);
+    });
+
+    it("loads their version after a conflict", async () => {
+      const theirs = item(1, {
+        etag: "etag-1b",
+        properties: { name: "Theirs", gid: 1, open: false, tags: null },
+      });
+      renderTab(() => ({ body: page() }), {
+        layer: editable,
+        routes: {
+          [`GET ${ITEMS}/1`]: { body: { item: item(1) } },
+          [`PATCH ${ITEMS}/1`]: {
+            status: 412,
+            body: {
+              error: "edit_conflict",
+              message: "Someone changed this feature since you opened it.",
+              current: theirs,
+            },
+          },
+        },
+      });
+      await screen.findByText("Place 1");
+      await userEvent.click(screen.getByRole("button", { name: "Edit row 1" }));
+      await screen.findByRole("form", { name: "Feature 1" });
+      await userEvent.type(screen.getByLabelText("name text"), "!");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Load their version" }));
+      expect(screen.getByLabelText("name text")).toHaveValue("Theirs");
+      expect(screen.getByTestId("session")).toHaveTextContent("session item:1:etag-1b:");
+    });
+
+    it("words the saved note by the layer's mode", () => {
+      expect(savedMessage("update", "live")).toBe("Saved.");
+      expect(savedMessage("insert", "cached")).toBe("Saved. Map tiles update on the next load.");
+      expect(savedMessage("update", "published")).toBe(
+        "Saved. The published tiles update after the rebuild finishes.",
+      );
+      expect(savedMessage("delete", "live")).toBe("Deleted.");
+    });
   });
 });

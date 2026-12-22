@@ -43,6 +43,11 @@
 #                         paged to the end by `next` links, a bbox, an attribute filter,
 #                         crs=EPSG:3857, one feature by id, the queryables, an unknown
 #                         parameter refused, and the item API with its count (M9).
+#   SMOKE_EDITS           `true` (default) or `false`: with an upload check, edit a
+#                         feature's attribute and read the change back from OGC API
+#                         Features and a changed tile, refuse a stale etag (412) and a
+#                         wrong geometry type, add and delete a feature, and read the
+#                         edit history (M20).
 #   SMOKE_ROLES           `true` (default) or `false`: with an upload check, make a
 #                         role and invite a user, set their password through the
 #                         invite link, check the user reads the private layer only
@@ -130,6 +135,8 @@ smoke_rasters="${SMOKE_RASTERS:-true}"
 smoke_replace="${SMOKE_REPLACE:-true}"
 smoke_formats="${SMOKE_FORMATS:-true}"
 smoke_catalogue="${SMOKE_CATALOGUE:-true}"
+smoke_edits="${SMOKE_EDITS:-true}"
+case "$smoke_edits" in true | false) ;; *) die "SMOKE_EDITS must be true or false" ;; esac
 case "$smoke_catalogue" in true | false) ;; *) die "SMOKE_CATALOGUE must be true or false" ;; esac
 case "$smoke_formats" in true | false) ;; *) die "SMOKE_FORMATS must be true or false" ;; esac
 case "$smoke_replace" in true | false) ;; *) die "SMOKE_REPLACE must be true or false" ;; esac
@@ -771,6 +778,7 @@ PY
   [[ "$mode" == single && "$smoke_features" == true ]] && features_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_exports" == true ]] && export_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_roles" == true ]] && roles_check "$layer" "$slug"
+  [[ "$mode" == single && "$smoke_edits" == true ]] && edit_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_cache" == true ]] && cache_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_publish" == true ]] && publish_check "$layer" "$slug"
   [[ "$mode" == single && "$smoke_replace" == true ]] && replace_check "$layer" "$slug"
@@ -791,6 +799,110 @@ PY
     ok "delete ($mode): layer deleted and its table dropped by the worker"
   else
     fail "delete ($mode): drop_uploaded_table job ${drop_job:-missing} did not succeed"
+  fi
+}
+
+# --- Feature editing (M20) ---------------------------------------------------------------
+# edit_check LAYER_ID SLUG: the uploaded layer's feature n = 5 gets n = 5005 and back,
+# through the item API's write routes, as the admin.
+edit_check() {
+  local layer="$1" slug="$2" code token fid etag old_etag revision tile_before tile_after new_fid new_etag
+  local items="$app/api/layers/$layer/items"
+  local z0="$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0"
+
+  code="$(req GET "$app/api/layers/$layer" -b "$jar")"
+  if [[ "$code" == 200 && "$(json 'd["layer"].get("canEdit") is True and d["layer"].get("editBlock") is None' || true)" == true ]]; then
+    ok "edits: the upload layer is editable by the admin"
+  else
+    fail "edits: canEdit/editBlock ($(why "$code"))"
+    return
+  fi
+  revision="$(json 'd["layer"]["revision"]')"
+
+  code="$(req GET "$items?eq.n=5&limit=1" -b "$jar")"
+  fid="$(json 'd["rows"][0]["id"]' || true)"
+  etag="$(json 'd["rows"][0]["etag"]' || true)"
+  if [[ "$code" != 200 || -z "$fid" || -z "$etag" ]]; then
+    fail "edits: the feature n = 5 and its etag ($(why "$code"))"
+    return
+  fi
+  code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+  token="$(json 'd["token"]' || true)"
+  code="$(req GET "$z0" -H "Authorization: Bearer $token")"
+  tile_before="$(header etag)"
+
+  code="$(req PATCH "$items/$fid" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -H "If-Match: \"$etag\"" -d '{"properties":{"n":5005}}')"
+  if [[ "$code" == 200 && "$(json 'd["item"]["properties"]["n"] == 5005 and d["revision"] > int(a[0])' "$revision" || true)" == true ]]; then
+    ok "edits: attribute changed, the revision bumped"
+  else
+    fail "edits: PATCH the attribute ($(why "$code"))"
+    unset token
+    return
+  fi
+  old_etag="$etag"
+  etag="$(json 'd["item"]["etag"]')"
+
+  code="$(req PATCH "$items/$fid" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -H "If-Match: \"$old_etag\"" -d '{"properties":{"n":6}}')"
+  if [[ "$code" == 412 && "$(json 'd["error"] == "edit_conflict" and d["current"]["properties"]["n"] == 5005' || true)" == true ]]; then
+    ok "edits: a stale etag is refused (412) with the current feature"
+  else
+    fail "edits: stale etag ($(why "$code"))"
+  fi
+
+  code="$(req GET "$app/ogc/collections/$slug/items/$fid" -H "Authorization: Bearer $token")"
+  if [[ "$code" == 200 && "$(json 'd["properties"]["n"] == 5005' || true)" == true ]]; then
+    ok "edits: OGC API Features serves the new value"
+  else
+    fail "edits: feature after the edit ($(why "$code"))"
+  fi
+  code="$(req GET "$z0" -H "Authorization: Bearer $token")"
+  tile_after="$(header etag)"
+  if [[ "$code" == 200 && -n "$tile_before" && "$tile_after" != "$tile_before" ]]; then
+    ok "edits: the z0 tile changed (ETag $tile_before -> $tile_after)"
+  else
+    fail "edits: the z0 tile after the edit (HTTP $code, ETag ${tile_before:-none} -> ${tile_after:-none})"
+  fi
+  unset token
+
+  code="$(req POST "$items" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d '{"properties":{"n":9999},"geometry":{"type":"LineString","coordinates":[[106.7,-6.3],[106.8,-6.2]]}}')"
+  if [[ "$code" == 400 && "$(json 'd["error"]' || true)" == invalid_geometry ]]; then
+    ok "edits: a line in a point layer is refused (invalid_geometry)"
+  else
+    fail "edits: wrong geometry type ($(why "$code"))"
+  fi
+
+  code="$(req POST "$items" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d '{"properties":{"n":9999},"geometry":{"type":"Point","coordinates":[106.75,-6.25]}}')"
+  new_fid="$(json 'd["item"]["id"]' || true)"
+  new_etag="$(json 'd["item"]["etag"]' || true)"
+  if [[ "$code" == 201 && -n "$new_fid" && "$(json 'd["item"]["geometry"]["type"] == "Point"' || true)" == true ]]; then
+    ok "edits: a new point added (id $new_fid)"
+    code="$(req DELETE "$items/$new_fid" -b "$jar" -H "Origin: $app" -H "If-Match: \"$new_etag\"")"
+    if [[ "$code" == 200 ]]; then
+      ok "edits: the new point deleted"
+    else
+      fail "edits: DELETE the new point ($(why "$code"))"
+    fi
+  else
+    fail "edits: POST a point ($(why "$code"))"
+  fi
+
+  code="$(req PATCH "$items/$fid" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -H "If-Match: $etag" -d '{"properties":{"n":5}}')"
+  if [[ "$code" == 200 ]]; then
+    ok "edits: the attribute put back"
+  else
+    fail "edits: put the attribute back ($(why "$code"))"
+  fi
+
+  code="$(req GET "$app/api/layers/$layer/edits?limit=10" -b "$jar")"
+  if [[ "$code" == 200 && "$(json '[e["action"] for e in d["edits"][:4]] == ["update", "delete", "insert", "update"] and d["edits"][0]["user"] is not None' || true)" == true ]]; then
+    ok "edits: the edit history lists the four edits, newest first"
+  else
+    fail "edits: edit history ($(why "$code"))"
   fi
 }
 

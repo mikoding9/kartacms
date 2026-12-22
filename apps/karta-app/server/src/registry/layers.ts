@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { DatabaseError } from "pg";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
+import { type EditBlock, structuralEditBlock } from "../data/editable.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
@@ -202,6 +203,8 @@ export interface LayerRegistry {
   reprocess(id: string, settings: RasterSettingsInput, userId?: string | null): Promise<JobRow>;
   /** The files the layer's data came from, newest first (D-116). */
   files(id: string): Promise<LayerFile[]>;
+  /** Why each layer cannot be edited now, by id; null when it can (D-125). */
+  editBlocks(layers: readonly Layer[]): Promise<Map<string, EditBlock | null>>;
 }
 
 /** The longest file list of a layer. */
@@ -319,6 +322,98 @@ const REGISTRY_STATUS: Record<string, RegistryStatus> = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Records a tile-cache purge of the layer in the caller's transaction,
+ * unless a queued one already covers it (a queued `all` covers `stale`).
+ * Enqueue a created job after commit (D-061, D-076).
+ */
+export async function recordPurge(
+  tx: DbOrTx,
+  jobs: Pick<JobService, "record">,
+  layerId: string,
+  scope: "stale" | "all",
+  createdBy: string | null,
+): Promise<{ job: JobRow; created: boolean }> {
+  const [queued] = await tx
+    .select()
+    .from(schema.jobs)
+    .where(
+      and(
+        eq(schema.jobs.type, "tile_cache_purge"),
+        eq(schema.jobs.status, "queued"),
+        eq(schema.jobs.layerId, layerId),
+        inArray(
+          sql`${schema.jobs.payload}->>'scope'`,
+          scope === "stale" ? ["stale", "all"] : ["all"],
+        ),
+      ),
+    )
+    .orderBy(desc(schema.jobs.createdAt))
+    .limit(1);
+  if (queued) return { job: queued, created: false };
+  const job = await jobs.record(tx, {
+    type: "tile_cache_purge",
+    payload: { layer_id: layerId, scope },
+    layerId,
+    createdBy,
+  });
+  return { job, created: true };
+}
+
+/**
+ * Records a vector_tile_build of the layer in the caller's transaction, unless
+ * one is already queued: a queued build reads the layer when it runs, so it
+ * covers this one (D-078). A running one does not; Hatchet runs them in turn.
+ * Enqueue a created job after commit (D-061).
+ */
+export async function recordBuild(
+  tx: DbOrTx,
+  jobs: Pick<JobService, "record">,
+  layerId: string,
+  maxZoom: number,
+  createdBy: string | null,
+): Promise<{ job: JobRow; created: boolean }> {
+  const [queued] = await tx
+    .select()
+    .from(schema.jobs)
+    .where(
+      and(
+        eq(schema.jobs.type, "vector_tile_build"),
+        eq(schema.jobs.status, "queued"),
+        eq(schema.jobs.layerId, layerId),
+      ),
+    )
+    .orderBy(desc(schema.jobs.createdAt))
+    .limit(1);
+  if (queued) return { job: queued, created: false };
+  const job = await jobs.record(tx, {
+    type: "vector_tile_build",
+    payload: { layer_id: layerId, max_zoom: maxZoom },
+    layerId,
+    createdBy,
+  });
+  return { job, created: true };
+}
+
+/** The layers of these ids with a re-ingest (`vector_ingest`) queued or running (D-116). */
+export async function layersBeingReplaced(
+  tx: DbOrTx,
+  layerIds: readonly string[],
+): Promise<Set<string>> {
+  if (layerIds.length === 0) return new Set();
+  const rows = await tx
+    .selectDistinct({ layerId: schema.jobs.layerId })
+    .from(schema.jobs)
+    .where(
+      and(
+        eq(schema.jobs.type, "vector_ingest"),
+        inArray(schema.jobs.status, ["queued", "running"]),
+        inArray(schema.jobs.layerId, [...layerIds]),
+      ),
+    );
+  return new Set(rows.flatMap((r) => (r.layerId ? [r.layerId] : [])));
+}
+
 export function createLayerRegistry(
   db: Db,
   options: {
@@ -335,44 +430,15 @@ export function createLayerRegistry(
     return layer;
   }
 
-  /**
-   * Records a tile-cache purge of the layer in the caller's transaction,
-   * unless a queued one already covers it (a queued `all` covers `stale`).
-   * Enqueue a created job after commit (D-061, D-076).
-   */
-  async function recordPurge(
-    tx: DbOrTx,
-    layerId: string,
-    scope: "stale" | "all",
-    createdBy: string | null,
-  ): Promise<{ job: JobRow; created: boolean }> {
-    const [queued] = await tx
-      .select()
-      .from(schema.jobs)
-      .where(
-        and(
-          eq(schema.jobs.type, "tile_cache_purge"),
-          eq(schema.jobs.status, "queued"),
-          eq(schema.jobs.layerId, layerId),
-          inArray(
-            sql`${schema.jobs.payload}->>'scope'`,
-            scope === "stale" ? ["stale", "all"] : ["all"],
-          ),
-        ),
-      )
-      .orderBy(desc(schema.jobs.createdAt))
-      .limit(1);
-    if (queued) return { job: queued, created: false };
-    const job = await options.jobs.record(tx, {
-      type: "tile_cache_purge",
-      payload: { layer_id: layerId, scope },
-      layerId,
-      createdBy,
-    });
-    return { job, created: true };
-  }
-
   return {
+    async editBlocks(layers) {
+      const result = new Map<string, EditBlock | null>();
+      for (const l of layers) result.set(l.id, structuralEditBlock(l, options.dataSchema));
+      const open = layers.filter((l) => result.get(l.id) === null).map((l) => l.id);
+      for (const id of await layersBeingReplaced(db, open)) result.set(id, "replace_active");
+      return result;
+    },
+
     listSources: () => listSourceTables(db, { dataSchema: options.dataSchema }),
 
     async registerTable(input) {
@@ -528,7 +594,9 @@ export function createLayerRegistry(
         const needsPurge =
           (altersTiles && layer.mode === "cached") ||
           (current.mode === "cached" && layer.mode !== "cached");
-        const purge = needsPurge ? await recordPurge(tx, id, "stale", userId) : undefined;
+        const purge = needsPurge
+          ? await recordPurge(tx, options.jobs, id, "stale", userId)
+          : undefined;
         return { layer, purge };
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
@@ -592,7 +660,9 @@ export function createLayerRegistry(
         await notifyCatalog(tx, { entity: "layer", id, action: "update" });
         // The tiles of the old revision are never served again (D-076).
         const purge =
-          layer.mode === "cached" ? await recordPurge(tx, id, "stale", userId) : undefined;
+          layer.mode === "cached"
+            ? await recordPurge(tx, options.jobs, id, "stale", userId)
+            : undefined;
         return { layer, purge };
       });
       if (purge?.created) await options.jobs.enqueue(purge.job);
@@ -641,7 +711,9 @@ export function createLayerRegistry(
     async emptyCache(id, userId = null) {
       // A raster's tiles are in its build, never in the tile cache (D-105).
       if (isUploadedRaster(await get(id))) throw rasterAlwaysPublished();
-      const { job, created } = await db.transaction((tx) => recordPurge(tx, id, "all", userId));
+      const { job, created } = await db.transaction((tx) =>
+        recordPurge(tx, options.jobs, id, "all", userId),
+      );
       return created ? options.jobs.enqueue(job) : job;
     },
 
@@ -679,27 +751,7 @@ export function createLayerRegistry(
         // without them, so access stays narrower (D-086).
         await dropRowRules(tx, id, "cached", publishOptions);
         // A queued build will read the layer when it runs: return it (D-078).
-        // A running one does not block a new one; Hatchet runs them in turn.
-        const [queued] = await tx
-          .select()
-          .from(schema.jobs)
-          .where(
-            and(
-              eq(schema.jobs.type, "vector_tile_build"),
-              eq(schema.jobs.status, "queued"),
-              eq(schema.jobs.layerId, id),
-            ),
-          )
-          .orderBy(desc(schema.jobs.createdAt))
-          .limit(1);
-        if (queued) return { job: queued, created: false };
-        const job = await options.jobs.record(tx, {
-          type: "vector_tile_build",
-          payload: { layer_id: id, max_zoom: maxZoom },
-          layerId: id,
-          createdBy: userId,
-        });
-        return { job, created: true };
+        return recordBuild(tx, options.jobs, id, maxZoom, userId);
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
       return created ? options.jobs.enqueue(job) : job;

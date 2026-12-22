@@ -1,7 +1,8 @@
 /**
  * Permissions (D-083): one read permission per role and layer, for the whole
- * layer or narrowed by a row rule (D-084), and optionally an export
- * permission beside it, which needs the read one and uses its rule (D-099).
+ * layer or narrowed by a row rule (D-084), and optionally export and write
+ * permissions beside it, which need the read one and use its rule (D-099,
+ * D-125). Write is given only on layers that can be edited.
  * Admin roles read and export everything and carry none. A rule is accepted only while the layer is a live, private
  * vector layer with no build queued or running (D-086), checked after the
  * layer row is locked, so it cannot race a switch to cached or a publish.
@@ -11,13 +12,14 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByRole } from "../catalog/cache.js";
 import { notifyCatalog } from "../catalog/notify.js";
+import { EDIT_BLOCK_MESSAGES, structuralEditBlock } from "../data/editable.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { canExport } from "../exports/access.js";
 import type { DbOrTx } from "../jobs/service.js";
 import { type PermissionJson, rowFilterText } from "../roles/service.js";
-import { type LayerAccess, layerAccess } from "../tiles/access.js";
+import { type LayerAccess, layerAccess, roleAccess } from "../tiles/access.js";
 
 /** Why a row rule cannot be added to the layer now; null when it can. */
 export type RowRuleBlock = "not_live" | "public" | "build_active" | "not_vector";
@@ -31,26 +33,33 @@ export interface LayerPermissions {
 /** How much of a layer a user reads, as `GET /api/layers` shows it (D-085). */
 export type LayerReadAccess = "whole" | "rows";
 
-/** How much of a layer a user reads, and whether they may export it (D-099). */
+/** How much of a layer a user reads, and whether they may export (D-099) and edit it (D-125). */
 export interface LayerUserAccess {
   read: LayerReadAccess;
   export: boolean;
+  /**
+   * The role has write on the layer (admins always), within its read rule.
+   * Whether the layer can be edited now is the layer's `editBlock`.
+   */
+  write: boolean;
 }
 
 export interface PermissionService {
   forLayer(layerId: string): Promise<LayerPermissions>;
   /**
    * Upserts the role's read permission; `rowFilter` is checked against the
-   * layer. `exportAllowed` adds or removes the export permission beside it
-   * (D-099); undefined leaves it as it is.
+   * layer. `exportAllowed` and `writeAllowed` add or remove the export
+   * (D-099) and write (D-125) permissions beside it; undefined leaves each
+   * as it is. Write on a layer that cannot be edited is 400 not_editable.
    */
   put(
     layerId: string,
     roleId: string,
     rowFilter: unknown,
     exportAllowed?: boolean | undefined,
+    writeAllowed?: boolean | undefined,
   ): Promise<PermissionJson>;
-  /** Removes the role's read permission, and with it the export one. */
+  /** Removes the role's read permission, and with it the export and write ones. */
   remove(layerId: string, roleId: string): Promise<void>;
   /** The role, for the "View as" tile token (D-084); undefined if unknown. */
   role(id: string): Promise<{ id: string; isAdmin: boolean } | undefined>;
@@ -63,7 +72,7 @@ export interface PermissionService {
     user: Pick<CurrentUser, "id" | "roleId" | "isAdmin">,
     layers: readonly CachedLayer[],
   ): Promise<Map<string, LayerReadAccess>>;
-  /** `readAccess` with whether the user may export each layer (`canExport`). */
+  /** `readAccess` with whether the user may export (`canExport`) and edit each layer. */
   access(
     user: Pick<CurrentUser, "id" | "roleId" | "isAdmin">,
     layers: readonly CachedLayer[],
@@ -132,7 +141,12 @@ const permissionColumns = {
   updatedAt: schema.permissions.updatedAt,
 };
 
-export function createPermissionService(db: Db): PermissionService {
+export function createPermissionService(
+  db: Db,
+  options: { dataSchema?: string | undefined } = {},
+): PermissionService {
+  const dataSchema = options.dataSchema ?? "karta_data";
+
   async function permissions(tx: DbOrTx, where: ReturnType<typeof and>): Promise<PermissionJson[]> {
     const rows = await tx
       .select(permissionColumns)
@@ -141,15 +155,17 @@ export function createPermissionService(db: Db): PermissionService {
       .innerJoin(schema.layers, eq(schema.layers.id, schema.permissions.layerId))
       .where(where)
       .orderBy(asc(schema.roles.name), asc(schema.roles.id));
-    const exported = new Set(
-      rows.filter((r) => r.action === "export").map((r) => `${r.roleId}/${r.layerId}`),
-    );
+    const marked = (action: "export" | "write") =>
+      new Set(rows.filter((r) => r.action === action).map((r) => `${r.roleId}/${r.layerId}`));
+    const exported = marked("export");
+    const written = marked("write");
     return rows
       .filter((r) => r.action === "read")
       .map((r) => ({
         ...r,
         rowFilter: (r.rowFilter ?? null) as RowRule | null,
         export: exported.has(`${r.roleId}/${r.layerId}`),
+        write: written.has(`${r.roleId}/${r.layerId}`),
         rowFilterText: rowFilterText(r.rowFilter),
       }));
   }
@@ -164,6 +180,12 @@ export function createPermissionService(db: Db): PermissionService {
             visibility: schema.layers.visibility,
             mode: schema.layers.mode,
             attributes: schema.layers.attributes,
+            sourceSchema: schema.layers.sourceSchema,
+            sourceTable: schema.layers.sourceTable,
+            geometryColumn: schema.layers.geometryColumn,
+            srid: schema.layers.srid,
+            featureIdColumn: schema.layers.featureIdColumn,
+            primaryKey: schema.layers.primaryKey,
           })
           .from(schema.layers)
           .where(eq(schema.layers.id, id))
@@ -213,7 +235,7 @@ export function createPermissionService(db: Db): PermissionService {
     const result = new Map<string, LayerUserAccess>();
     if (user.isAdmin) {
       for (const l of layers) {
-        result.set(l.id, { read: "whole", export: canExport(user, l, EMPTY).ok });
+        result.set(l.id, { read: "whole", export: canExport(user, l, EMPTY).ok, write: true });
       }
       return result;
     }
@@ -230,9 +252,12 @@ export function createPermissionService(db: Db): PermissionService {
     for (const layer of layers) {
       const read: LayerAccess = layerAccess(caller, layer, undefined, catalog);
       if (!read.read) continue;
+      // Write is the role's own permission, within what the role reads (D-125).
+      const permission = catalog.permissionsByRole.get(user.roleId)?.get(layer.id);
       result.set(layer.id, {
         read: read.rowFilter === null ? "whole" : "rows",
         export: canExport(user, layer, catalog).ok,
+        write: permission?.write === true && roleAccess(user.roleId, layer, catalog).read,
       });
     }
     return result;
@@ -251,7 +276,7 @@ export function createPermissionService(db: Db): PermissionService {
       };
     },
 
-    async put(layerId, roleId, rowFilter, exportAllowed) {
+    async put(layerId, roleId, rowFilter, exportAllowed, writeAllowed) {
       const id = await db.transaction(async (tx) => {
         // Locked first: a switch to cached, a publish or a change to public
         // waits for this, or this sees its result (D-086).
@@ -294,23 +319,31 @@ export function createPermissionService(db: Db): PermissionService {
           })
           .returning({ id: schema.permissions.id });
         if (!row) throw new Error("The permission was not stored.");
-        if (exportAllowed === true) {
-          // No rule of its own: the read rule applies to exports (D-099).
-          await tx
-            .insert(schema.permissions)
-            .values({ roleId: found.id, layerId: layer.id, action: "export", rowFilter: sql`null` })
-            .onConflictDoNothing();
-        } else if (exportAllowed === false) {
-          await tx
-            .delete(schema.permissions)
-            .where(
-              and(
-                eq(schema.permissions.layerId, layer.id),
-                eq(schema.permissions.roleId, found.id),
-                eq(schema.permissions.action, "export"),
-              ),
-            );
+        if (writeAllowed === true) {
+          const block = structuralEditBlock(layer, dataSchema);
+          if (block) throw new ApiError(400, "not_editable", EDIT_BLOCK_MESSAGES.not_upload);
         }
+        // No rule of their own: the read rule applies to exports and edits (D-099, D-125).
+        const besideRead = async (action: "export" | "write", allowed: boolean | undefined) => {
+          if (allowed === true) {
+            await tx
+              .insert(schema.permissions)
+              .values({ roleId: found.id, layerId: layer.id, action, rowFilter: sql`null` })
+              .onConflictDoNothing();
+          } else if (allowed === false) {
+            await tx
+              .delete(schema.permissions)
+              .where(
+                and(
+                  eq(schema.permissions.layerId, layer.id),
+                  eq(schema.permissions.roleId, found.id),
+                  eq(schema.permissions.action, action),
+                ),
+              );
+          }
+        };
+        await besideRead("export", exportAllowed);
+        await besideRead("write", writeAllowed);
         await notifyCatalog(tx, { entity: "permission", id: row.id, action: "update" });
         return { roleId: found.id, layerId: layer.id };
       });
@@ -329,7 +362,7 @@ export function createPermissionService(db: Db): PermissionService {
         const removed = await tx
           .delete(schema.permissions)
           .where(
-            // Export needs read: both go (D-099).
+            // Export and write need read: all go (D-099, D-125).
             and(eq(schema.permissions.layerId, layerId), eq(schema.permissions.roleId, roleId)),
           )
           .returning({ id: schema.permissions.id });

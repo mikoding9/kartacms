@@ -39,7 +39,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 from karta_job_types import DropUploadedTableJob, VectorIngestJob
-from karta_worker import gdal
+from karta_worker import gdal, grants
 from karta_worker.db import Database
 from karta_worker.queue import JobQueue, RunTask
 from karta_worker.storage import Storage
@@ -359,11 +359,32 @@ def assert_table_shape(env: Env, table: str, geometry_type: str, srid: int) -> N
     )
     assert gist == {"n": 1}
     if env.one("SELECT 1 AS x FROM pg_roles WHERE rolname = 'karta_app'"):
-        granted = env.one(
-            "SELECT has_table_privilege('karta_app', to_regclass(%s), 'SELECT') AS ok",
-            sql.Identifier(env.schema, table).as_string(env.admin),
-        )
-        assert granted == {"ok": True}
+        assert_editing_grants(env, table)
+
+
+def assert_editing_grants(env: Env, table: str) -> None:
+    """karta_app may read and change rows and use the id sequence (D-127), but not alter."""
+    name = sql.Identifier(env.schema, table).as_string(env.admin)
+    granted = env.one(
+        "SELECT has_table_privilege('karta_app', to_regclass(%s), 'SELECT') AS s, "
+        "has_table_privilege('karta_app', to_regclass(%s), 'INSERT') AS i, "
+        "has_table_privilege('karta_app', to_regclass(%s), 'UPDATE') AS u, "
+        "has_table_privilege('karta_app', to_regclass(%s), 'DELETE') AS d, "
+        "has_table_privilege('karta_app', to_regclass(%s), 'TRUNCATE') AS t, "
+        "pg_get_serial_sequence(%s, 'karta_fid') AS seq",
+        name,
+        name,
+        name,
+        name,
+        name,
+        name,
+    )
+    assert granted is not None
+    assert (granted["s"], granted["i"], granted["u"], granted["d"]) == (True, True, True, True)
+    assert granted["t"] is False
+    assert granted["seq"] is not None
+    usage = env.one("SELECT has_sequence_privilege('karta_app', %s, 'USAGE') AS ok", granted["seq"])
+    assert usage == {"ok": True}
 
 
 # --- Successful ingests -------------------------------------------------------------------
@@ -1263,3 +1284,37 @@ def test_csv_replacing_a_csv_made_layer(env: Env) -> None:
     _job, result = env.replace(layer_id, other, source_srid=3857, allow=True)
     assert result["skipped_features"] == 0
     assert env.layer(layer_id)["srid"] == 3857
+
+
+# --- Editing grants at start (D-127) ------------------------------------------------------
+
+
+def test_start_up_sweep_grants_editing_on_an_older_table(env: Env) -> None:
+    if not env.one("SELECT 1 AS x FROM pg_roles WHERE rolname = 'karta_app'"):
+        pytest.skip("role karta_app does not exist")
+    table = f"older_{secrets.token_hex(4)}"
+    env.tables.add(table)
+    name = sql.Identifier(env.schema, table)
+    # A table as the worker made it before D-127: owned by the worker, SELECT only.
+    with env.db.transaction() as conn:
+        conn.execute(
+            sql.SQL("CREATE TABLE {} (karta_fid bigserial PRIMARY KEY, name text)").format(name)
+        )
+        conn.execute(sql.SQL("REVOKE ALL ON {} FROM karta_app").format(name))
+        seq = conn.execute(
+            "SELECT pg_get_serial_sequence(%s, 'karta_fid') AS seq", (name.as_string(conn),)
+        ).fetchone()["seq"]
+        conn.execute(sql.SQL("REVOKE ALL ON SEQUENCE {} FROM karta_app").format(sql.SQL(seq)))
+        conn.execute(sql.SQL("GRANT SELECT ON {} TO karta_app").format(name))
+    before = env.one(
+        "SELECT has_table_privilege('karta_app', to_regclass(%s), 'INSERT') AS i, "
+        "has_sequence_privilege('karta_app', %s, 'USAGE') AS u",
+        name.as_string(env.admin),
+        seq,
+    )
+    assert before == {"i": False, "u": False}
+
+    grants.sweep_at_start(env.db)
+    assert_editing_grants(env, table)
+    grants.sweep_at_start(env.db)  # idempotent
+    assert_editing_grants(env, table)

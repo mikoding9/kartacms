@@ -38,6 +38,8 @@ export interface ItemRow {
   geometryType: string | null;
   /** [west, south, east, north] in WGS84. */
   bbox: [number, number, number, number] | null;
+  /** The row's hash, for `If-Match` on an edit (D-125). */
+  etag: string;
 }
 
 export interface ItemsPage {

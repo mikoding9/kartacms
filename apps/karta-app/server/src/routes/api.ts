@@ -8,6 +8,7 @@ import type { CatalogueService } from "../catalogue/service.js";
 import type { SettingsService } from "../catalogue/settings.js";
 import type { ThumbnailService } from "../catalogue/thumbnails.js";
 import type { DataService } from "../data/service.js";
+import type { FeatureEditService } from "../data/write.js";
 import { apiErrorResponse } from "../errors.js";
 import type { ExportService } from "../exports/service.js";
 import type { JobService } from "../jobs/service.js";
@@ -78,6 +79,8 @@ export interface ApiDeps {
    * it no layer has items, and no column can be picked as feature id or time.
    */
   data?: DataService | undefined;
+  /** Feature editing and the edit log (D-125, D-128); without it, nothing can be edited. */
+  edits?: FeatureEditService | undefined;
   /** Exports (D-097 to D-101); without it, nothing can be exported. */
   exports?: ExportService | undefined;
   /** Remote layers (D-091); without it, none can be added or changed. */
@@ -156,8 +159,12 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   const readable = layerReadGuard(deps.registry, deps.permissions);
   api.use("/layers/:id/styles", readable);
   api.use("/layers/:id/styles/*", readable);
-  // The item API (D-090): any signed-in user who reads the layer, row rule applied.
-  api.route("/", itemRoutes({ data: deps.data, catalog: deps.catalog, now: deps.now }));
+  // The item API (D-090): any signed-in user who reads the layer, row rule applied;
+  // editing for those with write (D-125).
+  api.route(
+    "/",
+    itemRoutes({ data: deps.data, catalog: deps.catalog, edits: deps.edits, now: deps.now }),
+  );
   // The one layer object of every response holding a layer (D-111).
   const present = layerPresenter(deps.registry, deps.permissions, deps.remote);
   if (deps.remote) api.route("/", remoteRoutes(deps.remote, present));

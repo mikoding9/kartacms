@@ -33,6 +33,7 @@ import { isDataRaster, isUploadedRaster, KIND_LABEL, rasterKind } from "../raste
 import { StylesTab } from "../styles/StylesTab.tsx";
 import { DataSourceSection, isReplaceable } from "./DataSourceSection.tsx";
 import { DataTab } from "./DataTab.tsx";
+import { EditHistory } from "./EditHistory.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 import { ProxySection, RemoteSourceSection } from "./RemoteSections.tsx";
@@ -286,6 +287,11 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <LinksSection layer={layer} />
         </div>
       </div>
+      {isAdmin && isReplaceable(layer) && hasFeatures(layer) && (
+        <div className="mt-6">
+          <EditHistory key={`edits-${layer.id}`} layer={layer} />
+        </div>
+      )}
     </div>
   );
 }
