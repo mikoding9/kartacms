@@ -204,6 +204,14 @@ People with the `write` permission fix and maintain the data of upload layers in
 5. Permissions: "Can edit" per role; Edit history on Layer detail.
 6. The prod smoke test edits an attribute and reads it back from the feature and the tile.
 
+## Milestone 21: backup, restore and upgrade
+
+Operators can back up, restore onto a fresh machine and upgrade, following [`docs/operations.md`](operations.md) (D-130, D-131).
+
+1. `scripts/backup.sh` and `scripts/restore.sh`, with rclone in a pinned container for storage.
+2. CI: back up, remove every volume and `.env`, restore, and check a published layer and a public map.
+3. An upgrade from 0.1.0 done once by hand, following the page word for word.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
