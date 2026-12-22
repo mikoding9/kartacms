@@ -204,6 +204,14 @@ People with the `write` permission fix and maintain the data of upload layers in
 5. Permissions: "Can edit" per role; Edit history on Layer detail.
 6. The prod smoke test edits an attribute and reads it back from the feature and the tile.
 
+## Milestone 22a: refresh a registered table's columns
+
+Refresh reads a table's columns again, so a column the owner adds later reaches the layer (D-132).
+
+1. Refresh captures columns, geometry type, SRID and extent through `karta.describe_source`; a row rule, feature-id column or time attribute that no longer fits is refused unless the admin allows removing it.
+2. The Refresh button reports what changed and asks before removing anything; Rebuild refreshes first.
+3. The permissions lists mark rules that no longer fit.
+
 ## Milestone 21: backup, restore and upgrade
 
 Operators can back up, restore onto a fresh machine and upgrade, following [`docs/operations.md`](operations.md) (D-130, D-131).
