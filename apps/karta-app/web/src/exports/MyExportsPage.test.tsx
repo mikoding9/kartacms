@@ -189,7 +189,7 @@ describe("MyExportsPage", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Delete roads-20261221.gpkg" }),
     );
-    const confirm = within(await screen.findByRole("dialog"));
+    const confirm = within(await screen.findByRole("alertdialog"));
     expect(confirm.getByText(/can no longer be downloaded/)).toBeInTheDocument();
     await userEvent.click(confirm.getByRole("button", { name: "Delete export" }));
     expect(await screen.findByText("No exports yet")).toBeInTheDocument();

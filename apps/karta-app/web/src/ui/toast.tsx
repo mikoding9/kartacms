@@ -1,79 +1,63 @@
 /**
  * Short notices that outlive the screen that raised them, e.g. "Export started"
- * after its dialog closed. The shell shows them in a corner; each can be dismissed
- * and goes by itself after a while.
+ * after its dialog closed (Base UI Toast, D-140). The shell shows them in a
+ * corner; each can be dismissed and goes by itself after a while. One manager
+ * for the app, so `showToast` works from anywhere, not only inside React.
  */
-import { type ReactNode, useEffect } from "react";
+import { Toast } from "@base-ui/react/toast";
+import type { ReactNode } from "react";
 import { LuX } from "react-icons/lu";
-import { create } from "zustand";
 
-interface Toast {
-  id: number;
-  tone: "success" | "error";
-  content: ReactNode;
-}
-
-interface ToastState {
-  toasts: Toast[];
-}
-
-const useToastStore = create<ToastState>(() => ({ toasts: [] }));
-let nextId = 1;
+type Tone = "success" | "error";
 
 /** How long a toast stays. */
 export const TOAST_MS = 8000;
 
-export function showToast(content: ReactNode, tone: Toast["tone"] = "success"): void {
-  const toast = { id: nextId++, tone, content };
-  useToastStore.setState((state) => ({ toasts: [...state.toasts, toast] }));
-}
+const manager = Toast.createToastManager();
 
-function dismiss(id: number) {
-  useToastStore.setState((state) => ({ toasts: state.toasts.filter((item) => item.id !== id) }));
+export function showToast(content: ReactNode, tone: Tone = "success"): void {
+  manager.add({ description: content, type: tone, timeout: TOAST_MS });
 }
 
 export function clearToastsForTests(): void {
-  useToastStore.setState({ toasts: [] });
+  manager.close();
 }
 
 export function Toaster() {
-  const toasts = useToastStore((state) => state.toasts);
   return (
-    <div
-      aria-live="polite"
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
-    >
-      {toasts.map((toast) => (
-        <ToastItem key={toast.id} toast={toast} />
-      ))}
-    </div>
+    <Toast.Provider toastManager={manager} timeout={TOAST_MS}>
+      <Toast.Portal>
+        <Toast.Viewport className="fixed right-4 bottom-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2 outline-none">
+          <ToastList />
+        </Toast.Viewport>
+      </Toast.Portal>
+    </Toast.Provider>
   );
 }
 
-function ToastItem({ toast }: { toast: Toast }) {
-  useEffect(() => {
-    const timer = setTimeout(() => dismiss(toast.id), TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [toast.id]);
-  return (
-    <div
-      role="status"
+function ToastList() {
+  const { toasts } = Toast.useToastManager();
+  return toasts.map((toast) => (
+    <Toast.Root
+      key={toast.id}
+      toast={toast}
       className={
-        "pointer-events-auto flex items-start gap-3 rounded-md border p-3 text-sm shadow-lg " +
-        (toast.tone === "error"
+        "flex items-start gap-3 rounded-md border p-3 text-sm shadow-lg transition-opacity " +
+        "data-ending-style:opacity-0 data-starting-style:opacity-0 " +
+        (toast.type === "error"
           ? "border-red-200 bg-red-50 text-red-800"
           : "border-green-200 bg-green-50 text-green-900")
       }
     >
-      <div className="flex-1">{toast.content}</div>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        onClick={() => dismiss(toast.id)}
-        className="rounded p-0.5 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-primary-600"
-      >
-        <LuX className="size-4" aria-hidden />
-      </button>
-    </div>
-  );
+      <Toast.Content className="flex flex-1 items-start gap-3">
+        <Toast.Description render={<div />} className="flex-1" />
+        <Toast.Close
+          aria-label="Dismiss"
+          className="rounded p-0.5 hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-primary-600"
+        >
+          <LuX className="size-4" aria-hidden />
+        </Toast.Close>
+      </Toast.Content>
+    </Toast.Root>
+  ));
 }

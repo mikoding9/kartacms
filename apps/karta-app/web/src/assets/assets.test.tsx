@@ -156,7 +156,7 @@ describe("Icons page", () => {
     });
     renderAt("/assets/icons", <IconsPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Delete icon cafe" }));
-    const dialog = await screen.findByRole("dialog", { name: "Delete the icon “cafe”?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete the icon “cafe”?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() =>
       expect(

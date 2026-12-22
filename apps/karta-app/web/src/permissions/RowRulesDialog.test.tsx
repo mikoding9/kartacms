@@ -106,7 +106,7 @@ describe("Removing row rules (D-086)", () => {
     await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
 
-    const dialog = await screen.findByRole("dialog", {
+    const dialog = await screen.findByRole("alertdialog", {
       name: "Switch to Cached and remove the row rules?",
     });
     const list = within(within(dialog).getByRole("list", { name: "Roles with row rules" }));
@@ -147,7 +147,7 @@ describe("Removing row rules (D-086)", () => {
     const mode = within(screen.getByRole("region", { name: "Mode" }));
     await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Reads rows where name is “West”");
     expect(sent(calls, "PATCH", PATH)).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove rules and switch" }));
@@ -189,7 +189,9 @@ describe("Removing row rules (D-086)", () => {
     );
     const publish = within(await screen.findByRole("region", { name: "Publish" }));
     await userEvent.click(publish.getByRole("button", { name: "Publish" }));
-    const dialog = await screen.findByRole("dialog", { name: "Publish and remove the row rules?" });
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Publish and remove the row rules?",
+    });
     await userEvent.click(
       within(dialog).getByRole("checkbox", { name: "Give Staff whole-layer read instead" }),
     );
@@ -215,7 +217,7 @@ describe("Removing row rules (D-086)", () => {
         name: /Public/,
       }),
     );
-    const dialog = await screen.findByRole("dialog", {
+    const dialog = await screen.findByRole("alertdialog", {
       name: "Make the layer public and remove the row rules?",
     });
     expect(dialog).toHaveTextContent(/Everyone reads a public layer whole/);
@@ -239,7 +241,7 @@ describe("Removing row rules (D-086)", () => {
         name: /Public/,
       }),
     );
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(sent(calls, "PATCH", PATH)).toHaveLength(1);
     expect(

@@ -144,7 +144,7 @@ describe("UsersPage", () => {
       "PATCH /api/users/u3": { status: 409, body: { error: "last_admin", message: "Last admin." } },
     });
     await userEvent.click(await screen.findByRole("button", { name: "Disable Vera Viewer" }));
-    const dialog = await screen.findByRole("dialog", { name: "Disable Vera Viewer?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Disable Vera Viewer?" });
     expect(dialog).toHaveTextContent(/signed out at once/);
     await userEvent.click(within(dialog).getByRole("button", { name: "Disable" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(

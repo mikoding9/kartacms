@@ -439,7 +439,7 @@ describe("MapEditorPage", () => {
     await ready();
     await userEvent.click(screen.getByRole("button", { name: "Show Roads" }));
     await userEvent.click(saveButton());
-    let dialog = await screen.findByRole("dialog", { name: "Someone else saved this map" });
+    let dialog = await screen.findByRole("alertdialog", { name: "Someone else saved this map" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Show Roads" })).toHaveAttribute(
@@ -449,7 +449,7 @@ describe("MapEditorPage", () => {
 
     revision = 5;
     await userEvent.click(saveButton());
-    dialog = await screen.findByRole("dialog", { name: "Someone else saved this map" });
+    dialog = await screen.findByRole("alertdialog", { name: "Someone else saved this map" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
     expect(await screen.findByRole("heading", { name: "City r5" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show Roads" })).toHaveAttribute(
@@ -469,7 +469,9 @@ describe("MapEditorPage", () => {
     await ready();
     await userEvent.selectOptions(screen.getByLabelText("Style of Roads"), "Bold");
     await userEvent.click(saveButton());
-    const dialog = await screen.findByRole("dialog", { name: "Something on this map was deleted" });
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Something on this map was deleted",
+    });
     expect(within(dialog).getByText(/was deleted meanwhile/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Reload" })).toBeInTheDocument();
   });
@@ -482,7 +484,7 @@ describe("MapEditorPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove Parks" }));
     expect(rows()).toEqual(["Roads"]);
     await userEvent.click(screen.getByRole("link", { name: "Maps" }));
-    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Leave without saving?" });
     expect(within(dialog).getByText(/The map has unsaved changes/)).toBeInTheDocument();
     expect(current()).toBe("/maps/m1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
@@ -504,7 +506,7 @@ describe("MapEditorPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
     const share = await screen.findByRole("dialog", { name: "Share “City”" });
     await userEvent.click(within(share).getByRole("radio", { name: /Public/ }));
-    const confirm = await screen.findByRole("dialog", { name: "Make this map public?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Make this map public?" });
     await userEvent.click(within(confirm).getByRole("button", { name: "Make public" }));
     await waitFor(() => expect(within(share).getByRole("radio", { name: /Public/ })).toBeChecked());
     expect(calls.find((call) => call.path === "/api/maps/m1/visibility")?.body).toEqual({

@@ -252,7 +252,7 @@ describe("FeatureForm", () => {
       [`DELETE ${ITEMS}/7`]: { body: { revision: 10 } },
     });
     await userEvent.click(screen.getByRole("button", { name: "Delete feature" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Feature 7 is removed from the layer. This cannot be undone.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete feature" }));
     await waitFor(() =>

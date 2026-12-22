@@ -400,7 +400,7 @@ describe("Publishing tab", () => {
       expect(cache.getByRole("button", { name: "Empty the cache" })).toBeEnabled(),
     );
     await userEvent.click(cache.getByRole("button", { name: "Empty the cache" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(
       "This only frees space. Tiles are drawn again when they are next requested.",
     );
@@ -616,7 +616,7 @@ describe("Publishing", () => {
     });
     const publish = await publishSection();
     await userEvent.click(await publish.findByRole("button", { name: "Cancel build" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("The build stops. The layer is served as before.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel build" }));
     expect(await publish.findByText("Cancelled")).toBeInTheDocument();
@@ -635,7 +635,7 @@ describe("Publishing", () => {
     const mode = modeSection();
     await userEvent.click(mode.getByRole("radio", { name: /Live/ }));
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent(
       "The layer stops serving the published file. The file is deleted after the grace period.",
     );
@@ -662,7 +662,9 @@ describe("Publishing", () => {
     await userEvent.click(mode.getByRole("radio", { name: /Cached/ }));
     await userEvent.click(mode.getByRole("button", { name: "Save" }));
     await userEvent.click(
-      within(await screen.findByRole("dialog")).getByRole("button", { name: "Switch to Cached" }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "Switch to Cached",
+      }),
     );
     expect(await mode.findByText("Saved")).toBeInTheDocument();
     expect(patches(calls)).toEqual([{ mode: "cached", cacheMaxAgeSeconds: 3600 }]);

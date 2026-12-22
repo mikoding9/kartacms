@@ -331,7 +331,7 @@ describe("JobDetailPage", () => {
       "25",
     );
     await userEvent.click(screen.getByRole("button", { name: "Cancel job" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(calls.some((c) => c.method === "POST")).toBe(false);
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel job" }));
     expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();

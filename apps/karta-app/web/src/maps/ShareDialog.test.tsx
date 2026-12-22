@@ -166,7 +166,7 @@ describe("ShareDialog › Roles (D-133)", () => {
     const planning = await within(roles).findByRole("checkbox", { name: "Planning" });
     expect(planning).toHaveAccessibleDescription("Can't read “Roads” on its own.");
     await userEvent.click(planning);
-    const confirm = await screen.findByRole("dialog", { name: "Share with Planning?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Share with Planning?" });
     expect(
       within(confirm).getByRole("list", { name: "Layers the share grants" }),
     ).toHaveTextContent("Roads");
@@ -220,7 +220,7 @@ describe("ShareDialog", () => {
       { onMapChange },
     );
     await userEvent.click(within(dialog()).getByRole("radio", { name: /Public/ }));
-    const confirm = await screen.findByRole("dialog", { name: "Make this map public?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Make this map public?" });
     const list = within(confirm).getByRole("list", { name: "Private layers" });
     expect(
       within(list)
@@ -264,7 +264,7 @@ describe("ShareDialog", () => {
       },
     });
     await userEvent.click(within(dialog()).getByRole("radio", { name: /Public/ }));
-    const confirm = await screen.findByRole("dialog", { name: "Make this map public?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Make this map public?" });
     const rules = await within(confirm).findByRole("list", { name: "Row rules bypassed" });
     expect(rules).toHaveTextContent("Viewer reads only rows where name is “West”");
     expect(confirm).toHaveTextContent(/Row rules do not apply through a public map/);
@@ -366,7 +366,7 @@ describe("ShareDialog", () => {
     });
     const row = await within(dialog()).findByRole("row", { name: "Partner site" });
     await userEvent.click(within(row).getByRole("button", { name: "Revoke Partner site" }));
-    const confirm = await screen.findByRole("dialog", { name: "Revoke “Partner site”?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Revoke “Partner site”?" });
     expect(confirm).toHaveTextContent(
       /stops working within about 5 minutes at worst, usually within seconds/,
     );

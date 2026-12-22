@@ -162,7 +162,7 @@ describe("ApiKeysPage", () => {
     await userEvent.click(
       within(row("QGIS laptop")).getByRole("button", { name: "Revoke QGIS laptop" }),
     );
-    const confirm = await screen.findByRole("dialog", { name: "Revoke “QGIS laptop”?" });
+    const confirm = await screen.findByRole("alertdialog", { name: "Revoke “QGIS laptop”?" });
     expect(confirm).toHaveTextContent(/within about 5 minutes at worst, usually within seconds/);
     await userEvent.click(within(confirm).getByRole("button", { name: "Revoke key" }));
     expect(await screen.findByText(/“QGIS laptop” was revoked/)).toBeInTheDocument();

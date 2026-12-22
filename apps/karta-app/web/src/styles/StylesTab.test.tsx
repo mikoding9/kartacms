@@ -288,7 +288,7 @@ describe("Styles tab", () => {
     expect(screen.getByText(/saving from JSON makes this style JSON-only/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save style" }));
     // The stored style is visual: a dialog says what saving JSON does.
-    const dialog = await screen.findByRole("dialog", { name: "Save as a JSON-only style?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Save as a JSON-only style?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Save from JSON" }));
     await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
     const body = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };
@@ -421,7 +421,7 @@ describe("Styles tab", () => {
     await userEvent.type(field, "#00ff00");
     await userEvent.click(screen.getByRole("link", { name: "By colour attribute" }));
     expect(
-      await screen.findByRole("dialog", { name: "Leave without saving?" }),
+      await screen.findByRole("alertdialog", { name: "Leave without saving?" }),
     ).toBeInTheDocument();
     expect(current()).toBe(`/layers/${layer.id}/styles/s-visual`);
     await userEvent.click(screen.getByRole("button", { name: "Leave" }));
