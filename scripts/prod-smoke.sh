@@ -2179,6 +2179,65 @@ roles_check() {
     fail "permissions: admin tile HTTP $code, user tile HTTP ${r%% *} (expected 200 and 404)"
   fi
 
+  # A map shared with the role (D-133): an admin's share lets the role read the
+  # private layer through the map (?map=), and only through it.
+  local shared_id="" shared_slug="" listed tries
+  code="$(req POST "$app/api/maps" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"title\":\"Smoke shared map $suffix\",\"layerIds\":[\"$layer\"]}")"
+  if [[ "$code" == 201 ]]; then
+    shared_id="$(json 'd["map"]["id"]' || true)"
+    shared_slug="$(json 'd["map"]["slug"]' || true)"
+  fi
+  code="$(req PUT "$app/api/maps/$shared_id/roles/$role_id" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{}')"
+  if [[ "$code" == 409 && "$(json 'd["error"]' || true)" == share_grants_layers ]]; then
+    ok "map roles: sharing a map whose layer the role can't read asks first (409)"
+  else
+    fail "map roles: share without grantLayers ($(why "$code"), expected 409 share_grants_layers)"
+  fi
+  code="$(req PUT "$app/api/maps/$shared_id/roles/$role_id" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"grantLayers":true}')"
+  [[ "$code" == 200 ]] || fail "map roles: share with grantLayers ($(why "$code"))"
+  code="$(req GET "$app/api/maps" -b "$ujar")"
+  listed="$(json "any(m['id'] == a[0] for m in d['maps'])" "$shared_id" || true)"
+  if [[ "$code" == 200 && "$listed" == true ]]; then
+    ok "map roles: the user sees the map shared with their role"
+  else
+    fail "map roles: the user's map list (HTTP $code, listed=$listed)"
+  fi
+  # The catalog follows NOTIFY: near instant, allow a few seconds.
+  for tries in 1 2 3 4 5 6 7 8 9 10; do
+    r="$(tile_size "$user_token" "$tile?map=$shared_slug")"
+    [[ "${r%% *}" == 200 ]] && break
+    sleep 1
+  done
+  whole="$(tile_size "$user_token" "$tile")"
+  if [[ "${r%% *}" == 200 && "${r#* }" == "$full" && "${whole%% *}" == 404 ]]; then
+    ok "map roles: through the shared map the user reads the layer whole, and not without ?map= (404)"
+  else
+    fail "map roles: user tile through the map HTTP ${r%% *} (${r#* } of $full bytes), without it HTTP ${whole%% *}"
+  fi
+  code="$(req PATCH "$app/api/maps/$shared_id" -b "$ujar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"title":"Not mine"}')"
+  if [[ "$code" == 403 ]]; then
+    ok "map roles: the user opens the shared map read-only (403 on a change)"
+  else
+    fail "map roles: a member's change answered HTTP $code, expected 403"
+  fi
+  code="$(req DELETE "$app/api/maps/$shared_id/roles/$role_id" -b "$jar" -H "Origin: $app")"
+  for tries in 1 2 3 4 5 6 7 8 9 10; do
+    r="$(tile_size "$user_token" "$tile?map=$shared_slug")"
+    [[ "${r%% *}" == 404 ]] && break
+    sleep 1
+  done
+  if [[ "$code" == 200 && "${r%% *}" == 404 ]]; then
+    ok "map roles: after unsharing, the map no longer reads the layer for the user"
+  else
+    fail "map roles: unshare (HTTP $code), user tile through the map HTTP ${r%% *}"
+  fi
+  code="$(req DELETE "$app/api/maps/$shared_id" -b "$jar" -H "Origin: $app")"
+  [[ "$code" == 204 ]] || fail "map roles: delete the shared map ($(why "$code"))"
+
   code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"rowFilter":null}')"
   read -r r whole <<<"$(tile_size "$user_token" "$tile")"
