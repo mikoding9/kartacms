@@ -76,7 +76,7 @@ export function RolesPage() {
                     ) : (
                       <Link
                         href={`/access/roles/${role.id}`}
-                        className="font-medium text-blue-600 hover:underline"
+                        className="font-medium text-link hover:underline"
                       >
                         {role.name}
                       </Link>
@@ -323,7 +323,7 @@ export function RolePage({ id }: { id: string }) {
       <EmptyState
         title="Role not found"
         action={
-          <Link href="/access/roles" className="text-sm text-blue-600 hover:underline">
+          <Link href="/access/roles" className="text-sm text-link hover:underline">
             Back to roles
           </Link>
         }
@@ -366,7 +366,7 @@ export function RolePage({ id }: { id: string }) {
                 <td className="py-2 pr-3">
                   <Link
                     href={`/layers/${permission.layerId}/permissions`}
-                    className="font-medium text-blue-600 hover:underline"
+                    className="font-medium text-link hover:underline"
                   >
                     {permission.layerTitle}
                   </Link>
@@ -389,7 +389,7 @@ export function RolePage({ id }: { id: string }) {
   return (
     <div>
       <div className="mb-1 text-sm">
-        <Link href="/access/roles" className="text-blue-600 hover:underline">
+        <Link href="/access/roles" className="text-link hover:underline">
           Roles
         </Link>
       </div>

@@ -7,7 +7,7 @@ import { type ColumnFilter, type FilterInput, filterInput } from "./items.ts";
 import { cx } from "./shared.tsx";
 
 const INPUT =
-  "w-full min-w-24 rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900 " +
+  "w-full min-w-24 rounded border border-gray-300 bg-surface px-2 py-1 text-xs text-gray-900 " +
   "focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30";
 
 const PLACEHOLDER: Record<FilterInput, string> = {

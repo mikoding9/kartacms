@@ -17,7 +17,7 @@ const TH = "px-4 py-2.5";
 /** A table of jobs, each linking to its detail. Used by the jobs list and an upload's detail. */
 export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+    <div className="overflow-x-auto rounded-lg border border-gray-200 bg-surface">
       <table className="w-full text-left text-sm">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead className="border-b border-gray-200 bg-gray-50 text-xs font-medium tracking-wide text-gray-600 uppercase">
@@ -42,7 +42,7 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
               <td className="px-4 py-2.5">
                 <Link
                   href={`/activity/jobs/${job.id}`}
-                  className="font-medium text-blue-600 hover:underline"
+                  className="font-medium text-link hover:underline"
                 >
                   {jobTypeLabel(job.type)}
                 </Link>

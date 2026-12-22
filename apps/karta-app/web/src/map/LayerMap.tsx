@@ -462,7 +462,7 @@ export function LayerMap({
   let overlay: ReactNode = null;
   if (status.kind === "error") {
     overlay = (
-      <div className="absolute inset-0 flex items-center justify-center bg-white/80 p-4">
+      <div className="absolute inset-0 flex items-center justify-center bg-surface/80 p-4">
         <div className="max-w-sm">
           <Alert title={status.title}>{status.message}</Alert>
         </div>
@@ -470,7 +470,7 @@ export function LayerMap({
     );
   } else if (!started && tokenError) {
     overlay = (
-      <div className="absolute inset-0 flex items-center justify-center bg-white/80 p-4">
+      <div className="absolute inset-0 flex items-center justify-center bg-surface/80 p-4">
         <div className="max-w-sm">
           <Alert title="Map access could not be obtained">{tokenError.message}</Alert>
         </div>
@@ -497,10 +497,10 @@ export function LayerMap({
 
       <div className="absolute top-2 left-2 z-10 flex items-center gap-2">
         {showPicker && (
-          <label className="flex items-center gap-1 rounded-md bg-white/90 px-2 py-1 text-xs text-gray-700 shadow">
+          <label className="flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-xs text-gray-700 shadow">
             <span>Basemap</span>
             <select
-              className="rounded border border-gray-300 bg-white px-1 py-0.5 text-xs"
+              className="rounded border border-gray-300 bg-surface px-1 py-0.5 text-xs"
               value={choice ?? ""}
               onChange={(event) => setChoice(event.target.value === "" ? null : event.target.value)}
             >
@@ -519,7 +519,7 @@ export function LayerMap({
           </label>
         )}
         <Button
-          className="bg-white/90 px-2 py-1 text-xs shadow"
+          className="bg-surface/90 px-2 py-1 text-xs shadow"
           disabled={status.kind !== "ready"}
           onClick={() => controllerRef.current?.fit()}
         >
@@ -532,7 +532,7 @@ export function LayerMap({
         <p
           role="status"
           aria-label="Value under the cursor"
-          className="absolute top-12 left-2 z-10 rounded-md bg-white/90 px-2 py-1 font-mono text-xs text-gray-900 shadow"
+          className="absolute top-12 left-2 z-10 rounded-md bg-surface/90 px-2 py-1 font-mono text-xs text-gray-900 shadow"
         >
           {readout}
         </p>

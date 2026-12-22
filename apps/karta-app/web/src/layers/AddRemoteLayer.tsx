@@ -231,10 +231,7 @@ export function AddRemoteLayer() {
           </p>
         </Alert>
         <div className="mt-4">
-          <Link
-            href={`/layers/${created.layer.id}`}
-            className="text-sm text-blue-600 hover:underline"
-          >
+          <Link href={`/layers/${created.layer.id}`} className="text-sm text-link hover:underline">
             Open {created.layer.title}
           </Link>
         </div>
@@ -517,7 +514,7 @@ function WmsChoice({
                       aria-label={`Style of ${layer.name}`}
                       value={styleOf[layer.name] ?? ""}
                       onChange={(event) => onStyle(layer.name, event.target.value)}
-                      className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
+                      className="rounded-md border border-gray-300 bg-surface px-2 py-1 text-xs"
                     >
                       <option value="">Default style</option>
                       {styles.map((style) => (

@@ -58,7 +58,7 @@ export function LoginPage() {
         <div className="mb-8 flex justify-center">
           <Logo className="h-11 w-auto" />
         </div>
-        <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
+        <div className="rounded-lg border border-gray-200 bg-surface p-6 shadow-sm">
           <h1 className="mb-4 text-base font-semibold text-gray-900">Sign in</h1>
           {user === undefined && isLoading ? (
             <div className="flex justify-center py-8">

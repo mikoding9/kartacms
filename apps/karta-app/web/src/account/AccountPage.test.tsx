@@ -65,4 +65,12 @@ describe("AccountPage", () => {
       revokeOtherSessions: true,
     });
   });
+
+  it("offers the theme under Appearance", () => {
+    renderAccount();
+    const appearance = within(screen.getByRole("region", { name: "Appearance" }));
+    expect(appearance.getByRole("radio", { name: "System" })).toBeInTheDocument();
+    expect(appearance.getByRole("radio", { name: "Light" })).toBeInTheDocument();
+    expect(appearance.getByRole("radio", { name: "Dark" })).toBeInTheDocument();
+  });
 });

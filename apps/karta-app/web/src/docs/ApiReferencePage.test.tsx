@@ -140,13 +140,19 @@ describe("scalarConfiguration", () => {
     expect(configuration.customCss).not.toMatch(/url\(|@import|https?:/);
   });
 
-  it("is light only, without a toggle, in the panel's colours", () => {
-    const configuration = scalarConfiguration();
-    expect(configuration.forceDarkModeState).toBe("light");
-    expect(configuration.darkMode).toBe(false);
-    expect(configuration.hideDarkModeToggle).toBe(true);
-    expect(configuration.customCss).toContain("--scalar-color-accent");
-    expect(configuration.customCss).toContain("--scalar-font: ui-sans-serif");
+  it("follows the panel's theme, without a toggle of its own, in the panel's colours", () => {
+    const light = scalarConfiguration();
+    expect(light.forceDarkModeState).toBe("light");
+    expect(light.darkMode).toBe(false);
+    expect(light.hideDarkModeToggle).toBe(true);
+    const dark = scalarConfiguration({ theme: "dark" });
+    expect(dark.forceDarkModeState).toBe("dark");
+    expect(dark.darkMode).toBe(true);
+    expect(dark.hideDarkModeToggle).toBe(true);
+    // Both modes read the panel's own variables, so the theme switch carries over.
+    expect(light.customCss).toContain(".dark-mode");
+    expect(light.customCss).toContain("--scalar-color-accent: var(--color-link)");
+    expect(light.customCss).toContain("--scalar-font: var(--font-sans)");
   });
 
   it("sends the session cookie to this origin only", async () => {

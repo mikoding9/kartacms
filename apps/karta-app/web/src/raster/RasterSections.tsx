@@ -214,7 +214,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
             {canDownload && (
               <a
                 href={cogDownloadUrl(layer.id)}
-                className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                className="inline-flex items-center gap-1 text-link hover:underline"
               >
                 <LuDownload className="size-4" aria-hidden />
                 Download COG
@@ -224,7 +224,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
             {isAdmin && layer.uploadId && (
               <a
                 href={`/api/layers/${encodeURIComponent(layer.id)}/upload/download`}
-                className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                className="inline-flex items-center gap-1 text-link hover:underline"
               >
                 <LuDownload className="size-4" aria-hidden />
                 Download original file
@@ -240,7 +240,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <JobStatusBadge status={job.status} />
               <JobProgress job={job} />
-              <Link href={`/activity/jobs/${job.id}`} className="text-blue-600 hover:underline">
+              <Link href={`/activity/jobs/${job.id}`} className="text-link hover:underline">
                 Open the job
               </Link>
               {building && (

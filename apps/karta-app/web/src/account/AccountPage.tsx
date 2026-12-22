@@ -1,6 +1,6 @@
 /**
- * /account (everyone, D-082): your name, your password, your role and a link
- * to your API keys. The password is changed through better-auth, which also
+ * /account (everyone, D-082): your name, your password, your role, a link to
+ * your API keys and the colour theme of this browser (D-115). The password is changed through better-auth, which also
  * signs out your other sessions.
  */
 import { type FormEvent, useState } from "react";
@@ -13,6 +13,7 @@ import { MAX_PASSWORD, MIN_PASSWORD, passwordProblem } from "../auth/InvitePage.
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SESSION_KEY } from "../auth/session.ts";
 import { Card } from "../layers/shared.tsx";
+import { ThemePicker } from "../theme/ThemeControls.tsx";
 import { Alert, Badge, Button, PageHeader, TextField } from "../ui/index.tsx";
 
 const toMessage = (error: unknown) =>
@@ -42,10 +43,18 @@ export function AccountPage() {
               : "Your role decides which layers you can read. Only admins change it."}
           </p>
         </Card>
+        <Card title="Appearance">
+          <div className="space-y-2">
+            <ThemePicker />
+            <p className="text-sm text-gray-600">
+              System follows your device. Saved in this browser only.
+            </p>
+          </div>
+        </Card>
         <Card title="API keys">
           <p className="text-sm text-gray-700">
             Personal keys let QGIS and scripts read what you can read.{" "}
-            <Link href="/access/api-keys" className="text-blue-600 hover:underline">
+            <Link href="/access/api-keys" className="text-link hover:underline">
               Your API keys
             </Link>
           </p>

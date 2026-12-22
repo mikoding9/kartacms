@@ -29,6 +29,8 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { Logo, LogoMark } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
+import { THEME_ICONS, themeLabel } from "../theme/ThemeControls.tsx";
+import { useTheme } from "../theme/theme.ts";
 import { Spinner } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 import { isTyping, toggleShortcutLabel, useSidebar } from "./sidebarState.ts";
@@ -354,6 +356,7 @@ function SidebarContent({
             Signing out failed. Try again.
           </p>
         )}
+        <ThemeButton collapsed={collapsed} />
         <WithTooltip label="Sign out" show={collapsed}>
           <button
             type="button"
@@ -381,6 +384,31 @@ function SidebarContent({
   );
 }
 
+/** Cycles the theme: System → Light → Dark (D-115). The Account page has the full picker. */
+function ThemeButton({ collapsed }: { collapsed: boolean }) {
+  const choice = useTheme((state) => state.choice);
+  const cycle = useTheme((state) => state.cycle);
+  const Icon = THEME_ICONS[choice];
+  const label = `Theme: ${themeLabel(choice)}`;
+  return (
+    <WithTooltip label={`${label} (click to change)`} show={collapsed}>
+      <button
+        type="button"
+        onClick={cycle}
+        aria-label={`${label}. Change theme`}
+        className={cx(
+          "mb-1 flex w-full items-center gap-2 rounded-md py-1.5 font-medium text-gray-700",
+          collapsed ? "justify-center px-0" : "px-3",
+          "hover:bg-gray-200 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600",
+        )}
+      >
+        <Icon className="size-4 shrink-0" aria-hidden />
+        {!collapsed && label}
+      </button>
+    </WithTooltip>
+  );
+}
+
 function NavLink({
   item,
   active,
@@ -402,7 +430,7 @@ function NavLink({
             collapsed ? "justify-center px-0" : "px-3",
             "focus-visible:outline-2 focus-visible:outline-blue-600",
             active
-              ? "bg-white text-blue-700 shadow-sm before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent"
+              ? "bg-surface text-link-strong shadow-sm before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-accent"
               : "text-gray-700 hover:bg-gray-200 hover:text-gray-900",
           )}
         >
@@ -463,7 +491,7 @@ function WithTooltip({
       <Tooltip.Trigger render={children} />
       <Tooltip.Portal>
         <Tooltip.Positioner side="right" sideOffset={8}>
-          <Tooltip.Popup className="rounded-md bg-gray-900 px-2 py-1 text-xs font-medium text-white shadow-md">
+          <Tooltip.Popup className="rounded-md bg-gray-900 px-2 py-1 text-xs font-medium text-gray-50 shadow-md">
             {label}
           </Tooltip.Popup>
         </Tooltip.Positioner>

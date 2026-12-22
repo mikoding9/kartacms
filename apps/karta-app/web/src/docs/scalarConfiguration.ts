@@ -14,14 +14,14 @@
  *   client defaults to proxy.scalar.com), so "Try it" calls this deployment directly.
  * - `withDefaultFonts: false`: Scalar no longer loads web fonts and calls this
  *   option deprecated, but it is set in case that ever changes. Fonts come from
- *   `customCss`, the panel's system stacks.
+ *   `customCss`, the panel's own (Inter).
  * - `telemetry: false`: PostHog only loads through a plugin we don't add; this
  *   keeps it off if one ever is.
- * - `forceDarkModeState: "light"`, `darkMode: false`, `hideDarkModeToggle: true`:
- *   the panel is light-only. The forced state also ignores a saved `colorMode`
- *   in local storage and the system preference.
+ * - `forceDarkModeState` and `darkMode` from the panel's theme, `hideDarkModeToggle:
+ *   true`: Scalar follows the panel (D-115) and has no toggle of its own. The
+ *   forced state also ignores a saved `colorMode` in local storage.
  * - `theme: "default"` plus `customCss`: the default preset, with its colour and
- *   font variables replaced by the panel's (Tailwind gray and blue-600). The
+ *   font variables pointing at the panel's CSS variables. The
  *   preset sits in `@layer scalar-theme`; `customCss` is unlayered, so it wins.
  * - `showDeveloperTools: "never"`: hides the localhost toolbar, with its Share,
  *   Deploy, Register and "Generate SDK" actions (they talk to scalar.com).
@@ -77,54 +77,40 @@ export function documentFromSearch(search: string): ApiDocumentSlug | undefined 
   return API_DOCUMENTS.find((document) => document.slug === doc)?.slug;
 }
 
-// The panel's colours: Tailwind's gray and blue scales (src/index.css uses Tailwind's defaults).
-const GRAY_50 = "oklch(98.5% 0.002 247.839)";
-const GRAY_100 = "oklch(96.7% 0.003 264.542)";
-const GRAY_200 = "oklch(92.8% 0.006 264.531)";
-const GRAY_300 = "oklch(87.2% 0.01 258.338)";
-const GRAY_500 = "oklch(55.1% 0.027 264.364)";
-const GRAY_600 = "oklch(44.6% 0.03 256.802)";
-const GRAY_700 = "oklch(37.3% 0.034 259.733)";
-const GRAY_900 = "oklch(21% 0.034 264.665)";
-const BLUE_50 = "oklch(97% 0.014 254.604)";
-const BLUE_600 = "oklch(54.6% 0.245 262.881)";
-const BLUE_700 = "oklch(48.8% 0.243 264.376)";
-
-// Tailwind's default font stacks, which the panel uses.
-const FONT_SANS =
-  'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"';
-const FONT_MONO =
-  'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
-
-/** Scalar's light-mode variables set to the panel's colours and fonts. */
+/**
+ * Scalar's variables set to the panel's theme (D-114, D-115). They read the
+ * panel's CSS variables, so the API reference follows the brand and the light
+ * or dark theme without values of its own.
+ */
 export const PANEL_THEME_CSS = `
-.light-mode {
-  --scalar-font: ${FONT_SANS};
-  --scalar-font-code: ${FONT_MONO};
+.light-mode,
+.dark-mode {
+  --scalar-font: var(--font-sans);
+  --scalar-font-code: var(--font-mono);
   --scalar-radius: 6px;
-  --scalar-color-1: ${GRAY_900};
-  --scalar-color-2: ${GRAY_600};
-  --scalar-color-3: ${GRAY_500};
-  --scalar-color-accent: ${BLUE_600};
-  --scalar-background-1: #fff;
-  --scalar-background-2: ${GRAY_50};
-  --scalar-background-3: ${GRAY_100};
-  --scalar-background-accent: ${BLUE_50};
-  --scalar-border-color: ${GRAY_200};
-  --scalar-button-1: ${BLUE_600};
-  --scalar-button-1-hover: ${BLUE_700};
+  --scalar-color-1: var(--color-gray-900);
+  --scalar-color-2: var(--color-gray-600);
+  --scalar-color-3: var(--color-gray-500);
+  --scalar-color-accent: var(--color-link);
+  --scalar-background-1: var(--color-surface);
+  --scalar-background-2: var(--color-gray-50);
+  --scalar-background-3: var(--color-gray-100);
+  --scalar-background-accent: var(--color-blue-50);
+  --scalar-border-color: var(--color-gray-200);
+  --scalar-button-1: var(--color-blue-600);
+  --scalar-button-1-hover: var(--color-blue-700);
   --scalar-button-1-color: #fff;
-  --scalar-sidebar-background-1: ${GRAY_100};
-  --scalar-sidebar-color-1: ${GRAY_900};
-  --scalar-sidebar-color-2: ${GRAY_700};
-  --scalar-sidebar-color-active: ${BLUE_700};
-  --scalar-sidebar-border-color: ${GRAY_200};
-  --scalar-sidebar-item-hover-background: ${GRAY_200};
-  --scalar-sidebar-item-hover-color: ${GRAY_900};
-  --scalar-sidebar-item-active-background: #fff;
-  --scalar-sidebar-search-background: #fff;
-  --scalar-sidebar-search-border-color: ${GRAY_300};
-  --scalar-sidebar-search-color: ${GRAY_500};
+  --scalar-sidebar-background-1: var(--color-gray-100);
+  --scalar-sidebar-color-1: var(--color-gray-900);
+  --scalar-sidebar-color-2: var(--color-gray-700);
+  --scalar-sidebar-color-active: var(--color-link-strong);
+  --scalar-sidebar-border-color: var(--color-gray-200);
+  --scalar-sidebar-item-hover-background: var(--color-gray-200);
+  --scalar-sidebar-item-hover-color: var(--color-gray-900);
+  --scalar-sidebar-item-active-background: var(--color-surface);
+  --scalar-sidebar-search-background: var(--color-surface);
+  --scalar-sidebar-search-border-color: var(--color-gray-300);
+  --scalar-sidebar-search-color: var(--color-gray-500);
 }
 `;
 
@@ -137,6 +123,8 @@ export interface ConfigurationOptions {
   initial?: ApiDocumentSlug | undefined;
   /** A tile token to prefill as the bearer token of the OGC and public documents. */
   tileToken?: string | undefined;
+  /** The panel's theme in effect; Scalar is forced to it (D-115). Light by default. */
+  theme?: "light" | "dark" | undefined;
 }
 
 type Configuration = Partial<ApiReferenceConfigurationWithMultipleSources>;
@@ -160,8 +148,8 @@ export function scalarConfiguration(options: ConfigurationOptions = {}): Configu
     })),
     withDefaultFonts: false,
     telemetry: false,
-    darkMode: false,
-    forceDarkModeState: "light",
+    darkMode: options.theme === "dark",
+    forceDarkModeState: options.theme ?? "light",
     hideDarkModeToggle: true,
     theme: "default",
     customCss: PANEL_THEME_CSS,

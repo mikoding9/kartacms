@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Switch } from "wouter";
 import { RequireSession } from "../auth/RequireSession.tsx";
 import { ADMIN, EDITOR, renderAt, stubFetch } from "../test/utils.tsx";
+import { useTheme } from "../theme/theme.ts";
 import { AppShell } from "./AppShell.tsx";
 import { useSidebar } from "./sidebarState.ts";
 
@@ -11,6 +12,7 @@ afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   localStorage.clear();
   act(() => useSidebar.setState({ collapsed: false, editorCollapsed: true }));
+  act(() => useTheme.setState({ choice: "system" }));
 });
 
 const app = (
@@ -236,5 +238,15 @@ describe("AppShell", () => {
     await userEvent.click(within(drawer).getByRole("link", { name: "Layers" }));
     expect(current()).toBe("/layers");
     await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+  });
+
+  it("cycles the theme from the button above Sign out", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
+    renderAt("/", app);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Theme: System. Change theme" }),
+    );
+    expect(useTheme.getState().choice).toBe("light");
+    expect(screen.getByRole("button", { name: "Theme: Light. Change theme" })).toBeInTheDocument();
   });
 });

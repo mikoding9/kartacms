@@ -148,7 +148,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section
       aria-labelledby={id}
-      className="space-y-3 rounded-lg border border-gray-200 bg-white p-4"
+      className="space-y-3 rounded-lg border border-gray-200 bg-surface p-4"
     >
       <h3 id={id} className="text-sm font-semibold text-gray-900">
         {title}

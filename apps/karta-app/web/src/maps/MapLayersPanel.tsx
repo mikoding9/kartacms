@@ -260,7 +260,7 @@ function LayerRow({
       }}
       onKeyDown={onKeyDown}
       className={cx(
-        "rounded-md border bg-white p-2",
+        "rounded-md border bg-surface p-2",
         dropTarget ? "border-blue-500 ring-2 ring-blue-200" : "border-gray-200",
         dragging && "opacity-50",
       )}
@@ -319,7 +319,7 @@ function LayerRow({
             aria-label={`Style of ${title}`}
             value={layer.styleId ?? ""}
             onChange={(event) => onChange({ styleId: event.target.value || null })}
-            className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-2 py-1 text-xs"
+            className="min-w-0 flex-1 rounded-md border border-gray-300 bg-surface px-2 py-1 text-xs"
           >
             <option value="">{defaultStyle ? `Default (${defaultStyle.name})` : "Default"}</option>
             {styles?.map((style) => (
@@ -399,7 +399,7 @@ function PercentField({
           onChange(number);
         }
       }}
-      className="w-16 rounded-md border border-gray-300 bg-white px-2 py-1 text-right text-xs tabular-nums"
+      className="w-16 rounded-md border border-gray-300 bg-surface px-2 py-1 text-right text-xs tabular-nums"
     />
   );
 }
@@ -486,7 +486,7 @@ function AddLayersDialog({
           placeholder="Search by title or slug"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="w-full rounded-md border border-gray-300 bg-white py-1.5 pr-3 pl-8 text-sm focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30"
+          className="w-full rounded-md border border-gray-300 bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-blue-600 focus:outline-2 focus:outline-blue-600/30"
         />
       </div>
       {allLayers === undefined ? (

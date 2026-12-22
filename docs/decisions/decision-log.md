@@ -932,6 +932,16 @@ Reason: a review of the access-control model (M8 and what builds on it) found th
 - **Server and worker messages** follow the same rule: errors, job errors and the OpenAPI titles and descriptions say "Karta" (`APP_NAME` in `server/src/brand.ts` and `karta_worker/brand.py`; `karta.register_layer`'s messages through migration 0024). Two exceptions: the OGC API landing page keeps "kartaCMS" (`PRODUCT_NAME`), because GIS clients and catalogues list it beside other services, where "Karta" alone is ambiguous; better-auth's `appName` stays "kartaCMS", because better-auth shows it only as the TOTP issuer of its two-factor plugin, which is not used. The `User-Agent` sent upstream and the table comment on loaded tables identify the software and stay "kartaCMS".
 - **Map overlays:** drawing tools (export box, permission area) are Karta Blue; the feature highlight is Signal Orange. Style-editor defaults and palettes for users' data are not brand colours and are unchanged.
 - **Viewer:** brand colours, font and favicon only, no visible logo or badge, because it is embedded on other people's sites.
-- **Licence:** the logo and the name are not licensed under AGPL-3.0 or MIT; they may be used unmodified to refer to the project (`docs/brand/README.md`). No dark mode in version 1.
+- **Licence:** the logo and the name are not licensed under AGPL-3.0 or MIT; they may be used unmodified to refer to the project (`docs/brand/README.md`). No dark mode in version 1 (superseded by [D-115](#d-115)).
 
 Reason: one consistent identity before wider use, at the lowest cost: remapping the two colour scales changes the look without touching every screen, and self-hosting keeps a fresh install free of third-party services (as D-064 does for glyphs).
+
+<a id="d-115"></a>
+**D-115. The admin panel has a dark theme: System (the default), Light or Dark, chosen per browser. Supersedes D-114's "no dark mode".**
+- **Switch:** an Appearance section on the Account page, and a button above Sign out that cycles System, Light and Dark. Kept in local storage (`karta.theme`), not on the account, so no server change. An inline script in `index.html` sets the `dark` class on `<html>` before the first paint; on System the panel follows the OS as it changes.
+- **Palette as variables:** under `.dark`, `theme.css` redefines the gray scale onto an Ink-based dark ramp, the blue tints, and the status shades in use (red, green, amber). Utilities read these variables, so screens need no `dark:` classes. Every text pair used is at least 4.5:1, links about 6.7:1 on cards.
+- **Semantic tokens where one colour has two jobs:** `bg-surface` (cards, panels, inputs; was `bg-white`), `text-link` and `text-link-strong` (was `text-blue-600`/`700`, lighter in dark because Karta Blue on Ink is only 3.6:1), `bg-danger` and `bg-danger-strong` (the danger button, so `text-red-600` can lighten for error text). Buttons keep Karta Blue with white text in both themes.
+- **Brand:** the logo and mark use their `-on-dark` files in dark; the accent bar stays Signal Orange.
+- **Not themed:** map content (the basemap is content; users can pick the Dark basemap), and the public viewer, which stays light until an embed setting lets the host site choose. The API reference and MapLibre's controls follow the panel.
+
+Reason: users asked for it, and the token layer from D-114 makes it a theme file plus a few renames rather than a change to every screen.
