@@ -245,7 +245,7 @@ Operators can back up, restore onto a fresh machine and upgrade, following [`doc
 
 1. `scripts/backup.sh` and `scripts/restore.sh`, with rclone in a pinned container for storage.
 2. CI: back up, remove every volume and `.env`, restore, and check a published layer and a public map.
-3. An upgrade from 0.1.0 done once by hand, following the page word for word.
+3. An upgrade from 0.1.0 done once by hand, following the page word for word. (0.2.0 then rewrote the migrations, D-138: 0.1.0 databases are not upgraded.)
 
 ## Then
 

@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+The second batch: what people missed in daily use after 0.1.0. Replace a layer's data, CSV and KML uploads, email, a public catalogue, feature editing, backup and restore, column refresh, maps shared with roles, viewer search and measure, and single sign-on. The API only gains endpoints and fields. A 0.1.0 database can't be upgraded (see Changed).
+
 ### Added
 
 - **Published images:** every version tag publishes `karta-app`, `karta-worker` and `postgres-postgis` to GHCR for amd64 and arm64, and creates the GitHub Release. Compose can run them without building: set `KARTA_APP_IMAGE`, `KARTA_WORKER_IMAGE` and `KARTA_POSTGRES_IMAGE`.
@@ -72,5 +76,6 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mikoding9/kartacms/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mikoding9/kartacms/releases/tag/v0.1.0
