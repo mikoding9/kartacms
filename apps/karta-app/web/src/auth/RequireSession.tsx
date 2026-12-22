@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import { Redirect, useLocation, useSearch } from "wouter";
 import { onUnauthorized } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Spinner } from "../ui/index.tsx";
 import { loginPath, useSession } from "./session.ts";
 
@@ -45,7 +46,7 @@ export function RequireSession({ children }: { children: ReactNode }) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
         <div className="flex w-full max-w-sm flex-col gap-3">
-          <Alert title="kartaCMS cannot be reached">{error.message}</Alert>
+          <Alert title={`${APP_NAME} cannot be reached`}>{error.message}</Alert>
           <Button onClick={retry}>Try again</Button>
         </div>
       </div>

@@ -20,7 +20,8 @@ import {
 import { Link, useLocation } from "wouter";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
-import { LogoMark, ProductLogo } from "../brand/Logo.tsx";
+import { Logo, LogoMark } from "../brand/Logo.tsx";
+import { APP_NAME } from "../brand/name.ts";
 import { Badge, Button } from "../ui/index.tsx";
 import { Toaster } from "../ui/toast.tsx";
 
@@ -161,11 +162,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="flex shrink-0 flex-row items-center gap-4 border-b border-gray-200 bg-gray-100 px-4 py-2 md:w-56 md:flex-col md:items-stretch md:gap-0 md:border-r md:border-b-0 md:p-0">
         <Link
           href="/"
-          aria-label="kartaCMS home"
+          aria-label={`${APP_NAME} home`}
           className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-blue-600 md:mx-3 md:mt-4 md:mb-3 md:px-2"
         >
           <LogoMark label="" className="size-8 md:hidden" />
-          <ProductLogo className="hidden h-8 w-auto md:block" />
+          <Logo className="hidden h-8 w-auto md:block" />
         </Link>
         <nav aria-label="Main" className="flex-1 md:px-3">
           <ul className="flex flex-row gap-1 md:flex-col">

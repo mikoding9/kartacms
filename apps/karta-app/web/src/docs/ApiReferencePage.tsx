@@ -15,6 +15,8 @@ import { LuArrowLeft, LuKeyRound } from "react-icons/lu";
 import { Link, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import { useSession } from "../auth/session.ts";
+import { Logo } from "../brand/Logo.tsx";
+import { APP_NAME } from "../brand/name.ts";
 import { Button } from "../ui/index.tsx";
 import { documentFromSearch, scalarConfiguration } from "./scalarConfiguration.ts";
 
@@ -111,8 +113,12 @@ function Header({
       className="sticky top-0 z-50 flex items-center gap-3 border-b border-gray-200 bg-gray-100 px-4"
       style={{ height: HEADER_HEIGHT }}
     >
-      <Link href="/" className="text-base font-semibold tracking-tight text-gray-900">
-        karta<span className="text-blue-600">CMS</span>
+      <Link
+        href="/"
+        aria-label={`${APP_NAME} home`}
+        className="shrink-0 rounded-md focus-visible:outline-2 focus-visible:outline-blue-600"
+      >
+        <Logo className="h-7 w-auto" />
       </Link>
       <span className="text-gray-300" aria-hidden>
         /

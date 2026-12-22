@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { ApiError, api } from "../api/client.ts";
 import type { ApiKey, ApiKeyStatus } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 import { formatDate, SelectField } from "../layers/shared.tsx";
 import { Alert, Badge, ConfirmDialog, CopyField, TextField } from "../ui/index.tsx";
 
@@ -169,7 +170,7 @@ export function SecretOnce({ secret, children }: { secret: string; children?: Re
   return (
     <div className="space-y-3">
       <Alert tone="success" title="Key created">
-        Copy it now. It will not be shown again; kartaCMS keeps only a hash of it.
+        Copy it now. It will not be shown again; {APP_NAME} keeps only a hash of it.
       </Alert>
       <CopyField label="Key" value={secret} />
       {children}

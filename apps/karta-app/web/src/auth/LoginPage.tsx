@@ -2,14 +2,16 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { Redirect, useSearch } from "wouter";
 import { ApiError } from "../api/client.ts";
-import { ProductLogo } from "../brand/Logo.tsx";
+import { Logo } from "../brand/Logo.tsx";
+import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
 import { safeNextPath, useSession } from "./session.ts";
 
 /** A human message for a failed sign-in. */
 export function signInErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return "Something went wrong. Please try again.";
-  if (error.status === 0) return "kartaCMS cannot be reached. Check your connection and try again.";
+  if (error.status === 0)
+    return `${APP_NAME} cannot be reached. Check your connection and try again.`;
   if (error.status === 429) return "Too many sign-in attempts. Wait a minute and try again.";
   if (
     error.code === "failed_to_create_session" ||
@@ -54,7 +56,7 @@ export function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex justify-center">
-          <ProductLogo className="h-11 w-auto" />
+          <Logo className="h-11 w-auto" />
         </div>
         <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
           <h1 className="mb-4 text-base font-semibold text-gray-900">Sign in</h1>

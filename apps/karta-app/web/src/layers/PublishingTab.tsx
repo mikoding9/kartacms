@@ -29,6 +29,7 @@ import type {
   LayerUpdate,
   RowRuleDrop,
 } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
 import {
   Alert,
@@ -455,7 +456,7 @@ function MaxAgeField({
     <div className="space-y-3">
       <SelectField
         label="Maximum age"
-        description="Edits made outside kartaCMS show within this time."
+        description={`Edits made outside ${APP_NAME} show within this time.`}
         value={age.choice}
         disabled={disabled}
         error={custom ? undefined : error}

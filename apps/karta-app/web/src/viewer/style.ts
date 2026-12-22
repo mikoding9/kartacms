@@ -4,6 +4,7 @@
  * Pure helpers, apart from the fetch, so they are tested without MapLibre.
  */
 import type { StyleSpecification } from "maplibre-gl";
+import { APP_NAME } from "../brand/name.ts";
 
 /** kartaCMS's sources and style layers are namespaced `karta:` (D-068). */
 export const KARTA_PREFIX = "karta:";
@@ -78,7 +79,7 @@ export async function fetchMapStyle(
       },
     });
   } catch {
-    return { kind: "failed", message: "kartaCMS cannot be reached. Check your connection." };
+    return { kind: "failed", message: `${APP_NAME} cannot be reached. Check your connection.` };
   }
   if (response.status === 401 || response.status === 403 || response.status === 404) {
     return { kind: "unavailable" };

@@ -5,6 +5,7 @@
  * POST /api/tile-tokens, without cookies; it is never put in a URL, an error
  * message or a log.
  */
+import { APP_NAME } from "../brand/name.ts";
 
 /** Refresh this long before expiry. */
 export const REFRESH_MARGIN_MS = 60_000;
@@ -43,7 +44,7 @@ export async function exchangeKey(key: string, fetchImpl: Fetch = fetch): Promis
       body: "{}",
     });
   } catch {
-    throw new Error("kartaCMS cannot be reached.");
+    throw new Error(`${APP_NAME} cannot be reached.`);
   }
   if (response.status === 401) throw new KeyRejectedError();
   if (!response.ok) throw new Error(`The map token could not be obtained (${response.status}).`);

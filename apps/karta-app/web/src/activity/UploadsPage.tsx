@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import type { Upload, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { APP_NAME } from "../brand/name.ts";
 import { Card } from "../layers/shared.tsx";
 import { Alert, EmptyState, PageHeader, Spinner } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
@@ -29,7 +30,7 @@ export function UploadsPage() {
     <div>
       <PageHeader
         title="Uploads"
-        description="Files uploaded to kartaCMS. Each is loaded into a table and becomes one or more layers."
+        description={`Files uploaded to ${APP_NAME}. Each is loaded into a table and becomes one or more layers.`}
         actions={
           isAdmin ? (
             <Link

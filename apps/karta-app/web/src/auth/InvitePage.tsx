@@ -8,7 +8,7 @@ import useSWR from "swr";
 import { useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { InvitationInfo } from "../api/types.ts";
-import { ProductLogo } from "../brand/Logo.tsx";
+import { Logo } from "../brand/Logo.tsx";
 import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
 
 /** The server's minimum (MIN_PASSWORD_LENGTH) and maximum. */
@@ -70,7 +70,7 @@ export function InvitePage({ token, kind }: { token: string; kind: "invite" | "r
     <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex justify-center">
-          <ProductLogo className="h-11 w-auto" />
+          <Logo className="h-11 w-auto" />
         </div>
         <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
           <h1 className="mb-4 text-base font-semibold text-gray-900">{title}</h1>

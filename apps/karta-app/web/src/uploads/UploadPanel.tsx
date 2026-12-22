@@ -8,6 +8,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { useLocation } from "wouter";
 import { ApiError } from "../api/client.ts";
 import type { UploadSettings } from "../api/types.ts";
+import { APP_NAME } from "../brand/name.ts";
 import { Card, cx } from "../layers/shared.tsx";
 import { Alert, Button, ProgressBar, Spinner } from "../ui/index.tsx";
 import {
@@ -160,7 +161,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
       description={
         rasters
           ? "Each layer of a vector file goes into its own table. A raster is made into tiles and a Cloud-Optimized GeoTIFF. Your file stays in storage."
-          : "kartaCMS loads each layer in the file into its own table and adds it as a layer. Your file stays in storage."
+          : `${APP_NAME} loads each layer in the file into its own table and adds it as a layer. Your file stays in storage.`
       }
     >
       {state.phase === "uploading" ? (

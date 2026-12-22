@@ -211,7 +211,7 @@ describe("LayerDetailPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("rev 4")).toBeInTheDocument();
     expect(screen.getByText(/now at revision 4/)).toBeInTheDocument();
-    expect(screen.getByText(/changed outside kartaCMS/)).toBeInTheDocument();
+    expect(screen.getByText(/changed outside Karta/)).toBeInTheDocument();
   });
 
   it("deletes after confirmation and goes back to the list", async () => {

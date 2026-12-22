@@ -162,7 +162,7 @@ describe("Remote layer detail", () => {
     const { calls } = renderDetail(remoteLayer());
     await screen.findByRole("heading", { name: "OSM tiles" });
     const proxy = section("Proxy");
-    await userEvent.click(proxy.getByRole("switch", { name: "Proxy through kartaCMS" }));
+    await userEvent.click(proxy.getByRole("switch", { name: "Proxy through Karta" }));
     const confirm = within(await screen.findByRole("dialog", { name: "Turn off the proxy?" }));
     expect(confirm.getByText("The rules and the secret are removed.")).toBeInTheDocument();
     await userEvent.click(confirm.getByRole("button", { name: "Turn off" }));

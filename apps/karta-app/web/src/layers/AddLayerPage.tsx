@@ -6,6 +6,7 @@ import { Link, useLocation, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, RegisterLayerInput, SourceTable } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { APP_NAME } from "../brand/name.ts";
 import { Alert, Badge, Button, EmptyState, PageHeader, Spinner, TextField } from "../ui/index.tsx";
 import { UploadPanel } from "../uploads/UploadPanel.tsx";
 import { AddRemoteLayer } from "./AddRemoteLayer.tsx";
@@ -42,18 +43,18 @@ export function analyseSource(source: SourceTable): Analysis {
     blockers.push("It has no geometry column.");
   } else if (geometryOptions.length === 0) {
     blockers.push(
-      "Its geometry has no SRID, so kartaCMS cannot place it on the map. Set one with ST_SetSRID or a typed column such as geometry(Polygon, 4326).",
+      `Its geometry has no SRID, so ${APP_NAME} cannot place it on the map. Set one with ST_SetSRID or a typed column such as geometry(Polygon, 4326).`,
     );
   }
   let needsKeyChoice = false;
   if (HAS_OWN_KEY.includes(source.kind)) {
     if (source.primaryKey.length === 0) {
       blockers.push(
-        "It has no primary key. kartaCMS needs one to identify features; the database owner can add one.",
+        `It has no primary key. ${APP_NAME} needs one to identify features; the database owner can add one.`,
       );
     } else if (source.primaryKey.length > 1) {
       blockers.push(
-        `Its primary key is composite (${source.primaryKey.join(", ")}). kartaCMS needs a single-column key.`,
+        `Its primary key is composite (${source.primaryKey.join(", ")}). ${APP_NAME} needs a single-column key.`,
       );
     }
   } else if (source.primaryKey.length !== 1) {
@@ -80,7 +81,7 @@ export function AddLayerPage() {
     <div>
       <PageHeader
         title="Add layer"
-        description="Register spatial data so kartaCMS can style it and serve it as tiles and features."
+        description={`Register spatial data so ${APP_NAME} can style it and serve it as tiles and features.`}
         actions={
           <Link href="/layers" className="text-sm text-blue-600 hover:underline">
             Back to layers
@@ -176,8 +177,8 @@ function GrantHelp() {
   return (
     <div className="space-y-2 text-left">
       <p>
-        kartaCMS only sees tables its database role can read. The database owner must grant USAGE on
-        the schema and SELECT on the table, for example:
+        {APP_NAME} only sees tables its database role can read. The database owner must grant USAGE
+        on the schema and SELECT on the table, for example:
       </p>
       <pre className="overflow-x-auto rounded-md bg-gray-900 p-3 font-mono text-xs text-gray-100">
         {GRANT_SQL}
@@ -216,7 +217,7 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
   const tables = sources.data?.tables ?? [];
   if (tables.length === 0) {
     return (
-      <EmptyState title="No tables kartaCMS can read">
+      <EmptyState title={`No tables ${APP_NAME} can read`}>
         <GrantHelp />
       </EmptyState>
     );
@@ -230,7 +231,7 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
   return (
     <Card
       title="PostGIS tables"
-      description="Tables and views kartaCMS's database role can read."
+      description={`Tables and views ${APP_NAME}'s database role can read.`}
       actions={
         <div className="relative w-64">
           <LuSearch
@@ -455,7 +456,7 @@ function RegisterDialog({ table, onClose }: { table: SourceTable; onClose: () =>
             Register layer
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-gray-600">
-            From <span className="font-mono">{`${table.schema}.${table.table}`}</span>. kartaCMS
+            From <span className="font-mono">{`${table.schema}.${table.table}`}</span>. {APP_NAME}
             reads the table; it never changes it.
           </Dialog.Description>
           <form className="mt-4 space-y-4" onSubmit={submit} noValidate>
