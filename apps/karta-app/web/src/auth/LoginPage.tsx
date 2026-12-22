@@ -2,6 +2,7 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { Redirect, useSearch } from "wouter";
 import { ApiError } from "../api/client.ts";
+import { ProductLogo } from "../brand/Logo.tsx";
 import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
 import { safeNextPath, useSession } from "./session.ts";
 
@@ -52,9 +53,9 @@ export function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-gray-50 p-6">
       <div className="w-full max-w-sm">
-        <p className="mb-6 text-center text-2xl font-semibold tracking-tight text-gray-900">
-          karta<span className="text-blue-600">CMS</span>
-        </p>
+        <div className="mb-8 flex justify-center">
+          <ProductLogo className="h-11 w-auto" />
+        </div>
         <div className="rounded-lg border border-gray-200 bg-white p-6 shadow-sm">
           <h1 className="mb-4 text-base font-semibold text-gray-900">Sign in</h1>
           {user === undefined && isLoading ? (

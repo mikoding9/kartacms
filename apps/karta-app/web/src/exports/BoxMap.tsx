@@ -14,6 +14,7 @@ import {
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
 import { LuScan, LuSquareDashed } from "react-icons/lu";
+import { KARTA_BLUE } from "../brand/colors.ts";
 import { layerStyleUrl } from "../map/basemapChoice.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { currentTileToken, useTileToken } from "../map/tileToken.ts";
@@ -99,13 +100,13 @@ export function BoxMap({
         id: `${SOURCE}-fill`,
         type: "fill",
         source: SOURCE,
-        paint: { "fill-color": "#2563eb", "fill-opacity": 0.15 },
+        paint: { "fill-color": KARTA_BLUE, "fill-opacity": 0.15 },
       });
       map.addLayer({
         id: `${SOURCE}-line`,
         type: "line",
         source: SOURCE,
-        paint: { "line-color": "#2563eb", "line-width": 2 },
+        paint: { "line-color": KARTA_BLUE, "line-width": 2 },
       });
       const start = latest.current.box;
       if (start) map.fitBounds(start as LngLatBoundsLike, { padding: 20, animate: false });
