@@ -1,0 +1,536 @@
+/**
+ * Replacing an upload layer's data (re-ingest, D-116): completing an upload
+ * with `replaceLayerId`, its checks before storage is touched and again under
+ * the layer's lock, the job it records, and the layer's file list. The load
+ * itself runs on the worker; its rows are written here by hand.
+ */
+import { randomUUID } from "node:crypto";
+import { Hono } from "hono";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { CurrentUser } from "../auth/guard.js";
+import { createDb, type Db } from "../db/client.js";
+import { setupDatabase } from "../db/setup.js";
+import { createJobService } from "../jobs/service.js";
+import { createLayerRegistry } from "../registry/layers.js";
+import { allStartingStyles } from "../registry/starting-styles.js";
+import { apiRoutes } from "../routes/api.js";
+import { unusedService } from "../testing/catalog.js";
+import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
+import { expectDocumented } from "../testing/openapi.js";
+import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { createTileTokenService } from "../tiles/token.js";
+import { createUploadService } from "./service.js";
+
+const APP = "http://localhost:5173";
+const MiB = 1024 * 1024;
+
+// biome-ignore lint/suspicious/noExplicitAny: response bodies are checked field by field.
+const json = async (res: Response): Promise<any> => res.json();
+
+describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
+  let testDb: TestDatabase;
+  let db: Db;
+  let app: Hono;
+  let queue: FakeQueue;
+  let storage: FakeStorage;
+  const users: Record<string, CurrentUser> = {};
+  let vectorId: string;
+  let rasterId: string;
+  let tableId: string;
+  let n = 0;
+
+  const sql = (text: string, params?: unknown[]) => testDb.query("superuser", text, params);
+  const api = (method: string, url: string, body?: unknown, who = "ada") =>
+    app.request(`/api${url}`, {
+      method,
+      headers: { "x-test-user": who, "content-type": "application/json", origin: APP },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  const error = async (res: Response) => `${res.status} ${(await json(res)).error}`;
+
+  /** Creates an upload and, unless multipart, puts its file in storage; returns its id. */
+  async function upload(filename: string, size = 10): Promise<string> {
+    const res = await api("POST", "/uploads", { filename, size, contentType: "" });
+    expect(res.status).toBe(201);
+    const id: string = (await json(res)).upload.id;
+    if (size <= 64 * MiB) storage.objects.set(await keyOf(id), size);
+    return id;
+  }
+  const keyOf = async (id: string): Promise<string> =>
+    (await sql("select storage_key from karta.uploads where id = $1", [id])).rows[0].storage_key;
+  const uploadRow = async (id: string) =>
+    (await sql("select status::text, multipart_upload_id from karta.uploads where id = $1", [id]))
+      .rows[0];
+  const payloadOf = async (jobId: string) =>
+    (await sql("select payload from karta.jobs where id = $1", [jobId])).rows[0].payload;
+  /** A finished upload row, as an earlier load leaves it. */
+  async function doneUpload(filename: string, size = 100): Promise<string> {
+    const { rows } = await sql(
+      `insert into karta.uploads (storage_key, filename, size, content_type, status)
+       values ($1, $2, $3, 'application/octet-stream', 'done') returning id`,
+      [`uploads/${randomUUID()}/${filename}`, filename, size],
+    );
+    return rows[0].id;
+  }
+  /** An upload layer from a new table, as vector_ingest registers it (D-049). */
+  async function vectorLayer(title: string, uploadId: string | null): Promise<string> {
+    const table = `t_${++n}_${randomUUID().slice(0, 4)}`;
+    await testDb.query(
+      "karta_worker",
+      `create table karta_data.${table} (karta_fid bigint primary key, name text,
+         geom geometry(MultiPolygon, 4326));
+       grant select on karta_data.${table} to karta_app`,
+    );
+    const { rows } = await testDb.query(
+      "karta_worker",
+      `select karta.register_layer('upload', 'karta_data', $1, 'geom', null, $2, $3::jsonb, $4) as id`,
+      [table, title, JSON.stringify(allStartingStyles()), uploadId],
+    );
+    return rows[0].id;
+  }
+  async function rasterLayer(uploadId: string): Promise<string> {
+    const id = randomUUID();
+    await testDb.query(
+      "karta_worker",
+      `insert into karta.layers (id, slug, kind, source_type, upload_id, title, visibility, mode)
+       values ($1, $2, 'raster', 'upload', $3, 'DEM', 'private', 'live')`,
+      [id, `dem-${++n}`, uploadId],
+    );
+    return id;
+  }
+  /** A succeeded ingest or build job, as the worker leaves it. */
+  async function succeeded(
+    type: "vector_ingest" | "raster_build",
+    payload: Record<string, unknown>,
+    layerId: string | null,
+    finishedAt: string,
+    result: unknown = null,
+    status = "succeeded",
+  ): Promise<string> {
+    const id = randomUUID();
+    await sql(
+      `insert into karta.jobs (id, type, status, payload, layer_id, upload_id, result, finished_at)
+       values ($1, $2, $3::karta.job_status, $4, $5, $6, $7, $8)`,
+      [
+        id,
+        type,
+        status,
+        JSON.stringify({ job_id: id, ...payload }),
+        layerId,
+        payload.upload_id ?? null,
+        result === null ? null : JSON.stringify(result),
+        finishedAt,
+      ],
+    );
+    return id;
+  }
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    await setupDatabase({
+      migrationDatabaseUrl: testDb.urlFor("karta_owner"),
+      dataSchema: "karta_data",
+    });
+    const roles = await sql(
+      `select (select id from karta.roles where is_admin order by created_at limit 1) as admin,
+         (select id from karta.roles where name = 'Viewer') as viewer`,
+    );
+    const inserted = await sql(
+      `insert into karta.users (name, email, role_id) values
+         ('Ada', 'ada@example.test', $1), ('Vic', 'vic@example.test', $2)
+       returning id, name, email, role_id`,
+      [roles.rows[0].admin, roles.rows[0].viewer],
+    );
+    for (const row of inserted.rows) {
+      const isAdmin = row.name === "Ada";
+      users[String(row.name).toLowerCase()] = {
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        roleId: row.role_id,
+        roleName: isAdmin ? "Admin" : "Viewer",
+        isAdmin,
+      };
+    }
+    db = createDb(testDb.urlFor("karta_app"), "5s");
+    queue = fakeQueue();
+    storage = fakeStorage();
+    const jobs = createJobService(db, queue);
+    const registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
+    app = new Hono();
+    app.route(
+      "/api",
+      apiRoutes({
+        authHandler: async () => new Response(null),
+        resolveUser: async (h) => users[h.get("x-test-user") ?? "ada"] ?? null,
+        publicAppUrl: APP,
+        registry,
+        uploads: createUploadService(db, storage, jobs, { maxBytes: 1024 * MiB }),
+        jobs,
+        tokens: createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 }),
+        styles: unusedService(),
+        spriteSets: unusedService(),
+        fonts: unusedService(),
+        maps: unusedService(),
+        basemaps: unusedService(),
+        apiKeys: unusedService(),
+        users: unusedService(),
+        roles: unusedService(),
+      }),
+    );
+
+    vectorId = await vectorLayer("Parcels", await doneUpload("parcels.gpkg"));
+    rasterId = await rasterLayer(await doneUpload("dem.tif"));
+    await sql(
+      `create table public.roads (id int primary key, geom geometry(LineString, 4326));
+       grant select on public.roads to karta_app`,
+    );
+    const registered = await api("POST", "/layers", { schema: "public", table: "roads" });
+    expect(registered.status).toBe(201);
+    tableId = (await json(registered)).layer.id;
+  });
+
+  afterAll(async () => {
+    await db?.$client.end();
+    await testDb?.drop();
+  });
+
+  beforeEach(async () => {
+    queue.enqueued.length = 0;
+    // No replace of the shared layers is left queued by an earlier test.
+    await sql(
+      "update karta.jobs set status = 'failed' where status in ('queued', 'running') and layer_id = any($1)",
+      [[vectorId, rasterId]],
+    );
+  });
+
+  it("records a vector_ingest with the layer, and only the fields given", async () => {
+    const first = await upload("parcels 2027.gpkg");
+    const res = await api("POST", `/uploads/${first}/complete`, { replaceLayerId: vectorId });
+    expect(res.status).toBe(200);
+    const body = await json(res);
+    expectDocumented("completeUpload", 200, body);
+    expect(body.upload.status).toBe("uploaded");
+    expect(body.job).toMatchObject({
+      type: "vector_ingest",
+      status: "queued",
+      uploadId: first,
+      layerId: vectorId,
+    });
+    const payload = { job_id: body.job.id, upload_id: first, layer_id: vectorId };
+    expect(await payloadOf(body.job.id)).toEqual(payload);
+    expect(queue.enqueued).toEqual([{ task: "vector_ingest", input: payload, runId: "run-1" }]);
+
+    // One replace per layer at a time; the second upload stays pending.
+    const second = await upload("parcels.zip");
+    expect(
+      await error(
+        await api("POST", `/uploads/${second}/complete`, {
+          replaceLayerId: vectorId,
+          sourceTable: "Parcels",
+          allowDroppedColumns: true,
+        }),
+      ),
+    ).toBe("409 replace_active");
+    expect((await uploadRow(second)).status).toBe("pending");
+
+    await sql("update karta.jobs set status = 'succeeded' where id = $1", [body.job.id]);
+    const again = await json(
+      await api("POST", `/uploads/${second}/complete`, {
+        replaceLayerId: vectorId,
+        sourceTable: "Parcels",
+        allowDroppedColumns: true,
+      }),
+    );
+    expect(await payloadOf(again.job.id)).toEqual({
+      job_id: again.job.id,
+      upload_id: second,
+      layer_id: vectorId,
+      source_table: "Parcels",
+      allow_dropped_columns: true,
+    });
+    await sql("update karta.jobs set status = 'failed' where id = $1", [again.job.id]);
+
+    // false is the default: not sent to the worker.
+    const third = await upload("parcels.fgb");
+    const plain = await json(
+      await api("POST", `/uploads/${third}/complete`, {
+        replaceLayerId: vectorId,
+        allowDroppedColumns: false,
+      }),
+    );
+    expect(await payloadOf(plain.job.id)).toEqual({
+      job_id: plain.job.id,
+      upload_id: third,
+      layer_id: vectorId,
+    });
+  });
+
+  it("records a raster_build with the new upload and the layer", async () => {
+    const id = await upload("dem 2027.tif");
+    const body = await json(
+      await api("POST", `/uploads/${id}/complete`, { replaceLayerId: rasterId }),
+    );
+    expect(body.job).toMatchObject({ type: "raster_build", uploadId: id, layerId: rasterId });
+    const payload = { job_id: body.job.id, upload_id: id, layer_id: rasterId };
+    expect(await payloadOf(body.job.id)).toEqual(payload);
+    expect(queue.enqueued.at(-1)).toMatchObject({ task: "raster_build", input: payload });
+
+    // A reprocess counts as a build of the layer too, and the other way round.
+    const other = await upload("dem.zip");
+    expect(
+      await error(
+        await api("POST", `/uploads/${other}/complete`, {
+          replaceLayerId: rasterId,
+          kind: "raster",
+        }),
+      ),
+    ).toBe("409 replace_active");
+  });
+
+  it("refuses a replace before storage is touched, the upload still pending", async () => {
+    const complete = async (filename: string, body: Record<string, unknown>) => {
+      // Multipart: a refusal must come before the parts are put together.
+      const id = await upload(filename, 70 * MiB);
+      const parts = Array.from({ length: 5 }, (_, i) => ({ partNumber: i + 1, etag: "e" }));
+      const answer = await error(await api("POST", `/uploads/${id}/complete`, { parts, ...body }));
+      expect(await uploadRow(id)).toMatchObject({
+        status: "pending",
+        multipart_upload_id: expect.any(String),
+      });
+      return answer;
+    };
+    expect(await complete("a.gpkg", { replaceLayerId: randomUUID() })).toBe("422 layer_not_found");
+    expect(await complete("a.gpkg", { replaceLayerId: tableId })).toBe("409 layer_not_replaceable");
+    expect(await complete("a.tif", { replaceLayerId: vectorId })).toBe("400 kind_mismatch");
+    expect(await complete("a.zip", { replaceLayerId: vectorId, kind: "raster" })).toBe(
+      "400 kind_mismatch",
+    );
+    expect(await complete("a.gpkg", { replaceLayerId: rasterId })).toBe("400 kind_mismatch");
+    expect(await complete("a.tif", { replaceLayerId: rasterId, sourceTable: "x" })).toBe(
+      "400 invalid_body",
+    );
+    expect(await complete("a.tif", { replaceLayerId: rasterId, allowDroppedColumns: true })).toBe(
+      "400 invalid_body",
+    );
+    expect(await complete("a.gpkg", { sourceTable: "x" })).toBe("400 invalid_body");
+    expect(storage.completed).toEqual([]);
+    expect(queue.enqueued).toEqual([]);
+
+    const msg = await json(
+      await api("POST", `/uploads/${await upload("b.tif")}/complete`, {
+        replaceLayerId: vectorId,
+      }),
+    );
+    expect(msg.message).toBe("This layer is a vector layer; the file is a raster.");
+    const id = await upload("c.gpkg");
+    expect(
+      (await api("POST", `/uploads/${id}/complete`, { replaceLayerId: vectorId }, "vic")).status,
+    ).toBe(403);
+  });
+
+  it("checks again under the layer's lock, and keeps the upload completable", async () => {
+    const id = await upload("late.gpkg", 70 * MiB);
+    storage.completedSize = 70 * MiB;
+    const parts = Array.from({ length: 5 }, (_, i) => ({ partNumber: i + 1, etag: "e" }));
+    const holder = new pg.Client({ connectionString: testDb.urlFor("superuser") });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select 1 from karta.layers where id = $1 for update", [vectorId]);
+      // The first check passes; the recording transaction then waits for the lock.
+      const pending = api("POST", `/uploads/${id}/complete`, { parts, replaceLayerId: vectorId });
+      for (let i = 0; ; i++) {
+        const { rows } = await holder.query(
+          `select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        if (rows[0].n > 0) break;
+        if (i > 200) throw new Error("complete never waited for the layer's lock");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      // Meanwhile another replace of the layer was recorded.
+      await holder.query(
+        `insert into karta.jobs (type, status, payload, layer_id)
+         values ('vector_ingest', 'queued', '{}', $1)`,
+        [vectorId],
+      );
+      await holder.query("commit");
+      expect(await error(await pending)).toBe("409 replace_active");
+    } finally {
+      await holder.end();
+    }
+    expect(storage.completed).toHaveLength(1);
+    // The parts are put together, so the upload is now a single stored file.
+    expect(await uploadRow(id)).toEqual({ status: "pending", multipart_upload_id: null });
+    expect(queue.enqueued).toEqual([]);
+
+    await sql("update karta.jobs set status = 'failed' where layer_id = $1", [vectorId]);
+    const done = await api("POST", `/uploads/${id}/complete`, { replaceLayerId: vectorId });
+    expect(done.status).toBe(200);
+    expect((await json(done)).job.layerId).toBe(vectorId);
+    storage.completedSize = undefined;
+  });
+
+  it("serialises two replaces of one layer: one job is recorded", async () => {
+    const [a, b] = [await upload("a.geojson"), await upload("b.geojson")];
+    const answers = await Promise.all(
+      [a, b].map((id) => api("POST", `/uploads/${id}/complete`, { replaceLayerId: vectorId })),
+    );
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+    const { rows } = await sql(
+      "select count(*)::int as n from karta.jobs where layer_id = $1 and status = 'queued'",
+      [vectorId],
+    );
+    expect(rows[0].n).toBe(1);
+  });
+
+  describe("GET /api/layers/:id/files", () => {
+    it("lists a vector layer's loads: a multi-table first load, then replaces", async () => {
+      const u1 = await doneUpload("parcels-and-roads.gpkg", 1234);
+      const u2 = await doneUpload("parcels-2027.gpkg", 2345);
+      const first = await vectorLayer("Roads part", u1);
+      const layer = await vectorLayer("Parcels part", u2);
+      // The first load made two layers; only the first is its layer_id.
+      const load = await succeeded(
+        "vector_ingest",
+        { upload_id: u1 },
+        first,
+        "2026-01-01T00:00:00Z",
+        { layer_ids: [first, layer], tables: ["a", "b"] },
+      );
+      await succeeded(
+        "vector_ingest",
+        { upload_id: u2, layer_id: layer },
+        layer,
+        "2026-02-01T00:00:00Z",
+        null,
+        "failed",
+      );
+      const replace = await succeeded(
+        "vector_ingest",
+        { upload_id: u2, layer_id: layer, source_table: "parcels" },
+        layer,
+        "2026-03-01T00:00:00Z",
+        { layer_ids: [layer] },
+      );
+      // Another layer's replace is not listed.
+      await succeeded(
+        "vector_ingest",
+        { upload_id: u2, layer_id: first },
+        first,
+        "2026-04-01T00:00:00Z",
+      );
+
+      const res = await api("GET", `/layers/${layer}/files`);
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      expectDocumented("listLayerFiles", 200, body);
+      expect(body.files).toEqual([
+        {
+          jobId: replace,
+          type: "vector_ingest",
+          action: "replace",
+          uploadId: u2,
+          filename: "parcels-2027.gpkg",
+          size: 2345,
+          finishedAt: "2026-03-01T00:00:00.000Z",
+          current: true,
+        },
+        {
+          jobId: load,
+          type: "vector_ingest",
+          action: "load",
+          uploadId: u1,
+          filename: "parcels-and-roads.gpkg",
+          size: 1234,
+          finishedAt: "2026-01-01T00:00:00.000Z",
+          current: false,
+        },
+      ]);
+
+      // A deleted upload keeps its entry, without name and size.
+      await sql("delete from karta.uploads where id = $1", [u1]);
+      const after = await json(await api("GET", `/layers/${layer}/files`));
+      expect(after.files[1]).toMatchObject({ uploadId: u1, filename: null, size: null });
+    });
+
+    it("tells a raster's replaces from its reprocesses", async () => {
+      const u3 = await doneUpload("dem.tif");
+      const u4 = await doneUpload("dem-2027.tif");
+      const layer = await rasterLayer(u4);
+      const settings = { kind: "data", elevation: true };
+      const ids = [
+        await succeeded("raster_build", { upload_id: u3 }, layer, "2026-01-01T00:00:00Z"),
+        await succeeded(
+          "raster_build",
+          { upload_id: u3, layer_id: layer, settings },
+          layer,
+          "2026-02-01T00:00:00Z",
+        ),
+        await succeeded(
+          "raster_build",
+          { upload_id: u4, layer_id: layer },
+          layer,
+          "2026-03-01T00:00:00Z",
+        ),
+        await succeeded(
+          "raster_build",
+          { upload_id: u4, layer_id: layer, settings },
+          layer,
+          "2026-04-01T00:00:00Z",
+        ),
+      ];
+      const body = await json(await api("GET", `/layers/${layer}/files`));
+      expectDocumented("listLayerFiles", 200, body);
+      expect(
+        body.files.map((f: { jobId: string; action: string; current: boolean }) => [
+          f.jobId,
+          f.action,
+          f.current,
+        ]),
+      ).toEqual([
+        [ids[3], "reprocess", true],
+        [ids[2], "replace", false],
+        [ids[1], "reprocess", false],
+        [ids[0], "load", false],
+      ]);
+    });
+
+    it("is for admins, answers 404 for no layer, and nothing for a registered table", async () => {
+      expect((await api("GET", `/layers/${vectorId}/files`, undefined, "vic")).status).toBe(403);
+      expect(await error(await api("GET", `/layers/${randomUUID()}/files`))).toBe(
+        "404 layer_not_found",
+      );
+      expect(await error(await api("GET", "/layers/nope/files"))).toBe("404 layer_not_found");
+      const body = await json(await api("GET", `/layers/${tableId}/files`));
+      expectDocumented("listLayerFiles", 200, body);
+      expect(body).toEqual({ files: [] });
+    });
+  });
+
+  it("refuses to retry a replace while another load or build of the layer is active", async () => {
+    const failed = await succeeded(
+      "vector_ingest",
+      { upload_id: await doneUpload("old.gpkg"), layer_id: vectorId },
+      vectorId,
+      "2027-01-01T00:00:00Z",
+      null,
+      "failed",
+    );
+    const active = await succeeded(
+      "vector_ingest",
+      { upload_id: await doneUpload("new.gpkg"), layer_id: vectorId },
+      vectorId,
+      "2027-01-02T00:00:00Z",
+      null,
+      "queued",
+    );
+    expect(await error(await api("POST", `/jobs/${failed}/retry`))).toBe("409 replace_active");
+    await sql("update karta.jobs set status = 'succeeded' where id = $1", [active]);
+    const retried = await api("POST", `/jobs/${failed}/retry`);
+    expect(retried.status).toBe(200);
+    expect((await json(retried)).job.status).toBe("queued");
+  });
+});

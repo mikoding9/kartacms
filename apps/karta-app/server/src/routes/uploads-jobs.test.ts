@@ -258,10 +258,64 @@ describe("upload routes", () => {
         .status,
     ).toBe(400);
     expect(calls.map((c) => c.args)).toEqual([
-      [UPLOAD.id, undefined, ADMIN.id, undefined],
-      [UPLOAD.id, parts, ADMIN.id, undefined],
-      [UPLOAD.id, undefined, ADMIN.id, "raster"],
+      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined],
+      [UPLOAD.id, parts, ADMIN.id, undefined, undefined],
+      [UPLOAD.id, undefined, ADMIN.id, "raster", undefined],
     ]);
+  });
+
+  it("passes a replace to the service, and refuses its fields without one (D-116)", async () => {
+    const app = make();
+    const layerId = "44444444-4444-4444-8444-444444444444";
+    const complete = (body: unknown) =>
+      req(app, "POST", `/api/uploads/${UPLOAD.id}/complete`, { body });
+    expect((await complete({ replaceLayerId: layerId })).status).toBe(200);
+    expect(
+      (await complete({ replaceLayerId: layerId, sourceTable: "b", allowDroppedColumns: true }))
+        .status,
+    ).toBe(200);
+    // false is the default: accepted, and passed on as given.
+    expect((await complete({ allowDroppedColumns: false })).status).toBe(200);
+    expect(calls.map((c) => c.args)).toEqual([
+      [UPLOAD.id, undefined, ADMIN.id, undefined, { layerId }],
+      [
+        UPLOAD.id,
+        undefined,
+        ADMIN.id,
+        undefined,
+        { layerId, sourceTable: "b", allowDroppedColumns: true },
+      ],
+      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined],
+    ]);
+    calls.length = 0;
+    for (const body of [
+      { sourceTable: "b" },
+      { allowDroppedColumns: true },
+      { replaceLayerId: "not-a-uuid" },
+      { replaceLayerId: layerId, sourceTable: "" },
+      { replaceLayerId: layerId, sourceTable: "x".repeat(1001) },
+      { replaceLayerId: layerId, allowDroppedColumns: "yes" },
+    ]) {
+      const res = await complete(body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect((await json(res)).error).toBe("invalid_body");
+    }
+    expect(calls).toEqual([]);
+    for (const [status, code] of [
+      [422, "layer_not_found"],
+      [409, "layer_not_replaceable"],
+      [400, "kind_mismatch"],
+      [409, "replace_active"],
+    ] as const) {
+      const res = await req(
+        make({ uploads: { complete: fail(status, code) } }),
+        "POST",
+        `/api/uploads/${UPLOAD.id}/complete`,
+        { body: { replaceLayerId: layerId } },
+      );
+      expect(res.status).toBe(status);
+      expect(await json(res)).toEqual({ error: code, message: code });
+    }
   });
 
   it("maps service errors to {error, message} and their status", async () => {
