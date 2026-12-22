@@ -1162,6 +1162,7 @@ Reason: both are expected of a web map viewer and need no server: the browser al
 
 ## Decisions from the Milestone 22d plan
 
+<a id="d-137"></a>
 **D-137. An operator can add sign-in with one OpenID Connect provider; it is another way to get the same session. Lifts "OAuth/OIDC stays out of version 1" from [D-045](#d-045).**
 - **What it is:** better-auth's generic OAuth plugin, provider id `oidc`, configured only from the environment: `KARTA_OIDC_ISSUER` (its discovery document), `KARTA_OIDC_CLIENT_ID`, `KARTA_OIDC_CLIENT_SECRET`, and optionally `KARTA_OIDC_NAME` for the button and `KARTA_OIDC_SCOPES`. Authorization code flow with PKCE; the ID token is verified against the provider's keys, with a nonce. The redirect URI is `<app>/api/auth/callback/oidc`. Unset, nothing changes.
 - **The same session afterwards:** a cookie session for `/api`, exactly like a password sign-in. The tile path, tokens and keys don't change (D-044). Signing out ends Karta's session only, not the provider's.
