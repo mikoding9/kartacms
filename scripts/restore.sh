@@ -122,10 +122,17 @@ rclone_run "$backup/storage" copy /data "$(storage_path)" --checksum -q
 # --- Hatchet -------------------------------------------------------------------------
 say "starting Hatchet and creating the worker's token"
 docker compose up -d --wait hatchet-lite >/dev/null 2>&1
-for _ in $(seq 1 30); do
-  deploy/hatchet/create-token.sh --force >/dev/null 2>&1 && break
+# A fresh Hatchet answers healthy before hatchet-admin can use its config, and the
+# token from the backup is still in .env, so success is checked, not the file.
+token_made=false
+for _ in $(seq 1 60); do
+  if deploy/hatchet/create-token.sh --force >/dev/null 2>&1; then
+    token_made=true
+    break
+  fi
   sleep 2
 done
-grep -qE '^HATCHET_CLIENT_TOKEN=.+' .env || die "could not create a Hatchet token: run deploy/hatchet/create-token.sh --force"
+[[ "$token_made" == true ]] ||
+  die "could not create a Hatchet token; run deploy/hatchet/create-token.sh --force, then start the stack"
 
 say "restored. Start the stack: docker compose --profile prod up -d"

@@ -84,9 +84,8 @@ def check(cond: bool, what: str, detail: str = "") -> bool:
     return cond
 
 
-def prepare(c: Client, state_file: str) -> None:
-    if not check(c.sign_in(), "signed in"):
-        return
+def upload_layer(c: Client) -> str | None:
+    """Uploads FEATURES points and waits for the ingest; the new layer's id."""
     features = [
         {
             "type": "Feature",
@@ -106,20 +105,28 @@ def prepare(c: Client, state_file: str) -> None:
         },
     )
     if not check(status == 201, "upload created", str(status)):
-        return
+        return None
     status, _, _ = c.call(
         "PUT", up["url"], raw=data, headers={"Content-Type": "application/geo+json"}
     )
     if not check(status == 200, "file PUT to storage", str(status)):
-        return
+        return None
     status, d = c.json("POST", f"/api/uploads/{up['upload']['id']}/complete", {})
     job = c.wait_job(d.get("job", {}).get("id", "")) if status == 200 else {}
     layer_ids = (job.get("result") or {}).get("layer_ids") or []
     if not check(
         job.get("status") == "succeeded" and layer_ids, "ingested", job.get("error") or str(status)
     ):
+        return None
+    return layer_ids[0]
+
+
+def prepare(c: Client, state_file: str) -> None:
+    if not check(c.sign_in(), "signed in"):
         return
-    layer = layer_ids[0]
+    layer = upload_layer(c)
+    if layer is None:
+        return
     status, d = c.json("POST", f"/api/layers/{layer}/publish", {})
     job = c.wait_job(d.get("job", {}).get("id", "")) if status == 202 else {}
     if not check(
@@ -190,6 +197,11 @@ def verify(c: Client, state_file: str) -> None:
     verify_serving(c, state)
     status, d = c.json("GET", "/api/health")
     check(status == 200 and d.get("status") == "ok", "health")
+    # The queue works again: a fresh Hatchet, the restore's new token, the worker.
+    layer = upload_layer(c)
+    if layer is not None:
+        check(True, "a new upload is ingested after the restore")
+        c.json("DELETE", f"/api/layers/{layer}")
 
 
 def main() -> int:
