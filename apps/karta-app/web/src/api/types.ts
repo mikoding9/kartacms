@@ -921,8 +921,26 @@ export interface PermissionJson {
   rowFilter: RowRule | null;
   /** The rule in words (describeRowRule); null without a rule. */
   rowFilterText: string | null;
+  /**
+   * False when the rule uses a column the layer's table no longer has (D-132):
+   * the role is denied the layer until the rule changes or a refresh removes it.
+   */
+  ruleFits?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** What a refresh changed in a vector layer's columns (D-132); null for rasters. */
+export interface RefreshedColumns {
+  added: string[];
+  removed: string[];
+  retyped: string[];
+  geometryTypeChanged: boolean;
+  sridChanged: boolean;
+  removedPermissions: { id: string; roleId: string; roleName: string; action: string }[];
+  /** `feature_id_column`, `time_attribute`: settings reset to none. */
+  reset: string[];
+  styleWarnings: { styleId: string; styleName: string; columns: string[] }[];
 }
 
 /** Why a layer cannot take row rules now (D-086). */

@@ -6105,7 +6105,7 @@
           "Layers"
         ],
         "summary": "Refresh a layer",
-        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after editing the data outside Karta. A cached layer's old tiles are purged by a job.\n\nAdmins only.",
+        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside Karta. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -6117,9 +6117,25 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "allowDroppedColumns": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "The layer, with its new revision.",
+            "description": "The layer, with its new revision, and what changed in its columns.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6127,11 +6143,128 @@
                   "properties": {
                     "layer": {
                       "$ref": "#/components/schemas/Layer"
+                    },
+                    "columns": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "added": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "removed": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "retyped": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "geometryTypeChanged": {
+                              "type": "boolean"
+                            },
+                            "sridChanged": {
+                              "type": "boolean"
+                            },
+                            "removedPermissions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "roleId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "roleName": {
+                                    "type": "string"
+                                  },
+                                  "action": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "roleId",
+                                  "roleName",
+                                  "action"
+                                ]
+                              }
+                            },
+                            "reset": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "styleWarnings": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "styleId": {
+                                    "type": "string",
+                                    "format": "uuid"
+                                  },
+                                  "styleName": {
+                                    "type": "string"
+                                  },
+                                  "columns": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "styleId",
+                                  "styleName",
+                                  "columns"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "added",
+                            "removed",
+                            "retyped",
+                            "geometryTypeChanged",
+                            "sridChanged",
+                            "removedPermissions",
+                            "reset",
+                            "styleWarnings"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
-                    "layer"
+                    "layer",
+                    "columns"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -6158,6 +6291,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`columns_no_longer_fit`: A row rule, the feature-id column or the time attribute uses a column the table no longer has. With `allowDroppedColumns`, those permissions are deleted and the settings reset (fail closed).\n\n`geometry_family_changed`: The geometry column now holds another family (point, line, polygon).\n\n`source_unreadable`: The table or its geometry column is gone, or Karta's read access was revoked.\n\n`not_refreshable`: The layer is a remote layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10380,6 +10523,10 @@
                               "null"
                             ]
                           },
+                          "ruleFits": {
+                            "type": "boolean",
+                            "description": "False when the row rule no longer fits the layer's columns (D-132): the role is denied the layer until the rule is fixed or a refresh removes it."
+                          },
                           "createdAt": {
                             "type": "string",
                             "format": "date-time"
@@ -10401,6 +10548,7 @@
                           "export",
                           "write",
                           "rowFilterText",
+                          "ruleFits",
                           "createdAt",
                           "updatedAt"
                         ]
@@ -14339,6 +14487,10 @@
               "null"
             ]
           },
+          "ruleFits": {
+            "type": "boolean",
+            "description": "False when the row rule no longer fits the layer's columns (D-132): the role is denied the layer until the rule is fixed or a refresh removes it."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -14360,6 +14512,7 @@
           "export",
           "write",
           "rowFilterText",
+          "ruleFits",
           "createdAt",
           "updatedAt"
         ],

@@ -1109,3 +1109,18 @@ Reason: these three hold all state that cannot be rebuilt. Rule 7 makes a consis
 - CI proves the round trip: after the smoke test it makes a published layer and a public map, backs up, removes every volume, restores, and checks that they still serve.
 
 Reason: a restore that has never run is a hope, not a backup. Replacing the database whole avoids merging into a half-initialised one.
+
+## Decisions from the Milestone 22a plan
+
+**D-132. Refresh also captures a table's columns again, and refuses what would widen access. Extends [D-051](#d-051) and [D-117](#d-117).**
+- **What it reads:** on a vector layer read from a table (a registered table or an upload's), Refresh reads the columns, geometry type, SRID and extent again through `karta.describe_source`, the same description registration and a re-ingest use (D-117), and bumps the revision, in one transaction with the layer row locked. A column the owner added later then reaches tiles, features, row rules and styles. One action, not a separate "Update columns": it is easier to explain, and capturing the columns of an unchanged table changes nothing.
+- **Refused, nothing changed:**
+  - the geometry column now holds another family (point, line, polygon), because the styles would no longer draw it (409 `geometry_family_changed`);
+  - Karta can no longer read the table or its geometry column (409 `source_unreadable`);
+  - a remote layer: its data is not in Karta (409 `not_refreshable`).
+- **Refused unless `allowDroppedColumns`:** a row rule of any action that no longer validates against the columns, or a feature-id column or time attribute that is gone (409 `columns_no_longer_fit`, naming the columns and roles). With the flag, those permissions are deleted and the two settings reset to none in the same transaction, so a role loses access rather than gaining the whole layer (fail closed, as D-055 and D-117).
+- **Reported, not refused:** columns added, removed or retyped, a changed geometry type or SRID, and styles that read a column that is gone. The answer carries them as `columns`.
+- **A published layer's Rebuild** refreshes first, because the build reads the columns the layer records.
+- **The permissions lists** (a layer's and a role's) mark a row rule that no longer fits with `ruleFits: false`. It is checked against the table's live columns in the system catalogs, so it shows before anyone refreshes; this is the admin path, never the tile path (D-044), which already denies such a rule.
+
+Reason: an owner's later column must be reachable without deleting and registering the layer again, which would lose its styles, maps and permissions. The checks are the ones a replace makes, so a change of the table never widens access silently.

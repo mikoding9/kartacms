@@ -518,6 +518,16 @@ else
       fail "layer: make public ($(why "$code"))"
     fi
 
+    # Refresh reads the table's columns again (D-132): nothing changed, so none added or gone.
+    code="$(req POST "$app/api/layers/$layer_id/refresh" -b "$jar" -H "Origin: $app" \
+      -H 'Content-Type: application/json' -d '{}')"
+    refreshed="$(json 'd["columns"]["added"] == [] and d["columns"]["removed"] == []' || true)"
+    if [[ "$code" == 200 && "$refreshed" == true ]]; then
+      ok "layer: refresh reads the columns again"
+    else
+      fail "layer: refresh ($(why "$code"), columns=$(json 'd.get("columns")' || echo '?'))"
+    fi
+
     # The catalog cache follows NOTIFY, so this is near instant; allow a few seconds.
     collection="$app/ogc/collections/$slug"
     for _ in $(seq 1 10); do

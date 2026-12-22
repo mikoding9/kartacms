@@ -86,6 +86,10 @@ const RolePermissionSchema = z.strictObject({
     description: "The role may also edit the layer's features, within the same row rule.",
   }),
   rowFilterText: z.string().nullable().meta({ description: "The row rule in plain words." }),
+  ruleFits: z.boolean().meta({
+    description:
+      "False when the row rule no longer fits the layer's columns (D-132): the role is denied the layer until the rule is fixed or a refresh removes it.",
+  }),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
