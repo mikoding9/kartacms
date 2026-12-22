@@ -12,8 +12,13 @@ start at once (D-039). The journal is `karta.schema_migrations`.
 
 Rules:
 
-- Never edit a migration once it is committed. (0000 was edited before its
-  first commit: `CREATE SCHEMA IF NOT EXISTS`, because the schema may exist.)
+- Each object is created once, in its final form, in the migration that
+  introduced it (D-138): later changes to its columns, constraints, indexes,
+  enum values, functions or grants were folded back into that migration
+  before 0.2.0. A foreign key to a table made later sits with that table.
+- Don't edit a migration once a release that contains it is deployed. Until
+  then, history may be rewritten the same way; check with the maintainer.
+- 0000 creates the schema with `IF NOT EXISTS`, because it may exist.
 - Grants to `karta_app` and `karta_worker` run only if the role exists (D-050).
   `karta_app` gets read/write on new tables through default privileges; grant
   `karta_worker` each table it needs explicitly.

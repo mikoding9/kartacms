@@ -1173,3 +1173,14 @@ Reason: both are expected of a web map viewer and need no server: the browser al
 
 Reason: organisations want their existing accounts, and removing someone from the directory should end their access. One provider from the environment covers that without a settings UI holding secrets. The defaults change nothing until the operator opts in, and keeping passwords means the IdP is never a single point of failure for the operator.
 
+## Decisions before the 0.2.0 release
+
+<a id="d-138"></a>
+**D-138. The migrations are rewritten once, before 0.2.0: each object is created in its final form in the migration that introduced it.**
+- **The fold:** a later migration that changed an earlier one's object (added columns, constraints or indexes to its table, values to its enum, replaced its function, widened its grants) was folded back into it. Migrations left empty went: 32 became 23. A foreign key to a table created later stays with that table, as drizzle-kit writes it. Hand-written upgrade steps that did nothing on a fresh database (renaming the seeded Editor role) went too.
+- **How:** each generated migration and its snapshot were produced by drizzle-kit's own diff, from the final snapshot filtered to what exists at that step, so the last snapshot is unchanged and `db:generate` finds nothing to do. Hand-written migrations were folded by hand.
+- **Checked once:** a database built from the old chain and one built from the new had the same tables, columns, types, defaults, constraints, indexes, enum values, functions, privileges, default privileges and seed rows. Only the column order of four tables differs; it now follows `src/db/schema.ts`.
+- **No upgrade path:** nothing ran 0.1.0, so a 0.1.0 database is not upgraded; it is recreated.
+
+Reason: superseded steps (a function rewritten twice, an Editor role renamed, columns added one milestone at a time) made the migrations harder to read than the schema they build. Nothing is deployed, so the history can still be cleaned up without cost.
+

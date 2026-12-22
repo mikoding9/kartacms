@@ -1,5 +1,5 @@
 CREATE TYPE "karta"."invitation_kind" AS ENUM('invite', 'reset');--> statement-breakpoint
-CREATE TYPE "karta"."permission_action" AS ENUM('read');--> statement-breakpoint
+CREATE TYPE "karta"."permission_action" AS ENUM('read', 'export', 'write');--> statement-breakpoint
 CREATE TABLE "karta"."invitations" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"user_id" uuid NOT NULL,

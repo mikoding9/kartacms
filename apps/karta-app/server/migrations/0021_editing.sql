@@ -1,5 +1,4 @@
 CREATE TYPE "karta"."feature_edit_action" AS ENUM('insert', 'update', 'delete');--> statement-breakpoint
-ALTER TYPE "karta"."permission_action" ADD VALUE 'write';--> statement-breakpoint
 CREATE TABLE "karta"."feature_edits" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"layer_id" uuid NOT NULL,

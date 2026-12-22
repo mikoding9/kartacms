@@ -26,204 +26,141 @@
     {
       "idx": 3,
       "version": "7",
-      "when": 1797785468785,
-      "tag": "0003_layer_attributes",
+      "when": 1797827722999,
+      "tag": "0003_uploads_and_jobs",
       "breakpoints": true
     },
     {
       "idx": 4,
       "version": "7",
-      "when": 1797827722999,
-      "tag": "0004_uploads_and_jobs",
+      "when": 1797827745160,
+      "tag": "0004_register_layer",
       "breakpoints": true
     },
     {
       "idx": 5,
       "version": "7",
-      "when": 1797827745160,
-      "tag": "0005_register_layer",
+      "when": 1797830407941,
+      "tag": "0005_map_assets",
       "breakpoints": true
     },
     {
       "idx": 6,
       "version": "7",
-      "when": 1797830407941,
-      "tag": "0006_map_assets",
+      "when": 1797830408469,
+      "tag": "0006_map_assets_grants",
       "breakpoints": true
     },
     {
       "idx": 7,
       "version": "7",
-      "when": 1797830408469,
-      "tag": "0007_map_assets_grants",
+      "when": 1797833178116,
+      "tag": "0007_maps",
       "breakpoints": true
     },
     {
       "idx": 8,
       "version": "7",
-      "when": 1797831778602,
-      "tag": "0008_style_name_unique",
+      "when": 1797834825088,
+      "tag": "0008_api_keys",
       "breakpoints": true
     },
     {
       "idx": 9,
       "version": "7",
-      "when": 1797833178116,
-      "tag": "0009_maps",
+      "when": 1797836980656,
+      "tag": "0009_tile_cache",
       "breakpoints": true
     },
     {
       "idx": 10,
       "version": "7",
-      "when": 1797834825088,
-      "tag": "0010_api_keys",
+      "when": 1797839547481,
+      "tag": "0010_builds",
       "breakpoints": true
     },
     {
       "idx": 11,
       "version": "7",
-      "when": 1797836980203,
-      "tag": "0011_layer_cache_max_age",
+      "when": 1797839547876,
+      "tag": "0011_builds_grants",
       "breakpoints": true
     },
     {
       "idx": 12,
       "version": "7",
-      "when": 1797836980656,
-      "tag": "0012_tile_cache",
+      "when": 1797841320698,
+      "tag": "0012_permissions_invitations",
       "breakpoints": true
     },
     {
       "idx": 13,
       "version": "7",
-      "when": 1797839547481,
-      "tag": "0013_builds",
+      "when": 1797841321148,
+      "tag": "0013_permissions_grants",
       "breakpoints": true
     },
     {
       "idx": 14,
       "version": "7",
-      "when": 1797839547876,
-      "tag": "0014_builds_grants",
+      "when": 1797845658283,
+      "tag": "0014_remote_sources",
       "breakpoints": true
     },
     {
       "idx": 15,
       "version": "7",
-      "when": 1797840379081,
-      "tag": "0015_builds_outlive_layers",
+      "when": 1797848079994,
+      "tag": "0015_exports",
       "breakpoints": true
     },
     {
       "idx": 16,
       "version": "7",
-      "when": 1797841320698,
-      "tag": "0016_permissions_invitations",
+      "when": 1797848086367,
+      "tag": "0016_exports_grants",
       "breakpoints": true
     },
     {
       "idx": 17,
       "version": "7",
-      "when": 1797841321148,
-      "tag": "0017_permissions_grants_viewer",
+      "when": 1797912873529,
+      "tag": "0017_retired_tables",
       "breakpoints": true
     },
     {
       "idx": 18,
       "version": "7",
-      "when": 1797843289227,
-      "tag": "0018_layer_feature_settings",
+      "when": 1797912873923,
+      "tag": "0018_retired_tables_grants",
       "breakpoints": true
     },
     {
       "idx": 19,
       "version": "7",
-      "when": 1797845658283,
-      "tag": "0019_remote_sources",
+      "when": 1797919265718,
+      "tag": "0019_catalogue",
       "breakpoints": true
     },
     {
       "idx": 20,
       "version": "7",
-      "when": 1797848079994,
-      "tag": "0020_exports",
+      "when": 1797919315886,
+      "tag": "0020_thumbnail_cleanup_grants",
       "breakpoints": true
     },
     {
       "idx": 21,
       "version": "7",
-      "when": 1797848086367,
-      "tag": "0021_exports_grants",
+      "when": 1797922080158,
+      "tag": "0021_editing",
       "breakpoints": true
     },
     {
       "idx": 22,
       "version": "7",
-      "when": 1797850324201,
-      "tag": "0022_raster_builds",
-      "breakpoints": true
-    },
-    {
-      "idx": 23,
-      "version": "7",
-      "when": 1797864135229,
-      "tag": "0023_exports_access_rule",
-      "breakpoints": true
-    },
-    {
-      "idx": 24,
-      "version": "7",
-      "when": 1797909056052,
-      "tag": "0024_register_layer_messages",
-      "breakpoints": true
-    },
-    {
-      "idx": 25,
-      "version": "7",
-      "when": 1797912873529,
-      "tag": "0025_retired_tables",
-      "breakpoints": true
-    },
-    {
-      "idx": 26,
-      "version": "7",
-      "when": 1797912873923,
-      "tag": "0026_reingest_functions_grants",
-      "breakpoints": true
-    },
-    {
-      "idx": 27,
-      "version": "7",
-      "when": 1797919265718,
-      "tag": "0027_catalogue",
-      "breakpoints": true
-    },
-    {
-      "idx": 28,
-      "version": "7",
-      "when": 1797919315886,
-      "tag": "0028_thumbnail_cleanup_grants",
-      "breakpoints": true
-    },
-    {
-      "idx": 29,
-      "version": "7",
-      "when": 1797922080158,
-      "tag": "0029_editing",
-      "breakpoints": true
-    },
-    {
-      "idx": 30,
-      "version": "7",
       "when": 1797931189764,
-      "tag": "0030_map_roles",
-      "breakpoints": true
-    },
-    {
-      "idx": 31,
-      "version": "7",
-      "when": 1797933389050,
-      "tag": "0031_layer_search_attributes",
+      "tag": "0022_map_roles",
       "breakpoints": true
     }
   ]

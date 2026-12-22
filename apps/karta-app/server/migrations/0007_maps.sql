@@ -19,6 +19,9 @@ CREATE TABLE "karta"."maps" (
 	"no_basemap" boolean DEFAULT false NOT NULL,
 	"visibility" "karta"."visibility" DEFAULT 'private' NOT NULL,
 	"view" jsonb,
+	"keywords" text[] DEFAULT '{}'::text[] NOT NULL,
+	"thumbnail_id" uuid,
+	"thumbnail_type" text,
 	"revision" integer DEFAULT 1 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL

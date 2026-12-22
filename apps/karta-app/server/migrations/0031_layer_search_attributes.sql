@@ -1,1 +1,0 @@
-ALTER TABLE "karta"."layers" ADD COLUMN "search_attributes" text[] DEFAULT '{}'::text[] NOT NULL;

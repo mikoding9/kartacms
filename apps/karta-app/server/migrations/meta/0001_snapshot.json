@@ -74,9 +74,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "basemaps_one_default": {
           "name": "basemaps_one_default",
@@ -89,10 +89,10 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"karta\".\"basemaps\".\"is_default\"",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -151,6 +151,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "geometry_type": {
+          "name": "geometry_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "srid": {
           "name": "srid",
           "type": "integer",
@@ -162,6 +168,44 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "feature_id_column": {
+          "name": "feature_id_column",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "time_attribute": {
+          "name": "time_attribute",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "search_attributes": {
+          "name": "search_attributes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "raster": {
+          "name": "raster",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upload_id": {
+          "name": "upload_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attributes": {
+          "name": "attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "mode": {
           "name": "mode",
@@ -216,6 +260,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "keywords": {
+          "name": "keywords",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "contact": {
+          "name": "contact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_id": {
+          "name": "thumbnail_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thumbnail_type": {
+          "name": "thumbnail_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "extent": {
           "name": "extent",
           "type": "double precision[4]",
@@ -235,6 +304,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 22
+        },
+        "current_build_id": {
+          "name": "current_build_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "default_style_id": {
           "name": "default_style_id",
@@ -269,9 +344,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "layers_source_table_key": {
           "name": "layers_source_table_key",
@@ -290,28 +365,41 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"karta\".\"layers\".\"source_table\" is not null",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "layers_default_style_id_styles_id_fk": {
           "name": "layers_default_style_id_styles_id_fk",
           "tableFrom": "layers",
-          "columnsFrom": ["default_style_id"],
           "tableTo": "styles",
           "schemaTo": "karta",
+          "columnsFrom": ["default_style_id"],
           "columnsTo": ["id"],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "layers_cache_max_age_range": {
+          "name": "layers_cache_max_age_range",
+          "value": "\"karta\".\"layers\".\"cache_max_age_seconds\" is null or \"karta\".\"layers\".\"cache_max_age_seconds\" between 60 and 2592000"
+        },
+        "layers_cached_has_max_age": {
+          "name": "layers_cached_has_max_age",
+          "value": "\"karta\".\"layers\".\"mode\" <> 'cached' or \"karta\".\"layers\".\"cache_max_age_seconds\" is not null"
+        },
+        "layers_published_has_build": {
+          "name": "layers_published_has_build",
+          "value": "(\"karta\".\"layers\".\"mode\" = 'published') = (\"karta\".\"layers\".\"current_build_id\" is not null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "karta.styles": {
@@ -370,21 +458,42 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
+        },
+        "styles_layer_name_key": {
+          "name": "styles_layer_name_key",
+          "columns": [
+            {
+              "expression": "layer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"name\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "styles_layer_id_layers_id_fk": {
           "name": "styles_layer_id_layers_id_fk",
           "tableFrom": "styles",
-          "columnsFrom": ["layer_id"],
           "tableTo": "layers",
           "schemaTo": "karta",
+          "columnsFrom": ["layer_id"],
           "columnsTo": ["id"],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -424,10 +533,10 @@
   "schemas": {
     "karta": "karta"
   },
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},
