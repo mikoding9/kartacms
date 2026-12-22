@@ -126,7 +126,7 @@ services:
       - ./deploy/rustfs/init.sh:/init.sh:ro
 
   hatchet-lite:
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.123.4@sha256:de05db2be0287955b6c335fbdffe1af294caabc87d0a2ac343c0ef19bbce3f3a
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.0@sha256:2ce45e1676e5ebc14cebd8408fff86f3a3933d316a93e9c30f53f6026586c335
     depends_on:
       postgres:
         condition: service_healthy
