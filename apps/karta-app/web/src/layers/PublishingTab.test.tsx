@@ -676,19 +676,39 @@ describe("Rebuild on a published layer", () => {
       [`GET ${PATH}/maps`]: { body: { maps: [] } },
       [`GET ${BUILDS}`]: { body: PUBLISHED_BUILDS },
       [`POST ${PUBLISH}`]: { status: 202, body: { job: buildJob() } },
+      // The build reads the recorded columns, so Rebuild captures them first (D-132).
+      [`POST ${PATH}/refresh`]: {
+        body: {
+          layer: { ...PUBLISHED, revision: PUBLISHED.revision + 1 },
+          columns: {
+            added: ["girth"],
+            removed: [],
+            retyped: [],
+            geometryTypeChanged: false,
+            sridChanged: false,
+            removedPermissions: [],
+            reset: [],
+            styleWarnings: [],
+          },
+        },
+      },
     });
     renderAt(`/layers/${ID}`, <LayerDetailPage id={ID} />);
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
     const rebuild = screen.getByRole("button", { name: "Rebuild" });
-    expect(rebuild).toHaveAccessibleDescription("Edits made outside Karta show after a rebuild.");
+    expect(rebuild).toHaveAccessibleDescription(
+      "Edits made outside Karta, and columns added to the table, show after a rebuild.",
+    );
     await userEvent.click(rebuild);
     expect(await screen.findByText(/Rebuild started/)).toBeInTheDocument();
+    expect(screen.getByText(/New column: “girth”/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the job" })).toHaveAttribute(
       "href",
       "/activity/jobs/build-job3",
     );
     expect(calls.filter((c) => c.path === PUBLISH).map((c) => c.body)).toEqual([{ maxZoom: 12 }]);
-    expect(calls.some((c) => c.path === `${PATH}/refresh`)).toBe(false);
+    const order = calls.filter((c) => c.method === "POST").map((c) => c.path);
+    expect(order).toEqual([`${PATH}/refresh`, PUBLISH]);
   });
 });

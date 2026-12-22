@@ -132,6 +132,32 @@ describe("Permissions tab", () => {
     expect(table.queryByRole("row", { name: "Admin" })).not.toBeInTheDocument();
   });
 
+  it("marks a rule that no longer fits the table's columns (D-132)", async () => {
+    renderTab({
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({
+              rowFilter: { attr: "region", op: "eq", value: "West" },
+              rowFilterText: "region is “West”",
+              ruleFits: false,
+            }),
+          ],
+        },
+      },
+    });
+    const table = await roles();
+    const viewer = within(table.getByRole("row", { name: "Viewer" }));
+    expect(viewer.getByText("No longer fits").closest("[title]")).toHaveAttribute(
+      "title",
+      expect.stringContaining("refresh the layer to remove it"),
+    );
+    expect(
+      within(table.getByRole("row", { name: "Staff" })).queryByText("No longer fits"),
+    ).not.toBeInTheDocument();
+  });
+
   it("builds a rule, checks it as you type, says it in words and saves it", async () => {
     const { calls } = renderTab({
       [`PUT ${PATH}/permissions/r-guest`]: ({ body }) => ({

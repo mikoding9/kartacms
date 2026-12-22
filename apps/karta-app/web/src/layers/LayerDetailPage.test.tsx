@@ -290,6 +290,77 @@ describe("LayerDetailPage", () => {
     expect(screen.getByText(/changed outside Karta/)).toBeInTheDocument();
   });
 
+  it("says which columns a refresh found (D-132)", async () => {
+    const columns = {
+      added: ["girth"],
+      removed: [],
+      retyped: [],
+      geometryTypeChanged: false,
+      sridChanged: false,
+      removedPermissions: [],
+      reset: [],
+      styleWarnings: [{ styleId: "s1", styleName: "Default", columns: ["height"] }],
+    };
+    const { calls } = renderDetail({
+      [`POST ${PATH}/refresh`]: { body: { layer: { ...layer, revision: 4 }, columns } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText(/New column: “girth”/)).toBeInTheDocument();
+    expect(screen.getByText(/The style “Default” still reads “height”/)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === `${PATH}/refresh`)?.body).toEqual({});
+  });
+
+  it("asks before a refresh removes what uses a gone column, then removes it", async () => {
+    const { calls } = renderDetail({
+      [`POST ${PATH}/refresh`]: ({ body }) =>
+        (body as { allowDroppedColumns?: boolean }).allowDroppedColumns
+          ? {
+              body: {
+                layer: { ...layer, revision: 4 },
+                columns: {
+                  added: [],
+                  removed: ["species"],
+                  retyped: [],
+                  geometryTypeChanged: false,
+                  sridChanged: false,
+                  removedPermissions: [
+                    { id: "p1", roleId: "r1", roleName: "Foresters", action: "read" },
+                  ],
+                  reset: ["time_attribute"],
+                  styleWarnings: [],
+                },
+              },
+            }
+          : {
+              status: 409,
+              body: {
+                error: "columns_no_longer_fit",
+                message: 'The table no longer has the column "species", which this layer uses.',
+                missing: ["species"],
+                permissions: [{ id: "p1", roleId: "r1", roleName: "Foresters", action: "read" }],
+                featureIdColumn: null,
+                timeAttribute: "species",
+              },
+            },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("no longer has the column “species”");
+    const removes = within(dialog).getByRole("list", { name: "What the refresh removes" });
+    expect(removes).toHaveTextContent("The row rule of Foresters (read)");
+    expect(removes).toHaveTextContent("does not get the whole layer");
+    expect(removes).toHaveTextContent("The time attribute “species”");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove them and refresh" }));
+    expect(await screen.findByText(/1 row rule was removed/)).toBeInTheDocument();
+    expect(screen.getByText(/The time attribute was reset/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === `${PATH}/refresh`).map((c) => c.body)).toEqual([
+      {},
+      { allowDroppedColumns: true },
+    ]);
+  });
+
   it("deletes after confirmation and goes back to the list", async () => {
     const { calls, location } = renderDetail({ [`DELETE ${PATH}`]: { status: 204 } });
     await screen.findByRole("heading", { name: "Country borders" });

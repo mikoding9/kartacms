@@ -276,6 +276,15 @@ function PermissionToggle({
   );
 }
 
+/** A rule that uses a column the table no longer has (D-132): the tile path denies it. */
+export function RuleMisfitBadge() {
+  return (
+    <span title="A column this rule uses is gone from the table, so the role can't read the layer. Change the rule, or refresh the layer to remove it.">
+      <Badge tone="red">No longer fits</Badge>
+    </span>
+  );
+}
+
 function AccessText({ permission }: { permission: PermissionJson | undefined }) {
   if (!permission) return <span className="text-gray-500">No access</span>;
   if (!permission.rowFilter) return <Badge tone="green">Whole layer</Badge>;
@@ -283,6 +292,12 @@ function AccessText({ permission }: { permission: PermissionJson | undefined }) 
     <span>
       <Badge tone="amber">Rows</Badge>{" "}
       <span>where {permission.rowFilterText ?? describeRowRule(permission.rowFilter)}</span>
+      {permission.ruleFits === false && (
+        <>
+          {" "}
+          <RuleMisfitBadge />
+        </>
+      )}
     </span>
   );
 }

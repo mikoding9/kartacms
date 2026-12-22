@@ -19,6 +19,7 @@ import type {
   LayerBuilds,
   LayerUpdate,
   MapRef,
+  RefreshedColumns,
   RowRuleDrop,
   UploadDetail,
 } from "../api/types.ts";
@@ -37,6 +38,7 @@ import { EditHistory } from "./EditHistory.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 import { ProxySection, RemoteSourceSection } from "./RemoteSections.tsx";
+import { columnsSummary, useDroppedColumnsConfirm } from "./refreshColumns.tsx";
 import { isRemote } from "./remote.ts";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
@@ -296,6 +298,11 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   );
 }
 
+interface RefreshAnswer {
+  layer: Layer;
+  columns: RefreshedColumns | null;
+}
+
 function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
@@ -315,6 +322,8 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [creatingMap, setCreatingMap] = useState(false);
   // Publishing again removes row rules (D-086); a published layer has none, but ask if it does.
   const rowRules = useRowRulesConfirm(layer.id, "publish");
+  // Refresh reads the table's columns again; a gone column a rule uses asks first (D-132).
+  const droppedColumns = useDroppedColumnsConfirm();
   // The maps the layer is on, named in the delete dialog (D-068).
   const { data: mapsData, error: mapsError } = useSWR<{ maps: MapRef[] }, ApiError>(
     confirmDelete ? `/api/layers/${layer.id}/maps` : null,
@@ -336,24 +345,33 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
     }
   }
 
-  async function refresh() {
+  /** POST refresh; a 409 for gone columns opens the dialog, whose Confirm calls `then` again. */
+  async function postRefresh(allowDroppedColumns = false): Promise<RefreshAnswer> {
+    return api<RefreshAnswer>(`/api/layers/${layer.id}/refresh`, {
+      method: "POST",
+      body: allowDroppedColumns ? { allowDroppedColumns: true } : {},
+    });
+  }
+
+  async function refresh(allowDroppedColumns = false) {
     setRefreshing(true);
     setNotice(null);
     try {
-      const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}/refresh`, {
-        method: "POST",
-      });
+      const result = await postRefresh(allowDroppedColumns);
       await storeLayer(result.layer);
-      setNotice({
-        tone: "success",
-        text:
-          result.layer.mode === "cached"
-            ? `Refreshed. The layer is now at revision ${result.layer.revision}; cached tiles are drawn again when they are next requested.`
-            : `Refreshed. The layer is now at revision ${result.layer.revision}; clients will fetch fresh tiles.`,
-      });
+      const changed = columnsSummary(result.columns);
+      const revisionText =
+        result.layer.mode === "cached"
+          ? `Refreshed. The layer is now at revision ${result.layer.revision}; cached tiles are drawn again when they are next requested.`
+          : `Refreshed. The layer is now at revision ${result.layer.revision}; clients will fetch fresh tiles.`;
+      setNotice({ tone: "success", text: changed ? `${revisionText} ${changed}` : revisionText });
       // A cached layer's old tiles are purged: let the Publishing tab's cache section catch up.
       if (result.layer.mode === "cached") void mutate(`/api/layers/${layer.id}/cache`);
+      if (result.columns?.removedPermissions.length) {
+        void mutate(`/api/layers/${layer.id}/permissions`);
+      }
     } catch (error) {
+      if (droppedColumns.intercept(error, () => refresh(true))) return;
       setNotice({ tone: "error", text: toMessage(error) });
     } finally {
       setRefreshing(false);
@@ -361,10 +379,14 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   }
 
   /** A published layer's Refresh: publish again with the current build's maximum zoom (D-078). */
-  async function rebuild(drop: RowRuleDrop = {}) {
+  async function rebuild(drop: RowRuleDrop = {}, allowDroppedColumns = false) {
     setRefreshing(true);
     setNotice(null);
     try {
+      // The build reads the columns the layer records: capture them first (D-132).
+      const refreshed = await postRefresh(allowDroppedColumns);
+      await storeLayer(refreshed.layer);
+      const changed = columnsSummary(refreshed.columns);
       const builds = await api<LayerBuilds>(buildsKey(layer.id));
       const current = builds.builds.find((build) => build.id === builds.currentBuildId);
       const result = await api<{ job: Job }>(`/api/layers/${layer.id}/publish`, {
@@ -378,6 +400,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         text: (
           <>
             Rebuild started. The layer serves the current file until the new one is ready.{" "}
+            {changed && <>{changed} </>}
             <Link href={`/activity/jobs/${result.job.id}`} className="underline">
               Open the job
             </Link>
@@ -385,7 +408,8 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         ),
       });
     } catch (error) {
-      if (rowRules.intercept(error, rebuild)) return;
+      if (rowRules.intercept(error, (d) => rebuild(d, allowDroppedColumns))) return;
+      if (droppedColumns.intercept(error, () => rebuild(drop, true))) return;
       setNotice({ tone: "error", text: toMessage(error) });
     } finally {
       setRefreshing(false);
@@ -454,9 +478,9 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                 </Button>
               ) : (
                 <Button
-                  onClick={refresh}
+                  onClick={() => void refresh()}
                   busy={refreshing}
-                  title={`Use after the data changed outside ${APP_NAME}: bumps the revision so clients refetch.`}
+                  title={`Use after the data or its columns changed outside ${APP_NAME}: reads the columns again and bumps the revision so clients refetch.`}
                   aria-describedby="layer-refresh-help"
                 >
                   {!refreshing && <LuRefreshCw className="size-4" aria-hidden />}
@@ -492,12 +516,12 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         !raster &&
         (published ? (
           <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
-            Edits made outside {APP_NAME} show after a rebuild.
+            Edits made outside {APP_NAME}, and columns added to the table, show after a rebuild.
           </p>
         ) : (
           <p id="layer-refresh-help" className="-mt-4 mb-4 text-xs text-gray-500">
-            Refresh after the data changed outside {APP_NAME}: it bumps the revision so clients and
-            caches fetch fresh tiles.
+            Refresh after the data or its columns changed outside {APP_NAME}: it reads the columns
+            again and bumps the revision so clients and caches fetch fresh tiles.
             {layer.mode === "cached" &&
               " Cached tiles are drawn again when they are next requested."}
           </p>
@@ -546,6 +570,7 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
         )}
       </ConfirmDialog>
       {rowRules.dialog}
+      {droppedColumns.dialog}
     </>
   );
 }

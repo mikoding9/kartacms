@@ -12,6 +12,7 @@ import { accessMessage, ROLES_KEY, useRolePermissions, useRoles } from "../api/a
 import { api } from "../api/client.ts";
 import type { RoleJson } from "../api/types.ts";
 import { Card } from "../layers/shared.tsx";
+import { RuleMisfitBadge } from "../permissions/PermissionsTab.tsx";
 import {
   Alert,
   Badge,
@@ -373,7 +374,15 @@ export function RolePage({ id }: { id: string }) {
                 </td>
                 <td className="py-2 text-gray-700">
                   {permission.rowFilter ? (
-                    <>Rows where {permission.rowFilterText}</>
+                    <>
+                      Rows where {permission.rowFilterText}
+                      {permission.ruleFits === false && (
+                        <>
+                          {" "}
+                          <RuleMisfitBadge />
+                        </>
+                      )}
+                    </>
                   ) : (
                     "The whole layer"
                   )}
