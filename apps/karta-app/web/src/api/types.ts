@@ -462,7 +462,7 @@ export interface Job {
   layerId: string | null;
   uploadId: string | null;
   /**
-   * For a finished vector ingest: `{ layer_ids, tables }`. For a tile-cache purge:
+   * For a finished vector ingest: `{ layer_ids, tables }`, plus `skipped_features` for a CSV. For a tile-cache purge:
    * `{ deleted, layers }`. For a vector tile build: `{ build_id, size, min_zoom, max_zoom,
    * features }`. For a cleanup: `{ deleted_builds, deleted_orphans, bytes, dropped_tables }`.
    */
@@ -480,6 +480,8 @@ export interface Job {
     deleted_orphans?: number;
     dropped_tables?: number;
     bytes?: number;
+    /** A CSV ingest: the rows left out because they had no coordinates (D-119). */
+    skipped_features?: number;
     [key: string]: unknown;
   } | null;
   error: string | null;
@@ -520,6 +522,8 @@ export interface CompleteUploadInput {
   sourceTable?: string;
   /** Vector replace only: remove row rules and settings the new columns no longer fit (D-117). */
   allowDroppedColumns?: boolean;
+  /** A CSV only: the SRID of its coordinates, 1–999999; EPSG:4326 when absent (D-119). */
+  sourceSrid?: number;
 }
 
 export interface CompleteUploadResponse {
@@ -554,6 +558,8 @@ export interface ReingestResult {
   reset?: ("feature_id_column" | "time_attribute")[];
   style_warnings?: { style_id: string; style_name: string; columns: string[] }[];
   rebuild_job_id?: string | null;
+  /** A CSV: the rows left out because they had no coordinates (D-119). */
+  skipped_features?: number;
   /** A raster replace: where the processing settings came from. */
   settings_source?: "given" | "kept" | "proposed";
 }

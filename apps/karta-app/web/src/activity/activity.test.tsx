@@ -11,6 +11,7 @@ import {
   excerpt,
   jobsRefreshInterval,
   jobTypeLabel,
+  skippedText,
 } from "./shared.tsx";
 import { UploadDetailPage, UploadsPage } from "./UploadsPage.tsx";
 
@@ -101,6 +102,11 @@ describe("jobsRefreshInterval", () => {
       cleanupResultText({ deleted_builds: 0, deleted_orphans: 0, bytes: 0, dropped_tables: 2 }),
     ).toBe("Deleted 0 builds and 0 orphaned files (0 B), and dropped 2 replaced tables");
     expect(cleanupResultText({ deleted: 3 })).toBeNull();
+  });
+
+  it("words a CSV's skipped rows", () => {
+    expect(skippedText(1)).toBe("Skipped 1 row without coordinates");
+    expect(skippedText(1234)).toBe("Skipped 1,234 rows without coordinates");
   });
 
   it("cuts an error to its first line", () => {
@@ -248,6 +254,32 @@ describe("JobDetailPage", () => {
     );
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel job" })).not.toBeInTheDocument();
+    expect(within(result).queryByText(/without coordinates/)).not.toBeInTheDocument();
+  });
+
+  it("says how many rows of a CSV were skipped", async () => {
+    stubFetch({
+      "GET /api/jobs/job1": {
+        body: {
+          job: makeJob({
+            status: "succeeded",
+            progress: 1,
+            result: { layer_ids: ["la"], tables: ["places_ab12"], skipped_features: 3 },
+            finishedAt: "2026-12-21T10:02:00Z",
+          }),
+        },
+      },
+      "GET /api/uploads/up1": {
+        body: {
+          upload: makeUpload({ filename: "places.csv", contentType: "text/csv" }),
+          jobs: [],
+          layers: [layerA],
+        },
+      },
+    });
+    renderAt("/activity/jobs/job1", <JobDetailPage id="job1" />);
+    const result = await screen.findByRole("region", { name: "Result" });
+    expect(within(result).getByText("Skipped 3 rows without coordinates")).toBeInTheDocument();
   });
 
   it("shows the full error and retries a failed job", async () => {

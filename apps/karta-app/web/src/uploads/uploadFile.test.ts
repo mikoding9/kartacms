@@ -71,6 +71,10 @@ describe("checkFile", () => {
   });
   it("explains an unsupported format, an empty file and a file over the limit", () => {
     expect(checkFile(file(10, "roads.shp"), SETTINGS)).toMatch(/not a supported format.*\.zip/);
+    expect(checkFile(file(10, "roads.shp"), SETTINGS)).not.toMatch(/spreadsheet/);
+    expect(checkFile(file(10, "points.xlsx"), SETTINGS, [".csv", ".kml"])).toBe(
+      "“points.xlsx” is not a supported format. Upload one of: .csv, .kml. A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files. Save a spreadsheet as CSV.",
+    );
     expect(checkFile(file(0), SETTINGS)).toMatch(/is empty/);
     expect(checkFile(file(101), SETTINGS)).toMatch(/101 B; the limit is 100 B/);
   });
@@ -274,5 +278,26 @@ describe("uploadFile", () => {
       allowDroppedColumns: false,
     });
     expect(stub.calls.at(-1)?.body).toEqual({ replaceLayerId: "layer-1" });
+  });
+
+  it("sends a CSV's SRID to /complete only when given", async () => {
+    const routes = {
+      "POST /api/uploads": {
+        status: 201,
+        body: { upload: UPLOAD, method: "single", url: "https://s3.test/o", headers: {} },
+      },
+      "POST /api/uploads/up1/complete": { body: { upload: UPLOAD, job: JOB } },
+    } as const;
+    let stub = stubFetch(routes);
+    await uploadFile(file(10, "places.csv"), {
+      createXhr: createFakeXhr().createXhr,
+      sourceSrid: 3857,
+    });
+    expect(stub.calls[0]?.body).toMatchObject({ contentType: "text/csv" });
+    expect(stub.calls.at(-1)?.body).toEqual({ sourceSrid: 3857 });
+
+    stub = stubFetch(routes);
+    await uploadFile(file(10, "places.csv"), { createXhr: createFakeXhr().createXhr });
+    expect(stub.calls.at(-1)?.body).toEqual({});
   });
 });

@@ -5,22 +5,31 @@
  * swaps it in (D-117). A published vector layer is then rebuilt (D-118).
  * The dialog follows the job and summarises its result; closing it while the
  * job runs does not stop the job, and opening it again shows where it is.
+ * A .csv takes the coordinate system of its x/y columns (D-119).
  */
 import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useId, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
-import { isJobActive, JobProgress, JobStatusBadge, usePolledSWR } from "../activity/shared.tsx";
+import {
+  isJobActive,
+  JobProgress,
+  JobStatusBadge,
+  skippedText,
+  usePolledSWR,
+} from "../activity/shared.tsx";
 import { ROLES_KEY, useRoles } from "../api/access.ts";
 import { ApiError } from "../api/client.ts";
 import type { Job, Layer, ReingestResult, UploadSettings } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, ProgressBar, Spinner, TextField } from "../ui/index.tsx";
+import { CsvOptions, parseSrid, SRID_INVALID } from "../uploads/CsvOptions.tsx";
 import {
   checkFile,
   extensionOf,
   formatBytes,
   isAbortError,
+  isCsv,
   StorageError,
   type UploadProgress,
   uploadFile,
@@ -77,6 +86,8 @@ export function ReplaceDataDialog({
   const [error, setError] = useState<string | null>(null);
   const [sourceTable, setSourceTable] = useState("");
   const [allowDropped, setAllowDropped] = useState(false);
+  const [srid, setSrid] = useState("");
+  const [sridError, setSridError] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -122,6 +133,8 @@ export function ReplaceDataDialog({
     setError(null);
     setSourceTable("");
     setAllowDropped(false);
+    setSrid("");
+    setSridError(null);
   }
 
   const allowed = settings.data ? replaceExtensions(settings.data, layer.kind) : [];
@@ -130,6 +143,8 @@ export function ReplaceDataDialog({
   function choose(picked: File | undefined) {
     if (!picked || !settings.data) return;
     setError(null);
+    setSrid("");
+    setSridError(null);
     const extension = extensionOf(picked.name);
     const why = allowed.includes(extension)
       ? checkFile(picked, settings.data, allowed)
@@ -141,6 +156,12 @@ export function ReplaceDataDialog({
 
   async function start() {
     if (!file) return;
+    const sourceSrid = isCsv(file.name) ? parseSrid(srid) : undefined;
+    if (sourceSrid === null) {
+      setSridError(SRID_INVALID);
+      return;
+    }
+    setSridError(null);
     const abort = new AbortController();
     controller.current = abort;
     setError(null);
@@ -158,6 +179,7 @@ export function ReplaceDataDialog({
         ...(extensionOf(file.name) === ".zip" ? { kind: layer.kind } : {}),
         ...(vector && table ? { sourceTable: table } : {}),
         ...(vector && allowDropped ? { allowDroppedColumns: true } : {}),
+        ...(sourceSrid !== undefined ? { sourceSrid } : {}),
         onProgress: (progress) =>
           setState((current) =>
             current.phase === "uploading" && current.file === file
@@ -176,6 +198,11 @@ export function ReplaceDataDialog({
       setState({ phase: "form" });
       if (abort.signal.aborted && isAbortError(caught)) {
         setError(null);
+        return;
+      }
+      // An SRID PostGIS does not know: say so beside the field.
+      if (caught instanceof ApiError && caught.code === "srid_not_found") {
+        setSridError(caught.message);
         return;
       }
       setError(errorText(caught));
@@ -274,6 +301,17 @@ export function ReplaceDataDialog({
                 )}
               </div>
               {problem && <Alert title="This file cannot be used">{problem}</Alert>}
+
+              {file && isCsv(file.name) && (
+                <CsvOptions
+                  value={srid}
+                  error={sridError}
+                  onChange={(value) => {
+                    setSrid(value);
+                    setSridError(null);
+                  }}
+                />
+              )}
 
               {vector && (
                 <TextField
@@ -456,6 +494,9 @@ function ResultSummary({ layer, result }: { layer: Layer; result: ReingestResult
           <SummaryRow label="Features">
             {before === null ? "—" : count(before)} → {after === null ? "—" : count(after)}
           </SummaryRow>
+        )}
+        {typeof result.skipped_features === "number" && result.skipped_features > 0 && (
+          <SummaryRow label="Rows">{skippedText(result.skipped_features)}</SummaryRow>
         )}
         {result.settings_source && (
           <SummaryRow label="Processing">

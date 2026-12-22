@@ -145,6 +145,11 @@ export function buildResultText(result: Job["result"]): string | null {
   return `Built ${parts.join(", ")}`;
 }
 
+/** A CSV ingest's rows left out (D-119): "Skipped 3 rows without coordinates". */
+export function skippedText(skipped: number): string {
+  return `Skipped ${plural(skipped, "row", "rows")} without coordinates`;
+}
+
 /**
  * A cleanup's result: "Deleted 2 builds and 1 orphaned file (3 MB)", plus
  * ", and dropped 1 replaced table" when a re-ingest's old tables went (D-117).
