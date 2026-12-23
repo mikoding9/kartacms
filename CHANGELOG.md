@@ -6,9 +6,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+The third batch: the admin panel and running kartaCMS. A new brand and a warm dark theme, Base UI controls, sortable and paged tables, a dashboard with a command palette, an audit log and live job updates; reworked sign-in, Explore, Maps, Styles and Data pages; recolourable icons; and Compose presets with a deploy bundle that runs a release from the published images. The API gains endpoints and fields; the list endpoints now page (50 rows by default, with `total`) and refuse unknown parameters, and one operation was renamed. Upgrading a 0.2.0 install takes care: the Compose files and `.env` changed, and the new PostgreSQL image can't open a 0.2.0 database (see Changed).
+
 ### Added
 
-- **Deployment presets** (D-144): Compose building blocks in `deploy/compose/`, combined into presets at the root with `COMPOSE_FILE` in `.env`: `compose.yaml` (everything on one machine, as the old `prod` profile), `compose.dev.yaml` (development), `compose.full.yaml` (karta-app, the worker and Caddy against PostgreSQL, S3 and Hatchet from a provider or other machines), `compose.utils.yaml` (PostgreSQL and RustFS), `compose.hatchet.yaml` and `compose.worker.yaml`. Every connection comes from `.env`, and karta-app and the worker wait up to two minutes for their services at start. `scripts/db-setup.sh` prepares a managed PostgreSQL; `scripts/storage-setup.sh` creates a bucket and its CORS rules on any S3.
+- **Deployment presets** (D-144): Compose building blocks in `deploy/compose/`, combined into presets in `deploy/`, chosen with `COMPOSE_FILE` in `.env`: `compose.yaml` (everything on one machine, as the old `prod` profile), `compose.dev.yaml` (development), `compose.full.yaml` (karta-app, the worker and Caddy against PostgreSQL, S3 and Hatchet from a provider or other machines), `compose.utils.yaml` (PostgreSQL and RustFS), `compose.hatchet.yaml`, `compose.storage.yaml`, `compose.worker.yaml` and `compose.app.yaml`. Every connection comes from `.env`, and karta-app and the worker wait up to two minutes for their services at start. `scripts/db-setup.sh` prepares a managed PostgreSQL; `scripts/storage-setup.sh` creates a bucket and its CORS rules on any S3.
 
 - **Admin panel overview and tools** (D-145): a dashboard home (`GET /api/stats`) with a getting-started checklist and a guided tour; a command palette (Ctrl+K / ⌘K); page headers with breadcrumbs, status badges and a ⋯ menu; row selection and bulk actions in the Jobs, Uploads, Exports, Layers and Users tables.
 - **Audit log** (D-145): every change made through the admin API, and sign-ins, in `karta.audit_events`, shown to admins under Access › Audit log and listed by `GET /api/audit`. The worker's cleanup deletes entries older than `KARTA_AUDIT_RETENTION_DAYS` (default 365; 0 keeps them).
@@ -27,17 +31,19 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Sprite sets built before D-149** become recolourable at their next build. `PATCH /api/sprite-sets/{id}` also takes `sdf`, and its OpenAPI operation is `updateSpriteSet`, not `renameSpriteSet`.
 
-- **The Compose presets moved to `deploy/` and pull the published images** (D-147). Set `COMPOSE_FILE=deploy/compose.dev.yaml` (or `deploy/compose.yaml`, …) in `.env`. `karta-app` and `karta-worker` come from GHCR at `KARTA_VERSION` (`latest` when unset); to run your own code, build them with `docker compose -f deploy/compose.build.yaml build` and set `KARTA_APP_IMAGE=kartacms/karta-app:local` and `KARTA_WORKER_IMAGE=kartacms/karta-worker:local`. New presets: `deploy/compose.storage.yaml` and `deploy/compose.app.yaml`, the latter replacing the block in `compose.worker.yaml:deploy/compose/app.yaml`.
+- **The Compose presets pull the published images** (D-147). `karta-app` and `karta-worker` come from GHCR at `KARTA_VERSION` (`latest` when unset); to run your own code, build them with `docker compose -f deploy/compose.build.yaml build` and set `KARTA_APP_IMAGE=kartacms/karta-app:local` and `KARTA_WORKER_IMAGE=kartacms/karta-worker:local`.
 
 - **PostgreSQL + PostGIS is `imresamu/postgis`** (D-147): PostgreSQL 18.7 and PostGIS 3.6.1 on Alpine, for amd64 and arm64. kartaCMS no longer builds or publishes `postgres-postgis`. A database created by the old image (PostGIS 3.7) can't be opened by this one: recreate the `postgres-data` volume, or keep the old image with `KARTA_POSTGRES_IMAGE`. The catalogue's keyword list shows each keyword's most common spelling.
 
 - **The maps list moved to `/maps`**; `/` is the dashboard, reached through the logo (D-145, D-146). Bookmarks of `/` now open the dashboard.
 
-- **Compose profiles are gone** (D-144). Set `COMPOSE_FILE=compose.dev.yaml` (development) or `COMPOSE_FILE=compose.yaml` (production) in `.env` instead of `COMPOSE_PROFILES`. `.env` now holds what the containers see: move `KARTA_DATABASE_URL`, `KARTA_MIGRATION_DATABASE_URL`, `KARTA_STORAGE_ENDPOINT`, `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_TLS_STRATEGY` and `KARTA_TEST_ADMIN_DATABASE_URL` with host addresses into `.env.dev` (see `.env.dev.example`), which only the dev servers and tests on the host read. karta-app reads Hatchet's REST address from `HATCHET_CLIENT_SERVER_URL`, as the worker does, instead of `HATCHET_CLIENT_API_URL`.
+- **Compose profiles are gone** (D-144, D-147). Set `COMPOSE_FILE=deploy/compose.dev.yaml` (development) or `COMPOSE_FILE=deploy/compose.yaml` (production) in `.env` instead of `COMPOSE_PROFILES`. `.env` now holds what the containers see: move `KARTA_DATABASE_URL`, `KARTA_MIGRATION_DATABASE_URL`, `KARTA_STORAGE_ENDPOINT`, `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_TLS_STRATEGY` and `KARTA_TEST_ADMIN_DATABASE_URL` with host addresses into `.env.dev` (see `.env.dev.example`), which only the dev servers and tests on the host read. karta-app reads Hatchet's REST address from `HATCHET_CLIENT_SERVER_URL`, as the worker does, instead of `HATCHET_CLIENT_API_URL`.
 
 - **Styles page** (D-151): a layer's styles are tabs above the editor, the controls and the preview take half the width each, and the actions on a style are in a ⋯ menu.
 
 - **New brand** (D-139): a tiled lowercase k in earth colours replaces the blue and orange K. Moss is the primary colour, headings are in Plus Jakarta Sans, links in running text are underlined, and the dark theme has a warm palette. Map drawing tools stay blue and the feature highlight orange.
+
+- **List endpoints page** (D-143): `GET /api/jobs`, `/api/uploads`, `/api/exports` and `/api/layers` take `limit` (default 50), `offset`, `sort`, `q` and their filters, and answer `total`; an unknown parameter is `400 invalid_query`. Jobs are no longer capped at the 50 newest. `/api/layers` without `limit` still lists every layer.
 
 ### Fixed
 
@@ -114,6 +120,7 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mikoding9/kartacms/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mikoding9/kartacms/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mikoding9/kartacms/releases/tag/v0.1.0
