@@ -8,9 +8,9 @@ const ADMIN: CurrentUser = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "ada@example.test",
   name: "Ada",
-  roleId: "r1",
-  roleName: "Admin",
+  role: "admin",
   isAdmin: true,
+  teams: [],
 };
 
 describe("describeChange (D-145)", () => {
@@ -26,8 +26,8 @@ describe("describeChange (D-145)", () => {
     ["DELETE", "/api/layers/:id/cache", "purge_cache", "layer", "id", null],
     ["PATCH", "/api/layers/:id/remote", "update", "layer", "id", null],
     ["POST", "/api/layers/remote", "create", "layer", null, null],
-    ["PUT", "/api/layers/:id/permissions/:roleId", "update", "permission", "roleId", "layer"],
-    ["PUT", "/api/maps/:id/roles/:roleId", "update", "map_access", "roleId", "map"],
+    ["PUT", "/api/layers/:id/permissions/:teamId", "update", "permission", "teamId", "layer"],
+    ["PUT", "/api/maps/:id/teams/:teamId", "update", "map_access", "teamId", "map"],
     ["POST", "/api/maps/:id/keys", "create", "api_key", null, "map"],
     ["POST", "/api/maps/:id/duplicate", "duplicate", "map", "id", null],
     ["POST", "/api/api-keys/:id/revoke", "revoke", "api_key", "id", null],

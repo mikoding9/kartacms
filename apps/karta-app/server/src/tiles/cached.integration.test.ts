@@ -63,8 +63,8 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
     await testDb.query("superuser", USER_TABLES);
     const admin = await testDb.query(
       "superuser",
-      `insert into karta.users (name, email, role_id)
-       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
+      `insert into karta.users (name, email, role)
+       values ('Ada', 'ada@example.test', 'admin')
        returning id`,
     );
     adminId = admin.rows[0].id;
@@ -356,9 +356,9 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
         id: adminId,
         email: "ada@example.test",
         name: "Ada",
-        roleId: "r1",
-        roleName: "Admin",
+        role: "admin",
         isAdmin: true,
+        teams: [],
       };
       const app = new Hono();
       app.route(
@@ -366,7 +366,9 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
         apiRoutes({
           authHandler: async () => new Response(null),
           resolveUser: async (h) =>
-            h.get("x-test-user") === "editor" ? { ...admin, isAdmin: false } : admin,
+            h.get("x-test-user") === "editor"
+              ? { ...admin, role: "editor", isAdmin: false }
+              : admin,
           publicAppUrl: APP,
           registry,
           uploads: unusedService(),
@@ -379,7 +381,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
           basemaps: unusedService(),
           apiKeys: unusedService(),
           users: unusedService(),
-          roles: unusedService(),
+          teams: unusedService(),
         }),
       );
       return (method: string, url: string, body?: unknown, who = "admin") =>

@@ -1,7 +1,7 @@
 /**
  * Request filters as row rules (D-088, D-090), shared by the OGC routes and
  * the item API. Every rule is compiled by `compileRowRule`, so a filter is
- * bound and cast exactly as a role's row rule is.
+ * bound and cast exactly as a team's row rule is.
  */
 import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
 import type { LayerAttribute } from "../db/schema.js";

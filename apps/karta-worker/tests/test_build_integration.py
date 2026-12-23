@@ -68,7 +68,7 @@ class Env:
         self.layers: list[str] = []
         self.jobs: list[str] = []
         self.keys: list[str] = []
-        self.roles: list[str] = []
+        self.teams: list[str] = []
         self.q(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
         self.q(
             sql.SQL(
@@ -136,18 +136,18 @@ class Env:
         return VectorTileBuildJob.model_validate(payload)
 
     def permission(self, layer_id: str, row_filter: dict[str, Any] | None) -> None:
-        """A read permission for a new test role, with a row rule or for the whole layer."""
-        role_id = str(uuid.uuid4())
+        """A read permission for a new test team, with a row rule or for the whole layer."""
+        team_id = str(uuid.uuid4())
         self.q(
-            "INSERT INTO karta.roles (id, name) VALUES (%s, %s)",
-            role_id,
-            f"karta-test-build-{role_id[:8]}",
+            "INSERT INTO karta.teams (id, name) VALUES (%s, %s)",
+            team_id,
+            f"karta-test-build-{team_id[:8]}",
         )
-        self.roles.append(role_id)
+        self.teams.append(team_id)
         self.q(
-            "INSERT INTO karta.permissions (role_id, layer_id, action, row_filter) "
+            "INSERT INTO karta.permissions (team_id, layer_id, action, row_filter) "
             "VALUES (%s, %s, 'read', %s::jsonb)",
-            role_id,
+            team_id,
             layer_id,
             None if row_filter is None else json.dumps(row_filter),
         )
@@ -159,8 +159,8 @@ class Env:
         return result
 
     def close(self) -> None:
-        if self.roles:
-            self.q("DELETE FROM karta.permissions WHERE role_id = ANY(%s::uuid[])", self.roles)
+        if self.teams:
+            self.q("DELETE FROM karta.permissions WHERE team_id = ANY(%s::uuid[])", self.teams)
         if self.layers:
             # Builds outlive their layer (D-081): unpoint and remove them first.
             self.q(
@@ -170,8 +170,8 @@ class Env:
             )
             self.q("DELETE FROM karta.builds WHERE layer_id = ANY(%s::uuid[])", self.layers)
             self.q("DELETE FROM karta.layers WHERE id = ANY(%s::uuid[])", self.layers)
-        if self.roles:
-            self.q("DELETE FROM karta.roles WHERE id = ANY(%s::uuid[])", self.roles)
+        if self.teams:
+            self.q("DELETE FROM karta.teams WHERE id = ANY(%s::uuid[])", self.teams)
         if self.jobs:
             self.q("DELETE FROM karta.jobs WHERE id = ANY(%s::uuid[])", self.jobs)
         for key in self.keys:

@@ -186,7 +186,7 @@ describe("/api/settings/catalogue (D-122)", () => {
     const changes: unknown[] = [];
     const app = new Hono<AuthEnv>();
     app.use("*", async (c, next) => {
-      c.set("user", testUser({ id: "u1", isAdmin }));
+      c.set("user", testUser({ id: "u1", role: isAdmin ? "admin" : "viewer" }));
       await next();
     });
     app.route(
@@ -276,7 +276,7 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
   function app(isAdmin = true) {
     const a = new Hono<AuthEnv>();
     a.use("*", async (c, next) => {
-      c.set("user", testUser({ id: "u1", isAdmin }));
+      c.set("user", testUser({ id: "u1", role: isAdmin ? "admin" : "viewer" }));
       await next();
     });
     a.route("/api", thumbnailRoutes(thumbnails));

@@ -2143,7 +2143,7 @@
           "message"
         ],
         "additionalProperties": {},
-        "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned."
+        "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or teams concerned."
       },
       "LegendSettings": {
         "type": "object",

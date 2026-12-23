@@ -73,10 +73,10 @@ export function createAuth({ db, secret, publicAppUrl, oidc, log, onSignIn }: Au
     },
     user: {
       additionalFields: {
-        // One role per user (D-032); set by kartaCMS, never by the client. The
+        // One of the four roles (D-165); set by kartaCMS, never by the client. The
         // column is NOT NULL; better-auth must not insist on it before the
         // just-in-time hook of single sign-on gives it (D-137).
-        roleId: { type: "string", required: false, input: false },
+        role: { type: "string", required: false, input: false },
         status: { type: "string", required: false, defaultValue: "active", input: false },
       },
     },

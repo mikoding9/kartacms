@@ -203,6 +203,52 @@ def gpkg_description(layer: Mapping[str, Any]) -> str:
     return description
 
 
+# Linux refuses one argument over 128 KiB; a longer statement goes in a file.
+MAX_STATEMENT_ARGUMENT = 100_000
+_QUOTED = re.compile(
+    r"""(?P<escaped>\bE'(?:[^'\\]|\\.|'')*')|(?P<text>'(?:[^']|'')*')|(?P<name>"(?:[^"]|"")*")""",
+    re.DOTALL,
+)
+
+
+def one_line(statement: str) -> str:
+    """The same statement without a line break, inside a constant or out.
+
+    ogr2ogr turns the line breaks of a statement read from a file into spaces,
+    which would change a rule's constant and so the rows it lets out.
+    """
+
+    def quoted(match: re.Match[str]) -> str:
+        token = match[0]
+        if "\n" not in token and "\r" not in token:
+            return token
+        if match["name"]:
+            raise ExportError("A table or column name has a line break; it cannot be exported.")
+        if match["text"]:
+            token = "E" + token.replace("\\", "\\\\")
+        return token.replace("\n", "\\n").replace("\r", "\\r")
+
+    out: list[str] = []
+    end = 0
+    for match in _QUOTED.finditer(statement):
+        out += [re.sub(r"[\r\n]", " ", statement[end : match.start()]), quoted(match)]
+        end = match.end()
+    out.append(re.sub(r"[\r\n]", " ", statement[end:]))
+    return "".join(out)
+
+
+def sql_argument(statement: str, folder: Path) -> str:
+    """``-sql``'s value: the statement, or ``@file`` when it is too long for an argument.
+
+    The union of several teams' rules, each with a large area, can be (D-166).
+    """
+    if len(statement.encode()) <= MAX_STATEMENT_ARGUMENT:
+        return statement
+    path = folder / "statement.sql"
+    path.write_text(one_line(statement), encoding="utf-8")
+    return f"@{path}"
+
+
 def ogr2ogr_args(
     fmt: str,
     *,
@@ -633,7 +679,8 @@ class _Export:
         args = ogr2ogr_args(
             fmt,
             conninfo=conninfo,
-            statement=statement.as_string(),
+            # Beside the output, never in a Shapefile's folder, which is zipped.
+            statement=sql_argument(statement.as_string(), out.parent),
             out=out,
             layer_name=layer_name,
             srid=srid,

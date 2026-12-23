@@ -61,8 +61,8 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
     await testDb.query("superuser", USER_TABLES);
     const admin = await testDb.query(
       "superuser",
-      `insert into karta.users (name, email, role_id)
-       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
+      `insert into karta.users (name, email, role)
+       values ('Ada', 'ada@example.test', 'admin')
        returning id`,
     );
     adminId = admin.rows[0].id;
@@ -101,9 +101,9 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       id: adminId,
       email: "ada@example.test",
       name: "Ada",
-      roleId: "r1",
-      roleName: "Admin",
+      role: "admin",
       isAdmin: true,
+      teams: [],
     };
     const app = new Hono();
     app.route(
@@ -111,7 +111,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       apiRoutes({
         authHandler: async () => new Response(null),
         resolveUser: async (h) =>
-          h.get("x-test-user") === "editor" ? { ...user, isAdmin: false } : user,
+          h.get("x-test-user") === "editor" ? { ...user, role: "editor", isAdmin: false } : user,
         publicAppUrl: APP,
         registry,
         uploads: unusedService(),
@@ -124,7 +124,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
       }),
     );
     return (method: string, url: string, body?: unknown, who = "admin") =>
@@ -639,11 +639,11 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         const path = `/pub/layers/${s}/build.pmtiles`;
 
         expect((await hono.request(path)).status).toBe(404);
-        const editor = (await tokens.issue({ sub: "u", role: "r", admin: false })).token;
+        const editor = (await tokens.issue({ sub: "u", teams: [], admin: false })).token;
         expect((await hono.request(`${path}?token=${editor}`)).status).toBe(404);
         expect((await hono.request(`${path}?token=bad`)).status).toBe(401);
 
-        const admin = (await tokens.issue({ sub: adminId, role: "r", admin: true })).token;
+        const admin = (await tokens.issue({ sub: adminId, teams: [], admin: true })).token;
         const withToken = await hono.request(path, {
           headers: { authorization: `Bearer ${admin}` },
         });
@@ -665,25 +665,28 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
         await testDb.query("superuser", "delete from karta.maps where id = $1", [rows[0].id]);
         expect((await hono.request(`${path}?map=pub-map`)).status).toBe(404);
 
-        // A role's whole-layer read opens the file; a row rule cannot apply
+        // A team's whole-layer read opens the file; a row rule cannot apply
         // to a file read whole, so it never does (D-043, D-086).
-        const viewer = (
-          await testDb.query("superuser", "select id from karta.roles where name = 'Viewer'")
+        const readers = (
+          await testDb.query(
+            "superuser",
+            "insert into karta.teams (name) values ('Readers') returning id",
+          )
         ).rows[0].id;
-        const asViewer = (await tokens.issue({ sub: "u", role: viewer, admin: false })).token;
+        const asReader = (await tokens.issue({ sub: "u", teams: [readers], admin: false })).token;
         await testDb.query(
           "superuser",
-          "insert into karta.permissions (role_id, layer_id, action) values ($1, $2, 'read')",
-          [viewer, id("secret")],
+          "insert into karta.permissions (team_id, layer_id, action) values ($1, $2, 'read')",
+          [readers, id("secret")],
         );
-        expect((await hono.request(`${path}?token=${asViewer}`)).status).toBe(302);
+        expect((await hono.request(`${path}?token=${asReader}`)).status).toBe(302);
         await testDb.query(
           "superuser",
           `update karta.permissions set row_filter = '{"attr":"id","op":"eq","value":1}'
            where layer_id = $1`,
           [id("secret")],
         );
-        expect((await hono.request(`${path}?token=${asViewer}`)).status).toBe(404);
+        expect((await hono.request(`${path}?token=${asReader}`)).status).toBe(404);
         await testDb.query("superuser", "delete from karta.permissions where layer_id = $1", [
           id("secret"),
         ]);

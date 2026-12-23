@@ -8,14 +8,14 @@ const ADMIN: CurrentUser = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "a@example.test",
   name: "A",
-  roleId: "r1",
-  roleName: "Admin",
+  role: "admin",
   isAdmin: true,
+  teams: [],
 };
 const EDITOR: CurrentUser = {
   ...ADMIN,
   id: "22222222-2222-4222-8222-222222222222",
-  roleName: "Editor",
+  role: "editor",
   isAdmin: false,
 };
 

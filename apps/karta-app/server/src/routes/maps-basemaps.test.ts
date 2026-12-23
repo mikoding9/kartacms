@@ -12,9 +12,9 @@ const ADMIN: CurrentUser = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "a@example.test",
   name: "A",
-  roleId: "r1",
-  roleName: "Admin",
+  role: "admin",
   isAdmin: true,
+  teams: [],
 };
 
 const calls: { name: string; args: unknown[] }[] = [];
@@ -31,29 +31,29 @@ let checkResult: Awaited<ReturnType<BasemapService["check"]>> = { ok: true, name
 function make(over: { get?: object } = {}) {
   const maps: MapService = {
     list: record("list", []),
-    get: record("get", over.get ?? { id: "m", roles: [] }) as unknown as MapService["get"],
-    create: record("create", { id: "m", roles: [] }) as unknown as MapService["create"],
-    replace: record("replace", { id: "m", roles: [] }) as unknown as MapService["replace"],
-    update: record("update", { id: "m", roles: [] }) as unknown as MapService["update"],
-    duplicate: record("duplicate", { id: "m2", roles: [] }) as unknown as MapService["duplicate"],
+    get: record("get", over.get ?? { id: "m", teams: [] }) as unknown as MapService["get"],
+    create: record("create", { id: "m", teams: [] }) as unknown as MapService["create"],
+    replace: record("replace", { id: "m", teams: [] }) as unknown as MapService["replace"],
+    update: record("update", { id: "m", teams: [] }) as unknown as MapService["update"],
+    duplicate: record("duplicate", { id: "m2", teams: [] }) as unknown as MapService["duplicate"],
     remove: record("remove", undefined),
     usingLayer: record("usingLayer", [{ id: "m", slug: "m", title: "M" }]),
     setVisibility: record("setVisibility", {
       id: "m",
-      roles: [],
+      teams: [],
     }) as unknown as MapService["setVisibility"],
     checkEditable: record("checkEditable", undefined),
     setThumbnail: record("setThumbnail", undefined),
     thumbnailOf: record("thumbnailOf", null),
-    shareWithRole: record("shareWithRole", {
+    shareWithTeam: record("shareWithTeam", {
       id: "m",
-      roles: [],
-    }) as unknown as MapService["shareWithRole"],
-    unshareRole: record("unshareRole", {
+      teams: [],
+    }) as unknown as MapService["shareWithTeam"],
+    unshareTeam: record("unshareTeam", {
       id: "m",
-      roles: [],
-    }) as unknown as MapService["unshareRole"],
-    roleChoices: record("roleChoices", []) as MapService["roleChoices"],
+      teams: [],
+    }) as unknown as MapService["unshareTeam"],
+    teamChoices: record("teamChoices", []) as MapService["teamChoices"],
   };
   const basemaps: BasemapService = {
     list: record("bList", []),
@@ -77,7 +77,13 @@ function make(over: { get?: object } = {}) {
       resolveUser: async (h) => {
         const who = h.get("x-test-user");
         if (who === "admin") return ADMIN;
-        if (who === "editor") return { ...ADMIN, roleName: "Viewer", isAdmin: false };
+        if (who === "editor")
+          return {
+            ...ADMIN,
+            role: "viewer",
+            isAdmin: false,
+            teams: [{ id: "t-own", name: "Own" }],
+          };
         return null;
       },
       publicAppUrl: "http://localhost:5173",
@@ -92,7 +98,7 @@ function make(over: { get?: object } = {}) {
       basemaps,
       apiKeys: unusedService(),
       users: unusedService(),
-      roles: unusedService(),
+      teams: unusedService(),
       onChange: () => {
         changes++;
       },
@@ -145,7 +151,7 @@ describe("map routes", () => {
   it("parses a save, ignores read-only fields, and passes the document on", async () => {
     const res = await send("/api/maps/M", jsonBody("PUT", doc()));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ map: { id: "m", roles: [], canEdit: true } });
+    expect(await res.json()).toEqual({ map: { id: "m", teams: [], canEdit: true } });
     expect(calls).toEqual([
       {
         name: "replace",
@@ -225,7 +231,7 @@ describe("map routes", () => {
   it("sets the visibility, admins only, and refuses anything but public or private", async () => {
     const res = await send("/api/maps/M/visibility", jsonBody("POST", { visibility: "public" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ map: { id: "m", roles: [], canEdit: true } });
+    expect(await res.json()).toEqual({ map: { id: "m", teams: [], canEdit: true } });
     expect(calls).toEqual([{ name: "setVisibility", args: ["M", "public"] }]);
     expect(changes).toBe(1);
     for (const body of [{}, { visibility: "shared" }, { visibility: "public", x: 1 }]) {
@@ -302,20 +308,46 @@ describe("map routes", () => {
       owner: { id: ADMIN.id, name: "Ada" },
       visibility: "private",
       activeKeyCount: 0,
-      roles: [] as { id: string; name: string; grants: boolean }[],
+      teams: [] as { id: string; name: string; grants: boolean }[],
     };
     expect(await answer(own, "editor")).toBe(true);
-    // An admin shared it with a role (D-133); the owner's own share doesn't block.
+    // An admin shared it with a team (D-133); the owner's own share doesn't block.
     const team = { id: "r-team", name: "Team" };
-    expect(await answer({ ...own, roles: [{ ...team, grants: true }] }, "editor")).toBe(false);
-    expect(await answer({ ...own, roles: [{ ...team, grants: true }] }, "admin")).toBe(true);
-    expect(await answer({ ...own, roles: [{ ...team, grants: false }] }, "editor")).toBe(true);
+    expect(await answer({ ...own, teams: [{ ...team, grants: true }] }, "editor")).toBe(false);
+    expect(await answer({ ...own, teams: [{ ...team, grants: true }] }, "admin")).toBe(true);
+    expect(await answer({ ...own, teams: [{ ...team, grants: false }] }, "editor")).toBe(true);
     // An admin made a map key for it (D-113).
     expect(await answer({ ...own, activeKeyCount: 1 }, "editor")).toBe(false);
     expect(await answer({ ...own, activeKeyCount: 1 }, "admin")).toBe(true);
     expect(await answer({ ...own, visibility: "public" }, "editor")).toBe(false);
     expect(await answer({ ...own, owner: { id: "someone", name: "S" } }, "editor")).toBe(false);
     expect(await answer({ ...own, owner: null, visibility: "public" }, "admin")).toBe(true);
+  });
+
+  it("lists every team to admins and the owner, and to another reader only their own", async () => {
+    const shared = {
+      id: "m",
+      owner: { id: "someone", name: "S" },
+      visibility: "private",
+      activeKeyCount: 0,
+      teams: [
+        { id: "t-own", name: "Own", grants: false },
+        { id: "t-other", name: "Other", grants: false },
+      ],
+    };
+    const seen = async (map: object, who: string) => {
+      const res = await make({ get: map }).request("/api/maps/M", {
+        headers: { "x-test-user": who },
+      });
+      const { map: got } = (await res.json()) as { map: { teams: { id: string }[] } };
+      return got.teams.map((t) => t.id);
+    };
+    expect(await seen(shared, "editor")).toEqual(["t-own"]);
+    expect(await seen(shared, "admin")).toEqual(["t-own", "t-other"]);
+    expect(await seen({ ...shared, owner: { id: ADMIN.id, name: "A" } }, "editor")).toEqual([
+      "t-own",
+      "t-other",
+    ]);
   });
 
   it("keeps sharing, map keys and the layer's map list for admins", async () => {

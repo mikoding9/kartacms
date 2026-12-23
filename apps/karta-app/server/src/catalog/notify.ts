@@ -17,6 +17,7 @@ export interface CatalogChange {
     | "map"
     | "api_key"
     | "user"
+    | "team"
     | "sprite_set"
     | "font";
   id: string;

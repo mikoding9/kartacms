@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { loadCatalog } from "../catalog/cache.js";
 import { CATALOG_CHANNEL } from "../catalog/notify.js";
@@ -23,6 +23,7 @@ import { apiRoutes } from "../routes/api.js";
 import { unusedService } from "../testing/catalog.js";
 import { type FakeQueue, fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createDataService } from "./service.js";
@@ -41,7 +42,8 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
   let queue: FakeQueue;
   let permissions: PermissionService;
   const users: Record<string, CurrentUser> = {};
-  let viewerRole: string;
+  let editors: TestTeam;
+  let readers: TestTeam;
   let n = 0;
 
   const sql = (text: string, params?: unknown[]) => testDb.query("superuser", text, params);
@@ -98,8 +100,8 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
   const revisionOf = async (id: string): Promise<number> =>
     Number((await sql("select revision from karta.layers where id = $1", [id])).rows[0].revision);
 
-  async function grant(layerId: string, rowFilter: RowRule | null, write = true) {
-    await permissions.put(layerId, viewerRole, rowFilter, undefined, write);
+  async function grant(layerId: string, rowFilter: RowRule | null, write = true, team = editors) {
+    await permissions.put(layerId, team.id, rowFilter, undefined, write);
   }
 
   beforeAll(async () => {
@@ -115,29 +117,10 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       grant usage on schema city to karta_app;
       grant select on all tables in schema city to karta_app;
     `);
-    const roles = await sql(
-      `select (select id from karta.roles where is_admin order by created_at limit 1) as admin,
-         (select id from karta.roles where name = 'Viewer') as viewer`,
-    );
-    const adminRole: string = roles.rows[0].admin;
-    viewerRole = roles.rows[0].viewer;
-    const inserted = await sql(
-      `insert into karta.users (name, email, role_id) values
-         ('Ada', 'ada@example.test', $1), ('Vic', 'vic@example.test', $2)
-       returning id, name, email`,
-      [adminRole, viewerRole],
-    );
-    for (const row of inserted.rows) {
-      const isAdmin = row.name === "Ada";
-      users[String(row.name).toLowerCase()] = {
-        id: row.id,
-        email: row.email,
-        name: row.name,
-        roleId: isAdmin ? adminRole : viewerRole,
-        roleName: isAdmin ? "Admin" : "Viewer",
-        isAdmin,
-      };
-    }
+    editors = await addTeam(testDb, "Editors");
+    readers = await addTeam(testDb, "Readers");
+    users.ada = await addPerson(testDb, "Ada", "admin");
+    users.vic = await addPerson(testDb, "Vic", "editor", [editors]);
 
     db = createDb(testDb.urlFor("karta_app"), "5s");
     queue = fakeQueue();
@@ -162,7 +145,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
         permissions,
         catalog: { current: () => loadCatalog(db) },
         data: createDataService(db),
@@ -461,11 +444,11 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
     });
   });
 
-  describe("as a role with write", () => {
+  describe("as an editor in a team with write", () => {
     it("needs write, and edits only within its row rule", async () => {
       const { id } = await schools();
       // Read without write.
-      await permissions.put(id, viewerRole, WEST);
+      await permissions.put(id, editors.id, WEST);
       const denied = await send(`/layers/${id}/items`, {
         method: "POST",
         user: "vic",
@@ -508,7 +491,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       expect(out.status).toBe(403);
       expect(await json(out)).toMatchObject({
         error: "out_of_scope",
-        message: "The new values are outside the rows your role may edit.",
+        message: "The new values are outside the rows you may edit.",
       });
       expect((await itemOf(id, 1)).body.item.properties.region).toBe("West");
 
@@ -542,7 +525,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       expect((await itemOf(id, 3)).status).toBe(200);
 
       // Removing read removes write.
-      await permissions.remove(id, viewerRole);
+      await permissions.remove(id, editors.id);
       const gone = await send(`/layers/${id}/items`, {
         method: "POST",
         user: "vic",
@@ -571,6 +554,182 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
     });
   });
 
+  describe("in several teams (D-166)", () => {
+    const EAST: RowRule = { attr: "region", op: "eq", value: "East" };
+    const vic = () => users.vic as CurrentUser;
+    const editable = async (id: string, query = "") => {
+      const list = await json(await send(`/layers/${id}/items${query}`, { user: "vic" }));
+      expectDocumented("listLayerItems", 200, list);
+      return Object.fromEntries(
+        list.rows.map((r: { id: number; editable: boolean }) => [r.id, r.editable]),
+      );
+    };
+    const patch = async (id: string, fid: number, etag: string, properties: object) => {
+      const res = await send(`/layers/${id}/items/${fid}`, {
+        method: "PATCH",
+        user: "vic",
+        ifMatch: etag,
+        body: { properties },
+      });
+      return { status: res.status, body: await json(res) };
+    };
+    const remove = async (id: string, fid: number, etag: string) => {
+      const res = await send(`/layers/${id}/items/${fid}`, {
+        method: "DELETE",
+        user: "vic",
+        ifMatch: etag,
+      });
+      return { status: res.status, body: await json(res) };
+    };
+    /** The row's etag as an admin reads it, or any text for one that is gone. */
+    const etagOf = async (id: string, fid: number): Promise<string> =>
+      (await itemOf(id, fid)).body.item?.etag ?? "0".repeat(32);
+
+    beforeEach(() => {
+      vic().teams = [editors, readers];
+    });
+    afterEach(() => {
+      vic().teams = [editors];
+      vic().role = "editor";
+    });
+
+    it("reads every row but edits only the write team's, and each row says which", async () => {
+      const { id } = await schools();
+      await grant(id, WEST);
+      await grant(id, null, false, readers);
+
+      // Row 4 has no region: the rule answers null there, which is no.
+      expect(await editable(id)).toEqual({ 1: true, 2: true, 3: false, 4: false });
+      expect(await editable(id, "?sort=-capacity")).toEqual({
+        1: true,
+        2: true,
+        3: false,
+        4: false,
+      });
+      const west = await itemOf(id, 1, "vic");
+      const east = await itemOf(id, 3, "vic");
+      expect(west.body.item.editable).toBe(true);
+      expect(east.body.item.editable).toBe(false);
+      expectDocumented("getLayerItem", 200, east.body);
+      const count = await json(await send(`/layers/${id}/items/count`, { user: "vic" }));
+      expect(count.count).toBe(4);
+
+      const revision = await revisionOf(id);
+      const refusals = [
+        await patch(id, 3, east.body.item.etag, { capacity: 1 }),
+        // Moving it into the write rule is no way round it.
+        await patch(id, 3, east.body.item.etag, { region: "West" }),
+        await remove(id, 3, east.body.item.etag),
+        // Whatever the etag: the row is not theirs to edit, changed or not.
+        await patch(id, 3, "stale", { capacity: 1 }),
+        await remove(id, 4, "stale"),
+      ];
+      for (const { status, body } of refusals) {
+        expect(status).toBe(403);
+        expect(body.error).toBe("row_not_editable");
+        expect(body.current).toBeUndefined();
+      }
+      // Out of the write rule, though still readable.
+      const out = await patch(id, 1, west.body.item.etag, { region: "East" });
+      expect(out).toMatchObject({ status: 403, body: { error: "out_of_scope" } });
+      const insert = await send(`/layers/${id}/items`, {
+        method: "POST",
+        user: "vic",
+        body: { properties: { region: "East" }, geometry: null },
+      });
+      expect((await json(insert)).error).toBe("out_of_scope");
+      // Nothing was written or logged.
+      expect(await revisionOf(id)).toBe(revision);
+      expect((await json(await send(`/layers/${id}/edits`))).edits).toEqual([]);
+
+      const ok = await patch(id, 1, west.body.item.etag, { capacity: 7 });
+      expect(ok).toMatchObject({ status: 200, body: { item: { editable: true } } });
+      expectDocumented("updateLayerItem", 200, ok.body);
+      // A stale etag on a row of theirs still shows it as it is now.
+      const stale = await patch(id, 1, west.body.item.etag, { capacity: 8 });
+      expect(stale).toMatchObject({
+        status: 412,
+        body: { current: { properties: { capacity: 7 }, editable: true } },
+      });
+      expect((await remove(id, 2, await etagOf(id, 2))).status).toBe(200);
+    });
+
+    it("answers an unreadable row as one that is gone, whatever the etag", async () => {
+      const { id } = await schools();
+      await grant(id, WEST);
+      await grant(id, { attr: "capacity", op: "eq", value: 100 }, false, readers);
+      const gone = await patch(id, 99, "stale", { capacity: 1 });
+      expect(gone).toMatchObject({ status: 412, body: { current: null } });
+      for (const etag of ["stale", await etagOf(id, 3)]) {
+        expect(await patch(id, 3, etag, { capacity: 1 })).toEqual(gone);
+        expect(await remove(id, 3, etag)).toEqual(await remove(id, 99, etag));
+      }
+      const [hidden, missing] = [await itemOf(id, 3, "vic"), await itemOf(id, 99, "vic")];
+      expect([hidden.status, hidden.body.error]).toEqual([missing.status, missing.body.error]);
+      expect((await itemOf(id, 3)).body.item.properties.capacity).toBe(300);
+    });
+
+    it("joins two write teams, so a row may move between their rules", async () => {
+      const { id } = await schools();
+      await grant(id, WEST);
+      await grant(id, EAST, true, readers);
+      expect(await editable(id)).toEqual({ 1: true, 2: true, 3: true });
+      const moved = await patch(id, 3, await etagOf(id, 3), { region: "West" });
+      expect(moved.status).toBe(200);
+      vic().teams = [readers, editors];
+      const back = await patch(id, 3, moved.body.item.etag, { region: "East" });
+      expect(back.status).toBe(200);
+      expect((await patch(id, 3, back.body.item.etag, { region: "North" })).body.error).toBe(
+        "out_of_scope",
+      );
+    });
+
+    it("needs the Editor role and a team with write, both", async () => {
+      const { id } = await schools();
+      await grant(id, null);
+      const post = async () => {
+        const res = await send(`/layers/${id}/items`, {
+          method: "POST",
+          user: "vic",
+          body: { properties: { name: "X" }, geometry: null },
+        });
+        return `${res.status} ${(await json(res)).error ?? ""}`;
+      };
+      vic().role = "viewer";
+      expect(await editable(id)).toEqual({ 1: false, 2: false, 3: false, 4: false });
+      expect((await itemOf(id, 1, "vic")).body.item.editable).toBe(false);
+      expect(await post()).toBe("403 write_required");
+      expect((await json(await send(`/layers/${id}`, { user: "vic" }))).layer.canEdit).toBe(false);
+      vic().role = "publisher";
+      expect(await editable(id)).toEqual({ 1: true, 2: true, 3: true, 4: true });
+      expect(await post()).toBe("201 ");
+
+      // An editor whose team only reads, and one in no team.
+      vic().role = "editor";
+      await grant(id, null, false, readers);
+      vic().teams = [readers];
+      expect(Object.values(await editable(id))).not.toContain(true);
+      expect(await post()).toBe("403 write_required");
+      vic().teams = [];
+      expect(await post()).toBe("404 layer_not_found");
+      // The admin needs no team.
+      expect((await itemOf(id, 1)).body.item.editable).toBe(true);
+    });
+
+    it("lets a rule that no longer fits give nothing from that team only", async () => {
+      const { id } = await schools();
+      await grant(id, WEST);
+      await grant(id, EAST, true, readers);
+      await sql(
+        `update karta.permissions set row_filter = '{"attr":"no_such","op":"is_null"}'
+         where layer_id = $1 and team_id = $2 and action = 'read'`,
+        [id, readers.id],
+      );
+      expect(await editable(id)).toEqual({ 1: true, 2: true });
+      expect((await patch(id, 1, await etagOf(id, 1), { capacity: 5 })).status).toBe(200);
+    });
+  });
+
   describe("which layers", () => {
     it("refuses a registered table, and never writes to it", async () => {
       const registry = createLayerRegistry(db, {
@@ -579,6 +738,8 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       });
       const layer = await registry.registerTable({ schema: "city", table: "places" });
       const view = await json(await send(`/layers/${layer.id}`));
+      const rows = (await json(await send(`/layers/${layer.id}/items`))).rows;
+      expect(rows).toMatchObject([{ editable: false }]);
       expect(view.layer).toMatchObject({ canEdit: false, editBlock: "not_upload" });
 
       const res = await send(`/layers/${layer.id}/items`, {
@@ -598,7 +759,7 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       expect(patch.status).toBe(409);
       expect((await sql("select region from city.places")).rows).toEqual([{ region: "West" }]);
 
-      const granted = await send(`/layers/${layer.id}/permissions/${viewerRole}`, {
+      const granted = await send(`/layers/${layer.id}/permissions/${editors.id}`, {
         method: "PUT",
         body: { rowFilter: null, write: true },
       });

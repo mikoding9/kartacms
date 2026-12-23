@@ -15,7 +15,7 @@ function clock(start = T0) {
   return { now: () => new Date(t), advance: (s: number) => (t += s * 1000) };
 }
 
-const claims = { sub: "user-1", role: "role-1", admin: true };
+const claims = { sub: "user-1", teams: ["team-1", "team-2"], admin: true };
 
 async function rawToken(
   secret: string,
@@ -116,7 +116,7 @@ describe("tile token service", () => {
 
   it("refuses the wrong audience, type header or algorithm", async () => {
     const service = createTileTokenService({ secret: SECRET, ttlSeconds: 300, now: () => T0 });
-    const payload = { sub: "u", role: "r", admin: true };
+    const payload = { sub: "u", teams: ["t"], admin: true };
     for (const token of [
       await rawToken(SECRET, payload, { aud: "something-else" }),
       await rawToken(SECRET, payload, { typ: "JWT" }),
@@ -129,11 +129,17 @@ describe("tile token service", () => {
   it("refuses claims of the wrong shape", async () => {
     const service = createTileTokenService({ secret: SECRET, ttlSeconds: 300, now: () => T0 });
     for (const payload of [
-      { sub: "u", role: "r", admin: "yes" },
+      { sub: "u", teams: ["t"], admin: "yes" },
       { sub: "u", admin: true },
-      { role: "r", admin: true },
-      { sub: "u", role: "r", admin: true, layers: "all" },
-      { sub: "u", role: "r", admin: true, layers: [1] },
+      // A token from before teams, and lists that are not team ids.
+      { sub: "u", role: "r", admin: true },
+      { sub: "u", teams: "t", admin: true },
+      { sub: "u", teams: [""], admin: true },
+      { sub: "u", teams: [1], admin: true },
+      { sub: "u", teams: null, admin: true },
+      { teams: ["t"], admin: true },
+      { sub: "u", teams: ["t"], admin: true, layers: "all" },
+      { sub: "u", teams: ["t"], admin: true, layers: [1] },
     ]) {
       const token = await rawToken(SECRET, payload);
       expect(await service.verify(token)).toEqual({ ok: false, error: "invalid_token" });
@@ -147,7 +153,7 @@ describe("tile token service", () => {
     const exp = Math.floor(T0.getTime() / 1000) + 300;
     const forged = b64url({
       sub: "user-1",
-      role: "role-1",
+      teams: ["team-1", "team-2"],
       admin: true,
       aud: TILE_TOKEN_AUDIENCE,
       exp,
@@ -224,9 +230,9 @@ describe("tile token service", () => {
   });
 
   describe("map tokens and the expiry cap", () => {
-    it("round-trips a map claim, with an empty role", async () => {
+    it("round-trips a map claim, with no teams", async () => {
       const service = createTileTokenService({ secret: SECRET, ttlSeconds: 300, now: clock().now });
-      const mapClaims = { sub: "key:k1", role: "", admin: false, map: "map-1" };
+      const mapClaims = { sub: "key:k1", teams: [], admin: false, map: "map-1" };
       const issued = await service.issue(mapClaims);
       const result = await service.verify(issued.token);
       expect(result.ok && result.caller.kind === "token" && result.caller.claims).toEqual(
@@ -237,7 +243,15 @@ describe("tile token service", () => {
     it("never issues or accepts an admin map token", async () => {
       const service = createTileTokenService({ secret: SECRET, ttlSeconds: 300, now: clock().now });
       await expect(service.issue({ ...claims, map: "map-1" })).rejects.toThrow();
-      const forged = await rawToken(SECRET, { sub: "s", role: "", admin: true, map: "map-1" });
+      const forged = await rawToken(SECRET, { sub: "s", teams: [], admin: true, map: "map-1" });
+      expect(await service.verify(forged)).toEqual({ ok: false, error: "invalid_token" });
+    });
+
+    it("never issues or accepts a map token with teams", async () => {
+      const service = createTileTokenService({ secret: SECRET, ttlSeconds: 300, now: clock().now });
+      const both = { sub: "s", teams: ["t"], admin: false, map: "map-1" };
+      await expect(service.issue(both)).rejects.toThrow();
+      const forged = await rawToken(SECRET, both);
       expect(await service.verify(forged)).toEqual({ ok: false, error: "invalid_token" });
     });
 
@@ -264,7 +278,8 @@ describe("tile token service", () => {
       kind: "map",
       mapId: "map-1",
       userId: "u1",
-      userRoleId: "role-admin",
+      userRole: "admin",
+      userTeamIds: [],
       userIsAdmin: true,
       userActive: true,
       expiresAt: null,

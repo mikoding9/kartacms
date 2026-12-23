@@ -10,9 +10,9 @@ const ADMIN: CurrentUser = {
   id: "admin-1",
   email: "a@example.test",
   name: "A",
-  roleId: "r1",
-  roleName: "Admin",
+  role: "admin",
   isAdmin: true,
+  teams: [],
 };
 
 const calls: { name: string; args: unknown[] }[] = [];
@@ -133,7 +133,7 @@ describe("API key routes (D-072)", () => {
   });
 
   it("lets a non-admin list, make and revoke only their own personal keys (D-085)", async () => {
-    const viewer = { ...ADMIN, id: "user-2", isAdmin: false };
+    const viewer = { ...ADMIN, id: "user-2", role: "viewer" as const, isAdmin: false };
     expect((await send("/api/api-keys?kind=personal", {}, viewer)).status).toBe(200);
     expect((await post("/api/api-keys", { name: "a" }, viewer)).status).toBe(201);
     expect((await post("/api/api-keys/K/revoke", "", viewer)).status).toBe(200);

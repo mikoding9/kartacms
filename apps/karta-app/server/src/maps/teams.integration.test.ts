@@ -1,5 +1,5 @@
 /**
- * Maps shared with roles (D-133), against PostgreSQL: who may share, what an
+ * Maps shared with teams (D-133, D-165), against PostgreSQL: who may share, what an
  * owner's share is refused, what members see, and what the catalog gives the
  * tile path.
  */
@@ -10,12 +10,12 @@ import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry, type Layer } from "../registry/layers.js";
-import { createRoleService } from "../roles/service.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { addPerson, addTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { layerAccess } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
-import { roleUnreadableLayers } from "./readable.js";
+import { teamUnreadableLayers } from "./readable.js";
 import { createMapService, type MapActor, type MapService } from "./service.js";
 
 const USER_TABLES = `
@@ -28,7 +28,7 @@ const USER_TABLES = `
   grant select on all tables in schema town to karta_app;
 `;
 
-describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
+describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
   let testDb: TestDatabase;
   let db: Db;
   let maps: MapService;
@@ -37,11 +37,10 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
   let pipes: Layer;
   let planning: string;
   let field: string;
-  let adminRole: string;
   let owner: MapActor;
   let member: MapActor;
   let outsider: MapActor;
-  let roleUnreadable: ReturnType<typeof roleUnreadableLayers>;
+  let teamUnreadable: ReturnType<typeof teamUnreadableLayers>;
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
@@ -57,35 +56,29 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
     });
     parks = await registry.registerTable({ schema: "town", table: "parks" });
     pipes = await registry.registerTable({ schema: "town", table: "pipes" });
-    const roles = createRoleService(db);
-    planning = (await roles.create({ name: "Planning" })).id;
-    field = (await roles.create({ name: "Field" })).id;
-    adminRole = (await roles.list()).find((r) => r.isAdmin)?.id ?? "";
+    const planningTeam = await addTeam(testDb, "Planning");
+    const fieldTeam = await addTeam(testDb, "Field");
+    planning = planningTeam.id;
+    field = fieldTeam.id;
     // Planning reads parks where kind = big; Field reads parks whole. Nobody reads pipes.
     await testDb.query(
       "superuser",
-      `insert into karta.permissions (role_id, layer_id, action, row_filter) values
+      `insert into karta.permissions (team_id, layer_id, action, row_filter) values
         ('${planning}', '${parks.id}', 'read', '{"attr":"kind","op":"eq","value":"big"}'),
         ('${field}', '${parks.id}', 'read', null)`,
     );
-    const users = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id) values
-        ('Olga', 'olga@example.test', '${field}'),
-        ('Mia', 'mia@example.test', '${planning}'),
-        ('Otto', 'otto@example.test', '${field}')
-       returning id`,
-    );
-    const [olga = "", mia = "", otto = ""] = users.rows.map((r: { id: string }) => r.id);
-    const actor = (id: string, roleId: string): MapActor => ({
-      id,
+    const actor = async (
+      name: string,
+      teams: { id: string; name: string }[],
+    ): Promise<MapActor> => ({
+      id: (await addPerson(testDb, name, "viewer", teams)).id,
       isAdmin: false,
-      roleId,
+      teamIds: teams.map((t) => t.id),
       unreadable: async () => [],
     });
-    owner = actor(olga, field);
-    member = actor(mia, planning);
-    outsider = actor(otto, field);
+    owner = await actor("Olga", [fieldTeam]);
+    member = await actor("Mia", [planningTeam]);
+    outsider = await actor("Otto", [fieldTeam]);
     maps = createMapService(db);
     cache = new CatalogCache({
       load: () => loadCatalog(db),
@@ -93,7 +86,7 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
       ttlMs: 3_600_000,
     });
     await cache.start();
-    roleUnreadable = roleUnreadableLayers(cache);
+    teamUnreadable = teamUnreadableLayers(cache);
   });
   afterAll(async () => {
     await cache?.stop();
@@ -121,17 +114,17 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
     }
   }
 
-  const tokenFor = (roleId: string): TileCaller => ({
+  const tokenFor = (...teams: string[]): TileCaller => ({
     kind: "token",
-    claims: { sub: "someone", role: roleId, admin: false },
+    claims: { sub: "someone", teams, admin: false },
     expiresAt: new Date(Date.now() + 60_000),
   });
 
-  it("lets an owner share only with a role that reads every layer, and grants nothing", async () => {
+  it("lets an owner share only with a team that reads every layer, and grants nothing", async () => {
     const map = await maps.create({ title: "Parks", layerIds: [parks.id] }, owner.id, owner);
     // Planning reads parks (by its rule), so the owner may share.
-    const shared = await maps.shareWithRole(map.id, planning, {}, roleUnreadable, owner);
-    expect(shared.roles).toEqual([{ id: planning, name: "Planning", grants: false }]);
+    const shared = await maps.shareWithTeam(map.id, planning, {}, teamUnreadable, owner);
+    expect(shared.teams).toEqual([{ id: planning, name: "Planning", grants: false }]);
     // The owner still edits it: their share grants nothing.
     await maps.update(map.id, { title: "Parks (team)" }, owner);
 
@@ -171,8 +164,8 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
     expect(read(pipes)).toEqual({ read: false });
 
     // Now Planning can't read every layer: the owner can't share with it again.
-    const error = await refused(maps.shareWithRole(map.id, planning, {}, roleUnreadable, owner));
-    expect(error).toMatchObject({ status: 409, code: "role_cannot_read" });
+    const error = await refused(maps.shareWithTeam(map.id, planning, {}, teamUnreadable, owner));
+    expect(error).toMatchObject({ status: 409, code: "team_cannot_read" });
     expect(error.details).toEqual({ layers: [{ id: pipes.id, title: pipes.title }] });
   });
 
@@ -182,31 +175,31 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
       owner.id,
       owner,
     );
-    // The Share dialog's list: every non-admin role, what it can't read, whether shared.
+    // The Share dialog's list: every team, what it can't read, whether shared.
     const ours = (list: { id: string }[]) =>
       list.filter((r) => r.id === field || r.id === planning);
-    const choices = ours(await maps.roleChoices(map.id, roleUnreadable, owner));
+    const choices = ours(await maps.teamChoices(map.id, teamUnreadable, owner));
     const pipesRef = { id: pipes.id, title: pipes.title };
     expect(choices).toEqual([
       { id: field, name: "Field", shared: null, unreadable: [pipesRef] },
       { id: planning, name: "Planning", shared: null, unreadable: [pipesRef] },
     ]);
-    expect(await refused(maps.roleChoices(map.id, roleUnreadable, member))).toMatchObject({
+    expect(await refused(maps.teamChoices(map.id, teamUnreadable, member))).toMatchObject({
       status: 404,
     });
 
-    const asked = await refused(maps.shareWithRole(map.id, planning, {}, roleUnreadable));
+    const asked = await refused(maps.shareWithTeam(map.id, planning, {}, teamUnreadable));
     expect(asked).toMatchObject({ status: 409, code: "share_grants_layers" });
     expect(asked.details).toEqual({ layers: [{ id: pipes.id, title: pipes.title }] });
 
-    const shared = await maps.shareWithRole(
+    const shared = await maps.shareWithTeam(
       map.id,
       planning,
       { grantLayers: true },
-      roleUnreadable,
+      teamUnreadable,
     );
-    expect(shared.roles).toEqual([{ id: planning, name: "Planning", grants: true }]);
-    const after = await maps.roleChoices(map.id, roleUnreadable);
+    expect(shared.teams).toEqual([{ id: planning, name: "Planning", grants: true }]);
+    const after = await maps.teamChoices(map.id, teamUnreadable);
     expect(ours(after).map((r) => (r as (typeof after)[number]).shared)).toEqual([
       null,
       { grants: true },
@@ -214,16 +207,16 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
 
     const cached = await eventually(
       async () => (await cache.current()).mapsById.get(map.id),
-      (m) => m?.roles.get(planning) === true,
+      (m) => m?.teams.get(planning) === true,
     );
     if (!cached) throw new Error("not cached");
     const snapshot = await cache.current();
-    const read = (layer: Layer, role = planning) =>
-      layerAccess(tokenFor(role), snapshot.layersById.get(layer.id) as never, cached, snapshot);
+    const read = (layer: Layer, team = planning) =>
+      layerAccess(tokenFor(team), snapshot.layersById.get(layer.id) as never, cached, snapshot);
     // Pipes whole through the map; parks still by Planning's own rule.
     expect(read(pipes)).toEqual({ read: true, rowFilter: null });
     expect(read(parks)).toMatchObject({ read: true, rowFilter: { attr: "kind" } });
-    // Not without the map, and not for another role.
+    // Not without the map, and not for another team.
     expect(
       layerAccess(
         tokenFor(planning),
@@ -240,17 +233,17 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
       code: "admin_required",
     });
     // Narrowing is always allowed: the owner can stop the share.
-    const unshared = await maps.unshareRole(map.id, planning, owner);
-    expect(unshared.roles).toEqual([]);
+    const unshared = await maps.unshareTeam(map.id, planning, owner);
+    expect(unshared.teams).toEqual([]);
     await maps.update(map.id, { title: "Mine again" }, owner);
   });
 
-  it("shows members the maps shared with their role, read-only, and nobody else", async () => {
+  it("shows members the maps shared with their team, read-only, and nobody else", async () => {
     const map = await maps.create({ title: "Team map", layerIds: [parks.id] }, owner.id, owner);
     expect((await maps.list(member)).some((m) => m.id === map.id)).toBe(false);
     expect(await refused(maps.get(map.id, member))).toMatchObject({ status: 404 });
 
-    await maps.shareWithRole(map.id, planning, {}, roleUnreadable, owner);
+    await maps.shareWithTeam(map.id, planning, {}, teamUnreadable, owner);
     expect((await maps.list(member)).some((m) => m.id === map.id)).toBe(true);
     expect((await maps.get(map.id, member)).title).toBe("Team map");
     // Readable, so 403 rather than 404 when they try to change it or share it on.
@@ -258,31 +251,57 @@ describe.skipIf(!adminUrl)("maps shared with roles (integration)", () => {
       status: 403,
     });
     expect(
-      await refused(maps.shareWithRole(map.id, field, {}, roleUnreadable, member)),
+      await refused(maps.shareWithTeam(map.id, field, {}, teamUnreadable, member)),
     ).toMatchObject({ status: 403 });
-    expect(await refused(maps.unshareRole(map.id, planning, member))).toMatchObject({
+    expect(await refused(maps.unshareTeam(map.id, planning, member))).toMatchObject({
       status: 403,
     });
-    // A user of another role, not the owner, still doesn't see it.
+    // Someone in another team, not the owner, still doesn't see it.
     expect((await maps.list(outsider)).some((m) => m.id === map.id)).toBe(false);
   });
 
-  it("refuses admin roles and unknown roles, and forgets shares with a deleted role", async () => {
-    const map = await maps.create({ title: "Roles", layerIds: [parks.id] }, owner.id, owner);
-    expect(await refused(maps.shareWithRole(map.id, adminRole, {}, roleUnreadable))).toMatchObject({
-      status: 400,
-      code: "admin_role",
-    });
-    expect(
-      await refused(
-        maps.shareWithRole(map.id, "00000000-0000-4000-8000-000000000000", {}, roleUnreadable),
-      ),
-    ).toMatchObject({ status: 404, code: "role_not_found" });
-    const roles = createRoleService(db);
-    const temp = await roles.create({ name: "Temporary" });
-    await maps.shareWithRole(map.id, temp.id, { grantLayers: true }, roleUnreadable);
-    expect((await maps.get(map.id)).roles).toMatchObject([{ name: "Temporary", grants: true }]);
-    await roles.remove(temp.id);
-    expect((await maps.get(map.id)).roles).toEqual([]);
+  it("refuses an unknown team, and forgets shares with a deleted one", async () => {
+    const map = await maps.create({ title: "Teams", layerIds: [parks.id] }, owner.id, owner);
+    for (const id of ["00000000-0000-4000-8000-000000000000", "nope"]) {
+      expect(await refused(maps.shareWithTeam(map.id, id, {}, teamUnreadable))).toMatchObject({
+        status: 404,
+        code: "team_not_found",
+      });
+    }
+    const temp = await addTeam(testDb, "Temporary");
+    await maps.shareWithTeam(map.id, temp.id, { grantLayers: true }, teamUnreadable);
+    expect((await maps.get(map.id)).teams).toMatchObject([{ name: "Temporary", grants: true }]);
+    await testDb.query("superuser", "delete from karta.teams where id = $1", [temp.id]);
+    expect((await maps.get(map.id)).teams).toEqual([]);
+  });
+
+  it("shows someone in several teams what any of them is given (D-166)", async () => {
+    const both: MapActor = { ...member, teamIds: [field, planning] };
+    const nobody: MapActor = { ...member, teamIds: [] };
+    const map = await maps.create({ title: "One of two", layerIds: [parks.id] }, owner.id, owner);
+    await maps.shareWithTeam(map.id, planning, {}, teamUnreadable, owner);
+    for (const actor of [both, { ...both, teamIds: [planning, field] }]) {
+      expect((await maps.list(actor)).filter((m) => m.id === map.id)).toHaveLength(1);
+      expect((await maps.get(map.id, actor)).id).toBe(map.id);
+    }
+    expect(await refused(maps.get(map.id, nobody))).toMatchObject({ status: 404 });
+    expect((await maps.list(nobody)).some((m) => m.id === map.id)).toBe(false);
+
+    // Through an admin's share with Planning, pipes; parks whole, because Field reads it so.
+    const utilities = await maps.create({ title: "Both", layerIds: [parks.id, pipes.id] }, null);
+    await maps.shareWithTeam(utilities.id, planning, { grantLayers: true }, teamUnreadable);
+    const cached = await eventually(
+      async () => (await cache.current()).mapsById.get(utilities.id),
+      (m) => m?.teams.get(planning) === true,
+    );
+    if (!cached) throw new Error("not cached");
+    const snapshot = await cache.current();
+    for (const caller of [tokenFor(planning, field), tokenFor(field, planning)]) {
+      for (const layer of [parks, pipes]) {
+        expect(
+          layerAccess(caller, snapshot.layersById.get(layer.id) as never, cached, snapshot),
+        ).toEqual({ read: true, rowFilter: null });
+      }
+    }
   });
 });

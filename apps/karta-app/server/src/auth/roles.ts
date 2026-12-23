@@ -29,5 +29,10 @@ export function can(user: { role: UserRole }, ability: Ability): boolean {
   return ABILITIES[user.role].includes(ability);
 }
 
+/** The roles with an ability, for a query: the active admins, say. */
+export function rolesWith(ability: Ability): UserRole[] {
+  return USER_ROLES.filter((role) => can({ role }, ability));
+}
+
 /** Most teams one person can be in: their ids travel in the tile token (D-165). */
 export const MAX_TEAMS_PER_USER = 20;

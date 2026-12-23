@@ -756,9 +756,8 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
   describe("the routes", () => {
     async function api() {
       const user = await one(
-        `insert into karta.users (name, email, role_id)
-         select 'Ada', $1, id from karta.roles where is_admin order by created_at limit 1
-         returning id, role_id, email`,
+        `insert into karta.users (name, email, role) values ('Ada', $1, 'admin')
+         returning id`,
         [`${randomUUID()}@example.test`],
       );
       const routes = new Hono<AuthEnv>();
@@ -769,7 +768,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       );
       routes.route("/", layerRoutes(registry, undefined, undefined, undefined, uploads));
       routes.route("/", uploadRoutes(uploads));
-      const call = asUser(testUser({ id: user.id, roleId: user.role_id }), routes);
+      const call = asUser(testUser({ id: user.id }), routes);
       const events = async () =>
         (await service.list({ actor: [user.id] })).events.map(
           ({ action, entityType, entityId, title, details }) => ({

@@ -169,8 +169,8 @@ const RefreshedColumnsSchema = z
     removedPermissions: z.array(
       z.strictObject({
         id: z.uuid(),
-        roleId: z.uuid(),
-        roleName: z.string(),
+        teamId: z.uuid(),
+        teamName: z.string(),
         action: z.string(),
       }),
     ),
@@ -202,10 +202,10 @@ const noPermissions: PermissionService = {
   put: () => Promise.reject(new ApiError(503, "unavailable", "Permissions are not served here.")),
   remove: () =>
     Promise.reject(new ApiError(503, "unavailable", "Permissions are not served here.")),
-  role: async () => undefined,
+  team: async () => undefined,
   readAccess: async () => new Map(),
   access: async () => new Map(),
-  rolePermissions: async () => ({ permissionsByRole: new Map() }),
+  teamPermissions: async () => ({ permissionsByTeam: new Map() }),
 };
 
 /** The layer, or undefined when there is none; other errors are thrown. */
@@ -246,7 +246,7 @@ export function layerJson<T extends Layer>(
 export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   remote?: ReturnType<typeof remoteJson>;
   build?: RasterBuildJson | null;
-  /** `whole` or `rows` for the caller's role; null for admins, who read all (D-085). */
+  /** `whole` or `rows`, by the caller's teams; null for admins, who read all (D-085). */
   access: LayerUserAccess["read"] | null;
   /** Whether the caller may export the layer (D-099). */
   canExport: boolean;
@@ -362,7 +362,7 @@ export function layerReadGuard(
 /**
  * Routes for the schema registry and layer permissions, under /api. Changes
  * need an admin (the /api guards). A non-admin reads only the layers their
- * role can read (D-085), each with `access`: "whole" or "rows" (null for
+ * teams can read (D-085), each with `access`: "whole" or "rows" (null for
  * admins, who read all), and `canExport`: whether the caller may export it
  * (D-099).
  */
@@ -385,7 +385,7 @@ export function layerRoutes(
     message: `Only admins can ${what}.`,
   });
 
-  // PostGIS tables the app's role can read, with what registration needs to know.
+  // PostGIS tables the app's database role can read, with what registration needs to know.
   routes.get("/sources/postgis", async (c) => c.json({ tables: await registry.listSources() }));
 
   routes.get("/layers", async (c) => {
@@ -597,7 +597,7 @@ export function layerRoutes(
     return c.json(await permissions.forLayer(c.req.param("id")));
   });
 
-  routes.put("/layers/:id/permissions/:roleId", async (c) => {
+  routes.put("/layers/:id/permissions/:teamId", async (c) => {
     if (!c.var.user.isAdmin) return c.json(adminRequired("change permissions"), 403);
     const body = PermissionBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) {
@@ -605,7 +605,7 @@ export function layerRoutes(
     }
     const permission = await permissions.put(
       c.req.param("id"),
-      c.req.param("roleId"),
+      c.req.param("teamId"),
       body.data.rowFilter,
       body.data.export,
       body.data.write,
@@ -613,9 +613,9 @@ export function layerRoutes(
     return c.json({ permission });
   });
 
-  routes.delete("/layers/:id/permissions/:roleId", async (c) => {
+  routes.delete("/layers/:id/permissions/:teamId", async (c) => {
     if (!c.var.user.isAdmin) return c.json(adminRequired("change permissions"), 403);
-    await permissions.remove(c.req.param("id"), c.req.param("roleId"));
+    await permissions.remove(c.req.param("id"), c.req.param("teamId"));
     return c.body(null, 204);
   });
 
@@ -803,12 +803,12 @@ export const LayerSchema = named(
   z.strictObject({
     ...layerShape,
     access: z.enum(["whole", "rows"]).nullable().meta({
-      description: "`whole`, or `rows` when a row rule limits the caller's role; null for admins.",
+      description: "`whole`, or `rows` when row rules limit the caller; null for admins.",
     }),
     canExport: z.boolean(),
     canEdit: z.boolean().meta({
       description:
-        "The caller may edit the layer's features now: an admin, or a role with `write`, and `editBlock` is null (D-125).",
+        "The caller may edit the layer's features now: an admin, or an editor or publisher in a team with `write`, and `editBlock` is null (D-125).",
     }),
     editBlock: z.enum(["not_upload", "no_feature_id", "replace_active"]).nullable().meta({
       description:
@@ -817,14 +817,14 @@ export const LayerSchema = named(
   }),
 );
 
-/** A layer's read permission for a role (`PermissionJson`). */
+/** A layer's read permission for a team (`PermissionJson`). */
 const LayerPermissionSchema = named(
   "LayerPermission",
-  "A role's permission to read a layer, with its row rule and whether the role may also export and edit it.",
+  "A team's permission to read a layer, with its row rule and whether the team may also export and edit it.",
   z.strictObject({
     id: Uuid,
-    roleId: Uuid,
-    roleName: z.string(),
+    teamId: Uuid,
+    teamName: z.string(),
     layerId: Uuid,
     layerSlug: z.string(),
     layerTitle: z.string(),
@@ -835,12 +835,12 @@ const LayerPermissionSchema = named(
     rowFilter: RowRuleJson.nullable().meta({ description: "Null: the whole layer." }),
     export: z.boolean(),
     write: z.boolean().meta({
-      description: "The role may also edit the layer's features, within the same row rule (D-125).",
+      description: "The team may also edit the layer's features, within the same row rule (D-125).",
     }),
     rowFilterText: z.string().nullable().meta({ description: "The rule in plain words." }),
     ruleFits: z.boolean().meta({
       description:
-        "False when the row rule no longer fits the layer's columns (D-132): the role is denied the layer until the rule is fixed or a refresh removes it.",
+        "False when the row rule no longer fits the layer's columns (D-132): the team is denied the layer until the rule is fixed or a refresh removes it.",
     }),
     createdAt: Timestamp,
     updatedAt: Timestamp,
@@ -854,12 +854,12 @@ const layerNotFound = { status: 404, code: "layer_not_found", when: "No such lay
 const rowRulesPresent = {
   status: 409,
   code: "row_rules_present",
-  when: "The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `roles` concerned (D-086).",
+  when: "The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
 } as const;
-const strayRoles = {
+const strayTeams = {
   status: 400,
   code: "invalid_body",
-  when: "`wholeLayerRead` names a role without a row rule on the layer (`roleIds`).",
+  when: "`wholeLayerRead` names a team without a row rule on the layer (`teamIds`).",
 } as const;
 const rasterAlwaysPublished = {
   status: 409,
@@ -917,7 +917,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "List layers",
     description:
-      "An admin sees every layer; any other user only the layers their role can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.",
+      "An admin sees every layer; any other user only the layers their teams can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.",
     auth: "user",
     query: LayerListQuery,
     responses: {
@@ -984,7 +984,7 @@ export const layerDocs: RouteDoc[] = [
     operationId: "getLayer",
     tag: "Layers",
     summary: "Get a layer",
-    description: "A user who is not an admin gets 404 for a layer their role cannot read (D-085).",
+    description: "A user who is not an admin gets 404 for a layer their teams cannot read (D-085).",
     auth: "user",
     params: LAYER_ID,
     responses: {
@@ -1009,7 +1009,7 @@ export const layerDocs: RouteDoc[] = [
       "",
       "- A new zoom range changes tile contents: it bumps the revision.",
       "- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.",
-      "- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).",
+      "- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).",
       "- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.",
       "- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.",
       "- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.",
@@ -1021,7 +1021,7 @@ export const layerDocs: RouteDoc[] = [
     body: UpdateBody,
     responses: { 200: { description: "The changed layer.", schema: LayerBody } },
     errors: [
-      strayRoles,
+      strayTeams,
       { status: 400, code: "invalid_title", when: "The title is empty." },
       {
         status: 400,
@@ -1226,7 +1226,7 @@ export const layerDocs: RouteDoc[] = [
     body: PublishBody,
     responses: { 202: { description: "The build job.", schema: JobAccepted } },
     errors: [
-      strayRoles,
+      strayTeams,
       {
         status: 400,
         code: "invalid_max_zoom",
@@ -1358,7 +1358,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "List a layer's permissions",
     description:
-      "The roles that may read the layer, by role name, and whether a row rule can be added now.",
+      "The teams that may read the layer, by team name, and whether a row rule can be added now.",
     auth: "admin",
     params: LAYER_ID,
     responses: {
@@ -1379,14 +1379,14 @@ export const layerDocs: RouteDoc[] = [
   },
   {
     method: "put",
-    path: "/layers/:id/permissions/:roleId",
+    path: "/layers/:id/permissions/:teamId",
     operationId: "putLayerPermission",
     tag: "Layers",
-    summary: "Let a role read a layer",
+    summary: "Let a team read a layer",
     description:
-      "Gives the role read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
+      "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
     auth: "admin",
-    params: { ...LAYER_ID, roleId: "The role's id." },
+    params: { ...LAYER_ID, teamId: "The team's id." },
     body: PermissionBody,
     responses: {
       200: {
@@ -1406,8 +1406,7 @@ export const layerDocs: RouteDoc[] = [
         when: "`write: true` on a layer that is not from an upload or has no feature id.",
       },
       layerNotFound,
-      { status: 404, code: "role_not_found", when: "No such role." },
-      { status: 409, code: "admin_role", when: "The role is an admin role: it reads every layer." },
+      { status: 404, code: "team_not_found", when: "No such team." },
       {
         status: 409,
         code: "row_rule_not_allowed",
@@ -1417,18 +1416,18 @@ export const layerDocs: RouteDoc[] = [
   },
   {
     method: "delete",
-    path: "/layers/:id/permissions/:roleId",
+    path: "/layers/:id/permissions/:teamId",
     operationId: "deleteLayerPermission",
     tag: "Layers",
-    summary: "Stop a role reading a layer",
+    summary: "Stop a team reading a layer",
     description:
-      "Removes the role's read permission and, with it, its export and write permissions.",
+      "Removes the team's read permission and, with it, its export and write permissions.",
     auth: "admin",
-    params: { ...LAYER_ID, roleId: "The role's id." },
+    params: { ...LAYER_ID, teamId: "The team's id." },
     responses: { 204: { description: "Removed, or there was none." } },
     errors: [
       layerNotFound,
-      { status: 404, code: "role_not_found", when: "The role id is not a UUID." },
+      { status: 404, code: "team_not_found", when: "The team id is not a UUID." },
     ],
   },
 ];

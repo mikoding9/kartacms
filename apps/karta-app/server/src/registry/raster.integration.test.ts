@@ -20,6 +20,7 @@ import { createStyleService } from "../styles/service.js";
 import { unusedService } from "../testing/catalog.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createUploadService } from "../uploads/service.js";
@@ -60,7 +61,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
   let queue: FakeQueue;
   let storage: FakeStorage;
   const users: Record<string, CurrentUser> = {};
-  let viewerRole: string;
+  let readers: TestTeam;
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
@@ -68,31 +69,9 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
       migrationDatabaseUrl: testDb.urlFor("karta_owner"),
       dataSchema: "karta_data",
     });
-    const roles = await testDb.query(
-      "superuser",
-      `select (select id from karta.roles where is_admin order by created_at limit 1) as admin,
-         (select id from karta.roles where name = 'Viewer') as viewer`,
-    );
-    const adminRole: string = roles.rows[0].admin;
-    viewerRole = roles.rows[0].viewer;
-    const inserted = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id) values
-         ('Ada', 'ada@example.test', $1), ('Vic', 'vic@example.test', $2)
-       returning id, name, email`,
-      [adminRole, viewerRole],
-    );
-    for (const row of inserted.rows) {
-      const isAdmin = row.name === "Ada";
-      users[String(row.name).toLowerCase()] = {
-        id: row.id,
-        email: row.email,
-        name: row.name,
-        roleId: isAdmin ? adminRole : viewerRole,
-        roleName: isAdmin ? "Admin" : "Viewer",
-        isAdmin,
-      };
-    }
+    readers = await addTeam(testDb, "Readers");
+    users.ada = await addPerson(testDb, "Ada", "admin");
+    users.vic = await addPerson(testDb, "Vic", "viewer", [readers]);
     db = createDb(testDb.urlFor("karta_app"), "5s");
     queue = fakeQueue();
     storage = fakeStorage();
@@ -118,7 +97,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
         permissions,
         catalog,
         exports: createExportService({
@@ -394,7 +373,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
         "404 layer_not_found",
       );
       const put = (exportAllowed: boolean) =>
-        api("PUT", `/layers/${demId}/permissions/${viewerRole}`, {
+        api("PUT", `/layers/${demId}/permissions/${readers.id}`, {
           rowFilter: null,
           export: exportAllowed,
         });

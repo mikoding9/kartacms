@@ -1,21 +1,25 @@
 /**
  * Sign-in with one OpenID Connect provider (D-137): better-auth's generic
- * OAuth plugin, from the environment, and the role rules better-auth leaves to
- * Karta.
+ * OAuth plugin, from the environment, and the rules on roles and teams (D-167)
+ * that better-auth leaves to Karta.
  *
  * - The provider's claims are read once per sign-in, in `mapProfileToUser`.
- *   What they say about the role is kept for a moment (`SignInClaims`), keyed
- *   by email, and taken by the database hooks of the same sign-in: one to give
- *   a just-in-time user a role, one to re-read a mapped role before the session.
+ *   What they say about the role and the teams is kept for a moment
+ *   (`SignInClaims`), keyed by email, and taken by the database hooks of the same
+ *   sign-in: one to give a just-in-time user a role, one to apply the mapped
+ *   role and teams before the session.
  * - Users created by an admin, and the first admin, are inserted by Karta, not
  *   by better-auth, so the create hook sees only just-in-time users.
  */
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
-import { and, count, eq, ne, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { OidcSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { addTo, removeFrom, teamIdsOf } from "../teams/members.js";
+import { lockUser } from "../users/lock.js";
+import { can, MAX_TEAMS_PER_USER, type UserRole } from "./roles.js";
 
 /** The provider id: the redirect URI is `<app>/api/auth/callback/oidc`. */
 export const OIDC_PROVIDER = "oidc";
@@ -36,24 +40,39 @@ export function claimValues(claims: Record<string, unknown>, path: string): stri
   return [];
 }
 
-/** The role name of the first mapped group the claims hold; undefined when none. */
+/** The role of the first mapped group the claims hold; undefined when none. */
 export function mappedRole(
   claims: Record<string, unknown>,
   mapping: NonNullable<OidcSettings["roleMapping"]>,
-): string | undefined {
+): UserRole | undefined {
   const groups = new Set(claimValues(claims, mapping.claim));
   return mapping.map.find(([group]) => groups.has(group))?.[1];
 }
 
-interface Pending {
-  /** The mapped role name; null: no mapped group; undefined: no mapping configured. */
-  role: string | null | undefined;
+/** The team names of every mapped group the claims hold (D-167), each once. */
+export function mappedTeams(
+  claims: Record<string, unknown>,
+  mapping: NonNullable<OidcSettings["teamMapping"]>,
+): string[] {
+  const groups = new Set(claimValues(claims, mapping.claim));
+  return [...new Set(mapping.map.filter(([group]) => groups.has(group)).map(([, team]) => team))];
+}
+
+/** What the maps make of one sign-in's claims. */
+export interface MappedClaims {
+  /** The mapped role; null: no mapped group; undefined: no role map configured. */
+  role: UserRole | null | undefined;
+  /** The mapped team names; undefined: no team map configured. */
+  teams: string[] | undefined;
+}
+
+interface Pending extends MappedClaims {
   expires: number;
 }
 
 /** What a sign-in's claims said, from `mapProfileToUser` to the hooks of the same sign-in. */
 export interface SignInClaims {
-  set(email: string, role: string | null | undefined): void;
+  set(email: string, mapped: MappedClaims): void;
   /** The entry, left in place (user creation comes before the session). */
   peek(email: string): Pending | undefined;
   /** The entry, removed. */
@@ -72,14 +91,14 @@ export function createSignInClaims(now: () => number = Date.now): SignInClaims {
     return entry;
   };
   return {
-    set(email, role) {
+    set(email, mapped) {
       const key = email.toLowerCase();
       entries.delete(key);
       if (entries.size >= CLAIMS_MAX) {
         const oldest = entries.keys().next().value;
         if (oldest !== undefined) entries.delete(oldest);
       }
-      entries.set(key, { role, expires: now() + CLAIMS_TTL_MS });
+      entries.set(key, { ...mapped, expires: now() + CLAIMS_TTL_MS });
     },
     peek: live,
     take(email) {
@@ -110,10 +129,12 @@ export function oidcPlugin(settings: OidcSettings, claims: SignInClaims) {
           const raw = profile as Record<string, unknown>;
           const email = typeof raw.email === "string" ? raw.email : undefined;
           if (email) {
-            const role = settings.roleMapping
-              ? (mappedRole(raw, settings.roleMapping) ?? null)
-              : undefined;
-            claims.set(email, role);
+            claims.set(email, {
+              role: settings.roleMapping
+                ? (mappedRole(raw, settings.roleMapping) ?? null)
+                : undefined,
+              teams: settings.teamMapping ? mappedTeams(raw, settings.teamMapping) : undefined,
+            });
           }
           const name =
             (typeof raw.name === "string" && raw.name.trim()) ||
@@ -133,109 +154,134 @@ export function oidcPlugin(settings: OidcSettings, claims: SignInClaims) {
 
 type Log = (message: string) => void;
 
-interface RoleRow {
-  id: string;
-  name: string;
-  isAdmin: boolean;
-}
-
-async function roleNamed(db: Db, name: string): Promise<RoleRow | undefined> {
-  const [row] = await db
-    .select({ id: schema.roles.id, name: schema.roles.name, isAdmin: schema.roles.isAdmin })
-    .from(schema.roles)
-    .where(sql`lower(${schema.roles.name}) = lower(${name})`);
-  return row;
-}
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
- * The role a sign-in gives: the mapped one, else the default, which may not be
- * an admin role. Undefined, logged: the sign-in is refused.
+ * The role a sign-in gives: the mapped one, else the default, which is never
+ * admin (checked at start). Undefined, logged: the sign-in is refused.
  */
-async function roleFor(
-  db: Db,
+function roleFor(
   settings: OidcSettings,
   pending: Pending | undefined,
   email: string,
   log: Log,
-): Promise<RoleRow | undefined> {
-  const mapped = pending?.role ?? undefined;
-  const name = mapped ?? settings.defaultRole;
-  if (!name) {
-    log(`single sign-on: ${email} has no mapped group and there is no default role; refused.`);
-    return undefined;
-  }
-  const role = await roleNamed(db, name);
+): UserRole | undefined {
+  const role = pending?.role ?? settings.defaultRole;
   if (!role) {
-    log(`single sign-on: no role is named "${name}"; ${email} refused.`);
-    return undefined;
-  }
-  if (role.isAdmin && mapped === undefined) {
-    log(
-      `single sign-on: the default role "${name}" is an admin role, which it may not be; ${email} refused.`,
-    );
-    return undefined;
+    log(`single sign-on: ${email} has no mapped group and there is no default role; refused.`);
   }
   return role;
 }
 
 /**
- * The database hooks single sign-on needs (D-137); each returns what
+ * Puts the person in the teams their groups map to, and takes them out of the
+ * other teams the map names; teams it does not name are left alone (D-167). A
+ * name without a team is logged and skipped, and so are teams over the limit:
+ * neither refuses the sign-in. Runs with the person's row locked.
+ */
+async function syncTeams(
+  tx: Tx,
+  user: { id: string; email: string },
+  mapping: NonNullable<OidcSettings["teamMapping"]>,
+  mapped: readonly string[],
+  log: Log,
+): Promise<boolean> {
+  const key = (name: string) => name.toLowerCase();
+  const named = new Map(mapping.map.map(([, name]) => [key(name), name]));
+  // Locked, so none can be deleted before the memberships are stored.
+  const teams = await tx
+    .select({ id: schema.teams.id, name: schema.teams.name })
+    .from(schema.teams)
+    .where(
+      inArray(
+        sql`lower(${schema.teams.name})`,
+        [...named.keys()].map((k) => sql`lower(${k})`),
+      ),
+    )
+    .orderBy(asc(schema.teams.name), asc(schema.teams.id))
+    .for("key share");
+  const existing = new Set(teams.map((t) => key(t.name)));
+  for (const [k, name] of named) {
+    if (!existing.has(k)) log(`single sign-on: no team is named "${name}"; the map skips it.`);
+  }
+  const wanted = new Set(mapped.map(key));
+  const current = await teamIdsOf(tx, user.id);
+  const leaves = teams.filter((t) => current.has(t.id) && !wanted.has(key(t.name)));
+  const joins = teams.filter((t) => !current.has(t.id) && wanted.has(key(t.name)));
+  const room = Math.max(0, MAX_TEAMS_PER_USER - (current.size - leaves.length));
+  for (const team of joins.splice(room)) {
+    log(
+      `single sign-on: ${user.email} is in ${MAX_TEAMS_PER_USER} teams already; not added to "${team.name}".`,
+    );
+  }
+  await removeFrom(
+    tx,
+    user.id,
+    leaves.map((t) => t.id),
+  );
+  await addTo(
+    tx,
+    user.id,
+    joins.map((t) => t.id),
+    null,
+  );
+  for (const t of leaves)
+    log(`single sign-on: ${user.email} is no longer in the team "${t.name}".`);
+  for (const t of joins) log(`single sign-on: ${user.email} is now in the team "${t.name}".`);
+  return leaves.length + joins.length > 0;
+}
+
+/**
+ * The database hooks single sign-on needs (D-137, D-167); each returns what
  * better-auth's hooks take: false refuses.
  */
 export function oidcHooks(settings: OidcSettings, claims: SignInClaims, db: Db, log: Log) {
   return {
-    /** A just-in-time user: the mapped role, or the default one. */
+    /** A just-in-time user: the mapped role, or the default one. Teams follow with the session. */
     async beforeUserCreate(user: { email: string } & Record<string, unknown>) {
-      const pending = claims.peek(user.email);
-      const role = await roleFor(db, settings, pending, user.email, log);
+      const role = roleFor(settings, claims.peek(user.email), user.email, log);
       if (!role) return false;
-      return { data: { ...user, roleId: role.id, status: "active" } };
+      return { data: { ...user, role, status: "active" } };
     },
 
     /**
-     * Before the session of a sign-in through the provider: with a mapping,
-     * the role its claims give, the last active admin excepted.
+     * Before the session of a sign-in through the provider: the role its claims
+     * give, with a role map, the last active admin excepted; and the teams they
+     * give, with a team map.
      */
     async beforeSession(userId: string): Promise<boolean> {
-      const [user] = await db
-        .select({
-          email: schema.users.email,
-          roleId: schema.users.roleId,
-          isAdmin: schema.roles.isAdmin,
-        })
+      const [found] = await db
+        .select({ email: schema.users.email })
         .from(schema.users)
-        .innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
         .where(eq(schema.users.id, userId));
-      if (!user) return false;
-      const pending = claims.take(user.email);
-      // A password sign-in, or no mapping: roles stay as set in Karta.
-      if (!pending || !settings.roleMapping) return true;
-      const role = await roleFor(db, settings, pending, user.email, log);
-      if (!role) return false;
-      if (role.id === user.roleId) return true;
+      if (!found) return false;
+      const pending = claims.take(found.email);
+      // A password sign-in, or no map: roles and teams stay as set in Karta.
+      if (!pending || !(settings.roleMapping || settings.teamMapping)) return true;
       return db.transaction(async (tx) => {
-        if (user.isAdmin && !role.isAdmin) {
-          const [others] = await tx
-            .select({ n: count() })
-            .from(schema.users)
-            .innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
-            .where(
-              and(
-                eq(schema.roles.isAdmin, true),
-                eq(schema.users.status, "active"),
-                ne(schema.users.id, userId),
-              ),
-            );
-          if ((others?.n ?? 0) === 0) {
+        const locked = await lockUser(tx, userId);
+        if (!locked) return false;
+        const { target: user, otherAdmins } = locked;
+        let changed = false;
+        if (settings.roleMapping) {
+          const role = roleFor(settings, pending, user.email, log);
+          if (!role) return false;
+          const leavesAdmin = can(user, "administer") && !can({ role }, "administer");
+          if (leavesAdmin && otherAdmins === 0) {
             log(
-              `single sign-on: ${user.email} maps to "${role.name}", but is the last active admin; the role is kept.`,
+              `single sign-on: ${user.email} maps to "${role}", but is the last active admin; the role is kept.`,
             );
-            return true;
+          } else if (role !== user.role) {
+            await tx.update(schema.users).set({ role }).where(eq(schema.users.id, userId));
+            log(`single sign-on: ${user.email} now has the role "${role}" from the provider.`);
+            changed = true;
           }
         }
-        await tx.update(schema.users).set({ roleId: role.id }).where(eq(schema.users.id, userId));
-        await notifyCatalog(tx, { entity: "user", id: userId, action: "update" });
-        log(`single sign-on: ${user.email} now has the role "${role.name}" from the provider.`);
+        if (settings.teamMapping) {
+          const moved = await syncTeams(tx, user, settings.teamMapping, pending.teams ?? [], log);
+          changed ||= moved;
+        }
+        if (changed) await notifyCatalog(tx, { entity: "user", id: userId, action: "update" });
         return true;
       });
     },

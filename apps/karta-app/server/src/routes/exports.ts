@@ -213,7 +213,7 @@ const exportNotFound = {
 const notAllowed = {
   status: 403,
   code: "export_not_allowed",
-  when: "The caller's role may read the layer but not export it (D-099).",
+  when: "The caller reads the layer, but no team of theirs may export it (D-099).",
 } as const;
 const redirect = (what: string) => ({
   302: {
@@ -288,7 +288,7 @@ export const exportDocs: RouteDoc[] = [
     description: [
       "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.",
       "",
-      "- Any signed-in user may export a public layer; otherwise their role needs the export permission.",
+      "- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).",
       "- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.",
       `- At most ${MAX_UNFINISHED_EXPORTS} of a user's exports may be unfinished at once.`,
       "- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
@@ -428,7 +428,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Download an export",
     description:
-      "Checks again that the caller may export the layer: a role that lost the permission cannot download (D-100). The caller's row rule on the layer must also be the one the export was made under, unless the caller is an admin (D-113).",
+      "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). The caller's row rule on the layer must also be the one the export was made under, unless the caller is an admin (D-113).",
     auth: "user",
     params: EXPORT_ID,
     responses: redirect("the file, named as `filename`"),

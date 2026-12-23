@@ -61,7 +61,7 @@ const TITLES = {
   map: { table: schema.maps, id: schema.maps.id, title: schema.maps.title },
   style: { table: schema.styles, id: schema.styles.id, title: schema.styles.name },
   user: { table: schema.users, id: schema.users.id, title: schema.users.email },
-  role: { table: schema.roles, id: schema.roles.id, title: schema.roles.name },
+  team: { table: schema.teams, id: schema.teams.id, title: schema.teams.name },
   api_key: { table: schema.apiKeys, id: schema.apiKeys.id, title: schema.apiKeys.name },
   basemap: { table: schema.basemaps, id: schema.basemaps.id, title: schema.basemaps.name },
   sprite_set: { table: schema.spriteSets, id: schema.spriteSets.id, title: schema.spriteSets.name },

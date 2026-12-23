@@ -18,6 +18,7 @@ import { apiRoutes } from "../routes/api.js";
 import { unusedService } from "../testing/catalog.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createUploadService } from "./service.js";
@@ -132,27 +133,8 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
       migrationDatabaseUrl: testDb.urlFor("karta_owner"),
       dataSchema: "karta_data",
     });
-    const roles = await sql(
-      `select (select id from karta.roles where is_admin order by created_at limit 1) as admin,
-         (select id from karta.roles where name = 'Viewer') as viewer`,
-    );
-    const inserted = await sql(
-      `insert into karta.users (name, email, role_id) values
-         ('Ada', 'ada@example.test', $1), ('Vic', 'vic@example.test', $2)
-       returning id, name, email, role_id`,
-      [roles.rows[0].admin, roles.rows[0].viewer],
-    );
-    for (const row of inserted.rows) {
-      const isAdmin = row.name === "Ada";
-      users[String(row.name).toLowerCase()] = {
-        id: row.id,
-        email: row.email,
-        name: row.name,
-        roleId: row.role_id,
-        roleName: isAdmin ? "Admin" : "Viewer",
-        isAdmin,
-      };
-    }
+    users.ada = await addPerson(testDb, "Ada", "admin");
+    users.vic = await addPerson(testDb, "Vic", "viewer");
     db = createDb(testDb.urlFor("karta_app"), "5s");
     queue = fakeQueue();
     storage = fakeStorage();
@@ -176,7 +158,7 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
       }),
     );
 

@@ -10,16 +10,22 @@
  *    column's SRID, family and dimensions; `ST_IsValid`), so PostGIS's
  *    refusals are told apart from the values'.
  * 3. One DML statement on the table: identifiers quoted, values bound and
- *    coerced by PostgreSQL through `jsonb_populate_record`, the etag and the
- *    row rule in its WHERE, the rule on the new row in its RETURNING.
+ *    coerced by PostgreSQL through `jsonb_populate_record`, the etag and both
+ *    row rules in its WHERE, the write rule on the new row in its RETURNING.
  * 4. The edit log row, the revision bump and the catalog NOTIFY.
+ *
+ * Two rules, each the union of the teams' (D-166): the read rule says which
+ * rows exist for the caller, the write rule which of those they may edit. A
+ * row outside the read rule is answered exactly as one that is gone.
+ *
  * After commit, a cached layer's purge or a published layer's rebuild is
  * enqueued (D-126).
  */
 import type { RowRule } from "@karta/job-types/row-rule";
-import { and, desc, eq, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
-import { type CachedLayer, permissionsByRole } from "../catalog/cache.js";
+import { can } from "../auth/roles.js";
+import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -33,7 +39,7 @@ import {
   recordBuild,
   recordPurge,
 } from "../registry/layers.js";
-import { roleAccess } from "../tiles/access.js";
+import { teamsAccess } from "../tiles/access.js";
 import {
   checkGeoJson,
   checkProperties,
@@ -44,6 +50,8 @@ import {
 } from "./edit-input.js";
 import { EDIT_BLOCK_MESSAGES, structuralEditBlock } from "./editable.js";
 import {
+  type EditScope,
+  editableSql,
   type FeatureIdKind,
   featureIdInfo,
   geometrySql,
@@ -64,6 +72,8 @@ export interface Item {
   properties: Record<string, unknown>;
   geometry: Geometry | null;
   etag: string;
+  /** The caller may edit it (D-166). */
+  editable: boolean;
 }
 
 /** A GeoJSON Feature in WGS84, as the edit log keeps it (D-128). */
@@ -91,11 +101,28 @@ export interface EditInput {
   geometry?: unknown;
 }
 
-export type EditUser = Pick<CurrentUser, "id" | "roleId" | "isAdmin">;
+export type EditUser = Pick<CurrentUser, "id" | "role" | "isAdmin" | "teams">;
 
 export interface FeatureEditService {
-  /** One item under the rule; undefined when absent, outside it, or the id cannot be one. */
-  item(layer: CachedLayer, rowFilter: RowRule | null, fid: string): Promise<Item | undefined>;
+  /**
+   * One item under the read rule, `editable` as `scope` says; undefined when
+   * absent, outside the rule, or the id cannot be one.
+   */
+  item(
+    layer: CachedLayer,
+    rowFilter: RowRule | null,
+    fid: string,
+    scope: EditScope,
+  ): Promise<Item | undefined>;
+  /**
+   * Which of the layer's rows the caller may edit, from the catalog: for
+   * `editable` on what they read. Each write checks again, from the database.
+   */
+  scope(
+    user: EditUser,
+    layer: CachedLayer,
+    catalog: Pick<CatalogSnapshot, "permissionsByTeam">,
+  ): EditScope;
   insert(
     user: EditUser,
     layerId: string,
@@ -137,31 +164,38 @@ interface WriteTarget {
   src: Source;
   table: SQL;
   id: { column: string; kind: FeatureIdKind };
-  /** The role's read rule; null for the whole layer (admins). */
-  rule: RowRule | null;
+  /** Which rows the caller reads; null for the whole layer (admins). */
+  readRule: RowRule | null;
+  /** Which rows the caller may edit; null for all they read. */
+  writeRule: RowRule | null;
 }
 
-/** The item JSON of the row `t`: id, properties, WGS84 geometry, etag. */
-function itemSql(target: {
-  layer: Pick<CachedLayer, "attributes" | "geometryColumn">;
-  src: Source;
-  id: { column: string };
-}): SQL {
+/** The item JSON of the row `t`: id, properties, WGS84 geometry, etag, editable. */
+function itemSql(
+  target: { layer: RuleLayer; src: Source; id: { column: string } },
+  scope: EditScope,
+): SQL {
   return sql`json_build_object(
     'id', t.${sql.identifier(target.id.column)},
     'properties', ${propertiesSql(target.layer)},
     'geometry', ${geometrySql(target.src, { srid: 4326, latLon: false })},
-    'etag', ${ROW_ETAG})`;
+    'etag', ${ROW_ETAG},
+    'editable', ${editableSql(scope, target.layer)})`;
 }
 
-/** The rule as a condition on `t`; `true` without one. */
-function ruleSql(target: { layer: RuleLayer; rule: RowRule | null }): SQL {
-  return target.rule ? sql`(${compileRowRule(target.rule, target.layer)})` : sql`true`;
+/** A rule as a condition on `t`; `true` without one. */
+function ruleSql(rule: RowRule | null, layer: RuleLayer): SQL {
+  return rule ? sql`(${compileRowRule(rule, layer)})` : sql`true`;
 }
 
-/** The rule on the new row, for RETURNING: null counts as outside. */
-function inScopeSql(target: { layer: RuleLayer; rule: RowRule | null }): SQL {
-  return target.rule ? sql`coalesce(${ruleSql(target)}, false)` : sql`true`;
+/** Whether the caller may edit the row `t`: within both rules. */
+function mayEditSql(t: Pick<WriteTarget, "layer" | "readRule" | "writeRule">): SQL {
+  return sql`(${ruleSql(t.readRule, t.layer)} and ${ruleSql(t.writeRule, t.layer)})`;
+}
+
+/** The same for the new row, in RETURNING: null counts as outside. */
+function inScopeSql(t: Pick<WriteTarget, "layer" | "readRule" | "writeRule">): SQL {
+  return sql`coalesce(${mayEditSql(t)}, false)`;
 }
 
 function feature(item: Item): LoggedFeature {
@@ -219,37 +253,42 @@ export function createFeatureEditService(
           .for("no key update")
       : [];
     if (!layer) throw layerNotFound(layerId);
-    let rule: RowRule | null = null;
+    let readRule: RowRule | null = null;
+    let writeRule: RowRule | null = null;
     if (!user.isAdmin) {
       // From the database, not the catalog cache: a change applies at once.
-      const rows = UUID.test(user.roleId)
-        ? await tx
-            .select({
-              id: schema.permissions.id,
-              roleId: schema.permissions.roleId,
-              layerId: schema.permissions.layerId,
-              rowFilter: schema.permissions.rowFilter,
-              action: schema.permissions.action,
-            })
-            .from(schema.permissions)
-            .where(
-              and(
-                eq(schema.permissions.roleId, user.roleId),
-                eq(schema.permissions.layerId, layer.id),
-              ),
-            )
-        : [];
+      const teamIds = user.teams.map((t) => t.id);
+      const rows =
+        teamIds.length > 0
+          ? await tx
+              .select({
+                id: schema.permissions.id,
+                teamId: schema.permissions.teamId,
+                layerId: schema.permissions.layerId,
+                rowFilter: schema.permissions.rowFilter,
+                action: schema.permissions.action,
+              })
+              .from(schema.permissions)
+              .where(
+                and(
+                  inArray(schema.permissions.teamId, teamIds),
+                  eq(schema.permissions.layerId, layer.id),
+                ),
+              )
+          : [];
       const catalog = {
-        permissionsByRole: permissionsByRole(rows, new Map([[layer.id, layer]]), log),
+        permissionsByTeam: permissionsByTeam(rows, new Map([[layer.id, layer]]), log),
       };
-      const access = roleAccess(user.roleId, layer, catalog);
+      const read = teamsAccess(teamIds, layer, catalog, "read");
       // Unknown and unreadable look the same (D-085).
-      if (!access.read && layer.visibility !== "public") throw layerNotFound(layerId);
-      const permission = catalog.permissionsByRole.get(user.roleId)?.get(layer.id);
-      if (!access.read || !permission?.write) {
+      if (!read.read && layer.visibility !== "public") throw layerNotFound(layerId);
+      const write = teamsAccess(teamIds, layer, catalog, "write");
+      if (!can(user, "edit_features") || !write.read) {
         throw new ApiError(403, "write_required", "You do not have permission to edit this layer.");
       }
-      rule = access.rowFilter;
+      // A public layer is read whole by everyone (D-083).
+      readRule = read.read && layer.visibility !== "public" ? read.rowFilter : null;
+      writeRule = write.rowFilter;
     }
     const block = structuralEditBlock(layer, options.dataSchema);
     if (block) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES[block]);
@@ -259,7 +298,7 @@ export function createFeatureEditService(
     const id = featureIdInfo(layer);
     if (!id) throw new ApiError(409, "not_editable", EDIT_BLOCK_MESSAGES.no_feature_id);
     const src = source(layer);
-    return { layer, src, table: src.table, id, rule };
+    return { layer, src, table: src.table, id, readRule, writeRule };
   }
 
   /** The geometry as bound SQL for the column: hex EWKB, or null. Throws invalid_geometry. */
@@ -377,14 +416,20 @@ export function createFeatureEditService(
     throw e;
   }
 
-  /** The current row under the rule, for a 412's `current`; null when gone or outside it. */
-  async function current(tx: Tx, t: WriteTarget, key: string): Promise<Item | null> {
-    const result = await tx.execute<{ item: unknown }>(sql`
-      select ${itemSql(t)} as item from ${t.table} t
-      where t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)} and ${ruleSql(t)}
+  /**
+   * Why a change found no row to make. A row the caller doesn't read is
+   * answered as one that is gone, so the two can't be told apart; one they
+   * read but may not edit is 403; any other changed since its etag was read.
+   */
+  async function noMatch(tx: Tx, t: WriteTarget, key: string): Promise<ApiError> {
+    const result = await tx.execute<{ item: unknown; in_scope: boolean }>(sql`
+      select ${itemSql(t, true)} as item, ${inScopeSql(t)} as in_scope from ${t.table} t
+      where t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}
+        and ${ruleSql(t.readRule, t.layer)}
     `);
     const row = result.rows[0];
-    return row ? parseItem(row.item) : null;
+    if (!row) return conflict(null);
+    return row.in_scope ? conflict(parseItem(row.item)) : notEditable();
   }
 
   const conflict = (item: Item | null) =>
@@ -393,7 +438,10 @@ export function createFeatureEditService(
     });
 
   const outOfScope = () =>
-    new ApiError(403, "out_of_scope", "The new values are outside the rows your role may edit.");
+    new ApiError(403, "out_of_scope", "The new values are outside the rows you may edit.");
+
+  const notEditable = () =>
+    new ApiError(403, "row_not_editable", "You can read this feature but not edit it.");
 
   /**
    * Logs the edit, bumps the revision with the NOTIFY (D-126, D-128), and
@@ -464,16 +512,29 @@ export function createFeatureEditService(
     new ApiError(428, "etag_required", "Send the feature's etag in If-Match.");
 
   return {
-    async item(layer, rowFilter, fid) {
+    scope(user, layer, catalog) {
+      if (structuralEditBlock(layer, options.dataSchema) || !featureIdInfo(layer)) return false;
+      if (user.isAdmin) return true;
+      if (!can(user, "edit_features")) return false;
+      const write = teamsAccess(
+        user.teams.map((t) => t.id),
+        layer,
+        catalog,
+        "write",
+      );
+      return write.read && (write.rowFilter ?? true);
+    },
+
+    async item(layer, rowFilter, fid, scope) {
       const id = featureIdInfo(layer);
       if (!id) return undefined;
       const key = parseKey(id.kind, fid);
       if (key === undefined) return undefined;
       const src = source(layer);
-      const t = { layer, src, id, rule: rowFilter };
       const result = await db.execute<{ item: unknown }>(sql`
-        select ${itemSql(t)} as item from ${src.table} t
-        where t.${sql.identifier(id.column)} = ${keyParam(id.kind, key)} and ${ruleSql(t)}
+        select ${itemSql({ layer, src, id }, scope)} as item from ${src.table} t
+        where t.${sql.identifier(id.column)} = ${keyParam(id.kind, key)}
+          and ${ruleSql(rowFilter, layer)}
         limit 1
       `);
       const row = result.rows[0];
@@ -497,7 +558,7 @@ export function createFeatureEditService(
             sp.execute<{ item: unknown; in_scope: boolean }>(sql`
               insert into ${t.table} as t (${sql.join(columns, sql`, `)})
               select ${sql.join(values, sql`, `)} from ${record(t, properties)} as r
-              returning ${itemSql(t)} as item, ${inScopeSql(t)} as in_scope
+              returning ${itemSql(t, true)} as item, ${inScopeSql(t)} as in_scope
             `),
           );
           row = result.rows[0];
@@ -535,23 +596,23 @@ export function createFeatureEditService(
           throw new ApiError(400, "invalid_body", "Send properties, a geometry, or both.");
         }
         const where = sql`t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}
-          and ${ROW_ETAG} = ${etag}::text and ${ruleSql(t)}`;
+          and ${ROW_ETAG} = ${etag}::text and ${mayEditSql(t)}`;
         let row: { before: unknown; item: unknown; in_scope: boolean } | undefined;
         try {
           const result = await tx.transaction((sp) =>
             sp.execute<{ before: unknown; item: unknown; in_scope: boolean }>(sql`
-              with prior as (select ${itemSql(t)} as before from ${t.table} t where ${where})
+              with prior as (select ${itemSql(t, true)} as before from ${t.table} t where ${where})
               update ${t.table} as t set ${sql.join(sets, sql`, `)}
               from prior, ${record(t, properties)} as r
               where ${where}
-              returning prior.before as before, ${itemSql(t)} as item, ${inScopeSql(t)} as in_scope
+              returning prior.before as before, ${itemSql(t, true)} as item, ${inScopeSql(t)} as in_scope
             `),
           );
           row = result.rows[0];
         } catch (e) {
           return refusal(e, t, properties);
         }
-        if (!row) throw conflict(await current(tx, t, key));
+        if (!row) throw await noMatch(tx, t, key);
         if (!row.in_scope) throw outOfScope();
         const item = parseItem(row.item);
         const done = await finish(tx, t, user, {
@@ -572,11 +633,11 @@ export function createFeatureEditService(
         const result = await tx.execute<{ item: unknown }>(sql`
           delete from ${t.table} as t
           where t.${sql.identifier(t.id.column)} = ${keyParam(t.id.kind, key)}
-            and ${ROW_ETAG} = ${etag}::text and ${ruleSql(t)}
-          returning ${itemSql(t)} as item
+            and ${ROW_ETAG} = ${etag}::text and ${mayEditSql(t)}
+          returning ${itemSql(t, true)} as item
         `);
         const row = result.rows[0];
-        if (!row) throw conflict(await current(tx, t, key));
+        if (!row) throw await noMatch(tx, t, key);
         const before = parseItem(row.item);
         return finish(tx, t, user, {
           featureId: before.id,

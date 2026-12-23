@@ -7,7 +7,7 @@ import { CRS84, type ParsedCrs, parseCrs } from "../data/crs.js";
 import { decodeCursor } from "../data/cursor.js";
 import { parseIfMatch } from "../data/edit-input.js";
 import { containsRule, equalityRule, ParamError } from "../data/params.js";
-import { type FeatureQuery, featureIdOf } from "../data/query.js";
+import { type EditScope, type FeatureQuery, featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import { parseSort } from "../data/sort.js";
 import { type FeatureEditService, itemNotFound } from "../data/write.js";
@@ -152,8 +152,8 @@ function parseLimit(text: string | null): number {
 /**
  * The item API (D-090): the rows of a layer for the admin panel's data table,
  * through the same data service as OGC API Features (D-087). Open to any
- * signed-in user who can read the layer; the role's row rule applies, judged
- * as the tile path judges a token for that role.
+ * signed-in user who can read the layer; their teams' row rules apply, judged
+ * as the tile path judges their token. Each row says whether they may edit it.
  */
 export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
@@ -179,22 +179,24 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     return { data: parsed.data, raw: raw as Record<string, unknown> };
   }
 
-  /** The layer and the user's row rule, or undefined when unreadable or without features. */
+  /** The layer, the user's row rule and what they may edit, or undefined when unreadable or without features. */
   async function readable(
     user: CurrentUser,
     id: string,
-  ): Promise<{ layer: CachedLayer; rowFilter: RowRule | null } | undefined> {
+  ): Promise<{ layer: CachedLayer; rowFilter: RowRule | null; editable: EditScope } | undefined> {
     if (!deps.catalog || !deps.data) return undefined;
     const snapshot = await deps.catalog.current();
     const layer = snapshot.layersById.get(id);
     if (!layer || !isFeatureCollection(layer)) return undefined;
     const caller: TileCaller = {
       kind: "token",
-      claims: { sub: user.id, role: user.roleId, admin: user.isAdmin },
+      claims: { sub: user.id, teams: user.teams.map((t) => t.id), admin: user.isAdmin },
       expiresAt: new Date(now().getTime() + 60_000),
     };
     const access = layerAccess(caller, layer, undefined, snapshot);
-    return access.read ? { layer, rowFilter: access.rowFilter } : undefined;
+    if (!access.read) return undefined;
+    const editable = deps.edits?.scope(user, layer, snapshot) ?? false;
+    return { layer, rowFilter: access.rowFilter, editable };
   }
 
   const crs = parseCrs(CRS84);
@@ -243,6 +245,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     const data = deps.data;
     try {
       const q = query(read.layer, read.rowFilter, new URL(c.req.url).searchParams, true);
+      q.editable = read.editable;
       const started = performance.now();
       // The table's own statistics count every row: not for a caller under a row rule (D-113).
       const [page, sorting, estimatedCount] = await Promise.all([
@@ -285,7 +288,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     const fid = c.req.param("fid");
     const read = await readable(c.var.user, id);
     if (!read) return notFound(c, id);
-    const item = await editing().item(read.layer, read.rowFilter, fid);
+    const item = await editing().item(read.layer, read.rowFilter, fid, read.editable);
     if (!item) throw itemNotFound(fid);
     return c.json({ item });
   });
@@ -404,6 +407,11 @@ const notReadable = {
   when: "No such layer, one the caller cannot read, or one without features (a raster or remote layer).",
 } as const;
 
+const Editable = z.boolean().meta({
+  description:
+    "Whether the caller may edit the feature (D-166): false outside the rows their teams with `write` allow, and for every row of a layer they can't edit.",
+});
+
 const ITEM_PARAMS = { id: "The layer's id.", fid: "The feature id." };
 
 /** One feature for editing (`Item`, D-125). */
@@ -416,6 +424,7 @@ const ItemSchema = z.strictObject({
     description: "GeoJSON geometry in WGS84; null when the feature has none.",
   }),
   etag: z.string().meta({ description: "A hash of the whole row, for `If-Match`." }),
+  editable: Editable,
 });
 
 const Saved = z.strictObject({
@@ -456,7 +465,7 @@ const writeErrors: ErrorDoc[] = [
   {
     status: 403,
     code: "write_required",
-    when: "The caller's role does not have the write permission on the layer.",
+    when: "The caller is a viewer, or none of their teams has `write` on the layer.",
   },
   {
     status: 404,
@@ -476,6 +485,11 @@ const writeErrors: ErrorDoc[] = [
 ];
 
 const matchErrors: ErrorDoc[] = [
+  {
+    status: 403,
+    code: "row_not_editable",
+    when: "The caller reads the feature, but it is outside the rows their teams with `write` allow (D-166).",
+  },
   { status: 404, code: "item_not_found", when: "The id cannot be a feature id of this layer." },
   {
     status: 412,
@@ -499,7 +513,7 @@ const valueErrors: ErrorDoc[] = [
   {
     status: 403,
     code: "out_of_scope",
-    when: "The new values are outside the rows the caller's role may edit.",
+    when: "The new values are outside the rows the caller may edit.",
   },
 ];
 
@@ -534,6 +548,7 @@ export const itemDocs: RouteDoc[] = [
                 description:
                   "A hash of the whole row: send it in `If-Match` to change or delete the feature.",
               }),
+              editable: Editable,
             }),
           ),
           next: z.string().nullable().meta({ description: "The cursor of the next page." }),
@@ -627,7 +642,7 @@ export const itemDocs: RouteDoc[] = [
     operationId: "createLayerItem",
     tag: "Items",
     summary: "Add a feature",
-    description: `Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the \`write\` permission (admins always); the new feature must be inside the caller's row rule. ${AFTER_EDIT}`,
+    description: `Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the Editor role or above and a team with \`write\` (admins always); the new feature must be inside the rows those teams allow. ${AFTER_EDIT}`,
     auth: "user",
     internal: true,
     params: { id: "The layer's id." },

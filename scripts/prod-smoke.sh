@@ -49,9 +49,10 @@
 #                         wrong geometry type, add and delete a feature, and read the
 #                         edit history (M20).
 #   SMOKE_ROLES           `true` (default) or `false`: with an upload check, make a
-#                         role and invite a user, set their password through the
+#                         team and invite a user into it, set their password through the
 #                         invite link, check the user reads the private layer only
 #                         with a permission and only the rows a row rule allows,
+#                         that in a second team they read what either team allows,
 #                         that switching to cached is refused until the rules are
 #                         dropped, and that a disabled user is signed out (M8).
 #   SMOKE_REMOTE_HOST     The host name or address under which kartaCMS reaches this
@@ -228,14 +229,14 @@ map_id="" # the map made by the map check
 sprite_set_id="" # the sprite set made by the asset checks
 sprite_set_slug=""
 upload_layers=() # layers made by the upload checks, deleted at the end if still there
-role_id=""        # the role made by the roles check
+team_id=""        # the team made by the roles check
+team2_id=""       # its second team
 export_ids=()     # exports made by the export check
 raster_layers=()  # layers made by the raster check
 remote_layers=()  # layers made by the remote check
 stub_pid=""       # the stub tile server of the remote check
 smtp_pid=""       # the stub SMTP server of the email check
 mail_user_id=""   # the user made by the email check
-mail_role_id=""   # the role made by the email check
 catalogue_before="" # the catalogue setting before the catalogue check, while it is changed
 catalogue_saved=""
 user_id=""        # the user made by the roles check
@@ -293,21 +294,17 @@ cleanup() {
       "$app/api/users/$mail_user_id" || true
     echo "info  cleanup: attempted to delete the email check's user"
   fi
-  if [[ -n "$mail_role_id" ]]; then
-    curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
-      "$app/api/roles/$mail_role_id" || true
-    echo "info  cleanup: attempted to delete the email check's role"
-  fi
   if [[ -n "$user_id" ]]; then
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
       "$app/api/users/$user_id" || true
     echo "info  cleanup: attempted to delete the smoke-test user"
   fi
-  if [[ -n "$role_id" ]]; then
+  for id in "$team_id" "$team2_id"; do
+    [[ -n "$id" ]] || continue
     curl -sS -o /dev/null -X DELETE -b "$jar" -H "Origin: $app" --max-time 20 \
-      "$app/api/roles/$role_id" || true
-    echo "info  cleanup: attempted to delete the smoke-test role"
-  fi
+      "$app/api/teams/$id" || true
+    echo "info  cleanup: attempted to delete a smoke-test team"
+  done
   if [[ "$signed_in" == true ]]; then
     curl -sS -o /dev/null -X POST -b "$jar" -c "$jar" -H "Origin: $app" \
       -H 'Content-Type: application/json' -d '{}' --max-time 20 \
@@ -467,11 +464,11 @@ fi
 
 if [[ "$signed_in" == true ]]; then
   code="$(req GET "$app/api/me" -b "$jar")"
-  is_admin="$(json 'd["user"]["isAdmin"]' || true)"
+  is_admin="$(json '"administer" in d["user"]["abilities"]' || true)"
   if [[ "$code" == 200 && "$is_admin" == true ]]; then
-    ok "auth: /api/me 200 with isAdmin true"
+    ok "auth: /api/me 200 with the ability to administer"
   else
-    fail "auth: /api/me (HTTP $code, isAdmin=${is_admin:-?})"
+    fail "auth: /api/me (HTTP $code, administer=${is_admin:-?})"
   fi
 
   code="$(req POST "$app/api/tile-tokens" -b "$jar" -H 'Origin: http://evil.example' \
@@ -1080,7 +1077,7 @@ PY
 # forgot password answers the same for a known and an unknown address and emails a reset
 # link to the known one only (D-120).
 email_check() {
-  local here dir code role user address link token password body_known body_unknown count
+  local here dir code user address link token password body_known body_unknown count
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   dir="$tmp/mail"
   mkdir -p "$dir"
@@ -1090,16 +1087,8 @@ email_check() {
   sleep 1
 
   address="smoke-mail-$(python3 -I -c 'import secrets; print(secrets.token_hex(3))')@example.test"
-  code="$(req POST "$app/api/roles" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
-    -d "{\"name\":\"smoke-mail-$(date +%s)\"}")"
-  role="$(json 'd["role"]["id"]' || true)"
-  if [[ -z "$role" ]]; then
-    fail "email: create a role ($(why "$code"))"
-    return
-  fi
-  mail_role_id="$role"
   code="$(req POST "$app/api/users" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
-    -d "{\"name\":\"Smoke Mail\",\"email\":\"$address\",\"roleId\":\"$role\"}")"
+    -d "{\"name\":\"Smoke Mail\",\"email\":\"$address\",\"role\":\"viewer\"}")"
   user="$(json 'd["user"]["id"]' || true)"
   mail_user_id="$user"
   if [[ "$code" == 201 && "$(json 'd["delivery"] == {"status": "sent", "to": a[0]}' "$address" || true)" == true ]]; then
@@ -1164,11 +1153,9 @@ email_check() {
 
   code="$(req DELETE "$app/api/users/$user" -b "$jar" -H "Origin: $app")"
   [[ "$code" == 204 ]] && mail_user_id="" || fail "email: delete the smoke user ($(why "$code"))"
-  code="$(req DELETE "$app/api/roles/$role" -b "$jar" -H "Origin: $app")"
-  [[ "$code" == 204 ]] && mail_role_id="" || fail "email: delete the smoke role ($(why "$code"))"
   kill "$smtp_pid" 2>/dev/null || true
   smtp_pid=""
-  ok "email: smoke user, role and stub removed"
+  ok "email: smoke user and stub removed"
 }
 
 # --- Viewer search (M22c) ---------------------------------------------------------------
@@ -2060,7 +2047,7 @@ features_check() {
   fi
 }
 
-# roles_check LAYER_ID SLUG: users, roles, permissions and row rules (M8). The
+# roles_check LAYER_ID SLUG: users, teams, permissions and row rules (M8, M28a). The
 # uploaded features carry n = 0..199; the row rule n < 10 keeps 10 of them.
 # --- Exports (M11) ----------------------------------------------------------------------
 # export_create JAR LAYER JSON: requests an export; prints its id, or nothing.
@@ -2176,19 +2163,19 @@ roles_check() {
   local ujar="$tmp/user-cookies"
   suffix="$(python3 -I -c 'import secrets; print(secrets.token_hex(4))')"
 
-  code="$(req POST "$app/api/roles" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
-    -d "{\"name\":\"smoke-role-$suffix\"}")"
-  role_id="$(json 'd["role"]["id"]' || true)"
-  if [[ "$code" == 201 && -n "$role_id" && "$(json 'd["role"]["isAdmin"]' || true)" == false ]]; then
-    ok "roles: non-admin role created"
+  code="$(req POST "$app/api/teams" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"smoke-team-$suffix\"}")"
+  team_id="$(json 'd["team"]["id"]' || true)"
+  if [[ "$code" == 201 && -n "$team_id" ]]; then
+    ok "teams: team created"
   else
-    fail "roles: create a role ($(why "$code"))"
-    role_id=""
+    fail "teams: create a team ($(why "$code"))"
+    team_id=""
     return
   fi
 
   code="$(req POST "$app/api/users" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
-    -d "{\"name\":\"Smoke User\",\"email\":\"smoke-$suffix@example.test\",\"roleId\":\"$role_id\"}")"
+    -d "{\"name\":\"Smoke User\",\"email\":\"smoke-$suffix@example.test\",\"role\":\"viewer\",\"teamIds\":[\"$team_id\"]}")"
   user_id="$(json 'd["user"]["id"]' || true)"
   link="$(json 'd["link"]["url"]' || true)"
   : >"$body"
@@ -2238,8 +2225,8 @@ roles_check() {
     return
   fi
   code="$(req GET "$app/api/me" -b "$ujar")"
-  if [[ "$code" == 200 && "$(json 'd["user"]["isAdmin"]' || true)" == false ]]; then
-    ok "users: /api/me says the user is not an admin"
+  if [[ "$code" == 200 && "$(json 'd["user"]["role"] == "viewer" and d["user"]["abilities"] == [] and [t["id"] for t in d["user"]["teams"]] == [a[0]]' "$team_id" || true)" == true ]]; then
+    ok "users: /api/me says the user is a viewer in their team"
   else
     fail "users: /api/me as the user ($(why "$code"))"
   fi
@@ -2263,7 +2250,7 @@ roles_check() {
     fail "permissions: admin tile HTTP $code, user tile HTTP ${r%% *} (expected 200 and 404)"
   fi
 
-  # A map shared with the role (D-133): an admin's share lets the role read the
+  # A map shared with the team (D-133): an admin's share lets the team read the
   # private layer through the map (?map=), and only through it.
   local shared_id="" shared_slug="" listed tries
   code="$(req POST "$app/api/maps" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
@@ -2272,22 +2259,22 @@ roles_check() {
     shared_id="$(json 'd["map"]["id"]' || true)"
     shared_slug="$(json 'd["map"]["slug"]' || true)"
   fi
-  code="$(req PUT "$app/api/maps/$shared_id/roles/$role_id" -b "$jar" -H "Origin: $app" \
+  code="$(req PUT "$app/api/maps/$shared_id/teams/$team_id" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{}')"
   if [[ "$code" == 409 && "$(json 'd["error"]' || true)" == share_grants_layers ]]; then
-    ok "map roles: sharing a map whose layer the role can't read asks first (409)"
+    ok "map teams: sharing a map whose layer the team can't read asks first (409)"
   else
-    fail "map roles: share without grantLayers ($(why "$code"), expected 409 share_grants_layers)"
+    fail "map teams: share without grantLayers ($(why "$code"), expected 409 share_grants_layers)"
   fi
-  code="$(req PUT "$app/api/maps/$shared_id/roles/$role_id" -b "$jar" -H "Origin: $app" \
+  code="$(req PUT "$app/api/maps/$shared_id/teams/$team_id" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"grantLayers":true}')"
-  [[ "$code" == 200 ]] || fail "map roles: share with grantLayers ($(why "$code"))"
+  [[ "$code" == 200 ]] || fail "map teams: share with grantLayers ($(why "$code"))"
   code="$(req GET "$app/api/maps" -b "$ujar")"
   listed="$(json "any(m['id'] == a[0] for m in d['maps'])" "$shared_id" || true)"
   if [[ "$code" == 200 && "$listed" == true ]]; then
-    ok "map roles: the user sees the map shared with their role"
+    ok "map teams: the user sees the map shared with their team"
   else
-    fail "map roles: the user's map list (HTTP $code, listed=$listed)"
+    fail "map teams: the user's map list (HTTP $code, listed=$listed)"
   fi
   # The catalog follows NOTIFY: near instant, allow a few seconds.
   for tries in 1 2 3 4 5 6 7 8 9 10; do
@@ -2297,32 +2284,32 @@ roles_check() {
   done
   whole="$(tile_size "$user_token" "$tile")"
   if [[ "${r%% *}" == 200 && "${r#* }" == "$full" && "${whole%% *}" == 404 ]]; then
-    ok "map roles: through the shared map the user reads the layer whole, and not without ?map= (404)"
+    ok "map teams: through the shared map the user reads the layer whole, and not without ?map= (404)"
   else
-    fail "map roles: user tile through the map HTTP ${r%% *} (${r#* } of $full bytes), without it HTTP ${whole%% *}"
+    fail "map teams: user tile through the map HTTP ${r%% *} (${r#* } of $full bytes), without it HTTP ${whole%% *}"
   fi
   code="$(req PATCH "$app/api/maps/$shared_id" -b "$ujar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"title":"Not mine"}')"
   if [[ "$code" == 403 ]]; then
-    ok "map roles: the user opens the shared map read-only (403 on a change)"
+    ok "map teams: the user opens the shared map read-only (403 on a change)"
   else
-    fail "map roles: a member's change answered HTTP $code, expected 403"
+    fail "map teams: a member's change answered HTTP $code, expected 403"
   fi
-  code="$(req DELETE "$app/api/maps/$shared_id/roles/$role_id" -b "$jar" -H "Origin: $app")"
+  code="$(req DELETE "$app/api/maps/$shared_id/teams/$team_id" -b "$jar" -H "Origin: $app")"
   for tries in 1 2 3 4 5 6 7 8 9 10; do
     r="$(tile_size "$user_token" "$tile?map=$shared_slug")"
     [[ "${r%% *}" == 404 ]] && break
     sleep 1
   done
   if [[ "$code" == 200 && "${r%% *}" == 404 ]]; then
-    ok "map roles: after unsharing, the map no longer reads the layer for the user"
+    ok "map teams: after unsharing, the map no longer reads the layer for the user"
   else
-    fail "map roles: unshare (HTTP $code), user tile through the map HTTP ${r%% *}"
+    fail "map teams: unshare (HTTP $code), user tile through the map HTTP ${r%% *}"
   fi
   code="$(req DELETE "$app/api/maps/$shared_id" -b "$jar" -H "Origin: $app")"
-  [[ "$code" == 204 ]] || fail "map roles: delete the shared map ($(why "$code"))"
+  [[ "$code" == 204 ]] || fail "map teams: delete the shared map ($(why "$code"))"
 
-  code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
+  code="$(req PUT "$app/api/layers/$layer/permissions/$team_id" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"rowFilter":null}')"
   read -r r whole <<<"$(tile_size "$user_token" "$tile")"
   if [[ "$code" == 200 && "$r" == 200 && "$whole" == "$full" ]]; then
@@ -2331,7 +2318,7 @@ roles_check() {
     fail "permissions: whole-layer read (PUT HTTP $code, tile HTTP $r, $whole vs $full bytes)"
   fi
 
-  code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
+  code="$(req PUT "$app/api/layers/$layer/permissions/$team_id" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"rowFilter":{"attr":"n","op":"lt","value":10}}')"
   local words
   words="$(json 'd["permission"]["rowFilterText"]' || true)"
@@ -2351,7 +2338,7 @@ roles_check() {
   fi
   if [[ "$smoke_exports" == true ]]; then
     local uexport
-    code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
+    code="$(req PUT "$app/api/layers/$layer/permissions/$team_id" -b "$jar" -H "Origin: $app" \
       -H 'Content-Type: application/json' -d '{"rowFilter":{"attr":"n","op":"lt","value":10},"export":true}')"
     uexport="$(export_create "$ujar" "$layer" '{"format":"geojson"}')"
     [[ -n "$uexport" ]] && export_ids+=("$uexport")
@@ -2381,13 +2368,55 @@ roles_check() {
     fi
     export_ids=()
   fi
+  # A second team with a rule of its own (D-166): the user reads what either allows.
+  local rows union_token="" joined=""
+  code="$(req POST "$app/api/teams" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"name\":\"smoke-team-two-$suffix\"}")"
+  team2_id="$(json 'd["team"]["id"]' || true)"
+  if [[ "$code" == 201 && -n "$team2_id" ]]; then
+    code="$(req PUT "$app/api/layers/$layer/permissions/$team2_id" -b "$jar" -H "Origin: $app" \
+      -H 'Content-Type: application/json' -d '{"rowFilter":{"attr":"n","op":"ge","value":195}}')"
+    joined="$(req PUT "$app/api/teams/$team2_id/members/$user_id" -b "$jar" -H "Origin: $app")"
+    # On /api the change applies at once; a tile token keeps its teams, so take a new one.
+    rows="$(req GET "$app/api/layers/$layer/items/count" -b "$ujar")"
+    rows="$rows $(json 'd["count"]' || true)"
+    if [[ "$code" == 200 && "$joined" == 2* && "$rows" == "200 15" ]]; then
+      ok "teams: in two teams the user reads the union of their row rules (10 + 5 rows)"
+    else
+      fail "teams: the union (rule HTTP $code, member HTTP $joined, count '$rows', expected '200 15')"
+    fi
+    code="$(req POST "$app/api/tile-tokens" -b "$ujar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
+    union_token="$(json 'd["token"]' || true)"
+    : >"$body"
+    # The first team's rule alone, for the size to compare with.
+    read -r r narrowed <<<"$(tile_size "$user_token" "$tile")"
+    read -r code whole <<<"$(tile_size "$union_token" "$tile")"
+    if [[ "$r" == 200 && "$code" == 200 && "$whole" -gt "$narrowed" && "$whole" -lt "$full" ]]; then
+      ok "teams: a new tile token reads both teams' rows ($whole bytes, one team $narrowed, all $full)"
+    else
+      fail "teams: the union's tile HTTP $code with $whole bytes, one team's HTTP $r with $narrowed, all $full"
+    fi
+    unset union_token
+    code="$(req DELETE "$app/api/teams/$team2_id" -b "$jar" -H "Origin: $app")"
+    rows="$(req GET "$app/api/layers/$layer/items/count" -b "$ujar")"
+    rows="$rows $(json 'd["count"]' || true)"
+    if [[ "$code" == 204 && "$rows" == "200 10" ]]; then
+      team2_id=""
+      ok "teams: deleting the second team takes its rows away again"
+    else
+      fail "teams: delete the second team (HTTP $code), count '$rows', expected '200 10'"
+    fi
+  else
+    fail "teams: create a second team ($(why "$code"))"
+  fi
+
   read -r r whole <<<"$(tile_size "$admin_token" "$tile")"
   if [[ "$r" == 200 && "$whole" == "$full" ]]; then
     ok "row rules: the admin still reads the whole layer"
   else
     fail "row rules: admin tile HTTP $r, $whole vs $full bytes"
   fi
-  code="$(req PUT "$app/api/layers/$layer/permissions/$role_id" -b "$jar" -H "Origin: $app" \
+  code="$(req PUT "$app/api/layers/$layer/permissions/$team_id" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"rowFilter":{"attr":"missing","op":"eq","value":1}}')"
   if [[ "$code" == 400 && "$(json 'd["error"]' || true)" == invalid_row_rule ]]; then
     ok "row rules: a rule on an unknown attribute is refused"
@@ -2397,16 +2426,16 @@ roles_check() {
 
   code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"mode":"cached","cacheMaxAgeSeconds":3600}')"
-  if [[ "$code" == 409 && "$(json 'd["error"] == "row_rules_present" and a[0] in [r["id"] for r in d["roles"]]' "$role_id" || true)" == true ]]; then
+  if [[ "$code" == 409 && "$(json 'd["error"] == "row_rules_present" and a[0] in [r["id"] for r in d["teams"]]' "$team_id" || true)" == true ]]; then
     ok "fail closed: switching to cached is refused while the layer has row rules"
   else
     fail "fail closed: switch to cached with rules ($(why "$code"))"
   fi
   code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
-    -d "{\"mode\":\"cached\",\"cacheMaxAgeSeconds\":3600,\"dropRowRules\":true,\"wholeLayerRead\":[\"$role_id\"]}")"
+    -d "{\"mode\":\"cached\",\"cacheMaxAgeSeconds\":3600,\"dropRowRules\":true,\"wholeLayerRead\":[\"$team_id\"]}")"
   local switched=$code
   code="$(req GET "$app/api/layers/$layer/permissions" -b "$jar")"
-  if [[ "$switched" == 200 && "$(json '[p["rowFilter"] for p in d["permissions"] if p["roleId"] == a[0]] == [None] and d["rowRules"]["allowed"] is False' "$role_id" || true)" == true ]]; then
+  if [[ "$switched" == 200 && "$(json '[p["rowFilter"] for p in d["permissions"] if p["teamId"] == a[0]] == [None] and d["rowRules"]["allowed"] is False' "$team_id" || true)" == true ]]; then
     ok "fail closed: with dropRowRules the rule became whole-layer read, and rules are now refused"
   else
     fail "fail closed: switch with dropRowRules (HTTP $switched, permissions HTTP $code)"
@@ -2433,12 +2462,12 @@ roles_check() {
   else
     fail "users: delete ($(why "$code"))"
   fi
-  code="$(req DELETE "$app/api/roles/$role_id" -b "$jar" -H "Origin: $app")"
+  code="$(req DELETE "$app/api/teams/$team_id" -b "$jar" -H "Origin: $app")"
   if [[ "$code" == 204 ]]; then
-    role_id=""
-    ok "roles: smoke-test role deleted, with its permissions"
+    team_id=""
+    ok "teams: smoke-test team deleted, with its permissions"
   else
-    fail "roles: delete ($(why "$code"))"
+    fail "teams: delete ($(why "$code"))"
   fi
 }
 

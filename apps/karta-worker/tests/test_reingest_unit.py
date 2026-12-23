@@ -87,7 +87,7 @@ def test_family_mismatch_message() -> None:
 
 
 def perm(rule: Any, action: str = "read") -> dict[str, Any]:
-    return {"id": uuid.uuid4(), "role_id": uuid.uuid4(), "action": action, "row_filter": rule}
+    return {"id": uuid.uuid4(), "team_id": uuid.uuid4(), "action": action, "row_filter": rule}
 
 
 def test_rule_attributes_walks_groups() -> None:
@@ -115,7 +115,7 @@ def test_check_fit_removed_column_in_a_rule() -> None:
     misfit = vi.check_fit({}, [bad, ok], ATTRS)
     assert misfit
     assert misfit.permissions == [
-        {"id": str(bad["id"]), "role_id": str(bad["role_id"]), "action": "export"}
+        {"id": str(bad["id"]), "team_id": str(bad["team_id"]), "action": "export"}
     ]
     assert misfit.missing == ["district"]
     assert misfit.reset == []
@@ -141,7 +141,7 @@ def test_check_fit_feature_id_and_time() -> None:
 
 def test_misfit_message() -> None:
     misfit = vi.Misfit(
-        permissions=[{"id": "1", "role_id": "r", "action": "read"}] * 2,
+        permissions=[{"id": "1", "team_id": "r", "action": "read"}] * 2,
         missing=["district", "zone"],
         time_attribute="zone",
     )
@@ -150,7 +150,7 @@ def test_misfit_message() -> None:
         '2 row rules no longer fit. The time attribute "zone" is gone. '
         "To go ahead, replace again and allow removing what no longer fits."
     )
-    one = vi.Misfit(permissions=[{"id": "1", "role_id": "r", "action": "read"}], missing=["a"])
+    one = vi.Misfit(permissions=[{"id": "1", "team_id": "r", "action": "read"}], missing=["a"])
     text = vi.misfit_message(one)
     assert 'lacks the column "a"' in text and "1 row rule no longer fits." in text
     fid = vi.misfit_message(vi.Misfit(missing=["code"], feature_id_column="code"))

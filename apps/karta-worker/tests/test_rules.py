@@ -21,6 +21,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from karta_worker.rules import (
     LIMITS,
+    MAX_UNION,
     RuleError,
     RuleLayer,
     attribute_kind,
@@ -214,6 +215,31 @@ def test_compile_rules_joins_with_and() -> None:
     out = compile_rules(rules, LAYER)
     assert out is not None
     assert out.as_string() == '((t."id" = (1)::bigint) and (t."name" is null))'
+
+
+def test_a_union_of_teams_may_exceed_one_rules_limits() -> None:
+    """D-166: the limits are on each team's rule, not on the union."""
+    full = {"all": [{"attr": "id", "op": "eq", "value": i} for i in range(LIMITS["conditions"])]}
+    union = {"any": [full, {"attr": "id", "op": "eq", "value": 7}]}
+    assert rule_problems(union, COLUMNS)  # more than one rule may hold
+    assert text(union) == f'({text(full)} or (t."id" = (7)::bigint))'
+    deep: dict[str, Any] = {"attr": "id", "op": "is_null"}
+    for _ in range(LIMITS["depth"] - 1):
+        deep = {"not": deep}
+    assert text({"any": [deep, full]})
+
+
+def test_a_union_still_checks_every_teams_rule() -> None:
+    full = {"all": [{"attr": "id", "op": "eq", "value": i} for i in range(LIMITS["conditions"])]}
+    over = {"all": [*full["all"], {"attr": "id", "op": "is_null"}]}
+    with pytest.raises(RuleError, match="51 conditions"):
+        compile_rule({"any": [full, over]}, LAYER)
+    with pytest.raises(RuleError, match="secret"):
+        compile_rule({"any": [full, {"attr": "secret", "op": "is_null"}]}, LAYER)
+    with pytest.raises(RuleError, match="conditions"):
+        compile_rule({"any": [full] * (MAX_UNION + 1)}, LAYER)
+    with pytest.raises(RuleError, match="conditions"):
+        compile_rule({"all": [full, full]}, LAYER)  # only a union is exempt
 
 
 # --- The shared fixtures against PostgreSQL -------------------------------------------

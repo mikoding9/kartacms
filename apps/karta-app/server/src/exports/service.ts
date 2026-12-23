@@ -110,7 +110,7 @@ export interface ExportEstimate {
   extraCrs: string[];
 }
 
-type User = Pick<CurrentUser, "id" | "roleId" | "isAdmin">;
+type User = Pick<CurrentUser, "id" | "isAdmin" | "teams">;
 
 export interface ExportService {
   estimate(
@@ -143,7 +143,7 @@ export interface ExportServiceDeps {
   storage: Pick<Storage, "presignGet" | "head">;
   data: Pick<DataService, "estimateRows" | "estimateCount" | "count">;
   catalog: { current(): Promise<Pick<CatalogSnapshot, "layersById">> };
-  permissions: Pick<PermissionService, "rolePermissions">;
+  permissions: Pick<PermissionService, "teamPermissions">;
   settings: {
     ttlHours: number;
     maxFeatures: number;
@@ -164,7 +164,7 @@ const layerNotFound = (id: string) =>
 const exportNotFound = (id: string) =>
   new ApiError(404, "export_not_found", `No export with id ${id}.`);
 const notAllowed = () =>
-  new ApiError(403, "export_not_allowed", "Your role may read this layer but not export it.");
+  new ApiError(403, "export_not_allowed", "You can read this layer but not export it.");
 const rightsChanged = () =>
   new ApiError(
     410,
@@ -221,10 +221,10 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
     const snapshot = await deps.catalog.current();
     const layer = UUID.test(layerId) ? snapshot.layersById.get(layerId) : undefined;
     if (!layer) return { layer: undefined, read: false, access: undefined } as const;
-    const permissions = await deps.permissions.rolePermissions(user, [layer]);
+    const permissions = await deps.permissions.teamPermissions(user, [layer]);
     const caller = {
       kind: "token" as const,
-      claims: { sub: user.id, role: user.roleId, admin: user.isAdmin },
+      claims: { sub: user.id, teams: user.teams.map((t) => t.id), admin: user.isAdmin },
       expiresAt: new Date(8.64e15),
     };
     const read = layerAccess(caller, layer, undefined, {
@@ -366,7 +366,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const layer = snapshot.layersById.get(id);
       return layer ? [layer] : [];
     });
-    const permissions = await deps.permissions.rolePermissions(user, layers);
+    const permissions = await deps.permissions.teamPermissions(user, layers);
     return list.map((r) => {
       const layer = r.layerId ? snapshot.layersById.get(r.layerId) : undefined;
       const status: JobStatus = r.jobStatus ?? "failed";
@@ -640,7 +640,8 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           "Only a raster layer has a Cloud-Optimized GeoTIFF.",
         );
       }
-      if (!access.ok) throw notAllowed();
+      // The file is the whole raster, so nothing less than the whole layer will do.
+      if (!access.ok || access.rule !== null) throw notAllowed();
       return deps.storage.presignGet(build.storageKey, {
         expiresIn: deps.settings.signedUrlTtlSeconds,
         filename: `${layer.slug}.tif`,

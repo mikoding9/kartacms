@@ -1,6 +1,7 @@
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
-import { and, asc, desc, eq, getTableColumns, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, or } from "drizzle-orm";
 import pg from "pg";
+import { can, type UserRole } from "../auth/roles.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { LayerStyleSpec } from "../registry/starting-styles.js";
@@ -116,14 +117,14 @@ export interface CachedMap {
   ownerId: string | null;
   layers: readonly CachedMapLayer[];
   /**
-   * The roles it is shared with (D-133): role id → `grants`, true when an admin
-   * shared it, so the role reads the map's layers it has no permission on.
+   * The teams it is shared with (D-133): team id → `grants`, true when an admin
+   * shared it, so the team reads the map's layers it has no permission on.
    */
-  roles: ReadonlyMap<string, boolean>;
+  teams: ReadonlyMap<string, boolean>;
 }
 
 /**
- * An API key that is not revoked (D-072), with its user's admin flag and status
+ * An API key that is not revoked (D-072), with its user's role, teams and status
  * from the same load, so the tile path resolves keys without a lookup (D-044).
  */
 export interface CachedApiKey {
@@ -133,8 +134,10 @@ export interface CachedApiKey {
   mapId: string | null;
   /** Null once the user is deleted: a personal key then reads nothing. */
   userId: string | null;
-  /** The user's role: a personal key reads as it (D-085). Null once the user is deleted. */
-  userRoleId: string | null;
+  /** The user's role (D-165). Null once the user is deleted. */
+  userRole: UserRole | null;
+  /** The user's teams, sorted: a personal key reads as they do (D-085, D-166). */
+  userTeamIds: readonly string[];
   userIsAdmin: boolean;
   userActive: boolean;
   expiresAt: Date | null;
@@ -143,10 +146,10 @@ export interface CachedApiKey {
 }
 
 /**
- * A role's read permission on a layer (D-083). `rowFilter` is the row rule
+ * A team's read permission on a layer (D-083). `rowFilter` is the row rule
  * (D-084), null for the whole layer, or "invalid" when the stored rule no
  * longer checks against the layer's attributes: that denies (fail closed).
- * `export` is true when the role also has the export permission (D-099), and
+ * `export` is true when the team also has the export permission (D-099), and
  * `write` when it has the write permission (D-125); an export or write row
  * without a read row means nothing, so it is not kept.
  */
@@ -174,8 +177,8 @@ export interface CatalogSnapshot {
   mapsBySlug: ReadonlyMap<string, CachedMap>;
   /** Keys that are not revoked, by the hex SHA-256 of the whole key (D-072). */
   apiKeysByHash: ReadonlyMap<string, CachedApiKey>;
-  /** Read permissions of non-admin roles, with export and write: role id → layer id → permission (D-083, D-099, D-125). */
-  permissionsByRole: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
+  /** Each team's read permissions, with export and write: team id → layer id → permission (D-083, D-099, D-125). */
+  permissionsByTeam: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
   /**
    * The encrypted secret of each proxied remote layer that has one, by layer
    * id (D-093). Only the proxy reads it; nothing serialises it.
@@ -191,14 +194,14 @@ function buildBounds(value: number[] | null): CachedBuild["bounds"] {
 }
 
 /**
- * The permissions by role, each stored rule checked again against its layer's
+ * The permissions by team, each stored rule checked again against its layer's
  * current attributes: a re-ingest may have dropped an attribute a rule tests.
  * Such a rule becomes "invalid", which denies (D-086: fail closed).
  */
-export function permissionsByRole(
+export function permissionsByTeam(
   rows: readonly {
     id: string;
-    roleId: string;
+    teamId: string;
     layerId: string;
     rowFilter: unknown;
     /** Read when absent. */
@@ -207,10 +210,10 @@ export function permissionsByRole(
   layersById: ReadonlyMap<string, Pick<CachedLayer, "attributes">>,
   log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
 ): Map<string, Map<string, CachedPermission>> {
-  const byRole = new Map<string, Map<string, CachedPermission>>();
-  // Export and write rows only mark the read row of the same role and layer (D-099, D-125).
+  const byTeam = new Map<string, Map<string, CachedPermission>>();
+  // Export and write rows only mark the read row of the same team and layer (D-099, D-125).
   const marked = (action: "export" | "write") =>
-    new Set(rows.filter((p) => p.action === action).map((p) => `${p.roleId}/${p.layerId}`));
+    new Set(rows.filter((p) => p.action === action).map((p) => `${p.teamId}/${p.layerId}`));
   const exports = marked("export");
   const writes = marked("write");
   for (const p of rows) {
@@ -234,23 +237,23 @@ export function permissionsByRole(
         rowFilter = "invalid";
         log(
           `Permission ${p.id}: the row rule no longer fits layer ${p.layerId} ` +
-            `(${check.errors[0]?.path || "rule"} ${check.errors[0]?.message ?? ""}); the role reads nothing of it.`,
+            `(${check.errors[0]?.path || "rule"} ${check.errors[0]?.message ?? ""}); the team reads nothing of it.`,
         );
       }
     }
-    const forRole = byRole.get(p.roleId) ?? new Map<string, CachedPermission>();
-    forRole.set(p.layerId, {
+    const forTeam = byTeam.get(p.teamId) ?? new Map<string, CachedPermission>();
+    forTeam.set(p.layerId, {
       id: p.id,
       rowFilter,
-      export: exports.has(`${p.roleId}/${p.layerId}`),
-      write: writes.has(`${p.roleId}/${p.layerId}`),
+      export: exports.has(`${p.teamId}/${p.layerId}`),
+      write: writes.has(`${p.teamId}/${p.layerId}`),
     });
-    byRole.set(p.roleId, forRole);
+    byTeam.set(p.teamId, forTeam);
   }
-  return byRole;
+  return byTeam;
 }
 
-/** Reads the whole catalog. It is small: one row per layer, role and map. */
+/** Reads the whole catalog. It is small: one row per layer, team and map. */
 export async function loadCatalog(
   db: Db,
   log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
@@ -427,23 +430,23 @@ export async function loadCatalog(
     list.push(ml);
     layersOfMap.set(mapId, list);
   }
-  const roleRows = await db
+  const shareRows = await db
     .select({
-      mapId: schema.mapRoles.mapId,
-      roleId: schema.mapRoles.roleId,
-      grants: schema.mapRoles.grants,
+      mapId: schema.mapTeams.mapId,
+      teamId: schema.mapTeams.teamId,
+      grants: schema.mapTeams.grants,
     })
-    .from(schema.mapRoles);
-  const rolesOfMap = new Map<string, Map<string, boolean>>();
-  for (const r of roleRows) {
-    const roles = rolesOfMap.get(r.mapId) ?? new Map<string, boolean>();
-    roles.set(r.roleId, r.grants);
-    rolesOfMap.set(r.mapId, roles);
+    .from(schema.mapTeams);
+  const teamsOfMap = new Map<string, Map<string, boolean>>();
+  for (const share of shareRows) {
+    const teams = teamsOfMap.get(share.mapId) ?? new Map<string, boolean>();
+    teams.set(share.teamId, share.grants);
+    teamsOfMap.set(share.mapId, teams);
   }
   const maps: CachedMap[] = mapRows.map((m) => ({
     ...m,
     layers: layersOfMap.get(m.id) ?? [],
-    roles: rolesOfMap.get(m.id) ?? new Map(),
+    teams: teamsOfMap.get(m.id) ?? new Map(),
   }));
   const keyRows = await db
     .select({
@@ -453,37 +456,62 @@ export async function loadCatalog(
       userId: schema.apiKeys.userId,
       keyHash: schema.apiKeys.keyHash,
       userStatus: schema.users.status,
-      userRoleId: schema.users.roleId,
-      roleIsAdmin: schema.roles.isAdmin,
+      userRole: schema.users.role,
       expiresAt: schema.apiKeys.expiresAt,
       revokedAt: schema.apiKeys.revokedAt,
     })
     .from(schema.apiKeys)
     .leftJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
-    .leftJoin(schema.roles, eq(schema.roles.id, schema.users.roleId))
     .where(isNull(schema.apiKeys.revokedAt));
+  // The teams of everyone with a personal key, in the same load (D-166).
+  const memberRows = await db
+    .select({ userId: schema.teamMembers.userId, teamId: schema.teamMembers.teamId })
+    .from(schema.teamMembers)
+    .where(
+      exists(
+        db
+          .select({ id: schema.apiKeys.id })
+          .from(schema.apiKeys)
+          .where(
+            and(
+              eq(schema.apiKeys.userId, schema.teamMembers.userId),
+              eq(schema.apiKeys.kind, "personal"),
+              isNull(schema.apiKeys.revokedAt),
+            ),
+          ),
+      ),
+    )
+    .orderBy(asc(schema.teamMembers.teamId));
+  const teamsOfUser = new Map<string, string[]>();
+  for (const { userId, teamId } of memberRows) {
+    const teams = teamsOfUser.get(userId) ?? [];
+    teams.push(teamId);
+    teamsOfUser.set(userId, teams);
+  }
   const apiKeysByHash = new Map<string, CachedApiKey>(
-    keyRows.map(({ keyHash, userStatus, roleIsAdmin, ...k }) => [
+    keyRows.map(({ keyHash, userStatus, ...k }) => [
       keyHash,
-      { ...k, userIsAdmin: roleIsAdmin === true, userActive: userStatus === "active" },
+      {
+        ...k,
+        userTeamIds: k.userId ? (teamsOfUser.get(k.userId) ?? []) : [],
+        userIsAdmin: k.userRole !== null && can({ role: k.userRole }, "administer"),
+        userActive: userStatus === "active",
+      },
     ]),
   );
   const permissionRows = await db
     .select({
       id: schema.permissions.id,
-      roleId: schema.permissions.roleId,
+      teamId: schema.permissions.teamId,
       layerId: schema.permissions.layerId,
       rowFilter: schema.permissions.rowFilter,
       action: schema.permissions.action,
     })
-    .from(schema.permissions)
-    .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
-    // Admin roles read, export and edit everything; a stray row for one changes nothing.
-    .where(eq(schema.roles.isAdmin, false));
+    .from(schema.permissions);
   const layersById = new Map(rows.map((l) => [l.id, l]));
   return {
     apiKeysByHash,
-    permissionsByRole: permissionsByRole(permissionRows, layersById),
+    permissionsByTeam: permissionsByTeam(permissionRows, layersById),
     mapsById: new Map(maps.map((m) => [m.id, m])),
     mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
     layersById,

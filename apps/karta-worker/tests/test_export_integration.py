@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import os
 import secrets
 import shutil
@@ -374,6 +375,30 @@ def test_rules_and_area_narrow_the_rows(env: Env) -> None:
     assert env.run(payload)["feature_count"] == 1
     data = json.loads(env.storage.get(key))
     assert [f["properties"]["id"] for f in data["features"]] == [7]
+
+
+def test_union_of_teams_longer_than_an_argument(env: Env) -> None:
+    """Twenty teams' rules joined (D-166), each near the limits of one rule."""
+    far = [
+        {
+            "op": "intersects",
+            "geometry": {"type": "Polygon", "coordinates": [_circle(-150 + n, -60, 900)]},
+        }
+        for n in range(19)
+    ]
+    union = {"any": [*far, {"attr": "name", "op": "eq", "value": "Eight"}]}
+    assert len(json.dumps(union)) > 128 * 1024  # Linux's limit for one argument.
+    layer = env.layer()
+    payload, key = env.export(layer, "geojson", rules=[union])
+    assert env.run(payload)["feature_count"] == 1
+    data = json.loads(env.storage.get(key))
+    assert [f["properties"]["name"] for f in data["features"]] == ["Eight"]
+
+
+def _circle(x: float, y: float, vertices: int) -> list[list[float]]:
+    turn = [2 * math.pi * i / (vertices - 1) for i in range(vertices - 1)]
+    ring = [[x + 0.4 * math.cos(a), y + 0.4 * math.sin(a)] for a in turn]
+    return [*ring, ring[0]]
 
 
 def test_feature_limit(env: Env) -> None:

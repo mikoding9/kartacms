@@ -9,9 +9,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
-import { createRoleService } from "../roles/service.js";
-import { roleRoutes } from "../routes/roles.js";
+import { teamRoutes } from "../routes/teams.js";
+import { userRoutes } from "../routes/users.js";
+import { createTeamService } from "../teams/service.js";
+import { addPerson, addTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { createUserService } from "../users/service.js";
 import { type AuditService, createAuditService } from "./service.js";
 import { auditTrail } from "./trail.js";
 
@@ -29,20 +32,7 @@ describe.skipIf(!adminUrl)("audit log (integration)", () => {
       dataSchema: "karta_data",
     });
     db = createDb(testDb.urlFor("karta_app"), "30s");
-    const owner = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id)
-       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
-       returning id, role_id`,
-    );
-    admin = {
-      id: owner.rows[0].id,
-      email: "ada@example.test",
-      name: "Ada",
-      roleId: owner.rows[0].role_id,
-      roleName: "Admin",
-      isAdmin: true,
-    };
+    admin = await addPerson(testDb, "Ada", "admin");
     audit = createAuditService(db);
     const api = new Hono<AuthEnv>();
     api.use("*", async (c, next) => {
@@ -53,7 +43,16 @@ describe.skipIf(!adminUrl)("audit log (integration)", () => {
       "*",
       auditTrail(audit, () => {}),
     );
-    api.route("/", roleRoutes(createRoleService(db)));
+    api.route("/", teamRoutes(createTeamService(db)));
+    api.route(
+      "/",
+      userRoutes(
+        createUserService(db, {
+          publicAppUrl: "http://karta.test",
+          hashPassword: async (password) => password,
+        }),
+      ),
+    );
     app = new Hono();
     app.route("/api", api);
   });
@@ -71,26 +70,70 @@ describe.skipIf(!adminUrl)("audit log (integration)", () => {
         : {}),
     });
 
-  it("records creating, renaming and deleting a role, with its name", async () => {
-    const created = await send("/api/roles", "POST", { name: "Editors" });
+  it("records creating, renaming and deleting a team, with its name", async () => {
+    const created = await send("/api/teams", "POST", { name: "Editors" });
     expect(created.status).toBe(201);
-    const { role } = (await created.json()) as { role: { id: string } };
-    expect((await send(`/api/roles/${role.id}`, "PATCH", { name: "Writers" })).status).toBe(200);
-    expect((await send(`/api/roles/${role.id}`, "DELETE")).status).toBe(204);
+    const { team } = (await created.json()) as { team: { id: string } };
+    expect((await send(`/api/teams/${team.id}`, "PATCH", { name: "Writers" })).status).toBe(200);
+    expect((await send(`/api/teams/${team.id}`, "DELETE")).status).toBe(204);
     // A failed change is not recorded.
-    expect((await send(`/api/roles/${role.id}`, "DELETE")).status).toBe(404);
+    expect((await send(`/api/teams/${team.id}`, "DELETE")).status).toBe(404);
 
     const { events, total } = await audit.list({
-      entityType: ["role"],
+      entityType: ["team"],
       sort: { field: "at", descending: false },
     });
     expect(total).toBe(3);
     expect(events.map((e) => [e.action, e.entityId, e.title, e.route, e.status])).toEqual([
-      ["create", role.id, "Editors", "/api/roles", 201],
-      ["update", role.id, "Writers", "/api/roles/:id", 200],
-      ["delete", role.id, "Writers", "/api/roles/:id", 204],
+      ["create", team.id, "Editors", "/api/teams", 201],
+      ["update", team.id, "Writers", "/api/teams/:id", 200],
+      ["delete", team.id, "Writers", "/api/teams/:id", 204],
     ]);
     expect(events[0]?.actor).toEqual({ id: admin.id, label: "ada@example.test" });
+  });
+
+  it("records who joined and left a team, with their name", async () => {
+    const team = await addTeam(testDb, "Forestry");
+    const other = await addTeam(testDb, "Roads");
+    const fay = await addPerson(testDb, "Fay", "viewer");
+    const member = `/api/teams/${team.id}/members/${fay.id}`;
+    expect((await send(member, "PUT")).status).toBe(200);
+    // Already in the team: nothing changed, nothing to record.
+    expect((await send(member, "PUT")).status).toBe(200);
+    expect((await send(member, "DELETE")).status).toBe(204);
+    expect((await send(member, "DELETE")).status).toBe(204);
+    await send(member, "PUT");
+    const patched = await send(`/api/users/${fay.id}`, "PATCH", {
+      role: "editor",
+      teamIds: [other.id],
+    });
+    expect(patched.status).toBe(200);
+
+    const joined = await audit.list({ action: ["add_member", "remove_member"] });
+    expect(joined.events.map((e) => e.action)).toEqual([
+      "add_member",
+      "remove_member",
+      "add_member",
+    ]);
+    expect(joined.events[1]).toMatchObject({
+      entityType: "team",
+      entityId: team.id,
+      title: "Forestry",
+      details: { member: { id: fay.id, name: "Fay", email: "fay@example.test" } },
+    });
+    const { events } = await audit.list({ entityType: ["user"], action: ["update"] });
+    expect(events[0]).toMatchObject({
+      entityId: fay.id,
+      title: "Fay",
+      details: {
+        role: { from: "viewer", to: "editor" },
+        teamsAdded: [other],
+        teamsRemoved: [team],
+      },
+    });
+    await testDb.query("superuser", "delete from karta.audit_events where title <> all($1)", [
+      ["Editors", "Writers"],
+    ]);
   });
 
   it("filters, searches and pages the list", async () => {

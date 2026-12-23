@@ -12,15 +12,15 @@ export interface ColumnAttribute {
 
 export interface RuleRow {
   id: string;
-  roleId: string;
-  roleName: string;
+  teamId: string;
+  teamName: string;
   action: string;
   rowFilter: unknown;
 }
 
 export interface Misfit {
   /** Permissions whose row rule no longer validates. */
-  permissions: { id: string; roleId: string; roleName: string; action: string }[];
+  permissions: { id: string; teamId: string; teamName: string; action: string }[];
   /** Columns the layer still uses that the table lacks, sorted. */
   missing: string[];
   /** The feature-id column, when it is gone. */
@@ -76,8 +76,8 @@ export function checkFit(
     if (validateRowRule(rule.rowFilter, attributes).ok) continue;
     misfit.permissions.push({
       id: rule.id,
-      roleId: rule.roleId,
-      roleName: rule.roleName,
+      teamId: rule.teamId,
+      teamName: rule.teamName,
       action: rule.action,
     });
     for (const name of ruleAttributes(rule.rowFilter)) if (!names.has(name)) missing.add(name);

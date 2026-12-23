@@ -1,17 +1,17 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { type AuthEnv, adminOnly } from "../auth/guard.js";
+import { MAX_TEAMS_PER_USER, USER_ROLES } from "../auth/roles.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
-import { MAX_ROLE_NAME, type RoleService } from "../roles/service.js";
+import { MAX_TEAM_DESCRIPTION, MAX_TEAM_NAME, type TeamService } from "../teams/service.js";
 
-const name = z.string().trim().min(1).max(MAX_ROLE_NAME);
+const name = z.string().trim().min(1).max(MAX_TEAM_NAME);
+const description = z.string().trim().max(MAX_TEAM_DESCRIPTION).nullable().optional();
 
-const CreateBody = z.strictObject({ name, isAdmin: z.boolean().optional() });
-
-/** The admin flag is fixed at creation (D-083): a body naming it is refused. */
-const PatchBody = z.strictObject({ name });
+const CreateBody = z.strictObject({ name, description });
+const PatchBody = z.strictObject({ name: name.optional(), description });
 
 async function parse<T>(schema: z.ZodType<T>, c: { req: { json(): Promise<unknown> } }) {
   const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
@@ -19,58 +19,129 @@ async function parse<T>(schema: z.ZodType<T>, c: { req: { json(): Promise<unknow
   return parsed.data;
 }
 
-/** Roles (D-083), admin only, reads included. */
-export function roleRoutes(roles: RoleService): Hono<AuthEnv> {
+/** Teams (D-165), admin only, reads included. */
+export function teamRoutes(teams: TeamService): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
-  routes.use("/roles", adminOnly);
-  routes.use("/roles/*", adminOnly);
+  routes.use("/teams", adminOnly);
+  routes.use("/teams/*", adminOnly);
 
-  routes.get("/roles", async (c) => c.json({ roles: await roles.list() }));
+  routes.get("/teams", async (c) => c.json({ teams: await teams.list() }));
 
-  routes.post("/roles", async (c) => {
+  routes.post("/teams", async (c) => {
     const body = await parse(CreateBody, c);
-    return c.json({ role: await roles.create(body) }, 201);
+    return c.json({ team: await teams.create(body) }, 201);
   });
 
-  routes.patch("/roles/:id", async (c) => {
+  routes.get("/teams/:id", async (c) => c.json({ team: await teams.get(c.req.param("id")) }));
+
+  routes.patch("/teams/:id", async (c) => {
     const body = await parse(PatchBody, c);
-    return c.json({ role: await roles.rename(c.req.param("id"), body.name) });
+    return c.json({ team: await teams.update(c.req.param("id"), body) });
   });
 
-  routes.delete("/roles/:id", async (c) => {
-    await roles.remove(c.req.param("id"));
+  routes.delete("/teams/:id", async (c) => {
+    await teams.remove(c.req.param("id"));
     return c.body(null, 204);
   });
 
-  routes.get("/roles/:id/permissions", async (c) =>
-    c.json({ permissions: await roles.permissions(c.req.param("id")) }),
+  routes.get("/teams/:id/permissions", async (c) =>
+    c.json({ permissions: await teams.permissions(c.req.param("id")) }),
   );
+
+  /** A membership in the audit log: the team, and who joined or left it (D-145). */
+  const memberNote = (
+    action: "add_member" | "remove_member",
+    id: string,
+    { team, member, changed }: Awaited<ReturnType<TeamService["addMember"]>>,
+  ) =>
+    changed
+      ? {
+          action,
+          entityType: "team",
+          entityId: id,
+          title: team,
+          details: { member: { id: member.id, name: member.name, email: member.email } },
+        }
+      : (false as const);
+
+  routes.put("/teams/:id/members/:userId", async (c) => {
+    const id = c.req.param("id");
+    const result = await teams.addMember(id, c.req.param("userId"), c.var.user.id);
+    c.set("audit", memberNote("add_member", id, result));
+    return c.json({ member: result.member });
+  });
+
+  routes.delete("/teams/:id/members/:userId", async (c) => {
+    const id = c.req.param("id");
+    const result = await teams.removeMember(id, c.req.param("userId"));
+    c.set("audit", memberNote("remove_member", id, result));
+    return c.body(null, 204);
+  });
 
   return routes;
 }
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
-/** A role as the API returns it (`RoleJson`). */
-export const RoleSchema = named(
-  "Role",
-  "A role. Every user has one; layer permissions and row rules are given to roles.",
+const teamFields = {
+  id: Uuid,
+  name: z.string(),
+  description: z.string().nullable(),
+  memberCount: z.number().int().meta({ description: "People in the team, disabled ones too." }),
+  layerCount: z.number().int().meta({ description: "Layers the team may read." }),
+  mapCount: z.number().int().meta({ description: "Maps shared with the team." }),
+  createdAt: Timestamp,
+};
+
+/** A team as the API lists it (`TeamJson`). */
+export const TeamSchema = named(
+  "Team",
+  "A team: a group of people that layer permissions, row rules and map shares are given to.",
+  z.strictObject(teamFields),
+);
+
+/** Someone in a team (`TeamMemberJson`). */
+const TeamMemberSchema = named(
+  "TeamMember",
+  "Someone in a team. Their role says what they may do, the team with which layers and maps.",
   z.strictObject({
     id: Uuid,
     name: z.string(),
-    isAdmin: z.boolean().meta({ description: "An admin role. Fixed when the role is made." }),
-    userCount: z.number().int().meta({ description: "Users with this role." }),
-    permissionCount: z.number().int().meta({ description: "Layers the role may read." }),
-    createdAt: Timestamp,
+    email: z.string(),
+    role: z.enum(USER_ROLES),
+    status: z.enum(["active", "disabled"]),
   }),
 );
 
-/** One layer a role reads (`PermissionJson`). */
-const RolePermissionSchema = z.strictObject({
+/** One team with its people and maps (`TeamDetailJson`). */
+const TeamDetailSchema = named(
+  "TeamDetail",
+  "A team with its members and the maps shared with it.",
+  z.strictObject({
+    ...teamFields,
+    members: z.array(TeamMemberSchema).meta({ description: "By name." }),
+    maps: z
+      .array(
+        z.strictObject({
+          id: Uuid,
+          slug: z.string(),
+          title: z.string(),
+          grants: z.boolean().meta({
+            description:
+              "An admin shared it: the team reads the map's layers it has no permission on.",
+          }),
+        }),
+      )
+      .meta({ description: "By title." }),
+  }),
+);
+
+/** One layer a team reads (`PermissionJson`). */
+const TeamPermissionSchema = z.strictObject({
   id: Uuid,
-  roleId: Uuid,
-  roleName: z.string(),
+  teamId: Uuid,
+  teamName: z.string(),
   layerId: Uuid,
   layerSlug: z.string(),
   layerTitle: z.string(),
@@ -80,104 +151,158 @@ const RolePermissionSchema = z.strictObject({
       "The row rule (`row_rule.schema.json` in the schemas package), or null for the whole layer.",
   }),
   export: z.boolean().meta({
-    description: "The role may also export the layer, with the same row rule.",
+    description: "The team may also export the layer, with the same row rule.",
   }),
   write: z.boolean().meta({
-    description: "The role may also edit the layer's features, within the same row rule.",
+    description: "The team may also edit the layer's features, within the same row rule.",
   }),
   rowFilterText: z.string().nullable().meta({ description: "The row rule in plain words." }),
   ruleFits: z.boolean().meta({
     description:
-      "False when the row rule no longer fits the layer's columns (D-132): the role is denied the layer until the rule is fixed or a refresh removes it.",
+      "False when the row rule no longer fits the layer's columns (D-132): the team is denied the layer until the rule is fixed or a refresh removes it.",
   }),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
 
-const roleNotFound: ErrorDoc = { status: 404, code: "role_not_found", when: "No such role." };
+const teamNotFound: ErrorDoc = { status: 404, code: "team_not_found", when: "No such team." };
+const userNotFound: ErrorDoc = { status: 404, code: "user_not_found", when: "No such user." };
 const nameTaken: ErrorDoc = {
   status: 409,
-  code: "role_name_taken",
-  when: "Another role has this name, regardless of case.",
+  code: "team_name_taken",
+  when: "Another team has this name, regardless of case.",
 };
 
+const TEAM_ID = { id: "The team's id." };
+
 /** OpenAPI descriptions of this file's routes (D-109); see src/openapi/types.ts. */
-export const roleDocs: RouteDoc[] = [
+export const teamDocs: RouteDoc[] = [
   {
     method: "get",
-    path: "/roles",
-    operationId: "listRoles",
-    tag: "Roles",
-    summary: "List roles",
+    path: "/teams",
+    operationId: "listTeams",
+    tag: "Teams",
+    summary: "List teams",
     auth: "admin",
     responses: {
       200: {
-        description: "Every role: admin roles first, then by name.",
-        schema: z.strictObject({ roles: z.array(RoleSchema) }),
+        description: "Every team, by name.",
+        schema: z.strictObject({ teams: z.array(TeamSchema) }),
       },
     },
   },
   {
     method: "post",
-    path: "/roles",
-    operationId: "createRole",
-    tag: "Roles",
-    summary: "Make a role",
+    path: "/teams",
+    operationId: "createTeam",
+    tag: "Teams",
+    summary: "Make a team",
     description:
-      "`isAdmin` is fixed at creation and defaults to false. A new role reads no layers until it is given permissions on them.",
+      "A new team has no members, and reads no layers until it is given permissions on them.",
     auth: "admin",
     body: CreateBody,
+    bodyExamples: { "A team": { name: "Forestry", description: "Field staff and planners" } },
     responses: {
-      201: { description: "The role.", schema: z.strictObject({ role: RoleSchema }) },
+      201: { description: "The team.", schema: z.strictObject({ team: TeamSchema }) },
     },
     errors: [nameTaken],
   },
   {
-    method: "patch",
-    path: "/roles/:id",
-    operationId: "renameRole",
-    tag: "Roles",
-    summary: "Rename a role",
-    description: "Only the name can change: a body naming `isAdmin` is refused.",
+    method: "get",
+    path: "/teams/:id",
+    operationId: "getTeam",
+    tag: "Teams",
+    summary: "Read a team",
+    description: "The team with its members and the maps shared with it.",
     auth: "admin",
-    params: { id: "The role's id." },
+    params: TEAM_ID,
+    responses: {
+      200: { description: "The team.", schema: z.strictObject({ team: TeamDetailSchema }) },
+    },
+    errors: [teamNotFound],
+  },
+  {
+    method: "patch",
+    path: "/teams/:id",
+    operationId: "updateTeam",
+    tag: "Teams",
+    summary: "Change a team",
+    description: "Changes the name or the description. A `null` or empty description clears it.",
+    auth: "admin",
+    params: TEAM_ID,
     body: PatchBody,
     responses: {
-      200: { description: "The role.", schema: z.strictObject({ role: RoleSchema }) },
+      200: { description: "The team.", schema: z.strictObject({ team: TeamSchema }) },
     },
-    errors: [roleNotFound, nameTaken],
+    errors: [teamNotFound, nameTaken],
   },
   {
     method: "delete",
-    path: "/roles/:id",
-    operationId: "deleteRole",
-    tag: "Roles",
-    summary: "Delete a role",
-    description: "Only while no user has it. Its layer permissions go with it.",
+    path: "/teams/:id",
+    operationId: "deleteTeam",
+    tag: "Teams",
+    summary: "Delete a team",
+    description:
+      "Also while it has members. Its layer permissions and map shares go with it; no person, layer or map does.",
     auth: "admin",
-    params: { id: "The role's id." },
+    params: TEAM_ID,
     responses: { 204: { description: "Deleted." } },
-    errors: [
-      roleNotFound,
-      { status: 409, code: "role_in_use", when: "Users still have this role." },
-    ],
+    errors: [teamNotFound],
   },
   {
     method: "get",
-    path: "/roles/:id/permissions",
-    operationId: "listRolePermissions",
-    tag: "Roles",
-    summary: "List a role's layer permissions",
+    path: "/teams/:id/permissions",
+    operationId: "listTeamPermissions",
+    tag: "Teams",
+    summary: "List a team's layer permissions",
     description:
-      "The layers the role reads, with their row rules. Permissions are set per layer, on the layer's routes.",
+      "The layers the team reads, with their row rules. Permissions are set per layer, on the layer's routes.",
     auth: "admin",
-    params: { id: "The role's id." },
+    params: TEAM_ID,
     responses: {
       200: {
         description: "The permissions, by layer title.",
-        schema: z.strictObject({ permissions: z.array(RolePermissionSchema) }),
+        schema: z.strictObject({ permissions: z.array(TeamPermissionSchema) }),
       },
     },
-    errors: [roleNotFound],
+    errors: [teamNotFound],
+  },
+  {
+    method: "put",
+    path: "/teams/:id/members/:userId",
+    operationId: "addTeamMember",
+    tag: "Teams",
+    summary: "Add someone to a team",
+    description:
+      "They then have what the team allows, on top of what their other teams do (D-166). Nothing changes when they are in it already. Applies at once to sessions, and to tile tokens when they are next renewed.",
+    auth: "admin",
+    params: { ...TEAM_ID, userId: "The user's id." },
+    responses: {
+      200: {
+        description: "The new member.",
+        schema: z.strictObject({ member: TeamMemberSchema }),
+      },
+    },
+    errors: [
+      teamNotFound,
+      userNotFound,
+      {
+        status: 422,
+        code: "too_many_teams",
+        when: `The person is in ${MAX_TEAMS_PER_USER} teams already.`,
+      },
+    ],
+  },
+  {
+    method: "delete",
+    path: "/teams/:id/members/:userId",
+    operationId: "removeTeamMember",
+    tag: "Teams",
+    summary: "Take someone out of a team",
+    description: "Nothing changes when they are not in it.",
+    auth: "admin",
+    params: { ...TEAM_ID, userId: "The user's id." },
+    responses: { 204: { description: "They are no longer in the team." } },
+    errors: [teamNotFound, userNotFound],
   },
 ];

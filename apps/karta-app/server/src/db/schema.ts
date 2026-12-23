@@ -27,6 +27,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { USER_ROLES } from "../auth/roles.js";
 
 export const karta = pgSchema("karta");
 
@@ -71,6 +72,8 @@ export const layerMode = karta.enum("layer_mode", ["live", "cached", "published"
 export const visibility = karta.enum("visibility", ["public", "private"]);
 export const basemapType = karta.enum("basemap_type", ["vector_style", "raster_tiles"]);
 export const userStatus = karta.enum("user_status", ["active", "disabled"]);
+// What a person may do (D-165); the abilities of each are in auth/roles.ts.
+export const userRole = karta.enum("user_role", USER_ROLES);
 export const uploadStatus = karta.enum("upload_status", [
   "pending",
   "uploaded",
@@ -90,7 +93,7 @@ export interface DemEncoding {
   scale: number;
   offset: number;
 }
-// export and write need read and use the read row rule (D-083, D-099, D-125).
+// export and write need read, and use the read row rule of the same team (D-083, D-099, D-166).
 export const permissionAction = karta.enum("permission_action", ["read", "export", "write"]);
 export const exportFormat = karta.enum("export_format", [
   "gpkg",
@@ -595,18 +598,40 @@ export const jobs = karta.table(
 );
 
 // --- Access ---------------------------------------------------------------
-// roles is kartaCMS's own; users, sessions, accounts and verifications follow
-// better-auth's schema (D-045), in the karta schema with plural names.
+// teams and team_members are kartaCMS's own; users, sessions, accounts and
+// verifications follow better-auth's schema (D-045), in the karta schema with
+// plural names.
 
-export const roles = karta.table(
-  "roles",
+/** A group of people who read the same layers and maps (D-165), made by admins. */
+export const teams = karta.table(
+  "teams",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    isAdmin: boolean("is_admin").notNull().default(false),
+    description: text("description"),
     ...timestamps,
   },
-  (t) => [uniqueIndex("roles_name_key").on(t.name)],
+  (t) => [uniqueIndex("teams_name_key").on(t.name)],
+);
+
+/** Who is in a team (D-165): at most MAX_TEAMS_PER_USER teams per person, checked by the app. */
+export const teamMembers = karta.table(
+  "team_members",
+  {
+    teamId: uuid("team_id")
+      .notNull()
+      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references((): AnyPgColumn => users.id, { onDelete: "cascade" }),
+    // Null: carried over from 0.3.0, added by single sign-on, or the admin is gone.
+    addedBy: uuid("added_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.teamId, t.userId] }),
+    index("team_members_user_id_idx").on(t.userId),
+  ],
 );
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -663,7 +688,7 @@ export const remoteSources = karta.table(
 );
 
 /**
- * What a non-admin role may do with a layer (D-083): one row per role, layer
+ * What a team may do with a layer (D-083, D-165): one row per team, layer
  * and action. row_filter is a row rule (D-084, packages/schemas/rules), set
  * only while the layer is live and private (D-086); null means the whole layer.
  */
@@ -671,9 +696,9 @@ export const permissions = karta.table(
   "permissions",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    roleId: uuid("role_id")
+    teamId: uuid("team_id")
       .notNull()
-      .references((): AnyPgColumn => roles.id, { onDelete: "cascade" }),
+      .references((): AnyPgColumn => teams.id, { onDelete: "cascade" }),
     layerId: uuid("layer_id")
       .notNull()
       .references((): AnyPgColumn => layers.id, { onDelete: "cascade" }),
@@ -682,7 +707,7 @@ export const permissions = karta.table(
     ...timestamps,
   },
   (t) => [
-    uniqueIndex("permissions_role_layer_action_key").on(t.roleId, t.layerId, t.action),
+    uniqueIndex("permissions_team_layer_action_key").on(t.teamId, t.layerId, t.action),
     index("permissions_layer_idx").on(t.layerId),
   ],
 );
@@ -721,34 +746,32 @@ export const users = karta.table(
     email: text("email").notNull(),
     emailVerified: boolean("email_verified").notNull().default(false),
     image: text("image"),
-    // One role per user (D-032). A role in use cannot be deleted.
-    roleId: uuid("role_id")
-      .notNull()
-      .references(() => roles.id, { onDelete: "restrict" }),
+    // One of the four fixed roles (D-165); no default, so every insert says which.
+    role: userRole("role").notNull(),
     status: userStatus("status").notNull().default("active"),
     ...timestamps,
   },
-  (t) => [uniqueIndex("users_email_key").on(t.email), index("users_role_id_idx").on(t.roleId)],
+  (t) => [uniqueIndex("users_email_key").on(t.email)],
 );
 
-// A map shared with a role (D-133). `grants`: an admin made it, so the role reads
+// A map shared with a team (D-133). `grants`: an admin made it, so the team reads
 // the map's layers it has no permission on; an owner's share grants nothing.
-export const mapRoles = karta.table(
-  "map_roles",
+export const mapTeams = karta.table(
+  "map_teams",
   {
     mapId: uuid("map_id")
       .notNull()
       .references(() => maps.id, { onDelete: "cascade" }),
-    roleId: uuid("role_id")
+    teamId: uuid("team_id")
       .notNull()
-      .references(() => roles.id, { onDelete: "cascade" }),
+      .references(() => teams.id, { onDelete: "cascade" }),
     grants: boolean("grants").notNull(),
     createdBy: uuid("created_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    primaryKey({ columns: [t.mapId, t.roleId] }),
-    index("map_roles_role_id_idx").on(t.roleId),
+    primaryKey({ columns: [t.mapId, t.teamId] }),
+    index("map_teams_team_id_idx").on(t.teamId),
   ],
 );
 
@@ -809,7 +832,7 @@ export const verifications = karta.table(
 
 /**
  * Read-only keys for the tile path: a map key reads one map's layers, a
- * personal key reads what its user's role can read. Resolved from the catalog
+ * personal key reads what its user's teams can read. Resolved from the catalog
  * cache by hash (D-044); only the SHA-256 of the whole key is stored.
  */
 export const apiKeys = karta.table(

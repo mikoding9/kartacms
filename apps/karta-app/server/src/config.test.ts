@@ -325,6 +325,7 @@ describe("loadConfig", () => {
         createUsers: false,
         defaultRole: undefined,
         roleMapping: undefined,
+        teamMapping: undefined,
       });
     });
 
@@ -339,18 +340,26 @@ describe("loadConfig", () => {
         KARTA_OIDC_DEFAULT_ROLE: "Viewer",
         KARTA_OIDC_ROLE_CLAIM: "realm_access.roles",
         KARTA_OIDC_ROLE_MAP: '{"gis-admins":"Admin","gis-team":" Editor "}',
+        KARTA_OIDC_TEAM_MAP: '{"forestry":" Forestry ","roads":"Roads and bridges"}',
       }).oidc;
       expect(oidc).toMatchObject({
         name: "Keycloak",
         scopes: ["openid", "email", "profile", "groups"],
         trustEmail: true,
         createUsers: true,
-        defaultRole: "Viewer",
+        defaultRole: "viewer",
         roleMapping: {
           claim: "realm_access.roles",
           map: [
-            ["gis-admins", "Admin"],
-            ["gis-team", "Editor"],
+            ["gis-admins", "admin"],
+            ["gis-team", "editor"],
+          ],
+        },
+        teamMapping: {
+          claim: "realm_access.roles",
+          map: [
+            ["forestry", "Forestry"],
+            ["roads", "Roads and bridges"],
           ],
         },
       });
@@ -361,15 +370,36 @@ describe("loadConfig", () => {
         [{ KARTA_OIDC_ISSUER: "login.example.org" }, /KARTA_OIDC_ISSUER/],
         [{ KARTA_OIDC_SCOPES: "email profile" }, /must include "openid"/],
         [{ KARTA_OIDC_CREATE_USERS: "true" }, /KARTA_OIDC_DEFAULT_ROLE or KARTA_OIDC_ROLE_MAP/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "groups" }, /set both KARTA_OIDC_ROLE_CLAIM/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "groups" }, /KARTA_OIDC_ROLE_CLAIM/],
+        [{ KARTA_OIDC_ROLE_MAP: '{"x":"viewer"}' }, /KARTA_OIDC_ROLE_CLAIM/],
+        [{ KARTA_OIDC_TEAM_MAP: '{"x":"Forestry"}' }, /KARTA_OIDC_ROLE_CLAIM/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_TEAM_MAP: '{"x":""}' }, /team name/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_TEAM_MAP: "x" }, /JSON object/],
         [{ KARTA_OIDC_ROLE_CLAIM: "a b", KARTA_OIDC_ROLE_MAP: '{"x":"Viewer"}' }, /dotted path/],
         [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: "[]" }, /JSON object/],
         [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: "{}" }, /at least one group/],
-        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: '{"x":1}' }, /role name/],
+        [{ KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: '{"x":1}' }, /other than a role/],
+        [
+          { KARTA_OIDC_ROLE_CLAIM: "groups", KARTA_OIDC_ROLE_MAP: '{"x":"Foresters"}' },
+          /"x" to "Foresters", which is not a role: use admin, publisher, editor, viewer.*KARTA_OIDC_TEAM_MAP/,
+        ],
+        [{ KARTA_OIDC_DEFAULT_ROLE: "Foresters" }, /"Foresters" is not a role/],
+        [{ KARTA_OIDC_DEFAULT_ROLE: "Admin" }, /cannot be admin/],
       ];
       for (const [env, message] of bad) {
         expect(() => loadConfig({ ...base, ...sso, ...env })).toThrow(message);
       }
+    });
+
+    it("takes a team map without a role map, which leaves roles as set in Karta", () => {
+      const oidc = loadConfig({
+        ...base,
+        ...sso,
+        KARTA_OIDC_ROLE_CLAIM: "groups",
+        KARTA_OIDC_TEAM_MAP: '{"forestry":"Forestry"}',
+      }).oidc;
+      expect(oidc?.roleMapping).toBeUndefined();
+      expect(oidc?.teamMapping).toEqual({ claim: "groups", map: [["forestry", "Forestry"]] });
     });
 
     it("never quotes the client secret in an error", () => {

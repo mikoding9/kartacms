@@ -1,7 +1,7 @@
 // Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
- * A row rule (D-084): which rows of a layer a role may read. It tests the layer's registered attributes, or whether the geometry intersects a polygon, and combines tests with all, any and not. Values are constants. A rule has at most 50 conditions and 1,000 polygon vertices; those limits, and that each attribute exists with a type that suits its operator, are checked when the rule is saved.
+ * A row rule (D-084): which rows of a layer a team may read. It tests the layer's registered attributes, or whether the geometry intersects a polygon, and combines tests with all, any and not. Values are constants. A rule has at most 50 conditions and 1,000 polygon vertices; those limits, and that each attribute exists with a type that suits its operator, are checked when the rule is saved.
  */
 export type RowRule =
   | RowRuleAll

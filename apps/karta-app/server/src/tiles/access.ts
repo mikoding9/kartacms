@@ -5,14 +5,16 @@ import type {
   CachedPermission,
   CatalogSnapshot,
 } from "../catalog/cache.js";
+import { canonicalJson } from "../permissions/canonical.js";
 import type { TileCaller } from "./types.js";
 
 /** What the access check reads from the catalog cache. */
-export type AccessCatalog = Pick<CatalogSnapshot, "mapsById" | "permissionsByRole">;
+export type AccessCatalog = Pick<CatalogSnapshot, "mapsById" | "permissionsByTeam">;
 
 /**
  * Whether a caller may read a layer, and how much of it: the whole layer, or
  * the rows a row rule allows (D-084). The rule is compiled into the tile SQL.
+ * For a person in several teams it may be the teams' rules joined (D-166).
  */
 export type LayerAccess = { read: false } | { read: true; rowFilter: RowRule | null };
 
@@ -38,14 +40,17 @@ function withinLimit(caller: TileCaller, layerId: string): boolean {
   return layers === undefined || layers.includes(layerId);
 }
 
+/** What a person may do with a layer through their teams (D-083, D-099, D-125). */
+export type AccessAction = "read" | "export" | "write";
+
 /**
- * A role's permission as access. A row rule holds in live mode only (D-043):
+ * A team's permission as access. A row rule holds in live mode only (D-043):
  * on a cached or published layer it denies, as does a rule that no longer
  * fits the layer's attributes (D-086: fail closed).
  */
 function permissionAccess(
   permission: CachedPermission | undefined,
-  layer: CachedLayer,
+  layer: Pick<CachedLayer, "mode">,
 ): LayerAccess {
   if (!permission) return NONE;
   const { rowFilter } = permission;
@@ -54,35 +59,93 @@ function permissionAccess(
   return { read: true, rowFilter };
 }
 
-/** What a non-admin role may read of the layer (D-083). */
-export function roleAccess(
-  roleId: string,
-  layer: CachedLayer,
-  catalog: Pick<AccessCatalog, "permissionsByRole">,
+/** What one team may read of the layer (D-083), judged alone. */
+export function teamAccess(
+  teamId: string,
+  layer: Pick<CachedLayer, "id" | "mode">,
+  catalog: Pick<AccessCatalog, "permissionsByTeam">,
 ): LayerAccess {
-  return permissionAccess(catalog.permissionsByRole.get(roleId)?.get(layer.id), layer);
+  return permissionAccess(catalog.permissionsByTeam.get(teamId)?.get(layer.id), layer);
 }
 
 /**
- * What a role reads of a layer through a map shared with it (D-133): its own
+ * Joins what each team allows (D-166): the whole layer wins over any rule, and
+ * rules join with OR. They are de-duplicated and sorted by their canonical
+ * JSON, so the order of teams never matters, and a team that adds nothing
+ * leaves the union as it was. One rule stays bare. No access joins to none.
+ */
+export function unionAccess(accesses: readonly LayerAccess[]): LayerAccess {
+  const rules = new Map<string, RowRule>();
+  for (const access of accesses) {
+    if (!access.read) continue;
+    if (access.rowFilter === null) return WHOLE;
+    rules.set(canonicalJson(access.rowFilter), access.rowFilter);
+  }
+  const [first, ...rest] = [...rules]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, rule]) => rule);
+  if (first === undefined) return NONE;
+  return { read: true, rowFilter: rest.length === 0 ? first : { any: [first, ...rest] } };
+}
+
+/**
+ * What these teams together allow on the layer (D-166): for `export` and
+ * `write`, only through the teams that grant them, each with its own rule, so
+ * someone may read rows they cannot export or edit. `write` also needs the
+ * ability `edit_features`, which the caller of this checks (D-165). In the
+ * answer, `read` says whether the action is allowed, `rowFilter` on which rows.
+ */
+export function teamsAccess(
+  teamIds: Iterable<string>,
+  layer: Pick<CachedLayer, "id" | "mode">,
+  catalog: Pick<AccessCatalog, "permissionsByTeam">,
+  action: AccessAction,
+): LayerAccess {
+  const accesses: LayerAccess[] = [];
+  for (const teamId of teamIds) {
+    if (action !== "read") {
+      const permission = catalog.permissionsByTeam.get(teamId)?.get(layer.id);
+      if (permission?.[action] !== true) continue;
+    }
+    accesses.push(teamAccess(teamId, layer, catalog));
+  }
+  return unionAccess(accesses);
+}
+
+/**
+ * What a team reads of a layer through a map shared with it (D-133): its own
  * permission when it has one, row rule included, so a misfit or a rule on a
  * layer that isn't live still denies; otherwise the whole layer when an admin
  * shared the map (`grants`), and nothing when its owner did.
  */
 function sharedAccess(
-  roleId: string,
+  teamId: string,
   grants: boolean,
   layer: CachedLayer,
-  catalog: Pick<AccessCatalog, "permissionsByRole">,
+  catalog: Pick<AccessCatalog, "permissionsByTeam">,
 ): LayerAccess {
-  const permission = catalog.permissionsByRole.get(roleId)?.get(layer.id);
+  const permission = catalog.permissionsByTeam.get(teamId)?.get(layer.id);
   if (permission) return permissionAccess(permission, layer);
   return grants ? WHOLE : NONE;
 }
 
-/** The share of `via` for the role, when the map holds the layer (D-133). */
-function shareOf(via: CachedMap | undefined, layerId: string, roleId: string): boolean | undefined {
-  return via && mapHasLayer(via, layerId) ? via.roles.get(roleId) : undefined;
+/** What a non-admin reads through their teams, `via` a map shared with some of them. */
+function throughTeams(
+  teamIds: readonly string[],
+  layer: CachedLayer,
+  via: CachedMap | undefined,
+  catalog: Pick<AccessCatalog, "permissionsByTeam">,
+): LayerAccess {
+  const shares = via && mapHasLayer(via, layer.id) ? via.teams : undefined;
+  if (!shares) return teamsAccess(teamIds, layer, catalog, "read");
+  return unionAccess(
+    teamIds.map((teamId) => {
+      const grants = shares.get(teamId);
+      return grants === undefined
+        ? teamAccess(teamId, layer, catalog)
+        : sharedAccess(teamId, grants, layer, catalog);
+    }),
+  );
 }
 
 /**
@@ -94,15 +157,15 @@ function shareOf(via: CachedMap | undefined, layerId: string, roleId: string): b
  * 2. Through `via`, when the layer is in it: whole if the map is public, or
  *    the token or map key names it (within a token's layer limit).
  * 3. A token that names no map: an admin's reads every layer whole, within
- *    its limit; any other reads what its role's permission allows (D-083),
- *    within its limit, or through `via` shared with its role (D-133).
+ *    its limit; any other reads the union of what its teams allow (D-166),
+ *    within its limit, each team through `via` when shared with it (D-133).
  * 4. A map token or map key, without `via` or through another map: the layers
  *    of its own map, whole (D-072: QGIS reads them directly).
  * 5. A personal key, while its user is active: an admin's reads every layer
- *    whole; any other reads as its user's role (D-085), through `via` shared
- *    with that role too (D-133).
+ *    whole; any other reads as its user's teams (D-085, D-166), through `via`
+ *    shared with them too (D-133).
  * 6. A row rule on a layer that is not live, or one that no longer fits the
- *    layer, reads nothing (D-086).
+ *    layer, gives nothing from its team (D-086, D-166).
  */
 export function layerAccess(
   caller: TileCaller,
@@ -119,11 +182,7 @@ export function layerAccess(
   if (caller.kind === "token" && caller.claims.map === undefined) {
     if (!withinLimit(caller, layer.id)) return NONE;
     if (caller.claims.admin) return WHOLE;
-    const role = caller.claims.role;
-    const grants = shareOf(via, layer.id, role);
-    return grants === undefined
-      ? roleAccess(role, layer, snapshot)
-      : sharedAccess(role, grants, layer, snapshot);
+    return throughTeams(caller.claims.teams, layer, via, snapshot);
   }
   if (ownMap !== undefined) {
     const own = snapshot.mapsById.get(ownMap);
@@ -132,14 +191,10 @@ export function layerAccess(
       : NONE;
   }
   if (caller.kind === "key" && caller.key.kind === "personal") {
-    const { userId, userActive, userIsAdmin, userRoleId } = caller.key;
+    const { userId, userActive, userIsAdmin, userTeamIds } = caller.key;
     if (userId === null || !userActive) return NONE;
     if (userIsAdmin) return WHOLE;
-    if (!userRoleId) return NONE;
-    const grants = shareOf(via, layer.id, userRoleId);
-    return grants === undefined
-      ? roleAccess(userRoleId, layer, snapshot)
-      : sharedAccess(userRoleId, grants, layer, snapshot);
+    return throughTeams(userTeamIds, layer, via, snapshot);
   }
   return NONE;
 }
@@ -159,10 +214,10 @@ export function canReadLayer(
  * alone (D-044, D-071, D-085). A public map is anyone's. A private one is read
  * by an admin token, a token or key naming the map, an active admin's personal
  * key, and its owner: a non-admin token whose subject is the owner, or the
- * owner's personal key while they are active, and a member of a role it is
+ * owner's personal key while they are active, and a member of a team it is
  * shared with, by token or personal key (D-133). The map's layers are then
  * checked one by one with `layerAccess`, with the map as `via`: an owner's
- * private map is not sharing, so they read its layers as their role.
+ * private map is not sharing, so they read its layers as their teams.
  */
 export function canReadMap(caller: TileCaller, map: CachedMap): boolean {
   if (map.visibility === "public") return true;
@@ -172,15 +227,13 @@ export function canReadMap(caller: TileCaller, map: CachedMap): boolean {
     return (
       caller.claims.admin ||
       (map.ownerId !== null && caller.claims.sub === map.ownerId) ||
-      map.roles.has(caller.claims.role)
+      caller.claims.teams.some((id) => map.teams.has(id))
     );
   }
   if (caller.kind === "key" && caller.key.kind === "personal") {
-    const { userId, userActive, userIsAdmin, userRoleId } = caller.key;
+    const { userId, userActive, userIsAdmin, userTeamIds } = caller.key;
     if (userId === null || !userActive) return false;
-    return (
-      userIsAdmin || userId === map.ownerId || (userRoleId !== null && map.roles.has(userRoleId))
-    );
+    return userIsAdmin || userId === map.ownerId || userTeamIds.some((id) => map.teams.has(id));
   }
   return false;
 }

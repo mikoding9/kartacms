@@ -5,14 +5,19 @@ import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { errorJson } from "../errors.js";
 import type { Auth } from "./auth.js";
+import { can, type UserRole } from "./roles.js";
+import { teamsOfUser, type UserTeam } from "./teams.js";
 
 export interface CurrentUser {
   id: string;
   email: string;
   name: string;
-  roleId: string;
-  roleName: string;
+  /** What they may do (D-165); ask with `can(user, ability)`, never by name. */
+  role: UserRole;
+  /** `can(user, "administer")`, worked out once when the session is resolved. */
   isAdmin: boolean;
+  /** Which layers and maps they work with (D-165), by name. */
+  teams: UserTeam[];
 }
 
 /** Turns request headers into the signed-in user, or null. */
@@ -25,7 +30,7 @@ export type ResolveUser = (headers: Headers) => Promise<CurrentUser | null>;
 export type AuthEnv = { Variables: { user: CurrentUser; audit?: AuditNote | false } };
 
 /**
- * Resolves the session cookie (better-auth) and the user's role. A disabled
+ * Resolves the session cookie (better-auth) and the user's role and teams. A disabled
  * user resolves to null, so their existing sessions stop working at once.
  * Used on /api only: sessions never go on the tile path (D-044).
  */
@@ -38,14 +43,12 @@ export function sessionResolver(auth: Auth, db: Db): ResolveUser {
         id: schema.users.id,
         email: schema.users.email,
         name: schema.users.name,
-        roleId: schema.roles.id,
-        roleName: schema.roles.name,
-        isAdmin: schema.roles.isAdmin,
+        role: schema.users.role,
+        teams: teamsOfUser,
       })
       .from(schema.users)
-      .innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
       .where(and(eq(schema.users.id, session.user.id), eq(schema.users.status, "active")));
-    return row ?? null;
+    return row ? { ...row, isAdmin: can(row, "administer") } : null;
   };
 }
 
@@ -69,9 +72,9 @@ const OPEN_CHANGES = [
   route("PATCH", `/maps/${ID}`),
   route("DELETE", `/maps/${ID}`),
   route("POST", `/maps/${ID}/duplicate`),
-  // Sharing with roles (D-133): the service lets an owner share only what the role reads.
-  route("PUT", `/maps/${ID}/roles/${ID}`),
-  route("DELETE", `/maps/${ID}/roles/${ID}`),
+  // Sharing with teams (D-133): the service lets an owner share only what the team reads.
+  route("PUT", `/maps/${ID}/teams/${ID}`),
+  route("DELETE", `/maps/${ID}/teams/${ID}`),
   // A map's thumbnail (D-123): the service checks the map as for an edit.
   route("PUT", `/maps/${ID}/thumbnail`),
   // Exports (D-099, D-100): the service checks the layer and that an export is one's own.
@@ -89,10 +92,10 @@ const OPEN_CHANGES = [
  * Reads only admins may make (D-085): jobs, uploads, a layer's cache, builds,
  * files (D-116), permissions and maps, registration sources, attribute statistics (unfiltered
  * by row rules), feature settings (D-089), the original upload (D-101), the
- * edit log (D-128), users and roles.
+ * edit log (D-128), users and teams.
  */
 const ADMIN_READS = [
-  /^\/api\/(jobs|uploads|users|roles|sources|settings)(\/|$)/,
+  /^\/api\/(jobs|uploads|users|teams|sources|settings)(\/|$)/,
   // The original upload (D-101) may hold attributes that were never registered.
   new RegExp(
     `^/api/layers/${ID}/(cache|builds|files|permissions|maps|attributes|feature-settings|upload|edits)(/|$)`,

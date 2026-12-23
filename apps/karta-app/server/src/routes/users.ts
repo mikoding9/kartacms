@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { MIN_PASSWORD_LENGTH } from "../auth/auth.js";
-import { type AuthEnv, adminOnly } from "../auth/guard.js";
+import { type AuthEnv, adminOnly, type CurrentUser } from "../auth/guard.js";
+import { type Ability, abilitiesOf, MAX_TEAMS_PER_USER, USER_ROLES } from "../auth/roles.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
@@ -13,17 +14,21 @@ export const MAX_USER_NAME = 100;
 export const MAX_PASSWORD_LENGTH = 128;
 
 const name = z.string().trim().min(1).max(MAX_USER_NAME);
-const id = z.string().min(1).max(100);
+const role = z.enum(USER_ROLES);
+// The limit on teams is the service's check (too_many_teams), as is each id.
+const teamIds = z.array(z.string().min(1).max(100)).max(1000);
 
 const CreateBody = z.strictObject({
   name,
   email: z.string().trim().toLowerCase().pipe(z.email()),
-  roleId: id,
+  role,
+  teamIds: teamIds.optional(),
 });
 
 const PatchBody = z.strictObject({
   name: name.optional(),
-  roleId: id.optional(),
+  role: role.optional(),
+  teamIds: teamIds.optional(),
   status: z.enum(["active", "disabled"]).optional(),
 });
 
@@ -54,12 +59,17 @@ export function userRoutes(users: UserService): Hono<AuthEnv> {
 
   routes.post("/users", async (c) => {
     const body = await parse(CreateBody, c);
-    return c.json(await users.create(body, c.var.user.id), 201);
+    const created = await users.create(body, c.var.user.id);
+    const { role, teams } = created.user;
+    c.set("audit", { details: { role, ...(teams.length > 0 ? { teams } : {}) } });
+    return c.json(created, 201);
   });
 
   routes.patch("/users/:id", async (c) => {
     const body = await parse(PatchBody, c);
-    return c.json({ user: await users.update(c.req.param("id"), body, c.var.user.id) });
+    const { user, changes } = await users.update(c.req.param("id"), body, c.var.user.id);
+    c.set("audit", { details: { ...changes } });
+    return c.json({ user });
   });
 
   routes.post("/users/:id/link", async (c) =>
@@ -74,17 +84,22 @@ export function userRoutes(users: UserService): Hono<AuthEnv> {
   return routes;
 }
 
+/** The signed-in user as `/api/me` shows them (D-165): the panel asks for abilities. */
+function meJson({ isAdmin: _, ...user }: CurrentUser) {
+  return { ...user, abilities: abilitiesOf(user.role) };
+}
+
 /** The signed-in user's own account (D-082). The password changes through better-auth. */
 export function meRoutes(users: UserService): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
 
-  routes.get("/me", (c) => c.json({ user: c.var.user }));
+  routes.get("/me", (c) => c.json({ user: meJson(c.var.user) }));
 
   routes.patch("/me", async (c) => {
     const body = await parse(MeBody, c);
     await users.rename(c.var.user.id, body.name);
-    return c.json({ user: { ...c.var.user, name: body.name } });
+    return c.json({ user: meJson({ ...c.var.user, name: body.name }) });
   });
 
   return routes;
@@ -170,17 +185,27 @@ export function passwordResetRoutes(users: UserService, options: PasswordResetOp
 
 // --- OpenAPI (D-109) -----------------------------------------------------------------
 
+const RoleField = z.enum(USER_ROLES).meta({
+  description:
+    "What the user may do (D-165). viewer: read and export what their teams allow; editor: also edit features; publisher: also upload and manage layers; admin: everything, everywhere.",
+});
+
+const TeamsField = z.array(z.strictObject({ id: Uuid, name: z.string() })).meta({
+  description: "The user's teams, by name: which layers and maps they work with.",
+});
+
+const ABILITIES = ["administer", "edit_features", "manage_layers"] as const satisfies Ability[];
+
 /** A user as the admin API returns it (`UserJson`). */
 export const UserSchema = named(
   "User",
-  "A user, with their role. Passwords are never returned.",
+  "A user, with their role and teams. Passwords are never returned.",
   z.strictObject({
     id: Uuid,
     name: z.string(),
     email: z.string(),
-    roleId: Uuid,
-    roleName: z.string(),
-    isAdmin: z.boolean().meta({ description: "Whether the user's role is an admin role." }),
+    role: RoleField,
+    teams: TeamsField,
     status: z.enum(["active", "disabled"]).meta({
       description: "A disabled user cannot sign in, and their sessions have ended.",
     }),
@@ -192,17 +217,20 @@ export const UserSchema = named(
   }),
 );
 
-/** The signed-in user (`CurrentUser`). */
+/** The signed-in user (`meJson`). */
 export const MeSchema = named(
   "Me",
-  "The signed-in user and their role.",
+  "The signed-in user, their role and their teams.",
   z.strictObject({
     id: Uuid,
     email: z.string(),
     name: z.string(),
-    roleId: Uuid,
-    roleName: z.string(),
-    isAdmin: z.boolean(),
+    role: RoleField,
+    abilities: z.array(z.enum(ABILITIES)).meta({
+      description:
+        "What the role lets the user do. administer: everything; edit_features: edit features where a team has `write`; manage_layers: upload and manage layers where a team may.",
+    }),
+    teams: TeamsField,
   }),
 );
 
@@ -251,13 +279,16 @@ const cannotChangeSelf: ErrorDoc = {
 const lastAdmin: ErrorDoc = {
   status: 409,
   code: "last_admin",
-  when: "The change would leave no active user with an admin role.",
+  when: "The change would leave no active admin.",
 };
-const roleNotFound: ErrorDoc = {
-  status: 422,
-  code: "role_not_found",
-  when: "No role with `roleId`.",
-};
+const teamErrors: ErrorDoc[] = [
+  { status: 422, code: "team_not_found", when: "An id in `teamIds` names no team." },
+  {
+    status: 422,
+    code: "too_many_teams",
+    when: `More than ${MAX_TEAMS_PER_USER} teams in \`teamIds\`.`,
+  },
+];
 const invalidLink: ErrorDoc = {
   status: 404,
   code: "invalid_link",
@@ -381,7 +412,7 @@ export const userDocs: RouteDoc[] = [
       },
     },
     errors: [
-      roleNotFound,
+      ...teamErrors,
       { status: 409, code: "email_taken", when: "Another user has this email." },
     ],
   },
@@ -392,14 +423,14 @@ export const userDocs: RouteDoc[] = [
     tag: "Users",
     summary: "Change a user",
     description:
-      "Renames a user, changes their role, or disables or enables them. Disabling ends the user's sessions at once. Personal API keys follow the user's role and status.",
+      "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.",
     auth: "admin",
     params: { id: "The user's id." },
     body: PatchBody,
     responses: {
       200: { description: "The user.", schema: z.strictObject({ user: UserSchema }) },
     },
-    errors: [roleNotFound, userNotFound, cannotChangeSelf, lastAdmin],
+    errors: [...teamErrors, userNotFound, cannotChangeSelf, lastAdmin],
   },
   {
     method: "post",

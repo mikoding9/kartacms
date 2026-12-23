@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { USER_ROLES, type UserRole } from "./auth/roles.js";
 import { parseExtraCrsList } from "./data/crs.js";
 import { type AllowPrivate, parseAllowPrivate } from "./net/addresses.js";
 import { parseSecretsKey } from "./secrets.js";
@@ -95,10 +96,12 @@ export interface OidcSettings {
   trustEmail: boolean;
   /** Just-in-time accounts; off by default. */
   createUsers: boolean;
-  /** The role name of a new user, or of a user with no mapped group; never an admin role. */
-  defaultRole: string | undefined;
-  /** Groups to roles, re-read at each sign-in; undefined: roles stay as set in Karta. */
-  roleMapping: { claim: string; map: [group: string, role: string][] } | undefined;
+  /** The role of a new user, or of a user with no mapped group; never admin (D-167). */
+  defaultRole: Exclude<UserRole, "admin"> | undefined;
+  /** Groups to roles, the first match winning, re-read at each sign-in; undefined: roles stay as set in Karta. */
+  roleMapping: { claim: string; map: [group: string, role: UserRole][] } | undefined;
+  /** Groups to team names, every match counting (D-167); undefined: teams stay as set in Karta. */
+  teamMapping: { claim: string; map: [group: string, team: string][] } | undefined;
 }
 
 export interface MailSettings {
@@ -381,7 +384,22 @@ const EnvSchema = z
     KARTA_OIDC_DEFAULT_ROLE: z
       .string()
       .optional()
-      .transform((v) => emptyAsUnset(v)?.trim()),
+      .transform((v, ctx) => {
+        const text = emptyAsUnset(v)?.trim();
+        if (!text) return undefined;
+        const role = roleNamed(text);
+        if (role === undefined || role === "admin") {
+          ctx.addIssue({
+            code: "custom",
+            message:
+              role === "admin"
+                ? "cannot be admin: map a group to it in KARTA_OIDC_ROLE_MAP instead (D-167)"
+                : `"${text}" is not a role: use publisher, editor or viewer. For a team, use KARTA_OIDC_TEAM_MAP (D-167)`,
+          });
+          return z.NEVER;
+        }
+        return role;
+      }),
     KARTA_OIDC_ROLE_CLAIM: z
       .string()
       .optional()
@@ -397,6 +415,19 @@ const EnvSchema = z
         if (text === undefined) return undefined;
         try {
           return parseRoleMap(text);
+        } catch (error) {
+          ctx.addIssue({ code: "custom", message: (error as Error).message });
+          return z.NEVER;
+        }
+      }),
+    KARTA_OIDC_TEAM_MAP: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        const text = emptyAsUnset(v);
+        if (text === undefined) return undefined;
+        try {
+          return parseTeamMap(text);
         } catch (error) {
           ctx.addIssue({ code: "custom", message: (error as Error).message });
           return z.NEVER;
@@ -437,10 +468,13 @@ const EnvSchema = z
     },
   )
   .refine(
-    (e) => (e.KARTA_OIDC_ROLE_CLAIM === undefined) === (e.KARTA_OIDC_ROLE_MAP === undefined),
+    (e) =>
+      (e.KARTA_OIDC_ROLE_CLAIM === undefined) ===
+      (e.KARTA_OIDC_ROLE_MAP === undefined && e.KARTA_OIDC_TEAM_MAP === undefined),
     {
-      message: "set both KARTA_OIDC_ROLE_CLAIM and KARTA_OIDC_ROLE_MAP, or neither (D-137)",
-      path: ["KARTA_OIDC_ROLE_MAP"],
+      message:
+        "names the groups for KARTA_OIDC_ROLE_MAP and KARTA_OIDC_TEAM_MAP: set it with one of them or both, or set none (D-167)",
+      path: ["KARTA_OIDC_ROLE_CLAIM"],
     },
   )
   .refine(
@@ -455,28 +489,51 @@ const EnvSchema = z
     },
   );
 
-/**
- * KARTA_OIDC_ROLE_MAP: a JSON object from group to Karta role name, in order;
- * the first group a user has wins (D-137).
- */
-export function parseRoleMap(text: string): [string, string][] {
+/** The role with this name, regardless of case; undefined when it is none of the four (D-165). */
+function roleNamed(name: string): UserRole | undefined {
+  return USER_ROLES.find((role) => role === name.trim().toLowerCase());
+}
+
+/** A JSON object from group to a name, in order. */
+function parseGroupMap(text: string, what: string, example: string): [string, string][] {
+  const wrong = `must be a JSON object from group to ${what}, e.g. ${example}`;
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new Error('must be a JSON object from group to role name, e.g. {"gis-team":"Editor"}');
+    throw new Error(wrong);
   }
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error('must be a JSON object from group to role name, e.g. {"gis-team":"Editor"}');
-  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(wrong);
   const entries = Object.entries(value);
   if (entries.length === 0) throw new Error("must map at least one group");
-  for (const [group, role] of entries) {
-    if (group.trim() === "" || typeof role !== "string" || role.trim() === "") {
-      throw new Error(`maps "${group}" to something other than a role name`);
+  return entries.map(([group, name]) => {
+    if (group.trim() === "" || typeof name !== "string" || name.trim() === "") {
+      throw new Error(`maps "${group}" to something other than a ${what}`);
     }
-  }
-  return entries.map(([group, role]) => [group, (role as string).trim()]);
+    return [group, name.trim()];
+  });
+}
+
+/**
+ * KARTA_OIDC_ROLE_MAP: a JSON object from group to one of the four roles, in
+ * order; the first group a user has wins (D-167). A name that is no role stops
+ * the start, instead of refusing people at sign-in.
+ */
+export function parseRoleMap(text: string): [string, UserRole][] {
+  return parseGroupMap(text, "role", '{"gis-team":"editor"}').map(([group, name]) => {
+    const role = roleNamed(name);
+    if (role === undefined) {
+      throw new Error(
+        `maps "${group}" to "${name}", which is not a role: use ${USER_ROLES.join(", ")}. For a team, use KARTA_OIDC_TEAM_MAP (D-167)`,
+      );
+    }
+    return [group, role];
+  });
+}
+
+/** KARTA_OIDC_TEAM_MAP: a JSON object from group to team name; every group a user has counts (D-167). */
+export function parseTeamMap(text: string): [string, string][] {
+  return parseGroupMap(text, "team name", '{"gis-team":"Forestry"}');
 }
 
 /** Reads the configuration from the environment; throws one error listing every problem. */
@@ -571,6 +628,10 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
             roleMapping:
               e.KARTA_OIDC_ROLE_CLAIM && e.KARTA_OIDC_ROLE_MAP
                 ? { claim: e.KARTA_OIDC_ROLE_CLAIM, map: e.KARTA_OIDC_ROLE_MAP }
+                : undefined,
+            teamMapping:
+              e.KARTA_OIDC_ROLE_CLAIM && e.KARTA_OIDC_TEAM_MAP
+                ? { claim: e.KARTA_OIDC_ROLE_CLAIM, map: e.KARTA_OIDC_TEAM_MAP }
                 : undefined,
           }
         : undefined,

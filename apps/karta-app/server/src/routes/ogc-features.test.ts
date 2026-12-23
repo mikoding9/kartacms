@@ -93,7 +93,7 @@ const MAP: CachedMap = {
   visibility: "public",
   view: null,
   ownerId: null,
-  roles: new Map(),
+  teams: new Map(),
   layers: [{ layerId: SECRET.id, styleId: null, visible: true, opacity: 1 }],
 };
 
@@ -113,7 +113,7 @@ const tokens: TileTokenService = {
       ok: true,
       caller: {
         kind: "token",
-        claims: { sub: "u1", role: "r1", admin: value.startsWith("admin") },
+        claims: { sub: "u1", teams: ["t1"], admin: value.startsWith("admin") },
         expiresAt: new Date(Date.now() + 60_000),
       },
     };

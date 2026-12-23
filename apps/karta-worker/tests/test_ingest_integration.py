@@ -85,7 +85,7 @@ class Env:
         self.uploads: list[str] = []
         self.jobs: list[str] = []
         self.tables: set[str] = set()
-        self.roles: list[str] = []
+        self.teams: list[str] = []
 
     def deps(self, timeout: float = 600, run_task: RunTask | None = None) -> IngestDeps:
         return IngestDeps(
@@ -190,15 +190,15 @@ class Env:
         assert row is not None
         return row
 
-    def role(self) -> str:
-        role_id = str(uuid.uuid4())
+    def team(self) -> str:
+        team_id = str(uuid.uuid4())
         self.q(
-            "INSERT INTO karta.roles (id, name) VALUES (%s, %s)",
-            role_id,
-            f"test-reingest-{role_id[:8]}",
+            "INSERT INTO karta.teams (id, name) VALUES (%s, %s)",
+            team_id,
+            f"test-reingest-{team_id[:8]}",
         )
-        self.roles.append(role_id)
-        return role_id
+        self.teams.append(team_id)
+        return team_id
 
     def new_job(
         self,
@@ -273,8 +273,8 @@ class Env:
             self.q("DELETE FROM karta.layers WHERE upload_id = ANY(%s::uuid[])", self.uploads)
         if self.jobs:
             self.q("DELETE FROM karta.retired_tables WHERE job_id = ANY(%s::uuid[])", self.jobs)
-        if self.roles:
-            self.q("DELETE FROM karta.roles WHERE id = ANY(%s::uuid[])", self.roles)
+        if self.teams:
+            self.q("DELETE FROM karta.teams WHERE id = ANY(%s::uuid[])", self.teams)
         for name in self.tables:
             self.q(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(self.schema, name)))
         if self.jobs:
@@ -866,21 +866,21 @@ def test_removed_columns_are_refused_then_allowed(env: Env) -> None:
     layer_id, old_table = str(before["id"]), before["source_table"]
     assert {"district", "observed"} <= set(names(before["attributes"]))
     # What depends on the columns: a row rule, the time attribute and a style.
-    role_id = env.role()
+    team_id = env.team()
     rule = {"attr": "district", "op": "eq", "value": "North"}
     permission = env.one(
-        "INSERT INTO karta.permissions (role_id, layer_id, action, row_filter) "
+        "INSERT INTO karta.permissions (team_id, layer_id, action, row_filter) "
         "VALUES (%s, %s, 'read', %s::jsonb) RETURNING id",
-        role_id,
+        team_id,
         layer_id,
         json.dumps(rule),
     )
     assert permission is not None
     permission_id = str(permission["id"])
     kept = env.one(
-        "INSERT INTO karta.permissions (role_id, layer_id, action, row_filter) "
+        "INSERT INTO karta.permissions (team_id, layer_id, action, row_filter) "
         "VALUES (%s, %s, 'export', %s::jsonb) RETURNING id",
-        role_id,
+        team_id,
         layer_id,
         json.dumps({"attr": "name", "op": "eq", "value": "P1"}),
     )
@@ -926,7 +926,7 @@ def test_removed_columns_are_refused_then_allowed(env: Env) -> None:
     finally:
         listener.close()
     assert result["removed_permissions"] == [
-        {"id": permission_id, "role_id": role_id, "action": "read"}
+        {"id": permission_id, "team_id": team_id, "action": "read"}
     ]
     assert result["reset"] == ["time_attribute"]
     assert result["columns_removed"] == ["district", "observed"]

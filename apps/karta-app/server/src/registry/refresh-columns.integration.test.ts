@@ -8,7 +8,7 @@ import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
-import { createRoleService, type RoleService } from "../roles/service.js";
+import { createTeamService, type TeamService } from "../teams/service.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { fieldViews, popupTitleOf } from "./fields.js";
@@ -36,7 +36,7 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
   let testDb: TestDatabase;
   let db: Db;
   let registry: LayerRegistry;
-  let roles: RoleService;
+  let teams: TeamService;
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
@@ -50,7 +50,7 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
       dataSchema: "karta_data",
       jobs: createJobService(db, fakeQueue()),
     });
-    roles = createRoleService(db);
+    teams = createTeamService(db);
   });
   afterAll(async () => {
     await db?.$client.end();
@@ -70,13 +70,13 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
       },
     );
 
-  async function ruleOn(layerId: string, roleName: string, rule: unknown): Promise<string> {
-    const role = await roles.create({ name: roleName });
+  async function ruleOn(layerId: string, teamName: string, rule: unknown): Promise<string> {
+    const team = await teams.create({ name: teamName });
     await owner(
-      `insert into karta.permissions (role_id, layer_id, action, row_filter)
-       values ('${role.id}', '${layerId}', 'read', '${JSON.stringify(rule)}'::jsonb)`,
+      `insert into karta.permissions (team_id, layer_id, action, row_filter)
+       values ('${team.id}', '${layerId}', 'read', '${JSON.stringify(rule)}'::jsonb)`,
     );
-    return role.id;
+    return team.id;
   }
 
   it("adds a column the owner added later, and bumps the revision", async () => {
@@ -119,17 +119,17 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
   it("refuses when a row rule or the time attribute uses a dropped column, then removes them when allowed", async () => {
     const layer = (await registry.list()).find((l) => l.sourceTable === "trees");
     if (!layer) throw new Error("no layer");
-    const roleId = await ruleOn(layer.id, "Foresters", {
+    const teamId = await ruleOn(layer.id, "Foresters", {
       attr: "species",
       op: "eq",
       value: "oak",
     });
     await registry.update(layer.id, { timeAttribute: "planted" });
-    expect((await roles.permissions(roleId))[0]?.ruleFits).toBe(true);
+    expect((await teams.permissions(teamId))[0]?.ruleFits).toBe(true);
 
     await owner("alter table town.trees drop column species, drop column planted");
     // Before any refresh the stored rule already no longer fits: the panel says so.
-    expect((await roles.permissions(roleId))[0]?.ruleFits).toBe(false);
+    expect((await teams.permissions(teamId))[0]?.ruleFits).toBe(false);
 
     const revision = (await registry.get(layer.id)).revision;
     const error = await refused(registry.refresh(layer.id));
@@ -137,7 +137,7 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
     expect(error.message).toContain('"planted", "species"');
     expect(error.details).toMatchObject({
       missing: ["planted", "species"],
-      permissions: [{ roleId, roleName: "Foresters", action: "read" }],
+      permissions: [{ teamId, teamName: "Foresters", action: "read" }],
       featureIdColumn: null,
       timeAttribute: "planted",
     });
@@ -145,17 +145,17 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
     const untouched = await registry.get(layer.id);
     expect(untouched.revision).toBe(revision);
     expect(untouched.attributes.map((a) => a.name)).toContain("species");
-    expect(await roles.permissions(roleId)).toHaveLength(1);
+    expect(await teams.permissions(teamId)).toHaveLength(1);
 
     const { layer: after, columns } = await registry.refresh(layer.id, null, {
       allowDroppedColumns: true,
     });
     expect(after).toMatchObject({ revision: revision + 1, timeAttribute: null });
     expect(after.attributes.map((a) => a.name)).toEqual(["id", "height"]);
-    expect(columns?.removedPermissions).toMatchObject([{ roleId, roleName: "Foresters" }]);
+    expect(columns?.removedPermissions).toMatchObject([{ teamId, teamName: "Foresters" }]);
     expect(columns?.reset).toEqual(["time_attribute"]);
-    // Fail closed: the role lost the layer, it did not gain the whole of it.
-    expect(await roles.permissions(roleId)).toEqual([]);
+    // Fail closed: the team lost the layer, it did not gain the whole of it.
+    expect(await teams.permissions(teamId)).toEqual([]);
   });
 
   it("keeps field settings over a dropped column, which has them again when it returns (D-158)", async () => {

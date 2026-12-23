@@ -1,32 +1,53 @@
 /**
- * Roles (D-083): created, renamed, and deleted while no user has them. The
- * admin flag is fixed at creation. Permissions are set per layer (see the
- * layer routes); a role's list of them is read here.
+ * Teams (D-165): groups of people that permissions on layers and map shares
+ * belong to. Admins make them and choose their members. Permissions are set
+ * per layer (see the layer routes); a team's list of them is read here.
  */
 import { describeRowRule, type RowRule } from "@karta/job-types/row-rule";
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { MAX_TEAMS_PER_USER, type UserRole } from "../auth/roles.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { liveAttributesFor, ruleFits } from "../permissions/fit.js";
 import { pgError } from "../registry/layers.js";
+import { addTo, removeFrom, teamIdsOf, tooManyTeams, UUID } from "./members.js";
 
-export const MAX_ROLE_NAME = 60;
+export const MAX_TEAM_NAME = 60;
+export const MAX_TEAM_DESCRIPTION = 500;
 
-export interface RoleJson {
+export interface TeamJson {
   id: string;
   name: string;
-  isAdmin: boolean;
-  userCount: number;
-  permissionCount: number;
+  description: string | null;
+  memberCount: number;
+  /** Layers the team may read. */
+  layerCount: number;
+  /** Maps shared with the team. */
+  mapCount: number;
   createdAt: Date;
+}
+
+export interface TeamMemberJson {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  status: "active" | "disabled";
+}
+
+export interface TeamDetailJson extends TeamJson {
+  /** By name. */
+  members: TeamMemberJson[];
+  /** By title. `grants`: an admin shared it (D-133). */
+  maps: { id: string; slug: string; title: string; grants: boolean }[];
 }
 
 export interface PermissionJson {
   id: string;
-  roleId: string;
-  roleName: string;
+  teamId: string;
+  teamName: string;
   layerId: string;
   layerSlug: string;
   layerTitle: string;
@@ -36,37 +57,51 @@ export interface PermissionJson {
    */
   action: "read" | "export" | "write";
   rowFilter: RowRule | null;
-  /** The role may also export the layer, with the same row rule (D-099). */
+  /** The team may also export the layer, with the same row rule (D-099). */
   export: boolean;
-  /** The role may also edit the layer's features, within the same row rule (D-125). */
+  /** The team may also edit the layer's features, within the same row rule (D-125). */
   write: boolean;
   rowFilterText: string | null;
   /**
    * False when the row rule no longer validates against the layer's columns,
    * for example after a column was dropped (D-132). The tile path then denies
-   * the role the layer (fail closed); a refresh can remove the rule.
+   * the team the layer (fail closed); a refresh can remove the rule.
    */
   ruleFits: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
 
-export interface RoleService {
-  /** Admin roles first, then by name. */
-  list(): Promise<RoleJson[]>;
-  create(input: { name: string; isAdmin?: boolean | undefined }): Promise<RoleJson>;
-  rename(id: string, name: string): Promise<RoleJson>;
-  /** 409 role_in_use while any user has it; its permissions cascade. */
+export interface TeamService {
+  /** By name. */
+  list(): Promise<TeamJson[]>;
+  get(id: string): Promise<TeamDetailJson>;
+  create(input: { name: string; description?: string | null | undefined }): Promise<TeamJson>;
+  update(
+    id: string,
+    changes: { name?: string | undefined; description?: string | null | undefined },
+  ): Promise<TeamJson>;
+  /** With members too: its memberships, permissions and shares go, never a layer or a map. */
   remove(id: string): Promise<void>;
-  /** The role's permissions, by layer title. */
+  /** The team's permissions, by layer title. */
   permissions(id: string): Promise<PermissionJson[]>;
+  /** Adds someone; `changed` is false when they were in the team already. */
+  addMember(
+    id: string,
+    userId: string,
+    actorId: string,
+  ): Promise<{ team: string; member: TeamMemberJson; changed: boolean }>;
+  /** Takes someone out; `changed` is false when they were not in the team. */
+  removeMember(
+    id: string,
+    userId: string,
+  ): Promise<{ team: string; member: TeamMemberJson; changed: boolean }>;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const notFound = (id: string) => new ApiError(404, "role_not_found", `No role with id ${id}.`);
+const notFound = (id: string) => new ApiError(404, "team_not_found", `No team with id ${id}.`);
+const userNotFound = (id: string) => new ApiError(404, "user_not_found", `No user with id ${id}.`);
 const nameTaken = (name: string) =>
-  new ApiError(409, "role_name_taken", `Another role is already called "${name}".`);
+  new ApiError(409, "team_name_taken", `Another team is already called "${name}".`);
 
 /** The rule in plain words; null for none, or for a stored rule that no longer reads. */
 export function rowFilterText(rule: unknown): string | null {
@@ -78,75 +113,142 @@ export function rowFilterText(rule: unknown): string | null {
   }
 }
 
-export function createRoleService(db: Db): RoleService {
+const memberColumns = {
+  id: schema.users.id,
+  name: schema.users.name,
+  email: schema.users.email,
+  role: schema.users.role,
+  status: schema.users.status,
+};
+
+export function createTeamService(db: Db): TeamService {
   type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-  async function select(tx: Db | Tx, id?: string): Promise<RoleJson[]> {
-    const r = schema.roles;
+  async function select(tx: Db | Tx, id?: string): Promise<TeamJson[]> {
+    const t = schema.teams;
     const rows = await tx
-      .select({ id: r.id, name: r.name, isAdmin: r.isAdmin, createdAt: r.createdAt })
-      .from(r)
-      .where(id === undefined ? undefined : eq(r.id, id))
-      .orderBy(desc(r.isAdmin), asc(sql`lower(${r.name})`), asc(r.id));
-    const users = await tx
-      .select({ roleId: schema.users.roleId, n: sql<number>`count(*)::int` })
-      .from(schema.users)
-      .groupBy(schema.users.roleId);
-    const permissions = await tx
-      .select({ roleId: schema.permissions.roleId, n: sql<number>`count(*)::int` })
-      .from(schema.permissions)
-      // Layers the role reads; export and write rows only add to a read row (D-099, D-125).
-      .where(eq(schema.permissions.action, "read"))
-      .groupBy(schema.permissions.roleId);
-    const userCount = new Map(users.map((u) => [u.roleId, u.n]));
-    const permissionCount = new Map(permissions.map((p) => [p.roleId, p.n]));
-    return rows.map(({ createdAt, ...role }) => ({
-      ...role,
-      userCount: userCount.get(role.id) ?? 0,
-      permissionCount: permissionCount.get(role.id) ?? 0,
+      .select({ id: t.id, name: t.name, description: t.description, createdAt: t.createdAt })
+      .from(t)
+      .where(id === undefined ? undefined : eq(t.id, id))
+      .orderBy(asc(sql`lower(${t.name})`), asc(t.id));
+    const n = sql<number>`count(*)::int`;
+    const { teamMembers, permissions, mapTeams } = schema;
+    const members = await tx
+      .select({ id: teamMembers.teamId, n })
+      .from(teamMembers)
+      .where(id === undefined ? undefined : eq(teamMembers.teamId, id))
+      .groupBy(teamMembers.teamId);
+    const layers = await tx
+      .select({ id: permissions.teamId, n })
+      .from(permissions)
+      // Layers the team reads; export and write rows only add to a read row (D-099, D-125).
+      .where(
+        and(
+          eq(permissions.action, "read"),
+          id === undefined ? undefined : eq(permissions.teamId, id),
+        ),
+      )
+      .groupBy(permissions.teamId);
+    const maps = await tx
+      .select({ id: mapTeams.teamId, n })
+      .from(mapTeams)
+      .where(id === undefined ? undefined : eq(mapTeams.teamId, id))
+      .groupBy(mapTeams.teamId);
+    const counts = (list: { id: string; n: number }[]) => new Map(list.map((c) => [c.id, c.n]));
+    const [memberCount, layerCount, mapCount] = [counts(members), counts(layers), counts(maps)];
+    return rows.map(({ createdAt, ...team }) => ({
+      ...team,
+      memberCount: memberCount.get(team.id) ?? 0,
+      layerCount: layerCount.get(team.id) ?? 0,
+      mapCount: mapCount.get(team.id) ?? 0,
       createdAt,
     }));
   }
 
-  async function one(tx: Db | Tx, id: string): Promise<RoleJson> {
-    const [role] = UUID.test(id) ? await select(tx, id) : [];
-    if (!role) throw notFound(id);
-    return role;
+  async function one(tx: Db | Tx, id: string): Promise<TeamJson> {
+    const [team] = UUID.test(id) ? await select(tx, id) : [];
+    if (!team) throw notFound(id);
+    return team;
   }
 
   /** Names are unique regardless of case. */
   async function ensureNameFree(tx: Tx, name: string, except?: string): Promise<void> {
     const [other] = await tx
-      .select({ id: schema.roles.id })
-      .from(schema.roles)
+      .select({ id: schema.teams.id })
+      .from(schema.teams)
       .where(
         and(
-          sql`lower(${schema.roles.name}) = lower(${name})`,
-          except === undefined ? undefined : ne(schema.roles.id, except),
+          sql`lower(${schema.teams.name}) = lower(${name})`,
+          except === undefined ? undefined : ne(schema.teams.id, except),
         ),
       )
       .limit(1);
     if (other) throw nameTaken(name);
   }
 
-  const uniqueName = (e: unknown, name: string): never => {
+  const uniqueName = (e: unknown, name: string | undefined): never => {
     const err = pgError(e);
-    if (err?.code === "23505" && err.constraint === "roles_name_key") throw nameTaken(name);
+    if (name !== undefined && err?.code === "23505" && err.constraint === "teams_name_key") {
+      throw nameTaken(name);
+    }
     throw e;
   };
+
+  /** The team's name and the person, both locked until the membership is stored. */
+  async function teamAndUser(tx: Tx, id: string, userId: string) {
+    const [member] = UUID.test(userId)
+      ? await tx
+          .select(memberColumns)
+          .from(schema.users)
+          .where(eq(schema.users.id, userId))
+          .for("update")
+      : [];
+    const [team] = UUID.test(id)
+      ? await tx
+          .select({ name: schema.teams.name })
+          .from(schema.teams)
+          .where(eq(schema.teams.id, id))
+          .for("key share")
+      : [];
+    if (!team) throw notFound(id);
+    if (!member) throw userNotFound(userId);
+    return { team: team.name, member };
+  }
 
   return {
     list: () => select(db),
 
-    async create({ name, isAdmin = false }) {
+    async get(id) {
+      const team = await one(db, id);
+      const members = await db
+        .select(memberColumns)
+        .from(schema.teamMembers)
+        .innerJoin(schema.users, eq(schema.users.id, schema.teamMembers.userId))
+        .where(eq(schema.teamMembers.teamId, id))
+        .orderBy(asc(sql`lower(${schema.users.name})`), asc(schema.users.id));
+      const maps = await db
+        .select({
+          id: schema.maps.id,
+          slug: schema.maps.slug,
+          title: schema.maps.title,
+          grants: schema.mapTeams.grants,
+        })
+        .from(schema.mapTeams)
+        .innerJoin(schema.maps, eq(schema.maps.id, schema.mapTeams.mapId))
+        .where(eq(schema.mapTeams.teamId, id))
+        .orderBy(asc(schema.maps.title), asc(schema.maps.id));
+      return { ...team, members, maps };
+    },
+
+    async create({ name, description }) {
       try {
         return await db.transaction(async (tx) => {
           await ensureNameFree(tx, name);
           const [row] = await tx
-            .insert(schema.roles)
-            .values({ name, isAdmin })
-            .returning({ id: schema.roles.id });
-          if (!row) throw new Error("Inserting the role returned no row.");
+            .insert(schema.teams)
+            .values({ name, description: description || null })
+            .returning({ id: schema.teams.id });
+          if (!row) throw new Error("Inserting the team returned no row.");
           return one(tx, row.id);
         });
       } catch (e) {
@@ -154,16 +256,20 @@ export function createRoleService(db: Db): RoleService {
       }
     },
 
-    async rename(id, name) {
+    async update(id, { name, description }) {
       if (!UUID.test(id)) throw notFound(id);
       try {
         return await db.transaction(async (tx) => {
-          await ensureNameFree(tx, name, id);
+          if (name !== undefined) await ensureNameFree(tx, name, id);
           const [row] = await tx
-            .update(schema.roles)
-            .set({ name, updatedAt: new Date() })
-            .where(eq(schema.roles.id, id))
-            .returning({ id: schema.roles.id });
+            .update(schema.teams)
+            .set({
+              ...(name === undefined ? {} : { name }),
+              ...(description === undefined ? {} : { description: description || null }),
+              updatedAt: new Date(),
+            })
+            .where(eq(schema.teams.id, id))
+            .returning({ id: schema.teams.id });
           if (!row) throw notFound(id);
           return one(tx, id);
         });
@@ -174,24 +280,38 @@ export function createRoleService(db: Db): RoleService {
 
     async remove(id) {
       if (!UUID.test(id)) throw notFound(id);
-      try {
-        await db.transaction(async (tx) => {
-          const [row] = await tx
-            .delete(schema.roles)
-            .where(eq(schema.roles.id, id))
-            .returning({ id: schema.roles.id });
-          if (!row) throw notFound(id);
-          // Its permissions cascade; the catalog reloads them.
-          await notifyCatalog(tx, { entity: "permission", id, action: "delete" });
-        });
-      } catch (e) {
-        // users.role_id restricts the delete while any user has the role (23001).
-        const code = pgError(e)?.code;
-        if (code === "23001" || code === "23503") {
-          throw new ApiError(409, "role_in_use", "Users still have this role.");
-        }
-        throw e;
-      }
+      await db.transaction(async (tx) => {
+        const [row] = await tx
+          .delete(schema.teams)
+          .where(eq(schema.teams.id, id))
+          .returning({ id: schema.teams.id });
+        if (!row) throw notFound(id);
+        // Members, permissions and shares cascade; the catalog reloads them.
+        await notifyCatalog(tx, { entity: "team", id, action: "delete" });
+      });
+    },
+
+    addMember(id, userId, actorId) {
+      return db.transaction(async (tx) => {
+        const found = await teamAndUser(tx, id, userId);
+        const current = await teamIdsOf(tx, userId);
+        if (current.has(id.toLowerCase())) return { ...found, changed: false };
+        if (current.size >= MAX_TEAMS_PER_USER) throw tooManyTeams();
+        await addTo(tx, userId, [id], actorId);
+        await notifyCatalog(tx, { entity: "user", id: userId, action: "update" });
+        return { ...found, changed: true };
+      });
+    },
+
+    removeMember(id, userId) {
+      return db.transaction(async (tx) => {
+        const found = await teamAndUser(tx, id, userId);
+        const current = await teamIdsOf(tx, userId);
+        if (!current.has(id.toLowerCase())) return { ...found, changed: false };
+        await removeFrom(tx, userId, [id]);
+        await notifyCatalog(tx, { entity: "user", id: userId, action: "update" });
+        return { ...found, changed: true };
+      });
     },
 
     async permissions(id) {
@@ -199,8 +319,8 @@ export function createRoleService(db: Db): RoleService {
       const rows = await db
         .select({
           id: schema.permissions.id,
-          roleId: schema.permissions.roleId,
-          roleName: schema.roles.name,
+          teamId: schema.permissions.teamId,
+          teamName: schema.teams.name,
           layerId: schema.permissions.layerId,
           layerSlug: schema.layers.slug,
           layerTitle: schema.layers.title,
@@ -210,9 +330,9 @@ export function createRoleService(db: Db): RoleService {
           updatedAt: schema.permissions.updatedAt,
         })
         .from(schema.permissions)
-        .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
+        .innerJoin(schema.teams, eq(schema.teams.id, schema.permissions.teamId))
         .innerJoin(schema.layers, eq(schema.layers.id, schema.permissions.layerId))
-        .where(eq(schema.permissions.roleId, id))
+        .where(eq(schema.permissions.teamId, id))
         .orderBy(asc(schema.layers.title), asc(schema.layers.id));
       const exported = new Set(rows.filter((r) => r.action === "export").map((r) => r.layerId));
       const written = new Set(rows.filter((r) => r.action === "write").map((r) => r.layerId));

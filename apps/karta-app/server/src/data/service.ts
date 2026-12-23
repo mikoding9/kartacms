@@ -52,6 +52,8 @@ export interface ItemRow {
   bbox: [number, number, number, number] | null;
   /** The row's hash, for `If-Match` on an edit (D-125). */
   etag: string;
+  /** The caller may edit the row: it is within what their write teams allow (D-166). */
+  editable: boolean;
 }
 
 export interface ItemsPage {

@@ -36,12 +36,12 @@ import { createPermissionService } from "./permissions/service.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createRemoteProxy } from "./remote/proxy.js";
 import { createRemoteService } from "./remote/service.js";
-import { createRoleService } from "./roles/service.js";
 import { createSecretBox } from "./secrets.js";
 import { createStatsService } from "./stats/service.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createStyleService } from "./styles/service.js";
+import { createTeamService } from "./teams/service.js";
 import { createTileService } from "./tiles/cached.js";
 import { createLiveTileEngine } from "./tiles/live.js";
 import { createPmtilesReader, rasterTiles } from "./tiles/pmtiles.js";
@@ -200,7 +200,7 @@ async function main(): Promise<void> {
       catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
       audit,
-      roles: createRoleService(db),
+      teams: createTeamService(db),
       stats: createStatsService(db),
       permissions,
       // Exports (D-097 to D-101): rights from the database, files through signed URLs.

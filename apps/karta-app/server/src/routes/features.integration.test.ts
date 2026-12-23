@@ -19,6 +19,7 @@ import { createLayerRegistry } from "../registry/layers.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson, addTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -84,7 +85,6 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
   let app: Hono;
   let admin: CurrentUser;
   let viewer: CurrentUser;
-  let adminRole: string;
   let viewerKey: string;
   const ids: Record<string, string> = {};
   const slugs: Record<string, string> = {};
@@ -96,36 +96,9 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       dataSchema: "karta_data",
     });
     await testDb.query("superuser", USER_TABLES);
-    const roles = await testDb.query(
-      "superuser",
-      `select (select id from karta.roles where is_admin order by created_at limit 1) as admin,
-         (select id from karta.roles where name = 'Viewer') as viewer`,
-    );
-    adminRole = roles.rows[0].admin;
-    const viewerRole: string = roles.rows[0].viewer;
-    const users = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id) values
-         ('Ada', 'ada@example.test', $1), ('Vic', 'vic@example.test', $2)
-       returning id`,
-      [adminRole, viewerRole],
-    );
-    admin = {
-      id: users.rows[0].id,
-      email: "ada@example.test",
-      name: "Ada",
-      roleId: adminRole,
-      roleName: "Admin",
-      isAdmin: true,
-    };
-    viewer = {
-      id: users.rows[1].id,
-      email: "vic@example.test",
-      name: "Vic",
-      roleId: viewerRole,
-      roleName: "Viewer",
-      isAdmin: false,
-    };
+    const viewers = await addTeam(testDb, "Viewers");
+    admin = await addPerson(testDb, "Ada", "admin");
+    viewer = await addPerson(testDb, "Vic", "viewer", [viewers]);
     const key = generateKey();
     viewerKey = key.key;
     await testDb.query(
@@ -149,7 +122,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
     }
     await registry.update(ids.open ?? "", { visibility: "public" });
     // The viewer reads the East of places only.
-    await permissions.put(ids.places ?? "", viewerRole, EAST);
+    await permissions.put(ids.places ?? "", viewers.id, EAST);
     // A public map holding the private places layer.
     const map = await testDb.query(
       "superuser",
@@ -191,7 +164,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
         permissions,
         catalog,
         data,
@@ -248,9 +221,10 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
     app.request(path.startsWith("http") ? path.slice(APP.length) : `/ogc${path}`, { headers });
 
   const adminToken = async () =>
-    (await tokens.issue({ sub: admin.id, role: adminRole, admin: true })).token;
+    (await tokens.issue({ sub: admin.id, teams: [], admin: true })).token;
   const viewerToken = async () =>
-    (await tokens.issue({ sub: viewer.id, role: viewer.roleId, admin: false })).token;
+    (await tokens.issue({ sub: viewer.id, teams: viewer.teams.map((t) => t.id), admin: false }))
+      .token;
 
   /** Follows `next` to the end; the ids of every feature, in order. */
   async function allIds(first: string, headers: Record<string, string> = {}): Promise<unknown[]> {
@@ -735,7 +709,6 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
 
     it("carries them only for the layers the caller reads", async () => {
       await api("PATCH", `/layers/${ids.nokey}`, { fields: [{ name: "name", label: "Hidden" }] });
-      const viewerRole = viewer.roleId;
       const map = await testDb.query(
         "superuser",
         "insert into karta.maps (slug, title, visibility, owner_id) values ('mine', 'Mine', 'private', $1) returning id",
@@ -747,7 +720,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         [map.rows[0].id, ids.open, ids.nokey],
       );
       const token = async (admin: boolean) =>
-        (await tokens.issue({ sub: viewer.id, role: viewerRole ?? "", admin })).token;
+        (await tokens.issue({ sub: viewer.id, teams: viewer.teams.map((t) => t.id), admin })).token;
       const slugsOf = async (admin: boolean) =>
         (await styleLayers("mine", `?token=${await token(admin)}`)).map(
           (l: { slug: string }) => l.slug,

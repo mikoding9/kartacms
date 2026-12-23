@@ -20,12 +20,15 @@ import type { CachedLayer } from "../catalog/cache.js";
 import type { LayerAttribute } from "../db/schema.js";
 import { compileFilter } from "../filters/compile.js";
 import type { FilterNode } from "../filters/types.js";
-import { compileRowRule } from "../permissions/compile.js";
+import { compileRowRule, type RuleLayer } from "../permissions/compile.js";
 import type { ParsedCrs } from "./crs.js";
 import { type Cursor, MAX_KEY_LENGTH, type SortCursor } from "./cursor.js";
 import { bboxSql } from "./geometry-sql.js";
 import { ParamError } from "./params.js";
 import { ownCast, type Sort, sortText } from "./sort.js";
+
+/** Which rows a caller may edit (D-166): all, none, or those a rule allows. */
+export type EditScope = boolean | RowRule;
 
 export interface FeatureQuery {
   /** A vector layer with sourceSchema, sourceTable, geometryColumn and srid. */
@@ -41,6 +44,8 @@ export interface FeatureQuery {
   cursor?: Cursor;
   /** Item API only; the service has checked that it is available (D-164). */
   sort?: Sort;
+  /** Item API only: which rows say `editable`; none by default. */
+  editable?: EditScope;
   /** Output CRS. */
   crs: ParsedCrs;
 }
@@ -140,7 +145,7 @@ export function source(
  * The registered attributes as one JSON object, in their order. Above 50,
  * objects of 50 are joined as text, which keeps the order (jsonb would not).
  */
-export function propertiesSql(layer: Pick<CachedLayer, "attributes" | "geometryColumn">): SQL {
+export function propertiesSql(layer: Pick<RuleLayer, "attributes" | "geometryColumn">): SQL {
   const attrs = layer.attributes.filter((a) => a.name !== layer.geometryColumn);
   if (attrs.length === 0) return sql`'{}'::json`;
   const objects: SQL[] = [];
@@ -197,8 +202,14 @@ function featureJson(q: Pick<FeatureQuery, "layer" | "crs">, src: Source): SQL {
  */
 export const ROW_ETAG = sql`md5(t::text)`;
 
+/** Whether the caller may edit the row `t`, as a boolean; a rule that answers null says no. */
+export function editableSql(scope: EditScope, layer: RuleLayer): SQL {
+  if (typeof scope === "boolean") return scope ? sql`true` : sql`false`;
+  return sql`coalesce(${compileRowRule(scope, layer)}, false)`;
+}
+
 /** One row of the panel's table (D-090): no full geometry, a WGS84 box, the etag. */
-function itemJson(q: Pick<FeatureQuery, "layer">, src: Source): SQL {
+function itemJson(q: Pick<FeatureQuery, "layer" | "editable">, src: Source): SQL {
   const id = featureIdInfo(q.layer);
   const g = src.geom;
   const box =
@@ -209,7 +220,8 @@ function itemJson(q: Pick<FeatureQuery, "layer">, src: Source): SQL {
     'geometryType', case when ${g} is null then null else replace(ST_GeometryType(${g}), 'ST_', '') end,
     'bbox', case when ${g} is null or ST_IsEmpty(${g}) then null
       else (select json_build_array(ST_XMin(b), ST_YMin(b), ST_XMax(b), ST_YMax(b)) from (select ${box} as b) as e) end,
-    'etag', ${ROW_ETAG})`;
+    'etag', ${ROW_ETAG},
+    'editable', ${editableSql(q.editable ?? false, q.layer)})`;
 }
 
 /** Columns of a page statement. */

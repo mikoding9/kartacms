@@ -13,10 +13,10 @@ import {
   MAX_MAP_SLUG,
   MAX_MAP_TITLE,
   type MapActor,
-  type MapRoleJson,
   type MapService,
+  type MapTeamJson,
   type MapVisibility,
-  type RoleUnreadable,
+  type TeamUnreadable,
 } from "../maps/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
@@ -89,41 +89,42 @@ const VisibilityBody = z.strictObject({ visibility: z.enum(["public", "private"]
 const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
 
 /**
- * With `canEdit` for the caller (D-085, D-133). Roles are listed in full to
- * admins and the owner; another reader sees only their own role.
+ * With `canEdit` for the caller (D-085, D-133). Teams are listed in full to
+ * admins and the owner; another reader sees only their own.
  */
 function forCaller<
   T extends {
     owner: { id: string } | null;
     visibility: MapVisibility;
     activeKeyCount: number;
-    roles: MapRoleJson[];
+    teams: MapTeamJson[];
   },
 >(map: T, user: CurrentUser): T & { canEdit: boolean } {
   const ownerId = map.owner?.id ?? null;
   const { visibility, activeKeyCount } = map;
-  const adminShared = map.roles.some((r) => r.grants);
-  const roles =
-    user.isAdmin || ownerId === user.id ? map.roles : map.roles.filter((r) => r.id === user.roleId);
+  const adminShared = map.teams.some((t) => t.grants);
+  const own = new Set(user.teams.map((t) => t.id));
+  const teams =
+    user.isAdmin || ownerId === user.id ? map.teams : map.teams.filter((t) => own.has(t.id));
   return {
     ...map,
-    roles,
+    teams,
     canEdit: canEditMap({ ownerId, visibility, activeKeyCount, adminShared }, user),
   };
 }
 
-const ShareRoleBody = z.strictObject({ grantLayers: z.boolean().optional() });
+const ShareTeamBody = z.strictObject({ grantLayers: z.boolean().optional() });
 
 /**
  * Saved maps (D-026, D-067 to D-069), under /api. Non-admins read their own
  * maps and public ones, and make, edit and delete their own private maps from
- * layers their role reads (D-085), unless an admin made a map key for the map
+ * layers their teams read (D-085), unless an admin made a map key for the map
  * (D-113). Sharing stays admin-only.
  */
 export function mapRoutes(
   maps: MapService,
   unreadable: UnreadableLayers = async (_, ids) => [...ids],
-  roleUnreadable: RoleUnreadable = async (_, ids) => [...ids],
+  teamUnreadable: TeamUnreadable = async (_, ids) => [...ids],
 ): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
@@ -143,7 +144,7 @@ export function mapRoutes(
       : {
           id: user.id,
           isAdmin: false,
-          roleId: user.roleId,
+          teamIds: user.teams.map((t) => t.id),
           unreadable: (ids) => unreadable(user, ids),
         };
 
@@ -207,8 +208,8 @@ export function mapRoutes(
     return c.json({ map: forCaller(map, c.var.user) });
   });
 
-  // Sharing with roles (D-133): admins on any map, an owner on their own.
-  routes.put("/maps/:id/roles/:roleId", async (c) => {
+  // Sharing with teams (D-133): admins on any map, an owner on their own.
+  routes.put("/maps/:id/teams/:teamId", async (c) => {
     const text = await c.req.text();
     let raw: unknown = {};
     if (text.trim() !== "") {
@@ -218,28 +219,28 @@ export function mapRoutes(
         raw = undefined;
       }
     }
-    const body = ShareRoleBody.safeParse(raw);
+    const body = ShareTeamBody.safeParse(raw);
     if (!body.success) return c.json(invalidBody(body.error), 400);
     const user = c.var.user;
-    const map = await maps.shareWithRole(
+    const map = await maps.shareWithTeam(
       c.req.param("id"),
-      c.req.param("roleId"),
+      c.req.param("teamId"),
       { grantLayers: body.data.grantLayers, userId: user.id },
-      roleUnreadable,
+      teamUnreadable,
       actorOf(user),
     );
     return c.json({ map: forCaller(map, user) });
   });
 
-  routes.get("/maps/:id/roles", async (c) =>
+  routes.get("/maps/:id/teams", async (c) =>
     c.json({
-      roles: await maps.roleChoices(c.req.param("id"), roleUnreadable, actorOf(c.var.user)),
+      teams: await maps.teamChoices(c.req.param("id"), teamUnreadable, actorOf(c.var.user)),
     }),
   );
 
-  routes.delete("/maps/:id/roles/:roleId", async (c) => {
+  routes.delete("/maps/:id/teams/:teamId", async (c) => {
     const user = c.var.user;
-    const map = await maps.unshareRole(c.req.param("id"), c.req.param("roleId"), actorOf(user));
+    const map = await maps.unshareTeam(c.req.param("id"), c.req.param("teamId"), actorOf(user));
     return c.json({ map: forCaller(map, user) });
   });
 
@@ -303,20 +304,20 @@ const mapSummaryFields = {
     .strictObject({ id: Uuid, name: z.string() })
     .nullable()
     .meta({ description: "Who made the map; null once they are deleted." }),
-  roles: z
+  teams: z
     .array(
       z.strictObject({
         id: Uuid,
         name: z.string(),
         grants: z.boolean().meta({
           description:
-            "An admin shared it: the role reads the map's layers it has no permission on, whole, through the map. An owner's share grants nothing.",
+            "An admin shared it: the team reads the map's layers it has no permission on, whole, through the map. An owner's share grants nothing.",
         }),
       }),
     )
     .meta({
       description:
-        "The roles the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own role.",
+        "The teams the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own teams.",
     }),
   createdAt: Timestamp,
   updatedAt: Timestamp,
@@ -374,7 +375,7 @@ const tooLarge: ErrorDoc = { status: 413, code: "body_too_large", when: "The bod
 const layerNotFound: ErrorDoc = {
   status: 422,
   code: "layer_not_found",
-  when: "A layer does not exist, or (non-admins) their role cannot read it: the two look the same (D-113).",
+  when: "A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).",
 };
 const duplicateLayer: ErrorDoc = {
   status: 400,
@@ -390,7 +391,8 @@ export const mapDocs: RouteDoc[] = [
     operationId: "listMaps",
     tag: "Maps",
     summary: "List maps",
-    description: "An admin sees every map. Any other user sees their own maps and public ones.",
+    description:
+      "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.",
     auth: "user",
     responses: {
       200: {
@@ -416,7 +418,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Make a map",
     description:
-      "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their role reads.",
+      "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their teams read.",
     auth: "user",
     body: CreateBody,
     responses: { 201: { description: "The map.", schema: OneMap } },
@@ -428,7 +430,8 @@ export const mapDocs: RouteDoc[] = [
     operationId: "getMap",
     tag: "Maps",
     summary: "Get a map",
-    description: "A non-admin reads their own maps and public ones.",
+    description:
+      "A non-admin reads their own maps, public ones and those shared with a team of theirs.",
     auth: "user",
     params: { id: "The map's id." },
     responses: { 200: { description: "The map, with its layers.", schema: OneMap } },
@@ -445,7 +448,7 @@ export const mapDocs: RouteDoc[] = [
       "",
       "`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.",
       "",
-      "A non-admin may save only their own private maps with no active map key, and add only layers their role reads.",
+      "A non-admin may save only their own private maps with no active map key, and add only layers their teams read.",
     ].join("\n"),
     auth: "user",
     params: { id: "The map's id." },
@@ -507,7 +510,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Duplicate a map",
     description:
-      'Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original\'s with " (copy)". A non-admin can copy only a map whose layers their role reads.',
+      'Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original\'s with " (copy)". A non-admin can copy only a map whose layers their teams read.',
     auth: "user",
     params: { id: "The map to copy." },
     bodyOptional: true,
@@ -519,7 +522,7 @@ export const mapDocs: RouteDoc[] = [
       {
         status: 422,
         code: "layer_not_found",
-        when: "A layer the caller's role cannot read (non-admins), or a layer, style or basemap deleted while copying (also `style_not_found`, `basemap_not_found`).",
+        when: "A layer none of the caller's teams reads (non-admins), or a layer, style or basemap deleted while copying (also `style_not_found`, `basemap_not_found`).",
       },
     ],
   },
@@ -539,53 +542,48 @@ export const mapDocs: RouteDoc[] = [
   },
   {
     method: "put",
-    path: "/maps/:id/roles/:roleId",
-    operationId: "shareMapWithRole",
+    path: "/maps/:id/teams/:teamId",
+    operationId: "shareMapWithTeam",
     tag: "Maps",
-    summary: "Share a map with a role",
+    summary: "Share a map with a team",
     description:
-      "Members of the role then see the map and open it read-only (D-133). Through the map they read each layer as their role's permission allows, row rules included. An admin's share also lets them read, whole, the layers the role has no permission on: it is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a role that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
+      "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
     auth: "user",
-    params: { id: "The map's id.", roleId: "The role's id; not an admin role." },
+    params: { id: "The map's id.", teamId: "The team's id." },
     bodyOptional: true,
-    body: ShareRoleBody,
+    body: ShareTeamBody,
     responses: { 200: { description: "The map.", schema: OneMap } },
     errors: [
       mapNotFound,
       notEditable,
-      {
-        status: 400,
-        code: "admin_role",
-        when: "The role is an admin role: admins read every map.",
-      },
-      { status: 404, code: "role_not_found", when: "No such role." },
+      { status: 404, code: "team_not_found", when: "No such team." },
       {
         status: 409,
         code: "share_grants_layers",
-        when: "An admin's share would let the role read `layers` it can't read now, and `grantLayers` is not true.",
+        when: "An admin's share would let the team read `layers` it can't read now, and `grantLayers` is not true.",
       },
       {
         status: 409,
-        code: "role_cannot_read",
-        when: "A non-admin owner shares with a role that can't read `layers` on the map.",
+        code: "team_cannot_read",
+        when: "A non-admin owner shares with a team that can't read `layers` on the map.",
       },
     ],
   },
   {
     method: "get",
-    path: "/maps/:id/roles",
-    operationId: "listMapRoleChoices",
+    path: "/maps/:id/teams",
+    operationId: "listMapTeamChoices",
     tag: "Maps",
-    summary: "List the roles a map can be shared with",
+    summary: "List the teams a map can be shared with",
     description:
-      "Every non-admin role, whether the map is shared with it (and whether that share grants), and the map's layers the role can't read on its own (D-133). An owner can share only with roles whose `unreadable` is empty. Admins and the map's owner.",
+      "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.",
     auth: "user",
     params: { id: "The map's id." },
     responses: {
       200: {
-        description: "The roles, by name.",
+        description: "The teams, by name.",
         schema: z.strictObject({
-          roles: z.array(
+          teams: z.array(
             z.strictObject({
               id: Uuid,
               name: z.string(),
@@ -600,14 +598,14 @@ export const mapDocs: RouteDoc[] = [
   },
   {
     method: "delete",
-    path: "/maps/:id/roles/:roleId",
-    operationId: "unshareMapWithRole",
+    path: "/maps/:id/teams/:teamId",
+    operationId: "unshareMapWithTeam",
     tag: "Maps",
-    summary: "Stop sharing a map with a role",
+    summary: "Stop sharing a map with a team",
     description:
-      "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the role doesn't have changes nothing.",
+      "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the team doesn't have changes nothing.",
     auth: "user",
-    params: { id: "The map's id.", roleId: "The role's id." },
+    params: { id: "The map's id.", teamId: "The team's id." },
     responses: { 200: { description: "The map.", schema: OneMap } },
     errors: [mapNotFound, notEditable],
   },

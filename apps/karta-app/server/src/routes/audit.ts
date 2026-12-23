@@ -91,7 +91,7 @@ export const AuditEventSchema = named(
     }),
     entityType: z.string().meta({
       description:
-        "The kind of thing changed: `layer`, `map`, `style`, `user`, `role`, `api_key`, `upload`, `export`, `job`, `basemap`, `font`, `sprite_set`, `icon`, `feature`, `permission`, `map_access`, `settings`.",
+        "The kind of thing changed: `layer`, `map`, `style`, `user`, `team` (`role` before 0.4.0), `api_key`, `upload`, `export`, `job`, `basemap`, `font`, `sprite_set`, `icon`, `feature`, `permission`, `map_access`, `settings`.",
     }),
     entityId: z.string().nullable(),
     title: z

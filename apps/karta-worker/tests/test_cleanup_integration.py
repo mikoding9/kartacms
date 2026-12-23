@@ -231,18 +231,11 @@ class Exports:
 
     def __init__(self, env: Env) -> None:
         self.env = env
-        self.role_id = str(uuid.uuid4())
         self.user_id = str(uuid.uuid4())
         env.q(
-            "INSERT INTO karta.roles (id, name) VALUES (%s, %s)",
-            self.role_id,
-            f"karta-test-cleanup-{self.role_id[:8]}",
-        )
-        env.q(
-            "INSERT INTO karta.users (id, name, email, role_id) VALUES (%s, 'Test', %s, %s)",
+            "INSERT INTO karta.users (id, name, email, role) VALUES (%s, 'Test', %s, 'viewer')",
             self.user_id,
             f"cleanup-{self.user_id[:8]}@example.test",
-            self.role_id,
         )
         self.ids: list[str] = []
 
@@ -300,7 +293,6 @@ class Exports:
     def close(self) -> None:
         self.env.q("DELETE FROM karta.exports WHERE id = ANY(%s::uuid[])", self.ids)
         self.env.q("DELETE FROM karta.users WHERE id = %s", self.user_id)
-        self.env.q("DELETE FROM karta.roles WHERE id = %s", self.role_id)
 
 
 @pytest.fixture

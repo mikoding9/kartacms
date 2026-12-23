@@ -15,9 +15,12 @@ const editor: CurrentUser = {
   id: "user-1",
   email: "editor@example.test",
   name: "Editor",
-  roleId: "role-editor",
-  roleName: "Editor",
+  role: "editor",
   isAdmin: false,
+  teams: [
+    { id: "team-a", name: "A" },
+    { id: "team-b", name: "B" },
+  ],
 };
 
 function setup(user: CurrentUser = editor) {
@@ -41,7 +44,7 @@ function setup(user: CurrentUser = editor) {
 }
 
 describe("POST /tile-tokens", () => {
-  it("exchanges the session for a token carrying the user's sub, role and admin flag", async () => {
+  it("exchanges the session for a token carrying the user's sub, teams and admin flag", async () => {
     const { tokens, post } = setup();
     const res = await post();
     expect(res.status).toBe(200);
@@ -53,21 +56,21 @@ describe("POST /tile-tokens", () => {
       ok: true,
       caller: {
         kind: "token",
-        claims: { sub: "user-1", role: "role-editor", admin: false },
+        claims: { sub: "user-1", teams: ["team-a", "team-b"], admin: false },
         expiresAt: new Date(body.expiresAt),
       },
     });
   });
 
   it("carries the admin flag and a layer limit", async () => {
-    const { tokens, post } = setup({ ...editor, isAdmin: true });
+    const { tokens, post } = setup({ ...editor, role: "admin", isAdmin: true });
     const res = await post(JSON.stringify({ layers: [LAYER, LAYER] }));
     expect(res.status).toBe(200);
     const { token } = (await res.json()) as { token: string };
     const result = await tokens.verify(token);
     expect(result.ok && result.caller.kind === "token" && result.caller.claims).toEqual({
       sub: "user-1",
-      role: "role-editor",
+      teams: ["team-a", "team-b"],
       admin: true,
       layers: [LAYER],
     });
@@ -97,7 +100,13 @@ describe("POST /tile-tokens", () => {
 });
 
 describe("POST /api/tile-tokens with an API key (D-072)", () => {
-  const ADMIN: CurrentUser = { ...editor, id: "admin-1", roleId: "role-admin", isAdmin: true };
+  const ADMIN: CurrentUser = {
+    ...editor,
+    id: "admin-1",
+    role: "admin",
+    isAdmin: true,
+    teams: [],
+  };
   const mapKey = generateKey();
   const personalKey = generateKey();
   const shortKey = generateKey();
@@ -106,8 +115,9 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
   const editorKey = generateKey();
   const user = (over: Partial<NonNullable<ResolvedApiKey["user"]>> = {}) => ({
     id: "admin-1",
-    roleId: "role-admin",
+    role: "admin" as const,
     isAdmin: true,
+    teamIds: [],
     active: true,
     ...over,
   });
@@ -136,7 +146,13 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
         kind: "personal",
         mapId: null,
         expiresAt: null,
-        user: { id: "user-1", roleId: "role-editor", isAdmin: false, active: true },
+        user: {
+          id: "user-1",
+          role: "editor",
+          isAdmin: false,
+          teamIds: ["team-a", "team-b"],
+          active: true,
+        },
       },
     ],
   ]);
@@ -171,7 +187,7 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
       basemaps: unusedService(),
       apiKeys: keys,
       users: unusedService(),
-      roles: unusedService(),
+      teams: unusedService(),
       now: () => T0,
     }),
   );
@@ -194,7 +210,7 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect((await claimsOf(res))?.claims).toEqual({
       sub: "key:k-map",
-      role: "",
+      teams: [],
       admin: false,
       map: "map-1",
     });
@@ -206,7 +222,7 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
     expect(res.status).toBe(200);
     expect((await claimsOf(res))?.claims).toEqual({
       sub: "admin-1",
-      role: "role-admin",
+      teams: [],
       admin: true,
     });
     const limited = await exchange(
@@ -217,7 +233,7 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
     const asEditor = await exchange({ Authorization: `Bearer ${editorKey.key}` });
     expect((await claimsOf(asEditor))?.claims).toEqual({
       sub: "user-1",
-      role: "role-editor",
+      teams: ["team-a", "team-b"],
       admin: false,
     });
   });
@@ -261,7 +277,7 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
     const withSession = await exchange({ cookie: "session=admin" });
     expect((await claimsOf(withSession))?.claims).toEqual({
       sub: "admin-1",
-      role: "role-admin",
+      teams: [],
       admin: true,
     });
     expect((await exchange({})).status).toBe(401);

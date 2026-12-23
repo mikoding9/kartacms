@@ -19,6 +19,7 @@ import { apiRoutes } from "../routes/api.js";
 import { unusedService } from "../testing/catalog.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createExportService } from "./service.js";
@@ -55,7 +56,8 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
   let storage: FakeStorage;
   const users: Record<string, CurrentUser> = {};
   const ids: Record<string, string> = {};
-  let viewerRole: string;
+  let viewers: TestTeam;
+  let surveyors: TestTeam;
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
@@ -64,31 +66,11 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       dataSchema: "karta_data",
     });
     await testDb.query("superuser", USER_TABLES);
-    const roles = await testDb.query(
-      "superuser",
-      `select (select id from karta.roles where is_admin order by created_at limit 1) as admin,
-         (select id from karta.roles where name = 'Viewer') as viewer`,
-    );
-    const adminRole: string = roles.rows[0].admin;
-    viewerRole = roles.rows[0].viewer;
-    const inserted = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id) values
-         ('Ada', 'ada@example.test', $1), ('Vic', 'vic@example.test', $2), ('Val', 'val@example.test', $2)
-       returning id, name, email`,
-      [adminRole, viewerRole],
-    );
-    for (const row of inserted.rows) {
-      const isAdmin = row.name === "Ada";
-      users[String(row.name).toLowerCase()] = {
-        id: row.id,
-        email: row.email,
-        name: row.name,
-        roleId: isAdmin ? adminRole : viewerRole,
-        roleName: isAdmin ? "Admin" : "Viewer",
-        isAdmin,
-      };
-    }
+    viewers = await addTeam(testDb, "Viewers");
+    surveyors = await addTeam(testDb, "Surveyors");
+    users.ada = await addPerson(testDb, "Ada", "admin");
+    users.vic = await addPerson(testDb, "Vic", "viewer", [viewers]);
+    users.val = await addPerson(testDb, "Val", "viewer", [viewers]);
 
     db = createDb(testDb.urlFor("karta_app"), "5s");
     queue = fakeQueue();
@@ -129,7 +111,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
         permissions,
         catalog,
         data,
@@ -150,8 +132,8 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   const error = async (res: Response) => `${res.status} ${(await json(res)).error}`;
-  const put = (table: string, rowFilter: unknown, exportAllowed?: boolean) =>
-    api("PUT", `/layers/${ids[table]}/permissions/${viewerRole}`, {
+  const put = (table: string, rowFilter: unknown, exportAllowed?: boolean, team = viewers) =>
+    api("PUT", `/layers/${ids[table]}/permissions/${team.id}`, {
       rowFilter,
       ...(exportAllowed === undefined ? {} : { export: exportAllowed }),
     });
@@ -184,7 +166,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
 
       // Removing read removes export.
       await put("other", null, true);
-      expect((await api("DELETE", `/layers/${ids.other}/permissions/${viewerRole}`)).status).toBe(
+      expect((await api("DELETE", `/layers/${ids.other}/permissions/${viewers.id}`)).status).toBe(
         204,
       );
       const left = await sqlAs(
@@ -212,7 +194,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       await api("PATCH", `/layers/${ids.ruled}`, {
         mode: "cached",
         dropRowRules: true,
-        wholeLayerRead: [viewerRole],
+        wholeLayerRead: [viewers.id],
       });
       const kept = await sqlAs(
         "select action, row_filter from karta.permissions where layer_id = $1 order by action",
@@ -277,7 +259,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       expect(
         await error(await api("POST", `/layers/${ids.other}/exports`, { format: "gpkg" }, "vic")),
       ).toBe("403 export_not_allowed");
-      await api("DELETE", `/layers/${ids.other}/permissions/${viewerRole}`);
+      await api("DELETE", `/layers/${ids.other}/permissions/${viewers.id}`);
       expect(
         await error(await api("POST", `/layers/${ids.other}/exports`, { format: "gpkg" }, "vic")),
       ).toBe("404 layer_not_found");
@@ -567,7 +549,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       expect(got.stale).toBe(true);
     });
 
-    it("refuses the download once the role may no longer export", async () => {
+    it("refuses the download once the team may no longer export", async () => {
       await put("places", WEST, false);
       expect(await error(await api("GET", `/exports/${exportId}/download`, undefined, "vic"))).toBe(
         "403 export_not_allowed",
@@ -648,6 +630,78 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       expect(await error(await download(underWest))).toBe("410 export_rights_changed");
       await rule(null);
       expect((await download(underWest)).status).toBe(302);
+    });
+
+    it("follows the teams that may export, not all that may read (D-166)", async () => {
+      const EAST: RowRule = { attr: "region", op: "eq", value: "East" };
+      const vic = users.vic as CurrentUser;
+      const exact = async () =>
+        (
+          await json(
+            await api("POST", `/layers/${ids.ruled}/exports/estimate?exact=true`, {}, "vic"),
+          )
+        ).exact;
+      const exported = async () => {
+        await finishAll();
+        const res = await api("POST", `/layers/${ids.ruled}/exports`, { format: "csv" }, "vic");
+        expect(res.status).toBe(202);
+        const { id } = (await json(res)).export;
+        await finishAll();
+        const { rows } = await sqlAs(
+          `select e.access_rule, j.payload->'rules' as rules
+           from karta.exports e join karta.jobs j on j.id = e.job_id where e.id = $1`,
+          [id],
+        );
+        return { id: id as string, rule: rows[0].access_rule, rules: rows[0].rules };
+      };
+      const download = async (id: string) =>
+        (await api("GET", `/exports/${id}/download`, undefined, "vic")).status;
+      try {
+        await put("ruled", WEST, true);
+        const alone = await exact();
+        const early = await exported();
+        expect(early.rule).toEqual(WEST);
+
+        // A second team that reads everything but may not export: nothing more leaves.
+        vic.teams = [viewers, surveyors];
+        await put("ruled", null, false, surveyors);
+        const read = await json(await api("GET", `/layers/${ids.ruled}`, undefined, "vic"));
+        expect(read.layer).toMatchObject({ access: "whole", canExport: true });
+        expect(await exact()).toBe(alone);
+        expect((await exported()).rule).toEqual(WEST);
+        // It added nothing to export, so an earlier file is still theirs.
+        expect(await download(early.id)).toBe(302);
+
+        // Now it exports the East too: the union, and the earlier file no longer fits.
+        await put("ruled", EAST, true, surveyors);
+        const both = await exported();
+        expect(both.rule.any).toHaveLength(2);
+        expect(both.rule.any).toEqual(expect.arrayContaining([WEST, EAST]));
+        expect(both.rules).toEqual([both.rule]);
+        expect(await exact()).toBeGreaterThan(alone);
+        expect(await download(both.id)).toBe(302);
+        expect(await download(early.id)).toBe(410);
+
+        // The order of teams never matters.
+        vic.teams = [surveyors, viewers];
+        expect(await download(both.id)).toBe(302);
+        expect((await exported()).rule).toEqual(both.rule);
+
+        // The same rule twice is one rule.
+        await put("ruled", WEST, true, surveyors);
+        expect((await exported()).rule).toEqual(WEST);
+        expect(await download(early.id)).toBe(302);
+
+        // Out of the teams, everything ends at once.
+        vic.teams = [];
+        expect(await download(early.id)).toBe(403);
+        expect(
+          await error(await api("POST", `/layers/${ids.ruled}/exports`, { format: "csv" }, "vic")),
+        ).toBe("404 layer_not_found");
+      } finally {
+        vic.teams = [viewers];
+        await api("DELETE", `/layers/${ids.ruled}/permissions/${surveyors.id}`);
+      }
     });
 
     it("cancels an unfinished export, once", async () => {

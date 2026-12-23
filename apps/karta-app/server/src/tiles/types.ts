@@ -11,11 +11,11 @@ import type { CachedApiKey, CachedLayer, CachedMap, CachedPermission } from "../
 export interface TileTokenClaims {
   /** User id, or `key:<key id>` for a map token. */
   sub: string;
-  /** Role id (one role per user, D-032); empty for a map token. */
-  role: string;
-  /** Whether the role is an admin role, fixed at exchange time. */
+  /** The ids of the user's teams (D-166), fixed at exchange time; empty for a map token. */
+  teams: string[];
+  /** Whether the user is an admin, fixed at exchange time. */
   admin: boolean;
-  /** Layer ids the token is limited to; absent means no limit beyond the role's rights. */
+  /** Layer ids the token is limited to; absent means no limit beyond the teams' rights. */
   layers?: string[] | undefined;
   /** A map token (D-071): the id of the one map it was issued for. */
   map?: string | undefined;
@@ -128,6 +128,6 @@ export interface TileCatalog {
     layersBySlug: ReadonlyMap<string, CachedLayer>;
     mapsById: ReadonlyMap<string, CachedMap>;
     mapsBySlug: ReadonlyMap<string, CachedMap>;
-    permissionsByRole: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
+    permissionsByTeam: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
   }>;
 }

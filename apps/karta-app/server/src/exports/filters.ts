@@ -2,7 +2,7 @@
  * An export's own filters as one row rule (D-098, D-163): the area becomes an
  * `intersects` condition, combined with the Data tab's rule by `all`. The
  * caller's rule is checked against the layer's attributes with
- * `validateRowRule`, like a role's rule.
+ * `validateRowRule`, like a team's rule.
  */
 import { type RowRule, type RowRuleError, validateRowRule } from "@karta/job-types/row-rule";
 import type { LayerAttribute } from "../db/schema.js";

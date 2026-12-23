@@ -1,12 +1,13 @@
 /**
- * Users, roles, invite links, accounts and non-admin maps and keys against
- * PostgreSQL (D-082, D-083, D-085), signed in through better-auth.
+ * Users, teams, invite links, accounts and non-admin maps and keys against
+ * PostgreSQL (D-082, D-085, D-165), signed in through better-auth.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { type Auth, createAuth } from "../auth/auth.js";
 import { ensureFirstAdmin } from "../auth/bootstrap.js";
 import { sessionResolver } from "../auth/guard.js";
+import { MAX_TEAMS_PER_USER, type UserRole } from "../auth/roles.js";
 import { loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
@@ -16,10 +17,11 @@ import { createApiKeyService } from "../keys/service.js";
 import type { Mailer, MailMessage } from "../mail/mailer.js";
 import { createMapService } from "../maps/service.js";
 import { createLayerRegistry, type Layer } from "../registry/layers.js";
-import { createRoleService } from "../roles/service.js";
+import { createTeamService } from "../teams/service.js";
 import { noBundledGlyphs, snapshotOf, unusedService } from "../testing/catalog.js";
 import { fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { liveTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -38,7 +40,7 @@ const USER_TABLES = `
   grant select on all tables in schema city to karta_app;
 `;
 
-describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => {
+describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => {
   let testDb: TestDatabase;
   let db: Db;
   let auth: Auth;
@@ -46,8 +48,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
   let app: ReturnType<typeof createApp>;
   let adminCookie: string;
   let adminId: string;
-  let adminRoleId: string;
-  let viewerRoleId: string;
+  let readers: TestTeam;
   let parks: Layer;
   let roads: Layer;
 
@@ -103,20 +104,14 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         basemaps: unusedService(),
         apiKeys: createApiKeyService(db),
         users,
-        roles: createRoleService(db),
+        teams: createTeamService(db),
         catalog,
       },
     });
 
     expect(await ensureFirstAdmin(auth, db, ADMIN)).toBe("created");
-    const { rows } = await testDb.query(
-      "karta_app",
-      `select u.id, u.role_id, (select id from karta.roles where name = 'Viewer') as viewer
-       from karta.users u`,
-    );
-    adminId = rows[0].id;
-    adminRoleId = rows[0].role_id;
-    viewerRoleId = rows[0].viewer;
+    adminId = (await testDb.query("karta_app", "select id from karta.users")).rows[0].id;
+    readers = await addTeam(testDb, "Readers");
     adminCookie = cookieOf(await signIn(ADMIN.email, ADMIN.password));
     parks = await registry.registerTable({ schema: "city", table: "parks", title: "Parks" });
     roads = await registry.registerTable({ schema: "city", table: "roads", title: "Roads" });
@@ -162,8 +157,13 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
     );
 
   /** Creates a user through the API and sets their password through the invite link. */
-  async function invite(name: string, email: string, roleId = viewerRoleId) {
-    const res = await asAdmin("POST", "/users", { name, email, roleId });
+  async function invite(
+    name: string,
+    email: string,
+    role: UserRole = "viewer",
+    teamIds = [readers.id],
+  ) {
+    const res = await asAdmin("POST", "/users", { name, email, role, teamIds });
     expect(res.status).toBe(201);
     const body = (await res.json()) as { user: UserJson; link: LinkJson };
     const password = `${name} password long`;
@@ -177,7 +177,8 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const res = await asAdmin("POST", "/users", {
         name: " Bea ",
         email: "  Bea@Example.TEST ",
-        roleId: viewerRoleId,
+        role: "viewer",
+        teamIds: [readers.id],
       });
       expect(res.status).toBe(201);
       const created = await json(res);
@@ -186,9 +187,8 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       expect(user).toMatchObject({
         name: "Bea",
         email: "bea@example.test",
-        roleId: viewerRoleId,
-        roleName: "Viewer",
-        isAdmin: false,
+        role: "viewer",
+        teams: [readers],
         status: "active",
         hasPassword: false,
         invitePending: true,
@@ -241,7 +241,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         await asAdmin("POST", "/users", {
           name: "Cy",
           email: "cy@example.test",
-          roleId: viewerRoleId,
+          role: "viewer",
         }),
       );
       await testDb.query(
@@ -296,21 +296,31 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const taken = await asAdmin("POST", "/users", {
         name: "Again",
         email: "BEA@example.test",
-        roleId: viewerRoleId,
+        role: "viewer",
       });
       expect(taken.status).toBe(409);
       expect((await json(taken)).error).toBe("email_taken");
       const role = await asAdmin("POST", "/users", {
         name: "X",
         email: "x@example.test",
-        roleId: "00000000-0000-4000-8000-000000000000",
+        role: "Foresters",
       });
-      expect(role.status).toBe(422);
-      expect((await json(role)).error).toBe("role_not_found");
+      expect(role.status).toBe(400);
+      expect((await json(role)).error).toBe("invalid_body");
+      for (const id of ["00000000-0000-4000-8000-000000000000", "nope"]) {
+        const team = await asAdmin("POST", "/users", {
+          name: "X",
+          email: "x@example.test",
+          role: "viewer",
+          teamIds: [readers.id, id],
+        });
+        expect(team.status).toBe(422);
+        expect((await json(team)).error).toBe("team_not_found");
+      }
       const bad = await asAdmin("POST", "/users", {
         name: "X",
         email: "nope",
-        roleId: viewerRoleId,
+        role: "viewer",
       });
       expect((await json(bad)).error).toBe("invalid_body");
     });
@@ -322,13 +332,14 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       const names = list.map((u: UserJson) => u.name);
       expect(names).toEqual([...names].sort());
       expect(list.find((u: UserJson) => u.id === adminId)).toMatchObject({
-        isAdmin: true,
+        role: "admin",
+        teams: [],
         hasPassword: true,
         invitePending: false,
       });
       const eve = await invite("Eve", "eve@example.test");
       expect((await call(eve.cookie, "GET", "/users")).status).toBe(403);
-      expect((await call(eve.cookie, "GET", "/roles")).status).toBe(403);
+      expect((await call(eve.cookie, "GET", "/teams")).status).toBe(403);
       const other = await call(eve.cookie, "PATCH", `/users/${adminId}`, { name: "x" });
       expect(other.status).toBe(403);
     });
@@ -357,7 +368,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       expect((await json(renamed)).user.name).toBe("Ada");
       for (const [method, body] of [
         ["PATCH", { status: "disabled" }],
-        ["PATCH", { roleId: viewerRoleId }],
+        ["PATCH", { role: "viewer" }],
         ["DELETE", undefined],
       ] as const) {
         const res = await asAdmin(method, `/users/${adminId}`, body);
@@ -365,23 +376,20 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         expect((await json(res)).error).toBe("cannot_change_self");
       }
       // Its own role again is no change.
-      expect((await asAdmin("PATCH", `/users/${adminId}`, { roleId: adminRoleId })).status).toBe(
-        200,
-      );
+      expect((await asAdmin("PATCH", `/users/${adminId}`, { role: "admin" })).status).toBe(200);
     });
 
     it("never leaves no active admin, even when two demotions race", async () => {
-      const gus = await invite("Gus", "gus@example.test", adminRoleId);
+      const gus = await invite("Gus", "gus@example.test", "admin");
       // Each admin demotes the other at the same time: exactly one wins.
       const results = await Promise.all([
-        failure(users.update(gus.user.id, { roleId: viewerRoleId }, adminId)),
+        failure(users.update(gus.user.id, { role: "viewer" }, adminId)),
         failure(users.update(adminId, { status: "disabled" }, gus.user.id)),
       ]);
       expect(results.sort()).toEqual(["409 last_admin", "no error"]);
       const { rows } = await testDb.query(
         "karta_app",
-        `select count(*)::int as n from karta.users u join karta.roles r on r.id = u.role_id
-         where r.is_admin and u.status = 'active'`,
+        "select count(*)::int as n from karta.users where role = 'admin' and status = 'active'",
       );
       expect(rows[0].n).toBe(1);
       // Back as before: the first admin active, Gus deleted.
@@ -392,9 +400,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       adminCookie = cookieOf(await signIn(ADMIN.email, ADMIN.password));
       await users.remove(gus.user.id, adminId);
       expect(await failure(users.remove(adminId, gus.user.id))).toBe("409 last_admin");
-      expect(await failure(users.update(adminId, { roleId: viewerRoleId }, "x"))).toBe(
-        "409 last_admin",
-      );
+      expect(await failure(users.update(adminId, { role: "viewer" }, "x"))).toBe("409 last_admin");
     });
 
     it("deletes a user; their maps stay, without an owner", async () => {
@@ -416,7 +422,12 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       expect(renamed.status).toBe(200);
       const renamedBody = await json(renamed);
       expectDocumented("updateMe", 200, renamedBody);
-      expect(renamedBody.user).toMatchObject({ name: "Ida B", isAdmin: false });
+      expect(renamedBody.user).toMatchObject({
+        name: "Ida B",
+        role: "viewer",
+        abilities: [],
+        teams: [readers],
+      });
       const me = await json(await call(ida.cookie, "GET", "/me"));
       expectDocumented("getMe", 200, me);
       expect(me.user.name).toBe("Ida B");
@@ -438,72 +449,189 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
     });
   });
 
-  describe("roles", () => {
-    it("creates, lists, renames and deletes roles", async () => {
-      const created = await asAdmin("POST", "/roles", { name: "  Field team " });
-      expect(created.status).toBe(201);
-      const createdRole = await json(created);
-      expectDocumented("createRole", 201, createdRole);
-      const role = createdRole.role;
-      expect(role).toMatchObject({
-        name: "Field team",
-        isAdmin: false,
-        userCount: 0,
-        permissionCount: 0,
-      });
-      const taken = await asAdmin("POST", "/roles", { name: "field TEAM" });
-      expect(taken.status).toBe(409);
-      expect((await json(taken)).error).toBe("role_name_taken");
-      expect((await asAdmin("POST", "/roles", { name: "x".repeat(61) })).status).toBe(400);
-      const ops = await json(await asAdmin("POST", "/roles", { name: "Ops", isAdmin: true }));
-      expect(ops.role.isAdmin).toBe(true);
+  describe("a user's teams (D-165)", () => {
+    const patch = (id: string, body: unknown) => asAdmin("PATCH", `/users/${id}`, body);
 
-      const roleList = await json(await asAdmin("GET", "/roles"));
-      expectDocumented("listRoles", 200, roleList);
-      const { roles } = roleList;
-      // Admin roles first, then by name.
-      expect(roles.map((r: { name: string }) => r.name)).toEqual([
-        "Admin",
-        "Ops",
-        "Field team",
-        "Viewer",
-      ]);
-      expect(roles.find((r: { name: string }) => r.name === "Admin").userCount).toBe(1);
-
-      const flag = await asAdmin("PATCH", `/roles/${role.id}`, { name: "F", isAdmin: true });
-      expect((await json(flag)).error).toBe("invalid_body");
-      const renamed = await json(await asAdmin("PATCH", `/roles/${role.id}`, { name: "Field" }));
-      expectDocumented("renameRole", 200, renamed);
-      expect(renamed.role.name).toBe("Field");
-      const clash = await asAdmin("PATCH", `/roles/${role.id}`, { name: "viewer" });
-      expect(clash.status).toBe(409);
-
-      expect((await asAdmin("DELETE", `/roles/${viewerRoleId}`)).status).toBe(409);
-      expect((await json(await asAdmin("DELETE", `/roles/${viewerRoleId}`))).error).toBe(
-        "role_in_use",
-      );
-      expect((await asAdmin("DELETE", `/roles/${role.id}`)).status).toBe(204);
-      expect((await asAdmin("DELETE", `/roles/${ops.role.id}`)).status).toBe(204);
-      expect((await asAdmin("DELETE", `/roles/${role.id}`)).status).toBe(404);
+    it("replaces the set, applies it to open sessions at once, and changes nothing else", async () => {
+      const oak = await addTeam(testDb, "Oak");
+      const ash = await addTeam(testDb, "ash");
+      const pia = await invite("Pia", "pia@example.test", "editor", []);
+      const teams = async () => (await json(await call(pia.cookie, "GET", "/me"))).user.teams;
+      expect(await teams()).toEqual([]);
+      const res = await json(await patch(pia.user.id, { teamIds: [oak.id, ash.id, oak.id] }));
+      expectDocumented("updateUser", 200, res);
+      expect(res.user).toMatchObject({ role: "editor", teams: [ash, oak], hasPassword: true });
+      expect(await teams()).toEqual([ash, oak]);
+      // Absent: left alone. A role change leaves teams alone too.
+      await patch(pia.user.id, { role: "viewer" });
+      expect(await teams()).toEqual([ash, oak]);
+      await patch(pia.user.id, { teamIds: [oak.id] });
+      expect(await teams()).toEqual([oak]);
+      await patch(pia.user.id, { teamIds: [] });
+      expect(await teams()).toEqual([]);
     });
 
-    it("lists a role's permissions, with the row rule in words", async () => {
+    it("changes nothing when one id is wrong", async () => {
+      const quy = await invite("Quy", "quy@example.test");
+      const res = await patch(quy.user.id, {
+        role: "admin",
+        teamIds: ["00000000-0000-4000-8000-000000000000"],
+      });
+      expect(res.status).toBe(422);
+      expect((await json(res)).error).toBe("team_not_found");
+      const me = (await json(await call(quy.cookie, "GET", "/me"))).user;
+      expect(me).toMatchObject({ role: "viewer", teams: [readers] });
+    });
+
+    it(`refuses more than ${MAX_TEAMS_PER_USER}, also when two additions race`, async () => {
+      const many: TestTeam[] = [];
+      for (let i = 0; i <= MAX_TEAMS_PER_USER; i++) many.push(await addTeam(testDb, `Many ${i}`));
+      const ids = many.map((t) => t.id);
+      const ria = await invite("Ria", "ria@example.test", "viewer", []);
+      const over = await patch(ria.user.id, { teamIds: ids });
+      expect(over.status).toBe(422);
+      expect((await json(over)).error).toBe("too_many_teams");
+      const almost = ids.slice(0, MAX_TEAMS_PER_USER - 1);
+      expect((await patch(ria.user.id, { teamIds: almost })).status).toBe(200);
+      const add = (id?: string) => asAdmin("PUT", `/teams/${id}/members/${ria.user.id}`);
+      const raced = await Promise.all(ids.slice(-2).map(add));
+      expect(raced.map((r) => r.status).sort()).toEqual([200, 422]);
+      // One already in is no addition.
+      expect((await add(ids[0])).status).toBe(200);
+      await testDb.query("karta_app", "delete from karta.teams where name like 'Many %'");
+    });
+  });
+
+  describe("teams", () => {
+    it("creates, lists, changes and deletes teams", async () => {
+      await testDb.query("karta_app", "delete from karta.teams where name <> 'Readers'");
+      const created = await asAdmin("POST", "/teams", { name: "  Field team ", description: " " });
+      expect(created.status).toBe(201);
+      const createdTeam = await json(created);
+      expectDocumented("createTeam", 201, createdTeam);
+      const team = createdTeam.team;
+      expect(team).toMatchObject({
+        name: "Field team",
+        description: null,
+        memberCount: 0,
+        layerCount: 0,
+        mapCount: 0,
+      });
+      const taken = await asAdmin("POST", "/teams", { name: "field TEAM" });
+      expect(taken.status).toBe(409);
+      expect((await json(taken)).error).toBe("team_name_taken");
+      expect((await asAdmin("POST", "/teams", { name: "x".repeat(61) })).status).toBe(400);
+      expect((await asAdmin("POST", "/teams", { name: "X", isAdmin: true })).status).toBe(400);
+      const teamList = await json(await asAdmin("GET", "/teams"));
+      expectDocumented("listTeams", 200, teamList);
+      expect(teamList.teams.map((t: { name: string }) => t.name)).toEqual([
+        "Field team",
+        "Readers",
+      ]);
+      expect(teamList.teams[1].memberCount).toBeGreaterThan(0);
+
+      const changed = await json(
+        await asAdmin("PATCH", `/teams/${team.id}`, { name: "Field", description: "Outdoors" }),
+      );
+      expectDocumented("updateTeam", 200, changed);
+      expect(changed.team).toMatchObject({ name: "Field", description: "Outdoors" });
+      const kept = await json(await asAdmin("PATCH", `/teams/${team.id}`, { description: null }));
+      expect(kept.team).toMatchObject({ name: "Field", description: null });
+      expect((await asAdmin("PATCH", `/teams/${team.id}`, { name: "readers" })).status).toBe(409);
+
+      expect((await asAdmin("DELETE", `/teams/${team.id}`)).status).toBe(204);
+      for (const id of [team.id, "nope"]) {
+        for (const method of ["GET", "DELETE"]) {
+          expect((await asAdmin(method, `/teams/${id}`)).status).toBe(404);
+        }
+        expect((await asAdmin("PATCH", `/teams/${id}`, { name: "Y" })).status).toBe(404);
+      }
+      expect((await asAdmin("GET", "/roles")).status).toBe(404);
+    });
+
+    it("adds and removes members, once each, for admins only", async () => {
+      const team = await addTeam(testDb, "Crew");
+      const sam = await invite("Sam", "sam@example.test", "viewer", []);
+      const member = `/teams/${team.id}/members/${sam.user.id}`;
+      expect((await call(sam.cookie, "PUT", member)).status).toBe(403);
+      const added = await asAdmin("PUT", member);
+      expect(added.status).toBe(200);
+      const body = await json(added);
+      expectDocumented("addTeamMember", 200, body);
+      expect(body.member).toEqual({
+        id: sam.user.id,
+        name: "Sam",
+        email: "sam@example.test",
+        role: "viewer",
+        status: "active",
+      });
+      expect((await asAdmin("PUT", member)).status).toBe(200);
+      const detail = await json(await asAdmin("GET", `/teams/${team.id}`));
+      expectDocumented("getTeam", 200, detail);
+      expect(detail.team).toMatchObject({ memberCount: 1, members: [body.member], maps: [] });
+      expect((await call(sam.cookie, "GET", `/teams/${team.id}`)).status).toBe(403);
+      expect((await call(sam.cookie, "DELETE", member)).status).toBe(403);
+      expect((await asAdmin("DELETE", member)).status).toBe(204);
+      expect((await asAdmin("DELETE", member)).status).toBe(204);
+      const unknown = "00000000-0000-4000-8000-000000000000";
+      const refused = async (path: string) => (await json(await asAdmin("PUT", path))).error;
+      expect(await refused(`/teams/${team.id}/members/${unknown}`)).toBe("user_not_found");
+      expect(await refused(`/teams/${unknown}/members/${sam.user.id}`)).toBe("team_not_found");
+    });
+
+    it("deletes a team with members: its access and shares go, never a layer, map or person", async () => {
+      const team = await addTeam(testDb, "Doomed");
+      const tia = await invite("Tia", "tia@example.test", "viewer", [team.id, readers.id]);
+      const map = (await json(await asAdmin("POST", "/maps", { title: "Doomed map" }))).map;
       await testDb.query(
         "karta_app",
-        `insert into karta.permissions (role_id, layer_id, action, row_filter) values
+        "insert into karta.permissions (team_id, layer_id, action) values ($1, $2, 'read')",
+        [team.id, parks.id],
+      );
+      await testDb.query(
+        "karta_app",
+        "insert into karta.map_teams (map_id, team_id, grants) values ($1, $2, true)",
+        [map.id, team.id],
+      );
+      const before = (await json(await asAdmin("GET", `/teams/${team.id}`))).team;
+      expect(before).toMatchObject({
+        memberCount: 1,
+        layerCount: 1,
+        mapCount: 1,
+        maps: [{ id: map.id, slug: map.slug, title: "Doomed map", grants: true }],
+      });
+      expect((await call(tia.cookie, "GET", `/maps/${map.id}`)).status).toBe(200);
+      expect((await asAdmin("DELETE", `/teams/${team.id}`)).status).toBe(204);
+      expect((await call(tia.cookie, "GET", `/maps/${map.id}`)).status).toBe(404);
+      expect((await json(await call(tia.cookie, "GET", "/me"))).user.teams).toEqual([readers]);
+      const left = await testDb.query(
+        "karta_app",
+        `select (select count(*)::int from karta.permissions) as permissions,
+           (select count(*)::int from karta.layers where id = $1) as layers,
+           (select count(*)::int from karta.maps where id = $2) as maps`,
+        [parks.id, map.id],
+      );
+      expect(left.rows).toEqual([{ permissions: 0, layers: 1, maps: 1 }]);
+      await asAdmin("DELETE", `/maps/${map.id}`);
+    });
+
+    it("lists a team's permissions, with the row rule in words", async () => {
+      await testDb.query(
+        "karta_app",
+        `insert into karta.permissions (team_id, layer_id, action, row_filter) values
          ($1, $2, 'read', '{"attr": "name", "op": "eq", "value": "A"}'),
          ($1, $3, 'read', null)`,
-        [viewerRoleId, parks.id, roads.id],
+        [readers.id, parks.id, roads.id],
       );
-      const res = await asAdmin("GET", `/roles/${viewerRoleId}/permissions`);
+      const res = await asAdmin("GET", `/teams/${readers.id}/permissions`);
       expect(res.status).toBe(200);
       const permissionList = await json(res);
-      expectDocumented("listRolePermissions", 200, permissionList);
+      expectDocumented("listTeamPermissions", 200, permissionList);
       const { permissions } = permissionList;
       expect(permissions).toMatchObject([
         {
-          roleId: viewerRoleId,
-          roleName: "Viewer",
+          teamId: readers.id,
+          teamName: "Readers",
           layerId: parks.id,
           layerSlug: parks.slug,
           layerTitle: "Parks",
@@ -514,12 +642,42 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         { layerId: roads.id, rowFilter: null, rowFilterText: null },
       ]);
       await testDb.query("karta_app", "delete from karta.permissions");
-      expect((await asAdmin("GET", "/roles/nope/permissions")).status).toBe(404);
+      expect((await asAdmin("GET", "/teams/nope/permissions")).status).toBe(404);
+    });
+
+    it("tells the catalog of every change of membership, role and team", async () => {
+      const team = await addTeam(testDb, "Heard");
+      const uma = await invite("Uma", "uma@example.test", "viewer", []);
+      const client = await db.$client.connect();
+      const seen: unknown[] = [];
+      client.on("notification", (n) => seen.push(JSON.parse(n.payload ?? "")));
+      await client.query("listen karta_catalog");
+      const heard = async (change: () => Response | Promise<Response>) => {
+        seen.length = 0;
+        await change();
+        await client.query("select 1");
+        return [...seen];
+      };
+      const user = [{ entity: "user", id: uma.user.id, action: "update" }];
+      const member = `/teams/${team.id}/members/${uma.user.id}`;
+      expect(await heard(() => asAdmin("PUT", member))).toEqual(user);
+      expect(await heard(() => asAdmin("DELETE", member))).toEqual(user);
+      expect(
+        await heard(() => asAdmin("PATCH", `/users/${uma.user.id}`, { teamIds: [team.id] })),
+      ).toEqual(user);
+      expect(
+        await heard(() => asAdmin("PATCH", `/users/${uma.user.id}`, { role: "editor" })),
+      ).toEqual(user);
+      expect(await heard(() => asAdmin("DELETE", `/teams/${team.id}`))).toEqual([
+        { entity: "team", id: team.id, action: "delete" },
+      ]);
+      await client.query("unlisten *");
+      client.release();
     });
   });
 
   describe("non-admin maps and keys (D-085)", () => {
-    it("makes a private map only from layers the role reads", async () => {
+    it("makes a private map only from layers their teams read", async () => {
       const jo = await invite("Jo", "jo@example.test");
       const refused = await call(jo.cookie, "POST", "/maps", {
         title: "Mine",
@@ -544,8 +702,8 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
 
       await testDb.query(
         "karta_app",
-        "insert into karta.permissions (role_id, layer_id, action) values ($1, $2, 'read')",
-        [viewerRoleId, parks.id],
+        "insert into karta.permissions (team_id, layer_id, action) values ($1, $2, 'read')",
+        [readers.id, parks.id],
       );
       const created = await call(jo.cookie, "POST", "/maps", {
         title: "Mine",
@@ -743,7 +901,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         await asAdmin("POST", "/users", {
           name: "Mail Eve",
           email: "mail-eve@example.test",
-          roleId: viewerRoleId,
+          role: "viewer",
         }),
       );
       expectDocumented("createUser", 201, created);
@@ -759,7 +917,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
 
     it("on: emails the invite and the reset, and still returns the link", async () => {
       const { user, link, delivery } = await mailing.create(
-        { name: "Mail Fay", email: "Mail-Fay@Example.test", roleId: viewerRoleId },
+        { name: "Mail Fay", email: "Mail-Fay@Example.test", role: "viewer" },
         adminId,
       );
       expect(delivery).toEqual({ status: "sent", to: "mail-fay@example.test" });
@@ -783,7 +941,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
       failing = "Connection timed out";
       try {
         const { user, link, delivery } = await mailing.create(
-          { name: "Mail Gus", email: "mail-gus@example.test", roleId: viewerRoleId },
+          { name: "Mail Gus", email: "mail-gus@example.test", role: "viewer" },
           adminId,
         );
         expect(delivery).toEqual({
@@ -833,7 +991,7 @@ describe.skipIf(!adminUrl)("users, roles and invite links (integration)", () => 
         await asAdmin("POST", "/users", {
           name: "Mail Ivy",
           email: "mail-ivy@example.test",
-          roleId: viewerRoleId,
+          role: "viewer",
         }),
       );
       await mailing.requestPasswordReset("mail-ivy@example.test");

@@ -89,7 +89,7 @@ const tokens: TileTokenService = {
       ok: true,
       caller: {
         kind: "token",
-        claims: { sub: "u1", role: "r1", admin: value === "admin" },
+        claims: { sub: "u1", teams: ["t1"], admin: value === "admin" },
         expiresAt: new Date(Date.now() + 60_000),
       },
     };
@@ -866,7 +866,7 @@ describe("OGC API - Styles shape (D-066)", () => {
 });
 
 describe("a caller under a row rule (D-113)", () => {
-  // Private and live, with an extent; role r1 (the "user" token) reads it by a rule.
+  // Private and live, with an extent; team t1 (the "user" token) reads it by a rule.
   const RULED = layer({
     id: "00000000-0000-4000-8000-000000000009",
     slug: "ruled",
@@ -886,9 +886,9 @@ describe("a caller under a row rule (D-113)", () => {
         [ROADS.id, ROADS],
         [RULED.id, RULED],
       ]),
-      permissionsByRole: new Map([
+      permissionsByTeam: new Map([
         [
-          "r1",
+          "t1",
           new Map([
             [
               RULED.id,

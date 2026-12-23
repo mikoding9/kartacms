@@ -57,7 +57,7 @@ const CompleteBody = z.strictObject({
   }),
   allowDroppedColumns: z.boolean().optional().meta({
     description:
-      "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the roles concerned lose access, and the settings reset to none (D-117).",
+      "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the teams concerned lose access, and the settings reset to none (D-117).",
   }),
   // D-119: the coordinate system of a CSV's coordinates; WGS84 when absent.
   sourceSrid: z.number().int().min(1).max(999_999).optional().meta({

@@ -109,14 +109,15 @@ describe("canExport (D-099)", () => {
     sourceTable: "t",
     geometryColumn: "geom",
     srid: 4326,
+    mode: "live",
     ...over,
   });
   const snapshot = (permission?: Partial<CachedPermission>) => ({
-    permissionsByRole: new Map(
+    permissionsByTeam: new Map(
       permission
         ? [
             [
-              "viewer",
+              "viewers",
               new Map([
                 ["L", { id: "p", rowFilter: null, export: false, write: false, ...permission }],
               ]),
@@ -125,8 +126,8 @@ describe("canExport (D-099)", () => {
         : [],
     ),
   });
-  const viewer = { roleId: "viewer", isAdmin: false };
-  const admin = { roleId: "admin", isAdmin: true };
+  const viewer = { isAdmin: false, teams: [{ id: "viewers" }] };
+  const admin = { isAdmin: true, teams: [] };
 
   it("refuses remote, raster and tableless layers to everyone", () => {
     for (const l of [
@@ -147,7 +148,7 @@ describe("canExport (D-099)", () => {
     });
   });
 
-  it("needs read and export, and carries the read rule in every mode", () => {
+  it("needs read and export in one team, and carries its read rule", () => {
     expect(canExport(viewer, layer(), snapshot())).toEqual({ ok: false, reason: "not_allowed" });
     expect(canExport(viewer, layer(), snapshot({ rowFilter: RULE }))).toEqual({
       ok: false,
