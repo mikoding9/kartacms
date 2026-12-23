@@ -180,6 +180,10 @@ def tippecanoe_args(
         f"--layer={slug}",
         f"--minimum-zoom={min_zoom}",
         f"--maximum-zoom={max_zoom}",
+        # Without it tippecanoe keeps only 1 point in 2.5 per zoom level below the
+        # maximum, however few there are (D-078). Tiles over its size limit are
+        # still thinned, by --drop-densest-as-needed.
+        "--drop-rate=1",
         "--drop-densest-as-needed",
         "--extend-zooms-if-still-dropping",
         "--force",

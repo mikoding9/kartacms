@@ -572,7 +572,7 @@ Reason: there are no raster layers to publish yet, and vector publishing stands 
 - `PATCH` with `mode: "published"` is refused (`use_publish`). Switching a published layer to live or cached clears the pointer and supersedes the build.
 - A published layer shows its data as of the build. Edits made outside kartaCMS show after a **Rebuild**, which is a new Publish. The refresh action still bumps the revision (rule 4) but changes no published tiles.
 - Each build gets a new key, `builds/<layer id>/<build id>.pmtiles` (rule 7). One build per layer runs at a time; a Publish while one is queued returns that job. The time limit is `KARTA_BUILD_TIMEOUT_SECONDS` (2 hours by default).
-- The build exports the registered attributes only, in EPSG:4326, and runs tippecanoe with one fixed preset: `-l <slug> -Z <min> -z <max> --drop-densest-as-needed --extend-zooms-if-still-dropping`. The admin panel takes no tippecanoe flags.
+- The build exports the registered attributes only, in EPSG:4326, and runs tippecanoe with one fixed preset: `-l <slug> -Z <min> -z <max> --drop-rate=1 --drop-densest-as-needed --extend-zooms-if-still-dropping`. (`--drop-rate=1` was added after 0.4.0: without it tippecanoe thins points at low zooms even when they fit.) The admin panel takes no tippecanoe flags.
 - The minimum zoom is the layer's. The maximum zoom is the layer's, capped at 14 by default, and an admin may choose up to 16 for a build. Above it, clients overzoom.
 - If the worker cannot read a registered table, the build fails and says that the database owner must grant SELECT on it to `karta_worker`. kartaCMS never grants it (rule 1).
 
