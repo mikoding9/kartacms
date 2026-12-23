@@ -244,6 +244,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 ### Tables (D-143)
 
 - **One `DataTable`** (`web/src/ui/DataTable.tsx`, on `@tanstack/react-table`): sortable headers, a search box, filters as Selects, a pager ("1–50 of 1,234", first/previous/next/last, 25/50/100 rows), a Columns menu kept per browser, a sticky header, the loading skeleton, the empty state, and "No matches" with "Clear filters".
+- **TanStack Table v9**: `DataTable.tsx` registers the features it uses once (`tableFeatures`: sorting, paging, column visibility, row selection, the sorted and paged row models, and the sort functions "auto" picks from), and its column meta (`className`, `label`). Pages declare columns as `TableColumn<Row>` and never import TanStack themselves.
 - **The view is in the URL** (`useTableView`): `q`, `sort`, `page`, `size` and each filter, defaults left out, so links and Back keep it.
 - **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Roles, API keys, Basemaps and Fonts sort and page in the browser.
 - **Columns hidden by default** (`defaultHidden`) until the user shows them, e.g. the audit log's Route.

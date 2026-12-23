@@ -5,7 +5,6 @@
  * details are there for when the summary is not enough.
  */
 import { Popover } from "@base-ui/react/popover";
-import type { ColumnDef } from "@tanstack/react-table";
 import useSWR from "swr";
 import { Link } from "wouter";
 import { formatDateTime } from "../activity/shared.tsx";
@@ -17,6 +16,7 @@ import {
   DataTable,
   EmptyState,
   PageHeader,
+  type TableColumn,
   type TableFilter,
   Tooltip,
   useTableView,
@@ -103,7 +103,7 @@ export function entityHref(
   }
 }
 
-const COLUMNS: ColumnDef<AuditEvent>[] = [
+const COLUMNS: TableColumn<AuditEvent>[] = [
   {
     id: "at",
     header: "When",

@@ -7,7 +7,6 @@
  */
 
 import { Dialog } from "@base-ui/react/dialog";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useEffect, useState } from "react";
 import { LuPlus } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -38,6 +37,7 @@ import {
   EmptyState,
   FormDialog,
   PageHeader,
+  type TableColumn,
   type TableFilter,
   TextField,
   useTableView,
@@ -112,7 +112,7 @@ export function UsersPage() {
       toast.success(`${user.name} was enabled.`);
     });
 
-  const columns: ColumnDef<UserJson>[] = [
+  const columns: TableColumn<UserJson>[] = [
     {
       id: "name",
       header: "Name",

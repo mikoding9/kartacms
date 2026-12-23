@@ -3,7 +3,6 @@
  * add and edit them (with a Check of the URL first), make one the default and
  * delete the others. A key in a URL is public, and the form says so.
  */
-import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { LuCheck, LuPencil, LuPlus, LuStar, LuTrash2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
@@ -20,6 +19,7 @@ import {
   EmptyState,
   FormDialog,
   PageHeader,
+  type TableColumn,
   type TableFilter,
   TextField,
   Tooltip,
@@ -117,7 +117,7 @@ export function BasemapsPage() {
     }
   }
 
-  const columns: ColumnDef<Basemap>[] = [
+  const columns: TableColumn<Basemap>[] = [
     {
       id: "name",
       header: "Name",

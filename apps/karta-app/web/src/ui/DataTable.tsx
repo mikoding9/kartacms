@@ -16,14 +16,23 @@
 import { Menu } from "@base-ui/react/menu";
 import {
   type ColumnDef,
+  type ColumnVisibilityState,
+  columnVisibilityFeature,
+  createPaginatedRowModel,
+  createSortedRowModel,
   flexRender,
-  getCoreRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
+  type RowData,
   type RowSelectionState,
+  rowPaginationFeature,
+  rowSelectionFeature,
+  rowSortingFeature,
   type SortingState,
-  useReactTable,
-  type VisibilityState,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
 } from "@tanstack/react-table";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -43,14 +52,40 @@ import { Checkbox, IconButton, Input, Select, type SelectOption } from "./contro
 import { Button, EmptyState } from "./index.tsx";
 import { TableSkeleton } from "./skeleton.tsx";
 
-declare module "@tanstack/react-table" {
-  interface ColumnMeta<TData, TValue> {
-    /** Classes for the column's cells (`td`). */
-    className?: string | undefined;
-    /** The column's name in the column menu, when its header is not a string. */
-    label?: string | undefined;
-  }
+/** What a column may say about itself to the table, besides TanStack's own options. */
+interface TableColumnMeta {
+  /** Classes for the column's cells (`td`). */
+  className?: string | undefined;
+  /** The column's name in the column menu, when its header is not a string. */
+  label?: string | undefined;
 }
+
+/**
+ * The TanStack features every table uses (v9 registers them explicitly): sorting,
+ * paging, column visibility and row selection, with the row models and sort
+ * functions client mode needs. Server mode sets `manualSorting` and
+ * `manualPagination`, so the same features only hold its state.
+ */
+const features = tableFeatures({
+  rowSortingFeature,
+  rowPaginationFeature,
+  columnVisibilityFeature,
+  rowSelectionFeature,
+  sortedRowModel: createSortedRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  // "auto" picks one of these from the column's values (dates, text, numbers).
+  sortFns: {
+    alphanumeric: sortFn_alphanumeric,
+    text: sortFn_text,
+    datetime: sortFn_datetime,
+    basic: sortFn_basic,
+  },
+  columnMeta: {} as TableColumnMeta,
+});
+
+/** A column of a `DataTable`: pages declare their columns with this, not TanStack's types. */
+// biome-ignore lint/suspicious/noExplicitAny: TanStack's column values differ per column.
+export type TableColumn<T extends RowData> = ColumnDef<typeof features, T, any>;
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -219,13 +254,12 @@ export interface TableFilter<T> {
   value?: ((row: T) => string) | undefined;
 }
 
-export interface DataTableProps<T> {
+export interface DataTableProps<T extends RowData> {
   /** Keys the column menu's choice in the browser, e.g. "jobs". */
   id: string;
   /** The table's caption, read by screen readers, e.g. "Jobs". */
   label: string;
-  // biome-ignore lint/suspicious/noExplicitAny: TanStack's column values differ per column.
-  columns: ColumnDef<T, any>[];
+  columns: TableColumn<T>[];
   /** Server mode: the rows of the page. Client mode: every row. Undefined while loading. */
   rows: T[] | undefined;
   /** Server mode: rows that match, before paging. */
@@ -258,7 +292,7 @@ export interface DataTableProps<T> {
 
 const SELECT_COLUMN = "select";
 
-export function DataTable<T>({
+export function DataTable<T extends RowData>({
   id,
   label,
   columns,
@@ -290,8 +324,7 @@ export function DataTable<T>({
 
   const allColumns = useMemo(() => {
     if (!selectable) return columns;
-    // biome-ignore lint/suspicious/noExplicitAny: matches `columns`.
-    const select: ColumnDef<T, any> = {
+    const select: TableColumn<T> = {
       id: SELECT_COLUMN,
       enableHiding: false,
       enableSorting: false,
@@ -317,7 +350,9 @@ export function DataTable<T>({
     return [select, ...columns];
   }, [selectable, columns, rowLabel]);
   const [hidden, toggleColumn] = useHiddenColumns(id, defaultHidden);
-  const columnVisibility: VisibilityState = Object.fromEntries(hidden.map((key) => [key, false]));
+  const columnVisibility: ColumnVisibilityState = Object.fromEntries(
+    hidden.map((key) => [key, false]),
+  );
 
   // Client mode narrows the rows itself; TanStack sorts and pages what is left.
   const narrowedRows = useMemo(() => {
@@ -333,7 +368,8 @@ export function DataTable<T>({
   }, [mode, rows, view.q, view.filters, filters, searchText]);
 
   const client = mode === "client";
-  const table = useReactTable<T>({
+  const table = useTable({
+    features,
     data: narrowedRows ?? [],
     columns: allColumns,
     getRowId,
@@ -352,10 +388,6 @@ export function DataTable<T>({
     manualSorting: !client,
     manualPagination: !client,
     rowCount: client ? (narrowedRows?.length ?? 0) : (total ?? rows?.length ?? 0),
-    getCoreRowModel: getCoreRowModel(),
-    ...(client
-      ? { getSortedRowModel: getSortedRowModel(), getPaginationRowModel: getPaginationRowModel() }
-      : {}),
   });
 
   // A server answer without `total` (an older server) counts what it sent.

@@ -1,4 +1,3 @@
-import type { ColumnDef } from "@tanstack/react-table";
 import { LuUpload } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
@@ -16,6 +15,7 @@ import {
   EmptyState,
   PageHeader,
   Spinner,
+  type TableColumn,
   type TableFilter,
   useTableView,
 } from "../ui/index.tsx";
@@ -32,7 +32,7 @@ import {
   usePolledSWR,
 } from "./shared.tsx";
 
-const COLUMNS: ColumnDef<Upload>[] = [
+const COLUMNS: TableColumn<Upload>[] = [
   {
     id: "filename",
     header: "File",
