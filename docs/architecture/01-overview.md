@@ -2,7 +2,7 @@
 
 ## Level 1: system context
 
-- **Signed-in user** (person): an Admin manages data, layers, styles, maps and people through the admin panel; everyone else works there with what their role and teams allow (D-165).
+- **Signed-in user** (person): an Admin manages data, layers, styles, maps and people through the admin panel; a Publisher uploads data into their teams and manages those teams' layers (D-169); everyone else works there with what their role and teams allow (D-165).
 - **Map clients and apps** (external systems): MapLibre, QGIS and custom apps that request tiles and features.
 - **kartaCMS** (the system): an open-source geospatial CMS.
 
@@ -18,7 +18,7 @@
 
 ### Connections
 
-- Admin → `karta-app`: admin panel and `/api`.
+- Signed-in user → `karta-app`: admin panel and `/api`.
 - Map clients → `karta-app`: tiles, TileJSON and features on `/ogc`; assembled map styles, sprites, glyphs, the signed-URL redirect and the remote-layer proxy on `/pub`.
 - Map clients → storage: range reads of public files, or of private files through a signed URL.
 - `karta-app` → PostgreSQL: CRUD on the `karta` schema, `ST_AsMVT`, tile cache, LISTEN for catalog changes. It connects as `karta_app` (D-047).
@@ -41,7 +41,7 @@ Each layer is served in one of three modes, chosen per layer.
 | Cached | PostGIS, with tiles kept in an unlogged table keyed by layer revision and rebuilt after a per-layer maximum age | Live data that is read much more than written |
 | Published | PMTiles (vector) or COG (raster) in object storage | Data that rarely changes |
 
-Row-level rules apply in live mode only. Switching a layer that has row rules to cached or published removes them, after an explicit confirmation, and fails closed: each affected team loses access unless the admin grants it whole-layer read (D-043, D-055).
+Row-level rules apply in live mode only. Switching a layer that has row rules to cached or published removes them, after an explicit confirmation, and fails closed: each affected team loses access unless the admin grants it whole-layer read (D-043, D-055). Only an admin can do it (D-169).
 
 New layers and new maps are private by default (D-054).
 

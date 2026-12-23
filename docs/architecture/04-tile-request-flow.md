@@ -16,7 +16,7 @@ Revocation is bounded: a revoked key or changed permission takes effect within t
 ## Sharing a map (D-071 to D-073)
 
 - An assembled map style (`/pub/maps/{slug}/style.json`) adds `map=<slug>` to every tile URL. Its tiles are then read through the map.
-- **A public map** needs no credential. Its private layers become readable through it, and only through it: a tile request without `?map=` still gets 404.
+- **A public map** needs no credential. Its private layers become readable through it, and only through it: a tile request without `?map=` still gets 404. An admin makes a map or a layer public. So does a publisher: a layer that a team of theirs manages, or their own map of such layers, when that team may make things public (D-170). The tile path sees only the visibility. A row rule never applies through a public map, so only an admin can open a map with a layer that has one.
 - **A private map** is read with a map token, a map key, an admin token, or an active admin's personal key. Its owner reads it too (D-085), with a token or personal key, but then its layers are read through the owner's teams, row rules included: an owner's map is not sharing.
 - **A private map shared with a team** (D-133) is read by that team's members, with a token or personal key. Through the map, a layer the team has a permission on reads as that permission, row rule included; a layer it has none on reads whole only when an admin's share grants that layer (D-168), and not at all otherwise, as when the owner made the share or the team lost its permission since. What the person's other teams allow is joined to it (D-166). The shares come from the cached map (team id → the layers its share grants), so the check needs no lookup (D-044).
 - **The viewer** (`/m/{slug}`) exchanges a key from the link's fragment for a map token at `POST /api/tile-tokens`. Without a key, when the map isn't public, it exchanges the signed-in user's session instead, for a map shared with one of their teams (D-133). The token's expiry is the earlier of the token lifetime and the key's expiry.
@@ -124,7 +124,7 @@ Requirements for signed URLs:
 
 - Sign for the public storage hostname, not the internal one.
 - The bucket's CORS rules must allow the `Range` request header and expose `Content-Range` and `ETag`.
-- A signed URL grants the whole file, so a published layer has layer-level permission only. Switching a layer that has row rules to published removes the rules, after an explicit confirmation, and fails closed: each affected team loses access unless the admin grants it whole-layer read (D-043, D-055).
+- A signed URL grants the whole file, so a published layer has layer-level permission only. Switching a layer that has row rules to published removes the rules, after an explicit confirmation, and fails closed: each affected team loses access unless the admin grants it whole-layer read (D-043, D-055). Only an admin can do it (D-169).
 
 ## Remote layer, with proxying switched on
 

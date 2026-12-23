@@ -10,22 +10,25 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 ## Dashboard (home screen, D-145)
 
-- **Dashboard** at `/`: stat tiles, what needs attention (failed jobs), running jobs, recent uploads, recently edited layers and maps, the exports of non-admins, and a getting-started checklist for admins. A guided tour (driver.js) runs once per user and can be replayed. The logo is the way back to it; there is no Dashboard item in the sidebar (D-146).
+- **Dashboard** at `/`: stat tiles, what needs attention (failed jobs), running jobs, recent uploads, recently edited layers and maps, and a getting-started checklist. Jobs and uploads are for publishers and admins; others get their exports instead. A publisher's checklist, shown once they are in a team, has four steps, without "Create a layer": their upload makes it. A guided tour (driver.js) runs once per user and can be replayed. The logo is the way back to it; there is no Dashboard item in the sidebar (D-146).
 
 ## Maps
 
 - **Maps list** (`/maps`). On a new install it prompts to add a layer. New maps are private until shared (D-054). Cards show each map's picture through `GET /api/maps/:id/thumbnail`, whatever the visibility; search, "Show" and sort in the URL; grid or list, the list with bulk delete; actions in a ⋯ menu (D-152).
-- **Map editor**: live preview canvas; layers (order, visibility, opacity, style); basemap picker; share (public or by key).
+- **Map editor**: live preview canvas; layers (order, visibility, opacity, style); basemap picker; share (with teams, public or by key).
 
 ## Layers
 
 - **Layers list**
-- **Add layer**: from a PostGIS table, an upload, or a remote source. The PostGIS list shows only the tables kartaCMS's database roles can read, and when it finds none it says that the database owner must grant access (D-047).
-- **Layer detail**: metadata; data table; styles and style editor, with a live preview over the default basemap; publishing (mode, builds, cache and its maximum age); permissions (per team: none, whole layer, or a row rule built in a form and shown in plain words, with a preview "View as a team"); exports.
-  - A **Refresh** button bumps the layer's revision after data was changed outside kartaCMS (D-042), and reads the table's columns again (D-132). Its notice lists columns added, gone or retyped and styles that read a gone column. When a row rule, the feature-id column or the time attribute uses a gone column, a dialog names them and **Remove them and refresh** removes them; a team loses that access rather than gaining the whole layer. A row rule that no longer fits is marked **No longer fits** on the Permissions tab and the team's page.
-  - Switching a layer that has row rules to cached, or publishing it, asks for confirmation and fails closed (D-055, D-086). The dialog lists the affected teams: each loses access to the layer, unless the admin grants it whole-layer read in the same dialog. Making such a layer public removes its rules, after the same kind of confirmation. Only admins can do it.
+- **Add layer**: from a PostGIS table, an upload, or a remote source; a publisher gets only the upload (D-169). An upload asks for a **Team**, which reads, exports and edits the new layers and whose publishers manage them: a publisher picks one of theirs (already chosen when there is one), an admin any team or none. A publisher in no team is told to ask an admin. The PostGIS list shows only the tables kartaCMS's database roles can read, and when it finds none it says that the database owner must grant access (D-047).
+- **Layer detail**: metadata; data table; styles and style editor, with a live preview over the default basemap; publishing (mode, builds, cache and its maximum age); permissions (per team: none, whole layer, or a row rule built in a form and shown in plain words, with a preview "View as a team"); exports. Under the title it names the teams that manage it: all of them for admins, only their own for others.
+  - Whoever manages the layer (an admin, or a publisher in a team with "Can manage", D-169) changes everything here except Permissions, which only admins see, and where a remote layer's tiles come from. Actions a person can't do are hidden, and one line says why the layer is read-only.
+  - **Visibility** can be changed by admins, and by a publisher when the managing team "Can make public" (D-170); others read what it is.
+  - **Delete** is offered to a publisher only for a layer made from an upload. It is refused while someone else's map uses the layer, saying how many, or while a team has a row rule on it.
+  - A **Refresh** button bumps the layer's revision after data was changed outside kartaCMS (D-042), and reads the table's columns again (D-132). Its notice lists columns added, gone or retyped and styles that read a gone column. When a row rule, the feature-id column or the time attribute uses a gone column, a dialog names them and **Remove them and refresh** removes them; a team loses that access rather than gaining the whole layer. A publisher can't remove a row rule: they are told to ask an admin. A row rule that no longer fits is marked **No longer fits** on the Permissions tab and the team's page.
+  - Switching a layer that has row rules to cached, or publishing it, asks for confirmation and fails closed (D-055, D-086). The dialog lists the affected teams: each loses access to the layer, unless the admin grants it whole-layer read in the same dialog. Making such a layer public removes its rules, after the same kind of confirmation. Only admins can do it; a publisher is told to ask one (D-169).
   - While a layer is cached, published, public or being built, adding a row rule is disabled, with the reason shown.
-  - **Export** (D-097): format, coordinate system, an area, the Data tab's filters and the attributes, with an estimate against the limit. The Data tab's "Export these rows" opens it with its filters. Admins can also download an uploaded layer's original file (D-101).
+  - **Export** (D-097): format, coordinate system, an area, the Data tab's filters and the attributes, with an estimate against the limit. The Data tab's "Export these rows" opens it with its filters. Whoever manages an uploaded layer can also download its original file, a publisher when it is their team's and they manage every layer made from it (D-101, D-169).
 - **Files › Exports** (every user, `/files/exports`): their exports with status, progress, size, features and expiry; Download, Cancel and Delete. Admins can show everyone's.
 
 ## Assets
@@ -36,20 +39,22 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 ## Activity
 
-- **Jobs**: status, progress, errors, retry.
-- **Uploads**
+- **Jobs** (publishers, admins): status, progress, errors, retry. Admins see every job; publishers their own and those of layers they manage (D-169).
+- **Uploads** (publishers, admins): admins see every upload, publishers their teams', with the team of each.
 
 ## Access
 
 - **Users** (admins): add a user with a name, email, role (Viewer, Editor, Publisher or Admin, each with a line on what it may do) and teams, then copy the invite link kartaCMS shows. With email on (D-120) the link is also emailed, and the panel says whether it went out. Change role and teams, disable, issue a new invite or reset link, delete. The last active admin cannot be disabled, demoted or deleted, and admins cannot do these to themselves.
-- **Teams** (admins, D-165): create, edit (name and description), delete, also with members. A team's page has its members, to add and remove, its layer permissions and the maps shared with it. Permissions themselves are set on each layer's Permissions tab: none, the whole layer, or the rows matching a row rule (D-083, D-084). Someone in several teams gets what any of them allows (D-166).
+- **Teams** (admins, D-165): create, edit (name, description and **Can make public**, off by default: its publishers may open the layers it manages, and their maps of them, to everyone; D-170), delete, also with members. A team's page has its members, to add and remove, its layer permissions and the maps shared with it. Permissions themselves are set on each layer's Permissions tab: none, the whole layer, or the rows matching a row rule (D-083, D-084), with **Can export**, **Can edit** and **Can manage** beside them. Someone in several teams gets what any of them allows (D-166).
 - **API keys**. Admins see every key; other users see and make only their own personal keys (D-085). Where a key is revoked, the screen states that it stops working within about 5 minutes at worst, usually within seconds (D-044).
 - **Audit log** (admins, `/access/audit`, D-145): who changed what and when, searchable and filtered by action and item type; each entry links to the item while it exists, and shows its details.
 - **Account** (everyone): name and password, and the role and teams they have. The invite and password-reset pages (`/invite/:token`, `/reset-password/:token`) are outside the signed-in shell.
 
-## What non-admin users see (D-085)
+## What non-admin users see (D-085, D-169)
 
-Maps (their own, those shared with their teams, and public ones), Layers they can read (read-only, with the preview), their personal API keys and Account. They create and edit their own private maps from layers they can read; making a map public and map keys stay with admins. Editing features also needs the Editor role or above, in a team that may edit the layer (D-165). Someone in no team sees on the dashboard and the Layers list "You're not in a team yet, so you see public layers only."
+Maps (their own, those shared with their teams, and public ones), Layers they can read (with the preview; read-only unless they manage the layer), Files › Exports, their personal API keys and Account. They create and edit their own private maps from layers they can read; map keys stay with admins.
+
+Publishers also see Jobs, Files › Uploads and Add layer, change the layers their teams manage, and make those and their own maps public where a team of theirs may (D-170). Registering tables, remote layers, permissions, shares that open layers to a team, basemaps, icons, fonts, people, teams and settings stay with admins. Editing features also needs the Editor role or above, in a team that may edit the layer (D-165). Someone in no team sees on the dashboard and the Layers list "You're not in a team yet, so you see public layers only." A publisher also reads that they can upload once an admin adds them to one.
 
 ## Settings (admins only)
 
@@ -63,7 +68,7 @@ The map editor and the layer detail are where most of the work, and most of the 
 The SPA is `apps/karta-app/web`. Milestone 1 has Login, the Maps home screen (empty until maps exist), the Layers list, Add layer from a PostGIS table, and the Layer detail without styles, publishing, permissions or exports. The sidebar shows only the screens that exist.
 
 - **Session**: `/api/me` decides whether you are signed in. Any later `/api` answer of 401 means the session ended and sends you to the login page, which returns you to where you were (`?next=`, same-origin paths only). Accounts are created by an admin; there is no sign-up.
-- **Admins and others**: every change needs an admin (D-045). Other users see the same screens with the change actions hidden or disabled.
+- **Admins and others**: people see the same screens, without the actions they can't do. Since Milestone 28b that follows what they may do with each layer or map, not only whether they are an admin (D-169).
 - **Add layer**: the list shows what the server's introspection reports, and explains problems before you register: no SRID, no or a composite primary key, a view that needs a key column, several geometry columns.
 - **Map preview** (MapLibre GL JS) loads `/pub/layers/{slug}/style.json`, with a basemap picker remembered for the browser session, a fit-to-layer button and a popup with the clicked feature's properties.
   - **Tile token** (D-044): the SPA exchanges its session once for a tile token, shares it between maps and refreshes it a minute before it expires. MapLibre sends it as `Authorization: Bearer` only to `/ogc/` and `/pub/` on the SPA's own origin, never to a basemap's host. A 401 on the style or the layer's tiles fetches a new token and retries once.
@@ -74,14 +79,14 @@ The SPA is `apps/karta-app/web`. Milestone 1 has Login, the Maps home screen (em
 
 Milestone 2 adds uploads, and the Jobs and Uploads screens (since D-141, **Jobs** at `/jobs` and **Files › Uploads** at `/files/uploads`).
 
-- **Add layer › Upload a file**: drop a file or choose one. Only admins can upload; others see the option disabled with the reason.
+- **Add layer › Upload a file**: drop a file or choose one. Admins and publishers can upload, a publisher into one of their teams (D-169).
   - The SPA checks the extension and size against `GET /api/uploads/settings` before sending anything.
   - The browser sends the bytes straight to storage (D-060): one PUT for a small file, or parts of the given size for a large one, four at a time. Part URLs are requested in batches as they are needed, because they expire.
   - A failed part is tried twice more, with a fresh URL. A cancel, a failure or leaving the page stops the requests and calls `/abort`.
   - Multipart needs the bucket's CORS settings to expose the `ETag` header; without it the upload stops with a message that says so.
   - After `/complete`, the SPA opens the ingest job's page.
   - The logic is in `src/uploads/uploadFile.ts`, apart from the UI.
-- **Jobs**: the list and each job's page poll every 2 s while a job is queued or running, and stop when none is (D-061). A job's page shows the full error, the upload, and the layers a finished ingest created. Admins can retry a failed or cancelled job and cancel a queued or running one (after a confirmation).
+- **Jobs**: the list and each job's page poll every 2 s while a job is queued or running, and stop when none is (D-061). A job's page shows the full error, the upload, and the layers a finished ingest created. Whoever sees a job can cancel it while it is queued or running (after a confirmation), and retry it when it failed or was cancelled; the server refuses a publisher's retry of work they could no longer start. When the upload's team was deleted meanwhile, the page says that only admins can see the layer.
 - **Uploads**: the list, and each upload with its jobs and the layers made from it.
 - **Upload layers**: the layer detail shows the source as an uploaded file, with a link to the upload. Deleting the layer says that its data table is dropped too; for a registered table it still says the table is not touched.
 
@@ -90,7 +95,7 @@ Milestone 2 adds uploads, and the Jobs and Uploads screens (since D-141, **Jobs*
 Milestone 3 adds the Styles tab to the layer detail, and the Assets section (Icons and Fonts) to the sidebar, between Layers and Activity.
 
 - **Layer detail tabs**: Overview (`/layers/:id`) and Styles (`/layers/:id/styles/:styleId?`). Raster layers have no Styles tab.
-- **Styles** (D-151): the layer's styles as a row of tabs, each with its own URL, the default first and marked with a star. Admins create, duplicate, rename, delete and make a style the default. The default cannot be deleted. Others see the styles read-only.
+- **Styles** (D-151): the layer's styles as a row of tabs, each with its own URL, the default first and marked with a star. Whoever manages the layer creates, duplicates, renames, deletes and makes a style the default. The default cannot be deleted. Others see the styles read-only.
 - **Style editor**: a toolbar (Visual or JSON, Discard, Save, and a ⋯ menu with Rename, Duplicate, Make default and Delete) over the form and a live preview, half the width each. The preview stays in view while the form scrolls; on narrow windows it is above the form. Vector and raster styles share this frame (`src/styles/EditorFrame.tsx`).
   - The preview loads the assembled style with `?style=<id>` and replaces the layer's own layers (`karta:<slug>:*`) with the unsaved ones, at the same position. Nothing is sent to the server until Save.
   - Leaving with unsaved changes asks first: in-app links show a dialog, and closing the tab shows the browser's question. The browser's back button is not caught.
@@ -132,7 +137,7 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - **Save** sends the whole draft with the revision it started from. If someone else saved first (`409 map_changed`), a dialog offers to reload (the changes are lost) or to keep editing. The same dialog appears when a layer, style or basemap on the map was deleted meanwhile.
   - Leaving with unsaved changes asks first, as in the style editor.
 - **Assets › Basemaps** (`/assets/basemaps`): the basemaps, with the default marked and how many maps chose each.
-- **Editing** (Milestone 20, D-125 to D-129): on an upload layer's Data tab, people who can edit open a row's form (attributes by type, an Empty choice for null, Delete) or Add feature, and the map beside it gets terra-draw tools: select and reshape, and draw a point, line or polygon by the layer's geometry type. Save sends attributes and geometry together; a conflict offers "Load their version". Selecting a row draws its real geometry. A row the person reads but may not edit has no Edit button, and the panel says why it is read-only (D-166). The Permissions tab has "Can edit" per team; Overview shows admins the Edit history.
+- **Editing** (Milestone 20, D-125 to D-129): on an upload layer's Data tab, people who can edit open a row's form (attributes by type, an Empty choice for null, Delete) or Add feature, and the map beside it gets terra-draw tools: select and reshape, and draw a point, line or polygon by the layer's geometry type. Save sends attributes and geometry together; a conflict offers "Load their version". Selecting a row draws its real geometry. A row the person reads but may not edit has no Edit button, and the panel says why it is read-only (D-166). The Permissions tab has "Can edit" per team; Overview shows the Edit history to whoever manages the layer.
 - **Layer › Data** (D-153): the rows (left) and the map (right) side by side, with a handle between them and a button to hide the map. The rows load as the table scrolls; filters are chips with operators per type, matching all or any (D-163); a header sorts its column, or says why it can't (D-164); "Only rows in the map view" sends the map's box. Selecting a row (click, ↑/↓) outlines and zooms to it; hovering one outlines it lightly; clicking a feature on the map selects its row. The selected feature shows under the map with its attributes, size, Zoom to, Copy as GeoJSON and Edit.
 - **Explore** (D-150): `/explore` follows the panel's theme choice (a menu in its top bar), opens on the *Ad Parnassum* painting with the counts, search and keywords, lists results as a grid or a list, and a layer's page has "Use this layer" (links, QGIS, MapLibre) and breadcrumbs back to the last search.
 - **Settings › Catalogue** (Milestone 19, admins): turn the public catalogue at `/explore` on or off, its title and intro, and how many public maps and layers it would list (D-122). Keywords are edited with a layer's or map's title; a layer also has a contact. The map editor captures a thumbnail on Save, and Layer detail can use its preview as the thumbnail (D-123).
@@ -144,11 +149,11 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
 
 ### Milestone 5
 
-Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps home screen, an Access section with API keys, and the shared map viewer (D-071 to D-073). Making a map public and map keys are admin actions; a map's owner can share it with teams (D-133).
+Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps home screen, an Access section with API keys, and the shared map viewer (D-071 to D-073). Map keys are an admin action; a map's owner can share it with teams (D-133), and a publisher can make their own map public where D-170 allows it.
 
 - **Map editor › Share** opens a dialog with four parts. It uses the saved map: if the slug was changed in the draft but not saved, the dialog uses the saved slug and says so.
-  - **Visibility**: private or public. It is sent at once with `POST /api/maps/:id/visibility`, apart from the draft and Save. Making a map public first lists its private layers, which become readable through the map at every zoom and over their whole extent, and asks to confirm. Making it private does not ask.
-  - **Teams** (D-133), first: a checkbox per team, with what it reads. Checking a team shares the map with it at once (`PUT /api/maps/:id/teams/:teamId`). When the team can't read some of the map's layers, an admin confirms in a dialog that lists them, since the team then reads them whole through the map; a non-admin owner sees those teams disabled with the reason. Unchecking stops the share. A non-admin owner opens Share too, and sees only Teams and Link.
+  - **Visibility**: private or public. It is sent at once with `POST /api/maps/:id/visibility`, apart from the draft and Save. Making a map public first lists its private layers, which become readable through the map at every zoom and over their whole extent, and asks to confirm. Making it private does not ask. A publisher sees this part when they may make the map public (D-170); its confirmation adds that they can change the map while it is public only as long as they may make every layer on it public.
+  - **Teams** (D-133), first: a checkbox per team, with what it reads. Checking a team shares the map with it at once (`PUT /api/maps/:id/teams/:teamId`). When the team can't read some of the map's layers, an admin confirms in a dialog that lists them, since the team then reads them whole through the map; a non-admin owner sees those teams disabled with the reason. Unchecking stops the share. A shared team's line names the layers it reads only through this map, and those it can't read, which an admin can **Grant** (D-168). A non-admin owner opens Share too, and sees only Teams and Link, and Visibility where they may change it. Saving a map with new layers that such a share would open to a team asks the admin first.
   - **Link**: the viewer address `<origin>/m/<slug>`, with Copy. For a private map it works with a key, or for a signed-in member of a team it is shared with.
   - **Keys for this map**: name, prefix, status and expiry. New key asks for a name and an expiry (never, 30 days, 90 days, 1 year, or a date, which ends at the end of that day). The full key is shown once, with the key link `<origin>/m/<slug>#key=<key>`; closing the dialog or Done forgets it. Revoke asks first and says that a key stops working within about 5 minutes at worst, usually within seconds.
   - **Embed**: an `<iframe>` snippet for `<origin>/m/<slug>?embed=1`, for public maps. Right after a key is created, the snippet uses the key link instead.
@@ -174,7 +179,7 @@ Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps
 
 Milestone 6 adds cached mode and the tile-cache purge to the admin panel (D-074 to D-076).
 
-- **Layer detail › Publishing** (`/layers/:id/publishing`): a tab of every layer, after Styles. Admins edit it; others see the mode and maximum age, read-only, and no cache section.
+- **Layer detail › Publishing** (`/layers/:id/publishing`): a tab of vector layers from a table or an upload, after Styles, for whoever manages the layer (D-169).
   - **Mode**: radio cards Live, Cached and Published. Published is disabled ("Coming in a later version."). Cached is disabled for raster and remote layers, with the reason: they get their own modes later.
   - **Maximum age**, shown for Cached: 5 minutes, 1 hour (the default), 6 hours, 1 day, 7 days, or Custom (a number and minutes, hours or days, from 1 minute to 30 days). "Edits made outside kartaCMS show within this time."
   - One Save sends the mode and the maximum age with `PATCH /api/layers/:id`. Switching to Cached always sends the maximum age. Choosing Live on a cached layer says, before saving, that its cached tiles are removed. The server's `mode_not_supported`, `mode_not_available` and `invalid_cache_max_age` get their own messages; the last goes on the field.
@@ -190,12 +195,12 @@ Milestone 7 adds published mode to the admin panel: a layer's tiles built into o
 
 - **Layer detail › Publishing**:
   - **Mode**: Published can now be chosen for the layers that can be cached (vector, from a table or an upload): "Tiles come from a file built from the data. Edits show after a rebuild." Choosing it saves nothing: it shows the Publish section, and says the layer is served as now until the build is done. Only a finished build makes a layer published (D-078). The server's `use_publish` gets its own message.
-  - **Publish** (admins, shown when Published is chosen, the layer is published, or a build is running), from `GET /api/layers/:id/builds`:
+  - **Publish** (shown when Published is chosen, the layer is published, or a build is running), from `GET /api/layers/:id/builds`:
     - **Maximum zoom**: the layer's minimum zoom up to its maximum, at most 16. It starts at the current build's maximum zoom, or else the layer's capped at 14. "Maps zoom in past it by enlarging the last tiles."
     - The button reads **Publish** without a current build and **Rebuild** with one. It sends `POST /api/layers/:id/publish` with `{ maxZoom }`, and is disabled while a build is queued or running. `invalid_max_zoom` goes on the field; `mode_not_supported` gets its own message.
     - **The build** (`activeJob`): status, progress, a link to its job, and **Cancel build** (asks first; `POST /api/jobs/:id/cancel`). A failed build shows its error, such as the grant the database owner must give. The section polls every 2 s while the build is queued or running. When it stops, the layer, the layers list and the cache statistics are reloaded.
     - **Current build**: size, zoom range, when it was built, and the file address `<origin>/pub/layers/<slug>/build.pmtiles` to copy: "For clients that read PMTiles files. Private layers need a tile token or key."
-  - **Build history** (admins, when the layer has builds): up to 20 rows with when each was built (a link to its job), size, zooms, and Current or Replaced with when.
+  - **Build history** (when the layer has builds): up to 20 rows with when each was built (a link to its job), size, zooms, and Current or Replaced with when.
   - Switching a published layer to Live or Cached asks first: "The layer stops serving the published file. The file is deleted after the grace period." It then saves with `PATCH` as before, and reloads the history.
 - **Layer overview**: on a published layer, **Refresh** becomes **Rebuild**, which refreshes the columns first (D-132), then publishes again with the current build's maximum zoom and links to the new job. Its note: "Edits made outside Karta, and columns added to the table, show after a rebuild."
 - **Layers list**: a "Published" badge, like "Cached".
@@ -206,25 +211,25 @@ Milestone 7 adds published mode to the admin panel: a layer's tiles built into o
 Milestone 8 adds users, permissions and row rules (D-082 to D-086). Its roles became teams, and the four fixed roles came, with Milestone 28a (D-165, D-166).
 
 - **People › Users** (admins): name, email, role, teams, status, and "Invite pending" or "No password yet", with filters by role, team and status. **Add user** asks for a name, email, role and teams, and says that someone without a team sees public layers only, then shows the invite link to copy, with its expiry and, with email on, "Emailed to …" or why sending failed; with email off, a note to copy the link and send it. Row actions: role and teams, a new invite or reset link, disable or enable, delete (its dialog offers "Disable instead"). The server's refusals for the last admin and for yourself are shown in plain words. The page states that changes to roles and teams apply in the panel at once, and reach map tiles within about 5 minutes.
-- **People › Teams** (admins): teams with their description and the number of members, layers and shared maps; create, edit, delete. A team's page has Members (add several people at once, remove one), Layers (what it reads, exports and edits, each linking to the layer's Permissions tab) and Shared maps. The command palette finds teams and has New team.
-- **Layer detail › Permissions** (admins): each team with no access, the whole layer, or the rows a rule allows, shown in words. The rule builder has all and any groups, "not", conditions whose operators and value inputs follow the attribute's type, and an area condition from pasted GeoJSON drawn on a small map. It validates as you type with the shared validator and shows the server's errors at the same places. Where rules are not allowed the option is disabled with the reason. **View as a team** draws the layer as someone in only that team sees it, with a tile token for it.
+- **People › Teams** (admins): teams with their description and the number of members, layers and shared maps; create, edit, delete. A team's page has Members (add several people at once, remove one), Layers (what it reads, exports, edits and manages, each linking to the layer's Permissions tab) and Shared maps. The command palette finds teams and has New team.
+- **Layer detail › Permissions** (admins): each team with no access, the whole layer, or the rows a rule allows, shown in words. The rule builder has all and any groups, "not", conditions whose operators and value inputs follow the attribute's type, and an area condition from pasted GeoJSON drawn on a small map. It validates as you type with the shared validator and shows the server's errors at the same places. Where rules are not allowed the option is disabled with the reason. **Can manage** (D-169) needs the whole layer, so it is off for a team with a row rule, and saving a rule takes it away, which the editor says first. **View as a team** draws the layer as someone in only that team sees it, with a tile token for it.
 - **Fail-closed dialogs**: switching to cached, Publish and Rebuild list the teams whose row rules would be removed, each with "Give whole-layer read instead"; making the layer public explains that its rules are removed. The Make public map confirmation also lists the row rules of the map's private layers.
 - **Invite and reset pages** (`/invite/:token`, `/reset-password/:token`): set a password, then sign in. **Account**: name, password, role and teams, and a link to API keys.
-- **Non-admin users** see Maps, Layers, Access › API keys and Account. Layers are read-only, with "Rows limited" where a rule applies. They make and edit their own private maps; others' public maps open read-only. Admin pages reached by address say "Only admins can see this."
+- **Non-admin users** see Maps, Layers, Access › API keys and Account. Layers they don't manage are read-only, with "Rows limited" where a rule applies. They make and edit their own private maps; others' public maps open read-only. Publishers get more (see [above](#what-non-admin-users-see-d-085-d-169)). Admin pages reached by address say "Only admins can see this.", and Jobs, Uploads and Add layer "Only publishers and admins can see this."
 
 ### Milestone 9
 
 Milestone 9 adds the data table (D-090) and the feature settings (D-089, D-088).
 
-- **Layer detail › Data** (everyone who can read the layer; vector layers from a table or upload): a preview above a paged table of the registered attributes, 50 rows a page, with the feature id first and the geometry type with a zoom-to button. A filter row under the headers (contains or equals for text; equality for numbers, dates, timestamps and uuids; true or false for booleans) applies after typing stops, shown as removable chips, with the server's message inline when a value is refused. "About N rows" is PostgreSQL's estimate; **Count rows** runs an exact count and shows its time. Clicking a row outlines its bounding box on the preview and zooms to it. Under a row rule the tab says "Showing only the rows your teams can read." Without a feature id it says single features cannot be linked, and points admins to the setting. **Features URL** gives `<origin>/ogc/collections/<slug>/items` to copy for QGIS and other clients.
-- **Layer overview › Features** (admins): the feature id column (the primary key by default, or a unique column the server offers) and the optional time attribute, each with the reason when there is no choice. Milestone 22c adds **Searchable in the map viewer**: a checkbox per text attribute, up to 10 (D-134).
+- **Layer detail › Data** (everyone who can read the layer; vector layers from a table or upload): a preview above a paged table of the registered attributes, 50 rows a page, with the feature id first and the geometry type with a zoom-to button. A filter row under the headers (contains or equals for text; equality for numbers, dates, timestamps and uuids; true or false for booleans) applies after typing stops, shown as removable chips, with the server's message inline when a value is refused. "About N rows" is PostgreSQL's estimate; **Count rows** runs an exact count and shows its time. Clicking a row outlines its bounding box on the preview and zooms to it. Under a row rule the tab says "Showing only the rows your teams can read." Without a feature id it says single features cannot be linked, and points whoever manages the layer to the setting. **Features URL** gives `<origin>/ogc/collections/<slug>/items` to copy for QGIS and other clients.
+- **Layer overview › Features** (whoever manages the layer): the feature id column (the primary key by default, or a unique column the server offers) and the optional time attribute, each with the reason when there is no choice. Milestone 22c adds **Searchable in the map viewer**: a checkbox per text attribute, up to 10 (D-134).
 
 ### Milestone 12
 
 Milestone 12 adds raster layers (D-102 to D-106).
 
 - **Upload**: raster files are accepted; a zip asks "Vector data or a raster?". The job page shows the processing steps and links the layer.
-- **Raster layer page**: tabs Overview, Styles and Permissions, with badges Raster and Imagery, Data or Multiband. The overview shows the raster (size, bands, system, resolution, extent, zooms) and, for admins, Processing: the settings, the proposal, file sizes, **Reprocess**, the build history, **Download COG** (anyone who can export) and the original (admins).
+- **Raster layer page**: tabs Overview, Styles and Permissions, with badges Raster and Imagery, Data or Multiband. The overview shows the raster (size, bands, system, resolution, extent, zooms) and, for whoever manages it, Processing: the settings, the proposal, file sizes, **Reprocess**, the build history, **Download COG** (anyone who can export) and the original.
 - **Styles of a data raster**: a colour-relief editor (six ramp presets, value and colour rows, Continuous or Classes, nodata transparent, a legend) and a hillshade toggle. The preview shows "≈ value" under the cursor, decoded from the tile.
 - **Export** of a raster offers only the COG. Data rasters can be added to maps.
 
@@ -241,9 +246,9 @@ Milestone 13 adds the API reference (D-108 to D-110).
 
 ### Sidebar layout (after 0.1.0; D-141)
 
-- **Order** (Audit log added by D-145): Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 13 items; others see Maps, Layers, Files, API keys and Account. The logo leads to the dashboard (D-146). A section with no item for the user is hidden.
+- **Order** (Audit log added by D-145): Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 13 items; publishers Maps, Layers, Files, Jobs, API keys and Account; others the same without Jobs. The logo leads to the dashboard (D-146). A section with no item for the user is hidden.
 - **Pages with tabs** (`PageTabs`, links with their own URLs, as on Layer detail):
-  - **Files** (`/files` opens the first tab): Uploads (`/files/uploads`, admins), then Exports (`/files/exports`, everyone). Someone without the Uploads tab sees no tab row.
+  - **Files** (`/files` opens the first tab): Uploads (`/files/uploads`, publishers and admins), then Exports (`/files/exports`, everyone). Someone without the Uploads tab sees no tab row.
   - **People** (admins): Users (`/access/users`) and Teams (`/access/teams`).
 - **No user block**: the name, email and role are on the Account page, not in the sidebar.
 - **Collapse**: from the `md` width up, a button beside the logo (or Ctrl+B / ⌘B, ignored while typing) shrinks the sidebar to icons, with each label as a tooltip and still as the link's accessible name. The choice is kept in the browser. The map editor keeps its own choice, collapsed by default to give the map room.
@@ -279,7 +284,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **Command palette** (`web/src/palette/`): Ctrl+K / ⌘K, or `/` outside a field. Pages, actions and live results (layers, maps, users, teams, jobs), the last 5 picks first.
 - **Page header**: breadcrumbs on nested pages (Layers › layer › tab, Jobs › job, Files › Uploads › file, People › Teams › team, Maps › map in the editor's bar), status badges beside the title, a "⋯ More actions" menu for destructive and secondary actions.
 - **Dashboard** (`web/src/dashboard/`) over `GET /api/stats` and the D-143 lists; the getting-started checklist is dismissed per user (`karta.dashboard.checklist.dismissed.<user id>`).
-- **Tour** (`web/src/onboarding/`): driver.js, styled with the theme; done-state `karta.tour.done.<user id>`; never starts by itself under automation or with `?notour`; no animation with reduced motion.
-- **Bulk actions**: tick rows in Jobs, Uploads, Exports, Layers and Users; a bar shows "N selected", the actions and Clear selection. One toast reports the result.
+- **Tour** (`web/src/onboarding/`): driver.js, styled with the theme; its words fit the role; done-state `karta.tour.done.<user id>`; never starts by itself under automation or with `?notour`; no animation with reduced motion.
+- **Bulk actions**: tick rows in Jobs, Uploads, Exports, Layers and Users; a bar shows "N selected", the actions and Clear selection. On Layers, each action covers the ticked layers the person may do it to, and one they can do to none is hidden (D-169). One toast reports the result.
 - **Live updates** (`web/src/notifications/events.ts`): one `EventSource` on `/api/events` per tab. Polled lists refetch on a matching job event and poll every 30 s while the stream is up.
-- **Notifications**: the bell lists finished and failed jobs (admins) or your exports (others), with an unread count since you last looked (per browser) and "Mark all read". Your own job ending while you are on another page also shows a toast.
+- **Notifications**: the bell lists the finished and failed jobs you may see (publishers and admins) or your exports (others), with an unread count since you last looked (per browser) and "Mark all read". Your own job ending while you are on another page also shows a toast.

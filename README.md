@@ -12,7 +12,7 @@ An open-source geospatial CMS for **publishing spatial data**. Register PostGIS 
 - **Maps.** Layers in order over a basemap, with a shareable viewer, public or private.
 - **Feature editing** for uploaded data: change attributes, add, delete and draw features on the map, with write permission per team, conflict checks and an edit history.
 - **A public catalogue** at `/explore`, when an admin turns it on: search public maps and layers by title, description and keywords, with thumbnails, a preview page per layer, and tags for search engines and link previews.
-- **Access control.** Four fixed roles (Admin, Publisher, Editor, Viewer) and any number of teams, layer permissions per team, and row rules that become SQL filters. API keys for scripts and sites, exchanged for short-lived tile tokens.
+- **Access control.** Four fixed roles (Admin, Publisher, Editor, Viewer) and any number of teams, layer permissions per team, and row rules that become SQL filters. API keys for scripts and sites, exchanged for short-lived tile tokens. Publishers upload into their teams and manage those teams' layers without being admins.
 - **Standard delivery.** OGC API – Tiles and Features (checked against the official OGC test suites), TileJSON, MapLibre styles, sprites and glyphs.
 - **Exports** to GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf and KML, with filters; rasters as COG.
 - **An API reference** in the panel at `/docs/api`, generated from the code.

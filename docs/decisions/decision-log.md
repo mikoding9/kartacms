@@ -1574,7 +1574,7 @@ Reason: before this, removing a team's row rule let it read the whole layer thro
 - **Managing a layer** is its details, fields, styles, thumbnail, data (replace, refresh, reprocess), serving mode, builds, files, statistics, edit history, and deleting it when it came from an upload and no one else's map uses it.
 - **Only an admin removes a row rule**: anything a publisher does that would drop one is refused, deleting the layer included.
 - **Only admins** give teams access to layers, share maps so that they grant layers, make map keys, register tables and remote layers, and change basemaps, icons, fonts, people, teams and settings.
-- **Jobs and uploads:** a publisher sees, cancels and retries their own jobs and those of layers they manage, and sees their teams' uploads.
+- **Jobs and uploads:** a publisher sees and cancels their own jobs and those of layers they manage, retries those whose work they could start now, and sees their teams' uploads. They download an original file only when it is their team's and they manage every layer made from it, because the file holds all of them.
 
 Reason: the people who know the data should publish it without asking an admin, and who sees what is still decided in one place.
 
