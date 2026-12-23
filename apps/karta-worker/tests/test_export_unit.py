@@ -92,7 +92,10 @@ def test_select_needs_a_table() -> None:
 
 def test_utc_pgoptions() -> None:
     env = layer_sql.utc_pgoptions({"PGOPTIONS": "-c statement_timeout=1h", "PGPASSWORD": "x"})
-    assert env == {"PGOPTIONS": "-c statement_timeout=1h -c TimeZone=UTC", "PGPASSWORD": "x"}
+    assert env == {
+        "PGOPTIONS": "-c statement_timeout=1h -c TimeZone=UTC -c DateStyle=ISO",
+        "PGPASSWORD": "x",
+    }
 
 
 # --- Attributes and ids ----------------------------------------------------------------

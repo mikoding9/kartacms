@@ -46,8 +46,11 @@ def is_native(pg_type: str) -> bool:
 
 
 def utc_pgoptions(pg_env: Mapping[str, str]) -> dict[str, str]:
-    """A tool's libpq environment with ``TimeZone=UTC`` added to ``PGOPTIONS``."""
-    options = f"{pg_env.get('PGOPTIONS', '')} -c TimeZone=UTC".strip()
+    """A tool's libpq environment with ``TimeZone=UTC`` and ISO dates added to ``PGOPTIONS``.
+
+    Both as karta-app's sessions have them, whatever the database's own settings.
+    """
+    options = f"{pg_env.get('PGOPTIONS', '')} -c TimeZone=UTC -c DateStyle=ISO".strip()
     return {**pg_env, "PGOPTIONS": options}
 
 
