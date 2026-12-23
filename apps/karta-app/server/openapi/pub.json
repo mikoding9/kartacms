@@ -1331,7 +1331,7 @@
           "Search"
         ],
         "summary": "Search a map's features",
-        "description": "Finds features of the map's searchable layers whose searchable attributes contain `q`, ignoring case (D-134). Each layer is read through the map, as its tiles are: layers the caller can't read are not searched, and row rules apply.\n\nAt most 5 results per layer and 10 layers, in map order; 60 searches a minute per client address.",
+        "description": "Finds features of the map's searchable layers whose searchable attributes contain `q`, ignoring case (D-134). Each layer is read through the map, as its tiles are: layers the caller can't read are not searched, and row rules apply. Where the map shows only some rows of a layer, only those are found (D-175).\n\nAt most 5 results per layer and 10 layers, in map order; 60 searches a minute per client address.",
         "parameters": [
           {
             "name": "slug",
@@ -1434,7 +1434,7 @@
           "Styles"
         ],
         "summary": "A map's style, ready to load",
-        "description": "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).\n\nA public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.\n\n`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
+        "description": "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).\n\nA public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.\n\nA layer the map filters (D-175) has the filter in each of its style layers. It is for display: the tiles hold every row the caller may read.\n\n`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
         "parameters": [
           {
             "name": "slug",
@@ -1635,6 +1635,13 @@
                             "$ref": "#/components/schemas/StyledLayer"
                           },
                           "description": "For a layer switcher: the style layers that make up each map layer, in order."
+                        },
+                        "karta:groups": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/MapGroup"
+                          },
+                          "description": "The groups of the layers in `karta:layers` (D-174), bottom first. A group's layers stand next to each other; `folded` is how it starts."
                         }
                       },
                       "required": [
@@ -1646,7 +1653,8 @@
                         "karta:description",
                         "karta:visibility",
                         "karta:search",
-                        "karta:layers"
+                        "karta:layers",
+                        "karta:groups"
                       ],
                       "additionalProperties": {}
                     }
@@ -2177,6 +2185,28 @@
         },
         "description": "A style's legend settings, from its `metadata[\"karta:legend\"]` (D-161). They never change how the map is drawn."
       },
+      "MapGroup": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "folded": {
+            "type": "boolean",
+            "description": "The viewer starts with the group folded."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "folded"
+        ],
+        "description": "A group of a map's layers (D-174). They stand next to each other in the map's order."
+      },
       "MapSearchResults": {
         "type": "object",
         "properties": {
@@ -2458,6 +2488,23 @@
               }
             ],
             "description": "The legend settings of the style drawn (D-161); null when it has none."
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The map's group it stands in (D-174), one of `karta:groups`; null for none, and in a layer's own style."
+          },
+          "filtered": {
+            "description": "The map shows only some rows of the layer (D-175): each of its style layers' `filter` says which. Absent when it shows all.",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -2470,7 +2517,8 @@
           "searchable",
           "popupTitle",
           "fields",
-          "legend"
+          "legend",
+          "group"
         ],
         "description": "One layer of an assembled style, for a layer switcher, popups and the legend."
       }

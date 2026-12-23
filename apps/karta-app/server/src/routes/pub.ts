@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { HIDE_ALL } from "@karta/job-types/map-filter";
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { isSearchable, SEARCH_QUERY, searchMap, searchQuery } from "../data/sear
 import type { DataService } from "../data/service.js";
 import { errorJson } from "../errors.js";
 import { type Geocoder, GeocoderError, preferredLanguage } from "../geocode/geocoder.js";
+import { groupsInUse } from "../maps/arrange.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimiter, rateLimited } from "../net/rate-limit.js";
 import { metadataView, rasterTileJson } from "../ogc/tileset.js";
@@ -47,6 +49,7 @@ import type {
   TileTokenService,
 } from "../tiles/types.js";
 import { catalogueRoutes } from "./catalogue.js";
+import { MapGroupSchema } from "./maps.js";
 
 export interface PubDeps {
   catalog: { listening: boolean; current(): Promise<CatalogSnapshot> };
@@ -139,8 +142,9 @@ function layerSpec(
 
 /** A layer's entry in `karta:layers`; `legend` is that of the style drawn (D-161). */
 function layerEntry(
-  { layer, spec, visible = true, opacity = 1 }: StyledLayer,
+  { layer, spec, visible = true, opacity = 1, filter }: StyledLayer,
   searchable: boolean,
+  group: string | null = null,
 ): z.infer<typeof LayerEntrySchema> {
   return {
     layerId: layer.id,
@@ -154,6 +158,8 @@ function layerEntry(
     popupTitle: popupTitleOf(layer),
     fields: fieldViews(layer),
     legend: legendOf(spec),
+    group,
+    ...(filter ? { filtered: true as const } : {}),
   };
 }
 
@@ -373,7 +379,8 @@ export function pubRoutes(deps: PubDeps): Hono {
     }
 
     const query = credentialQuery(new URL(c.req.url), map.slug);
-    const layers: StyledLayer[] = [];
+    const layers: (StyledLayer & { groupId: string | null; searchable: boolean })[] = [];
+    const featureSearch = deps.search?.data !== undefined;
     for (const ml of map.layers) {
       const layer = snapshot.layersById.get(ml.layerId);
       // Not served (gone) or not readable by this caller: left out. Raster
@@ -386,10 +393,13 @@ export function pubRoutes(deps: PubDeps): Hono {
         spec: layerSpec(snapshot, layer, ml.styleId),
         visible: ml.visible,
         opacity: ml.opacity,
+        // One that no longer fits the layer shows none of it (D-175).
+        filter: ml.filter === "invalid" ? HIDE_ALL : ml.filter?.expression,
+        groupId: ml.groupId ?? null,
+        searchable: featureSearch && isSearchable(layer) && ml.filter !== "invalid",
       });
     }
 
-    const featureSearch = deps.search?.data !== undefined;
     const style = assembleStyle({
       name: map.title,
       base: await baseStyle(basemap),
@@ -403,11 +413,16 @@ export function pubRoutes(deps: PubDeps): Hono {
         "karta:visibility": map.visibility,
         // What the viewer's search box offers (D-134, D-135).
         "karta:search": {
-          features: featureSearch && layers.some(({ layer }) => isSearchable(layer)),
+          features: layers.some((l) => l.searchable),
           places: deps.search?.geocoder !== undefined,
         },
         // For a viewer's layer switcher: which style layers make up each map layer.
-        "karta:layers": layers.map((l) => layerEntry(l, featureSearch && isSearchable(l.layer))),
+        "karta:layers": layers.map((l) => layerEntry(l, l.searchable, l.groupId)),
+        // Only those with a layer this caller gets (D-174).
+        "karta:groups": groupsInUse(
+          map.groups ?? [],
+          layers.map((l) => ({ layerId: l.layer.id, groupId: l.groupId })),
+        ),
       },
     });
     // Then the same for everyone who may read it (D-071, D-170).
@@ -778,6 +793,14 @@ const LayerEntrySchema = named(
     legend: LegendSettingsSchema.nullable().meta({
       description: "The legend settings of the style drawn (D-161); null when it has none.",
     }),
+    group: Uuid.nullable().meta({
+      description:
+        "The map's group it stands in (D-174), one of `karta:groups`; null for none, and in a layer's own style.",
+    }),
+    filtered: z.literal(true).optional().meta({
+      description:
+        "The map shows only some rows of the layer (D-175): each of its style layers' `filter` says which. Absent when it shows all.",
+    }),
   }),
 );
 
@@ -806,6 +829,10 @@ const MapStyleSchema = z.looseObject({
     }),
     "karta:layers": z.array(LayerEntrySchema).meta({
       description: "For a layer switcher: the style layers that make up each map layer, in order.",
+    }),
+    "karta:groups": z.array(MapGroupSchema).meta({
+      description:
+        "The groups of the layers in `karta:layers` (D-174), bottom first. A group's layers stand next to each other; `folded` is how it starts.",
     }),
   }),
 });
@@ -933,7 +960,7 @@ export const pubDocs: RouteDoc[] = [
     tag: "Search",
     summary: "Search a map's features",
     description: [
-      "Finds features of the map's searchable layers whose searchable attributes contain `q`, ignoring case (D-134). Each layer is read through the map, as its tiles are: layers the caller can't read are not searched, and row rules apply.",
+      "Finds features of the map's searchable layers whose searchable attributes contain `q`, ignoring case (D-134). Each layer is read through the map, as its tiles are: layers the caller can't read are not searched, and row rules apply. Where the map shows only some rows of a layer, only those are found (D-175).",
       "",
       "At most 5 results per layer and 10 layers, in map order; 60 searches a minute per client address.",
     ].join("\n"),
@@ -1005,6 +1032,8 @@ export const pubDocs: RouteDoc[] = [
       "The assembled MapLibre style of a saved map (D-068): its basemap, then its layers in order with their styles, visibility and opacity, and its saved view (or a view that fits the layers).",
       "",
       "A public map is anyone's. A private one needs an admin's token, a token or key for the map, or its owner's token or personal key (D-071, D-072, D-085). Layers the caller cannot read are left out. Every tile URL carries `?map=<slug>`, so tiles are read through the map.",
+      "",
+      "A layer the map filters (D-175) has the filter in each of its style layers. It is for display: the tiles hold every row the caller may read.",
       "",
       "`?basemap=<id>` or `?basemap=none` overrides the map's basemap.",
     ].join("\n"),

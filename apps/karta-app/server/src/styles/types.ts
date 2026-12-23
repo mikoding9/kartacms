@@ -3,6 +3,7 @@
  * and kartaCMS layers (D-027, D-028). Implemented in src/styles/assemble.ts and
  * src/styles/basemap-cache.ts.
  */
+import type { MapFilterExpression } from "@karta/job-types/map-filter";
 import type { SourceSpecification, StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
@@ -32,6 +33,8 @@ export interface StyledLayer {
   visible?: boolean | undefined;
   /** 0 to 1, multiplied into the opacity properties (src/styles/opacity.ts). Default 1. */
   opacity?: number | undefined;
+  /** The map's display filter (D-175), joined to each style layer's own. */
+  filter?: MapFilterExpression | undefined;
 }
 
 /** A saved initial view (D-068). */

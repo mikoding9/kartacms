@@ -27,6 +27,16 @@ export interface ViewerLayer {
   popupTitle: string | null;
   /** The drawn style's own legend settings (D-161). */
   legend: LegendSettings | null;
+  /** The group it stands in (D-174). */
+  group: string | null;
+}
+
+/** A group's heading in the layer list, from `metadata["karta:groups"]`. */
+export interface ViewerGroup {
+  id: string;
+  title: string;
+  /** Starts folded. */
+  folded: boolean;
 }
 
 export interface ViewerMeta {
@@ -35,6 +45,7 @@ export interface ViewerMeta {
   mapSlug: string | null;
   description: string | null;
   layers: ViewerLayer[];
+  groups: ViewerGroup[];
   /** What the search box offers (D-134, D-135); both false from older servers. */
   search: { features: boolean; places: boolean };
 }
@@ -49,7 +60,7 @@ const isField = (value: unknown): value is FieldView =>
 
 function readLayer(value: unknown): ViewerLayer | null {
   if (!isObject(value)) return null;
-  const { layerId, slug, title, styleLayerIds, visible, fields, popupTitle, legend } = value;
+  const { layerId, slug, title, styleLayerIds, visible, fields, popupTitle, legend, group } = value;
   if (typeof slug !== "string" || !Array.isArray(styleLayerIds)) return null;
   return {
     layerId: typeof layerId === "string" ? layerId : slug,
@@ -60,7 +71,32 @@ function readLayer(value: unknown): ViewerLayer | null {
     fields: Array.isArray(fields) ? fields.filter(isField) : [],
     popupTitle: typeof popupTitle === "string" ? popupTitle : null,
     legend: readLegendSettings(legend),
+    group: typeof group === "string" ? group : null,
   };
+}
+
+const isGroup = (value: unknown): value is Metadata & { id: string; title: string } =>
+  isObject(value) && typeof value.id === "string" && typeof value.title === "string";
+
+/** A group with its layers, top first. */
+export interface LayerGroupEntry {
+  group: ViewerGroup;
+  layers: ViewerLayer[];
+}
+
+/** The layer list, top first. A layer whose group is unknown stands alone. */
+export function layerList(
+  meta: Pick<ViewerMeta, "layers" | "groups">,
+): (ViewerLayer | LayerGroupEntry)[] {
+  const list: (ViewerLayer | LayerGroupEntry)[] = [];
+  for (const layer of [...meta.layers].reverse()) {
+    const group = meta.groups.find((entry) => entry.id === layer.group);
+    const last = list.at(-1);
+    if (!group) list.push(layer);
+    else if (last && "layers" in last && last.group.id === group.id) last.layers.push(layer);
+    else list.push({ group, layers: [layer] });
+  }
+  return list;
 }
 
 /** The title, description and layers of an assembled map style; unknown shapes are skipped. */
@@ -69,12 +105,16 @@ export function readViewerMeta(style: Pick<StyleSpecification, "name" | "metadat
   const description = metadata["karta:description"];
   const mapSlug = metadata["karta:mapSlug"];
   const layers = Array.isArray(metadata["karta:layers"]) ? metadata["karta:layers"] : [];
+  const groups = Array.isArray(metadata["karta:groups"]) ? metadata["karta:groups"] : [];
   const search = isObject(metadata["karta:search"]) ? metadata["karta:search"] : {};
   return {
     title: typeof style.name === "string" && style.name !== "" ? style.name : "Map",
     mapSlug: typeof mapSlug === "string" && mapSlug !== "" ? mapSlug : null,
     description: typeof description === "string" && description.trim() !== "" ? description : null,
     layers: layers.map(readLayer).filter((layer): layer is ViewerLayer => layer !== null),
+    groups: groups
+      .filter(isGroup)
+      .map(({ id, title, folded }) => ({ id, title, folded: folded === true })),
     search: {
       features: search.features === true && typeof mapSlug === "string",
       places: search.places === true,

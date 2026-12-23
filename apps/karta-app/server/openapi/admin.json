@@ -9442,7 +9442,7 @@
           "Maps"
         ],
         "summary": "Save a whole map",
-        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).\n\n**API key:** a key with write access.",
+        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view, layers and groups at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.\n\nLayers can stand in `groups`, next to each other (D-174). A layer's `filter` chooses the rows the map shows of it (D-175): the client applies it, so it hides nothing from people who read the map. A filter sent back unchanged is kept, also when the layer lost an attribute it names (`filterProblem`). For a layer hidden from the map's owner no filter is kept.\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -9594,6 +9594,34 @@
                           "type": "number",
                           "minimum": 0,
                           "maximum": 1
+                        },
+                        "groupId": {
+                          "description": "One of `groups` (D-174); null or absent for none.",
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "filter": {
+                          "description": "The rows the map shows of the layer (D-175), a row rule; null or absent for all. For display only: who reads the map can still read the others.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {},
+                              "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -9601,6 +9629,34 @@
                         "styleId",
                         "visible",
                         "opacity"
+                      ]
+                    }
+                  },
+                  "groups": {
+                    "description": "The groups its layers stand in (D-174), in any order; absent for none. One without a layer is dropped.",
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "description": "Made by the client; unique within the map."
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "folded": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "folded"
                       ]
                     }
                   },
@@ -9642,7 +9698,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `noBasemap` is true and `basemapId` is set, more than 100 layers, or more than 20 keywords or one longer than 50 characters.\n\n`duplicate_layer`: A layer is listed twice.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `noBasemap` is true and `basemapId` is set, more than 100 layers or 50 groups, two groups with one id, or more than 20 keywords or one longer than 50 characters.\n\n`duplicate_layer`: A layer is listed twice.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9702,7 +9758,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.",
+            "description": "`layer_not_found`: A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.\n\n`group_not_found`: The `groupId` of the layer `layerId` is not in `groups`.\n\n`group_split`: The layers of the group `groupId` are not next to each other.\n\n`invalid_filter`: The filter of the layer `layerId` is not a row rule for it; `path` and `reason` say why.\n\n`filter_not_supported`: Map clients can't answer the filter of the layer `layerId` from its tiles as the database would, or it is a raster or remote layer; `path` and `reason` say why.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9941,7 +9997,7 @@
           "Maps"
         ],
         "summary": "Duplicate a map",
-        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.\n\n**API key:** a key with write access.",
+        "description": "Copies a map the caller can read, with its layers, their groups and filters, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -17140,6 +17196,13 @@
             "items": {
               "$ref": "#/components/schemas/MapLayer"
             }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapGroup"
+            },
+            "description": "The groups that hold one of `layers` (D-174), bottom first."
           }
         },
         "required": [
@@ -17163,9 +17226,32 @@
           "canEdit",
           "canEditWithoutClosed",
           "canMakePublic",
-          "layers"
+          "layers",
+          "groups"
         ],
         "description": "A saved map: layers in order, bottom first, over a basemap."
+      },
+      "MapGroup": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "folded": {
+            "type": "boolean",
+            "description": "The viewer starts with the group folded."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "folded"
+        ],
+        "description": "A group of a map's layers (D-174). They stand next to each other in the map's order."
       },
       "MapLayer": {
         "type": "object",
@@ -17193,6 +17279,41 @@
             "type": "number",
             "minimum": 0,
             "maximum": 1
+          },
+          "groupId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of the map's `groups` (D-174)."
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rows the map shows of it (D-175), for display only; null for all, and for a layer hidden from the map's owner."
+          },
+          "filterProblem": {
+            "description": "Why the filter no longer works, for people: an attribute is gone or changed its type. The map then shows nothing of the layer.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "closed": {
             "type": "boolean",
@@ -17269,6 +17390,9 @@
           "styleId",
           "visible",
           "opacity",
+          "groupId",
+          "filter",
+          "filterProblem",
           "closed",
           "layer",
           "styleName"

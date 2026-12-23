@@ -1,5 +1,16 @@
+import type { RowRule } from "@karta/job-types/row-rule";
 import { describe, expect, it } from "vitest";
-import { type Chip, chipOpLabel, chipOps, type Filters, filterRule, newChip } from "./filters.ts";
+import {
+  type Chip,
+  chipOpLabel,
+  chipOps,
+  conditionCount,
+  type Filters,
+  filterRule,
+  filtersOf,
+  newChip,
+  ruleAttributes,
+} from "./filters.ts";
 
 const attributes = [
   { name: "name", type: "text" },
@@ -138,5 +149,71 @@ describe("filter chips (D-163)", () => {
     const made = make(chips);
     expect(made.rule).toBeNull();
     expect(made.problem).toMatch(/at most 50/);
+  });
+});
+
+describe("a stored rule as chips (D-175)", () => {
+  it.each<[string, Chip[], Filters["match"]]>([
+    ["one condition", [chip("name", "contains", "a, b")], "all"],
+    ["a list", [chip("name", "in", "a, b")], "all"],
+    ["a range", [chip("n", "between", "1", "5")], "all"],
+    [
+      "several",
+      [
+        chip("n", "between", "-1.5", "5"),
+        chip("open", "eq", "false"),
+        chip("day", "gt", "2024-02-29"),
+        chip("local", "lt", "2024-02-29T10:00"),
+        chip("seen", "eq", "2024-02-29T10:00:05"),
+        chip("tags", "is_null"),
+      ],
+      "any",
+    ],
+  ])("reads %s back", (_name, chips, match) => {
+    const { rule } = make(chips, match);
+    const read = filtersOf(rule as RowRule, attributes);
+    expect(read?.chips.map(({ id: _id, ...rest }) => rest)).toEqual(
+      chips.map(({ id: _id, ...rest }) => rest),
+    );
+    expect(filterRule(read as Filters, attributes).rule).toEqual(rule);
+    expect(conditionCount(rule as RowRule, attributes)).toBe(chips.length);
+  });
+
+  it.each<[string, RowRule, number]>([
+    ["not", { not: { attr: "n", op: "eq", value: 1 } }, 1],
+    ["an operator without a chip", { attr: "n", op: "ge", value: 1 }, 1],
+    ["a value with a comma", { attr: "name", op: "in", values: ["a, b", "c"] }, 1],
+    [
+      "nested groups",
+      {
+        all: [
+          {
+            any: [
+              { attr: "n", op: "eq", value: 1 },
+              { attr: "n", op: "eq", value: 2 },
+            ],
+          },
+          { attr: "open", op: "eq", value: true },
+        ],
+      },
+      3,
+    ],
+  ])("can't say %s, but counts it", (_name, rule, count) => {
+    expect(filtersOf(rule, attributes)).toBeNull();
+    expect(conditionCount(rule, attributes)).toBe(count);
+  });
+
+  it("keeps a chip on an attribute that is gone, which says so", () => {
+    const rule: RowRule = {
+      all: [
+        { attr: "gone", op: "eq", value: "x" },
+        { attr: "n", op: "eq", value: 1 },
+      ],
+    };
+    const filters = filtersOf(rule, attributes) as Filters;
+    expect(filters.chips.map((item) => item.attr)).toEqual(["gone", "n"]);
+    const { errors } = filterRule(filters, attributes);
+    expect([...errors.keys()]).toEqual([filters.chips[0]?.id]);
+    expect(ruleAttributes(rule)).toEqual(["gone", "n"]);
   });
 });

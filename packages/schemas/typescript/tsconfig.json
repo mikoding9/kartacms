@@ -4,7 +4,9 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "allowImportingTsExtensions": true,
-    "noEmit": true
+    "noEmit": true,
+    // Node runs these files as they are, stripping only the types.
+    "erasableSyntaxOnly": true
   },
   "include": ["src"]
 }

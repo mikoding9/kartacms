@@ -190,12 +190,21 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - No key, an admin's included, manages people, teams, permissions, map shares, visibility, keys, the account or settings, or opens data through another change.
 - The audit log names the key. `docs/automation.md` shows how to load and replace a layer's data with `curl`.
 
+**Milestone 30: layer groups and map filters** (D-174, D-175)
+- A map's layers can stand in titled groups that fold and switch as one, in the editor and in the shared viewer.
+- A layer can have a filter on one map, so that the same layer serves several maps. It is for display: the other rows stay readable.
+- Published point layers keep all their points at low zooms, as long as the tiles stay small enough.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
 
 ### Data and processing
 
+- A map filter can't use a shape, nor compare numbers beyond ±(2^52 − 1). On whole-number columns that hold values below −2^52, "less than" and "more than" can pick wrong rows on the map. [D-175]
+- A map filter with "contains" can miss text holding the Turkish "İ", which the database reads as "i" and the browser does not. In published layers it also misses rows whose number is NaN or infinite, because the build leaves such values out. [D-175]
+- In a large published point layer, a low zoom's tiles hold only some of the points, and a map filter picks from those. Zoom in to see all that match. [D-175]
+- A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
 - Only upload layers can be edited; a registered PostGIS table stays read-only, even when its owner would grant Karta write. Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. The edit log is never pruned. [D-125, D-126, D-128]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.

@@ -50,7 +50,7 @@ function summary(overrides: Partial<MapSummary> = {}): MapSummary {
 
 const asMap = (item: MapSummary): KartaMap => {
   const { layerCount: _c, basemapName: _b, ...rest } = item;
-  return { ...rest, layers: [] };
+  return { ...rest, layers: [], groups: [] };
 };
 
 const MAPS = [

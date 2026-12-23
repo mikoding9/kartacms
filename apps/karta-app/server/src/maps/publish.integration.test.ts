@@ -20,6 +20,7 @@ import {
   createMapService,
   type MapActor,
   type MapJson,
+  type MapLayerInput,
   type MapService,
 } from "./service.js";
 
@@ -306,6 +307,60 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       await maps.setVisibility(map.id, "private", actor(boss));
       expect(await opened(map.id)).toEqual([]);
       expect((await through(map.id, mine)).read).toBe(false);
+    });
+
+    it("tell nothing of a hidden layer's filter, nor check or lose it; its group stays the owner's", async () => {
+      const [mine, theirs] = [await managed(), await layer("public")];
+      await sql("update karta.layers set attributes = $2 where id = $1", [
+        theirs,
+        JSON.stringify([{ name: "kind", type: "text" }]),
+      ]);
+      const [A, B] = ["a", "b"].map((c) => `${c.repeat(8)}-0000-4000-8000-000000000001`);
+      if (!A || !B) throw new Error("No ids.");
+      const groups = [
+        { id: A, title: "Theirs", folded: false },
+        { id: B, title: "Mine", folded: true },
+      ];
+      const start = await mapOf(pat, theirs, mine);
+      const rows = (filter: unknown) =>
+        [
+          { layerId: theirs, styleId: null, visible: true, opacity: 1, groupId: A, filter },
+          { layerId: mine, styleId: null, visible: true, opacity: 1, groupId: B },
+        ] as MapLayerInput[];
+      const map = await maps.replace(
+        start.id,
+        { ...start, groups, layers: rows(RULE) },
+        actor(pat),
+      );
+      expect(map.layers[0]?.filter).toEqual(RULE);
+      await publish(map);
+      await setLayer(theirs, "private");
+
+      // Another reader: neither the layer, nor the group that held only it.
+      const seen = await maps.get(map.id, actor(eddy));
+      expect(seen.groups.map((g) => g.id)).toEqual([B]);
+      const own = await maps.get(map.id, actor(pat));
+      expect(own.groups).toHaveLength(2);
+      expect(own.layers[0]).toMatchObject({ groupId: A, filter: null, filterProblem: null });
+      const copy = await maps.duplicate(map.id, undefined, pat.id, actor(pat));
+      expect(copy.groups.map((g) => g.id)).toEqual([B]);
+
+      // Private again, the owner may save it. A filter they guess at isn't checked:
+      // the answer would tell them which attributes the layer has.
+      await maps.setVisibility(map.id, "private", actor(pat));
+      const { revision } = await maps.get(map.id);
+      const saved = await maps.replace(
+        map.id,
+        { ...own, revision, layers: rows({ attr: "guess", op: "is_null" }) },
+        actor(pat),
+      );
+      expect(saved.layers[0]).toMatchObject({ layer: { title: null }, filter: null });
+      // Other readers of the map would otherwise see every row.
+      const { rows: stored } = await sql(
+        "select filter from karta.map_layers where map_id = $1 and layer_id = $2",
+        [map.id, theirs],
+      );
+      expect(stored).toEqual([{ filter: RULE }]);
     });
 
     it("hide the rest: its name and picture, from readers and from an owner who can't read it", async () => {

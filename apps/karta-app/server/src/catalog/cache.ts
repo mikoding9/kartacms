@@ -1,9 +1,11 @@
+import type { MapFilterExpression } from "@karta/job-types/map-filter";
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
 import { and, asc, desc, eq, exists, getTableColumns, isNotNull, isNull, or } from "drizzle-orm";
 import pg from "pg";
 import { can, type UserRole } from "../auth/roles.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { translateFilter } from "../maps/arrange.js";
 import { LayerStyleSpec } from "../registry/starting-styles.js";
 import { RemoteOptions, type RemoteProtocol } from "../remote/options.js";
 import type { Basemap } from "../styles/types.js";
@@ -99,6 +101,14 @@ export interface CachedMapLayer {
   styleId: string | null;
   visible: boolean;
   opacity: number;
+  /** One of the map's groups (D-174); absent or null: none. */
+  groupId?: string | null | undefined;
+  /**
+   * The rows the map shows (D-175), as a rule for SQL and as the client's
+   * expression; absent or null: all. "invalid" when it no longer fits the
+   * layer: the map then shows none.
+   */
+  filter?: { rule: RowRule; expression: MapFilterExpression } | "invalid" | null | undefined;
 }
 
 /** A map and its layers, bottom first (D-026, D-068). */
@@ -118,6 +128,8 @@ export interface CachedMap {
   /** The user who made it; null once that user is deleted (D-085). */
   ownerId: string | null;
   layers: readonly CachedMapLayer[];
+  /** The groups its layers stand in (D-174); absent: none. */
+  groups?: readonly schema.MapGroup[] | undefined;
   /**
    * The teams it is shared with (D-133): team id → the layers an admin's share
    * grants, read whole through the map (D-168); none for an owner's share.
@@ -418,6 +430,7 @@ export async function loadCatalog(
       visibility: schema.maps.visibility,
       openedLayerIds: schema.maps.openedLayerIds,
       view: schema.maps.view,
+      groups: schema.maps.groups,
       ownerId: schema.maps.ownerId,
     })
     .from(schema.maps);
@@ -428,13 +441,27 @@ export async function loadCatalog(
       styleId: schema.mapLayers.styleId,
       visible: schema.mapLayers.visible,
       opacity: schema.mapLayers.opacity,
+      groupId: schema.mapLayers.groupId,
+      filter: schema.mapLayers.filter,
     })
     .from(schema.mapLayers)
     .orderBy(asc(schema.mapLayers.mapId), asc(schema.mapLayers.position));
   const layersOfMap = new Map<string, CachedMapLayer[]>();
-  for (const { mapId, ...ml } of mapLayerRows) {
+  const layersById = new Map(rows.map((l) => [l.id, l]));
+  for (const { mapId, filter: rule, ...ml } of mapLayerRows) {
     const list = layersOfMap.get(mapId) ?? [];
-    list.push(ml);
+    const layer = layersById.get(ml.layerId);
+    let filter: CachedMapLayer["filter"] = null;
+    if (rule !== null && layer) {
+      const result = translateFilter(rule, layer);
+      filter = result.ok ? { rule, expression: result.expression } : "invalid";
+      if (!result.ok) {
+        log(
+          `Map ${mapId}: the filter on layer ${ml.layerId} no longer fits it (${result.reason}); the map shows nothing of it.`,
+        );
+      }
+    }
+    list.push({ ...ml, filter });
     layersOfMap.set(mapId, list);
   }
   const shareRows = await db
@@ -517,7 +544,6 @@ export async function loadCatalog(
       action: schema.permissions.action,
     })
     .from(schema.permissions);
-  const layersById = new Map(rows.map((l) => [l.id, l]));
   return {
     apiKeysByHash,
     permissionsByTeam: permissionsByTeam(permissionRows, layersById),

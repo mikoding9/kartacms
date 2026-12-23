@@ -308,6 +308,7 @@ describe("legend settings in karta:layers (D-161)", () => {
   it("gives a single layer's style one entry, with the legend of the style drawn", async () => {
     expect(await entries("/layers/parks/style.json?basemap=none")).toEqual([
       {
+        group: null,
         layerId: "id-parks",
         slug: "parks",
         title: "PARKS",

@@ -12,7 +12,7 @@ import { LuCrosshair, LuMaximize, LuSave, LuShare2, LuUndo2 } from "react-icons/
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { Basemap, KartaMap, Layer, Style, StyleLayer } from "../api/types.ts";
+import type { Basemap, KartaMap, Layer, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SelectField } from "../layers/shared.tsx";
@@ -46,7 +46,9 @@ import {
   validateDraft,
   withBasemapValue,
 } from "./draft.ts";
-import { layerNames } from "./layerNames.ts";
+import { layersOf } from "./items.ts";
+import { drawnFilter } from "./layerFilter.ts";
+import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
 import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
 import { mapMessage } from "./messages.ts";
@@ -70,6 +72,26 @@ function teamGrants(error: unknown): TeamGrant[] | null {
   if (!(error instanceof ApiError) || error.code !== "share_grants_layers") return null;
   const { teams } = error.details;
   return Array.isArray(teams) ? (teams as TeamGrant[]) : null;
+}
+
+/** A filter the server refused, for as long as the draft keeps it (D-175). */
+interface RefusedFilter {
+  layerId: string;
+  filter: MapLayerInput["filter"];
+  reason: string;
+}
+
+function refusedFilter(error: unknown, layers: readonly MapLayerInput[]): RefusedFilter | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code !== "invalid_filter" && error.code !== "filter_not_supported") return null;
+  const { layerId, reason } = error.details;
+  const layer = layers.find((item) => item.layerId === layerId);
+  if (!layer) return null;
+  return {
+    layerId: layer.layerId,
+    filter: layer.filter,
+    reason: typeof reason === "string" ? reason : error.message,
+  };
 }
 
 /** Save refusals that mean something the draft names was deleted since it was loaded. */
@@ -158,6 +180,8 @@ function MapEditor({
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState<MapDraft>(() => draftFromMap(initial));
   const savedDraft = useMemo(() => draftFromMap(saved), [saved]);
+  /** Bottom first. */
+  const draftLayers = useMemo(() => layersOf(draft.items), [draft.items]);
   const dirty = !readOnly && !sameDraft(draft, savedDraft);
   const withdrawable = readOnly && ownMap && canWithdraw && saved.visibility === "public";
   const errors = validateDraft(draft);
@@ -167,6 +191,7 @@ function MapEditor({
   const [slugTaken, setSlugTaken] = useState<string | null>(null);
   /** Why Save was refused in a way only a reload fixes; null when it was not. */
   const [conflict, setConflict] = useState<"changed" | "deleted" | null>(null);
+  const [refused, setRefused] = useState<RefusedFilter | null>(null);
   /** The teams a save would open layers to, while the admin is asked about it. */
   const [grants, setGrants] = useState<TeamGrant[] | null>(null);
   const [reloading, setReloading] = useState(false);
@@ -215,14 +240,14 @@ function MapEditor({
   );
   /** Those the owner must take off before the map can be saved. */
   const toRemove = saved.canEditWithoutClosed
-    ? draft.layers
+    ? draftLayers
         .filter((item) => closedIds.has(item.layerId))
         .map((item) => ({ title: infoById.get(item.layerId)?.title ?? null }))
     : [];
 
   const overlayLayers = useMemo<OverlayLayerInput[]>(
     () =>
-      draft.layers.flatMap((layer) => {
+      draftLayers.flatMap((layer) => {
         const info = infoById.get(layer.layerId);
         // Vector and raster layers are both drawn (D-095); an unknown layer is not.
         if (!info) return [];
@@ -232,12 +257,35 @@ function MapEditor({
             styleId: layer.styleId,
             visible: layer.visible,
             opacity: layer.opacity,
-            styles: stylesById[layer.layerId] ?? null,
+            // A filter needs the layer's attributes: until they are here, the map
+            // stays as the server drew it.
+            styles: (layer.filter && !layersData ? null : stylesById[layer.layerId]) ?? null,
+            filter: layer.filter && drawnFilter(layer.filter, info),
           },
         ];
       }),
-    [draft.layers, infoById, stylesById],
+    [draftLayers, infoById, stylesById, layersData],
   );
+
+  /** What the server said of the filters that the draft still has. */
+  const filterErrors = useMemo(() => {
+    const errors: Record<string, string> = {};
+    for (const { layerId, filter } of draftLayers) {
+      if (!filter) continue;
+      const before = saved.layers.find((item) => item.layerId === layerId);
+      if (refused?.layerId === layerId && refused.filter === filter) {
+        errors[layerId] = refused.reason;
+      } else if (
+        before?.filterProblem &&
+        before.filter === filter &&
+        !infoById.get(layerId)?.attributes
+      ) {
+        // The panel says it itself where it knows the attributes.
+        errors[layerId] = before.filterProblem;
+      }
+    }
+    return errors;
+  }, [draftLayers, refused, saved.layers, infoById]);
 
   const styleUrl = mapStyleUrl(saved.slug, basemapParam(draft, baseline, defaultBasemap?.id));
   const controllerRef = useRef<MapCanvasController | null>(null);
@@ -340,6 +388,13 @@ function MapEditor({
       const asked = teamGrants(error);
       setGrants(asked);
       if (asked) return;
+      const filter = refusedFilter(error, draftLayers);
+      setRefused(filter);
+      if (filter) {
+        const title = infoById.get(filter.layerId)?.title ?? UNSEEN_LAYER;
+        toast.error(`${title}: ${filter.reason}`, "The map can't use this filter");
+        return;
+      }
       if (error instanceof ApiError && error.code === "map_changed") setConflict("changed");
       else if (error instanceof ApiError && DELETED_MEANWHILE.has(error.code))
         setConflict("deleted");
@@ -354,7 +409,7 @@ function MapEditor({
   const fitToLayers = () => {
     update({ view: null });
     const extent = unionExtent(
-      draft.layers.flatMap((layer) => {
+      draftLayers.flatMap((layer) => {
         const info = infoById.get(layer.layerId);
         return info ? [info] : [];
       }),
@@ -469,7 +524,7 @@ function MapEditor({
             </div>
           )}
           {!valid && dirty && (
-            <p className="mt-2 text-xs text-red-600">Fix the details below to save.</p>
+            <p className="mt-2 text-xs text-red-600">Fix what is marked below to save.</p>
           )}
         </header>
         {/* A disabled fieldset turns the native controls of a read-only map off at once;
@@ -481,12 +536,14 @@ function MapEditor({
         >
           <MapLayersPanel
             disabled={readOnly}
-            layers={draft.layers}
+            items={draft.items}
             infoById={infoById}
             closedIds={closedIds}
             saveOpens={!readOnly && !saved.canEditWithoutClosed}
             allLayers={layersData?.layers}
-            onChange={(layers) => update({ layers })}
+            onChange={(items) => update({ items })}
+            groupErrors={errors.groups}
+            filterErrors={filterErrors}
             onStyles={onStyles}
             startingStyles={startingStyles}
             getImage={getImage}

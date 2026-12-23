@@ -224,6 +224,49 @@ describe("ViewerApp", () => {
     expect(map.options.transformRequest("http://localhost:3000/ogc/x")).toBeUndefined();
   });
 
+  it("switches a group's layers together, with a mixed state, and folds it (D-174)", async () => {
+    const [parks, roads] = STYLE.metadata["karta:layers"];
+    const style = {
+      ...STYLE,
+      metadata: {
+        ...STYLE.metadata,
+        "karta:groups": [{ id: "g1", title: "Base", folded: true }],
+        "karta:layers": [
+          { ...parks, group: "g1" },
+          { ...roads, group: "g1" },
+        ],
+      },
+    };
+    const { fetch } = fakeFetch({ "GET /pub/maps/city/style.json": { status: 200, body: style } });
+    render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+    const map = await createdMap();
+    act(() => map.fire("style.load"));
+    const fold = screen.getByRole("button", { name: "Layers in Base" });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("checkbox", { name: "Parks" })).not.toBeInTheDocument();
+    await userEvent.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+
+    const group = screen.getByRole("group", { name: "Base" });
+    const all = within(group).getByRole("checkbox", { name: "Base" });
+    const layers = () =>
+      ["Parks", "Roads"].map(
+        (name) => within(group).getByRole<HTMLInputElement>("checkbox", { name }).checked,
+      );
+    expect(all).toBePartiallyChecked();
+    expect(layers()).toEqual([true, false]);
+    await userEvent.click(all);
+    expect(all).not.toBePartiallyChecked();
+    expect(all).toBeChecked();
+    expect(layers()).toEqual([true, true]);
+    await userEvent.click(all);
+    expect(all).not.toBeChecked();
+    expect(layers()).toEqual([false, false]);
+    expect(map.setLayoutProperty).toHaveBeenCalledWith("karta:parks:fill", "visibility", "none");
+    await userEvent.click(within(group).getByRole("checkbox", { name: "Roads" }));
+    expect(all).toBePartiallyChecked();
+  });
+
   it("exchanges a key for a map token and sends it only as a header", async () => {
     const { fetch, calls } = fakeFetch({
       "POST /api/tile-tokens": tokenRoute(),

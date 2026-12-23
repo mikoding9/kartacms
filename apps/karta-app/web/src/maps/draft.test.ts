@@ -3,22 +3,28 @@ import type { MapLayerInput } from "../api/types.ts";
 import {
   basemapParam,
   mapStyleUrl,
-  moveLayer,
-  moveLayerTo,
+  sameDraft,
   saveBody,
   unionExtent,
   validateDraft,
   viewFromCamera,
   withBasemapValue,
 } from "./draft.ts";
+import { itemsFrom, type MapItem } from "./items.ts";
 
 const layer = (layerId: string): MapLayerInput => ({
   layerId,
   styleId: null,
   visible: true,
   opacity: 1,
+  groupId: null,
+  filter: null,
 });
-const ids = (layers: MapLayerInput[]) => layers.map((item) => item.layerId);
+const group = (title: string, layers: MapLayerInput[] = []): MapItem => ({
+  kind: "group",
+  group: { id: `g-${title}`, title, folded: false },
+  layers,
+});
 
 const DRAFT = {
   title: " Parks ",
@@ -28,18 +34,10 @@ const DRAFT = {
   basemapId: null,
   noBasemap: false,
   view: null,
-  layers: [layer("a"), layer("b")],
+  items: itemsFrom([layer("a"), layer("b")], []),
 };
 
 describe("map draft", () => {
-  it("moves layers within bounds", () => {
-    const layers = [layer("a"), layer("b"), layer("c")];
-    expect(ids(moveLayer(layers, "a", 1))).toEqual(["b", "a", "c"]);
-    expect(ids(moveLayer(layers, "c", 1))).toEqual(["a", "b", "c"]);
-    expect(moveLayer(layers, "c", 1)).toBe(layers);
-    expect(ids(moveLayerTo(layers, "c", 0))).toEqual(["c", "a", "b"]);
-  });
-
   it("builds the save body with trimmed fields", () => {
     expect(saveBody(DRAFT, 4)).toEqual({
       revision: 4,
@@ -51,7 +49,31 @@ describe("map draft", () => {
       noBasemap: false,
       view: null,
       layers: [layer("a"), layer("b")],
+      groups: [],
     });
+  });
+
+  it("sends groups that hold a layer, and takes an empty one for no change (D-174)", () => {
+    const draft = { ...DRAFT, items: [group("Empty"), group(" Base ", [layer("b"), layer("a")])] };
+    expect(saveBody(draft, 4)).toMatchObject({
+      layers: [
+        { layerId: "a", groupId: "g- Base " },
+        { layerId: "b", groupId: "g- Base " },
+      ],
+      groups: [{ id: "g- Base ", title: "Base", folded: false }],
+    });
+    expect(sameDraft(DRAFT, { ...DRAFT, items: [group("Empty"), ...DRAFT.items] })).toBe(true);
+    expect(sameDraft(DRAFT, draft)).toBe(false);
+  });
+
+  it("wants a title for each group it saves", () => {
+    const items = [group(" ", [layer("a")]), group("x".repeat(101), [layer("b")])];
+    const { groups } = validateDraft({ ...DRAFT, items });
+    expect(Object.values(groups ?? {})).toEqual([
+      "Give the group a title.",
+      "At most 100 characters.",
+    ]);
+    expect(validateDraft({ ...DRAFT, items: [group("")] })).toEqual({});
   });
 
   it("validates title, slug and description", () => {

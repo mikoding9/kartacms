@@ -1623,3 +1623,26 @@ Reason: loading data on a schedule is the most common thing people automate, and
 - An entry holds the key's name and prefix as they were, beside the person, and keeps them when the key is deleted.
 
 Reason: "who" is not enough when a person and three scripts share one account.
+
+## Decisions from the Milestone 30 plan
+
+<a id="d-174"></a>
+**D-174. A map's layers can stand in groups. Refines [D-068](#d-068).**
+- **One level:** a group has a title and starts open or folded. A layer on the map is in one group or in none. Groups belong to the map and mean nothing outside it.
+- **Together in the order:** the layers of a group stand next to each other, so a group moves as one. The save refuses an order that breaks a group.
+- **In the viewer** a group's heading folds it, and its checkbox shows or hides its layers at once; each layer keeps its own checkbox.
+- An empty group is dropped at the save.
+
+Reason: a published map with fifteen layers is unreadable as one flat list. Deeper nesting helps the author more than the reader.
+
+<a id="d-175"></a>
+**D-175. A map can show only some rows of a layer. Refines [D-068](#d-068) and [D-163](#d-163).**
+- **A filter per layer on a map,** in the row-rule language that the Data tab uses, on the layer's attributes. The same layer can so serve several maps. Raster layers have none, nor do remote layers whose attributes Karta doesn't know.
+- **For display, not for access.** Whoever reads the map can still read the other rows of the layer, and the panel says so where the filter is made. Hiding rows from people stays the job of row rules.
+- **Applied by the client:** the server turns the filter into a MapLibre expression and joins it to each style layer in the assembled map style. Tiles, caches, revisions and signed files don't change. The map's search and popups follow the filter; `/ogc` doesn't.
+- A condition that a tile can't answer in the same way as SQL is refused at the save, with the reason, rather than drawn differently.
+- A filter whose expression would be longer than 64 KB is refused too, because each style layer repeats it.
+- A filter whose attribute is gone hides the layer's features on that map, and the editor says so.
+- A layer hidden from the map's owner (D-170) keeps its filter when they save the map. They are told of no filter.
+
+Reason: the usual way around this is a second copy of the layer, with its own styles and permissions to keep in step.

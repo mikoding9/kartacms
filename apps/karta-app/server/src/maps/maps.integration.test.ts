@@ -1,7 +1,9 @@
-import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
+import type { RowRule } from "@karta/job-types/row-rule";
+import { type StyleSpecification, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
-import type { CurrentUser } from "../auth/guard.js";
+import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import type { BasemapCheckResult } from "../basemaps/check.js";
 import { type BasemapService, createBasemapService } from "../basemaps/service.js";
 import { CatalogCache, type CatalogSnapshot, loadCatalog } from "../catalog/cache.js";
@@ -11,6 +13,8 @@ import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
 import { OutboundError } from "../net/types.js";
 import { createLayerRegistry, type Layer, type LayerRegistry } from "../registry/layers.js";
+import { mapRoutes } from "../routes/maps.js";
+import { pubRoutes } from "../routes/pub.js";
 import { createStyleService, type StyleService } from "../styles/service.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
@@ -159,6 +163,9 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         styleId: null,
         visible: true,
         opacity: 1,
+        groupId: null,
+        filter: null,
+        filterProblem: null,
         closed: false,
         layer: {
           id: parks.id,
@@ -398,7 +405,14 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         s.mapsById.get(map.id)?.basemapId === null && s.mapsById.get(map.id)?.layers.length === 1,
     );
     expect(snapshot.mapsById.get(map.id)?.layers).toEqual([
-      { layerId: parks.id, styleId: null, visible: true, opacity: 1 },
+      {
+        layerId: parks.id,
+        styleId: null,
+        visible: true,
+        opacity: 1,
+        groupId: null,
+        filter: null,
+      },
     ]);
   });
 
@@ -657,5 +671,210 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
     );
     expect((await app.request(`/pub/maps/${map.slug}/style.json?token=bad`)).status).toBe(401);
     expect((await app.request(`/pub/maps/nope/style.json?token=${token}`)).status).toBe(404);
+  });
+
+  describe("groups and display filters (D-174, D-175)", () => {
+    const A = "aaaaaaaa-0000-4000-8000-000000000001";
+    const B = "bbbbbbbb-0000-4000-8000-000000000002";
+    const group = (id: string, title: string, folded = false) => ({ id, title, folded });
+    const BIG = { attr: "id", op: "ge", value: 3 } as const;
+
+    const http = () =>
+      new Hono<AuthEnv>()
+        .use("/api/*", async (c, next) => {
+          c.set("user", ada);
+          await next();
+        })
+        .route("/api", mapRoutes(maps))
+        .route(
+          "/pub",
+          pubRoutes({
+            catalog: cache,
+            tokens,
+            basemapStyles: { get: async () => undefined },
+            ogcBaseUrl: `${APP}/ogc`,
+            pubBaseUrl: `${APP}/pub`,
+            glyphs: noBundledGlyphs,
+            storage: { get: async () => null, presignGet: async () => "" },
+          }),
+        );
+    async function put(id: string, over: Record<string, unknown>) {
+      const { revision, slug, title } = await maps.get(id);
+      const res = await http().request(`/api/maps/${id}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          revision,
+          slug,
+          title,
+          basemapId: null,
+          noBasemap: true,
+          view: null,
+          layers: [],
+          ...over,
+        }),
+      });
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    }
+    const fresh = () => maps.create({ title: "Arranged" }, ownerId);
+
+    it("saves them, drops an empty group, answers and copies them, and a PUT without them clears", async () => {
+      const map = await fresh();
+      const saved = await put(map.id, {
+        groups: [group(B, " Places ", true), group(A.toUpperCase(), "Empty")],
+        layers: [ml(roads), ml(parks, { groupId: B, filter: BIG }), ml(zones, { groupId: B })],
+      });
+      expect(saved.status).toBe(200);
+      expectDocumented("saveMap", 200, saved.body);
+      const { map: got } = saved.body as unknown as { map: Awaited<ReturnType<typeof maps.get>> };
+      expect(got.groups).toEqual([group(B, "Places", true)]);
+      expect(got.layers.map((l) => [l.groupId, l.filter, l.filterProblem])).toEqual([
+        [null, null, null],
+        [B, BIG, null],
+        [B, null, null],
+      ]);
+      // The list leaves them out.
+      expect((await maps.list()).find((m) => m.id === map.id)).not.toHaveProperty("groups");
+
+      const copy = await maps.duplicate(map.id, undefined, ownerId);
+      expect(copy.groups).toEqual(got.groups);
+      expect(copy.layers.map((l) => [l.groupId, l.filter])).toEqual(
+        got.layers.map((l) => [l.groupId, l.filter]),
+      );
+
+      const cleared = await maps.replace(map.id, {
+        ...got,
+        groups: undefined,
+        layers: [ml(roads), ml(parks)],
+      });
+      expect(cleared.groups).toEqual([]);
+      expect(cleared.layers.map((l) => [l.groupId, l.filter])).toEqual([
+        [null, null],
+        [null, null],
+      ]);
+    });
+
+    it("refuses an unknown or split group, and a filter that can't be used, changing nothing", async () => {
+      const map = await fresh();
+      const groups = [group(A, "One"), group(B, "Two")];
+      const cases: [Record<string, unknown>, number, Record<string, unknown>][] = [
+        [
+          { groups, layers: [ml(roads, { groupId: A }), ml(parks), ml(zones, { groupId: A })] },
+          422,
+          { error: "group_split", groupId: A },
+        ],
+        [
+          { layers: [ml(roads, { groupId: A })] },
+          422,
+          { error: "group_not_found", groupId: A, layerId: roads.id },
+        ],
+        [{ groups: [group(A, "One"), group(A, "Again")] }, 400, { error: "invalid_body" }],
+        [{ groups: [group(A, "x".repeat(101))] }, 400, { error: "invalid_body" }],
+        [{ groups: [group("a", "One")] }, 400, { error: "invalid_body" }],
+        [
+          { layers: [ml(parks, { filter: { attr: "nope", op: "is_null" } })] },
+          422,
+          { error: "invalid_filter", layerId: parks.id, path: "attr" },
+        ],
+        [
+          { layers: [ml(parks, { filter: { attr: "name", op: "eq", value: "a\u0000" } })] },
+          422,
+          { error: "invalid_filter", layerId: parks.id, path: "value" },
+        ],
+        [
+          { layers: [ml(parks, { filter: { not: { attr: "id", op: "lt", value: -1 } } })] },
+          422,
+          { error: "filter_not_supported", layerId: parks.id, path: "not.value" },
+        ],
+      ];
+      for (const [over, status, expected] of cases) {
+        const { status: got, body } = await put(map.id, over);
+        expect([got, body.error], JSON.stringify(over)).toEqual([status, expected.error]);
+        expect(body).toMatchObject(expected);
+      }
+      expect(await maps.get(map.id)).toMatchObject({ revision: map.revision, layers: [] });
+    });
+
+    it("refuses a filter nested too deep, also in place of one it has", async () => {
+      const map = await fresh();
+      const good = { attr: "name", op: "eq", value: "a" } satisfies RowRule;
+      expect((await put(map.id, { layers: [ml(parks, { filter: good })] })).status).toBe(200);
+      const now = await maps.get(map.id);
+      let deep: RowRule = good;
+      for (let i = 0; i < 20_000; i++) deep = { not: deep };
+      await expect(
+        maps.replace(map.id, { ...now, layers: [ml(parks, { filter: deep })] }),
+      ).rejects.toMatchObject({ code: "invalid_filter" });
+    });
+
+    it("draws them in the style, and hides a layer whose filter's attribute is gone", async () => {
+      const map = await fresh();
+      await testDb.query(
+        "superuser",
+        "create table city.stops (id integer primary key, lines integer, geom geometry(Point, 4326)); grant select on city.stops to karta_app",
+      );
+      const stops = await registry.registerTable({
+        schema: "city",
+        table: "stops",
+        title: "Stops",
+      });
+      const filter = { attr: "lines", op: "gt", value: 1 } as const;
+      const layers = [ml(stops, { groupId: A, filter }), ml(roads, { groupId: A })];
+      const saved = await maps.replace(map.id, {
+        ...map,
+        noBasemap: true,
+        groups: [group(A, "Transport")],
+        layers,
+      });
+      await maps.setVisibility(map.id, "public");
+      await eventually((s) => s.mapsBySlug.get(map.slug)?.visibility === "public");
+      const styleOf = async () => {
+        const res = await http().request(`/pub/maps/${map.slug}/style.json`);
+        const style = (await res.json()) as StyleSpecification;
+        expectDocumented("getMapStyle", 200, style);
+        expect(validateStyleMin(style)).toEqual([]);
+        return {
+          filters: Object.fromEntries(
+            style.layers.map((l) => [l.id, (l as { filter?: unknown }).filter]),
+          ),
+          metadata: style.metadata as Record<string, unknown>,
+        };
+      };
+      const drawn = await styleOf();
+      expect(drawn.metadata["karta:groups"]).toEqual([group(A, "Transport")]);
+      expect(drawn.metadata["karta:layers"]).toMatchObject([
+        { slug: "stops", group: A, filtered: true },
+        { slug: "roads", group: A },
+      ]);
+      expect((drawn.metadata["karta:layers"] as object[])[1]).not.toHaveProperty("filtered");
+      expect(JSON.stringify(drawn.filters["karta:stops:circle"])).toContain('["get","lines"]');
+      expect(drawn.filters["karta:roads:line"]).toBeUndefined();
+
+      await testDb.query("superuser", "update karta.layers set attributes = $2 where id = $1", [
+        stops.id,
+        JSON.stringify([{ name: "id", type: "integer" }]),
+      ]);
+      cache.invalidate();
+      await eventually((s) => s.mapsBySlug.get(map.slug)?.layers[0]?.filter === "invalid");
+      expect((await styleOf()).filters["karta:stops:circle"]).toEqual(["literal", false]);
+      const stale = await maps.get(map.id);
+      expect(stale.layers[0]).toMatchObject({
+        filter,
+        filterProblem: expect.stringContaining("lines"),
+      });
+      // Sent back as it is, it doesn't stop a save; a new one like it does.
+      const again = { ...stale, revision: saved.revision, groups: stale.groups };
+      const kept = await maps.replace(map.id, { ...again, title: "Renamed" });
+      expect(kept.layers[0]?.filter).toEqual(filter);
+      expect(
+        await failure(
+          maps.replace(map.id, {
+            ...again,
+            revision: kept.revision,
+            layers: [ml(stops, { filter: { ...filter, value: 2 } })],
+          }),
+        ),
+      ).toBe("422 invalid_filter");
+    });
   });
 });

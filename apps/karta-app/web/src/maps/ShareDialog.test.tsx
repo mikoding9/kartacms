@@ -24,6 +24,9 @@ const mapLayer = (layer: typeof parks) => ({
   visible: true,
   opacity: 1,
   closed: false,
+  groupId: null,
+  filter: null,
+  filterProblem: null,
   layer: {
     id: layer.id,
     slug: layer.slug,
@@ -51,6 +54,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     revision: 3,
     owner: null,
     layers: [mapLayer(parks), mapLayer(roads), mapLayer(lakes)],
+    groups: [],
     createdAt: "2026-12-01T10:00:00Z",
     updatedAt: "2026-12-20T10:00:00Z",
     ...overrides,

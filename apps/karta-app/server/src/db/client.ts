@@ -13,7 +13,8 @@ export function createDb(url: string, statementTimeout: string): Db {
   const pool = new pg.Pool({
     connectionString: url,
     // UTC: timestamps rendered as text (tile properties) must not depend on the server's zone.
-    options: `-c statement_timeout=${statementTimeout} -c TimeZone=UTC`,
+    // ISO dates too: a map's display filter compares them as text (D-175).
+    options: `-c statement_timeout=${statementTimeout} -c TimeZone=UTC -c DateStyle=ISO`,
     application_name: "karta-app",
   });
   // An idle connection the server ends (a restart, a failover) is reported here;

@@ -321,6 +321,13 @@ Scripts load and change data with a personal key instead of a password (D-172, D
 3. The audit log names the key.
 4. [`automation.md`](automation.md), a worked example that the prod smoke runs.
 
+## Milestone 30: layer groups and map filters
+
+Readers find their way in a map with many layers, and one layer serves several maps (D-174, D-175).
+
+1. Titled groups in the map editor and the shared viewer.
+2. A display filter per layer on a map, drawn by the client and followed by the map's search.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

@@ -1,7 +1,8 @@
+import { HIDE_ALL, mapFilterExpression } from "@karta/job-types/map-filter";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Basemap, KartaMap, MapSaveBody, Style } from "../api/types.ts";
+import type { Basemap, KartaMap, MapLayer, MapSaveBody, Style } from "../api/types.ts";
 import { findToast, makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import type { OverlayLayerInput } from "./overlay.ts";
@@ -105,6 +106,9 @@ const mapLayer = (layer: typeof parks) => ({
   visible: true,
   opacity: 1,
   closed: false,
+  groupId: null as string | null,
+  filter: null as MapLayer["filter"],
+  filterProblem: null as string | null,
   layer: {
     id: layer.id,
     slug: layer.slug,
@@ -133,6 +137,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     owner: null,
     // Bottom first: parks is drawn below roads.
     layers: [mapLayer(parks), mapLayer(roads)],
+    groups: [],
     createdAt: "2026-12-01T10:00:00Z",
     updatedAt: "2026-12-20T10:00:00Z",
     ...overrides,
@@ -353,9 +358,24 @@ describe("MapEditorPage", () => {
       noBasemap: false,
       view: { center: [13.4, 52.52], zoom: 11.5, bearing: 0, pitch: 0 },
       layers: [
-        { layerId: "l-roads", styleId: null, visible: true, opacity: 1 },
-        { layerId: "l-parks", styleId: null, visible: true, opacity: 1 },
+        {
+          layerId: "l-roads",
+          styleId: null,
+          visible: true,
+          opacity: 1,
+          groupId: null,
+          filter: null,
+        },
+        {
+          layerId: "l-parks",
+          styleId: null,
+          visible: true,
+          opacity: 1,
+          groupId: null,
+          filter: null,
+        },
       ],
+      groups: [],
     });
     expect(calls.filter((call) => call.method === "PUT")).toHaveLength(1);
     expect(saveButton()).toBeDisabled();
@@ -825,5 +845,254 @@ describe("MapEditorPage", () => {
     expect(await within(row()).findByText("Primary road")).toBeInTheDocument();
     await userEvent.click(within(row()).getByRole("button", { name: "Show Roads" }));
     expect(within(row()).queryByText("Primary road")).not.toBeInTheDocument();
+  });
+
+  describe("groups (D-174)", () => {
+    const base = { id: "g-base", title: "Base", folded: false };
+    /** Top first: Lakes, then the group Base with Roads and Parks. */
+    const grouped = (folded = false) =>
+      makeMap({
+        layers: [
+          { ...mapLayer(parks), groupId: base.id },
+          { ...mapLayer(roads), groupId: base.id },
+          mapLayer(lakes),
+        ],
+        groups: [{ ...base, folded }],
+      });
+    const inGroup = (name = "Base") =>
+      [
+        ...screen.getByRole("list", { name: `Layers in group ${name}, top first`, hidden: true })
+          .children,
+      ].map((item) => item.getAttribute("aria-label"));
+    const press = async (key: "ArrowUp" | "ArrowDown") =>
+      userEvent.keyboard(`{Alt>}{${key}}{/Alt}`);
+
+    it("walks a layer in and out of a group with the keyboard, keeping the focus", async () => {
+      renderEditor({}, grouped());
+      await ready();
+      expect(rows()).toEqual(["Lakes", "Group Base"]);
+      expect(inGroup()).toEqual(["Roads", "Parks"]);
+      const focused = (name: string) =>
+        waitFor(() => expect(screen.getByRole("button", { name })).toHaveFocus());
+      screen.getByRole("button", { name: "Reorder Lakes" }).focus();
+      await press("ArrowDown");
+      expect(inGroup()).toEqual(["Lakes", "Roads", "Parks"]);
+      expect(screen.getByText("Lakes moved to position 1 of 3 in Base.")).toBeInTheDocument();
+      await focused("Reorder Lakes");
+      await press("ArrowDown");
+      await press("ArrowDown");
+      expect(inGroup()).toEqual(["Roads", "Parks", "Lakes"]);
+      await press("ArrowDown");
+      expect(rows()).toEqual(["Group Base", "Lakes"]);
+      expect(screen.getByText("Lakes moved out of Base, to position 2 of 2.")).toBeInTheDocument();
+      await waitFor(() => expect(overlaySlugs()).toEqual(["lakes", "parks", "roads"]));
+      // The button that was used keeps the focus, even when the row is drawn anew.
+      await userEvent.click(screen.getByRole("button", { name: "Move Lakes up" }));
+      expect(inGroup()).toEqual(["Roads", "Parks", "Lakes"]);
+      await focused("Move Lakes up");
+    });
+
+    it("moves a group as one, and past a folded group", async () => {
+      renderEditor({}, grouped());
+      await ready();
+      screen.getByRole("button", { name: "Reorder group Base" }).focus();
+      await press("ArrowUp");
+      expect(rows()).toEqual(["Group Base", "Lakes"]);
+      expect(screen.getByText("Group Base moved to position 1 of 2.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Move group Base up" })).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: "Fold group Base" }));
+      expect(screen.getByRole("button", { name: "Unfold group Base" })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+      expect(screen.queryByRole("button", { name: "Reorder Roads" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Move Lakes up" }));
+      expect(rows()).toEqual(["Lakes", "Group Base"]);
+    });
+
+    it("drags a layer onto a heading and out onto another layer", async () => {
+      renderEditor({}, grouped());
+      await ready();
+      const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+      const drag = (handle: string, target: string) => {
+        const from = screen.getByRole("button", { name: handle });
+        fireEvent.pointerDown(from);
+        fireEvent.dragStart(from, { dataTransfer });
+        const to = screen.getByRole("button", { name: target });
+        fireEvent.dragOver(to, { dataTransfer });
+        fireEvent.drop(to, { dataTransfer });
+      };
+      drag("Reorder Lakes", "Reorder group Base");
+      expect(rows()).toEqual(["Group Base"]);
+      expect(inGroup()).toEqual(["Lakes", "Roads", "Parks"]);
+      await userEvent.click(screen.getByRole("button", { name: "Move Lakes up" }));
+      drag("Reorder Parks", "Reorder Lakes");
+      expect(rows()).toEqual(["Parks", "Lakes", "Group Base"]);
+      expect(inGroup()).toEqual(["Roads"]);
+    });
+
+    it("makes, names, fills and saves a group, and folds it for visitors", async () => {
+      let body: MapSaveBody | undefined;
+      renderEditor({
+        "PUT /api/maps/m1": (request) => {
+          body = request.body as MapSaveBody;
+          return { body: { map: makeMap({ revision: 4 }) } };
+        },
+      });
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "New group" }));
+      const title = screen.getByRole("textbox", { name: "Title of group New group" });
+      expect(title).toHaveFocus();
+      expect(screen.getByText(/Empty groups aren't saved/)).toBeInTheDocument();
+      expect(saveButton()).toBeDisabled();
+      await userEvent.keyboard("Transport");
+      expect(title).toHaveValue("Transport");
+
+      await chooseOption(screen.getByRole("combobox", { name: "Group of Parks" }), "Transport");
+      // The group comes to the layer: Parks is still drawn below Roads.
+      expect(rows()).toEqual(["Roads", "Group Transport"]);
+      expect(inGroup("Transport")).toEqual(["Parks"]);
+      await userEvent.click(screen.getByRole("button", { name: "Fold group Transport" }));
+      await userEvent.clear(title);
+      expect(screen.getByText("Give the group a title.")).toBeInTheDocument();
+      expect(saveButton()).toBeDisabled();
+      await userEvent.type(title, "Green");
+      await userEvent.click(saveButton());
+      await screen.findByText("Saved.");
+      const [group] = body?.groups ?? [];
+      expect(group).toEqual({
+        id: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-/),
+        title: "Green",
+        folded: true,
+      });
+      expect(body?.layers.map((layer) => [layer.layerId, layer.groupId])).toEqual([
+        ["l-parks", group?.id],
+        ["l-roads", null],
+      ]);
+    });
+
+    it("removes a group and keeps its layers where they are", async () => {
+      renderEditor({}, grouped());
+      await ready();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Remove group Base, keep its layers" }),
+      );
+      expect(rows()).toEqual(["Lakes", "Roads", "Parks"]);
+      expect(screen.queryByRole("combobox", { name: "Group of Lakes" })).not.toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Reorder Roads" })).toHaveFocus(),
+      );
+    });
+
+    it("shows the layers of a folded group on a map that can't be changed", async () => {
+      user.canAdminister = false;
+      renderEditor({}, { ...grouped(true), visibility: "public", canEdit: false });
+      await ready();
+      expect(screen.getByRole("listitem", { name: "Roads" })).toBeVisible();
+      expect(screen.getByRole("textbox", { name: "Title of group Base" })).toBeDisabled();
+    });
+  });
+
+  describe("filters (D-175)", () => {
+    const named = (value: string) => ({ attr: "name", op: "contains" as const, value });
+    const filtered = (filter: MapLayer["filter"], filterProblem: string | null = null) =>
+      makeMap({ layers: [mapLayer(parks), { ...mapLayer(roads), filter, filterProblem }] });
+    const drawn = () => canvas.props?.layers.find((layer) => layer.slug === "roads")?.filter;
+
+    it("filters a layer, draws it before the save, and says it is no permission", async () => {
+      let body: MapSaveBody | undefined;
+      renderEditor({
+        "PUT /api/maps/m1": (request) => {
+          body = request.body as MapSaveBody;
+          return { body: { map: { ...filtered(named("A")), revision: 4 } } };
+        },
+      });
+      await ready();
+      expect(drawn()).toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "Filter Roads" }));
+      const dialog = await screen.findByRole("dialog", { name: "Filter “Roads” on this map" });
+      expect(within(dialog).getByText(/This is not a permission/)).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add filter" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "name" }));
+      const apply = within(dialog).getByRole("button", { name: "Apply" });
+      expect(apply).toBeDisabled();
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Filter name" }), "A");
+      await userEvent.click(apply);
+      expect(
+        await screen.findByRole("button", { name: "Filter Roads: 1 condition" }),
+      ).toBeInTheDocument();
+      const translated = mapFilterExpression(named("A"), roads);
+      expect(translated.ok).toBe(true);
+      await waitFor(() => expect(drawn()).toEqual(translated.ok && translated.expression));
+      await userEvent.click(saveButton());
+      await screen.findByText("Saved.");
+      expect(body?.layers.map((layer) => layer.filter)).toEqual([null, named("A")]);
+
+      await userEvent.click(screen.getByRole("button", { name: "Remove the filter of Roads" }));
+      expect(screen.getByRole("button", { name: "Filter Roads" })).toBeInTheDocument();
+      expect(saveButton()).toBeEnabled();
+    });
+
+    it("says before the save what a map can't filter by", async () => {
+      renderEditor();
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Filter Roads" }));
+      const dialog = await screen.findByRole("dialog", { name: "Filter “Roads” on this map" });
+      await userEvent.click(within(dialog).getByRole("button", { name: "Add filter" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "id" }));
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Filter id" }), "-1");
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(/feature id/);
+      expect(within(dialog).getByRole("button", { name: "Apply" })).toBeDisabled();
+    });
+
+    it("shows why the server refused a filter, until it changes", async () => {
+      renderEditor(
+        {
+          "PUT /api/maps/m1": {
+            status: 422,
+            body: {
+              error: "filter_not_supported",
+              message: "x",
+              layerId: "l-roads",
+              path: "value",
+              reason: "The database can't ignore the case of “É”.",
+            },
+          },
+        },
+        filtered(named("É")),
+      );
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Show Parks" }));
+      await userEvent.click(saveButton());
+      await findToast("Roads: The database can't ignore the case of “É”.");
+      const row = within(screen.getByRole("listitem", { name: "Roads" }));
+      expect(row.getByText("The database can't ignore the case of “É”.")).toBeInTheDocument();
+      await userEvent.click(row.getByRole("button", { name: "Remove the filter of Roads" }));
+      expect(row.queryByText(/can't ignore/)).not.toBeInTheDocument();
+    });
+
+    it("hides a layer whose filter names an attribute that is gone, and says so", async () => {
+      renderEditor({}, filtered({ attr: "region", op: "eq", value: "West" }, "“region” is gone."));
+      await ready();
+      expect(screen.getByText(/The layer no longer has “region”/)).toBeInTheDocument();
+      expect(drawn()).toEqual(HIDE_ALL);
+    });
+
+    it("shows a filter chips can't say in words", async () => {
+      renderEditor({}, filtered({ not: named("A") }));
+      await ready();
+      await userEvent.click(screen.getByRole("button", { name: "Filter Roads: 1 condition" }));
+      const dialog = await screen.findByRole("dialog", { name: "Filter “Roads” on this map" });
+      expect(within(dialog).getByText("not (name contains “A”)")).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Apply" })).toBeDisabled();
+      await userEvent.click(within(dialog).getByRole("button", { name: "Start a new filter" }));
+      expect(within(dialog).getByText("All rows.")).toBeInTheDocument();
+    });
+
+    it("offers none for a raster", async () => {
+      renderEditor({}, makeMap({ layers: [mapLayer(dem)] }));
+      await ready();
+      expect(screen.queryByRole("button", { name: /^Filter/ })).not.toBeInTheDocument();
+    });
   });
 });

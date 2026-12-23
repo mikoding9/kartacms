@@ -2,6 +2,7 @@
 import { screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { StyleLayer } from "../api/types.ts";
+import { itemsFrom } from "../maps/items.ts";
 import { type LayerInfo, MapLayersPanel } from "../maps/MapLayersPanel.tsx";
 import { renderAt, stubFetch } from "../test/utils.tsx";
 import { LegendSection } from "./LegendSection.tsx";
@@ -53,7 +54,10 @@ it("in the map editor", async () => {
   renderAt(
     "/",
     <MapLayersPanel
-      layers={[{ layerId: "l", styleId: null, visible: true, opacity: 1 }]}
+      items={itemsFrom(
+        [{ layerId: "l", styleId: null, visible: true, opacity: 1, groupId: null, filter: null }],
+        [],
+      )}
       infoById={new Map([["l", info]])}
       closedIds={new Set()}
       saveOpens={false}

@@ -31,6 +31,10 @@
  *   nor by a save. A save with one puts no layer on a map that map keys or a
  *   public map would open, and adds nothing to what the map opens or its shares
  *   grant, so that a layer made private later is closed there again.
+ * - A map's layers can stand in groups, next to each other (D-174), and each can
+ *   have a display filter (D-175). A filter opens and hides nothing: it is
+ *   drawn by the client. One on a layer hidden from the owner is neither shown
+ *   to them nor kept by their save, nor checked, which would tell of the layer.
  * - Map keys and owner edits are ordered by the map row: a save locks it
  *   `FOR UPDATE` and then counts the active keys; creating a map key locks it
  *   `FOR SHARE` in the insert's transaction. So a key is either committed
@@ -39,6 +43,7 @@
  *   its layers. A change that names its author needs the person's row anyway,
  *   and deleting a person updates their maps.
  */
+import type { RowRule } from "@karta/job-types/row-rule";
 import { and, asc, desc, eq, inArray, like, ne, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { notifyCatalog } from "../catalog/notify.js";
@@ -48,6 +53,7 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { keyNotAllowed, type RequestKey, refuseKey } from "../keys/use.js";
+import { canonicalJson } from "../permissions/canonical.js";
 import { isAdminNow } from "../permissions/manage.js";
 import {
   hiddenOnMapSql,
@@ -62,6 +68,7 @@ import {
   notOpenedSql,
 } from "../permissions/managed.js";
 import { nextFreeSlug, slugify } from "../registry/layers.js";
+import { checkFilter, checkGroups, groupsInUse, translateFilter } from "./arrange.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type MapRow = typeof schema.maps.$inferSelect;
@@ -78,9 +85,18 @@ export interface MapLayerInput {
   styleId: string | null;
   visible: boolean;
   opacity: number;
+  /** One of the map's groups (D-174); absent or null: none. */
+  groupId?: string | null | undefined;
+  /** The rows the map shows, for display only (D-175); absent or null: all. */
+  filter?: RowRule | null | undefined;
 }
 
 export interface MapLayerJson extends MapLayerInput {
+  groupId: string | null;
+  /** Null too for a layer hidden from the map's owner. */
+  filter: RowRule | null;
+  /** Why the stored filter no longer works; the map then shows nothing of the layer (D-175). */
+  filterProblem: string | null;
   /**
    * The map is public but doesn't open the layer, which isn't public (D-170):
    * only those with rights of their own see it on the map.
@@ -169,6 +185,8 @@ export interface MapSummaryJson {
 export interface MapJson extends MapSummaryJson {
   /** Bottom first. */
   layers: MapLayerJson[];
+  /** Those that hold one of `layers` (D-174), bottom first. */
+  groups: schema.MapGroup[];
 }
 
 export type MapListItem = MapSummaryJson & { layerCount: number; basemapName: string | null };
@@ -191,6 +209,8 @@ export interface MapDocument {
   noBasemap: boolean;
   view: schema.MapView | null;
   layers: readonly MapLayerInput[];
+  /** Absent: none. One without a layer is dropped (D-174). */
+  groups?: readonly schema.MapGroup[] | undefined;
   /** An admin confirms that granting shares also grant the added layers (D-168). */
   grantLayers?: boolean | undefined;
   /** Not stored: a key may only repeat what the map is (D-172); a session's is ignored. */
@@ -397,6 +417,25 @@ export function checkLayerList(layerIds: readonly string[]): void {
   }
 }
 
+/** Whether a filter was sent back unchanged. One nested too deep to compare is not: its check refuses it. */
+function sameFilter(stored: unknown, sent: unknown): boolean {
+  try {
+    return canonicalJson(stored) === canonicalJson(sent);
+  } catch (e) {
+    if (e instanceof RangeError) return false;
+    throw e;
+  }
+}
+
+/** Why a stored filter can't be drawn on the layer as it is now; null when it can. */
+function filterProblem(
+  filter: RowRule,
+  layer: Parameters<typeof translateFilter>[1],
+): string | null {
+  const result = translateFilter(filter, layer);
+  return result.ok ? null : result.reason;
+}
+
 /** Foreign key violations, from a write racing a delete, as the API's codes. */
 function foreignKeyError(e: unknown): never {
   const err = pgError(e);
@@ -442,6 +481,7 @@ export function createMapService(db: Db): MapService {
         visibility: schema.maps.visibility,
         activeKeyCount: activeKeys(schema.maps.id),
         view: schema.maps.view,
+        groups: schema.maps.groups,
         revision: schema.maps.revision,
         ownerId: schema.users.id,
         ownerName: schema.users.name,
@@ -474,8 +514,8 @@ export function createMapService(db: Db): MapService {
   }
 
   function toSummary(r: Awaited<ReturnType<typeof summary>>[number]): MapSummaryJson {
-    // Only `owner` and `thumbnailUrl` go out (D-111).
-    const { ownerId, ownerName, thumbnailId: stored, pictureHidden, ...rest } = r;
+    // Only `owner` and `thumbnailUrl` go out (D-111); the groups go with the layers.
+    const { ownerId, ownerName, thumbnailId: stored, pictureHidden, groups: _, ...rest } = r;
     const thumbnailId = pictureHidden ? null : stored;
     return {
       ...rest,
@@ -699,6 +739,11 @@ export function createMapService(db: Db): MapService {
         styleId: schema.mapLayers.styleId,
         visible: schema.mapLayers.visible,
         opacity: schema.mapLayers.opacity,
+        groupId: schema.mapLayers.groupId,
+        filter: schema.mapLayers.filter,
+        attributes: schema.layers.attributes,
+        primaryKey: schema.layers.primaryKey,
+        sourceType: schema.layers.sourceType,
         slug: schema.layers.slug,
         title: schema.layers.title,
         geometryType: schema.layers.geometryType,
@@ -723,6 +768,9 @@ export function createMapService(db: Db): MapService {
         styleId: r.styleId,
         visible: r.visible,
         opacity: r.opacity,
+        groupId: r.groupId,
+        filter: r.hidden ? null : r.filter,
+        filterProblem: r.hidden || r.filter === null ? null : filterProblem(r.filter, r),
         closed: r.closed,
         layer: {
           id: r.layerId,
@@ -740,7 +788,8 @@ export function createMapService(db: Db): MapService {
     if (!UUID.test(id)) throw mapNotFound(id);
     const [row] = await summary(tx, and(eq(schema.maps.id, id), readableBy(actor)), actor);
     if (!row) throw mapNotFound(id);
-    return { ...toSummary(row), layers: await layersOf(tx, id, actor) };
+    const layers = await layersOf(tx, id, actor);
+    return { ...toSummary(row), layers, groups: groupsInUse(row.groups, layers) };
   }
 
   async function lockMap(tx: Tx, id: string): Promise<MapRow> {
@@ -987,6 +1036,67 @@ export function createMapService(db: Db): MapService {
     }
   }
 
+  /**
+   * The layers with the filters to store (D-175). A new or changed one is
+   * checked; one sent back as it is stays, so that a map whose layer lost an
+   * attribute can still be saved. A layer hidden from the actor keeps the one
+   * it has, whatever was sent: they are told of none, and other readers would
+   * suddenly see every row. Only for the layers the map has or that they may add.
+   */
+  async function withFilters(
+    tx: Tx,
+    mapId: string,
+    layers: readonly MapLayerInput[],
+    by: MapActor | undefined,
+  ): Promise<MapLayerInput[]> {
+    if (layers.length === 0) return [];
+    const had = await tx
+      .select({
+        id: schema.layers.id,
+        filter: schema.mapLayers.filter,
+        hidden: hiddenFrom(by),
+      })
+      .from(schema.mapLayers)
+      .innerJoin(schema.maps, eq(schema.maps.id, schema.mapLayers.mapId))
+      .innerJoin(schema.layers, eq(schema.layers.id, schema.mapLayers.layerId))
+      .where(eq(schema.mapLayers.mapId, mapId));
+    const before = new Map(had.map((l) => [l.id, l]));
+    const rows = await tx
+      .select({
+        id: schema.layers.id,
+        kind: schema.layers.kind,
+        sourceType: schema.layers.sourceType,
+        attributes: schema.layers.attributes,
+        primaryKey: schema.layers.primaryKey,
+      })
+      .from(schema.layers)
+      .where(
+        inArray(
+          schema.layers.id,
+          layers.map((l) => l.layerId),
+        ),
+      );
+    const byId = new Map(rows.map((l) => [l.id, l]));
+    const out: MapLayerInput[] = [];
+    for (const l of layers) {
+      const stored = before.get(l.layerId);
+      const layer = byId.get(l.layerId);
+      if (stored?.hidden) {
+        out.push({ ...l, filter: stored.filter });
+        continue;
+      }
+      if (!l.filter || !layer) {
+        out.push({ ...l, filter: null });
+        continue;
+      }
+      if (!stored?.filter || !sameFilter(stored.filter, l.filter)) {
+        await checkFilter(tx, l.filter, layer);
+      }
+      out.push(l);
+    }
+    return out;
+  }
+
   async function writeLayers(tx: Tx, mapId: string, layers: readonly MapLayerInput[]) {
     await tx.delete(schema.mapLayers).where(eq(schema.mapLayers.mapId, mapId));
     if (layers.length === 0) return;
@@ -997,6 +1107,8 @@ export function createMapService(db: Db): MapService {
         styleId: l.styleId,
         visible: l.visible,
         opacity: l.opacity,
+        groupId: l.groupId ?? null,
+        filter: l.filter ?? null,
         position,
       })),
     );
@@ -1102,6 +1214,7 @@ export function createMapService(db: Db): MapService {
       if (doc.noBasemap && doc.basemapId !== null) {
         throw new ApiError(400, "invalid_body", "noBasemap and a basemapId cannot go together.");
       }
+      checkGroups(doc.groups ?? [], doc.layers);
       try {
         return await transact(db, async (tx) => {
           const layerIds = doc.layers.map((l) => l.layerId);
@@ -1134,6 +1247,7 @@ export function createMapService(db: Db): MapService {
           // First, so a layer hidden from them answers as a missing one.
           await checkReadable(by, added);
           await checkLayers(tx, doc.layers);
+          const layers = await withFilters(tx, id, doc.layers, by);
           await refuseOpeningByKey(tx, current, doc, added, by);
           await tx
             .update(schema.maps)
@@ -1145,11 +1259,12 @@ export function createMapService(db: Db): MapService {
               basemapId: doc.basemapId,
               noBasemap: doc.noBasemap,
               view: doc.view,
+              groups: groupsInUse(doc.groups ?? [], doc.layers),
               revision: sql`${schema.maps.revision} + 1`,
               updatedAt: new Date(),
             })
             .where(eq(schema.maps.id, id));
-          await writeLayers(tx, id, doc.layers);
+          await writeLayers(tx, id, layers);
           // A public map must not gain a layer its owner could not make public (D-170).
           if (current.visibility === "public") {
             if (by && !by.isAdmin) await checkPublishable(tx, id, by);
@@ -1203,6 +1318,8 @@ export function createMapService(db: Db): MapService {
 
     async duplicate(id, title, ownerId, actor) {
       const source = await getIn(db, id, actor);
+      // An owner is still told of a layer they can't read, without its title; the copy leaves it out.
+      const layers = source.layers.filter(({ layer }) => layer.title !== null);
       return insertMap(
         {
           title: title ?? copyTitle(source.title),
@@ -1211,17 +1328,18 @@ export function createMapService(db: Db): MapService {
           basemapId: source.basemapId,
           noBasemap: source.noBasemap,
           view: source.view,
+          groups: groupsInUse(source.groups, layers),
           ownerId,
         },
-        // An owner is still told of a layer they can't read, without its title; the copy leaves it out.
-        source.layers
-          .filter(({ layer }) => layer.title !== null)
-          .map(({ layerId, styleId, visible, opacity }) => ({
-            layerId,
-            styleId,
-            visible,
-            opacity,
-          })),
+        // A filter that no longer works is copied too: the copy looks the same.
+        layers.map(({ layerId, styleId, visible, opacity, groupId, filter }) => ({
+          layerId,
+          styleId,
+          visible,
+          opacity,
+          groupId,
+          filter,
+        })),
         actor,
       );
     },

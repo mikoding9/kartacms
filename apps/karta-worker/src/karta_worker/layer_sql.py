@@ -9,8 +9,9 @@ Type handling, as live tiles render properties:
 - integers, floats, booleans and text-like columns keep their type;
 - every other type goes through its text output (numeric ``'12.50'``, dates,
   ``uuid``, arrays ``'{a,b}'``), json/jsonb as their JSON text;
-- timestamps come out in UTC: the tool's session sets ``TimeZone=UTC``
-  (:func:`utc_pgoptions`), as karta-app's sessions do.
+- dates come out in ISO form and timestamps in UTC: the tool's session sets
+  ``DateStyle=ISO`` and ``TimeZone=UTC`` (:func:`utc_pgoptions`), as
+  karta-app's sessions do.
 """
 
 from __future__ import annotations
@@ -46,8 +47,11 @@ def is_native(pg_type: str) -> bool:
 
 
 def utc_pgoptions(pg_env: Mapping[str, str]) -> dict[str, str]:
-    """A tool's libpq environment with ``TimeZone=UTC`` added to ``PGOPTIONS``."""
-    options = f"{pg_env.get('PGOPTIONS', '')} -c TimeZone=UTC".strip()
+    """A tool's libpq environment with ``TimeZone=UTC`` and ISO dates added to ``PGOPTIONS``.
+
+    Both as karta-app's sessions have them, whatever the database's own settings.
+    """
+    options = f"{pg_env.get('PGOPTIONS', '')} -c TimeZone=UTC -c DateStyle=ISO".strip()
     return {**pg_env, "PGOPTIONS": options}
 
 

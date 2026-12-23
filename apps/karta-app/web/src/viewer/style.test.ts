@@ -4,6 +4,7 @@ import {
   fitTarget,
   kartaBounds,
   layerLegend,
+  layerList,
   layerOfStyleLayer,
   readViewerMeta,
   visibilityChanges,
@@ -54,6 +55,26 @@ describe("layerLegend (D-160)", () => {
   });
 });
 
+describe("layer list (D-174)", () => {
+  it("puts the layers of a group under its heading, top first", () => {
+    const layer = (slug: string, group?: unknown) => ({ slug, styleLayerIds: [], group });
+    const meta = readViewerMeta({
+      metadata: {
+        "karta:layers": [layer("a", "g1"), layer("b", "g1"), layer("c"), layer("d", "gone")],
+        "karta:groups": [{ id: "g1", title: "Base", folded: true }, { id: 2 }, null],
+      },
+    });
+    expect(meta.groups).toEqual([{ id: "g1", title: "Base", folded: true }]);
+    expect(
+      layerList(meta).map((entry) =>
+        "layers" in entry
+          ? [entry.group.title, ...entry.layers.map((item) => item.slug)]
+          : entry.slug,
+      ),
+    ).toEqual(["d", "c", ["Base", "b", "a"]]);
+  });
+});
+
 describe("readViewerMeta", () => {
   it("reads the title, description and layers", () => {
     const meta = readViewerMeta({
@@ -72,6 +93,7 @@ describe("readViewerMeta", () => {
         fields: [{ name: "name", kind: "text", label: "Name" }],
         popupTitle: "name",
         legend: { title: "Green" },
+        group: null,
       },
       {
         layerId: "l2",
@@ -82,6 +104,7 @@ describe("readViewerMeta", () => {
         fields: [],
         popupTitle: null,
         legend: null,
+        group: null,
       },
     ]);
     expect(layerOfStyleLayer(meta.layers, "karta:parks:line")?.title).toBe("Parks");
@@ -93,6 +116,7 @@ describe("readViewerMeta", () => {
       mapSlug: null,
       description: null,
       layers: [],
+      groups: [],
       search: { features: false, places: false },
     });
   });

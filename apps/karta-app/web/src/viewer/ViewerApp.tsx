@@ -43,7 +43,9 @@ import {
   fetchMapStyle,
   fitTarget,
   KARTA_PREFIX,
+  type LayerGroupEntry,
   layerLegend,
+  layerList,
   layerOfStyleLayer,
   readViewerMeta,
   type ViewerLayer,
@@ -542,7 +544,12 @@ function ViewerMap({
         visible={visible}
         legends={legends}
         getImage={getImage}
-        onToggle={(layer, next) => setVisible((current) => ({ ...current, [layer.layerId]: next }))}
+        onToggle={(layers, next) =>
+          setVisible((current) => ({
+            ...current,
+            ...Object.fromEntries(layers.map((layer) => [layer.layerId, next])),
+          }))
+        }
         search={
           meta.search.features || meta.search.places ? (
             <SearchBox
@@ -617,7 +624,7 @@ function ViewerHeader({
   visible: Record<string, boolean>;
   legends: ReadonlyMap<string, Legend | null>;
   getImage: GetImage;
-  onToggle: (layer: ViewerLayer, visible: boolean) => void;
+  onToggle: (layers: readonly ViewerLayer[], visible: boolean) => void;
   /** The search box, under the title; null when the map offers no search. */
   search: ReactNode;
 }) {
@@ -625,6 +632,32 @@ function ViewerHeader({
   const [descriptionOpen, setDescriptionOpen] = useState(true);
   const [layersOpen, setLayersOpen] = useState(!embed);
   const showDescription = !embed && meta.description !== null;
+  const list = useMemo(() => layerList(meta), [meta]);
+
+  const layerRow = (layer: ViewerLayer) => {
+    const shown = visible[layer.layerId] !== false;
+    const legend = legends.get(layer.layerId) ?? null;
+    const inline = legend && inlineSymbols(legend);
+    return (
+      <div key={layer.layerId}>
+        <label className="flex cursor-pointer items-center gap-2 py-0.5 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 shrink-0 accent-primary-600"
+            checked={shown}
+            onChange={(event) => onToggle([layer], event.target.checked)}
+          />
+          {inline && <Swatch symbols={inline} getImage={getImage} />}
+          <span className="min-w-0 truncate">{layer.title}</span>
+        </label>
+        {legend && !inline && shown && (
+          <div className="mt-0.5 mb-2 pl-6">
+            <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <header
@@ -686,34 +719,84 @@ function ViewerHeader({
             </button>
             <fieldset id={`${id}-layers`} hidden={!layersOpen} className="mt-1">
               <legend className="sr-only">Layers</legend>
-              {[...meta.layers].reverse().map((layer) => {
-                const shown = visible[layer.layerId] !== false;
-                const legend = legends.get(layer.layerId) ?? null;
-                const inline = legend && inlineSymbols(legend);
-                return (
-                  <div key={layer.layerId}>
-                    <label className="flex cursor-pointer items-center gap-2 py-0.5 text-sm">
-                      <input
-                        type="checkbox"
-                        className="size-4 shrink-0 accent-primary-600"
-                        checked={shown}
-                        onChange={(event) => onToggle(layer, event.target.checked)}
-                      />
-                      {inline && <Swatch symbols={inline} getImage={getImage} />}
-                      <span className="min-w-0 truncate">{layer.title}</span>
-                    </label>
-                    {legend && !inline && shown && (
-                      <div className="mt-0.5 mb-2 pl-6">
-                        <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+              {list.map((entry) =>
+                "layers" in entry ? (
+                  <LayerGroup
+                    key={entry.group.id}
+                    entry={entry}
+                    visible={visible}
+                    onToggle={onToggle}
+                  >
+                    {entry.layers.map(layerRow)}
+                  </LayerGroup>
+                ) : (
+                  layerRow(entry)
+                ),
+              )}
             </fieldset>
           </div>
         )}
       </div>
     </header>
+  );
+}
+
+/**
+ * A group's heading (D-174): its checkbox shows or hides all its layers, mixed
+ * while only some show, and its button folds them away. Folding hides nothing on
+ * the map.
+ */
+function LayerGroup({
+  entry: { group, layers },
+  visible,
+  onToggle,
+  children,
+}: {
+  entry: LayerGroupEntry;
+  visible: Record<string, boolean>;
+  onToggle: (layers: readonly ViewerLayer[], visible: boolean) => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(!group.folded);
+  const count = layers.filter((layer) => visible[layer.layerId] !== false).length;
+  const mixed = count > 0 && count < layers.length;
+  return (
+    <fieldset>
+      <legend className="sr-only">{group.title}</legend>
+      <div className="flex items-center gap-1">
+        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 text-sm font-medium">
+          <input
+            type="checkbox"
+            className="size-4 shrink-0 accent-primary-600"
+            ref={(input) => {
+              // Only a property: HTML has no attribute for the mixed state.
+              if (input) input.indeterminate = mixed;
+            }}
+            checked={count === layers.length}
+            // From mixed, a click shows them all.
+            onChange={(event) => onToggle(layers, event.target.checked)}
+          />
+          <span className="min-w-0 truncate">{group.title}</span>
+        </label>
+        <button
+          type="button"
+          aria-label={`Layers in ${group.title}`}
+          aria-expanded={open}
+          aria-controls={`${id}-group`}
+          onClick={() => setOpen((value) => !value)}
+          className="shrink-0 rounded p-1 text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+        >
+          {open ? (
+            <LuChevronUp className="size-3.5" aria-hidden />
+          ) : (
+            <LuChevronDown className="size-3.5" aria-hidden />
+          )}
+        </button>
+      </div>
+      <div id={`${id}-group`} hidden={!open} className="pl-6">
+        {children}
+      </div>
+    </fieldset>
   );
 }

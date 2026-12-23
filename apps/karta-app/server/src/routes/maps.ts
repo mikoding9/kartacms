@@ -1,9 +1,11 @@
+import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { Keywords } from "../catalogue/keywords.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
+import { MAX_MAP_GROUP_TITLE, MAX_MAP_GROUPS } from "../maps/arrange.js";
 import { mapActor, type UnreadableLayers } from "../maps/readable.js";
 import {
   canEditMap,
@@ -22,6 +24,7 @@ import {
 } from "../maps/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { RowRuleJson } from "./layers.js";
 
 /** Web Mercator's latitude limit, as the contract rounds it. */
 const MAX_LAT = 85.06;
@@ -42,12 +45,30 @@ export const MapView = z.strictObject({
   pitch: z.number().min(0).max(85),
 });
 
+/** Lower case, as the database gives it back: a layer names its group by it. */
+const groupId = z.uuid().toLowerCase();
+
+/** A group of layers on a map (D-174). */
+const MapGroupInput = z.object({
+  id: groupId.meta({ description: "Made by the client; unique within the map." }),
+  title: z.string().trim().min(1).max(MAX_MAP_GROUP_TITLE),
+  folded: z.boolean(),
+});
+
 /** One layer of a saved map. Read-only fields of responses (layer, styleName) are ignored. */
 const MapLayer = z.object({
   layerId: id,
   styleId: id.nullable(),
   visible: z.boolean(),
   opacity: z.number().min(0).max(1),
+  groupId: groupId.nullable().optional().meta({
+    description: "One of `groups` (D-174); null or absent for none.",
+  }),
+  // Checked against the layer by the service (invalid_filter, filter_not_supported).
+  filter: RowRuleJson.nullable().optional().meta({
+    description:
+      "The rows the map shows of the layer (D-175), a row rule; null or absent for all. For display only: who reads the map can still read the others.",
+  }),
 });
 
 export const CreateBody = z.strictObject({
@@ -72,6 +93,17 @@ export const ReplaceBody = z
     visibility: z.unknown().optional(),
     view: MapView.nullable(),
     layers: z.array(MapLayer).max(MAX_MAP_LAYERS),
+    groups: z
+      .array(MapGroupInput)
+      .max(MAX_MAP_GROUPS)
+      .refine((groups) => new Set(groups.map((g) => g.id)).size === groups.length, {
+        message: "two groups have the same id",
+      })
+      .optional()
+      .meta({
+        description:
+          "The groups its layers stand in (D-174), in any order; absent for none. One without a layer is dropped.",
+      }),
     grantLayers: z.boolean().optional().meta({
       description:
         "An admin confirms that teams the map is shared with may read the added layers whole through it, though they have no permission on them (D-168).",
@@ -179,11 +211,16 @@ export function mapRoutes(
   routes.put("/maps/:id", async (c) => {
     const body = ReplaceBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const { visibility, description = null, ...doc } = body.data;
+    const { visibility, description = null, layers, ...doc } = body.data;
     const user = c.var.user;
     const map = await maps.replace(
       c.req.param("id"),
-      { ...doc, description, ...(user.key ? { visibility } : {}) },
+      {
+        ...doc,
+        layers: layers.map((l) => ({ ...l, filter: l.filter as RowRule | null | undefined })),
+        description,
+        ...(user.key ? { visibility } : {}),
+      },
       actorOf(user),
     );
     return c.json({ map: forCaller(map, user) });
@@ -361,6 +398,15 @@ export const MapLayerSchema = named(
     styleId: Uuid.nullable().meta({ description: "Null: the layer's default style." }),
     visible: z.boolean(),
     opacity: z.number().min(0).max(1),
+    groupId: Uuid.nullable().meta({ description: "One of the map's `groups` (D-174)." }),
+    filter: RowRuleJson.nullable().meta({
+      description:
+        "The rows the map shows of it (D-175), for display only; null for all, and for a layer hidden from the map's owner.",
+    }),
+    filterProblem: z.string().nullable().meta({
+      description:
+        "Why the filter no longer works, for people: an attribute is gone or changed its type. The map then shows nothing of the layer.",
+    }),
     closed: z.boolean().meta({
       description:
         "The map is public but doesn't open this layer, which isn't public (D-170): only those who may read the layer themselves see it on the map.",
@@ -385,11 +431,27 @@ export const MapLayerSchema = named(
   }),
 );
 
+export const MapGroupSchema = named(
+  "MapGroup",
+  "A group of a map's layers (D-174). They stand next to each other in the map's order.",
+  z.strictObject({
+    id: Uuid,
+    title: z.string(),
+    folded: z.boolean().meta({ description: "The viewer starts with the group folded." }),
+  }),
+);
+
 /** A map with its layers (`MapJson`), as every single-map answer gives it. */
 export const MapSchema = named(
   "Map",
   "A saved map: layers in order, bottom first, over a basemap.",
-  z.strictObject({ ...mapSummaryFields, layers: z.array(MapLayerSchema) }),
+  z.strictObject({
+    ...mapSummaryFields,
+    layers: z.array(MapLayerSchema),
+    groups: z.array(MapGroupSchema).meta({
+      description: "The groups that hold one of `layers` (D-174), bottom first.",
+    }),
+  }),
 );
 
 const NamedLayer = z.strictObject({
@@ -496,11 +558,13 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Save a whole map",
     description: [
-      "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.",
+      "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view, layers and groups at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.",
       "",
       "`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.",
       "",
       "A non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.",
+      "",
+      "Layers can stand in `groups`, next to each other (D-174). A layer's `filter` chooses the rows the map shows of it (D-175): the client applies it, so it hides nothing from people who read the map. A filter sent back unchanged is kept, also when the layer lost an attribute it names (`filterProblem`). For a layer hidden from the map's owner no filter is kept.",
       "",
       "When an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).",
     ].join("\n"),
@@ -514,7 +578,7 @@ export const mapDocs: RouteDoc[] = [
       {
         status: 400,
         code: "invalid_body",
-        when: "`noBasemap` is true and `basemapId` is set, more than 100 layers, or more than 20 keywords or one longer than 50 characters.",
+        when: "`noBasemap` is true and `basemapId` is set, more than 100 layers or 50 groups, two groups with one id, or more than 20 keywords or one longer than 50 characters.",
       },
       duplicateLayer,
       notEditable,
@@ -539,6 +603,26 @@ export const mapDocs: RouteDoc[] = [
         when: "A `styleId` is not a style of its layer.",
       },
       { status: 422, code: "basemap_not_found", when: "No basemap with `basemapId`." },
+      {
+        status: 422,
+        code: "group_not_found",
+        when: "The `groupId` of the layer `layerId` is not in `groups`.",
+      },
+      {
+        status: 422,
+        code: "group_split",
+        when: "The layers of the group `groupId` are not next to each other.",
+      },
+      {
+        status: 422,
+        code: "invalid_filter",
+        when: "The filter of the layer `layerId` is not a row rule for it; `path` and `reason` say why.",
+      },
+      {
+        status: 422,
+        code: "filter_not_supported",
+        when: "Map clients can't answer the filter of the layer `layerId` from its tiles as the database would, or it is a raster or remote layer; `path` and `reason` say why.",
+      },
     ],
   },
   {
@@ -573,7 +657,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Duplicate a map",
     description:
-      'Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original\'s with " (copy)". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.',
+      'Copies a map the caller can read, with its layers, their groups and filters, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original\'s with " (copy)". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.',
     auth: "user",
     params: { id: "The map to copy." },
     bodyOptional: true,
