@@ -922,6 +922,8 @@ export interface HealthJson {
   email: boolean;
   /** Single sign-on (D-137): the provider's name for the button, or null when off. */
   sso?: { name: string } | null;
+  /** The public catalogue at /explore (D-148): its title, or null when it is off. */
+  catalogue?: { title: string | null } | null;
 }
 
 /** GET /api/invitations/:token */

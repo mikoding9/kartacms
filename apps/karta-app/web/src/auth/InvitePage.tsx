@@ -8,8 +8,8 @@ import useSWR from "swr";
 import { useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { InvitationInfo } from "../api/types.ts";
-import { Logo } from "../brand/Logo.tsx";
 import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
+import { AuthLayout } from "./AuthLayout.tsx";
 
 /** The server's minimum (MIN_PASSWORD_LENGTH) and maximum. */
 export const MIN_PASSWORD = 12;
@@ -66,19 +66,7 @@ export function InvitePage({ token, kind }: { token: string; kind: "invite" | "r
     content = <PasswordForm path={path} info={data} />;
   }
 
-  return (
-    <main className="flex min-h-screen items-center justify-center bg-neutral-50 p-6">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex justify-center">
-          <Logo className="h-11 w-auto" />
-        </div>
-        <div className="rounded-lg border border-neutral-200 bg-surface p-6 shadow-sm">
-          <h1 className="mb-4 text-base font-semibold text-neutral-900">{title}</h1>
-          {content}
-        </div>
-      </div>
-    </main>
-  );
+  return <AuthLayout title={title}>{content}</AuthLayout>;
 }
 
 function PasswordForm({ path, info }: { path: string; info: InvitationInfo }) {

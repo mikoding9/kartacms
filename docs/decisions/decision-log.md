@@ -1316,6 +1316,16 @@ Reason: one row fewer, and the sidebar starts with Maps, where the work is; the 
 
 Reason: most people who run Karta want the published images and a few files, not the source tree; a release should be runnable with Docker alone. Publishing our own PostGIS image only repackaged PostgreSQL and PostGIS for arm64, which a maintained image already does.
 
+## Decisions from the sign-in page pass
+
+<a id="d-148"></a>
+**D-148. The pages outside the session (sign in, invitation, password reset) share one frame: a Klee-inspired painting beside the form, and a link to the public catalogue when it is on.**
+- **Painting:** after Paul Klee's *Ad Parnassum* (1932): small dabs in the brand's earth colours on a dark ground, a mountain outlined in wheat with a door at its foot, and one drifting light. SVG drawn in code (`web/src/auth/AuthArt.tsx`), no image file, from a seed that changes each day. It fills the left 58% from the `md` width up, with a heading, and is a band on top below that. Motion (the dabs fade in outwards from the light, the outline draws itself, the light drifts) only without `prefers-reduced-motion`. Chosen over a banded landscape (*Highways and Byways*) and a block composition (*Castle and Sun*), compared on a preview page.
+- **Catalogue link:** "Browse the public catalogue →" under the card, with the catalogue's title below it, linking to `/explore`. `GET /api/health`, which the sign-in page already reads, gains `catalogue: { title } | null` from the cached setting (D-122); a failure to read it gives `null`, never a failed health check.
+- **Page title:** "Sign in · Karta" (and the invitation's or reset's heading).
+
+Reason: the sign-in page is the first thing people see, and it was a bare card; visitors who came for the public data had no way to find it from there.
+
 ## Decisions from the icons pass
 
 <a id="d-149"></a>

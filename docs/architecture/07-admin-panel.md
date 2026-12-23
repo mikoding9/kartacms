@@ -4,6 +4,7 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 ## Before login
 
+- **Frame** (D-148): sign in, invitation and password reset share `AuthLayout`: a painting after Klee's *Ad Parnassum* beside the form (a band on top on narrow screens), and "Browse the public catalogue →" when the catalogue is on.
 - **Login**: email and password (better-auth). The first admin comes from env variables at first start. With single sign-on configured (D-137), "Sign in with <provider>" sits above the password form, and a refused sign-in is explained on the page.
 - **Shared map viewer**: a public page for a shared map.
 

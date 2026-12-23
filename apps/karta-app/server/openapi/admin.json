@@ -2149,7 +2149,7 @@
           "Service"
         ],
         "summary": "Health check",
-        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137).",
+        "description": "Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer \"Forgot password?\"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148).",
         "responses": {
           "200": {
             "description": "The server is up.",
@@ -2186,13 +2186,36 @@
                         }
                       ],
                       "description": "Sign-in through this provider: POST /api/auth/sign-in/social with provider `oidc`."
+                    },
+                    "catalogue": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "title"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The public catalogue at /explore, with its title; null when off."
                     }
                   },
                   "required": [
                     "status",
                     "version",
                     "email",
-                    "sso"
+                    "sso",
+                    "catalogue"
                   ]
                 }
               }
