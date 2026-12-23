@@ -727,8 +727,8 @@ function IconEditor({
           )}
           {chosen && !chosen.sdf && (
             <p className="text-xs text-neutral-500">
-              This set keeps its icons' own colours. An administrator can make it recolourable under
-              Assets › Icons.
+              This set keeps its icons' own colours. An admin can make it recolourable under Assets
+              › Icons.
             </p>
           )}
           {chosenSet && chosenSet.icons.length > 0 && (

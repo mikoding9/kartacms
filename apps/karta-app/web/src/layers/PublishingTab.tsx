@@ -44,10 +44,8 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
+import { layerMessage } from "./messages.ts";
 import { Card, NumberTextField, SelectField, useStoreLayer } from "./shared.tsx";
-
-const toMessage = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
 export const MIN_MAX_AGE = 60;
 export const MAX_MAX_AGE = 30 * 86400;
@@ -169,16 +167,16 @@ export const buildsKey = (layerId: string) => `/api/layers/${layerId}/builds`;
 const isBuilding = (data: LayerBuilds | undefined) =>
   data?.activeJob != null && isJobActive(data.activeJob);
 
-export function PublishingTab({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
+export function PublishingTab({ layer, canManage }: { layer: Layer; canManage: boolean }) {
   const { mutate } = useSWRConfig();
-  // The cache statistics and builds are for admins only; others see the mode and maximum age.
+  // The cache statistics and builds are for whoever manages the layer (D-169).
   const stats = usePolledSWR<{ cache: LayerCacheStats }>(
-    canAdminister ? cacheKey(layer.id) : null,
+    canManage ? cacheKey(layer.id) : null,
     (data) => (data?.cache.lastPurge && isJobActive(data.cache.lastPurge) ? POLL_MS : 0),
   );
   const publishable = isPublishable(layer);
   const builds = usePolledSWR<LayerBuilds>(
-    canAdminister && publishable ? buildsKey(layer.id) : null,
+    canManage && publishable ? buildsKey(layer.id) : null,
     (data) => (isBuilding(data) ? POLL_MS : 0),
   );
   // The chosen mode, shared with the publish section: choosing Published shows it.
@@ -197,16 +195,15 @@ export function PublishingTab({ layer, canAdminister }: { layer: Layer; canAdmin
     lastRunning.current = runningJobId;
   }, [runningJobId, layer.id, mutate]);
 
-  const showCache =
-    canAdminister && (layer.mode === "cached" || (stats.data?.cache.tiles ?? 0) > 0);
+  const showCache = canManage && (layer.mode === "cached" || (stats.data?.cache.tiles ?? 0) > 0);
   const showPublish =
-    canAdminister &&
+    canManage &&
     publishable &&
     (mode === "published" || layer.mode === "published" || isBuilding(builds.data));
-  const showHistory = canAdminister && (builds.data?.builds.length ?? 0) > 0;
+  const showHistory = canManage && (builds.data?.builds.length ?? 0) > 0;
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <ModeSection layer={layer} canAdminister={canAdminister} mode={mode} setMode={setMode} />
+      <ModeSection layer={layer} canManage={canManage} mode={mode} setMode={setMode} />
       {showPublish && (
         <PublishSection
           layer={layer}
@@ -237,12 +234,12 @@ const MODE_HELP: Record<LayerMode, string> = {
 
 function ModeSection({
   layer,
-  canAdminister,
+  canManage,
   mode,
   setMode,
 }: {
   layer: Layer;
-  canAdminister: boolean;
+  canManage: boolean;
   mode: LayerMode;
   setMode: (mode: LayerMode) => void;
 }) {
@@ -341,7 +338,7 @@ function ModeSection({
       } else if (caught instanceof ApiError && caught.code === "use_publish") {
         toast.error("Use Publish to publish this layer.");
       } else {
-        toast.error(toMessage(caught));
+        toast.error(layerMessage(caught));
       }
     } finally {
       setBusy(false);
@@ -355,7 +352,7 @@ function ModeSection({
           aria-label="Mode"
           aria-busy={busy || undefined}
           value={mode}
-          disabled={!canAdminister || busy}
+          disabled={!canManage || busy}
           onValueChange={(next: LayerMode) => edit(() => setMode(next))}
           className="space-y-2"
         >
@@ -374,21 +371,21 @@ function ModeSection({
           <MaxAgeField
             age={age}
             error={ageError}
-            disabled={!canAdminister || busy}
+            disabled={!canManage || busy}
             onChange={(next) => edit(() => setAge(next))}
           />
         )}
-        {canAdminister && leavingCache && mode === "live" && (
+        {canManage && leavingCache && mode === "live" && (
           <Alert tone="info">
             When you save, the layer is served live and its cached tiles are removed.
           </Alert>
         )}
-        {canAdminister && choosingPublished && (
+        {canManage && choosingPublished && (
           <Alert tone="info">
             Publish the layer to switch it. It is served as now until the build is done.
           </Alert>
         )}
-        {canAdminister && (
+        {canManage && (
           <div className="flex justify-end">
             <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
               Save
@@ -503,7 +500,7 @@ function CacheSection({
       );
       setConfirm(false);
     } catch (caught) {
-      setEmptyError(toMessage(caught));
+      setEmptyError(layerMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -676,7 +673,7 @@ function PublishSection({
           "This layer cannot be published. Only vector layers from a table or an uploaded file can.",
         );
       } else {
-        setPublishError(toMessage(caught));
+        setPublishError(layerMessage(caught));
       }
     } finally {
       setBusy(false);
@@ -693,7 +690,7 @@ function PublishSection({
       void mutate(buildsKey(layer.id));
       setConfirmCancel(false);
     } catch (caught) {
-      setCancelError(toMessage(caught));
+      setCancelError(layerMessage(caught));
     } finally {
       setCancelling(false);
     }

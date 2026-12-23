@@ -3,8 +3,8 @@
  * team reads of the layer, none, the whole layer, or the rows a rule
  * matches (D-083, D-084), with the rule builder, and a preview of the layer
  * as a team. Row rules are offered only while the server allows them (live,
- * private, vector, no build running: D-086). Export (D-099) and edit (D-125)
- * are saved per team beside read.
+ * private, vector, no build running: D-086). Export (D-099), edit (D-125) and
+ * manage (D-169) are saved per team beside read.
  */
 import { attributeKind, describeRowRule, type RowRule } from "@karta/job-types/row-rule";
 import { lazy, Suspense, useMemo, useState } from "react";
@@ -73,6 +73,8 @@ export function editStructurallyBlocked(layer: Pick<Layer, "editBlock">): boolea
 
 /** D-096: without the proxy, kartaCMS only decides where the layer is listed. */
 export const UNPROXIED_NOTE = `This layer is not proxied. ${APP_NAME} only decides which styles and maps list it; anyone with the remote address can still read the remote server.`;
+
+const MANAGE_NEEDS_WHOLE = "Needs whole-layer read, so not with a row rule.";
 
 type Choice = "none" | "whole" | "rule";
 
@@ -149,6 +151,9 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                 <th scope="col" className="py-2 pr-3 font-medium">
                   Can edit
                 </th>
+                <th scope="col" className="py-2 pr-3 font-medium">
+                  Can manage
+                </th>
                 <th scope="col" className="py-2 font-medium">
                   <span className="sr-only">Actions</span>
                 </th>
@@ -177,6 +182,14 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                       permission={byTeam.get(team.id)}
                     />
                   </td>
+                  <td className="py-2 pr-3">
+                    <PermissionToggle
+                      kind="manage"
+                      layer={layer}
+                      team={team}
+                      permission={byTeam.get(team.id)}
+                    />
+                  </td>
                   <td className="py-2 text-right">
                     <Button
                       variant="ghost"
@@ -198,7 +211,9 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
             {layer.visibility === "public" && " Any signed-in user may export a public layer."} Edit
             needs read, and is limited to the rows this team reads. Editing also needs the Editor
             role or above.
-            {editStructurallyBlocked(layer) && ` ${NOT_EDITABLE_NOTE}`}
+            {editStructurallyBlocked(layer) && ` ${NOT_EDITABLE_NOTE}`} Manage lets the team's
+            publishers change the layer: its details, styles, data and publishing. It needs
+            whole-layer read, and changes nothing for the team's editors and viewers.
           </p>
         )}
       </Card>
@@ -217,10 +232,13 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
   );
 }
 
+const KIND_VERB = { export: "export", write: "edit", manage: "manage" } as const;
+
 /**
- * The team's export (D-099) or edit (D-125) permission: only with read, saved
- * at once, the other one kept as it is. Edit is off for layers that cannot be
- * edited (not from an upload, or without a feature id).
+ * The team's export (D-099), edit (D-125) or manage (D-169) permission: only with
+ * read, saved at once, the others kept as they are. Edit is off for layers that
+ * cannot be edited (not from an upload, or without a feature id), manage for a
+ * team with a row rule.
  */
 function PermissionToggle({
   kind,
@@ -228,7 +246,7 @@ function PermissionToggle({
   team,
   permission,
 }: {
-  kind: "export" | "write";
+  kind: keyof typeof KIND_VERB;
   layer: Layer;
   team: TeamJson;
   permission: PermissionJson | undefined;
@@ -236,10 +254,20 @@ function PermissionToggle({
   const { mutate } = useSWRConfig();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const current = { export: permission?.export === true, write: writeOf(permission) };
+  const current = {
+    export: permission?.export === true,
+    write: writeOf(permission),
+    manage: permission?.manage === true,
+  };
   const checked = current[kind];
   // A team that already has write keeps the box enabled, so it can be taken away.
-  const blocked = kind === "write" && editStructurallyBlocked(layer) && !checked;
+  const blocked = checked
+    ? null
+    : kind === "write" && editStructurallyBlocked(layer)
+      ? NOT_EDITABLE_NOTE
+      : kind === "manage" && permission?.rowFilter
+        ? MANAGE_NEEDS_WHOLE
+        : null;
 
   async function toggle(next: boolean) {
     if (!permission) return;
@@ -267,14 +295,14 @@ function PermissionToggle({
   return (
     <div className="flex flex-col gap-1">
       <Tooltip
-        label={blocked ? NOT_EDITABLE_NOTE : "Give the team read access first."}
-        disabled={!blocked && Boolean(permission)}
+        label={blocked ?? "Give the team read access first."}
+        disabled={blocked === null && Boolean(permission)}
       >
         <span className="inline-flex w-fit">
           <Checkbox
-            aria-label={`${team.name} may ${kind === "export" ? "export" : "edit"}`}
+            aria-label={`${team.name} may ${KIND_VERB[kind]}`}
             checked={checked}
-            disabled={!permission || busy || blocked}
+            disabled={!permission || busy || blocked !== null}
             onCheckedChange={(next) => void toggle(next)}
           />
         </span>
@@ -362,12 +390,13 @@ function AccessEditor({
       } else {
         await api<{ permission: PermissionJson }>(url, {
           method: "PUT",
-          // Export and edit are kept as they were; they need read, so "none"
-          // removes them too (D-099, D-125).
+          // The rest is kept as it was; it needs read, so "none" removes it too
+          // (D-099, D-125). A rule takes away manage, which needs the whole layer (D-169).
           body: {
             rowFilter: sent ? (sent.rule as RowRule) : null,
             export: permission?.export === true,
             write: writeOf(permission),
+            manage: sent === null && permission?.manage === true,
           },
         });
       }
@@ -449,6 +478,11 @@ function AccessEditor({
             {rulesReason && (
               <Alert tone="info">
                 {rulesReason} You can remove the rule or give whole-layer read, but not change it.
+              </Alert>
+            )}
+            {permission?.manage && (
+              <Alert tone="warning">
+                Saving also takes away “Can manage”: it needs whole-layer read.
               </Alert>
             )}
             <RuleBuilder

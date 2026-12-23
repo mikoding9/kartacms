@@ -2,6 +2,8 @@ import { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { api } from "../api/client.ts";
 import type { Job } from "../api/types.ts";
+import { can } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
@@ -190,11 +192,13 @@ const FILTERS: TableFilter<Job>[] = [
 ];
 
 /**
- * Jobs (/jobs, admins, D-141, D-143): background work, newest first by default, sorted,
+ * Jobs (/jobs, D-141, D-143): background work, newest first by default, sorted,
  * searched, filtered and paged on the server; refreshes while any job is queued or running.
+ * Admins get every job, publishers their own and those of layers they manage (D-169).
  * Maintenance jobs (tile-cache purges, cleanups) are hidden unless asked for (D-076, D-081).
  */
 export function JobsPage() {
+  const admin = can(useCurrentUser(), "administer");
   const table = useTableView({ sort: "-created", filters: ["status", "type", "maintenance"] });
   const maintenance = table.view.filters.maintenance === "true";
   const { data, error } = usePolledSWR<{ jobs: Job[]; total?: number }>(
@@ -207,7 +211,11 @@ export function JobsPage() {
     <div>
       <PageHeader
         title="Jobs"
-        description="Background work such as loading uploaded files. The list updates while jobs run."
+        description={
+          admin
+            ? "Background work such as loading uploaded files. The list updates while jobs run."
+            : "Your background work, and that of the layers you manage. The list updates while jobs run."
+        }
       />
       {error && !data ? (
         <Alert title="The jobs could not be loaded">{error.message}</Alert>

@@ -25,7 +25,7 @@ import {
 } from "react-icons/lu";
 import useSWR from "swr";
 import { Link, useLocation } from "wouter";
-import { ApiError, api } from "../api/client.ts";
+import { type ApiError, api } from "../api/client.ts";
 import type { KartaMap, Layer, MapSummary } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
@@ -54,12 +54,10 @@ import {
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { mapMessage } from "./messages.ts";
 import { canEditMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
 const LIST = "/api/maps";
-
-const toMessage = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
 const LINK_BUTTON =
   "inline-flex items-center gap-2 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary " +
@@ -96,6 +94,7 @@ export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCoun
 export function MapsHomePage() {
   const user = useCurrentUser();
   const canAdminister = can(user, "administer");
+  const canAdd = can(user, "manage_layers");
   const [, navigate] = useLocation();
   const { data, error, isLoading, mutate } = useSWR<{ maps: MapSummary[] }, ApiError>(LIST);
   const empty = data !== undefined && data.maps.length === 0;
@@ -128,7 +127,7 @@ export function MapsHomePage() {
       toast.success(`“${toDelete.title}” was deleted.`);
       setToDelete(null);
     } catch (caught) {
-      setDeleteError(toMessage(caught));
+      setDeleteError(mapMessage(caught));
     } finally {
       setDeleting(false);
     }
@@ -162,7 +161,7 @@ export function MapsHomePage() {
           <Spinner label="Loading layers" />
         </div>
       ) : layersData.layers.length === 0 ? (
-        canAdminister ? (
+        canAdd ? (
           <EmptyState
             title="No maps yet"
             action={
@@ -782,7 +781,7 @@ function MapTitleDialog({
               });
       await onDone(result.map);
     } catch (caught) {
-      setError(toMessage(caught));
+      setError(mapMessage(caught));
       setBusy(false);
     }
   }

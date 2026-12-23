@@ -1,5 +1,5 @@
 /**
- * Layer detail › Overview › Features (admin, feature layers): the column OGC API
+ * Layer detail › Overview › Features (managers, feature layers): the column OGC API
  * Features identifies features by, the attribute `datetime` filters on (D-088,
  * D-089), and the text attributes the map viewer searches (D-134). None changes
  * tiles, so none bumps the revision.

@@ -1,7 +1,7 @@
 /**
  * Layer detail › Styles: the layer's styles as a row of tabs with the default
  * marked, and the editor of the open one, whose ⋯ menu holds the actions on it
- * (admins; D-062, D-151).
+ * (managers; D-062, D-151).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LuCopy, LuPencil, LuPlus, LuStar, LuTrash2 } from "react-icons/lu";
@@ -9,6 +9,7 @@ import useSWR from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style } from "../api/types.ts";
+import { layerMessage } from "../layers/messages.ts";
 import { cx, useStoreLayer } from "../layers/shared.tsx";
 import { dataRange } from "../raster/raster.ts";
 import {
@@ -33,9 +34,6 @@ export function remoteSourceLayers(layer: Layer): string[] | undefined {
   return layer.remote?.options?.sourceLayers ?? [];
 }
 
-const toMessage = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
-
 type StylesData = { styles: Style[] };
 
 /** The default first, then by name, as the server lists them. */
@@ -50,11 +48,11 @@ type NameAction =
 
 export function StylesTab({
   layer,
-  canAdminister,
+  canManage,
   styleId,
 }: {
   layer: Layer;
-  canAdminister: boolean;
+  canManage: boolean;
   styleId?: string | undefined;
 }) {
   const key = `/api/layers/${layer.id}/styles`;
@@ -120,7 +118,7 @@ export function StylesTab({
         { revalidate: true },
       );
     } catch (caught) {
-      toast.error(toMessage(caught), "The default style could not be changed");
+      toast.error(layerMessage(caught), "The default style could not be changed");
     } finally {
       setBusy(false);
     }
@@ -141,7 +139,7 @@ export function StylesTab({
       navigate(base);
       toast.success(`“${toDelete.name}” was deleted.`);
     } catch (caught) {
-      toast.error(toMessage(caught), "The style could not be deleted");
+      toast.error(layerMessage(caught), "The style could not be deleted");
       setToDelete(null);
     } finally {
       setBusy(false);
@@ -151,7 +149,7 @@ export function StylesTab({
   const lockedReason = dirty ? "Save or discard the changes to this style first." : undefined;
 
   const menu =
-    canAdminister && selected ? (
+    canManage && selected ? (
       <ActionsMenu label="Style actions" items={styleActions(selected)} />
     ) : undefined;
 
@@ -194,7 +192,7 @@ export function StylesTab({
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         <StyleTabs styles={styles} selectedId={selected?.id} base={base} />
-        {canAdminister && (
+        {canManage && (
           <Button
             className="shrink-0"
             onClick={() => setNameAction({ kind: "create" })}
@@ -230,7 +228,7 @@ export function StylesTab({
               key={selected.id}
               layer={layer}
               style={selected}
-              canAdminister={canAdminister}
+              canManage={canManage}
               menu={menu}
               onSaved={(style) => void storeStyle(style)}
               onDirtyChange={onDirtyChange}
@@ -242,7 +240,7 @@ export function StylesTab({
               layer={layer}
               style={selected}
               family={geometryFamily(layer.geometryType)}
-              canAdminister={canAdminister}
+              canManage={canManage}
               menu={menu}
               sourceLayers={remoteSourceLayers(layer)}
               onSaved={(style) => void storeStyle(style)}
@@ -409,7 +407,7 @@ function StyleNameDialog({
       setError(
         caught instanceof ApiError && caught.code === "style_name_taken"
           ? "This layer already has a style with that name."
-          : toMessage(caught),
+          : layerMessage(caught),
       );
       setBusy(false);
     }

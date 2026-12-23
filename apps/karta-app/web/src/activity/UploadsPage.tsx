@@ -70,6 +70,12 @@ const COLUMNS: TableColumn<Upload>[] = [
     cell: ({ row }) => <UploadStatusBadge status={row.original.status} />,
   },
   {
+    id: "team",
+    header: "Team",
+    meta: { className: "text-neutral-700" },
+    cell: ({ row }) => row.original.team?.name ?? "—",
+  },
+  {
     id: "created",
     header: "Uploaded",
     accessorFn: (upload) => upload.createdAt,
@@ -153,9 +159,14 @@ function UploadsBulkActions({ selected, clear }: { selected: Upload[]; clear: ()
   );
 }
 
-/** Files › Uploads: files sent to Karta, newest first, paged on the server (D-141, D-143). */
+/**
+ * Files › Uploads: files sent to Karta, newest first, paged on the server (D-141,
+ * D-143). Admins get every upload, publishers those of their teams (D-169).
+ */
 export function UploadsPage() {
-  const canAdminister = can(useCurrentUser(), "administer");
+  const user = useCurrentUser();
+  const admin = can(user, "administer");
+  const canUpload = admin || user.teams.length > 0;
   const table = useTableView({ sort: "-created", filters: ["status"] });
   const { data, error } = usePolledSWR<{ uploads: Upload[]; total?: number }>(
     `/api/uploads?${table.query()}`,
@@ -167,9 +178,9 @@ export function UploadsPage() {
     <div>
       <PageHeader
         title="Files"
-        description={`Files uploaded to ${APP_NAME}. Each is loaded into a table and becomes one or more layers.`}
+        description={`Files ${admin ? "" : "your teams "}uploaded to ${APP_NAME}. Each is loaded into a table and becomes one or more layers.`}
         actions={
-          canAdminister ? (
+          canUpload ? (
             <ButtonLink href="/layers/new?source=upload" variant="primary">
               <LuUpload className="size-4" aria-hidden />
               Upload a file
@@ -192,12 +203,12 @@ export function UploadsPage() {
           getRowId={(upload) => upload.id}
           rowLabel={(upload) => upload.filename}
           filters={FILTERS}
-          selectable={canAdminister}
+          selectable
           bulkActions={(selected, clear) => (
             <UploadsBulkActions selected={selected} clear={clear} />
           )}
           searchPlaceholder="Search file names"
-          skeletonColumns={4}
+          skeletonColumns={5}
           empty={
             <EmptyState title="No uploads yet">
               Upload a vector file or a raster from Add layer.
@@ -314,8 +325,8 @@ function DeleteUploadDialog({
 
 /** Files › Uploads › one upload: the file, its jobs and the layers made from it. */
 export function UploadDetailPage({ id }: { id: string }) {
-  const canAdminister = can(useCurrentUser(), "administer");
   const [asking, setAsking] = useState(false);
+  const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, isLoading } = usePolledSWR<UploadDetail>(
     `/api/uploads/${encodeURIComponent(id)}`,
     detailRefreshInterval,
@@ -358,19 +369,15 @@ export function UploadDetailPage({ id }: { id: string }) {
           { label: upload.filename },
         ]}
         badges={<UploadStatusBadge status={upload.status} />}
-        menu={
-          canAdminister
-            ? [
-                {
-                  label: "Delete upload",
-                  danger: true,
-                  icon: <LuTrash2 className="size-4" aria-hidden />,
-                  onSelect: () => setAsking(true),
-                  ...deleteBlocked(data),
-                },
-              ]
-            : undefined
-        }
+        menu={[
+          {
+            label: "Delete upload",
+            danger: true,
+            icon: <LuTrash2 className="size-4" aria-hidden />,
+            onSelect: () => setAsking(true),
+            ...deleteBlocked(data),
+          },
+        ]}
       />
       <DeleteUploadDialog
         upload={upload}
@@ -386,6 +393,7 @@ export function UploadDetailPage({ id }: { id: string }) {
               <Row label="Type">
                 <span className="font-mono text-xs">{upload.contentType}</span>
               </Row>
+              <Row label="Team">{upload.team?.name ?? "None: only admins see it"}</Row>
               <Row label="Uploaded">
                 <Time iso={upload.createdAt} />
               </Row>
@@ -405,7 +413,9 @@ export function UploadDetailPage({ id }: { id: string }) {
             {layers.length === 0 ? (
               <p className="text-sm text-neutral-500">
                 {upload.status === "done"
-                  ? "The layers made from this file have been deleted."
+                  ? canAdminister
+                    ? "The layers made from this file have been deleted."
+                    : "No layer you can open uses this file."
                   : "Layers appear here once the file has been loaded."}
               </p>
             ) : (

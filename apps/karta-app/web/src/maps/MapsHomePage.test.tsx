@@ -35,6 +35,7 @@ function summary(overrides: Partial<MapSummary> = {}): MapSummary {
     noBasemap: false,
     visibility: "private",
     activeKeyCount: 0,
+    canMakePublic: true,
     view: null,
     revision: 1,
     owner: { id: "u1", name: "A" },

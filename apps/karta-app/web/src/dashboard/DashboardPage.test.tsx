@@ -2,7 +2,15 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, MapSummary, Upload } from "../api/types.ts";
-import { ADMIN, EDITOR, makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import {
+  ADMIN,
+  EDITOR,
+  makeLayer,
+  PUBLISHER,
+  renderAt,
+  type StubRoutes,
+  stubFetch,
+} from "../test/utils.tsx";
 import { checklistSteps } from "./Checklist.tsx";
 import { DashboardPage } from "./DashboardPage.tsx";
 import { tilesFor } from "./StatTiles.tsx";
@@ -76,6 +84,7 @@ const upload: Upload = {
   createdAt: "2026-12-22T09:00:00Z",
   updatedAt: "2026-12-22T09:00:00Z",
   uploadedBy: null,
+  team: null,
 };
 
 function adminRoutes(overrides: StubRoutes = {}): StubRoutes {
@@ -170,6 +179,42 @@ describe("DashboardPage (D-145)", () => {
     expect(calls.some((c) => c.path === "/api/jobs" || c.path === "/api/uploads")).toBe(false);
   });
 
+  it("gives publishers their jobs, uploads and a checklist of what they can do (D-169)", async () => {
+    current.user = PUBLISHER;
+    stubFetch(
+      adminRoutes({
+        "GET /api/stats": {
+          body: { layers: 2, maps: 1, styles: 2, users: null, storageBytes: null, jobs: null },
+        },
+        // Someone else's public map: not the publisher's own step.
+        "GET /api/maps": {
+          body: { maps: [map({ owner: { id: "u9", name: "Ada" }, visibility: "public" })] },
+        },
+      }),
+    );
+    renderAt("/", <DashboardPage />);
+    const checklist = await screen.findByRole("region", { name: "Getting started" });
+    expect(checklist).toHaveTextContent("2 of 4 done. Publish your first map in four steps.");
+    expect(checklist).not.toHaveTextContent("PostGIS");
+    for (const name of ["Needs attention", "Running jobs", "Recent uploads"]) {
+      expect(screen.getByRole("region", { name })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("link", { name: "Upload data" })).toHaveAttribute(
+      "href",
+      "/layers/new",
+    );
+  });
+
+  it("asks a publisher in no team to wait for one before uploading", async () => {
+    current.user = { ...PUBLISHER, teams: [] };
+    stubFetch(adminRoutes());
+    renderAt("/", <DashboardPage />);
+    expect(await screen.findByText(/Once an admin adds you to one/)).toBeInTheDocument();
+    await screen.findByRole("list", { name: "Figures" });
+    expect(screen.queryByRole("link", { name: "Upload data" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+  });
+
   it("tells someone in no team why they see so little (D-165)", async () => {
     current.user = { ...EDITOR, teams: [] };
     stubFetch({
@@ -233,7 +278,7 @@ describe("DashboardPage (D-145)", () => {
     stubFetch(adminRoutes());
     renderAt("/", <DashboardPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Take the tour" }));
-    expect(tour.start).toHaveBeenCalledWith(ADMIN.id);
+    expect(tour.start).toHaveBeenCalledWith(ADMIN);
   });
 });
 
@@ -248,7 +293,15 @@ describe("dashboard helpers", () => {
   });
 
   it("ticks each step from its count", () => {
-    const steps = checklistSteps({ uploads: 0, layers: 1, styles: 0, maps: 2, sharedMaps: 0 });
+    const facts = { uploads: 0, layers: 1, styles: 0, maps: 2, sharedMaps: 0 };
+    const steps = checklistSteps(facts, true);
     expect(steps.map((s) => s.done)).toEqual([false, true, false, true, false]);
+    // A publisher's upload makes the layer, so there is no step for it.
+    expect(checklistSteps(facts, false).map((s) => s.label)).toEqual([
+      "Upload data",
+      "Style it",
+      "Make a map",
+      "Share it",
+    ]);
   });
 });

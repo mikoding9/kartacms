@@ -1,7 +1,7 @@
 /**
  * The Overview sections of an uploaded raster layer (D-102 to D-106): what
- * the file is, its current settings with Reprocess (admins), its files and
- * downloads, and the build history (admins).
+ * the file is, its current settings with Reprocess (managers), its files and
+ * downloads, and the build history (managers).
  */
 import { useEffect, useRef, useState } from "react";
 import { LuDownload, LuRefreshCw, LuX } from "react-icons/lu";
@@ -15,18 +15,16 @@ import {
   usePolledSWR,
   zoomRange,
 } from "../activity/shared.tsx";
-import { ApiError, api } from "../api/client.ts";
+import { api } from "../api/client.ts";
 import type { Job, Layer, LayerBuilds } from "../api/types.ts";
 import { layerExportable } from "../exports/formats.ts";
+import { layerMessage } from "../layers/messages.ts";
 import { buildsKey, HistorySection } from "../layers/PublishingTab.tsx";
 import { Card } from "../layers/shared.tsx";
 import { Alert, Button, ConfirmDialog, TableSkeleton } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 import { ReprocessDialog } from "./ReprocessDialog.tsx";
 import { cogDownloadUrl, describeSettings } from "./raster.ts";
-
-const toMessage = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
 const isBuilding = (data: LayerBuilds | undefined) =>
   data?.activeJob != null && isJobActive(data.activeJob);
@@ -127,18 +125,18 @@ export function RasterFileSection({ layer }: { layer: Layer }) {
 }
 
 /**
- * The current settings, the files and their downloads, and for admins
+ * The current settings, the files and their downloads, and for managers
  * Reprocess with the build in progress.
  */
 export function RasterProcessingSection({
   layer,
-  canAdminister,
+  canManage,
 }: {
   layer: Layer;
-  canAdminister: boolean;
+  canManage: boolean;
 }) {
   const { mutate } = useSWRConfig();
-  const builds = usePolledSWR<LayerBuilds>(canAdminister ? buildsKey(layer.id) : null, (data) =>
+  const builds = usePolledSWR<LayerBuilds>(canManage ? buildsKey(layer.id) : null, (data) =>
     isBuilding(data) ? POLL_MS : 0,
   );
   const [open, setOpen] = useState(false);
@@ -147,7 +145,7 @@ export function RasterProcessingSection({
   const [cancelError, setCancelError] = useState<string | null>(null);
   const job = builds.data?.activeJob ?? null;
   const building = job !== null && isJobActive(job);
-  const canDownload = layerExportable(layer, canAdminister);
+  const canDownload = layerExportable(layer, canManage);
   const settings = layer.raster?.settings;
   const proposed = layer.raster?.proposed;
   const sizes = layer.build?.sizes;
@@ -185,7 +183,7 @@ export function RasterProcessingSection({
       void mutate(buildsKey(layer.id));
       setConfirmCancel(false);
     } catch (caught) {
-      setCancelError(toMessage(caught));
+      setCancelError(layerMessage(caught));
     } finally {
       setCancelling(false);
     }
@@ -196,7 +194,7 @@ export function RasterProcessingSection({
       <Card
         title="Processing"
         actions={
-          canAdminister ? (
+          canManage ? (
             <Button onClick={() => setOpen(true)} disabled={building || !layer.raster}>
               <LuRefreshCw className="size-4" aria-hidden />
               Reprocess
@@ -206,18 +204,16 @@ export function RasterProcessingSection({
       >
         <dl className="divide-y divide-neutral-100 text-sm">
           <Row label="Settings">{describeSettings(settings)}</Row>
-          {canAdminister &&
-            proposed &&
-            describeSettings(proposed) !== describeSettings(settings) && (
-              <Row label="Proposed">{describeSettings(proposed)}</Row>
-            )}
+          {canManage && proposed && describeSettings(proposed) !== describeSettings(settings) && (
+            <Row label="Proposed">{describeSettings(proposed)}</Row>
+          )}
           <Row label="COG">
             {sizes?.cog != null ? formatBytes(sizes.cog) : "—"}
             <span className="text-neutral-500"> Web Mercator</span>
           </Row>
           <Row label="Tiles">{sizes?.tiles != null ? formatBytes(sizes.tiles) : "—"}</Row>
         </dl>
-        {(canDownload || canAdminister) && (
+        {(canDownload || canManage) && (
           <div className="mt-4 flex flex-wrap gap-4 text-sm">
             {canDownload && (
               <a
@@ -228,8 +224,8 @@ export function RasterProcessingSection({
                 Download COG
               </a>
             )}
-            {/* D-101: the stored original, for admins only. */}
-            {canAdminister && layer.uploadId && (
+            {/* D-101, D-169: the stored original, for managers only. */}
+            {canManage && layer.uploadId && (
               <a
                 href={`/api/layers/${encodeURIComponent(layer.id)}/upload/download`}
                 className="inline-flex items-center gap-1 text-link hover:underline"
@@ -240,7 +236,7 @@ export function RasterProcessingSection({
             )}
           </div>
         )}
-        {canAdminister && job && (
+        {canManage && job && (
           <div className="mt-4 space-y-2 border-t border-neutral-100 pt-4">
             <h3 className="text-sm font-medium text-neutral-900">
               {building ? "Processing" : "Last processing"}
@@ -276,14 +272,14 @@ export function RasterProcessingSection({
             )}
           </div>
         )}
-        {canAdminister && builds.isLoading && !builds.data && (
+        {canManage && builds.isLoading && !builds.data && (
           <TableSkeleton label="Loading builds" columns={5} framed={false} />
         )}
       </Card>
-      {canAdminister && (builds.data?.builds.length ?? 0) > 0 && builds.data && (
+      {canManage && (builds.data?.builds.length ?? 0) > 0 && builds.data && (
         <HistorySection data={builds.data} />
       )}
-      {canAdminister && layer.raster && (
+      {canManage && layer.raster && (
         <ReprocessDialog
           layer={layer}
           open={open}

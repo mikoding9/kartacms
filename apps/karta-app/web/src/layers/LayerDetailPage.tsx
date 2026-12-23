@@ -13,12 +13,13 @@ import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type {
+  CurrentUser,
   Job,
   KartaMap,
   Layer,
   LayerBuilds,
+  LayerMaps,
   LayerUpdate,
-  MapRef,
   RefreshedColumns,
   RowRuleDrop,
   Style,
@@ -74,10 +75,12 @@ import {
 import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
 import { toast } from "../ui/toast.tsx";
 import { UploadDeleteError } from "../uploads/uploadInUse.tsx";
+import { inUseText, layerMessage, layerRefusal } from "./messages.ts";
 import {
   Card,
   cx,
   formatGeometry,
+  isDeletable,
   ModeBadge,
   NumberTextField,
   RemoteBadges,
@@ -86,9 +89,6 @@ import {
   useStoreLayer,
   VisibilityBadge,
 } from "./shared.tsx";
-
-const toMessage = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
 export type LayerTab = "overview" | "data" | "styles" | "publishing" | "permissions";
 
@@ -101,7 +101,8 @@ const hasFeatures = (layer: Layer) => layer.kind === "vector" && layer.sourceTab
  * (feature layers), Styles at /layers/:id/styles[/:styleId]
  * (vector layers), Publishing (mode, maximum age, cache, builds) at
  * /layers/:id/publishing and Permissions (teams and row rules) at
- * /layers/:id/permissions. Non-admins see the overview and styles, read-only (D-085).
+ * /layers/:id/permissions, for admins. Whoever manages the layer (D-169) changes the
+ * rest; others see the overview, data and styles, read-only (D-085).
  * An uploaded raster has Overview, Styles and Permissions: it is always published
  * and is reprocessed from its Overview (D-105).
  */
@@ -114,7 +115,6 @@ export function LayerDetailPage({
   tab?: LayerTab;
   styleId?: string | undefined;
 }) {
-  const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, isLoading } = useSWR<{ layer: Layer }, ApiError>(
     `/api/layers/${encodeURIComponent(id)}`,
   );
@@ -146,31 +146,24 @@ export function LayerDetailPage({
     );
   }
   // Keyed, so that a dialog open on one layer never carries over to another.
-  return (
-    <LayerDetail
-      key={data.layer.id}
-      layer={data.layer}
-      canAdminister={canAdminister}
-      tab={tab}
-      styleId={styleId}
-    />
-  );
+  return <LayerDetail key={data.layer.id} layer={data.layer} tab={tab} styleId={styleId} />;
 }
 
 function LayerDetail({
   layer,
-  canAdminister,
   tab,
   styleId,
 }: {
   layer: Layer;
-  canAdminister: boolean;
   tab: LayerTab;
   styleId?: string | undefined;
 }) {
+  const user = useCurrentUser();
+  const canAdminister = can(user, "administer");
+  const { canManage } = layer;
   // Remote layers and uploaded rasters have styles of either kind.
   const hasStyles = layer.kind === "vector" || isRemote(layer) || isUploadedRaster(layer);
-  const hasPublishing = canAdminister && !isRemote(layer) && layer.kind === "vector";
+  const hasPublishing = canManage && !isRemote(layer) && layer.kind === "vector";
   // The styles list is shared with the Styles tab (one request): it names the open style.
   const { data: stylesData } = useSWR<{ styles: Style[] }, ApiError>(
     tab === "styles" && hasStyles ? `/api/layers/${layer.id}/styles` : null,
@@ -179,21 +172,21 @@ function LayerDetail({
   return (
     <div>
       <LayerHeader layer={layer} canAdminister={canAdminister} breadcrumbs={breadcrumbs} />
-      {!canAdminister && (
+      {!canManage && (
         <div className="mb-4">
           <Alert tone="info">
-            Only admins can change layers.
+            {readOnlyText(layer, user)}
             {layer.access === "rows" && " Your teams read only some rows of this layer."}
           </Alert>
         </div>
       )}
       <LayerTabs layer={layer} tab={tab} canAdminister={canAdminister} />
       {tab === "data" && hasFeatures(layer) ? (
-        <DataTab layer={layer} canAdminister={canAdminister} />
+        <DataTab layer={layer} canManage={canManage} />
       ) : tab === "styles" && hasStyles ? (
-        <StylesTab layer={layer} canAdminister={canAdminister} styleId={styleId} />
+        <StylesTab layer={layer} canManage={canManage} styleId={styleId} />
       ) : tab === "publishing" && hasPublishing ? (
-        <PublishingTab layer={layer} canAdminister={canAdminister} />
+        <PublishingTab layer={layer} canManage={canManage} />
       ) : tab === "permissions" && canAdminister ? (
         <PermissionsTab layer={layer} />
       ) : (
@@ -201,6 +194,16 @@ function LayerDetail({
       )}
     </div>
   );
+}
+
+/** Why someone who can't manage the layer can't change it (D-169), in words that fit them. */
+function readOnlyText(layer: Layer, user: CurrentUser): string {
+  const why = can(user, "manage_layers")
+    ? user.teams.length === 0
+      ? "You're not in a team yet, so you can't change this layer."
+      : "None of your teams manages this layer, so you can't change it."
+    : "Only admins and the publishers of a team that manages this layer can change it.";
+  return layer.canEdit === true ? `${why} You can edit its features under Data.` : why;
 }
 
 const TAB_LABEL: Record<LayerTab, string> = {
@@ -247,7 +250,7 @@ function LayerTabs({
       ? [{ value: "styles" as const, label: "Styles", href: `/layers/${layer.id}/styles` }]
       : []),
     // Remote layers have nothing to publish or cache (D-091); rasters are always published (D-105).
-    ...(canAdminister && !isRemote(layer) && layer.kind === "vector"
+    ...(layer.canManage && !isRemote(layer) && layer.kind === "vector"
       ? [
           {
             value: "publishing" as const,
@@ -271,6 +274,7 @@ function LayerTabs({
 }
 
 function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
+  const { canManage } = layer;
   const remote = isRemote(layer);
   const raster = isUploadedRaster(layer);
   const captureRef = useRef<(() => Promise<Blob>) | null>(null);
@@ -280,7 +284,7 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
       <div
         className={cx(
           "h-[28rem] overflow-hidden rounded-lg border border-neutral-200 bg-surface",
-          canAdminister ? "mb-2" : "mb-6",
+          canManage ? "mb-2" : "mb-6",
         )}
       >
         <Suspense
@@ -299,23 +303,23 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
           />
         </Suspense>
       </div>
-      {canAdminister && (
+      {canManage && (
         <ThumbnailBar key={`thumbnail-${layer.id}`} layer={layer} captureRef={captureRef} />
       )}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-6">
-          <DetailsSection key={`details-${layer.id}`} layer={layer} canAdminister={canAdminister} />
-          <VisibilitySection layer={layer} canAdminister={canAdminister} />
+          <DetailsSection key={`details-${layer.id}`} layer={layer} canManage={canManage} />
+          <VisibilitySection layer={layer} />
           {/* A remote layer's zooms are part of its source; a raster's come from its build. */}
           {!remote && !raster && (
-            <ZoomSection key={`zoom-${layer.id}`} layer={layer} canAdminister={canAdminister} />
+            <ZoomSection key={`zoom-${layer.id}`} layer={layer} canManage={canManage} />
           )}
-          {canAdminister && hasFeatures(layer) && (
+          {canManage && hasFeatures(layer) && (
             <FeatureSettingsSection key={`features-${layer.id}`} layer={layer} />
           )}
         </div>
         <div className="space-y-6">
-          {canAdminister && isReplaceable(layer) && (
+          {canManage && isReplaceable(layer) && (
             <DataSourceSection key={`data-source-${layer.id}`} layer={layer} />
           )}
           {remote ? (
@@ -325,21 +329,21 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
             </>
           ) : raster ? (
             <>
-              <RasterProcessingSection layer={layer} canAdminister={canAdminister} />
+              <RasterProcessingSection layer={layer} canManage={canManage} />
               <RasterFileSection layer={layer} />
             </>
           ) : (
-            <SourceSection layer={layer} canAdminister={canAdminister} />
+            <SourceSection layer={layer} canManage={canManage} />
           )}
           <LinksSection layer={layer} />
         </div>
       </div>
-      {canAdminister && hasFeatures(layer) && (
+      {canManage && hasFeatures(layer) && (
         <div className="mt-6">
           <FieldsSection key={`fields-${layer.id}`} layer={layer} />
         </div>
       )}
-      {canAdminister && isReplaceable(layer) && hasFeatures(layer) && (
+      {canManage && isReplaceable(layer) && hasFeatures(layer) && (
         <div className="mt-6">
           <EditHistory key={`edits-${layer.id}`} layer={layer} />
         </div>
@@ -366,13 +370,15 @@ function LayerHeader({
   const { mutate } = useSWRConfig();
   const storeLayer = useStoreLayer();
   const [refreshing, setRefreshing] = useState(false);
+  const { canManage } = layer;
+  const deletable = isDeletable(layer, canAdminister);
   const published = layer.mode === "published";
   const remote = isRemote(layer);
   const raster = isUploadedRaster(layer);
   const kind = rasterKind(layer);
   // Maps take vector, remote and raster layers (D-095, D-105).
   const mappable = layer.kind === "vector" || remote || raster;
-  const exportable = layerExportable(layer, canAdminister);
+  const exportable = layerExportable(layer, canManage);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
@@ -389,7 +395,7 @@ function LayerHeader({
   // Refresh reads the table's columns again; a gone column a rule uses asks first (D-132).
   const droppedColumns = useDroppedColumnsConfirm();
   // The maps the layer is on, named in the delete dialog (D-068).
-  const { data: mapsData, error: mapsError } = useSWR<{ maps: MapRef[] }, ApiError>(
+  const { data: mapsData, error: mapsError } = useSWR<LayerMaps, ApiError>(
     confirmDelete ? `/api/layers/${layer.id}/maps` : null,
   );
 
@@ -403,7 +409,7 @@ function LayerHeader({
       void mutate("/api/maps");
       navigate(`/maps/${result.map.id}`);
     } catch (error) {
-      toast.error(toMessage(error));
+      toast.error(layerMessage(error));
       setCreatingMap(false);
     }
   }
@@ -434,7 +440,7 @@ function LayerHeader({
       }
     } catch (error) {
       if (droppedColumns.intercept(error, () => refresh(true))) return;
-      toast.error(toMessage(error));
+      toast.error(layerMessage(error));
     } finally {
       setRefreshing(false);
     }
@@ -468,7 +474,7 @@ function LayerHeader({
     } catch (error) {
       if (rowRules.intercept(error, (d) => rebuild(d, allowDroppedColumns))) return;
       if (droppedColumns.intercept(error, () => rebuild(drop, true))) return;
-      toast.error(toMessage(error));
+      toast.error(layerMessage(error));
     } finally {
       setRefreshing(false);
     }
@@ -548,9 +554,15 @@ function LayerHeader({
             {!remote && <Badge>rev {layer.revision}</Badge>}
           </>
         }
-        description={<span className="font-mono text-xs text-neutral-500">{layer.slug}</span>}
+        description={
+          <span className="text-xs text-neutral-500">
+            <span className="font-mono">{layer.slug}</span>
+            {layer.managedBy.length > 0 &&
+              ` · Managed by ${layer.managedBy.map((team) => team.name).join(", ")}`}
+          </span>
+        }
         menu={
-          canAdminister
+          deletable
             ? [
                 {
                   label: "Delete layer",
@@ -567,7 +579,7 @@ function LayerHeader({
             : undefined
         }
         actions={
-          canAdminister ? (
+          canManage ? (
             <>
               {exportable && <ExportButton layer={layer} />}
               {mappable && (
@@ -615,7 +627,7 @@ function LayerHeader({
           ) : undefined
         }
       />
-      {canAdminister &&
+      {canManage &&
         !remote &&
         !raster &&
         (published ? (
@@ -661,7 +673,11 @@ function LayerHeader({
             <span className="font-mono">{sourceName(layer)}</span> itself is not touched.
           </p>
         )}
-        <LayerMapsNotice maps={mapsData?.maps} failed={mapsError !== undefined} />
+        <LayerMapsNotice
+          data={mapsData}
+          failed={mapsError !== undefined}
+          canAdminister={canAdminister}
+        />
         {layer.sourceType === "upload" && (
           <DeleteUploadOption
             file={file}
@@ -672,9 +688,7 @@ function LayerHeader({
         )}
         {deleteError !== null && (
           <div className="mt-3">
-            <Alert>
-              <UploadDeleteError error={deleteError} />
-            </Alert>
+            <Alert>{layerRefusal(deleteError) ?? <UploadDeleteError error={deleteError} />}</Alert>
           </div>
         )}
       </ConfirmDialog>
@@ -685,18 +699,41 @@ function LayerHeader({
 }
 
 /** The maps a layer is on, in its delete dialog: deleting removes it from them. */
-function LayerMapsNotice({ maps, failed }: { maps: MapRef[] | undefined; failed: boolean }) {
+function LayerMapsNotice({
+  data,
+  failed,
+  canAdminister,
+}: {
+  data: LayerMaps | undefined;
+  failed: boolean;
+  canAdminister: boolean;
+}) {
+  // A map a publisher can't open is someone else's, and the server refuses while there is one.
+  // Whose the others are, and what row rules there are, they aren't told.
+  const others = !canAdminister && (
+    <p className="mt-3">
+      {data && data.otherMaps > 0
+        ? inUseText(data.otherMaps)
+        : "If someone else's map uses the layer, or a team has a row rule on it, only an admin can delete it."}
+    </p>
+  );
   if (failed) {
-    return <p className="mt-3">Deleting also removes the layer from any map that shows it.</p>;
+    return (
+      <>
+        <p className="mt-3">Deleting also removes the layer from any map that shows it.</p>
+        {others}
+      </>
+    );
   }
-  if (maps === undefined) {
+  if (data === undefined) {
     return (
       <p className="mt-3 flex items-center gap-2">
         <Spinner className="size-4 text-neutral-400" /> Looking for maps that use it…
       </p>
     );
   }
-  if (maps.length === 0) return <p className="mt-3">No map uses this layer.</p>;
+  const { maps } = data;
+  if (maps.length === 0) return others || <p className="mt-3">No map uses this layer.</p>;
   return (
     <div className="mt-3">
       <p>
@@ -713,6 +750,7 @@ function LayerMapsNotice({ maps, failed }: { maps: MapRef[] | undefined; failed:
           </li>
         ))}
       </ul>
+      {others}
     </div>
   );
 }
@@ -787,7 +825,7 @@ function ThumbnailBar({
 
 const optional = (value: string) => (value.trim() === "" ? null : value.trim());
 
-function DetailsSection({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
+function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean }) {
   const patch = usePatchLayer(layer);
   const [form, setForm] = useState({
     title: layer.title,
@@ -845,7 +883,7 @@ function DetailsSection({ layer, canAdminister }: { layer: Layer; canAdminister:
       if (caught instanceof ApiError && caught.code === "invalid_title") {
         setTitleError(caught.message);
       } else {
-        toast.error(toMessage(caught));
+        toast.error(layerMessage(caught));
       }
     } finally {
       setBusy(false);
@@ -863,31 +901,31 @@ function DetailsSection({ layer, canAdminister }: { layer: Layer; canAdminister:
           value={form.title}
           onChange={set("title")}
           error={titleError}
-          disabled={!canAdminister}
+          disabled={!canManage}
         />
         <TextArea
           label="Description"
           value={form.description}
           onChange={set("description")}
-          disabled={!canAdminister}
+          disabled={!canManage}
         />
         <TextField
           label="Attribution"
           description="Credit for the data, e.g. “© City Survey Office”."
           value={form.attribution}
           onChange={set("attribution")}
-          disabled={!canAdminister}
+          disabled={!canManage}
         />
         <TextField
           label="Licence"
           description="e.g. CC BY 4.0"
           value={form.licence}
           onChange={set("licence")}
-          disabled={!canAdminister}
+          disabled={!canManage}
         />
         <KeywordsField
           value={keywords}
-          disabled={!canAdminister}
+          disabled={!canManage}
           description="Help people find the layer in the catalogue. Press Enter or type a comma after each."
           onChange={(next) => {
             setKeywords(next);
@@ -899,10 +937,10 @@ function DetailsSection({ layer, canAdminister }: { layer: Layer; canAdminister:
           value={form.contact}
           maxLength={300}
           onChange={set("contact")}
-          disabled={!canAdminister}
+          disabled={!canManage}
         />
         {error && <Alert>{error}</Alert>}
-        {canAdminister && (
+        {canManage && (
           <div className="flex justify-end">
             <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
               Save
@@ -914,7 +952,8 @@ function DetailsSection({ layer, canAdminister }: { layer: Layer; canAdminister:
   );
 }
 
-function VisibilitySection({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
+/** Visibility, for whoever may change it (D-170); others read what it means now. */
+function VisibilitySection({ layer }: { layer: Layer }) {
   const patch = usePatchLayer(layer);
   const [busy, setBusy] = useState(false);
   // A public layer is read whole by everyone, so its row rules go (D-083, D-086): ask first.
@@ -928,7 +967,7 @@ function VisibilitySection({ layer, canAdminister }: { layer: Layer; canAdminist
         await patch({ visibility, ...drop });
       } catch (caught) {
         if (rowRules.intercept(caught, send)) return;
-        toast.error(toMessage(caught), "The visibility could not be changed");
+        toast.error(layerMessage(caught), "The visibility could not be changed");
       } finally {
         setBusy(false);
       }
@@ -950,13 +989,29 @@ function VisibilitySection({ layer, canAdminister }: { layer: Layer; canAdminist
     },
   ];
 
+  if (!layer.canMakePublic) {
+    const now = options.find((option) => option.value === layer.visibility);
+    return (
+      <Card title="Visibility">
+        <p className="text-sm font-medium text-neutral-900">{now?.label}</p>
+        <p className="text-xs text-neutral-500">{now?.help}</p>
+        {layer.canManage && (
+          <p className="mt-3 text-xs text-neutral-500">
+            Changing this takes an admin, or a team that manages the layer and may make layers
+            public.
+          </p>
+        )}
+      </Card>
+    );
+  }
+
   return (
     <Card title="Visibility">
       <RadioGroup
         aria-label="Visibility"
         aria-busy={busy || undefined}
         value={layer.visibility}
-        disabled={!canAdminister || busy}
+        disabled={busy}
         onValueChange={(next: Layer["visibility"]) => void change(next)}
         className="space-y-2"
       >
@@ -966,7 +1021,7 @@ function VisibilitySection({ layer, canAdminister }: { layer: Layer; canAdminist
             value={option.value}
             label={option.label}
             description={option.help}
-            disabled={!canAdminister || busy}
+            disabled={busy}
             variant="card"
           />
         ))}
@@ -984,7 +1039,7 @@ function VisibilitySection({ layer, canAdminister }: { layer: Layer; canAdminist
   );
 }
 
-function ZoomSection({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
+function ZoomSection({ layer, canManage }: { layer: Layer; canManage: boolean }) {
   const patch = usePatchLayer(layer);
   const [min, setMin] = useState(String(layer.minZoom));
   const [max, setMax] = useState(String(layer.maxZoom));
@@ -1020,7 +1075,7 @@ function ZoomSection({ layer, canAdminister }: { layer: Layer; canAdminister: bo
       await patch(update);
       toast.success("Saved.");
     } catch (caught) {
-      toast.error(toMessage(caught));
+      toast.error(layerMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -1041,7 +1096,7 @@ function ZoomSection({ layer, canAdminister }: { layer: Layer; canAdminister: bo
             onChange={(next) => {
               setMin(next);
             }}
-            disabled={!canAdminister}
+            disabled={!canManage}
           />
           <NumberTextField
             label="Maximum zoom"
@@ -1051,11 +1106,11 @@ function ZoomSection({ layer, canAdminister }: { layer: Layer; canAdminister: bo
             onChange={(next) => {
               setMax(next);
             }}
-            disabled={!canAdminister}
+            disabled={!canManage}
           />
         </div>
         {error && <Alert>{error}</Alert>}
-        {canAdminister && (
+        {canManage && (
           <div className="flex justify-end">
             <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
               Save zoom range
@@ -1076,7 +1131,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function SourceSection({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
+function SourceSection({ layer, canManage }: { layer: Layer; canManage: boolean }) {
   const extent = layer.extent?.map((value) => value.toFixed(5)).join(", ");
   return (
     <Card title="Source">
@@ -1086,8 +1141,8 @@ function SourceSection({ layer, canAdminister }: { layer: Layer; canAdminister: 
             <UploadedFrom uploadId={layer.uploadId} />
           </Row>
         )}
-        {/* D-101: the stored original, for admins only (it may hold unregistered attributes). */}
-        {canAdminister && layer.sourceType === "upload" && layer.uploadId && (
+        {/* D-101, D-169: the stored original may hold unregistered attributes, so only for managers. */}
+        {canManage && layer.sourceType === "upload" && layer.uploadId && (
           <Row label="Original file">
             <a
               href={`/api/layers/${encodeURIComponent(layer.id)}/upload/download`}
@@ -1142,10 +1197,12 @@ function SourceSection({ layer, canAdminister }: { layer: Layer; canAdminister: 
 
 /** "Uploaded file", with the file's name and a link to the upload once known. */
 function UploadedFrom({ uploadId }: { uploadId: string | null }) {
-  const { data } = useSWR<UploadDetail, ApiError>(
-    uploadId ? `/api/uploads/${encodeURIComponent(uploadId)}` : null,
+  // Uploads are for publishers and admins; a publisher sees their own teams' only (D-169).
+  const hasUploads = can(useCurrentUser(), "manage_layers");
+  const { data, error } = useSWR<UploadDetail, ApiError>(
+    uploadId && hasUploads ? `/api/uploads/${encodeURIComponent(uploadId)}` : null,
   );
-  if (!uploadId) return <>Uploaded file</>;
+  if (!uploadId || !hasUploads || error) return <>Uploaded file</>;
   return (
     <>
       Uploaded file{" "}

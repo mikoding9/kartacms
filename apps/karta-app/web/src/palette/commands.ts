@@ -3,6 +3,7 @@
  * of the sidebar and a few actions, a small fuzzy match for them, and the
  * last few places opened from the palette, remembered in this browser.
  */
+import type { Ability } from "../api/types.ts";
 
 export type PaletteGroup =
   "Recent" | "Pages" | "Actions" | "Layers" | "Maps" | "Users" | "Teams" | "Jobs";
@@ -18,7 +19,8 @@ export interface PaletteItem {
   keywords?: string | undefined;
   href?: string | undefined;
   run?: (() => void) | undefined;
-  adminOnly?: boolean | undefined;
+  /** Offered only to people with this ability (D-165). */
+  needs?: Ability | undefined;
 }
 
 /** Every screen of the sidebar, with its sub-pages (D-141, D-145). */
@@ -31,7 +33,7 @@ export const PAGES: PaletteItem[] = [
     group: "Pages",
     label: "Files › Uploads",
     href: "/files/uploads",
-    adminOnly: true,
+    needs: "manage_layers",
   },
   {
     id: "page:/files/exports",
@@ -40,14 +42,14 @@ export const PAGES: PaletteItem[] = [
     href: "/files/exports",
     keywords: "downloads",
   },
-  { id: "page:/jobs", group: "Pages", label: "Jobs", href: "/jobs", adminOnly: true },
+  { id: "page:/jobs", group: "Pages", label: "Jobs", href: "/jobs", needs: "manage_layers" },
   {
     id: "page:/assets/icons",
     group: "Pages",
     label: "Assets › Icons",
     href: "/assets/icons",
     keywords: "sprites",
-    adminOnly: true,
+    needs: "administer",
   },
   {
     id: "page:/assets/fonts",
@@ -55,14 +57,14 @@ export const PAGES: PaletteItem[] = [
     label: "Assets › Fonts",
     href: "/assets/fonts",
     keywords: "glyphs",
-    adminOnly: true,
+    needs: "administer",
   },
   {
     id: "page:/assets/basemaps",
     group: "Pages",
     label: "Assets › Basemaps",
     href: "/assets/basemaps",
-    adminOnly: true,
+    needs: "administer",
   },
   {
     id: "page:/access/users",
@@ -70,7 +72,7 @@ export const PAGES: PaletteItem[] = [
     label: "People › Users",
     href: "/access/users",
     keywords: "accounts",
-    adminOnly: true,
+    needs: "administer",
   },
   {
     id: "page:/access/teams",
@@ -78,7 +80,7 @@ export const PAGES: PaletteItem[] = [
     label: "People › Teams",
     href: "/access/teams",
     keywords: "groups permissions roles",
-    adminOnly: true,
+    needs: "administer",
   },
   {
     id: "page:/access/audit",
@@ -86,7 +88,7 @@ export const PAGES: PaletteItem[] = [
     label: "Audit log",
     href: "/access/audit",
     keywords: "history activity",
-    adminOnly: true,
+    needs: "administer",
   },
   {
     id: "page:/access/api-keys",
@@ -100,7 +102,7 @@ export const PAGES: PaletteItem[] = [
     group: "Pages",
     label: "Settings › Catalogue",
     href: "/settings/catalogue",
-    adminOnly: true,
+    needs: "administer",
   },
   {
     id: "page:/account",

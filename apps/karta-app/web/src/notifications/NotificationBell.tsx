@@ -1,8 +1,8 @@
 /**
  * The notification bell (D-145): work that finished or failed, newest first, with
- * a count of what came since the user last marked it read. Admins see every job
- * (GET /api/jobs); other users their own exports (GET /api/exports), since the jobs
- * list is for admins. The list is refetched when the job event stream says a job
+ * a count of what came since the user last marked it read. Publishers and admins see
+ * the jobs the server lists for them (GET /api/jobs, D-169); other users their own
+ * exports (GET /api/exports). The list is refetched when the job event stream says a job
  * finished, and every minute as a safety net (the stream does not replay what it
  * missed). The user gets a toast when one of their own jobs ends while they are
  * elsewhere. "Last seen" is kept per user in this browser.
@@ -30,9 +30,9 @@ export const NOTIFICATIONS_REFRESH_MS = 60_000;
 
 const FINISHED = "succeeded,failed";
 
-/** What the bell lists: every finished job for admins, the user's own exports for others. */
-export function notificationsUrl(canAdminister: boolean): string {
-  return canAdminister
+/** What the bell lists: the finished jobs the server lists for publishers and admins, the user's own exports for others. */
+export function notificationsUrl(hasJobs: boolean): string {
+  return hasJobs
     ? `/api/jobs?${new URLSearchParams({ sort: "-finished", limit: "20", status: FINISHED })}`
     : `/api/exports?${new URLSearchParams({ sort: "-created", limit: "20", status: FINISHED })}`;
 }
@@ -51,7 +51,7 @@ export interface Notice {
 /** The answer of either list, as notices. */
 export function toNotices(
   data: { jobs?: Job[]; exports?: ExportJson[] } | undefined,
-  canAdminister: boolean,
+  hasJobs: boolean,
 ): Notice[] {
   if (!data) return [];
   if (data.jobs) {
@@ -64,7 +64,7 @@ export function toNotices(
               failed: job.status === "failed",
               error: job.error,
               at: job.finishedAt,
-              href: jobHref(job, canAdminister),
+              href: jobHref(job, hasJobs),
             },
           ]
         : [],
@@ -101,9 +101,9 @@ function readSeen(userId: string): string {
   }
 }
 
-/** Where a job leads: the job for admins, My exports for anyone's export. */
-export function jobHref(job: Pick<Job, "id" | "type">, canAdminister: boolean): string | null {
-  if (canAdminister) return `/jobs/${job.id}`;
+/** Where a job leads: the job for those with the Jobs page, My exports for others' exports. */
+export function jobHref(job: Pick<Job, "id" | "type">, hasJobs: boolean): string | null {
+  if (hasJobs) return `/jobs/${job.id}`;
   if (job.type === "export") return "/files/exports";
   return null;
 }
@@ -117,11 +117,12 @@ export function resetNotificationsForTests(): void {
 
 export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   const user = useCurrentUser();
+  const hasJobs = can(user, "manage_layers");
   const [location] = useLocation();
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(() => readSeen(user.id));
   const { data, mutate } = useSWR<{ jobs?: Job[]; exports?: ExportJson[] }, ApiError>(
-    notificationsUrl(can(user, "administer")),
+    notificationsUrl(hasJobs),
     { refreshInterval: NOTIFICATIONS_REFRESH_MS },
   );
 
@@ -133,18 +134,18 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     // Already looking at it: the page shows the outcome.
     if (location === `/jobs/${event.id}`) return;
     if (event.type === "export" && location.startsWith("/files/exports")) return;
-    const href = jobHref(event, can(user, "administer"));
+    const href = jobHref(event, hasJobs);
     const label = jobTypeLabel(event.type);
     const content = href ? (
       <Link href={href} className="font-medium underline">
-        {event.type === "export" && !can(user, "administer") ? "Open My exports" : "View job"}
+        {event.type === "export" && !hasJobs ? "Open My exports" : "View job"}
       </Link>
     ) : undefined;
     if (event.status === "failed") toast.error(content, `${label} failed`);
     else toast.success(content, `${label} finished`);
   });
 
-  const notices = toNotices(data, can(user, "administer"));
+  const notices = toNotices(data, hasJobs);
   const isUnread = (notice: Notice) => notice.at > seen;
   const unread = notices.filter(isUnread).length;
 

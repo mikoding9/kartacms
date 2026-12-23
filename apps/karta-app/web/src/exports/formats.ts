@@ -68,15 +68,15 @@ export function parseEpsg(text: string): string | null {
 
 /**
  * Whether the caller may export the layer (D-099): the server's `canExport`
- * when it sends one; else admins and public layers. Remote layers never
+ * when it sends one; else its managers, and public layers. Remote layers never
  * (D-097); uploaded rasters as their COG only (D-105).
  */
-export function layerExportable(layer: Layer, canAdminister: boolean): boolean {
+export function layerExportable(layer: Layer, canManage: boolean): boolean {
   if (layer.sourceType === "remote") return false;
   const raster = layer.kind === "raster" && layer.sourceType === "upload";
   if (!raster && (layer.kind !== "vector" || !layer.sourceTable)) return false;
   if (typeof layer.canExport === "boolean") return layer.canExport;
-  return canAdminister || layer.visibility === "public";
+  return canManage || layer.visibility === "public";
 }
 
 /** The layer's attributes an export can choose from (the geometry is always written). */

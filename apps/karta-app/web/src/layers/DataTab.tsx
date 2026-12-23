@@ -162,7 +162,7 @@ type Editing =
 
 const keyOf = (id: string | number) => `id:${id}`;
 
-export function DataTab({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
+export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean }) {
   const [draft, setDraft] = useState<Filters>(NO_FILTERS);
   const [applied, setApplied] = useState<Filters>(NO_FILTERS);
   const [sort, setSort] = useState<Sort | null>(null);
@@ -446,7 +446,7 @@ export function DataTab({ layer, canAdminister }: { layer: Layer; canAdminister:
       {layer.access === "rows" && (
         <Alert tone="info">Showing only the rows your teams can read.</Alert>
       )}
-      {canAdminister && layer.editBlock === "replace_active" && (
+      {canManage && layer.editBlock === "replace_active" && (
         <Alert tone="info">
           The layer's data is being replaced. Editing is back once that finishes.
         </Alert>
@@ -480,7 +480,7 @@ export function DataTab({ layer, canAdminister }: { layer: Layer; canAdminister:
                   </Button>
                 )}
                 <CountRows layerId={layer.id} query={{ rule, bbox }} />
-                {layerExportable(layer, canAdminister) && (
+                {layerExportable(layer, canManage) && (
                   <ExportButton
                     layer={layer}
                     filters={applied}
@@ -637,7 +637,7 @@ export function DataTab({ layer, canAdminister }: { layer: Layer; canAdminister:
           </footer>
           {first && first.featureId === null && (
             <p className="border-t border-neutral-200 px-3 py-2 text-xs text-neutral-500">
-              {canAdminister ? (
+              {canManage ? (
                 <>
                   Rows have no id: pick a feature id column in{" "}
                   <Link href={`/layers/${layer.id}`} className="link-inline">

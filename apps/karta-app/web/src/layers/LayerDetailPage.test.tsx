@@ -2,7 +2,7 @@ import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Layer, LayerRef } from "../api/types.ts";
-import { findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { findToast, makeLayer, renderAt, stubFetch, UNMANAGED } from "../test/utils.tsx";
 import { clearToastsForTests } from "../ui/toast.tsx";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 
@@ -52,7 +52,7 @@ function section(name: string): HTMLElement {
 function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
-    [`GET ${PATH}/maps`]: { body: { maps: [] } },
+    [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0 } },
     [`GET ${PATH}/edits`]: { body: { edits: [], next: null } },
     [`GET ${PATH}/feature-settings`]: {
       body: {
@@ -385,6 +385,7 @@ describe("LayerDetailPage", () => {
             { id: "m1", slug: "city", title: "City" },
             { id: "m2", slug: "coast", title: "Coast" },
           ],
+          otherMaps: 0,
         },
       },
     });
@@ -439,9 +440,13 @@ describe("LayerDetailPage", () => {
 
   it("is read-only for non-admins: overview and styles, no change actions (D-085)", async () => {
     user.canAdminister = false;
-    renderDetail({ [`GET ${PATH}`]: { body: { layer: { ...layer, access: "rows" } } } });
+    renderDetail({
+      [`GET ${PATH}`]: { body: { layer: { ...layer, ...UNMANAGED, access: "rows" } } },
+    });
     await screen.findByRole("heading", { name: "Country borders" });
-    expect(screen.getByText(/Only admins can change layers/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Only admins and the publishers of a team that manages this layer/),
+    ).toBeInTheDocument();
     expect(screen.getByText("Rows limited")).toBeInTheDocument();
     expect(await screen.findByTestId("layer-map")).toBeInTheDocument();
     for (const name of ["Refresh", "Rebuild", "Delete", "Save", "Save zoom range"]) {
@@ -453,10 +458,8 @@ describe("LayerDetailPage", () => {
     expect(within(nav).queryByRole("link", { name: "Publishing" })).not.toBeInTheDocument();
     expect(within(nav).queryByRole("link", { name: "Permissions" })).not.toBeInTheDocument();
     expect(within(section("Details")).getByLabelText("Title")).toBeDisabled();
-    expect(within(section("Visibility")).getByRole("radio", { name: /Public/ })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    expect(section("Visibility")).toHaveTextContent("Private");
+    expect(within(section("Visibility")).queryByRole("radio")).not.toBeInTheDocument();
   });
 
   it("shows an upload layer's file and warns that its data table is dropped", async () => {
@@ -533,7 +536,9 @@ describe("LayerDetailPage", () => {
     vi.unstubAllGlobals();
     cleanup();
     user.canAdminister = false;
-    renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
+    renderDetail({
+      [`GET ${PATH}`]: { body: { layer: makeLayer({ ...UNMANAGED, sourceType: "upload" }) } },
+    });
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("region", { name: "Edit history" })).not.toBeInTheDocument();
   });
@@ -545,7 +550,9 @@ describe("LayerDetailPage", () => {
     vi.unstubAllGlobals();
     cleanup();
     user.canAdminister = false;
-    renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
+    renderDetail({
+      [`GET ${PATH}`]: { body: { layer: makeLayer({ ...UNMANAGED, sourceType: "upload" }) } },
+    });
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("region", { name: "Data source" })).not.toBeInTheDocument();
   });
@@ -573,7 +580,7 @@ describe("LayerDetailPage", () => {
 
   it("has no original-file link for non-admins or registered tables (D-101)", async () => {
     user.canAdminister = false;
-    const uploaded = makeLayer({ sourceType: "upload", uploadId: "up1" });
+    const uploaded = makeLayer({ ...UNMANAGED, sourceType: "upload", uploadId: "up1" });
     renderDetail({
       [`GET ${PATH}`]: { body: { layer: uploaded } },
       "GET /api/uploads/up1": { status: 403, body: { error: "admin_required" } },
@@ -596,7 +603,9 @@ describe("LayerDetailPage", () => {
 
   it("hides Export from a team without the export permission", async () => {
     user.canAdminister = false;
-    renderDetail({ [`GET ${PATH}`]: { body: { layer: { ...layer, canExport: false } } } });
+    renderDetail({
+      [`GET ${PATH}`]: { body: { layer: { ...layer, ...UNMANAGED, canExport: false } } },
+    });
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
   });

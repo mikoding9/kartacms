@@ -131,7 +131,7 @@ function renderTab(
   renderAt(
     `/layers/${target.id}/data`,
     <CurrentUserProvider user={options.user ?? ((options.canAdminister ?? true) ? ADMIN : EDITOR)}>
-      <DataTab layer={target} canAdminister={options.canAdminister ?? true} />
+      <DataTab layer={target} canManage={options.canAdminister ?? true} />
     </CurrentUserProvider>,
   );
   const itemCalls = () => stub.calls.filter((call) => call.path === ITEMS);

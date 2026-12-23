@@ -89,6 +89,7 @@ export function TeamPage({ id }: { id: string }) {
           { label: "Teams", href: "/access/teams" },
           { label: team?.name ?? "Team" },
         ]}
+        badges={team?.canMakePublic && <Badge tone="green">Can make public</Badge>}
         description={team?.description ?? undefined}
         actions={
           team && (
@@ -289,7 +290,7 @@ function LayersCard({
           <caption className="sr-only">Layer permissions</caption>
           <thead className={HEAD}>
             <tr>
-              {["Layer", "Reads", "Exports", "Edits"].map((name) => (
+              {["Layer", "Reads", "Exports", "Edits", "Manages"].map((name) => (
                 <th key={name} scope="col" className="py-2 pr-3 font-medium">
                   {name}
                 </th>
@@ -321,6 +322,7 @@ function LayersCard({
                 </td>
                 <td className="py-2 pr-3 text-neutral-700">{permission.export ? "Yes" : "No"}</td>
                 <td className="py-2 pr-3 text-neutral-700">{permission.write ? "Yes" : "No"}</td>
+                <td className="py-2 pr-3 text-neutral-700">{permission.manage ? "Yes" : "No"}</td>
               </tr>
             ))}
           </tbody>

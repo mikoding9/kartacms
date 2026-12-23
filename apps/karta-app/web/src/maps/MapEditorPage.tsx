@@ -48,6 +48,7 @@ import {
 } from "./draft.ts";
 import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
+import { mapMessage } from "./messages.ts";
 import type { OverlayLayerInput } from "./overlay.ts";
 import { canEditMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
@@ -57,11 +58,21 @@ const MapCanvas = lazy(() =>
   import("./MapCanvas.tsx").then((module) => ({ default: module.MapCanvas })),
 );
 
+interface TeamGrant {
+  id: string;
+  name: string;
+  layers: { id: string; title: string }[];
+}
+
+/** What a 409 `share_grants_layers` on Save would let teams read; null for any other error (D-168). */
+function teamGrants(error: unknown): TeamGrant[] | null {
+  if (!(error instanceof ApiError) || error.code !== "share_grants_layers") return null;
+  const { teams } = error.details;
+  return Array.isArray(teams) ? (teams as TeamGrant[]) : null;
+}
+
 /** Save refusals that mean something the draft names was deleted since it was loaded. */
 const DELETED_MEANWHILE = new Set(["style_not_found", "basemap_not_found", "layer_not_found"]);
-
-const toMessage = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
 export function MapEditorPage({ id }: { id: string }) {
   const user = useCurrentUser();
@@ -100,6 +111,7 @@ export function MapEditorPage({ id }: { id: string }) {
         key={`${data.map.id}:${generation}`}
         initial={data.map}
         canAdminister={can(user, "administer")}
+        publishes={can(user, "manage_layers")}
         readOnly={!canEditMap(data.map, user)}
         ownMap={mapOwnerId(data.map) === user.id}
         onSaved={(map) => mutate({ map }, { revalidate: false })}
@@ -116,14 +128,17 @@ export function MapEditorPage({ id }: { id: string }) {
 function MapEditor({
   initial,
   canAdminister,
+  publishes,
   readOnly,
   ownMap,
   onSaved,
   onReload,
 }: {
   initial: KartaMap;
-  /** Only admins share maps (D-085). */
+  /** Admins share every way; owners as the Share dialog allows (D-133, D-170). */
   canAdminister: boolean;
+  /** The caller may have made the map public themselves (D-170). */
+  publishes: boolean;
   /** Someone else's map, or one locked to admins: the panel shows it, nothing can change. */
   readOnly: boolean;
   /** The caller owns it: read-only then means public or shared with a map key (D-113). */
@@ -150,6 +165,8 @@ function MapEditor({
   const [slugTaken, setSlugTaken] = useState<string | null>(null);
   /** Why Save was refused in a way only a reload fixes; null when it was not. */
   const [conflict, setConflict] = useState<"changed" | "deleted" | null>(null);
+  /** The teams a save would open layers to, while the admin is asked about it. */
+  const [grants, setGrants] = useState<TeamGrant[] | null>(null);
   const [reloading, setReloading] = useState(false);
   const [sharing, setSharing] = useState(false);
   const { dialog: guardDialog } = useUnsavedChangesGuard(
@@ -235,7 +252,8 @@ function MapEditor({
     setDraft((current) => ({ ...current, ...change }));
   };
 
-  async function save() {
+  /** With `grantLayers`, teams the map is shared with also read its new layers through it. */
+  async function save(grantLayers = false) {
     setSaving(true);
     setSlugTaken(null);
     // Taken now, while the canvas shows the draft; sent only once the save succeeds.
@@ -253,8 +271,9 @@ function MapEditor({
     try {
       const result = await api<{ map: KartaMap }>(`/api/maps/${saved.id}`, {
         method: "PUT",
-        body: saveBody(draft, saved.revision),
+        body: { ...saveBody(draft, saved.revision), ...(grantLayers ? { grantLayers: true } : {}) },
       });
+      setGrants(null);
       setSaved(result.map);
       setDraft(draftFromMap(result.map));
       onSaved(result.map);
@@ -262,12 +281,15 @@ function MapEditor({
       toast.success("Saved.");
       if (shot) void saveThumbnail(result.map.id, shot);
     } catch (error) {
+      const asked = teamGrants(error);
+      setGrants(asked);
+      if (asked) return;
       if (error instanceof ApiError && error.code === "map_changed") setConflict("changed");
       else if (error instanceof ApiError && DELETED_MEANWHILE.has(error.code))
         setConflict("deleted");
       else if (error instanceof ApiError && error.code === "map_slug_taken")
         setSlugTaken(error.message || "Another map uses this slug.");
-      else toast.error(toMessage(error), "The map could not be saved");
+      else toast.error(mapMessage(error), "The map could not be saved");
     } finally {
       setSaving(false);
     }
@@ -336,13 +358,20 @@ function MapEditor({
           </div>
           {readOnly ? (
             <p className="mt-2 text-sm text-neutral-600">
-              {ownMap
-                ? "Your map is public, shared with a map key, or shared with teams by an admin, so only admins can change it."
-                : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
+              {ownMap && publishes && saved.visibility === "public"
+                ? "Your map is public, and it has a layer you can't make public or is shared by an admin, so only admins can change it."
+                : ownMap
+                  ? "Your map is public, shared with a map key, or shared with teams by an admin, so only admins can change it."
+                  : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
             </p>
           ) : (
             <div className="mt-3 flex gap-2">
-              <Button variant="primary" busy={saving} disabled={!dirty || !valid} onClick={save}>
+              <Button
+                variant="primary"
+                busy={saving}
+                disabled={!dirty || !valid}
+                onClick={() => void save()}
+              >
                 {!saving && <LuSave className="size-4" aria-hidden />}
                 Save
               </Button>
@@ -499,6 +528,28 @@ function MapEditor({
       </aside>
 
       <ConfirmDialog
+        open={grants !== null}
+        onOpenChange={(open) => !open && !saving && setGrants(null)}
+        title="Let these teams read the layers?"
+        confirmLabel="Save and grant these layers"
+        tone="danger"
+        busy={saving}
+        onConfirm={() => void save(true)}
+      >
+        <p>
+          The map is shared with teams that can't read every layer on it. If you save it, their
+          members read these layers whole:
+        </p>
+        <ul aria-label="Layers the save grants" className="mt-2 list-disc space-y-1 pl-5">
+          {grants?.map((team) => (
+            <li key={team.id}>
+              {team.name} will read {team.layers.map((layer) => layer.title).join(", ")} through
+              this map
+            </li>
+          ))}
+        </ul>
+      </ConfirmDialog>
+      <ConfirmDialog
         open={conflict !== null}
         onOpenChange={(open) => !open && !reloading && setConflict(null)}
         title={
@@ -515,7 +566,7 @@ function MapEditor({
           try {
             await onReload();
           } catch (error) {
-            toast.error(toMessage(error), "The map could not be reloaded");
+            toast.error(mapMessage(error), "The map could not be reloaded");
             setConflict(null);
             setReloading(false);
           }
@@ -547,6 +598,8 @@ function MapEditor({
               ...saved,
               visibility: map.visibility,
               activeKeyCount: map.activeKeyCount,
+              canMakePublic: map.canMakePublic,
+              ...(map.canEdit === undefined ? {} : { canEdit: map.canEdit }),
               ...(map.teams ? { teams: map.teams } : {}),
             };
             setSaved(next);

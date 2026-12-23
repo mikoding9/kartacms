@@ -36,6 +36,7 @@ const UPLOAD: Upload = {
   createdAt: "2026-12-21T10:00:00Z",
   updatedAt: "2026-12-21T10:00:00Z",
   uploadedBy: "u1",
+  team: null,
 };
 
 const JOB: Job = {
@@ -61,6 +62,7 @@ function setup(reply: (url: string) => FakeXhrReply = () => ({}), routes: StubRo
     "GET /api/sources/postgis": { body: { tables: [] } },
     "GET /api/layers": { body: { layers: [] } },
     "GET /api/uploads/settings": { body: SETTINGS },
+    "GET /api/teams": { body: { teams: [] } },
     "POST /api/uploads": {
       status: 201,
       body: {

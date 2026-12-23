@@ -49,7 +49,8 @@ export function DeleteUploadOption({
 }) {
   if (!upload) {
     // While it loads there is nothing to name yet; the text above says the file stays.
-    return error ? (
+    // A publisher can't open another team's upload, nor delete it.
+    return error && error.status !== 404 && error.status !== 403 ? (
       <p className="mt-3">
         The uploaded file could not be looked up, so it can only be deleted in Files › Uploads.
       </p>

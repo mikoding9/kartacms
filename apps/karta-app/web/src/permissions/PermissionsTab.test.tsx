@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -56,6 +56,7 @@ const team = (id: string, name: string, memberCount: number, layerCount: number)
   id,
   name,
   description: null,
+  canMakePublic: false,
   memberCount,
   layerCount,
   mapCount: 0,
@@ -76,6 +77,7 @@ function permission(overrides: Partial<PermissionJson>): PermissionJson {
     layerSlug: layer.slug,
     layerTitle: layer.title,
     action: "read",
+    manage: false,
     rowFilter: null,
     rowFilterText: null,
     createdAt: "",
@@ -110,6 +112,58 @@ function renderTab(routes: StubRoutes = {}) {
 }
 
 const teams = async () => within(await screen.findByRole("region", { name: "Teams" }));
+
+describe("Can manage (D-169)", () => {
+  it("is saved beside the others, and is off and explained with a row rule or without read", async () => {
+    const { calls } = renderTab({
+      [`PUT ${PATH}/permissions/r-staff`]: { body: { permission: permission({ id: "p2" }) } },
+    });
+    const table = await teams();
+    const ruled = table.getByRole("checkbox", { name: "Viewer may manage" });
+    expect(ruled).toHaveAttribute("aria-disabled", "true");
+    await userEvent.hover(ruled.parentElement as HTMLElement);
+    expect(
+      await screen.findByText("Needs whole-layer read, so not with a row rule."),
+    ).toBeInTheDocument();
+    expect(table.getByRole("checkbox", { name: "Guests may manage" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.click(table.getByRole("checkbox", { name: "Staff may manage" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")?.body).toEqual({
+        rowFilter: null,
+        export: false,
+        write: false,
+        manage: true,
+      }),
+    );
+  });
+
+  it("says a row rule takes it away, and sends it so", async () => {
+    const { calls } = renderTab({
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({ id: "p2", teamId: "r-staff", teamName: "Staff", manage: true }),
+          ],
+        },
+      },
+      [`PUT ${PATH}/permissions/r-staff`]: { body: { permission: permission({ id: "p2" }) } },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Edit access of Staff" }));
+    expect(screen.queryByText(/takes away “Can manage”/)).toBeNull();
+    // Whole layer keeps it.
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "PUT")?.body).toMatchObject({ manage: true }),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Edit access of Staff" }));
+    await userEvent.click(screen.getByRole("radio", { name: /Rows matching a rule/ }));
+    expect(screen.getByText(/takes away “Can manage”/)).toBeInTheDocument();
+  });
+});
 
 describe("Permissions tab", () => {
   it("lists every team with its access, the rule in words", async () => {
@@ -211,6 +265,7 @@ describe("Permissions tab", () => {
       },
       export: false,
       write: false,
+      manage: false,
     });
   });
 
@@ -333,6 +388,7 @@ describe("Permissions tab", () => {
         rowFilter: { attr: "region", op: "eq", value: "West" },
         export: true,
         write: false,
+        manage: false,
       }),
     );
   });
@@ -357,6 +413,7 @@ describe("Permissions tab", () => {
         rowFilter: null,
         export: true,
         write: false,
+        manage: false,
       }),
     );
   });
@@ -378,6 +435,7 @@ describe("Permissions tab", () => {
               teamId: "r-staff",
               teamName: "Staff",
               write: true,
+              manage: false,
             }),
           ],
         },
@@ -416,6 +474,7 @@ describe("Permissions tab", () => {
         rowFilter: { attr: "region", op: "eq", value: "West" },
         export: true,
         write: true,
+        manage: false,
       }),
     );
   });
@@ -433,6 +492,7 @@ describe("Permissions tab", () => {
               teamId: "r-staff",
               teamName: "Staff",
               write: true,
+              manage: false,
             }),
           ],
         },
@@ -476,6 +536,7 @@ describe("Permissions tab", () => {
               teamId: "r-staff",
               teamName: "Staff",
               write: true,
+              manage: false,
             }),
           ],
         },
@@ -490,6 +551,7 @@ describe("Permissions tab", () => {
         rowFilter: null,
         export: false,
         write: true,
+        manage: false,
       }),
     );
   });
@@ -508,6 +570,7 @@ describe("Permissions tab", () => {
         rowFilter: null,
         export: false,
         write: false,
+        manage: false,
       }),
     );
 

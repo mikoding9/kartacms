@@ -3,11 +3,16 @@
  * 409 `columns_no_longer_fit` when a row rule, the feature-id column or the
  * time attribute uses a column that is gone; this dialog names them, and its
  * Confirm retries with `allowDroppedColumns`, which removes them (fail closed).
+ * Only an admin removes a row rule (D-169), so a publisher is told that instead.
  */
 import { useState } from "react";
 import { ApiError } from "../api/client.ts";
 import type { RefreshedColumns } from "../api/types.ts";
+import { can } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { ConfirmDialog } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
+import { ROW_RULE_ADMIN_ONLY } from "./messages.ts";
 
 export interface ColumnsMisfit {
   missing: string[];
@@ -55,11 +60,16 @@ export function useDroppedColumnsConfirm() {
     retry: () => Promise<void>;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const canAdminister = can(useCurrentUser(), "administer");
 
-  /** True when `error` is the 409 and the dialog opened; Confirm calls `retry`. */
+  /** True when `error` is the 409 and it was dealt with here; the dialog's Confirm calls `retry`. */
   function intercept(error: unknown, retry: () => Promise<void>): boolean {
     const misfit = columnsMisfit(error);
     if (!misfit) return false;
+    if (!canAdminister && misfit.permissions.length > 0) {
+      toast.error(ROW_RULE_ADMIN_ONLY);
+      return true;
+    }
     setPending({ misfit, retry });
     return true;
   }

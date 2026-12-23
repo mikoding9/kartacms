@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Switch } from "wouter";
 import { RequireSession } from "../auth/RequireSession.tsx";
-import { ADMIN, EDITOR, renderAt, stubFetch } from "../test/utils.tsx";
+import { ADMIN, EDITOR, PUBLISHER, renderAt, stubFetch } from "../test/utils.tsx";
 import { useTheme } from "../theme/theme.ts";
 import { AppShell } from "./AppShell.tsx";
 import { useSidebar } from "./sidebarState.ts";
@@ -122,6 +122,17 @@ describe("AppShell", () => {
         .map((link) => link.textContent),
     ).toEqual(["Maps", "Layers", "Files", "API keys", "Account", "API reference"]);
     expect(within(nav).getByRole("list", { name: "Access" })).toBeInTheDocument();
+  });
+
+  it("gives publishers Jobs as well, and none of what stays with admins (D-169)", async () => {
+    stubFetch({ "GET /api/me": { status: 200, body: { user: PUBLISHER } } });
+    renderAt("/", app, { toaster: false });
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Maps", "Layers", "Files", "Jobs", "API keys", "Account", "API reference"]);
   });
 
   it("gives admins People, active on Users and on Teams", async () => {

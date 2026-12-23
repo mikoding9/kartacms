@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CurrentUser } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
-import { ADMIN, EDITOR, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { ADMIN, EDITOR, makeLayer, PUBLISHER, renderAt, stubFetch } from "../test/utils.tsx";
 import { useTheme } from "../theme/theme.ts";
 import { CommandPalette, PaletteTrigger, usePalette } from "./CommandPalette.tsx";
 import { fuzzyScore, rankItems, readRecent } from "./commands.ts";
@@ -97,6 +97,25 @@ describe("CommandPalette", () => {
     expect(names).not.toContain("Audit log");
     expect(names).not.toContain("New layer");
     expect(names).toContain("Take the tour");
+  });
+
+  it("gives publishers uploads and jobs, and searches jobs (D-169)", async () => {
+    const { calls } = stubFetch({
+      "GET /api/layers": { body: { layers: [], total: 0 } },
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    renderPalette(PUBLISHER);
+    pressCtrlK();
+    await screen.findByRole("dialog");
+    const names = optionNames();
+    expect(names).toEqual(expect.arrayContaining(["Files › Uploads", "Jobs", "Upload data"]));
+    for (const name of ["New layer", "New team", "Assets › Icons", "People › Users"]) {
+      expect(names).not.toContain(name);
+    }
+    await userEvent.keyboard("ingest");
+    await waitFor(() => expect(calls.some((call) => call.path === "/api/jobs")).toBe(true));
+    expect(calls.some((call) => call.path === "/api/users")).toBe(false);
   });
 
   it("goes to the highlighted page on Enter and remembers it", async () => {

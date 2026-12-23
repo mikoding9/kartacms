@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Basemap, KartaMap, MapSaveBody, Style } from "../api/types.ts";
-import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { findToast, makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import type { OverlayLayerInput } from "./overlay.ts";
 
@@ -125,6 +125,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     noBasemap: false,
     visibility: "private",
     activeKeyCount: 0,
+    canMakePublic: true,
     view: null,
     revision: 3,
     owner: null,
@@ -434,6 +435,46 @@ describe("MapEditorPage", () => {
     expect(saveButton()).toBeDisabled();
   });
 
+  it("asks before a save lets teams read layers, and keeps the changes on Cancel (D-168)", async () => {
+    const { calls } = renderEditor({
+      "PUT /api/maps/m1": ({ body }) =>
+        (body as { grantLayers?: boolean }).grantLayers
+          ? { body: { map: makeMap({ revision: 4 }) } }
+          : {
+              status: 409,
+              body: {
+                error: "share_grants_layers",
+                message: "x",
+                teams: [{ id: "t1", name: "Field", layers: [{ id: "l-roads", title: "Roads" }] }],
+              },
+            },
+    });
+    await ready();
+    await userEvent.click(screen.getByRole("button", { name: "Show Roads" }));
+    await userEvent.click(saveButton());
+    const name = "Let these teams read the layers?";
+    let dialog = await screen.findByRole("alertdialog", { name });
+    expect(dialog).toHaveTextContent("Field will read Roads through this map");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
+
+    await userEvent.click(saveButton());
+    dialog = await screen.findByRole("alertdialog", { name });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Save and grant these layers" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    const puts = calls.filter((c) => c.method === "PUT" && c.path === "/api/maps/m1");
+    expect(puts.map((c) => (c.body as { grantLayers?: boolean }).grantLayers)).toEqual([
+      undefined,
+      undefined,
+      true,
+    ]);
+    await waitFor(() => expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument());
+  });
+
   it("offers to reload or keep editing when someone else saved", async () => {
     let revision = 3;
     renderEditor({
@@ -529,7 +570,7 @@ describe("MapEditorPage", () => {
     user.canAdminister = false;
     renderEditor(
       { "GET /api/maps/m1/teams": { body: { teams: [] } } },
-      makeMap({ owner: { id: "u1", name: "A" }, canEdit: true }),
+      makeMap({ owner: { id: "u1", name: "A" }, canEdit: true, canMakePublic: false }),
     );
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("City");
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
@@ -538,6 +579,20 @@ describe("MapEditorPage", () => {
     const share = await screen.findByRole("dialog", { name: /Share/ });
     expect(within(share).getByRole("region", { name: "Teams" })).toBeInTheDocument();
     expect(within(share).queryByRole("region", { name: "Visibility" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["make_public_required", /managed by a team of yours that may make layers public/],
+    ["row_rule_admin_only", /has a row rule, which a public map would bypass/],
+  ])("explains %s when a public map is saved (D-170)", async (error, text) => {
+    renderEditor(
+      { "PUT /api/maps/m1": { status: 403, body: { error, message: "x" } } },
+      makeMap({ visibility: "public" }),
+    );
+    const title = await screen.findByRole("textbox", { name: "Title" });
+    await userEvent.type(title, "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await findToast(text);
   });
 
   it("opens someone else's public map read-only", async () => {

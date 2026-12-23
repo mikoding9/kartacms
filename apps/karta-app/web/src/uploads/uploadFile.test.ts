@@ -16,6 +16,7 @@ const UPLOAD: Upload = {
   createdAt: "2026-12-21T10:00:00Z",
   updatedAt: "2026-12-21T10:00:00Z",
   uploadedBy: "u1",
+  team: null,
 };
 
 const JOB: Job = {

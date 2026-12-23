@@ -100,6 +100,16 @@ export const ADMIN: CurrentUser = {
   teams: [],
 };
 
+/** A Publisher in one team, Field; whether they manage a layer is in the layer's answer. */
+export const PUBLISHER: CurrentUser = {
+  id: "u3",
+  email: "pat@example.org",
+  name: "Pat Publisher",
+  role: "publisher",
+  abilities: ["manage_layers", "edit_features"],
+  teams: [{ id: "t-field", name: "Field" }],
+};
+
 export const EDITOR: CurrentUser = {
   id: "u2",
   email: "ed@example.org",
@@ -109,6 +119,19 @@ export const EDITOR: CurrentUser = {
   teams: [{ id: "t-field", name: "Field" }],
 };
 
+export const VIEWER: CurrentUser = {
+  id: "u4",
+  email: "vi@example.org",
+  name: "Vi Viewer",
+  role: "viewer",
+  abilities: [],
+  teams: [{ id: "t-field", name: "Field" }],
+};
+
+/** What the layer's answer says to someone who doesn't manage it (D-169, D-170). */
+export const UNMANAGED = { canManage: false, canMakePublic: false } as const;
+
+/** A registered table's layer, as an admin gets it. */
 export function makeLayer(overrides: Partial<Layer> = {}): Layer {
   return {
     id: "11111111-1111-4111-8111-111111111111",
@@ -139,6 +162,9 @@ export function makeLayer(overrides: Partial<Layer> = {}): Layer {
     maxZoom: 14,
     defaultStyleId: null,
     uploadId: null,
+    canManage: true,
+    canMakePublic: true,
+    managedBy: [],
     createdAt: "2026-12-01T10:00:00Z",
     updatedAt: "2026-12-20T10:00:00Z",
     ...overrides,

@@ -44,6 +44,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     noBasemap: false,
     visibility: "private",
     activeKeyCount: 0,
+    canMakePublic: true,
     view: null,
     revision: 3,
     owner: null,
@@ -129,11 +130,12 @@ const dialog = () => screen.getByRole("dialog", { name: "Share “City”" });
 
 const TEAM_CHOICES = {
   teams: [
-    { id: "r-field", name: "Field", shared: null, unreadable: [] },
+    { id: "r-field", name: "Field", shared: null, granted: [], unreadable: [] },
     {
       id: "r-planning",
       name: "Planning",
       shared: null,
+      granted: [],
       unreadable: [{ id: "l-roads", title: "Roads" }],
     },
   ],
@@ -180,6 +182,49 @@ describe("ShareDialog › Teams (D-133)", () => {
     );
   });
 
+  const SHARED = {
+    teams: [
+      {
+        ...TEAM_CHOICES.teams[1],
+        shared: { grants: true },
+        granted: [{ id: "l-roads", title: "Roads" }],
+        unreadable: [
+          { id: "l-roads", title: "Roads" },
+          { id: "l-parks", title: "Parks" },
+        ],
+      },
+    ],
+  };
+
+  it("tells what a share grants from what the team still can't read, and grants that too (D-168)", async () => {
+    const { calls } = renderDialog({
+      "GET /api/maps/m1/teams": { body: SHARED },
+      "PUT /api/maps/m1/teams/r-planning": { body: { map: makeMap() } },
+    });
+    expect(await screen.findByRole("checkbox", { name: "Planning" })).toHaveAccessibleDescription(
+      "Reads “Roads” through this map, which it can't on its own. Can't read “Parks”.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Grant Planning “Parks”" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Share with Planning?" });
+    const list = within(confirm).getByRole("list", { name: "Layers the share grants" });
+    expect(list).toHaveTextContent(/^Parks$/);
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    await userEvent.click(
+      within(confirm).getByRole("button", { name: "Share and grant these layers" }),
+    );
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ grantLayers: true }),
+    );
+  });
+
+  it("has no Grant for an owner who isn't an admin", async () => {
+    renderDialog({ "GET /api/maps/m1/teams": { body: SHARED } }, { canAdminister: false });
+    expect(await screen.findByRole("checkbox", { name: "Planning" })).toHaveAccessibleDescription(
+      /Can't read “Parks”\.$/,
+    );
+    expect(screen.queryByRole("button", { name: /^Grant/ })).toBeNull();
+  });
+
   it("lets an owner share only with teams that read every layer, and shows only teams and the link", async () => {
     const { calls } = renderDialog(
       {
@@ -190,7 +235,7 @@ describe("ShareDialog › Teams (D-133)", () => {
         },
         "DELETE /api/maps/m1/teams/r-field": { body: { map: makeMap() } },
       },
-      { canAdminister: false },
+      { canAdminister: false, initial: makeMap({ canMakePublic: false }) },
     );
     const teams = within(dialog()).getByRole("region", { name: "Teams" });
     const planning = await within(teams).findByRole("checkbox", { name: "Planning" });

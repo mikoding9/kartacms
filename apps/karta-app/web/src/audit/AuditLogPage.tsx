@@ -7,6 +7,7 @@
 import { Popover } from "@base-ui/react/popover";
 import useSWR from "swr";
 import { Link } from "wouter";
+import { ROLES } from "../access/roles.tsx";
 import { formatDateTime } from "../activity/shared.tsx";
 import type { ApiError } from "../api/client.ts";
 import { relativeTime } from "../notifications/format.ts";
@@ -44,6 +45,9 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   create: { label: "Created", tone: "green" },
   update: { label: "Updated", tone: "blue" },
   delete: { label: "Deleted", tone: "red" },
+  add_member: { label: "Added a member", tone: "green" },
+  remove_member: { label: "Removed a member", tone: "red" },
+  set_visibility: { label: "Changed the visibility", tone: "amber" },
   sign_in: { label: "Signed in", tone: "gray" },
 };
 
@@ -183,8 +187,50 @@ function What({ event }: { event: AuditEvent }) {
   );
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The names in a list of teams or people; empty for anything else. */
+const namesIn = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.flatMap((item) =>
+        isRecord(item) && typeof item.name === "string" && item.name
+          ? [item.name]
+          : isRecord(item) && typeof item.email === "string"
+            ? [item.email]
+            : [],
+      )
+    : [];
+
+const roleLabel = (role: unknown) =>
+  Object.entries(ROLES).find(([name]) => name === role)?.[1].label ?? String(role);
+
+/** What changed about someone's access, in words: the raw details carry ids and field names. */
+export function accessChanges(details: unknown): { label: string; text: string }[] {
+  if (!isRecord(details)) return [];
+  const { via, role } = details;
+  const lines = [
+    { label: "Through", text: via === "single_sign_on" ? "Single sign-on" : "" },
+    {
+      label: "Role",
+      text:
+        isRecord(role) && "to" in role
+          ? role.from == null
+            ? roleLabel(role.to)
+            : `${roleLabel(role.from)} → ${roleLabel(role.to)}`
+          : "",
+    },
+    { label: "Added to", text: namesIn(details.teamsAdded).join(", ") },
+    { label: "Removed from", text: namesIn(details.teamsRemoved).join(", ") },
+    { label: "Member", text: namesIn([details.member]).join(", ") },
+    { label: "Members", text: namesIn(details.members).join(", ") },
+  ];
+  return lines.filter((line) => line.text !== "");
+}
+
 function DetailsButton({ event }: { event: AuditEvent }) {
   const what = event.title ?? entityTypeLabel(event.entityType);
+  const changes = accessChanges(event.details);
   return (
     <Popover.Root>
       <Popover.Trigger
@@ -199,6 +245,16 @@ function DetailsButton({ event }: { event: AuditEvent }) {
             <Popover.Title className="mb-2 text-sm font-semibold text-neutral-900">
               Request details
             </Popover.Title>
+            {changes.length > 0 && (
+              <dl className="mb-3 space-y-1 text-sm">
+                {changes.map(({ label, text }) => (
+                  <div key={label} className="grid grid-cols-3 gap-2">
+                    <dt className="text-neutral-500">{label}</dt>
+                    <dd className="col-span-2 break-words text-neutral-900">{text}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <pre className="text-xs break-all whitespace-pre-wrap text-neutral-800">
               {JSON.stringify(event.details, null, 2)}
             </pre>

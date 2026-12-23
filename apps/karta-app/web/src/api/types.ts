@@ -119,6 +119,12 @@ export interface Layer {
    * Publisher in a team with `write`, and `editBlock` is null. Absent from older servers: no editing.
    */
   canEdit?: boolean;
+  /** Whether the caller may manage it (D-169): an admin, or a Publisher in a team with `manage`. */
+  canManage: boolean;
+  /** Whether the caller may make it public, or private again (D-170). */
+  canMakePublic: boolean;
+  /** The teams with `manage`: all of them for admins, for others only their own. */
+  managedBy: TeamRef[];
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
   editBlock?: EditBlock | null;
   /**
@@ -560,6 +566,8 @@ export interface Upload {
   updatedAt: string;
   /** The user id, or null. */
   uploadedBy: string | null;
+  /** The team it belongs to (D-169); null: none, so only admins see it. */
+  team: TeamRef | null;
 }
 
 export type JobType =
@@ -609,6 +617,8 @@ export interface Job {
     bytes?: number;
     /** A CSV ingest: the rows left out because they had no coordinates (D-119). */
     skipped_features?: number;
+    /** An ingest: its team was deleted during the upload, so its layers are for admins only (D-169). */
+    team_gone?: boolean;
     [key: string]: unknown;
   } | null;
   error: string | null;
@@ -623,6 +633,8 @@ export interface CreateUploadInput {
   filename: string;
   size: number;
   contentType: string;
+  /** The team the upload and its layers belong to; only admins may leave it out (D-169). */
+  teamId?: string;
 }
 
 /** POST /api/uploads answers one of these. */
@@ -839,6 +851,8 @@ export interface KartaMap {
   owner: { id: string; name: string } | null;
   /** Whether the caller may edit the map (D-085): admins always, others their own maps. */
   canEdit?: boolean;
+  /** Whether the caller may make it public, or private again (D-170). */
+  canMakePublic: boolean;
   /**
    * The teams it is shared with (D-133): all of them for admins and the owner,
    * only the caller's own for another reader. Absent from older servers: [].
@@ -869,6 +883,8 @@ export interface MapTeamChoice {
   name: string;
   /** Null: not shared; else whether the share grants (an admin made it). */
   shared: { grants: boolean } | null;
+  /** The map's layers it reads only through this map, because an admin's share grants them (D-168). */
+  granted: { id: string; title: string }[];
   /** The map's layers the team can't read on its own. */
   unreadable: { id: string; title: string }[];
 }
@@ -891,11 +907,17 @@ export interface MapSaveBody {
   layers: MapLayerInput[];
 }
 
-/** GET /api/layers/:id/maps: the maps a layer is on. */
+/** A map a layer is on, in GET /api/layers/:id/maps. */
 export interface MapRef {
   id: string;
   slug: string;
   title: string;
+}
+
+/** The same answer: the maps the caller can open, and how many more there are (D-169). */
+export interface LayerMaps {
+  maps: MapRef[];
+  otherMaps: number;
 }
 
 export type ApiKeyKind = "map" | "personal";
@@ -998,6 +1020,8 @@ export interface TeamJson {
   id: string;
   name: string;
   description: string | null;
+  /** Its Publishers may make the layers it manages, and maps of them, public (D-170). */
+  canMakePublic: boolean;
   memberCount: number;
   /** Layers it has a permission on. */
   layerCount: number;
@@ -1041,6 +1065,8 @@ export interface PermissionJson {
   export?: boolean;
   /** The team may also edit the layer's features (D-125); it needs read, and uses this row rule. */
   write?: boolean;
+  /** The team's Publishers manage the layer (D-169); it needs whole-layer read. */
+  manage: boolean;
   rowFilter: RowRule | null;
   /** The rule in words (describeRowRule); null without a rule. */
   rowFilterText: string | null;

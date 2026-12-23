@@ -3,7 +3,15 @@ import { useState } from "react";
 import { accessMessage, TEAMS_KEY, teamKey, useTeam, useTeamPermissions } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
 import type { TeamJson } from "../api/types.ts";
-import { Alert, ConfirmDialog, FormDialog, Spinner, TextArea, TextField } from "../ui/index.tsx";
+import {
+  Alert,
+  Checkbox,
+  ConfirmDialog,
+  FormDialog,
+  Spinner,
+  TextArea,
+  TextField,
+} from "../ui/index.tsx";
 
 const MAX_NAME = 60;
 const MAX_DESCRIPTION = 500;
@@ -16,18 +24,22 @@ export function TeamFormDialog({
   onDone,
 }: {
   /** Null: a new team. */
-  team: Pick<TeamJson, "id" | "name" | "description"> | null;
+  team: Pick<TeamJson, "id" | "name" | "description" | "canMakePublic"> | null;
   onClose: () => void;
   onDone: (team: Pick<TeamJson, "id" | "name">) => Promise<void>;
 }) {
   const [name, setName] = useState(team?.name ?? "");
   const [description, setDescription] = useState(team?.description ?? "");
+  const [canMakePublic, setCanMakePublic] = useState(team?.canMakePublic ?? false);
   const [busy, setBusy] = useState(false);
   const [nameError, setNameError] = useState<string | undefined>();
   const [error, setError] = useState<string | null>(null);
-  const body = { name: name.trim(), description: description.trim() || null };
+  const body = { name: name.trim(), description: description.trim() || null, canMakePublic };
   const unchanged =
-    team !== null && body.name === team.name && body.description === (team.description || null);
+    team !== null &&
+    body.name === team.name &&
+    body.description === (team.description || null) &&
+    canMakePublic === team.canMakePublic;
 
   async function submit() {
     setBusy(true);
@@ -71,6 +83,12 @@ export function TeamFormDialog({
         maxLength={MAX_DESCRIPTION}
         rows={2}
         onChange={(event) => setDescription(event.target.value)}
+      />
+      <Checkbox
+        label="Can make public"
+        description="Its publishers can open the layers it manages, and their maps of them, to everyone on the web."
+        checked={canMakePublic}
+        onCheckedChange={setCanMakePublic}
       />
       {error && <Alert>{error}</Alert>}
     </FormDialog>

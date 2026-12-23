@@ -3,19 +3,19 @@ import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { PageTabs } from "../ui/index.tsx";
 
-/** `/files`: the first tab the user has, Uploads for admins and Exports for others. */
+/** `/files`: the first tab the user has, Uploads for publishers and admins, Exports for others. */
 export function FilesIndex() {
-  const canAdminister = can(useCurrentUser(), "administer");
-  return <Redirect to={canAdminister ? "/files/uploads" : "/files/exports"} replace />;
+  const hasUploads = can(useCurrentUser(), "manage_layers");
+  return <Redirect to={hasUploads ? "/files/uploads" : "/files/exports"} replace />;
 }
 
 /**
- * Files (D-141): for admins, the uploads that made layers first, then
+ * Files (D-141): for publishers and admins, the uploads that made layers first, then
  * exports; everyone else has only exports and sees no tab row.
  */
 export function FilesTabs({ current }: { current: "exports" | "uploads" }) {
-  const canAdminister = can(useCurrentUser(), "administer");
-  if (!canAdminister) return null;
+  const hasUploads = can(useCurrentUser(), "manage_layers");
+  if (!hasUploads) return null;
   return (
     <PageTabs
       label="Files sections"

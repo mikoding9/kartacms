@@ -1,5 +1,5 @@
 /**
- * Layer detail › Overview › Data source, for admins, on a layer made from an
+ * Layer detail › Overview › Data source, for whoever manages it, on a layer made from an
  * upload (D-116): the file the data came from, the earlier ones, and Replace
  * data…, which uploads a new file for the same layer (ReplaceDataDialog).
  */

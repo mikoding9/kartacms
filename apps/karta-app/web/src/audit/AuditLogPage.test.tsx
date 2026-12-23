@@ -85,6 +85,54 @@ describe("AuditLogPage (D-145)", () => {
     expect(popup).toHaveTextContent('"name": "Editors"');
   });
 
+  it("says what single sign-on changed, and who was in a deleted team (D-168)", async () => {
+    const events = [
+      event({
+        id: "s1",
+        actor: { id: null, label: "Single sign-on" },
+        entityType: "user",
+        title: "Ivy",
+        details: {
+          via: "single_sign_on",
+          role: { from: "viewer", to: "editor" },
+          teamsAdded: [{ id: "t1", name: "Field" }],
+          teamsRemoved: [
+            { id: "t2", name: "Planning" },
+            { id: "t3", name: "Roads" },
+          ],
+        },
+      }),
+      event({
+        id: "s2",
+        action: "delete",
+        entityType: "team",
+        title: "Dissolved",
+        details: { members: [{ id: "u1", name: "Abe", email: "abe@example.org" }] },
+      }),
+    ];
+    stubFetch({ "GET /api/audit": { body: { events, total: 2 } } });
+    renderAt("/access/audit", <AuditLogPage />);
+    const button = await screen.findByRole("button", { name: "Details: Updated Ivy" });
+    expect(button.closest("tr")).toHaveTextContent("Single sign-on");
+    await userEvent.click(button);
+    const lines = (popup: HTMLElement) =>
+      within(popup)
+        .getAllByRole("term")
+        .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+    expect(lines(await screen.findByRole("dialog", { name: "Request details" }))).toEqual([
+      "Through: Single sign-on",
+      "Role: Viewer → Editor",
+      "Added to: Field",
+      "Removed from: Planning, Roads",
+    ]);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: "Details: Deleted Dissolved" }));
+    expect(lines(await screen.findByRole("dialog", { name: "Request details" }))).toEqual([
+      "Members: Abe",
+    ]);
+  });
+
   it("asks the server for the chosen filter and sorts newest first", async () => {
     const { calls } = stubFetch({ "GET /api/audit": { body: { events: EVENTS, total: 3 } } });
     const { current } = renderAt("/access/audit", <AuditLogPage />);

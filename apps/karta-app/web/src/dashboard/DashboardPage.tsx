@@ -1,7 +1,7 @@
 /**
  * The signed-in home (D-145): figures, what needs attention, what is running and
- * what changed recently. Admins also get the jobs and uploads cards and the
- * getting-started checklist; other users get their exports. Maps moved to /maps.
+ * what changed recently. Publishers and admins also get the jobs and uploads cards
+ * and the getting-started checklist; other users get their exports. Maps moved to /maps.
  * The guided tour starts here once per user, and "Take the tour" replays it.
  */
 import { LuCircleCheck, LuCompass, LuPlus } from "react-icons/lu";
@@ -23,6 +23,7 @@ import type { ExportJson, Job, Layer, MapSummary, Upload } from "../api/types.ts
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatDate } from "../layers/shared.tsx";
+import { mapOwnerId } from "../maps/ownership.ts";
 import { startTour, useFirstVisitTour } from "../onboarding/tour.ts";
 import { Button, PageHeader } from "../ui/index.tsx";
 import { Card, CardEmpty, CardError, CardRow, CardRowsSkeleton } from "./Card.tsx";
@@ -49,16 +50,22 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 export function DashboardPage() {
   const user = useCurrentUser();
+  const admin = can(user, "administer");
+  const publishes = can(user, "manage_layers");
   // A job ending changes the figures; progress alone does not.
   const stats = usePolledSWR<Stats>(STATS_KEY, () => 0, {
     matchEvent: (event) => event.status !== "running",
   });
   const maps = useSWR<{ maps: MapSummary[] }, ApiError>(MAPS_KEY);
   const uploads = useSWR<{ uploads: Upload[]; total: number }, ApiError>(
-    can(user, "administer") ? RECENT_UPLOADS_KEY : null,
+    publishes ? RECENT_UPLOADS_KEY : null,
   );
 
-  useFirstVisitTour(user.id, stats.data !== undefined);
+  useFirstVisitTour(user, stats.data !== undefined);
+
+  // A publisher's steps count their own maps: someone else's public map is not their doing.
+  const ownMaps = maps.data?.maps.filter((map) => admin || mapOwnerId(map) === user.id) ?? [];
+  const canUpload = admin || user.teams.length > 0;
 
   const recentMaps = maps.data
     ? [...maps.data.maps].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, LIMIT)
@@ -71,17 +78,17 @@ export function DashboardPage() {
         description={`Welcome back, ${firstName(user.name)}.`}
         actions={
           <>
-            <Button onClick={() => void startTour(user.id)}>
+            <Button onClick={() => void startTour(user)}>
               <LuCompass aria-hidden className="size-4" />
               Take the tour
             </Button>
-            {can(user, "administer") && (
+            {publishes && canUpload && (
               <Link
                 href="/layers/new"
                 className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
               >
                 <LuPlus aria-hidden className="size-4" />
-                New layer
+                {admin ? "New layer" : "Upload data"}
               </Link>
             )}
           </>
@@ -90,20 +97,21 @@ export function DashboardPage() {
       <NoTeamNote />
       {stats.error ? <CardError /> : <StatTiles stats={stats.data} />}
       <div className="grid gap-4 lg:grid-cols-2">
-        {can(user, "administer") && stats.data && maps.data && uploads.data && (
+        {publishes && canUpload && stats.data && maps.data && uploads.data && (
           <Checklist
             userId={user.id}
+            admin={admin}
             facts={{
               uploads: uploads.data.total,
               layers: stats.data.layers,
               styles: stats.data.styles,
-              maps: stats.data.maps,
-              sharedMaps: maps.data.maps.filter(isShared).length,
+              maps: admin ? stats.data.maps : ownMaps.length,
+              sharedMaps: ownMaps.filter(isShared).length,
             }}
           />
         )}
-        {can(user, "administer") && <NeedsAttention />}
-        {can(user, "administer") && <RunningJobs />}
+        {publishes && <NeedsAttention />}
+        {publishes && <RunningJobs />}
         <RecentLayers />
         <Card title="Recent maps" href="/maps">
           {maps.error ? (
@@ -130,7 +138,7 @@ export function DashboardPage() {
             </ul>
           )}
         </Card>
-        {can(user, "administer") ? (
+        {publishes ? (
           <Card title="Recent uploads" href="/files/uploads">
             {uploads.error ? (
               <CardError />
@@ -166,7 +174,7 @@ function JobLink({ job }: { job: Job }) {
   );
 }
 
-/** Failed jobs, newest first; admins only. */
+/** Failed jobs, newest first; for publishers and admins. */
 function NeedsAttention() {
   const { data, error } = usePolledSWR<{ jobs: Job[]; total: number }>(FAILED_JOBS_KEY, () => 0, {
     matchEvent: (event) => event.status === "failed",
@@ -202,7 +210,7 @@ function NeedsAttention() {
   );
 }
 
-/** Queued and running jobs, with live progress; admins only. */
+/** Queued and running jobs, with live progress; for publishers and admins. */
 function RunningJobs() {
   const { data, error } = usePolledSWR<{ jobs: Job[]; total: number }>(
     RUNNING_JOBS_KEY,
@@ -263,7 +271,7 @@ function RecentLayers() {
   );
 }
 
-/** The caller's own exports; for users who are not admins. */
+/** The caller's own exports; for users who publish nothing. */
 function MyExports() {
   const { data, error } = usePolledSWR<{ exports: ExportJson[]; total: number }>(
     MY_EXPORTS_KEY,
