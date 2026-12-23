@@ -6,14 +6,14 @@
 name: kartacms
 
 include:
-  - path: deploy/compose/postgres.yaml
-    project_directory: .
-  - path: deploy/compose/storage.yaml
-    project_directory: .
-  - path: deploy/compose/hatchet.yaml
-    project_directory: .
-  - path: deploy/compose/dev.yaml
-    project_directory: .
+  - path: compose/postgres.yaml
+    project_directory: ..
+  - path: compose/storage.yaml
+    project_directory: ..
+  - path: compose/hatchet.yaml
+    project_directory: ..
+  - path: compose/dev.yaml
+    project_directory: ..
 
 # Start-up order inside this preset.
 services:

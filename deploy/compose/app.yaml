@@ -2,14 +2,13 @@
 # (D-144). Every connection comes from the environment and defaults to the
 # bundled service. It waits up to two minutes at start for PostgreSQL, then
 # applies migrations and the seed under an advisory lock (D-047).
-# Paths start from the repository root: include this file from a preset there.
+# Paths start from the repository root: presets in deploy/ include it with
+# project_directory: ..
 
 services:
   karta-app:
-    build:
-      context: .
-      dockerfile: apps/karta-app/Dockerfile
-    image: ${KARTA_APP_IMAGE:-kartacms/karta-app:latest}
+    # The published image (D-147); deploy/compose.build.yaml builds it from source.
+    image: ${KARTA_APP_IMAGE:-ghcr.io/mikoding9/kartacms/karta-app:${KARTA_VERSION:-latest}}
     environment:
       KARTA_SERVER_ROLE: ${KARTA_SERVER_ROLE:-all}
       KARTA_DATABASE_URL: ${KARTA_DATABASE_URL:-postgresql://karta_app:${KARTA_APP_DB_PASSWORD}@postgres:5432/karta}

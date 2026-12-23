@@ -4,7 +4,8 @@
 # and the Natural Earth sample tables.
 # Never run the dev worker beside another worker on the same Hatchet: two
 # workers with different code would pull from one queue.
-# Paths start from the repository root: include this file from a preset there.
+# Paths start from the repository root: presets in deploy/ include it with
+# project_directory: ..
 
 services:
   karta-worker-dev:

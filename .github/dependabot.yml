@@ -28,11 +28,14 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
-    directories: [/apps/karta-app, /apps/karta-worker, /deploy/postgres]
+    directories: [/apps/karta-app, /apps/karta-worker]
     schedule: { interval: weekly, day: monday }
 
+  # The pinned images of the Compose blocks (D-144, D-147); karta-app and
+  # karta-worker are this repository's, named through variables.
   - package-ecosystem: docker-compose
-    directory: /
+    directories: [/deploy/compose]
     schedule: { interval: weekly, day: monday }
     ignore:
       - dependency-name: "kartacms/*" # built here, not pulled from a registry
+      - dependency-name: "ghcr.io/mikoding9/kartacms/*" # this repository's releases

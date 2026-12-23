@@ -201,7 +201,9 @@ export function createCatalogueService(db: Db): CatalogueService {
           coalesce((
             select json_agg(t order by t.count desc, lower(t.keyword))
             from (
-              select min(kw) as keyword, count(*)::int as count
+              -- The most common spelling; ties bytewise, so the database's
+              -- collation never decides.
+              select mode() within group (order by kw collate "C") as keyword, count(*)::int as count
               from items, unnest(items.keywords) kw
               group by lower(kw)
               order by count(*) desc, lower(kw)

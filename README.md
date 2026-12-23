@@ -42,7 +42,7 @@ You need Docker, Node 26 (the version in `.node-version`; fnm picks it up) with 
 ```sh
 cp .env.example .env              # then change the passwords
 cp .env.dev.example .env.dev      # the same passwords: addresses as the host sees them
-docker compose up -d              # compose.dev.yaml: dependencies, the dev worker, sample data
+docker compose up -d              # deploy/compose.dev.yaml: dependencies, the dev worker, sample data
 deploy/hatchet/create-token.sh    # once: writes HATCHET_CLIENT_TOKEN to .env
 docker compose up -d              # restarts the worker with its token
 pnpm install && uv sync
@@ -68,14 +68,16 @@ The Features suite tests every public collection that has items, so each must ho
 
 ### Production-like check
 
-`compose.yaml` runs the built images behind Caddy, as on one production machine. On your own machine, switch the `.env` settings below, then check the stack with the smoke test (CI does the same):
+`deploy/compose.yaml` runs the images behind Caddy, as on one production machine. On your own machine, build the images from your checkout, switch the `.env` settings below, then check the stack with the smoke test (CI does the same):
 
 ```sh
 docker compose stop karta-worker-dev   # never run the dev worker beside another worker
-# in .env: COMPOSE_FILE=compose.yaml, KARTA_PUBLIC_BIND_ADDRESS=127.0.0.1,
+docker compose -f deploy/compose.build.yaml build
+# in .env: COMPOSE_FILE=deploy/compose.yaml, KARTA_PUBLIC_BIND_ADDRESS=127.0.0.1,
+# KARTA_APP_IMAGE=kartacms/karta-app:local, KARTA_WORKER_IMAGE=kartacms/karta-worker:local,
 # KARTA_PUBLIC_APP_URL=http://app.localhost, KARTA_PUBLIC_STORAGE_URL=http://storage.localhost,
 # KARTA_STORAGE_CORS_ORIGINS=http://app.localhost
-docker compose up -d --build --wait
+docker compose up -d --wait
 (set -a; . ./.env; set +a; scripts/prod-smoke.sh http://app.localhost http://storage.localhost)
 ```
 
@@ -83,7 +85,9 @@ The admin panel is then at http://app.localhost.
 
 ## Deployment
 
-Compose presets at the root cover the common shapes: `compose.yaml` runs everything on one machine behind Caddy; `compose.full.yaml` runs Karta against PostgreSQL, S3 and Hatchet from a provider or other machines; `compose.utils.yaml`, `compose.hatchet.yaml` and `compose.worker.yaml` run the parts on their own. Combine them with `COMPOSE_FILE` in `.env`. [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md) describes the presets, the settings and the split setups, and [`docs/operations.md`](docs/operations.md) backup, restore and upgrade.
+Each [release](https://github.com/mikoding9/kartacms/releases) publishes the `karta-app` and `karta-worker` images to GHCR and attaches a deploy bundle, `kartacms-deploy-X.Y.Z.tar.gz`: the Compose files, the files they mount, the backup scripts and an `.env.example` set to that version. Running Karta needs only Docker and the bundle, not this repository.
+
+The Compose presets in `deploy/` cover the common shapes: `deploy/compose.yaml` runs everything on one machine behind Caddy; `deploy/compose.full.yaml` runs Karta against PostgreSQL, S3 and Hatchet from a provider or other machines; `compose.utils.yaml`, `compose.hatchet.yaml`, `compose.storage.yaml`, `compose.worker.yaml` and `compose.app.yaml` run the parts on their own. Combine them with `COMPOSE_FILE` in `.env`. [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md) describes the presets, the settings and the split setups, and [`docs/operations.md`](docs/operations.md) backup, restore and upgrade.
 
 ## Licence
 

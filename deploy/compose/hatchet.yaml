@@ -1,7 +1,8 @@
 # Block: Hatchet Lite, which runs the worker's jobs (D-144). It keeps its data
 # in the hatchet database: the bundled PostgreSQL's by default, or
 # HATCHET_DATABASE_URL. With Hatchet Cloud, leave this block out.
-# Paths start from the repository root: include this file from a preset there.
+# Paths start from the repository root: presets in deploy/ include it with
+# project_directory: ..
 
 services:
   hatchet-lite:

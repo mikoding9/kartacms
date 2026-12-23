@@ -2,12 +2,13 @@
 # deploy/postgres/setup.sql creates kartaCMS's roles, the karta and hatchet
 # databases, PostGIS and the two schemas (D-047). scripts/db-setup.sh runs the
 # same file against a PostgreSQL someone else runs.
-# Paths start from the repository root: include this file from a preset there.
+# Paths start from the repository root: presets in deploy/ include it with
+# project_directory: ..
 
 services:
   postgres:
-    build: ./deploy/postgres
-    image: ${KARTA_POSTGRES_IMAGE:-kartacms/postgres-postgis:18-3.7}
+    # Multi-arch PostgreSQL + PostGIS (postgis/postgis is amd64 only), D-147.
+    image: ${KARTA_POSTGRES_IMAGE:-imresamu/postgis:18-3.6.1-alpine3.23@sha256:10a1b2f0af51c34166a8530e2fcb4b3335415f34ec95c8d3a3bb8e06031b2ae8}
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${KARTA_POSTGRES_SUPERUSER_PASSWORD}

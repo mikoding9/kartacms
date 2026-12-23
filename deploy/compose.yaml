@@ -2,26 +2,28 @@
 # Hatchet Lite, karta-app, karta-worker, and Caddy, which alone publishes
 # ports beyond 127.0.0.1 (80 and 443) and serves both public URLs.
 #
-# The parts are blocks in deploy/compose/; the other compose.*.yaml files are
-# presets for other shapes (development, Karta against managed PostgreSQL and
-# S3, worker machines). Combine them with COMPOSE_FILE in .env. See
-# docs/architecture/05-deployment.md.
+# The parts are blocks in deploy/compose/; the other deploy/compose.*.yaml
+# files are presets for other shapes (development, Karta against managed
+# PostgreSQL and S3, worker machines). Choose and combine them with
+# COMPOSE_FILE in .env, e.g. COMPOSE_FILE=deploy/compose.yaml. The images are
+# pulled (D-147); deploy/compose.build.yaml builds them from source instead.
+# See docs/architecture/05-deployment.md.
 
 name: kartacms
 
 include:
-  - path: deploy/compose/postgres.yaml
-    project_directory: .
-  - path: deploy/compose/storage.yaml
-    project_directory: .
-  - path: deploy/compose/hatchet.yaml
-    project_directory: .
-  - path: deploy/compose/worker.yaml
-    project_directory: .
-  - path: deploy/compose/app.yaml
-    project_directory: .
-  - path: deploy/compose/caddy.yaml
-    project_directory: .
+  - path: compose/postgres.yaml
+    project_directory: ..
+  - path: compose/storage.yaml
+    project_directory: ..
+  - path: compose/hatchet.yaml
+    project_directory: ..
+  - path: compose/worker.yaml
+    project_directory: ..
+  - path: compose/app.yaml
+    project_directory: ..
+  - path: compose/caddy.yaml
+    project_directory: ..
 
 # Start-up order inside this preset.
 services:

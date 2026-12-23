@@ -21,9 +21,11 @@ jobs:
           args: --offline --include-fragments --no-progress './**/*.md'
           fail: true
 
-  # D-144: every Compose preset, and the combinations the docs name, must parse.
+  # D-144, D-147: every Compose preset, and the combinations the docs name,
+  # must parse, in the repository and in the release's deploy bundle; every
+  # file they mount must exist; the bundle builds nothing.
   compose-presets:
-    name: Compose presets
+    name: Compose presets and the deploy bundle
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,19 +33,33 @@ jobs:
         run: python3 -I scripts/ci-env.py
       - name: docker compose config for each preset and combination
         run: |
-          for files in \
-            compose.yaml compose.dev.yaml compose.utils.yaml compose.hatchet.yaml \
-            compose.worker.yaml compose.full.yaml \
-            compose.full.yaml:compose.hatchet.yaml \
-            compose.full.yaml:compose.utils.yaml:compose.hatchet.yaml \
-            compose.utils.yaml:compose.hatchet.yaml \
-            compose.hatchet.yaml:deploy/compose/storage.yaml \
-            compose.worker.yaml:deploy/compose/app.yaml; do
-            echo "== $files: $(COMPOSE_FILE=$files docker compose config --services | sort | tr '\n' ' ')"
-            COMPOSE_FILE=$files docker compose config --quiet
-          done
+          check() {
+            echo "== $1: $(COMPOSE_FILE=$1 docker compose config --services | sort | tr '\n' ' ')"
+            COMPOSE_FILE=$1 docker compose config --format json \
+              | python3 -I "$GITHUB_WORKSPACE/scripts/ci-compose-check.py" "$2"
+          }
+          presets="deploy/compose.yaml deploy/compose.utils.yaml deploy/compose.hatchet.yaml
+            deploy/compose.storage.yaml deploy/compose.worker.yaml deploy/compose.app.yaml
+            deploy/compose.full.yaml
+            deploy/compose.full.yaml:deploy/compose.hatchet.yaml
+            deploy/compose.full.yaml:deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
+            deploy/compose.full.yaml:deploy/compose.utils.yaml:deploy/compose.hatchet.yaml
+            deploy/compose.utils.yaml:deploy/compose.hatchet.yaml
+            deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
+            deploy/compose.worker.yaml:deploy/compose.app.yaml"
+          for files in $presets deploy/compose.dev.yaml; do check "$files" repo; done
+          docker compose -f deploy/compose.build.yaml config --quiet
           # The dev preset never holds a second worker or the app.
-          test "$(COMPOSE_FILE=compose.dev.yaml docker compose config --services | grep -cx 'karta-worker\|karta-app\|caddy')" = 0
+          test "$(COMPOSE_FILE=deploy/compose.dev.yaml docker compose config --services | grep -cx 'karta-worker\|karta-app\|caddy')" = 0
+          # The deploy bundle, as a release makes it, unpacked away from the checkout.
+          scripts/deploy-bundle.sh 0.0.0-ci "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/bundle"
+          tar -xzf "$RUNNER_TEMP/kartacms-deploy-0.0.0-ci.tar.gz" -C "$RUNNER_TEMP/bundle"
+          cd "$RUNNER_TEMP/bundle/kartacms-0.0.0-ci"
+          python3 -I "$GITHUB_WORKSPACE/scripts/ci-env.py"
+          grep -qx 'COMPOSE_FILE=deploy/compose.yaml' .env
+          for files in $presets; do check "$files" bundle; done
+          docker compose config --images | grep -x 'ghcr.io/mikoding9/kartacms/karta-app:0.0.0-ci'
 
   typescript:
     name: TypeScript (lint, typecheck, test, build)
@@ -68,12 +84,12 @@ jobs:
       # The same PostgreSQL image and init script as the Compose setup.
       - name: Start PostgreSQL + PostGIS
         run: |
-          docker build -t karta-postgres deploy/postgres
+          image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
           docker run -d --name pg -p 127.0.0.1:5432:5432 \
             -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
             -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
-            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" -v "$PWD/deploy/postgres/setup.sql:/karta/setup.sql:ro" karta-postgres
+            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" -v "$PWD/deploy/postgres/setup.sql:/karta/setup.sql:ro" "$image"
           for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d karta && break; sleep 1; done
       - name: Migrate the database the init script prepared
         run: pnpm --filter @karta/server db:migrate
@@ -159,12 +175,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Start PostgreSQL + PostGIS
         run: |
-          docker build -t karta-postgres deploy/postgres
+          image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
           docker run -d --name pg -p 127.0.0.1:5432:5432 \
             -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
             -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
-            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" -v "$PWD/deploy/postgres/setup.sql:/karta/setup.sql:ro" karta-postgres
+            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" -v "$PWD/deploy/postgres/setup.sql:/karta/setup.sql:ro" "$image"
           for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d karta && break; sleep 1; done
       - run: pnpm --filter @karta/server db:migrate
       - name: User tables to publish (created by the database owner)
@@ -211,24 +227,35 @@ jobs:
             ogc-conformance-results/
             karta-app.log
 
+  # D-147: the stack runs from the release's deploy bundle, unpacked away from
+  # the repository, with karta-app and karta-worker built from this commit.
   prod-smoke:
-    name: Production stack smoke test (compose.yaml behind Caddy, then a split stack)
+    name: Production stack smoke test (the deploy bundle behind Caddy, then a split stack)
     runs-on: ubuntu-latest
     # The worker image builds GDAL tools from source.
     timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ${{ github.workspace }}/../bundle/kartacms-0.0.0-ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Write .env from .env.example with CI values
+      - name: Build karta-app and karta-worker from this commit
+        working-directory: ${{ github.workspace }}
+        run: docker compose -f deploy/compose.build.yaml build
+      - name: Make the deploy bundle, as a release does, and unpack it beside the checkout
+        working-directory: ${{ github.workspace }}
+        run: |
+          scripts/deploy-bundle.sh 0.0.0-ci "$RUNNER_TEMP"
+          mkdir ../bundle
+          tar -xzf "$RUNNER_TEMP/kartacms-deploy-0.0.0-ci.tar.gz" -C ../bundle
+      - name: Write .env from the bundle's .env.example, with CI values and this commit's images
         run: >-
-          python3 -I scripts/ci-env.py
-          COMPOSE_FILE=compose.yaml
-          KARTA_PUBLIC_APP_URL=http://app.localhost
-          KARTA_PUBLIC_STORAGE_URL=http://storage.localhost
+          python3 -I "$GITHUB_WORKSPACE/scripts/ci-env.py"
+          KARTA_APP_IMAGE=kartacms/karta-app:local
+          KARTA_WORKER_IMAGE=kartacms/karta-worker:local
           KARTA_PUBLIC_BIND_ADDRESS=127.0.0.1
-          KARTA_STORAGE_CORS_ORIGINS=http://app.localhost
           --export KARTA_ADMIN_EMAIL --export KARTA_ADMIN_PASSWORD --export KARTA_STORAGE_BUCKET
-      # Uploads need Hatchet and the worker (M2). compose.yaml alone: never
-      # together with the dev worker, so one worker pulls from the queue.
+      # Uploads need Hatchet and the worker (M2).
       - name: Start Hatchet Lite and create the worker's token
         run: |
           docker compose up -d --wait hatchet-lite
@@ -247,8 +274,8 @@ jobs:
           printf 'KARTA_SECRETS_KEY=%s\nKARTA_PROXY_ALLOW_PRIVATE=%s/32\n' "$key" "$gateway" >> .env
           printf 'KARTA_SMTP_URL=smtp://%s:2525\nKARTA_MAIL_FROM="Karta CI <karta@example.test>"\n' "$gateway" >> .env
           echo "SMOKE_REMOTE_HOST=$gateway" >> "$GITHUB_ENV"
-      - name: Build and start karta-app, the worker and Caddy (with PostgreSQL and RustFS)
-        run: docker compose up -d --build --wait karta-app karta-worker caddy
+      - name: Start karta-app, the worker and Caddy (with PostgreSQL and RustFS)
+        run: docker compose up -d --wait karta-app karta-worker caddy
       - name: karta-app runs as a non-root user
         run: |
           uid="$(docker compose exec -T karta-app id -u)"
@@ -264,7 +291,7 @@ jobs:
           GRANT SELECT ON public.ci_points TO karta_app;
           SQL
       - name: Smoke test through Caddy
-        run: scripts/prod-smoke.sh http://app.localhost http://storage.localhost
+        run: '"$GITHUB_WORKSPACE/scripts/prod-smoke.sh" http://app.localhost http://storage.localhost'
         env:
           SMOKE_TABLE: public.ci_points
           SMOKE_UPLOAD: both
@@ -273,9 +300,9 @@ jobs:
           SMOKE_SMTP_PORT: "2525"
           SMOKE_SMTP_BIND: 0.0.0.0
       # Backup round trip (D-131): a published layer and a public map survive a backup,
-      # the loss of every volume and of .env, and a restore.
+      # the loss of every volume and of .env, and a restore, with the bundle's scripts.
       - name: Make a published layer and a public map to back up
-        run: python3 -I scripts/smoke/backup-roundtrip.py prepare http://app.localhost "$RUNNER_TEMP/roundtrip.json"
+        run: python3 -I "$GITHUB_WORKSPACE/scripts/smoke/backup-roundtrip.py" prepare http://app.localhost "$RUNNER_TEMP/roundtrip.json"
       - name: Back up
         run: scripts/backup.sh --out "$RUNNER_TEMP/backups"
       - name: Lose everything (every volume, and .env)
@@ -287,23 +314,24 @@ jobs:
       - name: Start the restored stack
         run: docker compose up -d --wait karta-app karta-worker caddy
       - name: The published layer and the public map serve again
-        run: python3 -I scripts/smoke/backup-roundtrip.py verify http://app.localhost "$RUNNER_TEMP/roundtrip.json"
+        run: python3 -I "$GITHUB_WORKSPACE/scripts/smoke/backup-roundtrip.py" verify http://app.localhost "$RUNNER_TEMP/roundtrip.json"
       - name: Logs
         if: failure()
         run: docker compose logs --no-color karta-app karta-worker hatchet-lite caddy rustfs postgres
       # D-144: the same images split in two Compose projects, joined only by
       # addresses in the environment, as on two machines. karta-deps runs
-      # Hatchet Lite and RustFS from presets and blocks, and a plain PostgreSQL
-      # set up by scripts/db-setup.sh; kartacms (compose.full.yaml) reaches them
-      # through the host's published ports.
+      # Hatchet Lite and RustFS from presets, and a plain PostgreSQL set up by
+      # scripts/db-setup.sh; kartacms (compose.full.yaml) reaches them through
+      # the host's published ports.
       - name: Split stack, part 1 - the services, in their own project
         run: |
           docker compose down -v
           docker network create karta-split-db
           super="$(openssl rand -hex 24)"
           echo "::add-mask::$super"
+          image="$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)"
           docker run -d --name split-postgres --network karta-split-db -p 0.0.0.0:5432:5432 \
-            -e POSTGRES_PASSWORD="$super" kartacms/postgres-postgis:18-3.7
+            -e POSTGRES_PASSWORD="$super" "$image"
           for _ in $(seq 1 60); do docker exec split-postgres pg_isready -h 127.0.0.1 -U postgres && break; sleep 1; done
           sleep 3
           KARTA_DB_ADMIN_URL="postgresql://postgres:$super@host.docker.internal:5432/postgres" scripts/db-setup.sh
@@ -314,7 +342,7 @@ jobs:
           GRANT SELECT ON public.ci_points TO karta_app;
           SQL
           set -a && . ./.env && set +a
-          export COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=compose.hatchet.yaml:deploy/compose/storage.yaml
+          export COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml
           export KARTA_BIND_ADDRESS=0.0.0.0
           export HATCHET_DATABASE_URL="postgresql://hatchet:$HATCHET_DB_PASSWORD@host.docker.internal:5432/hatchet?sslmode=disable"
           docker compose up -d --wait hatchet-lite rustfs
@@ -323,7 +351,7 @@ jobs:
       - name: Split stack, part 2 - Karta (compose.full.yaml), joined by addresses only
         run: |
           set -a && . ./.env && set +a
-          export COMPOSE_FILE=compose.full.yaml
+          export COMPOSE_FILE=deploy/compose.full.yaml
           export KARTA_DATABASE_URL="postgresql://karta_app:$KARTA_APP_DB_PASSWORD@host.docker.internal:5432/karta"
           export KARTA_MIGRATION_DATABASE_URL="postgresql://karta_owner:$KARTA_OWNER_DB_PASSWORD@host.docker.internal:5432/karta"
           export KARTA_WORKER_DATABASE_URL="postgresql://karta_worker:$KARTA_WORKER_DB_PASSWORD@host.docker.internal:5432/karta"
@@ -335,7 +363,7 @@ jobs:
           docker compose config --services | sort | tr '\n' ' '
           docker compose up -d --wait
       - name: Split stack, part 3 - smoke test through Caddy
-        run: scripts/prod-smoke.sh http://app.localhost http://storage.localhost
+        run: '"$GITHUB_WORKSPACE/scripts/prod-smoke.sh" http://app.localhost http://storage.localhost'
         env:
           SMOKE_TABLE: public.ci_points
           SMOKE_UPLOAD: single
@@ -343,15 +371,15 @@ jobs:
       - name: Split stack logs
         if: failure()
         run: |
-          COMPOSE_FILE=compose.full.yaml docker compose logs --no-color karta-app karta-worker caddy || true
-          COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=compose.hatchet.yaml:deploy/compose/storage.yaml docker compose logs --no-color || true
+          COMPOSE_FILE=deploy/compose.full.yaml docker compose logs --no-color karta-app karta-worker caddy || true
+          COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml docker compose logs --no-color || true
           docker logs split-postgres || true
       - name: Stop and remove the stack
         if: always()
         run: |
           docker compose down -v || true
-          COMPOSE_FILE=compose.full.yaml docker compose down -v || true
-          COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=compose.hatchet.yaml:deploy/compose/storage.yaml docker compose down -v || true
+          COMPOSE_FILE=deploy/compose.full.yaml docker compose down -v || true
+          COMPOSE_PROJECT_NAME=karta-deps COMPOSE_FILE=deploy/compose.hatchet.yaml:deploy/compose.storage.yaml docker compose down -v || true
           docker rm -f split-postgres || true
 
   # D-056: the storage clients must pass against RustFS before kartaCMS relies
@@ -404,7 +432,7 @@ jobs:
 
   # M2: vector ingest needs GDAL, PostgreSQL and RustFS, so its tests run inside
   # the worker's dev image against the Compose dependencies (no Hatchet: the
-  # tests call the tasks directly). compose.dev.yaml, the default in .env.example.
+  # tests call the tasks directly). deploy/compose.dev.yaml, the default in .env.example.
   worker-ingest:
     name: Worker ingest tests (GDAL, inside the worker image)
     runs-on: ubuntu-latest

@@ -161,9 +161,10 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       layer: { kind: "vector", geometryType: "Point", sourceType: "postgis_table" },
     });
     expect(new Date(all.items[0]?.updatedAt ?? "").toISOString()).toBe(all.items[0]?.updatedAt);
-    // Keywords across every listed item, counted once per item, case ignored.
+    // Keywords across every listed item, counted once per item, case ignored,
+    // in their most common spelling.
     expect(all.keywords).toEqual([
-      { keyword: "nature", count: 3 },
+      { keyword: "Nature", count: 3 },
       { keyword: "Leisure", count: 1 },
       { keyword: "Planning", count: 1 },
       { keyword: "Town", count: 1 },

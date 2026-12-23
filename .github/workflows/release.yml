@@ -1,9 +1,9 @@
 name: Release
 
-# For a version tag (vX.Y.Z): publishes the karta-app, karta-worker and
-# PostgreSQL images to GHCR, each built natively on amd64 and arm64 and joined
-# into one multi-arch tag, then creates the GitHub Release from the tag's
-# CHANGELOG section. Run it by hand to publish a tag pushed before this
+# For a version tag (vX.Y.Z): publishes the karta-app and karta-worker images
+# to GHCR, each built natively on amd64 and arm64 and joined into one
+# multi-arch tag, then creates the GitHub Release from the tag's CHANGELOG
+# section, with the deploy bundle attached (D-147). Run it by hand to publish a tag pushed before this
 # workflow existed, or to repeat a failed run.
 on:
   push:
@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        image: [karta-app, karta-worker, postgres-postgis]
+        image: [karta-app, karta-worker]
         arch: [amd64, arm64]
         include:
           - image: karta-app
@@ -73,12 +73,6 @@ jobs:
             target: prod
             description: kartaCMS worker (GDAL, tippecanoe, spreet, build_pbf_glyphs)
             licenses: AGPL-3.0-only
-          - image: postgres-postgis
-            context: deploy/postgres
-            file: deploy/postgres/Dockerfile
-            target: ""
-            description: PostgreSQL with PostGIS, multi-arch, for kartaCMS
-            licenses: PostgreSQL AND GPL-2.0-or-later
           - arch: amd64
             runner: ubuntu-24.04
           - arch: arm64
@@ -150,9 +144,6 @@ jobs:
           - image: karta-worker
             description: kartaCMS worker (GDAL, tippecanoe, spreet, build_pbf_glyphs)
             licenses: AGPL-3.0-only
-          - image: postgres-postgis
-            description: PostgreSQL with PostGIS, multi-arch, for kartaCMS
-            licenses: PostgreSQL AND GPL-2.0-or-later
     env:
       IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
     steps:
@@ -223,21 +214,27 @@ jobs:
             echo "For linux/amd64 and linux/arm64:"
             echo
             echo '```'
-            for i in karta-app karta-worker postgres-postgis; do echo "$IMAGE_PREFIX/$i:$version"; done
+            for i in karta-app karta-worker; do echo "$IMAGE_PREFIX/$i:$version"; done
             echo '```'
             echo
-            echo "To run them with Compose instead of building, see [Published images](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/architecture/05-deployment.md#published-images)."
+            echo "### Deploy bundle"
+            echo
+            echo "\`kartacms-deploy-$version.tar.gz\` runs this version from the images above without the source: the Compose presets, the files they mount, the backup and setup scripts, and an \`.env.example\` set to this version. Unpack it, follow its README, or see [Published images](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/architecture/05-deployment.md#published-images)."
           } >> notes.md
           cat notes.md
+      - name: Make the deploy bundle
+        run: scripts/deploy-bundle.sh "${TAG#v}" dist
       - name: Create or update the release
         run: |
           version="${TAG#v}"
+          bundle="dist/kartacms-deploy-$version.tar.gz"
           prerelease=()
           [[ "$TAG" == *-* ]] && prerelease=(--prerelease)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "kartaCMS $version" --notes-file notes.md "${prerelease[@]}"
+            gh release upload "$TAG" "$bundle" --clobber
           else
-            gh release create "$TAG" --verify-tag --title "kartaCMS $version" --notes-file notes.md "${prerelease[@]}"
+            gh release create "$TAG" --verify-tag --title "kartaCMS $version" --notes-file notes.md "${prerelease[@]}" "$bundle"
           fi
         env:
           GH_TOKEN: ${{ github.token }}

@@ -55,9 +55,10 @@ done
 data_schema="${KARTA_DATA_SCHEMA:-karta_data}"
 [[ "$data_schema" =~ ^[a-z_][a-z0-9_]*$ ]] || die "KARTA_DATA_SCHEMA must be a plain lower-case name"
 
-# The same PostgreSQL image the bundled database is built from.
-image="$(sed -n 's/^ARG POSTGRES_IMAGE=//p' deploy/postgres/Dockerfile)"
-[[ -n "$image" ]] || die "no POSTGRES_IMAGE in deploy/postgres/Dockerfile"
+# psql from the bundled database's image (KARTA_POSTGRES_IMAGE, or the
+# postgres block's default).
+image="${KARTA_POSTGRES_IMAGE:-$(sed -n 's/^ *image: ${KARTA_POSTGRES_IMAGE:-\(.*\)}$/\1/p' deploy/compose/postgres.yaml)}"
+[[ -n "$image" ]] || die "no PostgreSQL image in deploy/compose/postgres.yaml"
 
 # psql variables on stdin, ahead of the setup, never on a command line.
 # Inside single quotes psql reads \' as a quote and \\ as a backslash.

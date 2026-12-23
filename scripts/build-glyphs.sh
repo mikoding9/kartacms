@@ -27,7 +27,7 @@ mkdir -p "$cache" "$out"
 
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   echo "building $image"
-  (cd "$root" && docker compose -f compose.dev.yaml build karta-worker-dev)
+  (cd "$root" && docker compose -f deploy/compose.dev.yaml build karta-worker-dev)
 fi
 
 # As the calling user, so the files on the host belong to them.
