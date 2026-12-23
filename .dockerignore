@@ -14,6 +14,9 @@
 .env
 .env.*
 docs
+# The public website (D-184) is not part of any image.
+apps/site
+**/.astro
 graphify-out
 # Built locally by scripts/build-glyphs.sh; the image builds its own (D-064).
 apps/karta-app/server/glyphs

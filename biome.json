@@ -13,7 +13,10 @@
       "!apps/karta-app/server/openapi",
       "!**/dist",
       "!pnpm-lock.yaml",
-      "!**/*.md"
+      "!**/*.md",
+      "!apps/site/plan",
+      "!apps/site/src/assets",
+      "!apps/site/**/*.astro"
     ]
   },
   "formatter": {

@@ -1,0 +1,44 @@
+---
+interface Props {
+  href: string;
+  variant?: "primary" | "secondary";
+  size?: "regular" | "small";
+}
+const { href, variant = "primary", size = "regular" } = Astro.props;
+---
+
+<a href={href} class:list={["button", variant, size]}><slot /></a>
+
+<style>
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 8px 22px;
+    border: 1px solid transparent;
+    border-radius: var(--karta-radius-small);
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+  }
+  .small {
+    min-height: 40px;
+    padding: 6px 16px;
+  }
+  .primary {
+    background: var(--karta-color-primary);
+    color: var(--karta-color-on-primary);
+  }
+  .primary:hover {
+    background: var(--karta-color-primary-hover);
+  }
+  .secondary {
+    border-color: var(--karta-color-input-border);
+    color: var(--karta-color-text);
+  }
+  .secondary:hover {
+    border-color: var(--karta-color-text-secondary);
+  }
+</style>

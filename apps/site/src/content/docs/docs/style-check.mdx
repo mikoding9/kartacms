@@ -1,0 +1,55 @@
+---
+title: Style check
+description: Every text element in the brand's colours, for checking the theme.
+draft: true
+---
+
+import { Card, CardGrid, LinkButton, LinkCard } from "@astrojs/starlight/components";
+
+This page is a draft. It shows in `pnpm dev` and is left out of the built site. A [link in running text](/docs/) is underlined.
+
+## Second-level heading
+
+### Third-level heading
+
+Body text is Inter. Headings are Plus Jakarta Sans. **Bold text**, *italic text* and `inline code`.
+
+1. First item
+2. Second item
+
+| Column | Another column |
+|---|---|
+| A cell | `code in a cell` |
+
+```sql title="example.sql"
+-- Sample code, only to check the colours
+select id, name from places where id = 1;
+```
+
+```sh
+echo "a terminal block"
+```
+
+:::note
+A note with a [link](/docs/).
+:::
+
+:::tip
+A tip.
+:::
+
+:::caution
+A caution.
+:::
+
+:::danger
+A danger notice.
+:::
+
+<LinkButton href="/docs/">Primary button</LinkButton>
+<LinkButton href="/docs/" variant="secondary">Secondary button</LinkButton>
+
+<CardGrid>
+  <Card title="A card">Text in a card.</Card>
+  <LinkCard title="A link card" href="/docs/" description="Text in a link card." />
+</CardGrid>

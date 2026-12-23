@@ -1,0 +1,161 @@
+/*
+ * Maps the Karta theme to Starlight's variables, then sets the few brand rules
+ * that Starlight has no variable for. These rules are outside any cascade layer,
+ * so they win over Starlight's own layered styles.
+ *
+ * Starlight's gray scale runs from strongest text (white, gray-1) to the page
+ * background (black), in both themes. The Karta variables already change with
+ * the theme, so one mapping serves both.
+ */
+:root,
+:root[data-theme="light"],
+:root[data-theme="dark"] {
+  --sl-font: var(--karta-font-body);
+
+  --sl-color-white: var(--karta-color-text);
+  --sl-color-gray-1: var(--karta-color-text);
+  --sl-color-gray-2: var(--karta-color-text);
+  --sl-color-gray-3: var(--karta-color-text-secondary);
+  --sl-color-gray-4: var(--karta-color-text-muted);
+  --sl-color-gray-5: var(--karta-color-border);
+  --sl-color-gray-6: var(--karta-color-sidebar);
+  --sl-color-gray-7: var(--karta-color-sidebar);
+  --sl-color-black: var(--karta-color-background);
+
+  --sl-color-accent-low: var(--karta-color-primary-tint);
+  --sl-color-accent: var(--karta-color-primary);
+  --sl-color-accent-high: var(--karta-color-link);
+
+  --sl-color-text: var(--karta-color-text);
+  --sl-color-text-accent: var(--karta-color-link);
+  --sl-color-text-invert: var(--karta-color-on-primary);
+  --sl-color-bg: var(--karta-color-background);
+  --sl-color-bg-nav: var(--karta-color-background);
+  --sl-color-bg-sidebar: var(--karta-color-sidebar);
+  --sl-color-bg-inline-code: var(--karta-sand);
+  --sl-color-bg-accent: var(--karta-color-primary);
+  --sl-color-hairline-light: var(--karta-color-border);
+  --sl-color-hairline: var(--karta-color-border);
+  --sl-color-hairline-shade: var(--karta-color-border);
+  --sl-color-backdrop-overlay: rgb(23 18 14 / 0.66);
+
+  /* Notes use the brand green and tips the brand brown, not Starlight's blue and
+     purple. Cautions and dangers use the admin panel's amber and red. */
+  --sl-color-blue-low: var(--karta-color-primary-tint);
+  --sl-color-blue: var(--karta-color-primary);
+  --sl-color-blue-high: var(--karta-color-link);
+  --sl-color-purple-low: var(--karta-sand);
+  --sl-color-purple: var(--karta-clay);
+  --sl-color-purple-high: var(--karta-clay);
+  --sl-color-orange-low: #fffbeb;
+  --sl-color-orange: #d97706;
+  --sl-color-orange-high: #92400e;
+  --sl-color-red-low: #fef2f2;
+  --sl-color-red: #dc2626;
+  --sl-color-red-high: #b91c1c;
+
+  --sl-line-height: 1.65;
+  --sl-line-height-headings: var(--karta-leading-heading);
+  --sl-text-h1: 2.25rem;
+  --sl-text-h2: 1.625rem;
+  --sl-text-h3: 1.3125rem;
+  --sl-text-h4: 1.125rem;
+}
+
+@media screen {
+  :root[data-theme="dark"] {
+    --sl-color-bg-inline-code: var(--karta-color-surface);
+    --sl-color-purple-low: var(--karta-color-surface);
+    --sl-color-purple: var(--karta-ochre);
+    --sl-color-purple-high: var(--karta-wheat);
+    --sl-color-orange-low: #2a2010;
+    --sl-color-orange: #fcd34d;
+    --sl-color-orange-high: #fde68a;
+    --sl-color-red-low: #2a1518;
+    --sl-color-red: #f05252;
+    --sl-color-red-high: #fca5a5;
+  }
+}
+
+/* Headings */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--karta-font-heading);
+  letter-spacing: var(--karta-tracking-heading);
+}
+
+:is(h1, .sl-markdown-content :is(h1, h2, h3, h4)):not(:where(.not-content *)) {
+  font-weight: 700;
+}
+
+/* Keyboard focus */
+:focus-visible {
+  outline: 2px solid var(--karta-color-link);
+  outline-offset: 2px;
+}
+
+/* Links in running text: Moss is too close to Ink to mark a link by colour alone. */
+.sl-markdown-content a:not(.sl-link-button, .sl-link-card a, :where(.not-content *)) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.sl-markdown-content a:hover:not(.sl-link-button, .sl-link-card a, :where(.not-content *)) {
+  color: var(--karta-color-link-hover);
+}
+
+/* The active page in the sidebar: a bar, as in the admin panel. */
+nav.sidebar a[aria-current="page"],
+nav.sidebar a[aria-current="page"]:is(:hover, :focus) {
+  color: var(--karta-color-text);
+  background-color: transparent;
+  border-radius: 0;
+  box-shadow: inset 3px 0 0 var(--karta-color-nav-active);
+}
+
+/* Corner radii: 16 px for cards, 10 to 12 px inside them. */
+.starlight-aside,
+.pagination-links a,
+.sl-link-card,
+.card {
+  border-radius: var(--karta-radius-card);
+}
+
+.sl-link-button,
+button[data-open-modal] {
+  border-radius: var(--karta-radius-small);
+}
+
+.sl-markdown-content :not(pre) > code:not(:where(.not-content *)) {
+  border-radius: 6px;
+}
+
+.sl-markdown-content .sl-link-button.primary {
+  color: var(--karta-color-on-primary);
+  background-color: var(--karta-color-primary);
+  border-color: var(--karta-color-primary);
+}
+
+.sl-markdown-content .sl-link-button.primary:hover {
+  background-color: var(--karta-color-primary-hover);
+  border-color: var(--karta-color-primary-hover);
+}
+
+/* Raised surfaces and control borders */
+.pagination-links a,
+.sl-link-card,
+.card {
+  background-color: var(--karta-color-surface);
+}
+
+@media (min-width: 50rem) {
+  button[data-open-modal] {
+    background-color: var(--karta-color-surface);
+    border-color: var(--karta-color-input-border);
+  }
+}

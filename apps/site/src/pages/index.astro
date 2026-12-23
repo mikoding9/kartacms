@@ -1,0 +1,518 @@
+---
+import heroTiles from "../assets/hero-tiles.svg?url";
+import ButtonLink from "../components/ButtonLink.astro";
+import Site from "../layouts/Site.astro";
+import { links, VERSION } from "../links";
+
+const steps = [
+  {
+    title: "Bring your data",
+    text: "Register an existing PostGIS table without changing it, or upload GeoPackage, GeoJSON, FlatGeobuf, Shapefile, CSV, KML or a raster.",
+  },
+  {
+    title: "Style it",
+    text: "Edit MapLibre styles in the browser, with your own icons and fonts.",
+  },
+  { title: "Make a map", text: "Put layers in order over a basemap." },
+  {
+    title: "Share it",
+    text: "Send a link, embed the viewer, or connect other software through standard APIs.",
+  },
+];
+
+const modes = [
+  {
+    title: "Live",
+    text: "Tiles are made from PostGIS on each request.",
+    goodFor: "Data that changes often",
+  },
+  {
+    title: "Cached",
+    text: "Tiles are kept after first use and rebuilt when the data changes.",
+    goodFor: "Data that changes sometimes",
+  },
+  {
+    title: "Published",
+    text: "One PMTiles file, served from object storage.",
+    goodFor: "Data that rarely changes, and heavy traffic",
+  },
+];
+
+const standards = [
+  "OGC API – Tiles and OGC API – Features, checked against the official OGC test suites",
+  "MapLibre styles, sprites and glyphs",
+  "TileJSON, PMTiles and Cloud Optimized GeoTIFF",
+];
+
+const features = [
+  {
+    title: "Access control",
+    text: "Users, roles, layer permissions, and row rules that limit which features a role can see.",
+  },
+  {
+    title: "API keys",
+    text: "For scripts and websites, exchanged for short-lived tile tokens.",
+  },
+  {
+    title: "Rasters",
+    text: "Imagery and elevation become Cloud Optimized GeoTIFFs, with colour relief and hillshade.",
+  },
+  {
+    title: "Remote layers",
+    text: "Add XYZ, WMS, vector tile and PMTiles sources, directly or through a guarded proxy.",
+  },
+  {
+    title: "Feature editing",
+    text: "Change attributes and draw features on uploaded data, with an edit history.",
+  },
+  { title: "Exports", text: "GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf and KML." },
+  {
+    title: "Public catalogue",
+    text: "An optional page where visitors search your public maps and layers.",
+  },
+  { title: "Single sign-on", text: "Sign in with one OpenID Connect provider." },
+];
+---
+
+<Site
+  title="kartaCMS: an open-source CMS for publishing spatial data"
+  description="kartaCMS turns PostGIS tables and uploaded files into styled maps, vector tiles and standard OGC APIs. Open source, self-hosted."
+>
+  <section class="hero wrap">
+    <h1>Publish your spatial data.</h1>
+    <p class="lead">
+      Karta is an open-source content management system for spatial data. Register a PostGIS table or
+      upload a file, style it in the browser, put it on a map, and share it through standard APIs.
+    </p>
+    <div class="actions">
+      <ButtonLink href={links.quickStart}>Get started</ButtonLink>
+      <ButtonLink href={links.github} variant="secondary">View on GitHub</ButtonLink>
+    </div>
+    <p class="small">
+      Version {VERSION}. Open source under AGPL-3.0. Runs on your own server.
+    </p>
+    {/* Replace with a screenshot of the map editor, taken from a running instance. */}
+    <div class="shot">
+      <img src={heroTiles} alt="" width="1083" height="411" />
+      <p>Placeholder. A screenshot of the map editor goes here.</p>
+    </div>
+  </section>
+
+  <section class="wrap how">
+    <h2>How it works</h2>
+    <ol class="steps">
+      {
+        steps.map((step, i) => (
+          <li>
+            <span class="number" aria-hidden="true">
+              {i + 1}
+            </span>
+            <h3>{step.title}</h3>
+            <p>{step.text}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </section>
+
+  <section class="band sand">
+    <div class="wrap">
+      <h2>Three ways to serve a layer</h2>
+      <p class="intro">
+        Choose per layer how its tiles are made. A new vector layer starts live, and you can switch
+        later. Raster layers are always published.
+      </p>
+      <div class="modes">
+        {
+          modes.map((mode) => (
+            <div class="card">
+              <h3>{mode.title}</h3>
+              <p>{mode.text}</p>
+              <dl>
+                <dt>Good for</dt>
+                <dd>{mode.goodFor}</dd>
+              </dl>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="band white">
+    <div class="wrap halves">
+      <div>
+        <h2>Built on open standards</h2>
+        <p class="intro">What you publish with Karta can be read by software you already use.</p>
+      </div>
+      <ul class="standards">
+        {standards.map((standard) => <li>{standard}</li>)}
+      </ul>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <h2>What else is included</h2>
+      <div class="features">
+        {
+          features.map((feature) => (
+            <div class="card">
+              <h3>{feature.title}</h3>
+              <p>{feature.text}</p>
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="band run">
+    <div class="wrap halves">
+      <div>
+        <h2>Run it yourself</h2>
+        <p class="intro">
+          Karta runs as two containers, <code>karta-app</code> and <code>karta-worker</code>, next to
+          PostgreSQL with PostGIS, an S3-compatible object store and Hatchet. One Docker Compose file
+          starts all of it.
+        </p>
+        <div class="actions">
+          <ButtonLink href={links.quickStart}>Read the quick start</ButtonLink>
+        </div>
+      </div>
+      {/* The first commands of the quick start go here, once that page is written and tested. */}
+      <p class="terminal">
+        Placeholder. The first commands go here once the quick start is written and tested.
+      </p>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap stands">
+      <div>
+        <h2>Where the project stands</h2>
+        <ul class="links">
+          <li><a href={links.roadmap}>Roadmap</a></li>
+          <li><a href={links.limitations}>Known limitations</a></li>
+          <li><a href={links.changelog}>Changelog</a></li>
+        </ul>
+      </div>
+      <ul class="facts">
+        <li>Karta is at version {VERSION}. The features planned for version 1 are built.</li>
+        <li>The API can still change before 1.0.0.</li>
+        <li>
+          Not included: serving WMS and WMTS, server-rendered map images, and tile grids other than
+          Web Mercator.
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band sand">
+    <div class="wrap open">
+      <h2>Open source</h2>
+      <p class="intro">
+        The server is licensed under AGPL-3.0, and the JSON Schemas under MIT. The core will stay
+        under an OSI-approved licence.
+      </p>
+      <div class="actions">
+        <ButtonLink href={links.github}>View on GitHub</ButtonLink>
+        <ButtonLink href={links.contributing} variant="secondary">
+          Read the contributing guide
+        </ButtonLink>
+      </div>
+    </div>
+  </section>
+</Site>
+
+<style>
+  h2 {
+    font-size: clamp(28px, 4vw, 36px);
+  }
+  h3 {
+    font-size: 20px;
+  }
+  ol,
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  /* Section backgrounds */
+  .band {
+    padding-block: clamp(56px, 8vw, 88px);
+  }
+  .sand {
+    background: var(--karta-color-sidebar);
+  }
+  .white {
+    background: var(--karta-color-surface);
+  }
+
+  .intro {
+    max-width: 720px;
+    margin-top: 12px;
+    color: var(--karta-color-text-secondary);
+    font-size: 18px;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 24px;
+  }
+  .halves {
+    display: grid;
+    gap: 32px 64px;
+    align-items: center;
+  }
+  .card {
+    border: 1px solid var(--karta-color-border);
+    border-radius: var(--karta-radius-card);
+    background: var(--karta-color-surface);
+  }
+
+  /* Hero */
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 24px;
+    padding-block: clamp(48px, 8vw, 88px) 72px;
+    text-align: center;
+  }
+  h1 {
+    font-size: clamp(40px, 7vw, 68px);
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+  }
+  .lead {
+    max-width: 760px;
+    color: var(--karta-color-text-secondary);
+    font-size: clamp(18px, 2vw, 20px);
+  }
+  .hero .actions {
+    justify-content: center;
+    margin-top: 8px;
+  }
+  .small {
+    color: var(--karta-color-text-secondary);
+    font-size: 14px;
+  }
+  .shot {
+    position: relative;
+    width: 100%;
+    margin-top: 32px;
+    padding: 24px 18px;
+    border: 1px solid var(--karta-color-border);
+    border-radius: var(--karta-radius-card);
+    background: var(--karta-color-sidebar);
+  }
+  .shot img {
+    width: 100%;
+    height: auto;
+    min-height: 220px;
+    object-fit: cover;
+    object-position: 0 0;
+  }
+  .shot p {
+    position: absolute;
+    bottom: 24px;
+    left: 24px;
+    max-width: calc(100% - 48px);
+    padding: 12px 16px;
+    border: 1px solid var(--karta-color-border);
+    border-radius: var(--karta-radius-small);
+    background: var(--karta-color-surface);
+    color: var(--karta-color-text-secondary);
+    font-size: 14px;
+    text-align: left;
+  }
+
+  /* How it works */
+  .how {
+    padding-block: 40px clamp(56px, 8vw, 88px);
+  }
+  .steps {
+    display: grid;
+    gap: 32px;
+    margin-top: 40px;
+  }
+  .steps h3 {
+    margin-top: 16px;
+  }
+  .steps p {
+    margin-top: 12px;
+    color: var(--karta-color-text-secondary);
+  }
+  .number {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    color: var(--karta-white);
+    font-family: var(--karta-font-heading);
+    font-size: 20px;
+    font-weight: 700;
+  }
+  li:nth-child(1) .number {
+    background: var(--karta-clay);
+  }
+  li:nth-child(2) .number {
+    background: var(--karta-ochre);
+    color: var(--karta-ink);
+  }
+  li:nth-child(3) .number {
+    background: var(--karta-sage);
+  }
+  li:nth-child(4) .number {
+    background: var(--karta-moss);
+  }
+
+  /* Three ways to serve a layer */
+  .modes {
+    display: grid;
+    gap: 24px;
+    margin-top: 40px;
+  }
+  .modes .card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 28px;
+  }
+  .modes h3 {
+    font-size: 22px;
+  }
+  /* Room for two lines, so the dividers line up across the cards. */
+  .modes .card p {
+    min-height: 3.1em;
+  }
+  .modes dl {
+    padding-top: 12px;
+    border-top: 1px solid var(--karta-color-border);
+  }
+  .modes dt {
+    color: var(--karta-color-text-secondary);
+    font-size: 14px;
+  }
+  .modes dd {
+    margin-top: 8px;
+    font-weight: 500;
+  }
+
+  /* Open standards */
+  .standards {
+    display: grid;
+    gap: 12px;
+  }
+  .standards li {
+    padding: 18px 20px;
+    border: 1px solid var(--karta-color-border);
+    border-radius: var(--karta-radius-inner);
+    background: var(--karta-color-background);
+  }
+
+  /* What else is included */
+  .features {
+    display: grid;
+    gap: 20px;
+    margin-top: 40px;
+  }
+  .features .card {
+    padding: 24px;
+  }
+  .features h3 {
+    font-size: 18px;
+  }
+  .features p {
+    margin-top: 8px;
+    color: var(--karta-color-text-secondary);
+    font-size: 15px;
+  }
+
+  /* Run it yourself: a dark band in both themes, so its colours are the dark theme's. */
+  .run {
+    --karta-color-primary: #a6b276;
+    --karta-color-primary-hover: #bac591;
+    --karta-color-on-primary: var(--karta-ink);
+    --karta-color-link: #b8c68a;
+    --karta-color-text: #f6f0e5;
+    --karta-color-text-secondary: #b3a38e;
+    background: #271f19;
+    color: var(--karta-color-text);
+  }
+  .terminal {
+    padding: 24px 28px;
+    border: 1px solid #3a2f26;
+    border-radius: var(--karta-radius-card);
+    background: #17120e;
+    color: var(--karta-color-text-secondary);
+    font-size: 15px;
+  }
+
+  /* Where the project stands */
+  .stands {
+    display: grid;
+    gap: 32px 64px;
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    margin-top: 16px;
+  }
+  .links a {
+    color: var(--karta-color-link);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .links a:hover {
+    color: var(--karta-color-link-hover);
+  }
+  .facts li {
+    padding-block: 16px;
+    border-top: 1px solid var(--karta-color-border);
+    font-size: 17px;
+  }
+
+  /* Open source */
+  .open {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .open .intro {
+    max-width: 640px;
+  }
+  .open .actions {
+    justify-content: center;
+  }
+
+  @media (min-width: 40rem) {
+    .steps,
+    .features {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 52rem) {
+    .modes {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .halves {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .stands {
+      grid-template-columns: 1fr 1.4fr;
+    }
+  }
+  @media (min-width: 64rem) {
+    .steps,
+    .features {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+</style>

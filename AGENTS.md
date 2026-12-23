@@ -11,6 +11,8 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
   - `karta-worker`: Python worker on a GDAL-based image, with tippecanoe, spreet and build_pbf_glyphs added.
 - **Three hard dependencies**: PostgreSQL + PostGIS, an S3-compatible object store (RustFS is the default), and Hatchet (Hatchet Lite by default).
 
+- **The public website** (D-184): `apps/site`, an Astro and Starlight site with the landing page and the user documentation. It is not part of the product or its images. Before working on it, read `apps/site/AGENTS.md`.
+
 ## Stack
 
 - **Database access and migrations**: Drizzle and drizzle-kit (D-039). Tile SQL is hand-written and runs through Drizzle's raw SQL. What drizzle-kit cannot generate (the unlogged tile cache, roles and grants, extensions) goes in hand-written SQL files in the same migration sequence.
@@ -28,7 +30,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 - **Commands** (from the repository root):
   - `pnpm install` and `uv sync`: install everything.
   - `pnpm dev`: the Hono and Vite dev servers on the host.
-  - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
+  - `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`. `pnpm build` leaves the website out; `pnpm site:dev` and `pnpm site:build` run it.
   - `uv run ruff check .`, `uv run ruff format --check .`, `uv run pytest`.
   - `pnpm --filter @karta/server db:generate`: create a migration after changing `src/db/schema.ts`; add `--custom --name=<name>` for a hand-written one (grants and anything drizzle-kit cannot express). See `apps/karta-app/server/migrations/README.md`.
   - `pnpm --filter @karta/server db:migrate`: apply migrations and the seed without starting the server (`karta-app` also does this at start).

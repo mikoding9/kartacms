@@ -1,7 +1,12 @@
 packages:
   - apps/karta-app/*
+  - apps/site
   - packages/schemas/typescript
 allowBuilds:
   esbuild: true
   protobufjs: false
   vue-demi: false
+overrides:
+  # Starlight 0.43 brings @astrojs/markdown-satteri 0.4, but MDX 8.2 needs 0.5.
+  # Remove this line once Starlight moves to 0.5.
+  "@astrojs/mdx": ~8.1.6

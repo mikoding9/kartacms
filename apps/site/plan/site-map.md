@@ -1,0 +1,87 @@
+# Site map
+
+Every page of the site, and where its content comes from. "Product repository" is this repository, at the same commit as the site.
+
+Three kinds of source:
+
+- **New:** written for this site, with facts checked against the product repository.
+- **Adapted:** an existing document rewritten for a user. The originals are written for contributors and coding agents, so they are never copied as they are.
+- **Generated:** built from a file, not written by hand.
+
+## Outside the documentation
+
+| Page | Address | Source |
+|---|---|---|
+| Landing page | `/` | New. See `landing-page.md` |
+| Not found | `/404` | New |
+
+## Documentation, under `/docs/`
+
+### Start here
+
+| Page | What the reader gets | Source |
+|---|---|---|
+| What is Karta | What it does, who it is for, what it does not do | New, from `README.md` and `docs/status.md` ("Out of scope for version 1") |
+| Quick start | Karta running on their own machine, signed in, in a few steps | Adapted from `README.md` ("Development" and "Production-like check") |
+| Your first map | Register a sample table, style it, put it on a map, share the link | New, following `docs/architecture/08-main-user-flow.md` |
+| Concepts | Layers, styles, maps, basemaps; live, cached and published layers; roles and permissions | New, from `docs/architecture/01-overview.md` and `06-data-model.md` |
+
+### Guides
+
+One task per page. Each starts with what the reader needs and ends with how to check that it worked.
+
+| Page | Source |
+|---|---|
+| Register a PostGIS table | `README.md`, `docs/status.md` (M1, M22a) |
+| Upload a file (vector formats, CSV, KML) | `docs/status.md` (M2, M17) |
+| Upload a raster | `docs/status.md` (M12) |
+| Replace a layer's data | `docs/status.md` (M16) |
+| Style a layer (editor, icons, fonts) | `docs/status.md` (M3) |
+| Build a map and choose a basemap | `docs/status.md` (M4) |
+| Share a map (public, private, with roles, embed) | `docs/status.md` (M5, M22b) |
+| Choose live, cached or published | `docs/architecture/04-tile-request-flow.md`, `docs/status.md` (M6, M7) |
+| Add a remote layer and use the proxy | `docs/status.md` (M10) |
+| Users, roles, permissions and row rules | `docs/status.md` (M8) |
+| API keys and tile tokens | `docs/status.md` (M5) |
+| Edit features | `docs/status.md` (M20) |
+| Export data | `docs/status.md` (M11) |
+| The public catalogue | `docs/status.md` (M19) |
+| Use Karta layers in MapLibre, QGIS and other clients | New. Test each client before writing about it |
+
+### Deploy and operate
+
+| Page | Source |
+|---|---|
+| Requirements | `docs/architecture/05-deployment.md`: PostgreSQL with PostGIS, S3-compatible storage, Hatchet |
+| Deploy on one machine with Docker Compose | Adapted from `docs/architecture/05-deployment.md` ("Option A") |
+| Settings reference (`KARTA_*` variables) | Generated or adapted from `.env.example` and `05-deployment.md`. Every variable, its default, and what it does |
+| Email | `05-deployment.md` (D-120) |
+| Single sign-on with OpenID Connect | `05-deployment.md` (D-137) |
+| Backup, restore and upgrade | Adapted from `docs/operations.md` |
+| Known limitations | Adapted from `docs/status.md` ("Known limitations and open items") |
+
+### Reference
+
+| Page | Source |
+|---|---|
+| Admin API | Generated from `apps/karta-app/server/openapi/admin.json` |
+| Public API | Generated from `apps/karta-app/server/openapi/pub.json` |
+| OGC API (Tiles, Features, Styles) | The third OpenAPI document, served by a running instance (the smoke test mentions three). Find how it is produced before writing this page |
+| Supported formats | `README.md`, `docs/status.md`: upload, export and raster formats in one table |
+
+### Project
+
+| Page | Source |
+|---|---|
+| Roadmap | Adapted from `docs/roadmap.md`: what is built, what comes after version 1, what is not planned |
+| Changelog | Generated from `CHANGELOG.md` |
+| Contributing | Short page linking to `CONTRIBUTING.md` and `CLA.md` in the product repository |
+| Security | Short page linking to `SECURITY.md` |
+| Architecture | Short overview, linking to `docs/architecture/` and the decision log in the product repository. Do not reproduce them |
+| Licence and brand | AGPL-3.0 for the server, MIT for SDKs and schemas, the logo and names are not under either (`docs/brand/README.md`) |
+
+## Open points for the owner
+
+- How the API reference is rendered. A community Starlight plugin for OpenAPI documents may fit; check that it exists, is maintained and handles these files before proposing it.
+- Whether the changelog and roadmap are copied at build time from the product repository or kept by hand.
+- Which GIS clients to cover in "Use Karta layers in…".

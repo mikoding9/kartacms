@@ -1737,3 +1737,14 @@ Reason: Karta shows text and styles that many people write to readers who are si
 - Each replica reports itself. The worker is seen through its jobs.
 
 Reason: people who run Karta for others need to see trouble before their readers do.
+
+## The public website
+
+<a id="d-184"></a>
+**D-184. The public website lives in this repository, at `apps/site`.**
+- It holds the landing page and the user documentation, built with Astro and Starlight as a static site. It is a package of the pnpm workspace, and not part of the `karta-app` or `karta-worker` images or of a release.
+- The domain is `kartacms.com` and the host is Cloudflare. Pages or a Worker with static assets is still open. A demo at `demo.kartacms.com` is planned after 0.5.0.
+- The site states facts as they are at its own commit, and reads the version it shows from the root `package.json`. It uses `docs/brand/` in place, without a copy.
+- CI builds the site only when its files, or files its build reads, change. A pull request that changes only `apps/site` does not run the product's test suites.
+
+Reason: a change to the product and to its documentation can go in one pull request, and the site cannot fall behind a copy of the brand or of a version number.

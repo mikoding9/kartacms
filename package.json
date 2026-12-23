@@ -9,7 +9,9 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @karta/server --filter @karta/web dev",
-    "build": "pnpm -r build",
+    "build": "pnpm -r --filter '!@karta/site' build",
+    "site:dev": "pnpm --filter @karta/site dev",
+    "site:build": "pnpm --filter @karta/site build",
     "lint": "biome ci .",
     "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck",

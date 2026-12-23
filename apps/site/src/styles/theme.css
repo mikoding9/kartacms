@@ -1,0 +1,41 @@
+/*
+ * The Karta theme for the whole site: the landing page and the documentation.
+ *
+ * docs/brand/tokens/tokens.css has the palette and the light values. It puts its dark
+ * values under `.dark`, but Starlight marks the theme with data-theme on <html>,
+ * so they are repeated here under that selector. Values that the tokens file does
+ * not have come from apps/karta-app/web/src/brand/theme.css.
+ *
+ * Dark applies to screens only, so a page printed from the dark theme is light.
+ */
+:root {
+  --karta-font-heading: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif;
+  --karta-font-body: "Inter Variable", "Inter", system-ui, sans-serif;
+
+  --karta-color-primary-hover: #323b21;
+  --karta-color-primary-tint: #e4e9d2;
+  --karta-color-link-hover: #323b21;
+  --karta-color-text-muted: #6e5a48;
+  --karta-color-sidebar: var(--karta-sand);
+  --karta-color-input-border: #cdbea6;
+}
+
+@media screen {
+  :root[data-theme="dark"] {
+    --karta-color-primary: #a6b276;
+    --karta-color-primary-hover: #bac591;
+    --karta-color-primary-tint: #2e3720;
+    --karta-color-on-primary: var(--karta-ink);
+    --karta-color-link: #b8c68a;
+    --karta-color-link-hover: #cfd9aa;
+    --karta-color-nav-active: var(--karta-ochre);
+    --karta-color-text: #f6f0e5;
+    --karta-color-text-secondary: #b3a38e;
+    --karta-color-text-muted: #958571;
+    --karta-color-background: #17120e;
+    --karta-color-sidebar: #1e1813;
+    --karta-color-surface: #271f19;
+    --karta-color-border: #3a2f26;
+    --karta-color-input-border: #54463a;
+  }
+}

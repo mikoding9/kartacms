@@ -31,6 +31,7 @@ It runs as two containers of its own, `karta-app` (Hono server and the React adm
 - Status and known limitations: [`docs/status.md`](docs/status.md)
 - Changes per release: [`CHANGELOG.md`](CHANGELOG.md)
 - The API: `/docs/api` on a running instance, or the OpenAPI documents in [`apps/karta-app/server/openapi/`](apps/karta-app/server/openapi/)
+- The public website and user documentation (Astro, not deployed yet): [`apps/site/`](apps/site/README.md)
 - Instructions for coding agents: [`AGENTS.md`](AGENTS.md)
 
 ## Contributing and security
