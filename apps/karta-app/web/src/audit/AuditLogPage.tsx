@@ -1,6 +1,269 @@
-import { PageHeader } from "../ui/index.tsx";
+/**
+ * The audit log (/access/audit, admins, D-145): every change made through the
+ * admin API, newest first, searched, filtered, sorted and paged on the server
+ * (D-143). Each row says who did what to which item; the route and the request
+ * details are there for when the summary is not enough.
+ */
+import { Popover } from "@base-ui/react/popover";
+import type { ColumnDef } from "@tanstack/react-table";
+import useSWR from "swr";
+import { Link } from "wouter";
+import { formatDateTime } from "../activity/shared.tsx";
+import type { ApiError } from "../api/client.ts";
+import { relativeTime } from "../notifications/format.ts";
+import {
+  Alert,
+  Badge,
+  DataTable,
+  EmptyState,
+  PageHeader,
+  type TableFilter,
+  Tooltip,
+  useTableView,
+} from "../ui/index.tsx";
 
-/** The audit log (D-145), for admins. */
+/** One row of GET /api/audit. */
+export interface AuditEvent {
+  id: string;
+  at: string;
+  /** Null for the system; `id` null once the user is deleted, `label` kept. */
+  actor: { id: string | null; label: string | null } | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  title: string | null;
+  method: string;
+  route: string;
+  status: number;
+  details: unknown;
+}
+
+type Tone = "gray" | "blue" | "green" | "amber" | "red";
+
+const ACTIONS: Record<string, { label: string; tone: Tone }> = {
+  create: { label: "Created", tone: "green" },
+  update: { label: "Updated", tone: "blue" },
+  delete: { label: "Deleted", tone: "red" },
+  sign_in: { label: "Signed in", tone: "gray" },
+};
+
+const ENTITY_TYPES: Record<string, string> = {
+  layer: "Layer",
+  map: "Map",
+  style: "Style",
+  user: "User",
+  role: "Role",
+  api_key: "API key",
+  upload: "Upload",
+  export: "Export",
+  job: "Job",
+  basemap: "Basemap",
+  font: "Font",
+  sprite_set: "Icon set",
+  settings: "Settings",
+  permission: "Permission",
+};
+
+export const actionLabel = (action: string) => ACTIONS[action]?.label ?? action.replace(/_/g, " ");
+export const entityTypeLabel = (type: string) => ENTITY_TYPES[type] ?? type.replace(/_/g, " ");
+
+/** The page an item has, when it has one; never for a deletion, whose item is gone. */
+export function entityHref(
+  event: Pick<AuditEvent, "entityType" | "entityId" | "action">,
+): string | null {
+  if (event.action === "delete") return null;
+  const id = event.entityId ? encodeURIComponent(event.entityId) : null;
+  switch (event.entityType) {
+    case "layer":
+      return id && `/layers/${id}`;
+    case "map":
+      return id && `/maps/${id}`;
+    case "role":
+      return id && `/access/roles/${id}`;
+    case "job":
+      return id && `/jobs/${id}`;
+    case "upload":
+      return id && `/files/uploads/${id}`;
+    case "user":
+      return "/access/users";
+    case "api_key":
+      return "/access/api-keys";
+    case "basemap":
+      return "/assets/basemaps";
+    case "font":
+      return "/assets/fonts";
+    case "sprite_set":
+      return "/assets/icons";
+    case "settings":
+      return "/settings/catalogue";
+    case "export":
+      return "/files/exports";
+    default:
+      return null;
+  }
+}
+
+const COLUMNS: ColumnDef<AuditEvent>[] = [
+  {
+    id: "at",
+    header: "When",
+    accessorFn: (event) => event.at,
+    enableSorting: true,
+    enableHiding: false,
+    sortDescFirst: true,
+    meta: { className: "whitespace-nowrap text-neutral-600" },
+    cell: ({ row }) => (
+      <Tooltip label={formatDateTime(row.original.at)}>
+        <time dateTime={row.original.at} className="cursor-default">
+          {relativeTime(row.original.at)}
+        </time>
+      </Tooltip>
+    ),
+  },
+  {
+    id: "actor",
+    header: "Who",
+    cell: ({ row }) => {
+      const actor = row.original.actor;
+      if (!actor) return <span className="text-neutral-500">System</span>;
+      return <span>{actor.label ?? "Deleted user"}</span>;
+    },
+  },
+  {
+    id: "action",
+    header: "Action",
+    cell: ({ row }) => {
+      const known = ACTIONS[row.original.action];
+      return <Badge tone={known?.tone ?? "gray"}>{actionLabel(row.original.action)}</Badge>;
+    },
+  },
+  {
+    id: "what",
+    header: "What",
+    enableHiding: false,
+    cell: ({ row }) => <What event={row.original} />,
+  },
+  {
+    id: "route",
+    header: "Route",
+    meta: { className: "font-mono text-xs text-neutral-600" },
+    cell: ({ row }) => `${row.original.method} ${row.original.route}`,
+  },
+  {
+    id: "status",
+    header: "Status",
+    meta: { className: "tabular-nums text-neutral-600" },
+    cell: ({ row }) => row.original.status,
+  },
+  {
+    id: "details",
+    header: "Details",
+    cell: ({ row }) =>
+      row.original.details == null ? null : <DetailsButton event={row.original} />,
+  },
+];
+
+function What({ event }: { event: AuditEvent }) {
+  const name = event.title ?? event.entityId;
+  const href = entityHref(event);
+  return (
+    <span className="flex min-w-0 items-baseline gap-1.5">
+      <span className="shrink-0 text-xs text-neutral-500">{entityTypeLabel(event.entityType)}</span>
+      {name &&
+        (href ? (
+          <Link href={href} className="truncate font-medium text-link hover:underline">
+            {name}
+          </Link>
+        ) : (
+          <span className="truncate font-medium">{name}</span>
+        ))}
+    </span>
+  );
+}
+
+function DetailsButton({ event }: { event: AuditEvent }) {
+  const what = event.title ?? entityTypeLabel(event.entityType);
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        aria-label={`Details: ${actionLabel(event.action)} ${what}`}
+        className="rounded text-xs font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-primary-600"
+      >
+        Details
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="left" align="start" sideOffset={8} className="z-50">
+          <Popover.Popup className="max-h-96 w-96 max-w-[calc(100vw-1rem)] overflow-auto rounded-lg border border-neutral-200 bg-surface p-3 shadow-lg outline-none">
+            <Popover.Title className="mb-2 text-sm font-semibold text-neutral-900">
+              Request details
+            </Popover.Title>
+            <pre className="text-xs break-all whitespace-pre-wrap text-neutral-800">
+              {JSON.stringify(event.details, null, 2)}
+            </pre>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+const FILTERS: TableFilter<AuditEvent>[] = [
+  {
+    id: "action",
+    label: "Action",
+    options: Object.entries(ACTIONS).map(([value, { label }]) => ({ value, label })),
+  },
+  {
+    id: "entity_type",
+    label: "Item",
+    options: Object.entries(ENTITY_TYPES)
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+  },
+];
+
+/** The table's id, which keys its column choice in the browser. */
+const TABLE_ID = "audit";
+
+/** The route column is for when the summary is not enough: hidden until asked for. */
+const DEFAULT_HIDDEN = ["route"];
+
 export function AuditLogPage() {
-  return <PageHeader title="Audit log" />;
+  const table = useTableView({ sort: "-at", filters: ["action", "entity_type"] });
+  const { data, error } = useSWR<{ events: AuditEvent[]; total: number }, ApiError>(
+    `/api/audit?${table.query()}`,
+    { keepPreviousData: true },
+  );
+
+  return (
+    <div>
+      <PageHeader
+        title="Audit log"
+        description="Every change made in the admin panel or through the admin API: who, what and when."
+      />
+      {error && !data ? (
+        <Alert title="The audit log could not be loaded">{error.message}</Alert>
+      ) : (
+        <DataTable
+          id={TABLE_ID}
+          label="Audit log"
+          defaultHidden={DEFAULT_HIDDEN}
+          mode="server"
+          table={table}
+          columns={COLUMNS}
+          rows={data?.events}
+          total={data?.total}
+          getRowId={(event) => event.id}
+          filters={FILTERS}
+          searchPlaceholder="Search item, person or route"
+          skeletonColumns={5}
+          empty={
+            <EmptyState title="Nothing recorded yet">
+              Changes to layers, maps, people and settings appear here as they are made.
+            </EmptyState>
+          }
+        />
+      )}
+    </div>
+  );
 }

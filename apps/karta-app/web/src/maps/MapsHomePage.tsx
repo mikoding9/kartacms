@@ -1,8 +1,8 @@
 /**
- * Home screen: the maps, most recently updated first. Admins see every map;
- * others their own maps and public maps (D-085). New map asks for a title and
- * opens the editor; a card the user may edit can be renamed and deleted, and
- * admins can duplicate any map.
+ * The maps list at /maps (the dashboard is home since D-145), most recently
+ * updated first. Admins see every map; others their own maps and public maps
+ * (D-085). New map asks for a title and opens the editor; a card the user may
+ * edit can be renamed and deleted, and admins can duplicate any map.
  */
 import { useState } from "react";
 import { LuCopy, LuLayers, LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";

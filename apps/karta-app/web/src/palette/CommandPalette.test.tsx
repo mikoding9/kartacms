@@ -1,0 +1,167 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CurrentUser } from "../api/types.ts";
+import { CurrentUserProvider } from "../auth/RequireSession.tsx";
+import { ADMIN, EDITOR, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { useTheme } from "../theme/theme.ts";
+import { CommandPalette, PaletteTrigger, usePalette } from "./CommandPalette.tsx";
+import { fuzzyScore, rankItems, readRecent } from "./commands.ts";
+
+const startTour = vi.hoisted(() => vi.fn());
+vi.mock("../onboarding/tour.ts", () => ({ startTour }));
+
+afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  localStorage.clear();
+  startTour.mockReset();
+  act(() => usePalette.setState({ open: false }));
+  act(() => useTheme.setState({ choice: "system" }));
+});
+
+function renderPalette(user: CurrentUser = ADMIN, path = "/layers") {
+  return renderAt(
+    path,
+    <CurrentUserProvider user={user}>
+      <PaletteTrigger collapsed={false} />
+      <input aria-label="Some field" />
+      <CommandPalette />
+    </CurrentUserProvider>,
+  );
+}
+
+const pressCtrlK = (target: Element | Window = window) =>
+  fireEvent.keyDown(target, { key: "k", ctrlKey: true });
+
+const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent);
+
+describe("CommandPalette", () => {
+  it("opens with Ctrl+K, also from a text field, and closes with Escape", async () => {
+    stubFetch({});
+    renderPalette();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    pressCtrlK(screen.getByRole("textbox", { name: "Some field" }));
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    const input = within(dialog).getByRole("combobox", { name: /Search pages/ });
+    await waitFor(() => expect(input).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("opens with / outside a text field, and from the trigger", async () => {
+    stubFetch({});
+    renderPalette();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Some field" }), { key: "/" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.keyDown(document.body, { key: "/" });
+    expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
+    act(() => usePalette.setState({ open: false }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: /Search…/ }));
+    expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeInTheDocument();
+  });
+
+  it("filters pages as the user types", async () => {
+    stubFetch({
+      "GET /api/layers": { body: { layers: [], total: 0 } },
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/users": { body: { users: [] } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    renderPalette();
+    pressCtrlK();
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("basem");
+    await waitFor(() => expect(optionNames()).toContain("Assets › Basemaps"));
+    expect(optionNames()).not.toContain("Layers");
+  });
+
+  it("hides admin-only pages and actions from other users", async () => {
+    stubFetch({});
+    renderPalette(EDITOR);
+    pressCtrlK();
+    await screen.findByRole("dialog");
+    const names = optionNames();
+    expect(names).toContain("Layers");
+    expect(names).toContain("Settings › Account");
+    expect(names).not.toContain("Jobs");
+    expect(names).not.toContain("People › Users");
+    expect(names).not.toContain("Audit log");
+    expect(names).not.toContain("New layer");
+    expect(names).toContain("Take the tour");
+  });
+
+  it("goes to the highlighted page on Enter and remembers it", async () => {
+    stubFetch({
+      "GET /api/layers": { body: { layers: [], total: 0 } },
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/users": { body: { users: [] } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    const { current } = renderPalette();
+    pressCtrlK();
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("jobs");
+    await waitFor(() => expect(optionNames()[0]).toBe("Jobs"));
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(current()).toBe("/jobs"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(readRecent().map((item) => item.label)).toEqual(["Jobs"]);
+  });
+
+  it("searches layers on the server and opens one", async () => {
+    const { calls } = stubFetch({
+      "GET /api/layers": {
+        body: { layers: [makeLayer({ id: "l9", title: "Rivers", slug: "rivers" })], total: 1 },
+      },
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/users": { body: { users: [] } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    const { current } = renderPalette();
+    pressCtrlK();
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("rivers");
+    const option = await screen.findByRole("option", { name: /Rivers/ });
+    const search = calls.find((call) => call.path === "/api/layers");
+    expect(new URL(search?.url ?? "", "http://localhost").searchParams.get("q")).toBe("rivers");
+    await userEvent.click(option);
+    await waitFor(() => expect(current()).toBe("/layers/l9"));
+  });
+
+  it("runs actions: theme and the tour", async () => {
+    stubFetch({
+      "GET /api/layers": { body: { layers: [], total: 0 } },
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/users": { body: { users: [] } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    renderPalette();
+    pressCtrlK();
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("dark theme");
+    await waitFor(() => expect(optionNames()[0]).toBe("Switch to dark theme"));
+    await userEvent.keyboard("{Enter}");
+    expect(useTheme.getState().choice).toBe("dark");
+
+    pressCtrlK();
+    await screen.findByRole("dialog");
+    await userEvent.click(await screen.findByRole("option", { name: "Take the tour" }));
+    expect(startTour).toHaveBeenCalledOnce();
+  });
+});
+
+describe("fuzzy matching", () => {
+  it("matches subsequences and prefers word starts", () => {
+    expect(fuzzyScore("ppl", "People › Users")).not.toBeNull();
+    expect(fuzzyScore("xyz", "People › Users")).toBeNull();
+    const ranked = rankItems(
+      [
+        { id: "a", group: "Pages", label: "Settings › Account" },
+        { id: "b", group: "Pages", label: "API keys" },
+      ],
+      "api",
+    );
+    expect(ranked.map((item) => item.id)).toEqual(["b"]);
+  });
+});

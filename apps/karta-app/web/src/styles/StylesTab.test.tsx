@@ -133,7 +133,18 @@ describe("Styles tab", () => {
       "Red",
     ]);
     expect(items[0]).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Styles" })).toHaveAttribute("aria-current", "page");
+    const sections = screen.getByRole("navigation", { name: "Layer sections" });
+    expect(within(sections).getByRole("link", { name: "Styles" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    // Layers › layer › Styles › the open style (D-145).
+    const trail = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(
+      within(trail)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Layers", layer.title, "Styles", "Default"]);
     expect(await screen.findByTestId("layer-map")).toHaveTextContent("s-default");
     // The starting style has no visual settings; they are read from its layers.
     expect(screen.getByText(/they were read from its layers/)).toBeInTheDocument();

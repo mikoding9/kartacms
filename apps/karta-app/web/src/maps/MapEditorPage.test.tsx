@@ -493,7 +493,7 @@ describe("MapEditorPage", () => {
     expect(within(dialog).getByText(/The map has unsaved changes/)).toBeInTheDocument();
     expect(current()).toBe("/maps/m1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
-    expect(current()).toBe("/");
+    expect(current()).toBe("/maps");
     window.history.replaceState(null, "", "/");
   });
 

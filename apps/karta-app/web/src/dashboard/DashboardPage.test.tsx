@@ -1,0 +1,226 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Job, MapSummary, Upload } from "../api/types.ts";
+import { ADMIN, EDITOR, makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { checklistSteps } from "./Checklist.tsx";
+import { DashboardPage } from "./DashboardPage.tsx";
+import { tilesFor } from "./StatTiles.tsx";
+import type { Stats } from "./types.ts";
+
+const current = vi.hoisted(() => ({ user: null as unknown }));
+vi.mock("../auth/RequireSession.tsx", () => ({ useCurrentUser: () => current.user }));
+
+const tour = vi.hoisted(() => ({ start: vi.fn(async () => true) }));
+vi.mock("../onboarding/tour.ts", () => ({
+  startTour: tour.start,
+  useFirstVisitTour: () => {},
+}));
+
+const ADMIN_STATS: Stats = {
+  layers: 3,
+  maps: 1,
+  styles: 4,
+  users: 2,
+  storageBytes: 5 * 1024 * 1024,
+  jobs: { running: 1, failed24h: 1 },
+};
+
+function job(overrides: Partial<Job> = {}): Job {
+  return {
+    id: "j1",
+    type: "vector_ingest",
+    status: "failed",
+    progress: 0,
+    layerId: null,
+    uploadId: null,
+    result: null,
+    error: "The file has no layers.",
+    attempts: 1,
+    createdAt: "2026-12-22T10:00:00Z",
+    startedAt: null,
+    finishedAt: "2026-12-22T10:01:00Z",
+    createdBy: null,
+    ...overrides,
+  } as Job;
+}
+
+function map(overrides: Partial<MapSummary> = {}): MapSummary {
+  return {
+    id: "m1",
+    slug: "parks",
+    title: "City parks",
+    description: null,
+    basemapId: null,
+    noBasemap: false,
+    visibility: "private",
+    activeKeyCount: 0,
+    view: null,
+    revision: 1,
+    owner: null,
+    layerCount: 1,
+    basemapName: null,
+    createdAt: "2026-12-20T10:00:00Z",
+    updatedAt: "2026-12-21T10:00:00Z",
+    ...overrides,
+  } as MapSummary;
+}
+
+const upload: Upload = {
+  id: "up1",
+  filename: "roads.gpkg",
+  size: 100,
+  contentType: "application/geopackage+sqlite3",
+  status: "done",
+  error: null,
+  createdAt: "2026-12-22T09:00:00Z",
+  updatedAt: "2026-12-22T09:00:00Z",
+  uploadedBy: null,
+};
+
+function adminRoutes(overrides: StubRoutes = {}): StubRoutes {
+  return {
+    "GET /api/stats": { body: ADMIN_STATS },
+    "GET /api/maps": { body: { maps: [map()] } },
+    "GET /api/uploads": { body: { uploads: [upload], total: 1 } },
+    "GET /api/layers": { body: { layers: [makeLayer({ title: "Roads" })], total: 1 } },
+    "GET /api/jobs": ({ url }) =>
+      url.includes("status=failed")
+        ? { body: { jobs: [job()], total: 1 } }
+        : {
+            body: {
+              jobs: [job({ id: "j2", status: "running", progress: 0.4, error: null })],
+              total: 1,
+            },
+          },
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  tour.start.mockClear();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("DashboardPage (D-145)", () => {
+  it("gives admins figures, failed and running jobs, uploads, layers and maps", async () => {
+    current.user = ADMIN;
+    stubFetch(adminRoutes());
+    renderAt("/", <DashboardPage />);
+    expect(await screen.findByText("Welcome back, Ada.")).toBeInTheDocument();
+    const figures = await screen.findByRole("list", { name: "Figures" });
+    expect(within(figures).getByRole("link", { name: /Failed in 24 h/ })).toHaveAttribute(
+      "href",
+      "/jobs?status=failed",
+    );
+    expect(within(figures).getByRole("link", { name: /Storage used/ })).toBeInTheDocument();
+
+    const attention = screen.getByRole("region", { name: "Needs attention" });
+    expect(await within(attention).findByText("The file has no layers.")).toBeInTheDocument();
+    const running = screen.getByRole("region", { name: "Running jobs" });
+    expect(await within(running).findByRole("progressbar")).toBeInTheDocument();
+    const uploads = screen.getByRole("region", { name: "Recent uploads" });
+    expect(await within(uploads).findByRole("link", { name: "roads.gpkg" })).toHaveAttribute(
+      "href",
+      "/files/uploads/up1",
+    );
+    const layers = screen.getByRole("region", { name: "Recently edited layers" });
+    expect(await within(layers).findByRole("link", { name: "Roads" })).toBeInTheDocument();
+    const maps = screen.getByRole("region", { name: "Recent maps" });
+    expect(await within(maps).findByRole("link", { name: "City parks" })).toHaveAttribute(
+      "href",
+      "/maps/m1",
+    );
+    expect(screen.queryByRole("region", { name: "My exports" })).toBeNull();
+  });
+
+  it("gives other users their figures and exports, without admin cards or the checklist", async () => {
+    current.user = EDITOR;
+    const { calls } = stubFetch({
+      "GET /api/stats": {
+        body: { layers: 2, maps: 1, styles: 2, users: null, storageBytes: null, jobs: null },
+      },
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/layers": { body: { layers: [], total: 0 } },
+      "GET /api/exports": {
+        body: {
+          exports: [
+            {
+              id: "e1",
+              filename: "roads.geojson",
+              layer: { id: "l1", slug: "roads", title: "Roads" },
+              status: "succeeded",
+            },
+          ],
+          total: 1,
+        },
+      },
+    });
+    renderAt("/", <DashboardPage />);
+    const exports = await screen.findByRole("region", { name: "My exports" });
+    expect(await within(exports).findByText("roads.geojson")).toBeInTheDocument();
+    const figures = await screen.findByRole("list", { name: "Figures" });
+    expect(within(figures).queryByText("Users")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Needs attention" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /New layer/ })).toBeNull();
+    expect(calls.some((c) => c.path === "/api/jobs" || c.path === "/api/uploads")).toBe(false);
+  });
+
+  it("ticks the checklist from real counts and hides it once dismissed", async () => {
+    current.user = ADMIN;
+    stubFetch(adminRoutes());
+    const { unmount } = renderAt("/", <DashboardPage />);
+    const checklist = await screen.findByRole("region", { name: "Getting started" });
+    expect(within(checklist).getByText("4 of 5 done.", { exact: false })).toBeInTheDocument();
+    expect(within(checklist).getByRole("link", { name: /Share it.*\(to do\)/ })).toHaveAttribute(
+      "href",
+      "/maps",
+    );
+    await userEvent.click(within(checklist).getByRole("button", { name: "Dismiss the checklist" }));
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+    unmount();
+    renderAt("/", <DashboardPage />);
+    await screen.findByRole("region", { name: "Recent maps" });
+    await screen.findByRole("list", { name: "Figures" });
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+  });
+
+  it("hides the checklist when every step is done", async () => {
+    current.user = ADMIN;
+    stubFetch(
+      adminRoutes({ "GET /api/maps": { body: { maps: [map({ visibility: "public" })] } } }),
+    );
+    renderAt("/", <DashboardPage />);
+    await screen.findByRole("list", { name: "Figures" });
+    await within(screen.getByRole("region", { name: "Recent maps" })).findByText("City parks");
+    expect(screen.queryByRole("region", { name: "Getting started" })).toBeNull();
+  });
+
+  it("replays the tour from Take the tour", async () => {
+    current.user = ADMIN;
+    stubFetch(adminRoutes());
+    renderAt("/", <DashboardPage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Take the tour" }));
+    expect(tour.start).toHaveBeenCalledWith(ADMIN.id);
+  });
+});
+
+describe("dashboard helpers", () => {
+  it("leaves admin tiles out when the figures are null", () => {
+    expect(
+      tilesFor({ layers: 1, maps: 0, styles: 0, users: null, storageBytes: null, jobs: null }).map(
+        (t) => t.label,
+      ),
+    ).toEqual(["Layers", "Maps", "Styles"]);
+    expect(tilesFor(ADMIN_STATS).find((t) => t.label === "Failed in 24 h")?.alert).toBe(true);
+  });
+
+  it("ticks each step from its count", () => {
+    const steps = checklistSteps({ uploads: 0, layers: 1, styles: 0, maps: 2, sharedMaps: 0 });
+    expect(steps.map((s) => s.done)).toEqual([false, true, false, true, false]);
+  });
+});

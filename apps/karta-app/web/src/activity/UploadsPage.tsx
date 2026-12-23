@@ -1,12 +1,17 @@
 import type { ColumnDef } from "@tanstack/react-table";
+import { LuUpload } from "react-icons/lu";
+import { useSWRConfig } from "swr";
 import { Link } from "wouter";
+import { api } from "../api/client.ts";
 import type { Upload, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { FilesTabs } from "../files/FilesTabs.tsx";
 import { Card } from "../layers/shared.tsx";
+import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
+  ButtonLink,
   DataTable,
   EmptyState,
   PageHeader,
@@ -74,6 +79,40 @@ const FILTERS: TableFilter<Upload>[] = [
   { id: "status", label: "Status", options: UPLOAD_STATUS_OPTIONS },
 ];
 
+/**
+ * The uploads bulk bar (D-145). Uploads have no delete endpoint; an upload still
+ * being sent (pending) can be aborted, which frees its storage.
+ */
+function UploadsBulkActions({ selected, clear }: { selected: Upload[]; clear: () => void }) {
+  const { mutate } = useSWRConfig();
+  const pending = selected.filter((upload) => upload.status === "pending");
+  const count = pending.length === 1 ? "1 upload" : `${pending.length} uploads`;
+  return (
+    <BulkAction
+      label={`Abort ${pending.length || ""}`.trim()}
+      tone="danger"
+      disabled={pending.length === 0}
+      confirm={{
+        title: `Abort ${count}?`,
+        body:
+          pending.length < selected.length
+            ? `Only uploads still being sent can be aborted; the other ${selected.length - pending.length} selected are left as they are.`
+            : "What was sent so far is discarded.",
+        confirmLabel: "Abort uploads",
+      }}
+      run={() =>
+        runBulk(
+          pending,
+          (upload) => api(`/api/uploads/${upload.id}/abort`, { method: "POST" }),
+          { past: "Aborted", verb: "abort", noun: ["upload", "uploads"] },
+          () => mutate((key) => typeof key === "string" && key.startsWith("/api/uploads")),
+        )
+      }
+      onDone={clear}
+    />
+  );
+}
+
 /** Files › Uploads: files sent to Karta, newest first, paged on the server (D-141, D-143). */
 export function UploadsPage() {
   const isAdmin = useCurrentUser()?.isAdmin === true;
@@ -91,9 +130,10 @@ export function UploadsPage() {
         description={`Files uploaded to ${APP_NAME}. Each is loaded into a table and becomes one or more layers.`}
         actions={
           isAdmin ? (
-            <Link href="/layers/new?source=upload" className="text-sm text-link hover:underline">
+            <ButtonLink href="/layers/new?source=upload" variant="primary">
+              <LuUpload className="size-4" aria-hidden />
               Upload a file
-            </Link>
+            </ButtonLink>
           ) : undefined
         }
       />
@@ -110,7 +150,12 @@ export function UploadsPage() {
           rows={data?.uploads}
           total={data?.total}
           getRowId={(upload) => upload.id}
+          rowLabel={(upload) => upload.filename}
           filters={FILTERS}
+          selectable={isAdmin}
+          bulkActions={(selected, clear) => (
+            <UploadsBulkActions selected={selected} clear={clear} />
+          )}
           searchPlaceholder="Search file names"
           skeletonColumns={4}
           empty={
@@ -172,14 +217,14 @@ export function UploadDetailPage({ id }: { id: string }) {
   const { upload, jobs, layers } = data;
   return (
     <div>
-      <div className="mb-1 text-sm">
-        <Link href="/files/uploads" className="text-link hover:underline">
-          Uploads
-        </Link>
-      </div>
       <PageHeader
         title={upload.filename}
-        description={<UploadStatusBadge status={upload.status} />}
+        breadcrumbs={[
+          { label: "Files", href: "/files" },
+          { label: "Uploads", href: "/files/uploads" },
+          { label: upload.filename },
+        ]}
+        badges={<UploadStatusBadge status={upload.status} />}
       />
       <div className="space-y-6">
         <div className="grid gap-6 lg:grid-cols-2">

@@ -38,6 +38,7 @@ export function JobDetailPage({ id }: { id: string }) {
   const { data, error, isLoading } = usePolledSWR<{ job: Job }>(
     `/api/jobs/${encodeURIComponent(id)}`,
     jobRefreshInterval,
+    { matchEvent: (event) => event.id === id },
   );
 
   if (isLoading) {
@@ -107,19 +108,11 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
 
   return (
     <div>
-      <div className="mb-1 text-sm">
-        <Link href="/jobs" className="text-link hover:underline">
-          Jobs
-        </Link>
-      </div>
       <PageHeader
         title={jobTypeLabel(job.type)}
-        description={
-          <span className="flex flex-wrap items-center gap-2">
-            <JobStatusBadge status={job.status} />
-            <span className="font-mono text-xs text-neutral-500">{job.id}</span>
-          </span>
-        }
+        breadcrumbs={[{ label: "Jobs", href: "/jobs" }, { label: jobTypeLabel(job.type) }]}
+        badges={<JobStatusBadge status={job.status} />}
+        description={<span className="font-mono text-xs text-neutral-500">{job.id}</span>}
         actions={
           isAdmin && (canRetry || canCancel) ? (
             <>

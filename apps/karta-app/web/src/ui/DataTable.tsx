@@ -8,6 +8,10 @@
  *   of the page and `total`; the table only draws and reports changes.
  * - `mode="client"`: the page passes every row; the table searches, filters,
  *   sorts and pages them itself.
+ *
+ * With `selectable`, a checkbox column picks rows of the page and a bar above
+ * the table offers the page's bulk actions (D-145). The choice is cleared when
+ * the page, sort, search or filters change.
  */
 import { Menu } from "@base-ui/react/menu";
 import {
@@ -16,6 +20,7 @@ import {
   getCoreRowModel,
   getPaginationRowModel,
   getSortedRowModel,
+  type RowSelectionState,
   type SortingState,
   useReactTable,
   type VisibilityState,
@@ -34,7 +39,7 @@ import {
   LuSearch,
 } from "react-icons/lu";
 import { useLocation, useSearch } from "wouter";
-import { IconButton, Input, Select, type SelectOption } from "./controls.tsx";
+import { Checkbox, IconButton, Input, Select, type SelectOption } from "./controls.tsx";
 import { Button, EmptyState } from "./index.tsx";
 import { TableSkeleton } from "./skeleton.tsx";
 
@@ -176,13 +181,15 @@ const toSorting = (sort: string): SortingState =>
 
 const hiddenKey = (id: string) => `karta.table.${id}.hidden`;
 
-function useHiddenColumns(id: string) {
+function useHiddenColumns(id: string, defaultHidden: string[] = []) {
   const [hidden, setHidden] = useState<string[]>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem(hiddenKey(id)) ?? "[]");
+      const raw = localStorage.getItem(hiddenKey(id));
+      if (raw === null) return defaultHidden;
+      const stored = JSON.parse(raw);
       return Array.isArray(stored) ? stored.filter((item) => typeof item === "string") : [];
     } catch {
-      return [];
+      return defaultHidden;
     }
   });
   const toggle = (column: string, visible: boolean) => {
@@ -237,9 +244,19 @@ export interface DataTableProps<T> {
   empty: ReactNode;
   /** More controls beside the filters (a checkbox, a toggle). */
   toolbar?: ReactNode;
+  /** Columns hidden until the user shows them from the column menu (D-145). */
+  defaultHidden?: string[] | undefined;
   /** How many columns the loading skeleton draws. */
   skeletonColumns?: number | undefined;
+  /** A checkbox per row, and the bulk bar while any is ticked (D-145). */
+  selectable?: boolean | undefined;
+  /** Which rows can be ticked, e.g. not yourself; every row when left out. */
+  canSelect?: ((row: T) => boolean) | undefined;
+  /** The bulk bar's buttons for the ticked rows; `clear` unticks them all. */
+  bulkActions?: ((selected: T[], clear: () => void) => ReactNode) | undefined;
 }
+
+const SELECT_COLUMN = "select";
 
 export function DataTable<T>({
   id,
@@ -257,9 +274,49 @@ export function DataTable<T>({
   empty,
   toolbar,
   skeletonColumns,
+  defaultHidden,
+  selectable = false,
+  canSelect,
+  bulkActions,
 }: DataTableProps<T>) {
   const { view, update, clear, narrowed } = handle;
-  const [hidden, toggleColumn] = useHiddenColumns(id);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const clearSelection = () => setRowSelection({});
+
+  // A new page, sort, search or filter shows other rows: the ticks go.
+  const viewKey = JSON.stringify([view.page, view.size, view.sort, view.q, view.filters]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the view changes
+  useEffect(() => setRowSelection({}), [viewKey]);
+
+  const allColumns = useMemo(() => {
+    if (!selectable) return columns;
+    // biome-ignore lint/suspicious/noExplicitAny: matches `columns`.
+    const select: ColumnDef<T, any> = {
+      id: SELECT_COLUMN,
+      enableHiding: false,
+      enableSorting: false,
+      meta: { className: "w-10 pr-0" },
+      header: ({ table }) => (
+        <Checkbox
+          aria-label="Select all on this page"
+          checked={table.getIsAllPageRowsSelected()}
+          indeterminate={table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()}
+          disabled={!table.getRowModel().rows.some((row) => row.getCanSelect())}
+          onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)}
+        />
+      ),
+      cell: ({ row }) => (
+        <Checkbox
+          aria-label={`Select ${rowLabel?.(row.original) ?? row.id}`}
+          checked={row.getIsSelected()}
+          disabled={!row.getCanSelect()}
+          onCheckedChange={(checked) => row.toggleSelected(checked)}
+        />
+      ),
+    };
+    return [select, ...columns];
+  }, [selectable, columns, rowLabel]);
+  const [hidden, toggleColumn] = useHiddenColumns(id, defaultHidden);
   const columnVisibility: VisibilityState = Object.fromEntries(hidden.map((key) => [key, false]));
 
   // Client mode narrows the rows itself; TanStack sorts and pages what is left.
@@ -278,13 +335,16 @@ export function DataTable<T>({
   const client = mode === "client";
   const table = useReactTable<T>({
     data: narrowedRows ?? [],
-    columns,
+    columns: allColumns,
     getRowId,
+    enableRowSelection: selectable ? (row) => canSelect?.(row.original) ?? true : false,
+    onRowSelectionChange: setRowSelection,
     defaultColumn: { enableSorting: false },
     state: {
       sorting: toSorting(view.sort),
       pagination: { pageIndex: view.page - 1, pageSize: view.size },
       columnVisibility,
+      rowSelection,
     },
     // The page is in the URL, and `update` resets it. TanStack's own reset sets
     // state on every re-sort; `sorting` is a new array each render, so it would loop.
@@ -313,6 +373,13 @@ export function DataTable<T>({
   const nothingAtAll = rows !== undefined && matches === 0 && !narrowed;
   const noMatches = rows !== undefined && matches === 0 && narrowed;
   const hideable = table.getAllLeafColumns().filter((column) => column.getCanHide());
+  // Only rows still shown count: a deleted row drops out of the choice.
+  const selected = selectable
+    ? table
+        .getRowModel()
+        .rows.filter((row) => row.getIsSelected())
+        .map((row) => row.original)
+    : [];
 
   return (
     <div className="space-y-3">
@@ -353,6 +420,24 @@ export function DataTable<T>({
               />
             </div>
           )}
+        </div>
+      )}
+
+      {selected.length > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Bulk actions"
+          className="sticky top-0 z-[2] flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900 shadow-sm"
+        >
+          <span className="font-medium" aria-live="polite">
+            {NUMBER.format(selected.length)} selected
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {bulkActions?.(selected, clearSelection)}
+          </div>
+          <Button variant="ghost" className="ml-auto" onClick={clearSelection}>
+            Clear selection
+          </Button>
         </div>
       )}
 
@@ -431,7 +516,11 @@ export function DataTable<T>({
                   <tr
                     key={row.id}
                     aria-label={rowLabel?.(row.original)}
-                    className="hover:bg-neutral-50"
+                    aria-selected={selectable ? row.getIsSelected() : undefined}
+                    className={cx(
+                      "hover:bg-neutral-50",
+                      row.getIsSelected() && "bg-primary-50/60 hover:bg-primary-50",
+                    )}
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td

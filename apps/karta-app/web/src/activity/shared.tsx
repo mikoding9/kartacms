@@ -1,8 +1,9 @@
 /** Labels, badges and polling rules shared by the Jobs and Uploads screens. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import useSWR, { type SWRResponse } from "swr";
 import type { ApiError } from "../api/client.ts";
 import type { Job, JobStatus, Upload, UploadStatus } from "../api/types.ts";
+import { type JobEvent, useEventStreamConnected, useJobEvents } from "../notifications/events.ts";
 import { Badge, ProgressBar } from "../ui/index.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
 
@@ -100,19 +101,55 @@ export function uploadsRefreshInterval(data: { uploads: Upload[] } | undefined):
  * function-valued refreshInterval when it schedules the next poll, so a list that loads
  * with nothing running would never start polling after a retry; here the interval follows
  * the data, whether it came from a fetch or a local mutate.
+ *
+ * Job events (D-145) refetch the key as soon as a job is created or changes, so lists
+ * and progress bars move live; while the stream is open the poll slows to 30 s.
  */
 export function usePolledSWR<T>(
   key: string | null,
   intervalFor: (data: T | undefined) => number,
-  /** Keep showing the last answer while a new key loads (a table's next page). */
-  { keepPreviousData = false }: { keepPreviousData?: boolean } = {},
+  {
+    keepPreviousData = false,
+    matchEvent,
+  }: {
+    /** Keep showing the last answer while a new key loads (a table's next page). */
+    keepPreviousData?: boolean;
+    /** Which job events refetch this key; every one by default. */
+    matchEvent?: ((event: JobEvent) => boolean) | undefined;
+  } = {},
 ): SWRResponse<T, ApiError> {
   const [pollMs, setPollMs] = useState(0);
   const result = useSWR<T, ApiError>(key, { refreshInterval: pollMs, keepPreviousData });
+  const connected = useEventStreamConnected();
   const wanted = intervalFor(result.data);
-  useEffect(() => setPollMs(wanted), [wanted]);
+  // With the job event stream open (D-145), events drive the refetches; the poll stays as a slow safety net.
+  const effective = wanted > 0 && connected ? Math.max(wanted, STREAM_POLL_MS) : wanted;
+  useEffect(() => setPollMs(effective), [effective]);
+
+  const mutate = useRef(result.mutate);
+  mutate.current = result.mutate;
+  // The stream does not replay what it missed: refetch whenever it (re)connects.
+  useEffect(() => {
+    if (connected && key !== null) void mutate.current();
+  }, [connected, key]);
+  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(pending.current), []);
+  useJobEvents((event) => {
+    if (matchEvent && !matchEvent(event)) return;
+    // Progress events can come several a second: refetch at most once per EVENT_REFETCH_MS.
+    if (pending.current !== undefined) return;
+    pending.current = setTimeout(() => {
+      pending.current = undefined;
+      void mutate.current();
+    }, EVENT_REFETCH_MS);
+  }, key !== null);
   return result;
 }
+
+/** The poll while the job event stream is open (D-145). */
+export const STREAM_POLL_MS = 30_000;
+/** How long job events are gathered before one refetch. */
+export const EVENT_REFETCH_MS = 500;
 
 export function JobProgress({ job }: { job: Pick<Job, "status" | "progress"> }) {
   if (job.status !== "running") return null;

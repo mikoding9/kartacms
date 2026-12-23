@@ -1,4 +1,278 @@
-/** The notification bell (D-145): finished and failed jobs since the user last looked. */
-export function NotificationBell(_props: { collapsed: boolean }) {
+/**
+ * The notification bell (D-145): work that finished or failed, newest first, with
+ * a count of what came since the user last marked it read. Admins see every job
+ * (GET /api/jobs); other users their own exports (GET /api/exports), since the jobs
+ * list is for admins. The list is refetched when the job event stream says a job
+ * finished, and every minute as a safety net (the stream does not replay what it
+ * missed). The user gets a toast when one of their own jobs ends while they are
+ * elsewhere. "Last seen" is kept per user in this browser.
+ */
+import { Button as BaseButton } from "@base-ui/react/button";
+import { Popover } from "@base-ui/react/popover";
+import { useState } from "react";
+import { LuBell, LuCircleCheck, LuCircleX } from "react-icons/lu";
+import useSWR from "swr";
+import { Link, useLocation } from "wouter";
+import { excerpt, jobTypeLabel } from "../activity/shared.tsx";
+import type { ApiError } from "../api/client.ts";
+import type { ExportJson, Job } from "../api/types.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { Tooltip } from "../ui/controls.tsx";
+import { toast } from "../ui/toast.tsx";
+import { isJobFinished, type JobEvent, useJobEvents } from "./events.ts";
+import { relativeTime } from "./format.ts";
+
+const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
+
+/** How often the list is refetched without events. */
+export const NOTIFICATIONS_REFRESH_MS = 60_000;
+
+const FINISHED = "succeeded,failed";
+
+/** What the bell lists: every finished job for admins, the user's own exports for others. */
+export function notificationsUrl(isAdmin: boolean): string {
+  return isAdmin
+    ? `/api/jobs?${new URLSearchParams({ sort: "-finished", limit: "20", status: FINISHED })}`
+    : `/api/exports?${new URLSearchParams({ sort: "-created", limit: "20", status: FINISHED })}`;
+}
+
+/** One line in the bell. */
+export interface Notice {
+  id: string;
+  title: string;
+  failed: boolean;
+  error: string | null;
+  /** When it finished; an export's request time, as exports carry no finish time. */
+  at: string;
+  href: string | null;
+}
+
+/** The answer of either list, as notices. */
+export function toNotices(
+  data: { jobs?: Job[]; exports?: ExportJson[] } | undefined,
+  isAdmin: boolean,
+): Notice[] {
+  if (!data) return [];
+  if (data.jobs) {
+    return data.jobs.flatMap((job) =>
+      job.finishedAt && (job.status === "succeeded" || job.status === "failed")
+        ? [
+            {
+              id: job.id,
+              title: `${jobTypeLabel(job.type)} ${job.status === "failed" ? "failed" : "finished"}`,
+              failed: job.status === "failed",
+              error: job.error,
+              at: job.finishedAt,
+              href: jobHref(job, isAdmin),
+            },
+          ]
+        : [],
+    );
+  }
+  return (data.exports ?? []).flatMap((item) =>
+    item.status === "succeeded" || item.status === "failed"
+      ? [
+          {
+            id: item.id,
+            title: `Export of ${item.layer?.title ?? item.filename} ${item.status === "failed" ? "failed" : "is ready"}`,
+            failed: item.status === "failed",
+            error: item.error,
+            at: item.createdAt,
+            href: "/files/exports",
+          },
+        ]
+      : [],
+  );
+}
+
+export const seenKey = (userId: string) => `karta.notifications.seen.${userId}`;
+
+/** When the user last marked notifications read; the first visit starts the clock now. */
+function readSeen(userId: string): string {
+  try {
+    const stored = localStorage.getItem(seenKey(userId));
+    if (stored) return stored;
+    const now = new Date().toISOString();
+    localStorage.setItem(seenKey(userId), now);
+    return now;
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
+/** Where a job leads: the job for admins, My exports for anyone's export. */
+export function jobHref(job: Pick<Job, "id" | "type">, isAdmin: boolean): string | null {
+  if (isAdmin) return `/jobs/${job.id}`;
+  if (job.type === "export") return "/files/exports";
   return null;
+}
+
+// The bell is drawn twice (sidebar and the small-screen top bar); a job is toasted once.
+const toasted = new Set<string>();
+
+export function resetNotificationsForTests(): void {
+  toasted.clear();
+}
+
+export function NotificationBell({ collapsed }: { collapsed: boolean }) {
+  const user = useCurrentUser();
+  const [location] = useLocation();
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(() => readSeen(user.id));
+  const { data, mutate } = useSWR<{ jobs?: Job[]; exports?: ExportJson[] }, ApiError>(
+    notificationsUrl(user.isAdmin),
+    { refreshInterval: NOTIFICATIONS_REFRESH_MS },
+  );
+
+  useJobEvents((event: JobEvent) => {
+    if (!isJobFinished(event.status) || event.status === "cancelled") return;
+    void mutate();
+    if (event.createdBy !== user.id || toasted.has(event.id)) return;
+    toasted.add(event.id);
+    // Already looking at it: the page shows the outcome.
+    if (location === `/jobs/${event.id}`) return;
+    if (event.type === "export" && location.startsWith("/files/exports")) return;
+    const href = jobHref(event, user.isAdmin);
+    const label = jobTypeLabel(event.type);
+    const content = href ? (
+      <Link href={href} className="font-medium underline">
+        {event.type === "export" && !user.isAdmin ? "Open My exports" : "View job"}
+      </Link>
+    ) : undefined;
+    if (event.status === "failed") toast.error(content, `${label} failed`);
+    else toast.success(content, `${label} finished`);
+  });
+
+  const notices = toNotices(data, user.isAdmin);
+  const isUnread = (notice: Notice) => notice.at > seen;
+  const unread = notices.filter(isUnread).length;
+
+  const markRead = () => {
+    const now = new Date().toISOString();
+    setSeen(now);
+    try {
+      localStorage.setItem(seenKey(user.id), now);
+    } catch {
+      // Private browsing: the read state lasts this page only.
+    }
+  };
+
+  const label = unread > 0 ? `Notifications, ${unread} unread` : "Notifications";
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Tooltip label={label} side={collapsed ? "right" : "bottom"}>
+        <Popover.Trigger
+          render={<BaseButton />}
+          aria-label={label}
+          data-tour="notifications"
+          className="relative inline-flex size-8 items-center justify-center rounded-md text-neutral-600 hover:bg-neutral-200 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+        >
+          <LuBell className="size-4" aria-hidden />
+          {unread > 0 && (
+            <span
+              aria-hidden
+              className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-red-600 px-1 text-center text-[10px] leading-4 font-semibold text-white"
+            >
+              {unread > 9 ? "9+" : unread}
+            </span>
+          )}
+        </Popover.Trigger>
+      </Tooltip>
+      <Popover.Portal>
+        <Popover.Positioner
+          side={collapsed ? "right" : "bottom"}
+          align="start"
+          sideOffset={8}
+          className="z-50"
+        >
+          <Popover.Popup className="w-80 max-w-[calc(100vw-1rem)] rounded-lg border border-neutral-200 bg-surface text-sm shadow-lg outline-none">
+            <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-2">
+              <Popover.Title className="font-semibold text-neutral-900">
+                Notifications
+              </Popover.Title>
+              <button
+                type="button"
+                onClick={markRead}
+                disabled={unread === 0}
+                className="rounded text-xs font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-primary-600 disabled:cursor-default disabled:text-neutral-400 disabled:no-underline"
+              >
+                Mark all read
+              </button>
+            </div>
+            {notices.length === 0 ? (
+              <p className="px-3 py-6 text-center text-neutral-500">Nothing yet.</p>
+            ) : (
+              <ul
+                aria-label="Finished work"
+                className="max-h-96 divide-y divide-neutral-100 overflow-y-auto"
+              >
+                {notices.map((notice) => (
+                  <NotificationItem
+                    key={notice.id}
+                    notice={notice}
+                    unread={isUnread(notice)}
+                    onFollow={() => setOpen(false)}
+                  />
+                ))}
+              </ul>
+            )}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function NotificationItem({
+  notice,
+  unread,
+  onFollow,
+}: {
+  notice: Notice;
+  unread: boolean;
+  onFollow: () => void;
+}) {
+  const { failed, href } = notice;
+  const Icon = failed ? LuCircleX : LuCircleCheck;
+  const body = (
+    <>
+      <Icon
+        className={cx("mt-0.5 size-4 shrink-0", failed ? "text-red-600" : "text-green-600")}
+        aria-hidden
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium text-neutral-900">{notice.title}</span>
+        {failed && notice.error && (
+          <span className="block truncate text-xs text-red-700">{excerpt(notice.error, 60)}</span>
+        )}
+        <time dateTime={notice.at} className="block text-xs text-neutral-500">
+          {relativeTime(notice.at)}
+        </time>
+      </span>
+      {unread && (
+        <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary-600">
+          <span className="sr-only">Unread</span>
+        </span>
+      )}
+    </>
+  );
+  const row = "flex items-start gap-2 px-3 py-2";
+  return (
+    <li>
+      {href ? (
+        <Link
+          href={href}
+          onClick={onFollow}
+          className={cx(
+            row,
+            "hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-primary-600",
+          )}
+        >
+          {body}
+        </Link>
+      ) : (
+        <div className={row}>{body}</div>
+      )}
+    </li>
+  );
 }

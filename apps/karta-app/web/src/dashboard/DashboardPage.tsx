@@ -1,6 +1,292 @@
-import { PageHeader } from "../ui/index.tsx";
+/**
+ * The signed-in home (D-145): figures, what needs attention, what is running and
+ * what changed recently. Admins also get the jobs and uploads cards and the
+ * getting-started checklist; other users get their exports. Maps moved to /maps.
+ * The guided tour starts here once per user, and "Take the tour" replays it.
+ */
+import { LuCircleCheck, LuCompass, LuPlus } from "react-icons/lu";
+import useSWR from "swr";
+import { Link } from "wouter";
+import {
+  excerpt,
+  JobProgress,
+  JobStatusBadge,
+  jobsRefreshInterval,
+  jobTypeLabel,
+  Time,
+  UploadStatusBadge,
+  usePolledSWR,
+} from "../activity/shared.tsx";
+import type { ApiError } from "../api/client.ts";
+import type { ExportJson, Job, Layer, MapSummary, Upload } from "../api/types.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { formatDate } from "../layers/shared.tsx";
+import { startTour, useFirstVisitTour } from "../onboarding/tour.ts";
+import { Button, PageHeader } from "../ui/index.tsx";
+import { Card, CardEmpty, CardError, CardRow, CardRowsSkeleton } from "./Card.tsx";
+import { Checklist } from "./Checklist.tsx";
+import { StatTiles } from "./StatTiles.tsx";
+import type { Stats } from "./types.ts";
 
-/** The signed-in home (D-145): what needs attention and what changed recently. Filled in by the dashboard work. */
+const LIMIT = 5;
+export const STATS_KEY = "/api/stats";
+export const FAILED_JOBS_KEY = `/api/jobs?status=failed&limit=${LIMIT}`;
+export const RUNNING_JOBS_KEY = `/api/jobs?status=queued%2Crunning&limit=${LIMIT}`;
+export const RECENT_UPLOADS_KEY = `/api/uploads?limit=${LIMIT}`;
+export const RECENT_LAYERS_KEY = `/api/layers?sort=-updated&limit=${LIMIT}`;
+export const MAPS_KEY = "/api/maps";
+export const MY_EXPORTS_KEY = `/api/exports?limit=${LIMIT}`;
+
+const LINK = "font-medium text-link hover:underline";
+
+const isShared = (map: MapSummary) =>
+  map.visibility === "public" || map.activeKeyCount > 0 || (map.roles ?? []).length > 0;
+
+/** The first word of the name, for the greeting. */
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+
 export function DashboardPage() {
-  return <PageHeader title="Dashboard" />;
+  const user = useCurrentUser();
+  // A job ending changes the figures; progress alone does not.
+  const stats = usePolledSWR<Stats>(STATS_KEY, () => 0, {
+    matchEvent: (event) => event.status !== "running",
+  });
+  const maps = useSWR<{ maps: MapSummary[] }, ApiError>(MAPS_KEY);
+  const uploads = useSWR<{ uploads: Upload[]; total: number }, ApiError>(
+    user.isAdmin ? RECENT_UPLOADS_KEY : null,
+  );
+
+  useFirstVisitTour(user.id, stats.data !== undefined);
+
+  const recentMaps = maps.data
+    ? [...maps.data.maps].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, LIMIT)
+    : undefined;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Dashboard"
+        description={`Welcome back, ${firstName(user.name)}.`}
+        actions={
+          <>
+            <Button onClick={() => void startTour(user.id)}>
+              <LuCompass aria-hidden className="size-4" />
+              Take the tour
+            </Button>
+            {user.isAdmin && (
+              <Link
+                href="/layers/new"
+                className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+              >
+                <LuPlus aria-hidden className="size-4" />
+                New layer
+              </Link>
+            )}
+          </>
+        }
+      />
+      {stats.error ? <CardError /> : <StatTiles stats={stats.data} />}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {user.isAdmin && stats.data && maps.data && uploads.data && (
+          <Checklist
+            userId={user.id}
+            facts={{
+              uploads: uploads.data.total,
+              layers: stats.data.layers,
+              styles: stats.data.styles,
+              maps: stats.data.maps,
+              sharedMaps: maps.data.maps.filter(isShared).length,
+            }}
+          />
+        )}
+        {user.isAdmin && <NeedsAttention />}
+        {user.isAdmin && <RunningJobs />}
+        <RecentLayers />
+        <Card title="Recent maps" href="/maps">
+          {maps.error ? (
+            <CardError />
+          ) : !recentMaps ? (
+            <CardRowsSkeleton />
+          ) : recentMaps.length === 0 ? (
+            <CardEmpty>
+              No maps yet.{" "}
+              <Link href="/maps" className={LINK}>
+                Make one
+              </Link>
+              .
+            </CardEmpty>
+          ) : (
+            <ul className="divide-y divide-neutral-100">
+              {recentMaps.map((map) => (
+                <CardRow key={map.id} aside={formatDate(map.updatedAt)}>
+                  <Link href={`/maps/${map.id}`} className={`${LINK} block truncate`}>
+                    {map.title}
+                  </Link>
+                </CardRow>
+              ))}
+            </ul>
+          )}
+        </Card>
+        {user.isAdmin ? (
+          <Card title="Recent uploads" href="/files/uploads">
+            {uploads.error ? (
+              <CardError />
+            ) : !uploads.data ? (
+              <CardRowsSkeleton />
+            ) : uploads.data.uploads.length === 0 ? (
+              <CardEmpty>No uploads yet.</CardEmpty>
+            ) : (
+              <ul className="divide-y divide-neutral-100">
+                {uploads.data.uploads.map((upload) => (
+                  <CardRow key={upload.id} aside={<UploadStatusBadge status={upload.status} />}>
+                    <Link href={`/files/uploads/${upload.id}`} className={`${LINK} block truncate`}>
+                      {upload.filename}
+                    </Link>
+                  </CardRow>
+                ))}
+              </ul>
+            )}
+          </Card>
+        ) : (
+          <MyExports />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function JobLink({ job }: { job: Job }) {
+  return (
+    <Link href={`/jobs/${job.id}`} className={`${LINK} block truncate`}>
+      {jobTypeLabel(job.type)}
+    </Link>
+  );
+}
+
+/** Failed jobs, newest first; admins only. */
+function NeedsAttention() {
+  const { data, error } = usePolledSWR<{ jobs: Job[]; total: number }>(FAILED_JOBS_KEY, () => 0, {
+    matchEvent: (event) => event.status === "failed",
+  });
+  return (
+    <Card title="Needs attention" href="/jobs?status=failed" linkLabel="All failed jobs">
+      {error ? (
+        <CardError />
+      ) : !data ? (
+        <CardRowsSkeleton />
+      ) : data.jobs.length === 0 ? (
+        <CardEmpty>
+          <span className="inline-flex items-center gap-2">
+            <LuCircleCheck aria-hidden className="size-4 text-green-700" />
+            No failed jobs.
+          </span>
+        </CardEmpty>
+      ) : (
+        <ul className="divide-y divide-neutral-100">
+          {data.jobs.map((job) => (
+            <CardRow key={job.id} aside={<Time iso={job.finishedAt ?? job.createdAt} />}>
+              <JobLink job={job} />
+              {job.error && (
+                <p className="truncate text-xs text-red-700" title={job.error}>
+                  {excerpt(job.error)}
+                </p>
+              )}
+            </CardRow>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** Queued and running jobs, with live progress; admins only. */
+function RunningJobs() {
+  const { data, error } = usePolledSWR<{ jobs: Job[]; total: number }>(
+    RUNNING_JOBS_KEY,
+    jobsRefreshInterval,
+  );
+  return (
+    <Card title="Running jobs" href="/jobs?status=running">
+      {error ? (
+        <CardError />
+      ) : !data ? (
+        <CardRowsSkeleton />
+      ) : data.jobs.length === 0 ? (
+        <CardEmpty>Nothing is running.</CardEmpty>
+      ) : (
+        <ul className="divide-y divide-neutral-100">
+          {data.jobs.map((job) => (
+            <CardRow
+              key={job.id}
+              aside={
+                job.status === "running" ? (
+                  <JobProgress job={job} />
+                ) : (
+                  <JobStatusBadge status={job.status} />
+                )
+              }
+            >
+              <JobLink job={job} />
+            </CardRow>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function RecentLayers() {
+  const { data, error } = useSWR<{ layers: Layer[]; total: number }, ApiError>(RECENT_LAYERS_KEY);
+  return (
+    <Card title="Recently edited layers" href="/layers?sort=-updated">
+      {error ? (
+        <CardError />
+      ) : !data ? (
+        <CardRowsSkeleton />
+      ) : data.layers.length === 0 ? (
+        <CardEmpty>No layers yet.</CardEmpty>
+      ) : (
+        <ul className="divide-y divide-neutral-100">
+          {data.layers.map((layer) => (
+            <CardRow key={layer.id} aside={formatDate(layer.updatedAt)}>
+              <Link href={`/layers/${layer.id}`} className={`${LINK} block truncate`}>
+                {layer.title}
+              </Link>
+            </CardRow>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** The caller's own exports; for users who are not admins. */
+function MyExports() {
+  const { data, error } = usePolledSWR<{ exports: ExportJson[]; total: number }>(
+    MY_EXPORTS_KEY,
+    () => 0,
+    { matchEvent: (event) => event.type === "export" },
+  );
+  return (
+    <Card title="My exports" href="/files/exports">
+      {error ? (
+        <CardError />
+      ) : !data ? (
+        <CardRowsSkeleton />
+      ) : data.exports.length === 0 ? (
+        <CardEmpty>No exports yet. Export a layer from its page.</CardEmpty>
+      ) : (
+        <ul className="divide-y divide-neutral-100">
+          {data.exports.map((item) => (
+            <CardRow key={item.id} aside={<JobStatusBadge status={item.status} />}>
+              <span className="block truncate font-medium text-neutral-900">{item.filename}</span>
+              {item.layer && (
+                <span className="block truncate text-xs text-neutral-600">{item.layer.title}</span>
+              )}
+            </CardRow>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
 }

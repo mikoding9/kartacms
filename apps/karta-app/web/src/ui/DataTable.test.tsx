@@ -276,3 +276,81 @@ describe("DataTable, server mode", () => {
     await waitFor(() => expect(location.history.at(-1)).toBe("/fruits?page=2"));
   });
 });
+
+function Selectable({ onDelete }: { onDelete: (names: string[]) => void }) {
+  const table = useTableView({ sort: "name", size: 25, filters: ["colour"] });
+  return (
+    <DataTable
+      id="fruits-select"
+      label="Fruits"
+      mode="client"
+      table={table}
+      columns={COLUMNS}
+      rows={FRUITS}
+      getRowId={(fruit) => fruit.id}
+      rowLabel={(fruit) => fruit.name}
+      filters={FILTERS}
+      empty={<EmptyState title="No fruit yet" />}
+      selectable
+      canSelect={(fruit) => fruit.id !== "f1"}
+      bulkActions={(selected, clear) => (
+        <button
+          type="button"
+          onClick={() => {
+            onDelete(selected.map((fruit) => fruit.name));
+            clear();
+          }}
+        >
+          Delete
+        </button>
+      )}
+    />
+  );
+}
+
+describe("DataTable, selection (D-145)", () => {
+  it("ticks rows, shows the bulk bar and hands the page its rows", async () => {
+    const user = userEvent.setup();
+    const deleted: string[][] = [];
+    renderAt("/fruits", <Selectable onDelete={(names) => deleted.push(names)} />);
+    expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "Select Fruit 00" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Fruit 02" }));
+    const bar = screen.getByRole("toolbar", { name: "Bulk actions" });
+    expect(bar).toHaveTextContent("2 selected");
+    expect(screen.getByRole("checkbox", { name: "Select all on this page" })).toHaveAttribute(
+      "aria-checked",
+      "mixed",
+    );
+    await user.click(within(bar).getByRole("button", { name: "Delete" }));
+    expect(deleted).toEqual([["Fruit 00", "Fruit 02"]]);
+    expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).toBeNull();
+  });
+
+  it("selects every selectable row of the page, and not the others", async () => {
+    const user = userEvent.setup();
+    renderAt("/fruits", <Selectable onDelete={() => {}} />);
+    expect(screen.getByRole("checkbox", { name: "Select Fruit 01" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Select all on this page" }));
+    expect(screen.getByRole("toolbar", { name: "Bulk actions" })).toHaveTextContent("24 selected");
+    await user.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).toBeNull();
+  });
+
+  it("clears the choice when the page changes", async () => {
+    const user = userEvent.setup();
+    renderAt("/fruits", <Selectable onDelete={() => {}} />);
+    await user.click(screen.getByRole("checkbox", { name: "Select Fruit 00" }));
+    expect(screen.getByRole("toolbar", { name: "Bulk actions" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).toBeNull());
+  });
+
+  it("has no checkboxes without `selectable`", () => {
+    renderAt("/fruits", <Fruits />);
+    expect(screen.queryByRole("checkbox", { name: /Select/ })).toBeNull();
+  });
+});
