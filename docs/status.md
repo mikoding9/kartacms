@@ -202,6 +202,8 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Data and processing
 
 - A map filter can't use a shape, nor compare numbers beyond ±(2^52 − 1). On whole-number columns that hold values below −2^52, "less than" and "more than" can pick wrong rows on the map. [D-175]
+- A map filter with "contains" can miss text holding the Turkish "İ", which the database reads as "i" and the browser does not. In published layers it also misses rows whose number is NaN or infinite, because the build leaves such values out. [D-175]
+- A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
 - Only upload layers can be edited; a registered PostGIS table stays read-only, even when its owner would grant Karta write. Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. The edit log is never pruned. [D-125, D-126, D-128]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.

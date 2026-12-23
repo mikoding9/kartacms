@@ -309,7 +309,7 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       expect((await through(map.id, mine)).read).toBe(false);
     });
 
-    it("tell nothing of a hidden layer's filter, nor keep or check it; its group stays the owner's", async () => {
+    it("tell nothing of a hidden layer's filter, nor check or lose it; its group stays the owner's", async () => {
       const [mine, theirs] = [await managed(), await layer("public")];
       await sql("update karta.layers set attributes = $2 where id = $1", [
         theirs,
@@ -354,12 +354,13 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
         { ...own, revision, layers: rows({ attr: "guess", op: "is_null" }) },
         actor(pat),
       );
-      expect(saved.layers[0]?.layer.title).toBeNull();
+      expect(saved.layers[0]).toMatchObject({ layer: { title: null }, filter: null });
+      // Other readers of the map would otherwise see every row.
       const { rows: stored } = await sql(
         "select filter from karta.map_layers where map_id = $1 and layer_id = $2",
         [map.id, theirs],
       );
-      expect(stored).toEqual([{ filter: null }]);
+      expect(stored).toEqual([{ filter: RULE }]);
     });
 
     it("hide the rest: its name and picture, from readers and from an owner who can't read it", async () => {

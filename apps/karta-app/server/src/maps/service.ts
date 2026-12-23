@@ -417,6 +417,16 @@ export function checkLayerList(layerIds: readonly string[]): void {
   }
 }
 
+/** Whether a filter was sent back unchanged. One nested too deep to compare is not: its check refuses it. */
+function sameFilter(stored: unknown, sent: unknown): boolean {
+  try {
+    return canonicalJson(stored) === canonicalJson(sent);
+  } catch (e) {
+    if (e instanceof RangeError) return false;
+    throw e;
+  }
+}
+
 /** Why a stored filter can't be drawn on the layer as it is now; null when it can. */
 function filterProblem(
   filter: RowRule,
@@ -1029,8 +1039,9 @@ export function createMapService(db: Db): MapService {
   /**
    * The layers with the filters to store (D-175). A new or changed one is
    * checked; one sent back as it is stays, so that a map whose layer lost an
-   * attribute can still be saved. For a layer hidden from the actor there is
-   * none. Only for the layers the map has or that they may add.
+   * attribute can still be saved. A layer hidden from the actor keeps the one
+   * it has, whatever was sent: they are told of none, and other readers would
+   * suddenly see every row. Only for the layers the map has or that they may add.
    */
   async function withFilters(
     tx: Tx,
@@ -1038,8 +1049,7 @@ export function createMapService(db: Db): MapService {
     layers: readonly MapLayerInput[],
     by: MapActor | undefined,
   ): Promise<MapLayerInput[]> {
-    const filtered = layers.filter((l) => l.filter);
-    if (filtered.length === 0) return [...layers];
+    if (layers.length === 0) return [];
     const had = await tx
       .select({
         id: schema.layers.id,
@@ -1063,7 +1073,7 @@ export function createMapService(db: Db): MapService {
       .where(
         inArray(
           schema.layers.id,
-          filtered.map((l) => l.layerId),
+          layers.map((l) => l.layerId),
         ),
       );
     const byId = new Map(rows.map((l) => [l.id, l]));
@@ -1071,11 +1081,15 @@ export function createMapService(db: Db): MapService {
     for (const l of layers) {
       const stored = before.get(l.layerId);
       const layer = byId.get(l.layerId);
-      if (!l.filter || !layer || stored?.hidden) {
+      if (stored?.hidden) {
+        out.push({ ...l, filter: stored.filter });
+        continue;
+      }
+      if (!l.filter || !layer) {
         out.push({ ...l, filter: null });
         continue;
       }
-      if (!stored?.filter || canonicalJson(stored.filter) !== canonicalJson(l.filter)) {
+      if (!stored?.filter || !sameFilter(stored.filter, l.filter)) {
         await checkFilter(tx, l.filter, layer);
       }
       out.push(l);

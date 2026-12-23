@@ -23,6 +23,7 @@ const layer: MapFilterLayer = {
     { name: "code", type: "character(3)" },
     { name: "seen", type: "timestamp with time zone" },
     { name: "n", type: "integer" },
+    { name: "price", type: "numeric" },
   ],
 };
 const refusal = (rule: unknown, over: Partial<MapFilterLayer> = {}) => {
@@ -93,6 +94,18 @@ describe("what a map can't filter by", () => {
     expect(refusal(rule)).toBe(expected);
   });
 
+  it("more than fits in a style, but a full list on a numeric column does", () => {
+    const list = (from: number) => ({
+      attr: "price",
+      op: "in",
+      values: Array.from({ length: 200 }, (_, i) => from + i + 0.25),
+    });
+    expect(refusal(list(1000))).toBe("ok");
+    expect(refusal({ any: [list(1000), list(2000), list(3000)] })).toBe(
+      "filter_not_supported at the top",
+    );
+  });
+
   it("any row of a raster or a remote layer", () => {
     const rule = { attr: "n", op: "eq", value: 1 };
     expect(refusal(rule)).toBe("ok");
@@ -123,6 +136,8 @@ describe("joining a style layer's own filter", () => {
   it.each([
     // Deprecated syntax: MapLibre would not read it beside an expression.
     ["==", ["==", "kind", "a"]],
+    ["a boolean's order", ["<", "flag", true]],
+    ["a boolean's order, the other way", [">=", "flag", true]],
     ["!=", ["!=", "kind", "a"]],
     ["<", ["<", "rank", 3]],
     [">= on text", [">=", "rank", "3"]],

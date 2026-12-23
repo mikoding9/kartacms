@@ -1641,6 +1641,8 @@ Reason: a published map with fifteen layers is unreadable as one flat list. Deep
 - **For display, not for access.** Whoever reads the map can still read the other rows of the layer, and the panel says so where the filter is made. Hiding rows from people stays the job of row rules.
 - **Applied by the client:** the server turns the filter into a MapLibre expression and joins it to each style layer in the assembled map style. Tiles, caches, revisions and signed files don't change. The map's search and popups follow the filter; `/ogc` doesn't.
 - A condition that a tile can't answer in the same way as SQL is refused at the save, with the reason, rather than drawn differently.
+- A filter whose expression would be longer than 64 KB is refused too, because each style layer repeats it.
 - A filter whose attribute is gone hides the layer's features on that map, and the editor says so.
+- A layer hidden from the map's owner (D-170) keeps its filter when they save the map. They are told of no filter.
 
 Reason: the usual way around this is a second copy of the layer, with its own styles and permissions to keep in step.

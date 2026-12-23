@@ -46,6 +46,13 @@ export type MapFilterResult =
       reason: string;
     };
 
+/**
+ * The longest expression, as JSON. It is repeated in each style layer of the
+ * assembled style, and a list on a numeric column takes far more room here than
+ * in the rule. A list of 200 values, the most a rule may have, fits.
+ */
+const MAX_EXPRESSION_LENGTH = 64_000;
+
 /** Shows no feature: for a stored filter that no longer translates (D-175). */
 export const HIDE_ALL: MapFilterExpression = ["literal", false];
 
@@ -92,7 +99,10 @@ export function mapFilterExpression(rule: unknown, layer: MapFilterLayer): MapFi
     };
   }
   try {
-    return { ok: true, expression: translate(check.rule, layer).yes as MapFilterExpression };
+    const expression = translate(check.rule, layer).yes as MapFilterExpression;
+    return JSON.stringify(expression).length > MAX_EXPRESSION_LENGTH
+      ? unsupported("", "The filter is too long for a map. Use fewer conditions or values.")
+      : { ok: true, expression };
   } catch (e) {
     if (e instanceof Unsupported) return unsupported(e.path, e.reason);
     throw e;
@@ -411,7 +421,8 @@ function paddedForms(type: string): (constant: string) => string[] {
 /**
  * `strpos(lower(x), lower(y)) > 0`. JavaScript and PostgreSQL lower a letter
  * alike, but for the Greek sigma, which JavaScript lowers by its place in the
- * word, and the letters that become two.
+ * word, and the letters that become two. That is checked in the filter's text
+ * only: data with “İ” is one gap left, which the database may lower to “i”.
  */
 function contains(needle: string, attr: string, type: string, value: Expr, path: string): Expr {
   if (paddedLength(type) !== undefined && needle.endsWith(" ")) {
@@ -560,6 +571,10 @@ function fromDeprecated(filter: unknown): Expr {
     case "<=":
     case ">":
     case ">=":
+      // An expression can't order booleans; the deprecated syntax has false below true.
+      if (typeof values[0] === "boolean") {
+        return ["all", isType(value, "boolean"), [op, ["to-number", value], Number(values[0])]];
+      }
       // Values of different types don't compare: false, not an error.
       return ["all", ["==", ["typeof", value], typeof values[0]], [op, value, values[0]]];
     case "in":

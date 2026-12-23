@@ -1,3 +1,4 @@
+import type { RowRule } from "@karta/job-types/row-rule";
 import { type StyleSpecification, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -792,6 +793,18 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         expect(body).toMatchObject(expected);
       }
       expect(await maps.get(map.id)).toMatchObject({ revision: map.revision, layers: [] });
+    });
+
+    it("refuses a filter nested too deep, also in place of one it has", async () => {
+      const map = await fresh();
+      const good = { attr: "name", op: "eq", value: "a" } satisfies RowRule;
+      expect((await put(map.id, { layers: [ml(parks, { filter: good })] })).status).toBe(200);
+      const now = await maps.get(map.id);
+      let deep: RowRule = good;
+      for (let i = 0; i < 20_000; i++) deep = { not: deep };
+      await expect(
+        maps.replace(map.id, { ...now, layers: [ml(parks, { filter: deep })] }),
+      ).rejects.toMatchObject({ code: "invalid_filter" });
     });
 
     it("draws them in the style, and hides a layer whose filter's attribute is gone", async () => {
