@@ -18,6 +18,28 @@ export interface LayerAttribute {
   type: string;
 }
 
+/** How numbers and dates are shown (D-158); only the keys that suit the attribute's type apply. */
+export interface FieldFormat {
+  /** Numbers: 0 to 10 digits after the decimal point. */
+  decimals?: number;
+  thousands?: boolean;
+  prefix?: string;
+  suffix?: string;
+  date?: "short" | "medium" | "long" | "iso";
+}
+
+/** One attribute's presentation (D-158). Absent keys mean the default. */
+export interface LayerField {
+  name: string;
+  label?: string;
+  description?: string;
+  /** False: left out of popups. It is still in tiles, the API and exports. */
+  popup?: boolean;
+  format?: FieldFormat;
+  /** Text attributes: an http(s) address as a link, or an https one as an image (D-159). */
+  display?: "link" | "image";
+}
+
 export type LayerMode = "live" | "cached" | "published";
 
 export interface Layer {
@@ -32,6 +54,10 @@ export interface Layer {
   srid: number | null;
   primaryKey: string | null;
   attributes: LayerAttribute[];
+  /** How attributes are shown, in display order; may name an attribute that is gone (D-158). */
+  fields?: LayerField[];
+  /** The attribute whose value heads a feature's popup; null: the layer's title. */
+  popupTitle?: string | null;
   mode: LayerMode;
   /** How long a cached tile is served before it is drawn again, 60 s to 30 days (D-074). */
   cacheMaxAgeSeconds: number | null;
@@ -308,6 +334,9 @@ export interface RegisterLayerInput {
 
 export type LayerUpdate = {
   title?: string;
+  /** The whole list (D-158); [] clears it. */
+  fields?: LayerField[];
+  popupTitle?: string | null;
   description?: string | null;
   attribution?: string | null;
   licence?: string | null;
