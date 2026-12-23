@@ -3,7 +3,6 @@
  * upload starts a glyph_build job; the font's name comes from the file once
  * built. The list polls while a font is pending or its build is running.
  */
-import type { ColumnDef } from "@tanstack/react-table";
 import { type ChangeEvent, useRef, useState } from "react";
 import { LuTrash2, LuUpload } from "react-icons/lu";
 import { Link } from "wouter";
@@ -25,6 +24,7 @@ import {
   DataTable,
   EmptyState,
   PageHeader,
+  type TableColumn,
   type TableFilter,
   Tooltip,
   useTableView,
@@ -127,7 +127,7 @@ export function FontsPage() {
     }
   }
 
-  const columns: ColumnDef<Font>[] = [
+  const columns: TableColumn<Font>[] = [
     {
       id: "name",
       header: "Name",

@@ -1,4 +1,3 @@
-import type { ColumnDef } from "@tanstack/react-table";
 import { LuPlus } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
@@ -14,6 +13,7 @@ import {
   DataTable,
   EmptyState,
   PageHeader,
+  type TableColumn,
   type TableFilter,
   useTableView,
 } from "../ui/index.tsx";
@@ -29,7 +29,7 @@ import {
   VisibilityBadge,
 } from "./shared.tsx";
 
-const COLUMNS: ColumnDef<Layer>[] = [
+const COLUMNS: TableColumn<Layer>[] = [
   {
     id: "title",
     header: "Title",

@@ -1,10 +1,9 @@
-import type { ColumnDef } from "@tanstack/react-table";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderAt } from "../test/utils.tsx";
-import { DataTable, type TableFilter, useTableView } from "./DataTable.tsx";
+import { DataTable, type TableColumn, type TableFilter, useTableView } from "./DataTable.tsx";
 import { EmptyState } from "./index.tsx";
 import { chooseOption } from "./testing.ts";
 
@@ -23,7 +22,7 @@ const FRUITS: Fruit[] = Array.from({ length: 60 }, (_, at) => ({
   weight: (at * 37) % 101,
 }));
 
-const COLUMNS: ColumnDef<Fruit>[] = [
+const COLUMNS: TableColumn<Fruit>[] = [
   {
     id: "name",
     header: "Name",
@@ -79,7 +78,7 @@ function Fruits({ rows = FRUITS }: { rows?: Fruit[] | null | undefined }) {
 }
 
 /** A page with state of its own beside the table. */
-function ClickPage({ columns }: { columns: ColumnDef<Fruit>[] }) {
+function ClickPage({ columns }: { columns: TableColumn<Fruit>[] }) {
   const [clicks, setClicks] = useState(0);
   const table = useTableView({ sort: "name" });
   return (
@@ -114,7 +113,7 @@ afterEach(() => {
 describe("DataTable, client mode", () => {
   it("settles when the page re-renders", async () => {
     let renders = 0;
-    const columns: ColumnDef<Fruit>[] = [
+    const columns: TableColumn<Fruit>[] = [
       {
         id: "name",
         header: "Name",

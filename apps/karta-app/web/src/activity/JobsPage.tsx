@@ -1,4 +1,3 @@
-import type { ColumnDef } from "@tanstack/react-table";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { api } from "../api/client.ts";
@@ -10,6 +9,7 @@ import {
   DataTable,
   EmptyState,
   PageHeader,
+  type TableColumn,
   type TableFilter,
   useTableView,
 } from "../ui/index.tsx";
@@ -78,7 +78,7 @@ export function JobsTable({ jobs, caption }: { jobs: Job[]; caption?: string }) 
   );
 }
 
-const COLUMNS: ColumnDef<Job>[] = [
+const COLUMNS: TableColumn<Job>[] = [
   {
     id: "type",
     header: "Job",

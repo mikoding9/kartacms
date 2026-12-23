@@ -5,7 +5,6 @@
  * permissions, each linking to the layer's Permissions tab.
  */
 
-import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { LuPencil, LuPlus, LuTrash2 } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -26,6 +25,7 @@ import {
   FormDialog,
   PageHeader,
   Spinner,
+  type TableColumn,
   TextField,
   Tooltip,
   useTableView,
@@ -47,7 +47,7 @@ export function RolesPage() {
   const close = () => setAction(null);
 
   const table = useTableView({ sort: "name" });
-  const columns: ColumnDef<RoleJson>[] = [
+  const columns: TableColumn<RoleJson>[] = [
     {
       id: "name",
       header: "Name",

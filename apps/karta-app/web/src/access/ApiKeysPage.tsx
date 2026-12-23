@@ -6,7 +6,6 @@
  * secret is shown once, when a key is made; lists show only its prefix.
  */
 import { Dialog } from "@base-ui/react/dialog";
-import type { ColumnDef } from "@tanstack/react-table";
 import { type FormEvent, useState } from "react";
 import { LuPlus } from "react-icons/lu";
 import useSWR from "swr";
@@ -22,6 +21,7 @@ import {
   DataTable,
   EmptyState,
   PageHeader,
+  type TableColumn,
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
@@ -63,7 +63,7 @@ export function ApiKeysPage() {
   const [toRevoke, setToRevoke] = useState<ApiKey | null>(null);
 
   const table = useTableView({ sort: "-created" });
-  const columns: ColumnDef<ApiKey>[] = [
+  const columns: TableColumn<ApiKey>[] = [
     {
       id: "name",
       header: "Name",
@@ -89,7 +89,7 @@ export function ApiKeysPage() {
             meta: { className: "text-neutral-700" },
             cell: ({ row }) => <KeyScope apiKey={row.original} />,
           },
-        ] satisfies ColumnDef<ApiKey>[])
+        ] satisfies TableColumn<ApiKey>[])
       : []),
     {
       id: "key",

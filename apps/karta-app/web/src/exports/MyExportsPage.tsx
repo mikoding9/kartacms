@@ -5,7 +5,6 @@
  * redirects to a signed URL that names the file.
  */
 
-import type { ColumnDef } from "@tanstack/react-table";
 import { useState } from "react";
 import { LuCircleStop, LuDownload, LuTrash2 } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -33,6 +32,7 @@ import {
   IconButton,
   PageHeader,
   ProgressBar,
+  type TableColumn,
   type TableFilter,
   useTableView,
 } from "../ui/index.tsx";
@@ -106,7 +106,7 @@ export function MyExportsPage() {
     }
   }
 
-  const columns: ColumnDef<ExportJson>[] = [
+  const columns: TableColumn<ExportJson>[] = [
     {
       id: "layer",
       header: "Layer",
@@ -141,7 +141,7 @@ export function MyExportsPage() {
             header: "Requested by",
             meta: { className: "align-top" },
             cell: ({ row }) => row.original.requestedBy?.name ?? "—",
-          } satisfies ColumnDef<ExportJson>,
+          } satisfies TableColumn<ExportJson>,
         ]
       : []),
     {
