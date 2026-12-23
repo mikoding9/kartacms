@@ -823,10 +823,24 @@ export interface MapLayerInput {
   visible: boolean;
   /** 0 to 1. */
   opacity: number;
+  /** The map's group it stands in (D-174); null for none. */
+  groupId: string | null;
+  /** The rows the map shows of it (D-175), for display only; null for all. */
+  filter: RowRule | null;
+}
+
+/** A group of a map's layers (D-174). Its layers stand next to each other in the order. */
+export interface MapGroup {
+  id: string;
+  title: string;
+  /** The viewer starts with the group folded. */
+  folded: boolean;
 }
 
 /** One layer of a map, as the server answers it (with read-only conveniences). */
 export interface MapLayer extends MapLayerInput {
+  /** Why the saved filter no longer works: the layer then draws nothing on the map (D-175). */
+  filterProblem: string | null;
   /** The map is public but doesn't open this layer: visitors don't see it (D-170). */
   closed: boolean;
   /** Null but for `id` and `visibility` when the map's owner can't read the layer any more. */
@@ -877,6 +891,8 @@ export interface KartaMap {
   /** The same picture for the panel, whatever the visibility (D-152); null for none. */
   panelThumbnailUrl?: string | null;
   layers: MapLayer[];
+  /** In no particular order: a group stands where its layers do. */
+  groups: MapGroup[];
   createdAt: string;
   updatedAt: string;
 }
@@ -907,7 +923,7 @@ export interface MapTeamChoice {
   unreadable: NamedLayer[];
 }
 
-export type MapSummary = Omit<KartaMap, "layers"> & {
+export type MapSummary = Omit<KartaMap, "layers" | "groups"> & {
   layerCount: number;
   basemapName: string | null;
 };
@@ -923,6 +939,7 @@ export interface MapSaveBody {
   noBasemap: boolean;
   view: MapView | null;
   layers: MapLayerInput[];
+  groups: MapGroup[];
 }
 
 /** A map by name. */

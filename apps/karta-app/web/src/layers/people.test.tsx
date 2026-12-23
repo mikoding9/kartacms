@@ -579,6 +579,7 @@ describe("Sharing a map, for its owner", () => {
         layer: { slug: "roads", title: "Roads", visibility: "private" },
       } as unknown as KartaMap["layers"][number],
     ],
+    groups: [],
     createdAt: "",
     updatedAt: "",
   };

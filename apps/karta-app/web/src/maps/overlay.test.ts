@@ -44,6 +44,7 @@ const input = (overrides: Partial<OverlayLayerInput> & { slug: string }): Overla
   styleId: null,
   visible: true,
   opacity: 1,
+  filter: null,
   styles: overrides.slug === "roads" ? roadsStyles : parksStyles,
   ...overrides,
 });
@@ -62,6 +63,28 @@ describe("buildOverlay", () => {
     expect(reversed.layers.map((layer) => layer.id)).toEqual([
       "karta:roads:line",
       "karta:parks:fill",
+    ]);
+  });
+
+  it("joins the map's filter to each style layer's own, but not to a background (D-175)", () => {
+    const styles = [
+      style(
+        "s",
+        [
+          { id: "back", type: "background" },
+          { id: "all", type: "line" },
+          { id: "main", type: "line", filter: ["==", "kind", "main"] },
+        ],
+        true,
+      ),
+    ];
+    const lanes = [">", ["get", "lanes"], 2];
+    const { layers } = buildOverlay([input({ slug: "roads", styles, filter: lanes })], SOURCES);
+    expect(layers.map((layer) => layer.filter)).toEqual([
+      undefined,
+      lanes,
+      // In the deprecated syntax before: MapLibre takes no mix.
+      ["all", ["==", ["get", "kind"], "main"], lanes],
     ]);
   });
 

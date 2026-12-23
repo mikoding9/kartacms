@@ -11,6 +11,7 @@
  * - `applyOverlay` swaps them into a MapLibre map. Sources whose definition is
  *   unchanged stay, so their tiles are not fetched again on every edit.
  */
+import { joinFilters, type MapFilterExpression } from "@karta/job-types/map-filter";
 import type { Style, StyleLayer } from "../api/types.ts";
 import { sourceLayerOf } from "../styles/preview.ts";
 import { canonicalJson } from "../styles/spec.ts";
@@ -31,6 +32,8 @@ export interface OverlayLayerInput {
   opacity: number;
   /** The layer's styles; null while not known. */
   styles: Style[] | null;
+  /** The map's filter as an expression, joined to each style layer's own (D-175); null for none. */
+  filter: MapFilterExpression | null;
   /**
    * Style layers to use when the layer has no usable style (none at all, or
    * the list failed): the server's own choice, from /pub/layers/:slug/style.json.
@@ -101,7 +104,11 @@ export function buildOverlay(
     }
     overlay.sources[sourceId] = source;
     for (const layer of namespaceLayers(input.slug, styleLayers)) {
-      const withOpacity = applyOpacity(layer, input.opacity);
+      const filtered =
+        input.filter && layer.type !== "background"
+          ? ({ ...layer, filter: joinFilters(layer.filter, input.filter) } as StyleLayer)
+          : layer;
+      const withOpacity = applyOpacity(filtered, input.opacity);
       overlay.layers.push(input.visible ? withOpacity : hide(withOpacity));
     }
   }

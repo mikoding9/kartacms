@@ -1,26 +1,35 @@
 /**
  * The map editor's layer list: top layer first (the API order is bottom first),
  * with reordering by drag and drop or the keyboard (Move up/down, or
- * Alt+ArrowUp/Down on a row), visibility, opacity, style, remove and zoom to
- * layer; and the "Add layers" picker.
+ * Alt+ArrowUp/Down on a row), visibility, opacity, style, filter (D-175), remove
+ * and zoom to layer; and the "Add layers" picker. Layers can stand in groups
+ * (D-174), which move, fold and are named here; a layer goes in and out by
+ * moving it, or with its Group list.
  */
 import { Toggle } from "@base-ui/react/toggle";
-import { useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import {
   LuArrowDown,
   LuArrowUp,
+  LuChevronDown,
+  LuChevronRight,
   LuEye,
   LuEyeOff,
+  LuFilter,
+  LuFolderPlus,
   LuGripVertical,
   LuPlus,
   LuSearch,
   LuTrash2,
+  LuUngroup,
+  LuX,
   LuZoomIn,
 } from "react-icons/lu";
 import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
-import type { Layer, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
+import type { Layer, MapGroup, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
 import { fieldViews } from "../fields/layerFields.ts";
+import { conditionCount } from "../layers/filters.ts";
 import { cx } from "../layers/shared.tsx";
 import { deriveLegend, inlineSymbols, readLegendSettings } from "../legend/derive.ts";
 import type { GetImage } from "../legend/icon.ts";
@@ -39,13 +48,38 @@ import {
   Slider,
   Tooltip,
 } from "../ui/index.tsx";
-import { useReorder } from "../ui/useReorder.ts";
-import { addLayers, MAX_MAP_LAYERS, moveLayerTo } from "./draft.ts";
+import { useReorderRows } from "../ui/useReorder.ts";
+import { MAX_GROUP_TITLE, MAX_MAP_GROUPS, MAX_MAP_LAYERS } from "./draft.ts";
+import {
+  addGroup,
+  addLayers,
+  allGroups,
+  describePlace,
+  dropItem,
+  type GroupItem,
+  groupOf,
+  itemId,
+  layersOf,
+  type MapItem,
+  newGroupId,
+  removeGroup,
+  removeLayer,
+  setGroup,
+  stepItem,
+  updateGroup,
+  updateLayer,
+} from "./items.ts";
+import { LayerFilterDialog } from "./LayerFilterDialog.tsx";
+import { canFilter, filterAttributes, filterProblem } from "./layerFilter.ts";
 import { UNSEEN_LAYER } from "./layerNames.ts";
 import { chooseStyle } from "./overlay.ts";
 
 /** A longer legend shows this many rows until asked for all, as in the viewer. */
 const LEGEND_ROWS = 12;
+
+const NEW_GROUP_TITLE = "New group";
+
+type Reorder = ReturnType<typeof useReorderRows<HTMLOListElement>>;
 
 /** What the panel knows of a layer: from GET /api/layers, or the map's own copy. */
 export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "kind"> & {
@@ -54,12 +88,15 @@ export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "
   attributes?: Layer["attributes"];
   geometryColumn?: Layer["geometryColumn"];
   fields?: Layer["fields"];
+  /** For the filter (D-175). */
+  sourceType?: Layer["sourceType"];
+  primaryKey?: Layer["primaryKey"];
   /** A data raster's encoding, which tells its classes from a ramp. */
   build?: Layer["build"];
 };
 
 export function MapLayersPanel({
-  layers,
+  items,
   infoById,
   closedIds,
   saveOpens,
@@ -69,12 +106,14 @@ export function MapLayersPanel({
   onZoomTo,
   startingStyles,
   getImage,
+  groupErrors = {},
+  filterErrors = {},
   disabled = false,
 }: {
   /** Read-only: Base UI controls are not disabled by a surrounding fieldset (D-140). */
   disabled?: boolean;
-  /** Bottom first. */
-  layers: MapLayerInput[];
+  /** Top first. */
+  items: MapItem[];
   /** Without an entry: a layer the map's owner can't read any more. */
   infoById: Map<string, LayerInfo>;
   /** The layers visitors to the public map don't see (D-170). */
@@ -83,7 +122,7 @@ export function MapLayersPanel({
   saveOpens: boolean;
   /** Every layer, for the picker; undefined while loading. */
   allLayers: Layer[] | undefined;
-  onChange: (layers: MapLayerInput[]) => void;
+  onChange: (items: MapItem[]) => void;
   /** Reports each layer's styles once known ([] when they could not be loaded). */
   onStyles: (layerId: string, styles: Style[]) => void;
   onZoomTo: (layerId: string) => void;
@@ -91,21 +130,86 @@ export function MapLayersPanel({
   startingStyles: Record<string, StyleLayer[]>;
   /** The canvas's images, for icons in legends. */
   getImage: GetImage;
+  /** What is wrong with a group's title, by group id. */
+  groupErrors?: Record<string, string> | undefined;
+  /** Why the server refused a layer's filter, by layer id. */
+  filterErrors?: Record<string, string>;
 }) {
   const [picking, setPicking] = useState(false);
-  const shown = [...layers].reverse();
-  const titleOf = (layerId: string) => infoById.get(layerId)?.title ?? UNSEEN_LAYER;
-  const reorder = useReorder<HTMLOListElement>({
-    ids: shown.map((layer) => layer.layerId),
-    titleOf,
-    // The list shows the top layer first; the map keeps the bottom one first.
-    onMove: (layerId, to) => onChange(moveLayerTo(layers, layerId, layers.length - 1 - to)),
+  const [filtering, setFiltering] = useState<string | null>(null);
+  const groups = allGroups(items);
+  const layers = layersOf(items);
+  const titleOf = (id: string) => {
+    const group = groups.find((entry) => entry.id === id);
+    if (group) return `Group ${group.title}`;
+    return infoById.get(id)?.title ?? UNSEEN_LAYER;
+  };
+  /** Applies a move and says where the row went; null when nothing moved. */
+  const moved = (id: string, next: MapItem[] | null) => {
+    if (!next) return null;
+    onChange(next);
+    const left = groupOf(items, id);
+    return `${titleOf(id)} moved ${describePlace(next, id, left)}.`;
+  };
+  const reorder = useReorderRows<HTMLOListElement>({
+    step: (id, by) => moved(id, stepItem(items, id, by)),
+    drop: (id, targetId) => moved(id, dropItem(items, id, targetId)),
   });
 
-  const update = (layerId: string, change: Partial<MapLayerInput>) =>
-    onChange(layers.map((layer) => (layer.layerId === layerId ? { ...layer, ...change } : layer)));
+  // A new group's title is selected, ready to be typed over.
+  const [added, setAdded] = useState<string | null>(null);
+  const { listRef } = reorder;
+  useEffect(() => {
+    if (!added) return;
+    const title = listRef.current?.querySelector<HTMLInputElement>(
+      `[data-group-title="${CSS.escape(added)}"]`,
+    );
+    title?.focus();
+    title?.select();
+    setAdded(null);
+  }, [added, listRef]);
 
   const full = layers.length >= MAX_MAP_LAYERS;
+  const groupsFull = groups.length >= MAX_MAP_GROUPS;
+  const filterLayer = filtering === null ? undefined : infoById.get(filtering);
+
+  const layerRow = (layer: MapLayerInput, group: MapGroup | null) => {
+    const { layerId } = layer;
+    const info = infoById.get(layerId);
+    return (
+      <LayerRow
+        key={layerId}
+        disabled={disabled}
+        layer={layer}
+        info={info}
+        closed={closedIds.has(layerId)}
+        saveOpens={saveOpens}
+        isTop={stepItem(items, layerId, -1) === null}
+        isBottom={stepItem(items, layerId, 1) === null}
+        reorder={reorder}
+        groups={groups}
+        group={group}
+        onGroup={(groupId) => {
+          const next = setGroup(items, layerId, groupId);
+          const target = groups.find((entry) => entry.id === groupId);
+          reorder.setAnnouncement(moved(layerId, next) ?? "");
+          // In a folded group the row is gone: its heading takes the focus.
+          reorder.keepFocus(target?.folded ? target.id : layerId);
+        }}
+        onChange={(change) => onChange(updateLayer(items, layerId, change))}
+        onFilter={() => setFiltering(layerId)}
+        filterError={filterErrors[layerId]}
+        onRemove={() => {
+          onChange(removeLayer(items, layerId));
+          reorder.setAnnouncement(`${titleOf(layerId)} removed from the map.`);
+        }}
+        onStyles={onStyles}
+        onZoomTo={() => onZoomTo(layerId)}
+        startingStyle={startingStyles[info?.slug ?? ""]}
+        getImage={getImage}
+      />
+    );
+  };
 
   return (
     <section aria-labelledby="map-layers-heading" className="space-y-3">
@@ -113,16 +217,32 @@ export function MapLayersPanel({
         <h2 id="map-layers-heading" className="text-sm font-semibold text-neutral-900">
           Layers
         </h2>
-        <Button
-          onClick={() => setPicking(true)}
-          disabled={full}
-          title={full ? `A map holds at most ${MAX_MAP_LAYERS} layers.` : undefined}
-        >
-          <LuPlus className="size-4" aria-hidden />
-          Add layers
-        </Button>
+        <div className="flex gap-2">
+          {layers.length > 0 && (
+            <Button
+              disabled={groupsFull}
+              title={groupsFull ? `A map holds at most ${MAX_MAP_GROUPS} groups.` : undefined}
+              onClick={() => {
+                const id = newGroupId();
+                onChange(addGroup(items, { id, title: NEW_GROUP_TITLE, folded: false }));
+                setAdded(id);
+              }}
+            >
+              <LuFolderPlus className="size-4" aria-hidden />
+              New group
+            </Button>
+          )}
+          <Button
+            onClick={() => setPicking(true)}
+            disabled={full}
+            title={full ? `A map holds at most ${MAX_MAP_LAYERS} layers.` : undefined}
+          >
+            <LuPlus className="size-4" aria-hidden />
+            Add layers
+          </Button>
+        </div>
       </div>
-      {layers.length === 0 ? (
+      {items.length === 0 ? (
         <p className="rounded-md border border-dashed border-neutral-300 p-4 text-center text-sm text-neutral-600">
           No layers yet. Add layers to draw them over the basemap.
         </p>
@@ -131,31 +251,35 @@ export function MapLayersPanel({
           <p id="map-layers-help" className="text-xs text-neutral-500">
             The top of the list is drawn on top. Drag a row by its handle, or press Alt+Up or
             Alt+Down on it.
+            {groups.length > 0 && " Layers move in and out of open groups on the way."}
           </p>
           <ol ref={reorder.listRef} aria-label="Map layers, top first" className="space-y-2">
-            {shown.map((layer, index) => (
-              <LayerRow
-                key={layer.layerId}
-                disabled={disabled}
-                layer={layer}
-                info={infoById.get(layer.layerId)}
-                closed={closedIds.has(layer.layerId)}
-                saveOpens={saveOpens}
-                isTop={index === 0}
-                isBottom={index === shown.length - 1}
-                reorder={reorder}
-                onMove={(by) => reorder.move(layer.layerId, index + by)}
-                onChange={(change) => update(layer.layerId, change)}
-                onRemove={() => {
-                  onChange(layers.filter((item) => item.layerId !== layer.layerId));
-                  reorder.setAnnouncement(`${titleOf(layer.layerId)} removed from the map.`);
-                }}
-                onStyles={onStyles}
-                onZoomTo={() => onZoomTo(layer.layerId)}
-                startingStyle={startingStyles[infoById.get(layer.layerId)?.slug ?? ""]}
-                getImage={getImage}
-              />
-            ))}
+            {items.map((item, index) =>
+              item.kind === "layer" ? (
+                layerRow(item.layer, null)
+              ) : (
+                <GroupRow
+                  key={itemId(item)}
+                  item={item}
+                  disabled={disabled}
+                  error={groupErrors[item.group.id]}
+                  isTop={index === 0}
+                  isBottom={index === items.length - 1}
+                  reorder={reorder}
+                  onChange={(change) => onChange(updateGroup(items, item.group.id, change))}
+                  onRemove={() => {
+                    onChange(removeGroup(items, item.group.id));
+                    reorder.setAnnouncement(
+                      `${titleOf(item.group.id)} removed. Its layers stay on the map.`,
+                    );
+                    const next = item.layers[0]?.layerId ?? itemId(items[index + 1] ?? item);
+                    reorder.keepFocus(next);
+                  }}
+                >
+                  {item.layers.map((layer) => layerRow(layer, item.group))}
+                </GroupRow>
+              ),
+            )}
           </ol>
         </>
       )}
@@ -171,14 +295,152 @@ export function MapLayersPanel({
           onAdd={(ids) => {
             setPicking(false);
             if (ids.length === 0) return;
-            onChange(addLayers(layers, ids));
+            onChange(addLayers(items, ids));
             reorder.setAnnouncement(
               ids.length === 1 ? "1 layer added on top." : `${ids.length} layers added on top.`,
             );
           }}
         />
       )}
+      {filtering !== null && canFilter(filterLayer) && (
+        <LayerFilterDialog
+          layer={filterLayer}
+          rule={layers.find((layer) => layer.layerId === filtering)?.filter ?? null}
+          onClose={() => setFiltering(null)}
+          onApply={(filter) => {
+            onChange(updateLayer(items, filtering, { filter }));
+            setFiltering(null);
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+/** A group's heading, and its layers while it is open. */
+function GroupRow({
+  item: { group, layers },
+  disabled,
+  error,
+  isTop,
+  isBottom,
+  reorder,
+  onChange,
+  onRemove,
+  children,
+}: {
+  item: GroupItem;
+  disabled: boolean;
+  error: string | undefined;
+  isTop: boolean;
+  isBottom: boolean;
+  reorder: Reorder;
+  onChange: (change: Partial<MapGroup>) => void;
+  onRemove: () => void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  // The name for screen readers while the title is being typed.
+  const title = group.title.trim() || "untitled";
+  // Read-only, the fold button does nothing: show the layers.
+  const open = disabled || !group.folded;
+  return (
+    <li
+      aria-label={`Group ${title}`}
+      className={cx(
+        "rounded-md border bg-neutral-50 p-2",
+        reorder.isDropTarget(group.id)
+          ? "border-primary-500 ring-2 ring-primary-200"
+          : "border-neutral-200",
+        reorder.isDragging(group.id) && "opacity-50",
+      )}
+    >
+      {/* Only the heading is the row to drag and drop on: the layers are rows of their own. */}
+      <div {...reorder.rowProps(group.id)}>
+        <div className="flex items-center gap-1">
+          <IconButton
+            label={`Reorder group ${title}`}
+            {...reorder.handleProps(group.id)}
+            aria-describedby="map-layers-help"
+            className="cursor-grab p-1 text-neutral-400 hover:bg-transparent hover:text-neutral-700"
+          >
+            <LuGripVertical className="size-4" aria-hidden />
+          </IconButton>
+          <IconButton
+            className="p-1"
+            label={`${group.folded ? "Unfold" : "Fold"} group ${title}`}
+            aria-expanded={open}
+            aria-controls={`${id}-layers`}
+            onClick={() => onChange({ folded: !group.folded })}
+          >
+            {open ? (
+              <LuChevronDown className="size-4" aria-hidden />
+            ) : (
+              <LuChevronRight className="size-4" aria-hidden />
+            )}
+          </IconButton>
+          <Input
+            data-group-title={group.id}
+            aria-label={`Title of group ${title}`}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${id}-error` : undefined}
+            disabled={disabled}
+            maxLength={MAX_GROUP_TITLE}
+            value={group.title}
+            onChange={(event) => onChange({ title: event.target.value })}
+            className="h-7! min-w-0 flex-1 py-0.5! font-medium"
+          />
+          <IconButton
+            className="p-1"
+            label={`Move group ${title} up`}
+            disabled={isTop}
+            onClick={() => reorder.step(group.id, -1)}
+          >
+            <LuArrowUp className="size-4" aria-hidden />
+          </IconButton>
+          <IconButton
+            className="p-1"
+            label={`Move group ${title} down`}
+            disabled={isBottom}
+            onClick={() => reorder.step(group.id, 1)}
+          >
+            <LuArrowDown className="size-4" aria-hidden />
+          </IconButton>
+          <IconButton
+            className="p-1"
+            label={`Remove group ${title}, keep its layers`}
+            onClick={onRemove}
+          >
+            <LuUngroup className="size-4" aria-hidden />
+          </IconButton>
+        </div>
+        {error && (
+          <p id={`${id}-error`} className="mt-1 pl-14 text-xs text-red-600">
+            {error}
+          </p>
+        )}
+        {layers.length === 0 ? (
+          <p className="mt-1 pl-14 text-xs text-neutral-500">
+            Empty: drag a layer here, or choose this group on a layer. Empty groups aren't saved.
+          </p>
+        ) : (
+          group.folded && (
+            <p className="mt-1 pl-14 text-xs text-neutral-500">
+              {layers.length === 1 ? "1 layer" : `${layers.length} layers`}. The map opens with this
+              group folded.
+            </p>
+          )
+        )}
+      </div>
+      <ol
+        id={`${id}-layers`}
+        aria-label={`Layers in group ${title}, top first`}
+        hidden={!open || layers.length === 0}
+        className="mt-2 space-y-2"
+      >
+        {children}
+      </ol>
+    </li>
   );
 }
 
@@ -190,8 +452,12 @@ function LayerRow({
   isTop,
   isBottom,
   reorder,
-  onMove,
+  groups,
+  group,
+  onGroup,
   onChange,
+  onFilter,
+  filterError,
   onRemove,
   onStyles,
   onZoomTo,
@@ -206,10 +472,17 @@ function LayerRow({
   saveOpens: boolean;
   isTop: boolean;
   isBottom: boolean;
-  reorder: ReturnType<typeof useReorder<HTMLOListElement>>;
-  /** Move this many places down the list; negative is up. */
-  onMove: (by: number) => void;
-  onChange: (change: Partial<MapLayerInput>) => void;
+  reorder: Reorder;
+  /** The map's groups; without any, the row doesn't offer them. */
+  groups: readonly MapGroup[];
+  /** The one the layer is in. */
+  group: MapGroup | null;
+  onGroup: (groupId: string | null) => void;
+  onChange: (change: Partial<Omit<MapLayerInput, "layerId" | "groupId">>) => void;
+  /** Opens the filter. */
+  onFilter: () => void;
+  /** Why the server refused the filter. */
+  filterError: string | undefined;
   onRemove: () => void;
   onStyles: (layerId: string, styles: Style[]) => void;
   onZoomTo: () => void;
@@ -250,6 +523,10 @@ function LayerRow({
       valueStep: info?.build?.encoding?.scale,
     });
   }, [styles, error, layer.styleId, layer.opacity, startingStyle, info]);
+  const conditions =
+    layer.filter && info ? conditionCount(layer.filter, filterAttributes(info)) : 0;
+  const filterNote = filterError ?? (info && layer.filter && filterProblem(layer.filter, info));
+
   // A lone swatch goes beside the title, as in the viewer.
   const swatch = legend && inlineSymbols(legend);
 
@@ -304,7 +581,7 @@ function LayerRow({
           className="p-1"
           label={`Move ${title} up`}
           disabled={isTop}
-          onClick={() => onMove(-1)}
+          onClick={() => reorder.step(layer.layerId, -1)}
         >
           <LuArrowUp className="size-4" aria-hidden />
         </IconButton>
@@ -312,7 +589,7 @@ function LayerRow({
           className="p-1"
           label={`Move ${title} down`}
           disabled={isBottom}
-          onClick={() => onMove(1)}
+          onClick={() => reorder.step(layer.layerId, 1)}
         >
           <LuArrowDown className="size-4" aria-hidden />
         </IconButton>
@@ -383,6 +660,68 @@ function LayerRow({
               %
             </span>
           </div>
+          {groups.length > 0 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor={`${id}-group`} className="w-14 shrink-0 text-xs text-neutral-600">
+                Group
+              </label>
+              <Select
+                id={`${id}-group`}
+                aria-label={`Group of ${title}`}
+                disabled={disabled}
+                className="min-w-0 flex-1"
+                value={group?.id ?? ""}
+                onValueChange={(next) => onGroup(next || null)}
+                options={[
+                  { value: "", label: "No group" },
+                  ...groups.map((entry) => ({
+                    value: entry.id,
+                    label: entry.title.trim() || "Untitled group",
+                  })),
+                ]}
+              />
+            </div>
+          )}
+          {(layer.filter || canFilter(info)) && (
+            <div className="flex items-center gap-2">
+              <span className="w-14 shrink-0 text-xs text-neutral-600" aria-hidden>
+                Filter
+              </span>
+              <Button
+                className="px-2 py-1 text-xs"
+                aria-label={
+                  conditions === 0
+                    ? `Filter ${title}`
+                    : `Filter ${title}: ${conditions === 1 ? "1 condition" : `${conditions} conditions`}`
+                }
+                aria-describedby={filterNote ? `${id}-filter` : undefined}
+                disabled={disabled || !canFilter(info)}
+                onClick={onFilter}
+              >
+                <LuFilter className="size-3.5" aria-hidden />
+                {conditions === 0
+                  ? "All rows"
+                  : conditions === 1
+                    ? "1 condition"
+                    : `${conditions} conditions`}
+              </Button>
+              {layer.filter && (
+                <IconButton
+                  className="p-1"
+                  label={`Remove the filter of ${title}`}
+                  disabled={disabled}
+                  onClick={() => onChange({ filter: null })}
+                >
+                  <LuX className="size-3.5" aria-hidden />
+                </IconButton>
+              )}
+            </div>
+          )}
+          {filterNote && (
+            <p id={`${id}-filter`} className="text-xs text-red-700">
+              {filterNote}
+            </p>
+          )}
           {legend && !swatch && layer.visible && (
             <Collapsible summary="Legend" defaultOpen triggerClassName="text-xs">
               {/* A read-only map's fieldset turns "Show all" off too: scroll instead. */}

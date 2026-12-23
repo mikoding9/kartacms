@@ -144,7 +144,14 @@ const ids = (map: FakeMapT) => map.style.layers.map((layer) => layer.id);
 describe("MapCanvas", () => {
   it("loads the map's style and redraws the draft's layers over it", async () => {
     const layers: OverlayLayerInput[] = [
-      { slug: "parks", styleId: null, visible: false, opacity: 0.5, styles: styles("p", "fill") },
+      {
+        slug: "parks",
+        styleId: null,
+        visible: false,
+        opacity: 0.5,
+        filter: null,
+        styles: styles("p", "fill"),
+      },
     ];
     render(<MapCanvas styleUrl="/pub/maps/city/style.json" title="City" layers={layers} />);
     const map = await createdMap();
@@ -166,8 +173,22 @@ describe("MapCanvas", () => {
 
   it("takes a new layer's source from its own style document", async () => {
     const layers: OverlayLayerInput[] = [
-      { slug: "parks", styleId: null, visible: true, opacity: 1, styles: styles("p", "fill") },
-      { slug: "lakes", styleId: null, visible: true, opacity: 1, styles: styles("l", "line") },
+      {
+        slug: "parks",
+        styleId: null,
+        visible: true,
+        opacity: 1,
+        filter: null,
+        styles: styles("p", "fill"),
+      },
+      {
+        slug: "lakes",
+        styleId: null,
+        visible: true,
+        opacity: 1,
+        filter: null,
+        styles: styles("l", "line"),
+      },
     ];
     render(<MapCanvas styleUrl="/pub/maps/city/style.json" title="City" layers={layers} />);
     const map = await createdMap();

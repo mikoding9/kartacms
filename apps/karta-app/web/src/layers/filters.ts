@@ -1,5 +1,5 @@
 /**
- * The Data tab's and the Export dialog's filters (D-163): chips, each one
+ * The filters of the Data tab, the Export dialog and a map's layer (D-163, D-175): chips, each one
  * condition on one attribute, matched all together or any of them. They become
  * one rule in the row-rule language, which the item API, the count and an export
  * all take. Values are kept as typed. A chip without a complete value filters
@@ -23,6 +23,7 @@ import {
   takesList,
   takesNoValue,
 } from "../permissions/ruleDraft.ts";
+import { canonicalJson } from "../styles/spec.ts";
 
 export type ChipOp =
   "eq" | "ne" | "contains" | "in" | "gt" | "lt" | "between" | "is_null" | "not_null";
@@ -222,4 +223,89 @@ export function filterRule(filters: Filters, attributes: readonly RuleAttribute[
   if (check.ok) return { rule, errors, problem: null };
   const message = check.errors[0]?.message ?? "are not valid";
   return { rule: null, errors, problem: `Too many filters: the filter ${message}.` };
+}
+
+const pad = (n: number, length = 2) => String(n).padStart(length, "0");
+
+/** An instant as the time inputs show it: in the reader's time zone. */
+function localTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const ms = date.getMilliseconds();
+  return (
+    `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +
+    (ms > 0 ? `.${pad(ms, 3)}` : "")
+  );
+}
+
+/**
+ * The chips that make a stored rule (a map layer's filter, D-175), or null for one
+ * that chips can't say: nested groups, an area, a value a comma list would split.
+ * A condition that no longer suits the layer keeps its chip, which says why.
+ */
+export function filtersOf(rule: RowRule, attributes: readonly RuleAttribute[]): Filters | null {
+  const text = (attr: string, value: unknown) =>
+    typeof value === "string" && kindOf(attributes, attr) === "timestamptz"
+      ? localTime(value)
+      : String(value);
+  const chipOf = (node: RowRule): Chip | null => {
+    if ("all" in node) {
+      const [from, to] = node.all;
+      if (node.all.length !== 2 || !from || !to || !("attr" in from) || !("attr" in to)) {
+        return null;
+      }
+      if (from.op !== "ge" || to.op !== "le" || from.attr !== to.attr) return null;
+      return {
+        id: newId(),
+        attr: from.attr,
+        op: "between",
+        value: text(from.attr, from.value),
+        to: text(to.attr, to.value),
+      };
+    }
+    if (!("attr" in node)) return null;
+    const op = CHIP_OPS.find((item) => item === node.op);
+    if (!op) return null;
+    const value =
+      "values" in node
+        ? node.values.map((item) => text(node.attr, item)).join(", ")
+        : "value" in node
+          ? text(node.attr, node.value)
+          : "";
+    return { id: newId(), attr: node.attr, op, value };
+  };
+
+  const whole = chipOf(rule);
+  const nodes = whole ? [] : "all" in rule ? rule.all : "any" in rule ? rule.any : null;
+  if (nodes === null) return null;
+  const chips = whole ? [whole] : nodes.map(chipOf);
+  if (!chips.every((chip) => chip !== null)) return null;
+  const filters: Filters = { match: "any" in rule ? "any" : "all", chips };
+  // Chips that would make another rule must not stand for this one.
+  const same =
+    !validateRowRule(rule, attributes).ok ||
+    canonicalJson(filterRule(filters, attributes).rule) === canonicalJson(rule);
+  return same ? filters : null;
+}
+
+/** How many conditions a rule has, counted as its chips where it has them. */
+export function conditionCount(rule: RowRule, attributes: readonly RuleAttribute[]): number {
+  const leaves = (node: RowRule): number => {
+    if ("all" in node) return node.all.reduce((sum, item) => sum + leaves(item), 0);
+    if ("any" in node) return node.any.reduce((sum, item) => sum + leaves(item), 0);
+    return "not" in node ? leaves(node.not) : 1;
+  };
+  return filtersOf(rule, attributes)?.chips.length ?? leaves(rule);
+}
+
+/** The attributes a rule names, without repeats. */
+export function ruleAttributes(rule: RowRule): string[] {
+  const visit = (node: RowRule): string[] => {
+    if ("all" in node) return node.all.flatMap(visit);
+    if ("any" in node) return node.any.flatMap(visit);
+    if ("not" in node) return visit(node.not);
+    return "attr" in node ? [node.attr] : [];
+  };
+  return [...new Set(visit(rule))];
 }

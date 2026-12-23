@@ -1,10 +1,11 @@
 /**
  * The map editor's draft (D-069): everything Save sends, kept in the browser
- * until then. Layers are bottom first, as the API orders them; the panel shows
- * them top first.
+ * until then. The panel's list of layers and groups is `items` (items.ts), top
+ * first; the API's layers are bottom first.
  */
-import type { KartaMap, Layer, MapLayerInput, MapSaveBody, MapView } from "../api/types.ts";
+import type { KartaMap, Layer, MapSaveBody, MapView } from "../api/types.ts";
 import { canonicalJson } from "../styles/spec.ts";
+import { groupsOf, itemsFrom, layersOf, type MapItem } from "./items.ts";
 
 export interface MapDraft {
   title: string;
@@ -15,12 +16,14 @@ export interface MapDraft {
   basemapId: string | null;
   noBasemap: boolean;
   view: MapView | null;
-  /** Bottom first (index 0 is drawn first). */
-  layers: MapLayerInput[];
+  /** Top first. */
+  items: MapItem[];
 }
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const MAX_MAP_LAYERS = 100;
+export const MAX_MAP_GROUPS = 50;
+export const MAX_GROUP_TITLE = 100;
 
 export function draftFromMap(map: KartaMap): MapDraft {
   return {
@@ -31,16 +34,16 @@ export function draftFromMap(map: KartaMap): MapDraft {
     basemapId: map.basemapId,
     noBasemap: map.noBasemap,
     view: map.view,
-    layers: map.layers.map(({ layerId, styleId, visible, opacity }) => ({
-      layerId,
-      styleId,
-      visible,
-      opacity,
-    })),
+    items: itemsFrom(map.layers, map.groups),
   };
 }
 
-export const sameDraft = (a: MapDraft, b: MapDraft) => canonicalJson(a) === canonicalJson(b);
+/** Compares what a save would send of them, so an empty group is no change. */
+export const sameDraft = (a: MapDraft, b: MapDraft) => {
+  const sent = ({ items, ...rest }: MapDraft) =>
+    canonicalJson({ ...rest, layers: layersOf(items), groups: groupsOf(items) });
+  return sent(a) === sent(b);
+};
 
 export function saveBody(draft: MapDraft, revision: number): MapSaveBody {
   const description = draft.description.trim();
@@ -53,12 +56,8 @@ export function saveBody(draft: MapDraft, revision: number): MapSaveBody {
     basemapId: draft.noBasemap ? null : draft.basemapId,
     noBasemap: draft.noBasemap,
     view: draft.view,
-    layers: draft.layers.map(({ layerId, styleId, visible, opacity }) => ({
-      layerId,
-      styleId,
-      visible,
-      opacity,
-    })),
+    layers: layersOf(draft.items),
+    groups: groupsOf(draft.items).map((group) => ({ ...group, title: group.title.trim() })),
   };
 }
 
@@ -66,6 +65,8 @@ export interface DraftErrors {
   title?: string;
   slug?: string;
   description?: string;
+  /** By group id. */
+  groups?: Record<string, string>;
 }
 
 export function validateDraft(draft: MapDraft): DraftErrors {
@@ -79,6 +80,13 @@ export function validateDraft(draft: MapDraft): DraftErrors {
   else if (!SLUG_PATTERN.test(slug))
     errors.slug = "Lowercase letters, digits and single hyphens, e.g. city-parks.";
   if (draft.description.trim().length > 5000) errors.description = "At most 5,000 characters.";
+  const groups: Record<string, string> = {};
+  for (const { id, title } of groupsOf(draft.items)) {
+    if (title.trim() === "") groups[id] = "Give the group a title.";
+    else if (title.trim().length > MAX_GROUP_TITLE)
+      groups[id] = `At most ${MAX_GROUP_TITLE} characters.`;
+  }
+  if (Object.keys(groups).length > 0) errors.groups = groups;
   return errors;
 }
 
@@ -91,33 +99,6 @@ export function basemapValue(draft: Pick<MapDraft, "basemapId" | "noBasemap">): 
 export function withBasemapValue(draft: MapDraft, value: string): MapDraft {
   if (value === "none") return { ...draft, basemapId: null, noBasemap: true };
   return { ...draft, basemapId: value === "" ? null : value, noBasemap: false };
-}
-
-/** Moves a layer `by` places in drawing order (+1 is one place higher, drawn later). */
-export function moveLayer(layers: MapLayerInput[], layerId: string, by: number): MapLayerInput[] {
-  const from = layers.findIndex((layer) => layer.layerId === layerId);
-  if (from < 0) return layers;
-  const to = Math.max(0, Math.min(layers.length - 1, from + by));
-  if (to === from) return layers;
-  const next = [...layers];
-  const [moved] = next.splice(from, 1);
-  next.splice(to, 0, moved as MapLayerInput);
-  return next;
-}
-
-/** Moves a layer to drawing-order index `to`. */
-export function moveLayerTo(layers: MapLayerInput[], layerId: string, to: number): MapLayerInput[] {
-  const from = layers.findIndex((layer) => layer.layerId === layerId);
-  return from < 0 ? layers : moveLayer(layers, layerId, to - from);
-}
-
-/** New layers go on top, in the order given, with the default style, visible and opaque. */
-export function addLayers(layers: MapLayerInput[], layerIds: string[]): MapLayerInput[] {
-  const present = new Set(layers.map((layer) => layer.layerId));
-  const added = layerIds
-    .filter((id) => !present.has(id))
-    .map((layerId) => ({ layerId, styleId: null, visible: true, opacity: 1 }));
-  return [...layers, ...added];
 }
 
 const round = (value: number, digits: number) => {
