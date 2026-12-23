@@ -260,6 +260,25 @@ def test_build_publishes_the_layer(env: Env, tmp_path: Path) -> None:
     assert env.storage.exists(key)  # the cleanup removes it after the grace period
 
 
+def test_few_points_stay_at_every_zoom(env: Env, tmp_path: Path) -> None:
+    """tippecanoe thins points below the maximum zoom by default; a small layer keeps its own."""
+    layer_id = env.layer()
+    env.q(
+        sql.SQL(
+            "INSERT INTO {} (id, name, geom) SELECT 100 + n, 'Point', "
+            "ST_Transform(ST_SetSRID(ST_MakePoint(-150 + 10 * n, 40), 4326), 3857) "
+            "FROM generate_series(1, 30) n"
+        ).format(env.ident)
+    )
+    env.run(env.job(layer_id, 12))
+    build = env.one("SELECT storage_key FROM karta.builds WHERE layer_id = %s", layer_id)
+    local = tmp_path / "build.pmtiles"
+    local.write_bytes(env.storage.get(build["storage_key"]))
+    [layer_fc] = _decode(local, 0, 0, 0)["features"]
+    ids = {f["id"] for f in layer_fc["features"]}
+    assert ids == {7, 8, *range(101, 131)}
+
+
 def test_unreadable_table(env: Env) -> None:
     layer_id = env.layer()
     env.q(sql.SQL("REVOKE SELECT ON {} FROM karta_worker").format(env.ident))
