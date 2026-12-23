@@ -10,7 +10,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Deployment presets** (D-144): Compose building blocks in `deploy/compose/`, combined into presets at the root with `COMPOSE_FILE` in `.env`: `compose.yaml` (everything on one machine, as the old `prod` profile), `compose.dev.yaml` (development), `compose.full.yaml` (karta-app, the worker and Caddy against PostgreSQL, S3 and Hatchet from a provider or other machines), `compose.utils.yaml` (PostgreSQL and RustFS), `compose.hatchet.yaml` and `compose.worker.yaml`. Every connection comes from `.env`, and karta-app and the worker wait up to two minutes for their services at start. `scripts/db-setup.sh` prepares a managed PostgreSQL; `scripts/storage-setup.sh` creates a bucket and its CORS rules on any S3.
 
+- **Deploy bundle** (D-147): each release attaches `kartacms-deploy-X.Y.Z.tar.gz`, which runs that version from the published images with Docker alone: the Compose presets, the files they mount, the backup and setup scripts, and an `.env.example` set to the version.
+
 ### Changed
+
+- **The Compose presets moved to `deploy/` and pull the published images** (D-147). Set `COMPOSE_FILE=deploy/compose.dev.yaml` (or `deploy/compose.yaml`, …) in `.env`. `karta-app` and `karta-worker` come from GHCR at `KARTA_VERSION` (`latest` when unset); to run your own code, build them with `docker compose -f deploy/compose.build.yaml build` and set `KARTA_APP_IMAGE=kartacms/karta-app:local` and `KARTA_WORKER_IMAGE=kartacms/karta-worker:local`. New presets: `deploy/compose.storage.yaml` and `deploy/compose.app.yaml`, the latter replacing the block in `compose.worker.yaml:deploy/compose/app.yaml`.
+
+- **PostgreSQL + PostGIS is `imresamu/postgis`** (D-147): PostgreSQL 18.7 and PostGIS 3.6.1 on Alpine, for amd64 and arm64. kartaCMS no longer builds or publishes `postgres-postgis`. A database created by the old image (PostGIS 3.7) can't be opened by this one: recreate the `postgres-data` volume, or keep the old image with `KARTA_POSTGRES_IMAGE`. The catalogue's keyword list shows each keyword's most common spelling.
 
 - **Compose profiles are gone** (D-144). Set `COMPOSE_FILE=compose.dev.yaml` (development) or `COMPOSE_FILE=compose.yaml` (production) in `.env` instead of `COMPOSE_PROFILES`. `.env` now holds what the containers see: move `KARTA_DATABASE_URL`, `KARTA_MIGRATION_DATABASE_URL`, `KARTA_STORAGE_ENDPOINT`, `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_TLS_STRATEGY` and `KARTA_TEST_ADMIN_DATABASE_URL` with host addresses into `.env.dev` (see `.env.dev.example`), which only the dev servers and tests on the host read. karta-app reads Hatchet's REST address from `HATCHET_CLIENT_SERVER_URL`, as the worker does, instead of `HATCHET_CLIENT_API_URL`.
 

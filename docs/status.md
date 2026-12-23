@@ -110,6 +110,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - `scripts/db-setup.sh` prepares a PostgreSQL someone else runs (the bundled image runs the same `setup.sql`); `scripts/storage-setup.sh` creates a bucket and its CORS rules on any S3. `.env` is what the containers see; the host's dev servers and tests also read `.env.dev`.
 - CI checks every preset and runs the smoke test against a split stack: services in one Compose project, Karta in another, joined only by addresses.
 
+**After Milestone 23: pulled images and the deploy bundle** (D-147)
+- The presets moved to `deploy/` (with two more: `compose.storage.yaml` and `compose.app.yaml`). The blocks pull `karta-app` and `karta-worker` from GHCR at `KARTA_VERSION`; `deploy/compose.build.yaml` builds them from a checkout.
+- Each release attaches `kartacms-deploy-X.Y.Z.tar.gz`: the presets, the files they mount, the operations scripts and an `.env.example` set to that version, so Karta runs with Docker alone. CI runs the smoke test, the backup round trip and the split stack from such a bundle.
+- The bundled PostgreSQL is `imresamu/postgis` (Alpine, PostgreSQL 18.7, PostGIS 3.6.1); kartaCMS no longer publishes a PostGIS image.
+
 **Milestone 22d: single sign-on with OpenID Connect** (D-137)
 - With `KARTA_OIDC_ISSUER`, `KARTA_OIDC_CLIENT_ID` and `KARTA_OIDC_CLIENT_SECRET`, the sign-in page offers "Sign in with <provider>" beside the password form. Authorization code with PKCE, the ID token verified against the provider's keys.
 - Existing users are linked by an email the provider verified (or that the operator trusts). Accounts just in time are off by default; on, they get a default role that is never an admin role.

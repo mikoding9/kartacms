@@ -1,6 +1,6 @@
 # Operations: backup, restore and upgrade
 
-This page is for whoever runs kartaCMS with Compose ([deployment option A](architecture/05-deployment.md#option-a-one-machine-docker-compose-production), `compose.yaml`, or a [split setup](architecture/05-deployment.md#option-a-split-services-elsewhere)). Run every command from the directory that holds the Compose files and `.env`; `COMPOSE_FILE` in `.env` says which services run there. The scripts back up and restore the bundled PostgreSQL, and storage wherever it is; a PostgreSQL someone else runs is backed up with their tools (below). Decisions D-130 and D-131 explain the reasoning.
+This page is for whoever runs kartaCMS with Compose ([deployment option A](architecture/05-deployment.md#option-a-one-machine-docker-compose-production), `deploy/compose.yaml`, from a checkout or a release's deploy bundle, or a [split setup](architecture/05-deployment.md#option-a-split-services-elsewhere)). Run every command from the directory that holds the Compose files and `.env`; `COMPOSE_FILE` in `.env` says which services run there. The scripts back up and restore the bundled PostgreSQL, and storage wherever it is; a PostgreSQL someone else runs is backed up with their tools (below). Decisions D-130 and D-131 explain the reasoning.
 
 ## What holds state
 
@@ -50,7 +50,7 @@ Schedule it with cron or a systemd timer, for example nightly:
 
 On a fresh machine, or to roll back on the same one:
 
-1. Get kartaCMS's files at the version the backup was made with (`git checkout vX.Y.Z`, or the release's `compose.yaml` and `deploy/`), and the same image tags.
+1. Get kartaCMS's files at the version the backup was made with (`git checkout vX.Y.Z`, or that release's deploy bundle), and the same `KARTA_VERSION`.
 2. Put `.env` in place, or leave it out and let the restore take the one in the backup.
 3. Stop kartaCMS, if it runs: `docker compose stop karta-app karta-worker caddy`.
 4. Restore:
@@ -84,23 +84,19 @@ Upgrades only go forward. There is no downgrade: to go back, restore the backup 
 From 0.1.0 there is no upgrade: 0.2.0 rewrote the migrations (D-138), so it starts with a new database and storage prefix.
 
 1. Read the version's section of [`CHANGELOG.md`](../CHANGELOG.md), and every section between your version and it.
-2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z` (or the release's `compose.yaml`, `deploy/` and `scripts/`). Running containers do not change yet.
+2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z`, or unpack the release's deploy bundle over the old one's files (it holds no `.env`, so yours stays). Running containers do not change yet.
 3. Back up: `scripts/backup.sh`.
-4. Set the new image tags in `.env` (`KARTA_APP_IMAGE`, `KARTA_WORKER_IMAGE`, `KARTA_POSTGRES_IMAGE`; see [published images](architecture/05-deployment.md#published-images)) and add any new settings the changelog names. If you build the images yourself, leave the tags out.
-5. Pull and start the published images:
+4. Set `KARTA_VERSION` in `.env` to the new version (see [published images](architecture/05-deployment.md#published-images)) and add any new settings the changelog names. The PostgreSQL image comes with the files; a `KARTA_POSTGRES_IMAGE` of your own stays.
+5. Pull and start:
 
    ```sh
    docker compose pull
-   docker compose up -d --no-build
+   docker compose up -d
    ```
 
-   Or, when you build them yourself, build and start:
-
-   ```sh
-   docker compose up -d --build
-   ```
+   When you build the images yourself, build them first (`docker compose -f deploy/compose.build.yaml build`) and skip the pull.
 
    `karta-app` applies the database migrations at start, under a lock, before it serves. Watch it with `docker compose logs -f karta-app`.
 6. Check: `curl -s https://<app>/api/health` reports the new version, and the panel's Jobs page shows the worker picking up work. `scripts/prod-smoke.sh <app-url> <storage-url>` checks the whole stack; it creates and deletes its own test data.
 
-**A new PostgreSQL major version** (the changelog says so when `KARTA_POSTGRES_IMAGE` moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose down`, then `docker volume rm <project>_postgres-data`), set the new tags, and restore.
+**A new PostgreSQL major version** (the changelog says so when the PostgreSQL image moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose down`, then `docker volume rm <project>_postgres-data`), take the new version's files, and restore.
