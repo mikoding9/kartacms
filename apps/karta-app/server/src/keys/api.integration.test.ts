@@ -145,7 +145,8 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
         expect(await answer("GET", "/me", undefined, from), authorization).toBe("invalid_api_key");
       }
       // Anything else in the header is not ours to judge.
-      for (const authorization of ["Basic eDp5", "Bearer something"]) {
+      const proxy = `Basic ${Buffer.from("karta_admin:pw karta_").toString("base64")}`;
+      for (const authorization of ["Basic eDp5", "Bearer something", proxy]) {
         const from = { session: admin, headers: { authorization } };
         expect(await answer("GET", "/me", undefined, from), authorization).toBe(200);
       }
@@ -876,6 +877,8 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
     ],
     ["a server error", () => new Response("down", { status: 502 }), "down"],
     ["an answer that isn't JSON", () => new Response("<html>"), "parse error"],
+    ["an empty answer", () => new Response(""), "can't read job"],
+    ["an answer without a job", () => Response.json({}), "can't read job"],
   ])(
     "the page's wait ends with a message on %s",
     async (_, jobAnswer, message) => {

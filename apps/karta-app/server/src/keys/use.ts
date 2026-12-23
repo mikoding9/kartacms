@@ -31,18 +31,22 @@ export function refuseKey(actor: MaybeKeyed | null | undefined, message?: string
   if (actor?.key) throw keyNotAllowed(message);
 }
 
+/** The start of a key, wherever it stands in a header (see `KEY_PATTERN`). */
+const KEY_ANYWHERE = /karta_[a-z2-7]{10}_/i;
+
 /**
  * The key of `Authorization: Bearer karta_…`, unchecked. Undefined when the
  * header holds no key. A key sent any other way (Basic, Token, bare, quoted,
  * beside another header) is `""`, which is no key: it is refused, and never
- * falls back to the session cookie.
+ * falls back to the session cookie. Outside `Bearer` only the shape of a key
+ * counts, not the marker: a proxy's own Basic user may be called `karta_admin`.
  */
 export function bearerKey(headers: Headers): string | undefined {
   const value = headers.get("authorization")?.trim() ?? "";
   // Basic hides the key in base64, as `curl -u karta_…:` sends it.
   const encoded = /^basic\s+([\w+/=-]+)/i.exec(value)?.[1] ?? "";
   const said = `${value} ${Buffer.from(encoded, "base64").toString("latin1")}`;
-  if (!said.toLowerCase().includes(KEY_MARKER)) return undefined;
+  if (!/^bearer\s+karta_/i.test(value) && !KEY_ANYWHERE.test(said)) return undefined;
   const key = /^bearer +([^\s,]+)$/i.exec(value)?.[1];
   return key?.startsWith(KEY_MARKER) ? key : "";
 }

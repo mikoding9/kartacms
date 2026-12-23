@@ -100,8 +100,9 @@ wait_for() {
     case $status in
       succeeded) echo "$answer"; return ;;
       failed | cancelled) jq -r '.job.error // .job.status' <<<"$answer" >&2; return 1 ;;
+      queued | running) sleep 2 ;;
+      *) echo "can't read job $1: $answer" >&2; return 1 ;;
     esac
-    sleep 2
   done
 }
 
