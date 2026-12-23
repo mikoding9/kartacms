@@ -166,6 +166,28 @@ describe("Can manage (D-169)", () => {
 });
 
 describe("Permissions tab", () => {
+  it("names the public maps a new row rule doesn't reach (D-170)", async () => {
+    const saved = permission({ rowFilter: { attr: "region", op: "eq", value: "West" } });
+    renderTab({
+      [`PUT ${PATH}/permissions/r-viewer`]: {
+        body: {
+          permission: saved,
+          publicMaps: [
+            { id: "m1", slug: "city", title: "City" },
+            { id: "m2", slug: "coast", title: "Coast" },
+          ],
+        },
+      },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Edit access of Viewer" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const link = await screen.findByRole("link", { name: "City" });
+    expect(link).toHaveAttribute("href", "/maps/m1");
+    expect(link.parentElement).toHaveTextContent(
+      "These public maps still show every row: City, Coast.",
+    );
+  });
+
   it("lists every team with its access, the rule in words", async () => {
     renderTab();
     const table = await teams();

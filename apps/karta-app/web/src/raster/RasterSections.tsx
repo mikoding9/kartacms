@@ -224,8 +224,7 @@ export function RasterProcessingSection({
                 Download COG
               </a>
             )}
-            {/* D-101, D-169: the stored original, for managers only. */}
-            {canManage && layer.uploadId && (
+            {layer.canDownloadOriginal && (
               <a
                 href={`/api/layers/${encodeURIComponent(layer.id)}/upload/download`}
                 className="inline-flex items-center gap-1 text-link hover:underline"

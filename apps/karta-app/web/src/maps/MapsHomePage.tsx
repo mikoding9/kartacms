@@ -18,6 +18,7 @@ import {
   LuLayoutGrid,
   LuLink,
   LuList,
+  LuLock,
   LuMap,
   LuPencil,
   LuPlus,
@@ -55,7 +56,7 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { mapMessage } from "./messages.ts";
-import { canEditMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
+import { canEditMap, canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
 const LIST = "/api/maps";
 
@@ -133,9 +134,23 @@ export function MapsHomePage() {
     }
   }
 
+  async function makePrivate(map: MapSummary) {
+    try {
+      await api<{ map: KartaMap }>(`${LIST}/${encodeURIComponent(map.id)}/visibility`, {
+        method: "POST",
+        body: { visibility: "private" },
+      });
+      await mutate();
+      toast.success(`“${map.title}” is private.`);
+    } catch (caught) {
+      toast.error(mapMessage(caught), "The map could not be made private");
+    }
+  }
+
   const actions: MapActions = {
     duplicate: canAdminister ? (map) => setTitleAction({ kind: "duplicate", map }) : null,
     rename: (map) => setTitleAction({ kind: "rename", map }),
+    makePrivate: (map) => void makePrivate(map),
     remove: (map) => {
       setDeleteError(null);
       setToDelete(map);
@@ -432,6 +447,7 @@ interface MapActions {
   /** Null when the user may not duplicate (admins only). */
   duplicate: ((map: MapSummary) => void) | null;
   rename: (map: MapSummary) => void;
+  makePrivate: (map: MapSummary) => void;
   remove: (map: MapSummary) => void;
 }
 
@@ -472,6 +488,15 @@ function MapMenu({ map, actions }: { map: MapSummary; actions: MapActions }) {
       icon: <LuPencil className="size-4" aria-hidden />,
       onSelect: () => actions.rename(map),
     });
+  }
+  if (canWithdrawMap(map, user)) {
+    if (map.visibility === "public") {
+      items.push({
+        label: "Make private",
+        icon: <LuLock className="size-4" aria-hidden />,
+        onSelect: () => actions.makePrivate(map),
+      });
+    }
     items.push({
       label: "Delete",
       danger: true,
@@ -707,7 +732,7 @@ function MapsTable({
       rowLabel={(map) => map.title}
       defaultHidden={["createdAt"]}
       selectable
-      canSelect={(map) => canEditMap(map, user)}
+      canSelect={(map) => canWithdrawMap(map, user)}
       bulkActions={(selected, clear) => (
         <BulkAction
           label="Delete"

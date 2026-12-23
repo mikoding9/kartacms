@@ -52,7 +52,7 @@ function section(name: string): HTMLElement {
 function renderDetail(routes: Parameters<typeof stubFetch>[0] = {}) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
-    [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0 } },
+    [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
     [`GET ${PATH}/edits`]: { body: { edits: [], next: null } },
     [`GET ${PATH}/feature-settings`]: {
       body: {
@@ -272,6 +272,67 @@ describe("LayerDetailPage", () => {
     expect(await findToast("The server refused the zoom range.")).toBeInTheDocument();
   });
 
+  it("names the public maps that keep showing a layer made private (D-170)", async () => {
+    const open = makeLayer({ visibility: "public" });
+    const { calls } = renderDetail({
+      [`GET ${PATH}`]: { body: { layer: open } },
+      [`GET ${PATH}/maps`]: {
+        body: {
+          maps: [
+            { id: "m1", slug: "city", title: "City", blocksDelete: false, opensLayer: true },
+            { id: "m2", slug: "coast", title: "Coast", blocksDelete: false, opensLayer: false },
+          ],
+          otherMaps: 0,
+          otherOpening: 0,
+        },
+      },
+      [`PATCH ${PATH}`]: { body: { layer: { ...open, visibility: "private" } } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(within(section("Visibility")).getByRole("radio", { name: /Private/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Make this layer private?" });
+    expect(dialog).toHaveTextContent("These public maps keep showing it: City.");
+    expect(within(dialog).getByRole("link", { name: "City" })).toHaveAttribute("href", "/maps/m1");
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Make private" }));
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ visibility: "private" }),
+    );
+  });
+
+  it.each([
+    [true, 2, "These public maps keep showing it: City and 2 maps you can't open."],
+    [false, 1, "1 public map you can't open keeps showing it."],
+  ])("counts the public maps the user can't open (%s, %s)", async (opensLayer, others, text) => {
+    renderDetail({
+      [`GET ${PATH}`]: { body: { layer: makeLayer({ visibility: "public" }) } },
+      [`GET ${PATH}/maps`]: {
+        body: {
+          maps: [{ id: "m1", slug: "city", title: "City", blocksDelete: false, opensLayer }],
+          otherMaps: 3,
+          otherOpening: others,
+        },
+      },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(within(section("Visibility")).getByRole("radio", { name: /Private/ }));
+    expect(
+      await screen.findByRole("alertdialog", { name: "Make this layer private?" }),
+    ).toHaveTextContent(text);
+  });
+
+  it("makes a layer private without asking when no public map keeps showing it", async () => {
+    const open = makeLayer({ visibility: "public" });
+    const { calls } = renderDetail({
+      [`GET ${PATH}`]: { body: { layer: open } },
+      [`PATCH ${PATH}`]: { body: { layer: { ...open, visibility: "private" } } },
+    });
+    await screen.findByRole("heading", { name: "Country borders" });
+    await userEvent.click(within(section("Visibility")).getByRole("radio", { name: /Private/ }));
+    await vi.waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("switches visibility with a PATCH", async () => {
     const { calls } = renderDetail({ [`PATCH ${PATH}`]: patched({}) });
     await screen.findByRole("heading", { name: "Country borders" });
@@ -382,10 +443,11 @@ describe("LayerDetailPage", () => {
       [`GET ${PATH}/maps`]: {
         body: {
           maps: [
-            { id: "m1", slug: "city", title: "City" },
-            { id: "m2", slug: "coast", title: "Coast" },
+            { id: "m1", slug: "city", title: "City", blocksDelete: false, opensLayer: false },
+            { id: "m2", slug: "coast", title: "Coast", blocksDelete: false, opensLayer: false },
           ],
           otherMaps: 0,
+          otherOpening: 0,
         },
       },
     });
@@ -557,8 +619,9 @@ describe("LayerDetailPage", () => {
     expect(screen.queryByRole("region", { name: "Data source" })).not.toBeInTheDocument();
   });
 
-  it("offers admins the original file of an uploaded layer, and nobody else (D-101)", async () => {
+  it("offers the original file when the layer says so (D-101)", async () => {
     const uploaded = makeLayer({
+      canDownloadOriginal: true,
       sourceType: "upload",
       sourceSchema: "karta_data",
       sourceTable: "roads_ab12",
@@ -578,7 +641,7 @@ describe("LayerDetailPage", () => {
     ).toHaveAttribute("href", `${PATH}/upload/download`);
   });
 
-  it("has no original-file link for non-admins or registered tables (D-101)", async () => {
+  it("has no original-file link for who may not download it (D-101)", async () => {
     user.canAdminister = false;
     const uploaded = makeLayer({ ...UNMANAGED, sourceType: "upload", uploadId: "up1" });
     renderDetail({

@@ -164,6 +164,7 @@ export function makeLayer(overrides: Partial<Layer> = {}): Layer {
     uploadId: null,
     canManage: true,
     canMakePublic: true,
+    canDownloadOriginal: false,
     managedBy: [],
     createdAt: "2026-12-01T10:00:00Z",
     updatedAt: "2026-12-20T10:00:00Z",

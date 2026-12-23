@@ -42,6 +42,7 @@ import {
   Spinner,
   Tooltip,
 } from "../ui/index.tsx";
+import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
 import { mapMessage } from "./messages.ts";
 import { embedSnippet, keyLink, viewerUrl } from "./share.ts";
 
@@ -55,10 +56,16 @@ export function ShareDialog({
   draftSlug,
   onMapChange,
   canAdminister = true,
+  withdrawOnly = null,
   origin = window.location.origin,
 }: {
   /** Admins share every way; a non-admin owner with teams (D-133), and publicly where the map says so (D-170). */
   canAdminister?: boolean;
+  /**
+   * The owner can only make this public map private now (D-170): only admins can
+   * change it, or it has closed layers to remove first.
+   */
+  withdrawOnly?: "locked" | "closed" | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The saved map. */
@@ -90,9 +97,13 @@ export function ShareDialog({
               <Dialog.Description className="mt-1 text-sm text-neutral-600">
                 {canAdminister
                   ? "Share it with teams, make it public, or give out keys for it. Viewers see the saved map."
-                  : map.canMakePublic
-                    ? "Share it with teams that can read every layer on it, or make it public. Viewers see the saved map."
-                    : "Share it with teams that can read every layer on it. Viewers see the saved map."}
+                  : withdrawOnly
+                    ? withdrawOnly === "closed"
+                      ? "Remove the layers visitors no longer see, and save, before you share it with teams. You can make it private now."
+                      : "Only admins can change this map now, but you can make it private."
+                    : map.canMakePublic
+                      ? "Share it with teams that can read every layer on it, or make it public. Viewers see the saved map."
+                      : "Share it with teams that can read every layer on it. Viewers see the saved map."}
               </Dialog.Description>
             </div>
             <Tooltip label="Close">
@@ -111,13 +122,15 @@ export function ShareDialog({
             </div>
           )}
           <div className="mt-5 space-y-6">
-            <TeamsSection
-              map={map}
-              canAdminister={canAdminister}
-              open={open}
-              onMapChange={onMapChange}
-            />
-            {map.canMakePublic && (
+            {withdrawOnly === null && (
+              <TeamsSection
+                map={map}
+                canAdminister={canAdminister}
+                open={open}
+                onMapChange={onMapChange}
+              />
+            )}
+            {(map.canMakePublic || withdrawOnly !== null) && (
               <VisibilitySection
                 map={map}
                 canAdminister={canAdminister}
@@ -149,9 +162,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     </section>
   );
 }
-
-const titles = (layers: readonly { title: string }[]) =>
-  layers.map((l) => `“${l.title}”`).join(", ");
 
 /**
  * Teams (D-133): a checkbox per team. An admin sharing with a team that
@@ -246,24 +256,24 @@ function TeamsSection({
                     shared && (team.granted.length > 0 || missing.length > 0)
                       ? [
                           team.granted.length > 0 &&
-                            `Reads ${titles(team.granted)} through this map, which it can't on its own.`,
-                          missing.length > 0 && `Can't read ${titles(missing)}.`,
+                            `Reads ${layerNames(team.granted)} through this map, which it can't on its own.`,
+                          missing.length > 0 && `Can't read ${layerNames(missing)}.`,
                         ]
                           .filter(Boolean)
                           .join(" ")
                       : shared
                         ? "Shared. Reads the layers as the team's permissions allow."
                         : blocked
-                          ? `Can't read ${titles(team.unreadable)}. Only an admin can share the map with this team.`
+                          ? `Can't read ${layerNames(team.unreadable)}. Only an admin can share the map with this team.`
                           : team.unreadable.length > 0
-                            ? `Can't read ${titles(team.unreadable)} on its own.`
+                            ? `Can't read ${layerNames(team.unreadable)} on its own.`
                             : "Reads every layer on this map."
                   }
                 />
                 {shared && canAdminister && missing.length > 0 && (
                   <Button
                     className="px-2 py-1 text-xs"
-                    aria-label={`Grant ${team.name} ${titles(missing)}`}
+                    aria-label={`Grant ${team.name} ${layerNames(missing)}`}
                     disabled={busy !== null}
                     onClick={() => setConfirm({ ...team, unreadable: missing })}
                   >
@@ -293,7 +303,7 @@ function TeamsSection({
         </p>
         <ul aria-label="Layers the share grants" className="mt-2 list-disc space-y-1 pl-5">
           {confirm?.unreadable.map((layer) => (
-            <li key={layer.id}>{layer.title}</li>
+            <li key={layer.id}>{layer.title ?? UNSEEN_LAYER}</li>
           ))}
         </ul>
         <p className="mt-2">
@@ -404,7 +414,7 @@ function VisibilitySection({
             <ul aria-label="Private layers" className="mt-1 list-disc pl-5 text-neutral-800">
               {privateLayers.map((item) => (
                 <li key={item.layerId}>
-                  {item.layer.title}
+                  {item.layer.title ?? UNSEEN_LAYER}
                   {confirmPublic && canAdminister && <LayerRowRules layerId={item.layerId} />}
                 </li>
               ))}

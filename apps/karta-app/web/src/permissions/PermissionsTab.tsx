@@ -19,12 +19,13 @@ import {
   useTeams,
 } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
-import type { Layer, PermissionJson, RowRulesReason, TeamJson } from "../api/types.ts";
+import type { Layer, MapRef, PermissionJson, RowRulesReason, TeamJson } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 import { fieldOption, fieldOptionWithType } from "../layers/fieldText.ts";
 import { Card, SelectField } from "../layers/shared.tsx";
 import { createTileTokenSource } from "../map/tileToken.ts";
+import { MapLinks } from "../maps/MapLinks.tsx";
 import {
   Alert,
   Badge,
@@ -82,6 +83,8 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
   const teams = useTeams();
   const permissions = useLayerPermissions(layer.id);
   const [editing, setEditing] = useState<string | null>(null);
+  /** The public maps the row rule just saved doesn't reach (D-170). */
+  const [bypassing, setBypassing] = useState<MapRef[]>([]);
 
   if ((teams.isLoading && !teams.data) || (permissions.isLoading && !permissions.data)) {
     return <TableSkeleton label="Loading permissions" columns={4} />;
@@ -194,7 +197,10 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
                     <Button
                       variant="ghost"
                       aria-label={`Edit access of ${team.name}`}
-                      onClick={() => setEditing(team.id)}
+                      onClick={() => {
+                        setBypassing([]);
+                        setEditing(team.id);
+                      }}
                     >
                       <LuPencil className="size-4" aria-hidden />
                       Edit
@@ -225,7 +231,13 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
           permission={byTeam.get(editingTeam.id)}
           rulesReason={reasonText}
           onClose={() => setEditing(null)}
+          onRuleSaved={setBypassing}
         />
+      )}
+      {bypassing.length > 0 && (
+        <Alert tone="warning">
+          These public maps still show every row: <MapLinks maps={bypassing} />.
+        </Alert>
       )}
       {list.length > 0 && <ViewAs layer={layer} teams={list} />}
     </div>
@@ -356,12 +368,15 @@ function AccessEditor({
   permission,
   rulesReason,
   onClose,
+  onRuleSaved,
 }: {
   layer: Layer;
   team: TeamJson;
   permission: PermissionJson | undefined;
   rulesReason: string | null;
   onClose: () => void;
+  /** With the public maps that show the layer whole, whatever its row rules. */
+  onRuleSaved: (publicMaps: MapRef[]) => void;
 }) {
   const { mutate } = useSWRConfig();
   const attributes = layer.attributes;
@@ -384,11 +399,12 @@ function AccessEditor({
     const url = `/api/layers/${encodeURIComponent(layer.id)}/permissions/${encodeURIComponent(team.id)}`;
     // The paths of what is sent, to put the server's errors on their nodes.
     const sent = choice === "rule" ? draftToRule(draft, attributes) : null;
+    let publicMaps: MapRef[] = [];
     try {
       if (choice === "none") {
         if (permission) await api<void>(url, { method: "DELETE" });
       } else {
-        await api<{ permission: PermissionJson }>(url, {
+        const saved = await api<{ permission: PermissionJson; publicMaps?: MapRef[] }>(url, {
           method: "PUT",
           // The rest is kept as it was; it needs read, so "none" removes it too
           // (D-099, D-125). A rule takes away manage, which needs the whole layer (D-169).
@@ -399,12 +415,14 @@ function AccessEditor({
             manage: sent === null && permission?.manage === true,
           },
         });
+        if (sent) publicMaps = saved.publicMaps ?? [];
       }
       await Promise.all([
         mutate(layerPermissionsKey(layer.id)),
         mutate(TEAMS_KEY),
         mutate(teamPermissionsKey(team.id)),
       ]);
+      onRuleSaved(publicMaps);
       onClose();
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "invalid_row_rule" && sent) {

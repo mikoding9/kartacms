@@ -448,7 +448,7 @@ describe("Refresh on a cached layer", () => {
     const cached = makeLayer({ mode: "cached", cacheMaxAgeSeconds: 3600 });
     stubFetch({
       [`GET ${PATH}`]: { body: { layer: cached } },
-      [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0 } },
+      [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
       [`POST ${PATH}/refresh`]: { body: { layer: { ...cached, revision: 4 } } },
       [`GET ${CACHE}`]: { body: stats() },
     });
@@ -687,7 +687,7 @@ describe("Rebuild on a published layer", () => {
   it("publishes again with the current build's maximum zoom", async () => {
     const { calls } = stubFetch({
       [`GET ${PATH}`]: { body: { layer: PUBLISHED } },
-      [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0 } },
+      [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
       [`GET ${BUILDS}`]: { body: PUBLISHED_BUILDS },
       [`POST ${PUBLISH}`]: { status: 202, body: { job: buildJob() } },
       // The build reads the recorded columns, so Rebuild captures them first (D-132).

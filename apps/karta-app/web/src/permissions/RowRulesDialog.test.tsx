@@ -77,7 +77,7 @@ function refusesWithoutDrop(
 function render(tab: "overview" | "publishing", routes: StubRoutes) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
-    [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0 } },
+    [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
     [`GET ${PATH}/cache`]: {
       body: {
         cache: { tiles: 0, bytes: 0, currentTiles: 0, oldest: null, newest: null, lastPurge: null },

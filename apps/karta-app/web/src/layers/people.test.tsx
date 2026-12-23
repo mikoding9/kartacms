@@ -54,6 +54,7 @@ const PATH = `/api/layers/${uploaded.id}`;
 const managed: Layer = {
   ...uploaded,
   canMakePublic: false,
+  canDownloadOriginal: true,
   managedBy: [FIELD],
   canExport: true,
   canEdit: true,
@@ -85,7 +86,7 @@ function openLayer(
     [`GET ${PATH}`]: { body: { layer } },
     [`GET ${PATH}/files`]: { body: { files: [] } },
     [`GET ${PATH}/edits`]: { body: { edits: [], total: 0 } },
-    [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0 } },
+    [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
     [`GET ${PATH}/builds`]: { body: { builds: [], currentBuildId: null, activeJob: null } },
     [`GET ${PATH}/cache`]: {
       body: {
@@ -251,9 +252,7 @@ describe("Deleting a layer", () => {
       },
     });
     const dialog = await askDelete();
-    expect(dialog).toHaveTextContent(
-      "If someone else's map uses the layer, or a team has a row rule on it, only an admin can",
-    );
+    expect(dialog).toHaveTextContent("If a team has a row rule on the layer, only an admin can");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete layer" }));
     expect(
       await within(dialog).findByText(
@@ -262,17 +261,24 @@ describe("Deleting a layer", () => {
     ).toBeInTheDocument();
   });
 
-  it("counts the maps a publisher can't open", async () => {
+  it("counts the maps that hold a publisher back, those they can't open too", async () => {
     openLayer(PUBLISHER, managed, {
       routes: {
         [`GET ${PATH}/maps`]: {
-          body: { maps: [{ id: "m1", slug: "city", title: "City" }], otherMaps: 1 },
+          body: {
+            maps: [
+              { id: "m1", slug: "city", title: "City", blocksDelete: true, opensLayer: false },
+              { id: "m2", slug: "own", title: "Own", blocksDelete: false, opensLayer: false },
+            ],
+            otherMaps: 1,
+            otherOpening: 0,
+          },
         },
       },
     });
     const dialog = await askDelete();
     expect(await within(dialog).findByRole("link", { name: "City" })).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("1 map of someone else uses this layer, so only an admin");
+    expect(dialog).toHaveTextContent("2 maps of other people use this layer, so only an admin");
   });
 
   it.each([
@@ -462,7 +468,7 @@ describe("A file whose upload the person may not open", () => {
   it("is named without a link", async () => {
     openLayer(
       PUBLISHER,
-      { ...managed, uploadId: null },
+      { ...managed, uploadId: null, canDownloadOriginal: false },
       {
         routes: {
           [`GET ${PATH}/files`]: {
@@ -558,6 +564,7 @@ describe("Sharing a map, for its owner", () => {
     noBasemap: false,
     visibility: "private",
     activeKeyCount: 0,
+    canEditWithoutClosed: false,
     canMakePublic: true,
     canEdit: true,
     view: null,

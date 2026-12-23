@@ -104,6 +104,7 @@ const mapLayer = (layer: typeof parks) => ({
   styleId: null,
   visible: true,
   opacity: 1,
+  closed: false,
   layer: {
     id: layer.id,
     slug: layer.slug,
@@ -126,6 +127,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     visibility: "private",
     activeKeyCount: 0,
     canMakePublic: true,
+    canEditWithoutClosed: false,
     view: null,
     revision: 3,
     owner: null,
@@ -614,8 +616,183 @@ describe("MapEditorPage", () => {
       {},
       makeMap({ owner: { id: "u1", name: "Me" }, activeKeyCount: 1, canEdit: false }),
     );
-    expect(await screen.findByText(/only admins can change it/)).toBeVisible();
+    expect(
+      await screen.findByText("Your map has an active map key, so only admins can change it."),
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make private" })).not.toBeInTheDocument();
+  });
+
+  it("says every reason admins hold the owner's public map, and offers no way out (D-170)", async () => {
+    user.canAdminister = false;
+    renderEditor(
+      {},
+      makeMap({
+        owner: { id: "u1", name: "Me" },
+        visibility: "public",
+        activeKeyCount: 2,
+        teams: [{ id: "t1", name: "Field", grants: true }],
+        canEdit: false,
+        canMakePublic: false,
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "Your map has an active map key and is shared with a team by an admin, so only admins can change it.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Make private" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+  });
+
+  it.each(["editor", "Share dialog"])(
+    "lets the owner make a public map they can't edit private, from the %s (D-170)",
+    async (from) => {
+      user.canAdminister = false;
+      const locked = makeMap({
+        owner: { id: "u1", name: "Me" },
+        visibility: "public",
+        canEdit: false,
+        canMakePublic: false,
+      });
+      const { calls } = renderEditor(
+        {
+          "POST /api/maps/m1/visibility": {
+            body: { map: { ...locked, visibility: "private", canEdit: true } },
+          },
+        },
+        locked,
+      );
+      expect(await screen.findByText(/You can still make it private, or delete it/)).toBeVisible();
+      if (from === "editor") {
+        await userEvent.click(screen.getByRole("button", { name: "Make private" }));
+      } else {
+        await userEvent.click(screen.getByRole("button", { name: "Share" }));
+        const share = await screen.findByRole("dialog", { name: /Share/ });
+        expect(within(share).queryByRole("region", { name: "Teams" })).not.toBeInTheDocument();
+        await userEvent.click(within(share).getByRole("radio", { name: /Private/ }));
+      }
+      await waitFor(() =>
+        expect(calls.find((call) => call.path === "/api/maps/m1/visibility")?.body).toEqual({
+          visibility: "private",
+        }),
+      );
+      // It is theirs to edit again.
+      expect(await screen.findByText("Save")).toBeInTheDocument();
+    },
+  );
+
+  describe("closed layers of a public map (D-170)", () => {
+    const hidden = {
+      ...mapLayer(parks),
+      closed: true,
+      layer: {
+        id: parks.id,
+        slug: null,
+        title: null,
+        geometryType: null,
+        kind: null,
+        visibility: "private" as const,
+      },
+    };
+    const closedMap = (layers: KartaMap["layers"]) =>
+      makeMap({
+        owner: { id: "u1", name: "Me" },
+        visibility: "public",
+        canEdit: false,
+        canEditWithoutClosed: true,
+        canMakePublic: false,
+        layers,
+      });
+    /** What the owner reads: not parks. */
+    const readable = { "GET /api/layers": { body: { layers: [roads, lakes] } } };
+
+    it("have to come off before the owner can save, and only then is a thumbnail sent", async () => {
+      user.canAdminister = false;
+      canvas.capture = vi.fn(async () => new Blob(["x"], { type: "image/webp" }));
+      const after = {
+        ...closedMap([]),
+        layers: [mapLayer(lakes)],
+        canEdit: true,
+        canEditWithoutClosed: false,
+      };
+      const { calls } = renderEditor(
+        { ...readable, "PUT /api/maps/m1": { body: { map: after } } },
+        closedMap([hidden, { ...mapLayer(roads), closed: true }, mapLayer(lakes)]),
+      );
+      expect(
+        await screen.findByText(
+          "Visitors no longer see “Roads” and a layer you can't see; remove them to save.",
+        ),
+      ).toBeVisible();
+      await waitFor(() => expect(overlaySlugs()).toEqual(["roads", "lakes"]));
+      expect(rows()).toEqual(["Lakes", "Roads", "a layer you can't see"]);
+      expect(screen.getAllByText("Visitors no longer see this layer.")).toHaveLength(2);
+      expect(calls.some((call) => call.path === `/api/layers/${parks.id}/styles`)).toBe(false);
+
+      await userEvent.click(screen.getByRole("button", { name: "Remove a layer you can't see" }));
+      expect(screen.getByText("Visitors no longer see “Roads”; remove it to save.")).toBeVisible();
+      expect(saveButton()).toBeDisabled();
+      expect(canvas.capture).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole("button", { name: "Remove Roads" }));
+      expect(screen.queryByText(/to save\./)).not.toBeInTheDocument();
+      await userEvent.click(saveButton());
+      await waitFor(() =>
+        expect(calls.some((call) => call.path === "/api/maps/m1/thumbnail")).toBe(true),
+      );
+      const order = calls.filter((call) => call.method === "PUT").map((call) => call.path);
+      expect(order).toEqual(["/api/maps/m1", "/api/maps/m1/thumbnail"]);
+      const body = calls.find((call) => call.path === "/api/maps/m1" && call.method === "PUT")
+        ?.body as { layers: { layerId: string }[] };
+      expect(body.layers.map((item) => item.layerId)).toEqual([lakes.id]);
+    });
+
+    it("leave the Share dialog with making the map private, which shows them again", async () => {
+      user.canAdminister = false;
+      const map = closedMap([hidden, mapLayer(roads)]);
+      renderEditor(
+        {
+          ...readable,
+          "POST /api/maps/m1/visibility": {
+            body: {
+              map: {
+                ...map,
+                visibility: "private",
+                canEdit: true,
+                canEditWithoutClosed: false,
+                layers: map.layers.map((item) => ({ ...item, closed: false })),
+              },
+            },
+          },
+        },
+        map,
+      );
+      await userEvent.click(await screen.findByRole("button", { name: "Share" }));
+      const share = await screen.findByRole("dialog", { name: /Share/ });
+      expect(within(share).queryByRole("region", { name: "Teams" })).not.toBeInTheDocument();
+      await userEvent.click(within(share).getByRole("radio", { name: /Private/ }));
+      await waitFor(() => expect(screen.queryByText(/Visitors no longer see/)).toBeNull());
+    });
+
+    it("are marked for an admin, whose save opens them again", async () => {
+      renderEditor(
+        {},
+        makeMap({
+          visibility: "public",
+          canEdit: true,
+          layers: [{ ...mapLayer(parks), closed: true }, mapLayer(roads)],
+        }),
+      );
+      await ready();
+      expect(
+        screen.getByText(
+          "Visitors no longer see this layer. Saving the map shows it to them again.",
+        ),
+      ).toBeVisible();
+      await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "!");
+      expect(saveButton()).toBeEnabled();
+    });
   });
 
   it("shows each visible layer's legend for the style chosen on the map", async () => {

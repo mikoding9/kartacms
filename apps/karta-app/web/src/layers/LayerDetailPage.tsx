@@ -20,6 +20,7 @@ import type {
   LayerBuilds,
   LayerMaps,
   LayerUpdate,
+  MapRef,
   RefreshedColumns,
   RowRuleDrop,
   Style,
@@ -53,6 +54,7 @@ const LayerMap = lazy(() =>
 );
 
 import { APP_NAME } from "../brand/name.ts";
+import { MapLinks } from "../maps/MapLinks.tsx";
 import {
   Alert,
   Badge,
@@ -333,7 +335,7 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
               <RasterFileSection layer={layer} />
             </>
           ) : (
-            <SourceSection layer={layer} canManage={canManage} />
+            <SourceSection layer={layer} />
           )}
           <LinksSection layer={layer} />
         </div>
@@ -708,13 +710,16 @@ function LayerMapsNotice({
   failed: boolean;
   canAdminister: boolean;
 }) {
-  // A map a publisher can't open is someone else's, and the server refuses while there is one.
-  // Whose the others are, and what row rules there are, they aren't told.
+  // Other people's maps hold a publisher back, those they can't open included. So does a
+  // row rule, which they aren't told of.
+  const blocking = data ? data.otherMaps + data.maps.filter((map) => map.blocksDelete).length : 0;
   const others = !canAdminister && (
     <p className="mt-3">
-      {data && data.otherMaps > 0
-        ? inUseText(data.otherMaps)
-        : "If someone else's map uses the layer, or a team has a row rule on it, only an admin can delete it."}
+      {blocking > 0
+        ? inUseText(blocking)
+        : data
+          ? "If a team has a row rule on the layer, only an admin can delete it."
+          : "If someone else's map uses the layer, or a team has a row rule on it, only an admin can delete it."}
     </p>
   );
   if (failed) {
@@ -952,12 +957,33 @@ function DetailsSection({ layer, canManage }: { layer: Layer; canManage: boolean
   );
 }
 
+/** The public maps that keep showing a layer made private: those the user can open, and how many more. */
+interface StillShown {
+  maps: MapRef[];
+  others: number;
+}
+
+function StillShownText({ maps, others }: StillShown) {
+  const more = `${others} ${others === 1 ? "map" : "maps"} you can't open`;
+  if (maps.length === 0) {
+    return `${others === 1 ? "1 public map" : `${others} public maps`} you can't open ${others === 1 ? "keeps" : "keep"} showing it.`;
+  }
+  return (
+    <>
+      These public maps keep showing it: <MapLinks maps={maps} />
+      {others > 0 && ` and ${more}`}.
+    </>
+  );
+}
+
 /** Visibility, for whoever may change it (D-170); others read what it means now. */
 function VisibilitySection({ layer }: { layer: Layer }) {
   const patch = usePatchLayer(layer);
   const [busy, setBusy] = useState(false);
   // A public layer is read whole by everyone, so its row rules go (D-083, D-086): ask first.
   const rowRules = useRowRulesConfirm(layer.id, "public");
+  /** Asked before making it private: the public maps that keep showing it (D-170). */
+  const [stillShown, setStillShown] = useState<StillShown | "unknown" | null>(null);
 
   async function change(visibility: Layer["visibility"]) {
     if (visibility === layer.visibility || busy) return;
@@ -973,7 +999,40 @@ function VisibilitySection({ layer }: { layer: Layer }) {
       }
     };
     if (visibility === "public" && (await rowRules.ask(send))) return;
+    if (visibility === "private") {
+      setBusy(true);
+      const shown = await mapsStillShowing();
+      setBusy(false);
+      if (shown === "unknown" || shown.maps.length + shown.others > 0) {
+        setStillShown(shown);
+        return;
+      }
+    }
     await send();
+  }
+
+  /** The public maps that keep showing the layer; "unknown" when they could not be asked for. */
+  async function mapsStillShowing(): Promise<StillShown | "unknown"> {
+    try {
+      const { maps, otherOpening } = await api<LayerMaps>(
+        `/api/layers/${encodeURIComponent(layer.id)}/maps`,
+      );
+      return { maps: maps.filter((map) => map.opensLayer), others: otherOpening };
+    } catch {
+      return "unknown";
+    }
+  }
+
+  async function confirmPrivate() {
+    setBusy(true);
+    try {
+      await patch({ visibility: "private" });
+    } catch (caught) {
+      toast.error(layerMessage(caught), "The visibility could not be changed");
+    } finally {
+      setBusy(false);
+      setStillShown(null);
+    }
   }
 
   const options: { value: Layer["visibility"]; label: string; help: string }[] = [
@@ -1026,6 +1085,20 @@ function VisibilitySection({ layer }: { layer: Layer }) {
           />
         ))}
       </RadioGroup>
+      <ConfirmDialog
+        open={stillShown !== null}
+        onOpenChange={(next) => !next && !busy && setStillShown(null)}
+        title="Make this layer private?"
+        confirmLabel="Make private"
+        busy={busy}
+        onConfirm={() => void confirmPrivate()}
+      >
+        <p>
+          {stillShown === "unknown"
+            ? "Public maps may keep showing it. They could not be looked up."
+            : stillShown && <StillShownText {...stillShown} />}
+        </p>
+      </ConfirmDialog>
       <div className="mt-2">
         <Saving show={busy} />
       </div>
@@ -1131,7 +1204,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function SourceSection({ layer, canManage }: { layer: Layer; canManage: boolean }) {
+function SourceSection({ layer }: { layer: Layer }) {
   const extent = layer.extent?.map((value) => value.toFixed(5)).join(", ");
   return (
     <Card title="Source">
@@ -1141,8 +1214,7 @@ function SourceSection({ layer, canManage }: { layer: Layer; canManage: boolean 
             <UploadedFrom uploadId={layer.uploadId} />
           </Row>
         )}
-        {/* D-101, D-169: the stored original may hold unregistered attributes, so only for managers. */}
-        {canManage && layer.sourceType === "upload" && layer.uploadId && (
+        {layer.canDownloadOriginal && (
           <Row label="Original file">
             <a
               href={`/api/layers/${encodeURIComponent(layer.id)}/upload/download`}

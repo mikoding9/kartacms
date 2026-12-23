@@ -46,11 +46,12 @@ import {
   validateDraft,
   withBasemapValue,
 } from "./draft.ts";
+import { layerNames } from "./layerNames.ts";
 import type { MapCanvasController } from "./MapCanvas.tsx";
 import { type LayerInfo, MapLayersPanel } from "./MapLayersPanel.tsx";
 import { mapMessage } from "./messages.ts";
 import type { OverlayLayerInput } from "./overlay.ts";
-import { canEditMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
+import { canEditMap, canWithdrawMap, lockedReason, mapOwnerId, mapOwnerName } from "./ownership.ts";
 import { ShareDialog } from "./ShareDialog.tsx";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
@@ -111,8 +112,8 @@ export function MapEditorPage({ id }: { id: string }) {
         key={`${data.map.id}:${generation}`}
         initial={data.map}
         canAdminister={can(user, "administer")}
-        publishes={can(user, "manage_layers")}
-        readOnly={!canEditMap(data.map, user)}
+        canWithdraw={canWithdrawMap(data.map, user)}
+        readOnly={!canEditMap(data.map, user) && !data.map.canEditWithoutClosed}
         ownMap={mapOwnerId(data.map) === user.id}
         onSaved={(map) => mutate({ map }, { revalidate: false })}
         onReload={async () => {
@@ -128,7 +129,7 @@ export function MapEditorPage({ id }: { id: string }) {
 function MapEditor({
   initial,
   canAdminister,
-  publishes,
+  canWithdraw,
   readOnly,
   ownMap,
   onSaved,
@@ -137,8 +138,8 @@ function MapEditor({
   initial: KartaMap;
   /** Admins share every way; owners as the Share dialog allows (D-133, D-170). */
   canAdminister: boolean;
-  /** The caller may have made the map public themselves (D-170). */
-  publishes: boolean;
+  /** The caller may make it private or delete it, even when they may not change it (D-170). */
+  canWithdraw: boolean;
   /** Someone else's map, or one locked to admins: the panel shows it, nothing can change. */
   readOnly: boolean;
   /** The caller owns it: read-only then means public or shared with a map key (D-113). */
@@ -158,6 +159,7 @@ function MapEditor({
   const [draft, setDraft] = useState<MapDraft>(() => draftFromMap(initial));
   const savedDraft = useMemo(() => draftFromMap(saved), [saved]);
   const dirty = !readOnly && !sameDraft(draft, savedDraft);
+  const withdrawable = readOnly && ownMap && canWithdraw && saved.visibility === "public";
   const errors = validateDraft(draft);
   const valid = Object.keys(errors).length === 0;
 
@@ -169,6 +171,7 @@ function MapEditor({
   const [grants, setGrants] = useState<TeamGrant[] | null>(null);
   const [reloading, setReloading] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const { dialog: guardDialog } = useUnsavedChangesGuard(
     dirty,
     "The map has unsaved changes. They are lost if you leave.",
@@ -195,12 +198,27 @@ function MapEditor({
 
   const infoById = useMemo(() => {
     const info = new Map<string, LayerInfo>();
-    for (const item of saved.layers) {
-      info.set(item.layerId, { ...item.layer, extent: null });
+    for (const { layerId, layer } of saved.layers) {
+      const { slug, title, kind } = layer;
+      // One the owner can't read any more has no name, and can't be drawn.
+      if (slug === null || title === null || kind === null) continue;
+      info.set(layerId, { ...layer, slug, title, kind, extent: null });
     }
     for (const layer of layersData?.layers ?? []) info.set(layer.id, layer);
     return info;
   }, [saved.layers, layersData]);
+
+  /** The layers visitors to the public map don't see (D-170). */
+  const closedIds = useMemo(
+    () => new Set(saved.layers.filter((item) => item.closed).map((item) => item.layerId)),
+    [saved.layers],
+  );
+  /** Those the owner must take off before the map can be saved. */
+  const toRemove = saved.canEditWithoutClosed
+    ? draft.layers
+        .filter((item) => closedIds.has(item.layerId))
+        .map((item) => ({ title: infoById.get(item.layerId)?.title ?? null }))
+    : [];
 
   const overlayLayers = useMemo<OverlayLayerInput[]>(
     () =>
@@ -251,6 +269,44 @@ function MapEditor({
   const update = (change: Partial<MapDraft>) => {
     setDraft((current) => ({ ...current, ...change }));
   };
+
+  /** Visibility and sharing aren't in the draft or the revision: takes only them from an answer. */
+  function takeSharing(map: KartaMap) {
+    const next = {
+      ...saved,
+      visibility: map.visibility,
+      activeKeyCount: map.activeKeyCount,
+      canMakePublic: map.canMakePublic,
+      canEditWithoutClosed: map.canEditWithoutClosed,
+      // Which layers visitors see follows the visibility.
+      layers: saved.layers.map((item) => ({
+        ...item,
+        closed: map.layers.find((other) => other.layerId === item.layerId)?.closed ?? item.closed,
+      })),
+      ...(map.canEdit === undefined ? {} : { canEdit: map.canEdit }),
+      ...(map.teams ? { teams: map.teams } : {}),
+    };
+    setSaved(next);
+    onSaved(next);
+  }
+
+  /** For an owner who may not change their public map any more, but may still close it (D-170). */
+  async function makePrivate() {
+    setWithdrawing(true);
+    try {
+      const result = await api<{ map: KartaMap }>(
+        `/api/maps/${encodeURIComponent(saved.id)}/visibility`,
+        { method: "POST", body: { visibility: "private" } },
+      );
+      takeSharing(result.map);
+      void globalMutate("/api/maps");
+      toast.success("The map is private.");
+    } catch (error) {
+      toast.error(mapMessage(error), "The map could not be made private");
+    } finally {
+      setWithdrawing(false);
+    }
+  }
 
   /** With `grantLayers`, teams the map is shared with also read its new layers through it. */
   async function save(grantLayers = false) {
@@ -357,19 +413,30 @@ function MapEditor({
             </div>
           </div>
           {readOnly ? (
-            <p className="mt-2 text-sm text-neutral-600">
-              {ownMap && publishes && saved.visibility === "public"
-                ? "Your map is public, and it has a layer you can't make public or is shared by an admin, so only admins can change it."
-                : ownMap
-                  ? "Your map is public, shared with a map key, or shared with teams by an admin, so only admins can change it."
+            <div className="mt-2 space-y-3 text-sm text-neutral-600">
+              <p>
+                {ownMap
+                  ? `Your map ${lockedReason(saved) ?? "is locked"}, so only admins can change it.${withdrawable ? " You can still make it private, or delete it in Maps." : ""}`
                   : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
-            </p>
+              </p>
+              {withdrawable && (
+                <div className="flex gap-2">
+                  <Button busy={withdrawing} onClick={() => void makePrivate()}>
+                    Make private
+                  </Button>
+                  <Button disabled={withdrawing} onClick={() => setSharing(true)}>
+                    <LuShare2 className="size-4" aria-hidden />
+                    Share
+                  </Button>
+                </div>
+              )}
+            </div>
           ) : (
             <div className="mt-3 flex gap-2">
               <Button
                 variant="primary"
                 busy={saving}
-                disabled={!dirty || !valid}
+                disabled={!dirty || !valid || toRemove.length > 0}
                 onClick={() => void save()}
               >
                 {!saving && <LuSave className="size-4" aria-hidden />}
@@ -393,6 +460,14 @@ function MapEditor({
               )}
             </div>
           )}
+          {toRemove.length > 0 && (
+            <div className="mt-3">
+              <Alert tone="warning">
+                Visitors no longer see {layerNames(toRemove)}; remove{" "}
+                {toRemove.length === 1 ? "it" : "them"} to save.
+              </Alert>
+            </div>
+          )}
           {!valid && dirty && (
             <p className="mt-2 text-xs text-red-600">Fix the details below to save.</p>
           )}
@@ -408,6 +483,8 @@ function MapEditor({
             disabled={readOnly}
             layers={draft.layers}
             infoById={infoById}
+            closedIds={closedIds}
+            saveOpens={!readOnly && !saved.canEditWithoutClosed}
             allLayers={layersData?.layers}
             onChange={(layers) => update({ layers })}
             onStyles={onStyles}
@@ -591,20 +668,9 @@ function MapEditor({
           onOpenChange={setSharing}
           map={saved}
           draftSlug={draft.slug}
-          onMapChange={(map) => {
-            // Visibility is not in the draft or the revision. Take only it from the
-            // answer: anything else someone changed meanwhile must still conflict on Save.
-            const next = {
-              ...saved,
-              visibility: map.visibility,
-              activeKeyCount: map.activeKeyCount,
-              canMakePublic: map.canMakePublic,
-              ...(map.canEdit === undefined ? {} : { canEdit: map.canEdit }),
-              ...(map.teams ? { teams: map.teams } : {}),
-            };
-            setSaved(next);
-            onSaved(next);
-          }}
+          withdrawOnly={withdrawable ? "locked" : saved.canEditWithoutClosed ? "closed" : null}
+          // Anything else someone changed meanwhile must still conflict on Save.
+          onMapChange={takeSharing}
         />
       )}
       {guardDialog}

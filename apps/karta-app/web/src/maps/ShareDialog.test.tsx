@@ -23,6 +23,7 @@ const mapLayer = (layer: typeof parks) => ({
   styleId: null,
   visible: true,
   opacity: 1,
+  closed: false,
   layer: {
     id: layer.id,
     slug: layer.slug,
@@ -45,6 +46,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
     visibility: "private",
     activeKeyCount: 0,
     canMakePublic: true,
+    canEditWithoutClosed: false,
     view: null,
     revision: 3,
     owner: null,
@@ -285,6 +287,39 @@ describe("ShareDialog", () => {
       expect(within(dialog()).getByRole("radio", { name: /Public/ })).toBeChecked(),
     );
     expect(screen.queryByRole("dialog", { name: "Make this map public?" })).not.toBeInTheDocument();
+  });
+
+  it("names a layer the owner can't read any more (D-170)", async () => {
+    const unread = { id: "l-x", title: null };
+    renderDialog(
+      {
+        "GET /api/maps/m1/teams": {
+          body: {
+            teams: [
+              { id: "r-a", name: "Field", shared: null, granted: [], unreadable: [unread] },
+              {
+                id: "r-b",
+                name: "Planning",
+                shared: null,
+                granted: [],
+                unreadable: [{ id: "l-roads", title: "Roads" }, unread, { id: "l-y", title: null }],
+              },
+            ],
+          },
+        },
+      },
+      { canAdminister: false },
+    );
+    const teams = within(dialog()).getByRole("region", { name: "Teams" });
+    expect(
+      await within(teams).findByRole("checkbox", { name: "Field" }),
+    ).toHaveAccessibleDescription(
+      "Can't read a layer you can't see. Only an admin can share the map with this team.",
+    );
+    expect(within(teams).getByRole("checkbox", { name: "Planning" })).toHaveAccessibleDescription(
+      "Can't read “Roads” and 2 layers you can't see. Only an admin can share the map with this team.",
+    );
+    expect(dialog()).not.toHaveTextContent("null");
   });
 
   it("lists the row rules a public map bypasses (D-085)", async () => {

@@ -41,6 +41,7 @@ import {
 } from "../ui/index.tsx";
 import { useReorder } from "../ui/useReorder.ts";
 import { addLayers, MAX_MAP_LAYERS, moveLayerTo } from "./draft.ts";
+import { UNSEEN_LAYER } from "./layerNames.ts";
 import { chooseStyle } from "./overlay.ts";
 
 /** A longer legend shows this many rows until asked for all, as in the viewer. */
@@ -60,6 +61,8 @@ export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "
 export function MapLayersPanel({
   layers,
   infoById,
+  closedIds,
+  saveOpens,
   allLayers,
   onChange,
   onStyles,
@@ -72,7 +75,12 @@ export function MapLayersPanel({
   disabled?: boolean;
   /** Bottom first. */
   layers: MapLayerInput[];
+  /** Without an entry: a layer the map's owner can't read any more. */
   infoById: Map<string, LayerInfo>;
+  /** The layers visitors to the public map don't see (D-170). */
+  closedIds: ReadonlySet<string>;
+  /** Saving the map shows visitors its closed layers again. */
+  saveOpens: boolean;
   /** Every layer, for the picker; undefined while loading. */
   allLayers: Layer[] | undefined;
   onChange: (layers: MapLayerInput[]) => void;
@@ -86,7 +94,7 @@ export function MapLayersPanel({
 }) {
   const [picking, setPicking] = useState(false);
   const shown = [...layers].reverse();
-  const titleOf = (layerId: string) => infoById.get(layerId)?.title ?? "Unknown layer";
+  const titleOf = (layerId: string) => infoById.get(layerId)?.title ?? UNSEEN_LAYER;
   const reorder = useReorder<HTMLOListElement>({
     ids: shown.map((layer) => layer.layerId),
     titleOf,
@@ -131,6 +139,8 @@ export function MapLayersPanel({
                 disabled={disabled}
                 layer={layer}
                 info={infoById.get(layer.layerId)}
+                closed={closedIds.has(layer.layerId)}
+                saveOpens={saveOpens}
                 isTop={index === 0}
                 isBottom={index === shown.length - 1}
                 reorder={reorder}
@@ -175,6 +185,8 @@ export function MapLayersPanel({
 function LayerRow({
   layer,
   info,
+  closed,
+  saveOpens,
   isTop,
   isBottom,
   reorder,
@@ -190,6 +202,8 @@ function LayerRow({
   disabled: boolean;
   layer: MapLayerInput;
   info: LayerInfo | undefined;
+  closed: boolean;
+  saveOpens: boolean;
   isTop: boolean;
   isBottom: boolean;
   reorder: ReturnType<typeof useReorder<HTMLOListElement>>;
@@ -203,9 +217,9 @@ function LayerRow({
   getImage: GetImage;
 }) {
   const id = useId();
-  const title = info?.title ?? "Unknown layer";
+  const title = info?.title ?? UNSEEN_LAYER;
   const { data, error } = useSWR<{ styles: Style[] }, ApiError>(
-    `/api/layers/${layer.layerId}/styles`,
+    info ? `/api/layers/${layer.layerId}/styles` : null,
   );
   const styles = data?.styles;
   useEffect(() => {
@@ -314,67 +328,75 @@ function LayerRow({
           <LuTrash2 className="size-4" aria-hidden />
         </IconButton>
       </div>
-      <div className="mt-2 grid gap-2 pl-7">
-        <div className="flex items-center gap-2">
-          <label htmlFor={`${id}-style`} className="w-14 shrink-0 text-xs text-neutral-600">
-            Style
-          </label>
-          <Select
-            id={`${id}-style`}
-            aria-label={`Style of ${title}`}
-            disabled={disabled}
-            className="min-w-0 flex-1"
-            value={layer.styleId ?? ""}
-            onValueChange={(next) => onChange({ styleId: next || null })}
-            options={[
-              { value: "", label: defaultStyle ? `Default (${defaultStyle.name})` : "Default" },
-              ...(styles ?? []).map((style) => ({ value: style.id, label: style.name })),
-              // A chosen style not (yet) in the list stays selectable.
-              ...(layer.styleId && styles && !styles.some((style) => style.id === layer.styleId)
-                ? [{ value: layer.styleId, label: "Unknown style" }]
-                : []),
-            ]}
-          />
+      {closed && (
+        <p className="mt-1 pl-7 text-xs text-amber-800">
+          Visitors no longer see this layer.
+          {saveOpens && " Saving the map shows it to them again."}
+        </p>
+      )}
+      {info && (
+        <div className="mt-2 grid gap-2 pl-7">
+          <div className="flex items-center gap-2">
+            <label htmlFor={`${id}-style`} className="w-14 shrink-0 text-xs text-neutral-600">
+              Style
+            </label>
+            <Select
+              id={`${id}-style`}
+              aria-label={`Style of ${title}`}
+              disabled={disabled}
+              className="min-w-0 flex-1"
+              value={layer.styleId ?? ""}
+              onValueChange={(next) => onChange({ styleId: next || null })}
+              options={[
+                { value: "", label: defaultStyle ? `Default (${defaultStyle.name})` : "Default" },
+                ...(styles ?? []).map((style) => ({ value: style.id, label: style.name })),
+                // A chosen style not (yet) in the list stays selectable.
+                ...(layer.styleId && styles && !styles.some((style) => style.id === layer.styleId)
+                  ? [{ value: layer.styleId, label: "Unknown style" }]
+                  : []),
+              ]}
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-neutral-600">
+              Opacity
+            </label>
+            <Slider
+              id={`${id}-opacity`}
+              min={0}
+              max={100}
+              step={1}
+              value={percent}
+              aria-label={`Opacity of ${title}`}
+              valueText={(value) => `${value} %`}
+              disabled={disabled}
+              onValueChange={setPercent}
+              className="min-w-0 flex-1"
+            />
+            <PercentField
+              label={`Opacity of ${title} in percent`}
+              disabled={disabled}
+              value={percent}
+              onChange={setPercent}
+            />
+            <span className="text-xs text-neutral-500" aria-hidden>
+              %
+            </span>
+          </div>
+          {legend && !swatch && layer.visible && (
+            <Collapsible summary="Legend" defaultOpen triggerClassName="text-xs">
+              {/* A read-only map's fieldset turns "Show all" off too: scroll instead. */}
+              {disabled ? (
+                <div className="max-h-64 overflow-y-auto">
+                  <LegendView legend={legend} getImage={getImage} />
+                </div>
+              ) : (
+                <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
+              )}
+            </Collapsible>
+          )}
         </div>
-        <div className="flex items-center gap-2">
-          <label htmlFor={`${id}-opacity`} className="w-14 shrink-0 text-xs text-neutral-600">
-            Opacity
-          </label>
-          <Slider
-            id={`${id}-opacity`}
-            min={0}
-            max={100}
-            step={1}
-            value={percent}
-            aria-label={`Opacity of ${title}`}
-            valueText={(value) => `${value} %`}
-            disabled={disabled}
-            onValueChange={setPercent}
-            className="min-w-0 flex-1"
-          />
-          <PercentField
-            label={`Opacity of ${title} in percent`}
-            disabled={disabled}
-            value={percent}
-            onChange={setPercent}
-          />
-          <span className="text-xs text-neutral-500" aria-hidden>
-            %
-          </span>
-        </div>
-        {legend && !swatch && layer.visible && (
-          <Collapsible summary="Legend" defaultOpen triggerClassName="text-xs">
-            {/* A read-only map's fieldset turns "Show all" off too: scroll instead. */}
-            {disabled ? (
-              <div className="max-h-64 overflow-y-auto">
-                <LegendView legend={legend} getImage={getImage} />
-              </div>
-            ) : (
-              <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
-            )}
-          </Collapsible>
-        )}
-      </div>
+      )}
     </li>
   );
 }
