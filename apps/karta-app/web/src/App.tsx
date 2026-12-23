@@ -12,9 +12,11 @@ import { UploadDetailPage, UploadsPage } from "./activity/UploadsPage.tsx";
 import { fetcher } from "./api/client.ts";
 import { FontsPage } from "./assets/FontsPage.tsx";
 import { IconsPage } from "./assets/IconsPage.tsx";
+import { AuditLogPage } from "./audit/AuditLogPage.tsx";
 import { InvitePage } from "./auth/InvitePage.tsx";
 import { LoginPage } from "./auth/LoginPage.tsx";
 import { RequireSession } from "./auth/RequireSession.tsx";
+import { DashboardPage } from "./dashboard/DashboardPage.tsx";
 import { MyExportsPage } from "./exports/MyExportsPage.tsx";
 import { FilesIndex } from "./files/FilesTabs.tsx";
 import { AddLayerPage } from "./layers/AddLayerPage.tsx";
@@ -64,7 +66,8 @@ export function App() {
           <RequireSession>
             <AppShell>
               <Switch>
-                <Route path="/" component={MapsHomePage} />
+                <Route path="/" component={DashboardPage} />
+                <Route path="/maps" component={MapsHomePage} />
                 <Route path="/maps/:id">{(params) => <MapEditorPage id={params.id} />}</Route>
                 <Route path="/layers" component={LayersPage} />
                 <Route path="/layers/new">
@@ -149,6 +152,11 @@ export function App() {
                 <Route path="/assets/basemaps">
                   <AdminOnly>
                     <BasemapsPage />
+                  </AdminOnly>
+                </Route>
+                <Route path="/access/audit">
+                  <AdminOnly>
+                    <AuditLogPage />
                   </AdminOnly>
                 </Route>
                 <Route path="/settings/catalogue">

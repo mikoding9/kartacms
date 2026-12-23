@@ -88,9 +88,12 @@ The layer preview uses the same assembly with the default basemap and one layer.
 | `uploads` | id, storage_key, filename, size, content type, status (pending, uploaded, processing, done, failed, aborted), multipart upload id, uploaded_by → users, created time. The original file is kept after ingest (D-060) |
 | `exports` | id, layer_id → layers (set null on delete), job_id → jobs, requested_by → users (set null on delete), format, crs, filters (a row rule, JSONB), attributes, layer_revision, storage_key (new for every export), filename, size_bytes, feature_count, expires_at, created_at (D-097, D-100) |
 | `feature_edits` | id, layer_id (cascade), feature_id (text), action (`insert`, `update`, `delete`), user_id (set null), before and after (GeoJSON Features in WGS84, jsonb), created_at. One row per saved edit, written in the edit's transaction (D-128). |
+| `audit_events` | id, at, actor_id → users (set null), actor_label (email at the time), action, entity_type, entity_id, title, method, route (pattern), status, details (jsonb). Indexes on at, (entity_type, at), (actor_id, at). Append-only for `karta_app` (insert and select); `karta_worker` deletes old rows (D-145). |
 | `instance_settings` | key (primary key), value (jsonb), updated_at. Settings an admin changes in the panel; `catalogue` holds `{ enabled, title, intro }` (D-122). |
 | `retired_tables` | schema_name, table_name (together the key), layer_id, job_id (no foreign keys), retired_at. Data-schema tables a re-ingest replaced; `cleanup` drops each once it is older than the grace period and no layer points at it (D-117). |
 | `tile_cache` (unlogged) | layer_id, revision, z, x, y (together the key), tile (bytes), etag (hash of the bytes), created_at. No foreign key to `layers` (D-075): the purge removes a deleted layer's tiles |
+
+A trigger on `jobs` (`jobs_notify_change`) sends a `karta_jobs` notification on insert and on changes to status, progress, error or finished time, for the live job events (D-145).
 
 The tile cache is unlogged because tiles can always be regenerated. It is emptied after a crash, which is acceptable for a cache. drizzle-kit cannot declare an unlogged table, so it is created in a hand-written SQL migration. A tile older than its layer's `cache_max_age_seconds` is rebuilt on its next request. A cached layer must have one, from 60 seconds to 30 days (D-074). The table has no size limit (D-075).
 

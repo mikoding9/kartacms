@@ -26,6 +26,8 @@ services:
       KARTA_BUILD_TIMEOUT_SECONDS: ${KARTA_BUILD_TIMEOUT_SECONDS:-7200}
       KARTA_BUILD_GRACE_PERIOD: ${KARTA_BUILD_GRACE_PERIOD:-24h}
       KARTA_CLEANUP_CRON: ${KARTA_CLEANUP_CRON:-0 * * * *}
+      # Audit entries older than this are deleted by the cleanup (D-145); 0 keeps them.
+      KARTA_AUDIT_RETENTION_DAYS: ${KARTA_AUDIT_RETENTION_DAYS:-365}
       # Exports (D-100): the time limit and how many run at once.
       KARTA_EXPORT_TIMEOUT_SECONDS: ${KARTA_EXPORT_TIMEOUT_SECONDS:-3600}
       KARTA_EXPORT_CONCURRENCY: ${KARTA_EXPORT_CONCURRENCY:-2}

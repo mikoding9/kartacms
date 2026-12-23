@@ -359,6 +359,15 @@ Four admin lists page, sort and filter on the server. Common parameters: `limit`
 
 `GET /api/layers` pages only when `limit` is given; without it, it answers every layer the caller reads, filtered and sorted. Its rows are filtered by permission first (D-085), then in memory.
 
+`GET /api/audit` (admins, D-145) takes the same parameters: `q` (title, actor email, route), filters `action`, `entity_type`, `actor` (user ids), sort `at` (`-at`). Its list key is `events`.
+
+### Audit, events and stats (D-145)
+
+- **Audit trail**: a middleware on `/api`, after the session check, records each successful POST, PUT, PATCH and DELETE in `karta.audit_events` (actor and email, action, item type, id, title, route pattern, status, details). The item and action come from the matched route; the id and title from the response or a lookup, never secrets. A handler sets `c.set("audit", {...})` to add detail or `false` to leave a request out. Best effort: written after the change, and a failed write is logged, never returned. Sign-ins come from better-auth's session hook.
+- **Job events**: the `jobs_notify_change` trigger sends `karta_jobs` notifications (`id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`). The hub (`src/jobs/events.ts`) holds one LISTEN connection per `api` replica, reconnecting with backoff, and fans them out. `GET /api/events` is a server-sent event stream: `event: job` (admins every job, others their own), `event: ping` every 25 s, `retry: 5000`; a stream ends after 15 minutes, a slow client keeps at most 500 pending events. No replay.
+- **`GET /api/stats`**: counts of layers (those the caller reads), maps and styles; for admins also users, storage bytes (uploads, current builds, exports) and jobs running or failed in the last 24 hours, `null` for others.
+- **`/api/jobs?mine=true`** narrows the list to the caller's jobs. Jobs stay admin-only.
+
 ## Route groups and the service behind each
 
 | Routes | Service | What the service does |

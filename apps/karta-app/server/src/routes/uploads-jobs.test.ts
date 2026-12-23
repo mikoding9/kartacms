@@ -487,6 +487,19 @@ describe("job routes", () => {
     }
   });
 
+  it("lists only the caller's jobs with mine=true (D-145)", async () => {
+    const app = make();
+    expect((await req(app, "GET", "/api/jobs?mine=true&status=failed")).status).toBe(200);
+    expect(calls[0]?.args[0]).toEqual({ status: ["failed"], createdBy: ADMIN.id });
+    expect((await req(app, "GET", "/api/jobs?mine=false")).status).toBe(200);
+    expect(calls[1]?.args[0]).toEqual({});
+    const bad = await req(app, "GET", "/api/jobs?mine=yes");
+    expect(bad.status).toBe(400);
+    expect((await json(bad)).error).toBe("invalid_query");
+    // Still admin-only: other users follow their exports instead (D-085).
+    expect((await req(app, "GET", "/api/jobs?mine=true", { who: "editor" })).status).toBe(403);
+  });
+
   it("reads one job", async () => {
     const res = await req(make(), "GET", `/api/jobs/${JOB.id}`);
     expect(await json(res)).toMatchObject({ job: { id: JOB.id, status: "failed" } });

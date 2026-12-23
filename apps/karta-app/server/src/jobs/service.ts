@@ -74,6 +74,8 @@ export interface JobFilter {
   type?: readonly string[] | undefined;
   /** Include maintenance jobs (D-076). An explicit `type` returns its jobs regardless. */
   maintenance?: boolean | undefined;
+  /** Only jobs this user started (D-145). */
+  createdBy?: string | undefined;
   /** Text in the type or the error message, ignoring case. */
   q?: string | undefined;
   /** Newest first by default; ties go by id. */
@@ -227,6 +229,7 @@ export function createJobService(
       else if (!filter.maintenance) {
         where.push(notInArray(schema.jobs.type, [...MAINTENANCE_JOB_TYPES]));
       }
+      if (filter.createdBy) where.push(eq(schema.jobs.createdBy, filter.createdBy));
       if (filter.q) {
         const pattern = containsPattern(filter.q);
         const match = or(

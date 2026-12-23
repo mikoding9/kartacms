@@ -24,6 +24,8 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
   let db: Db;
   let auth: Auth;
   let app: ReturnType<typeof createApp>;
+  /** Sign-ins handed to the audit log (D-145). */
+  const signIns: [string, string][] = [];
 
   beforeAll(async () => {
     testDb = await createTestDatabase();
@@ -34,7 +36,14 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     // The runtime role, as in production.
     db = createDb(testDb.urlFor("karta_app"), "5s");
     const jobs = createJobService(db, fakeQueue());
-    auth = createAuth({ db, secret: "s".repeat(40), publicAppUrl: APP_URL });
+    auth = createAuth({
+      db,
+      secret: "s".repeat(40),
+      publicAppUrl: APP_URL,
+      onSignIn: async (userId, path) => {
+        signIns.push([userId, path]);
+      },
+    });
     const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
     app = createApp({
       serverRole: "all",
@@ -140,6 +149,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     expectDocumented("signIn", 200, await res.clone().json());
     const cookie = cookieOf(res);
     expect(cookie).toMatch(/session_token=/);
+    expect(signIns.at(-1)?.[1]).toBe("/api/auth/sign-in/email");
     const session = await app.request("/api/auth/get-session", { headers: { cookie } });
     expectDocumented("getSession", 200, await session.json());
     const none = await app.request("/api/auth/get-session");

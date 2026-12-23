@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route, Switch } from "wouter";
@@ -53,6 +53,7 @@ describe("AppShell", () => {
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual([
+      "Dashboard",
       "Maps",
       "Layers",
       "Files",
@@ -61,6 +62,7 @@ describe("AppShell", () => {
       "Fonts",
       "Basemaps",
       "People",
+      "Audit log",
       "API keys",
       "Catalogue",
       "Account",
@@ -80,10 +82,17 @@ describe("AppShell", () => {
     expect(files).toHaveAttribute("aria-current", "page");
   });
 
-  it("marks Maps active at /", async () => {
+  it("marks Dashboard active at / and Maps at /maps (D-145)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/", app, { toaster: false });
-    const nav = await screen.findByRole("navigation", { name: "Main" });
+    let nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Dashboard" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    cleanup();
+    renderAt("/maps", app, { toaster: false });
+    nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Maps" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -106,7 +115,7 @@ describe("AppShell", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Maps", "Layers", "Files", "API keys", "Account", "API reference"]);
+    ).toEqual(["Dashboard", "Maps", "Layers", "Files", "API keys", "Account", "API reference"]);
     expect(within(nav).getByRole("list", { name: "Access" })).toBeInTheDocument();
   });
 
@@ -119,7 +128,7 @@ describe("AppShell", () => {
       within(access)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["People", "API keys"]);
+    ).toEqual(["People", "Audit log", "API keys"]);
     expect(within(access).getByRole("link", { name: "People" })).toHaveAttribute(
       "aria-current",
       "page",

@@ -23,7 +23,11 @@ export function AccountPage() {
   const user = useCurrentUser();
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Account" description={user.email} />
+      <PageHeader
+        title="Account"
+        badges={<Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>}
+        description={user.email}
+      />
       <div className="space-y-6">
         <NameSection user={user} />
         <PasswordSection />

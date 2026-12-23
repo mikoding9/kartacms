@@ -35,6 +35,9 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    thumbnail always gets a new key, so the one it replaced becomes such an
    orphan. A storage error on one object is logged and counted
    (``thumbnail_errors``), and the run goes on.
+7. **Old audit events** (D-145): rows of ``karta.audit_events`` older than
+   ``KARTA_AUDIT_RETENTION_DAYS`` (365 by default; ``0`` keeps them forever),
+   in one statement. Skipped in a scoped run (tests).
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
@@ -83,6 +86,8 @@ CATALOG_TTL_ENV = "KARTA_CATALOG_TTL_SECONDS"
 DEFAULT_CATALOG_TTL = 60
 SIGNED_URL_TTL_ENV = "KARTA_SIGNED_URL_TTL_SECONDS"
 DEFAULT_SIGNED_URL_TTL = 300
+AUDIT_RETENTION_ENV = "KARTA_AUDIT_RETENTION_DAYS"
+DEFAULT_AUDIT_RETENTION_DAYS = 365
 
 _DURATION = re.compile(r"^(\d+)\s*([smhd]?)$")
 _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -137,6 +142,8 @@ SELECT thumbnail_id AS id FROM karta.layers WHERE thumbnail_id = ANY(%(ids)s::uu
 UNION
 SELECT thumbnail_id AS id FROM karta.maps WHERE thumbnail_id = ANY(%(ids)s::uuid[])
 """
+# The audit log (D-145): karta-app only appends; the worker deletes old rows.
+DELETE_AUDIT_SQL = "DELETE FROM karta.audit_events WHERE at < now() - make_interval(days => %s)"
 # Retired tables (D-117): past the grace period, in the data schema, unused.
 _TABLE_UNUSED = """
 NOT EXISTS (
@@ -195,6 +202,8 @@ class CleanupSettings:
     grace: timedelta
     catalog_ttl: int
     signed_url_ttl: int
+    #: Days to keep audit events (D-145); None keeps them forever.
+    audit_retention_days: int | None = DEFAULT_AUDIT_RETENTION_DAYS
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> CleanupSettings:
@@ -215,7 +224,13 @@ class CleanupSettings:
                 f"({SIGNED_URL_TTL_ENV}={signed_url_ttl}s). A replaced build's file must "
                 f"outlive both: set it to at least {floor}s (D-052)."
             )
-        return cls(grace=grace, catalog_ttl=catalog_ttl, signed_url_ttl=signed_url_ttl)
+        days = _seconds(env, AUDIT_RETENTION_ENV, DEFAULT_AUDIT_RETENTION_DAYS, 0, 36500)
+        return cls(
+            grace=grace,
+            catalog_ttl=catalog_ttl,
+            signed_url_ttl=signed_url_ttl,
+            audit_retention_days=days or None,
+        )
 
 
 def check_settings(env: Mapping[str, str] | None = None) -> CleanupSettings:
@@ -278,6 +293,7 @@ def cleanup(
     only_exports: Sequence[uuid.UUID | str] | None = None,
     only_thumbnails: Sequence[uuid.UUID | str] | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    audit_retention_days: int | None = None,
 ) -> dict[str, Any]:
     """Delete superseded builds, expired exports and orphaned files; returns the counts.
 
@@ -287,7 +303,8 @@ def cleanup(
     to what they name (nothing when absent). Retired tables follow
     ``only_layers`` (their ``layer_id``). Tests use them so they never touch
     files they did not make. ``keep_going`` is asked before each item; when it
-    says no, the run stops with ``complete: False``.
+    says no, the run stops with ``complete: False``. ``audit_retention_days``
+    deletes older audit events (D-145), in an unscoped run only; None keeps them.
     """
     scoped = any(o is not None for o in (only_layers, only_exports, only_thumbnails))
     layers = [str(i) for i in only_layers or []] if scoped else None
@@ -301,6 +318,7 @@ def cleanup(
         "dropped_tables": 0,
         "deleted_thumbnails": 0,
         "thumbnail_errors": 0,
+        "deleted_audit_events": 0,
         "bytes": 0,
     }
 
@@ -375,7 +393,20 @@ def cleanup(
         return {**counts, "complete": False}
     if not cleanup_thumbnails(db, storage, counts, thumbnails, keep_going, now() - grace):
         return {**counts, "complete": False}
+    if not scoped and audit_retention_days:
+        if not keep_going():
+            return {**counts, "complete": False}
+        with db.connect() as conn:
+            counts["deleted_audit_events"] = delete_old_audit_events(conn, audit_retention_days)
     return {**counts, "complete": True}
+
+
+def delete_old_audit_events(conn: Any, days: int) -> int:
+    """Delete audit events older than ``days`` (D-145); returns how many."""
+    deleted = conn.execute(DELETE_AUDIT_SQL, (days,)).rowcount
+    if deleted:
+        log.info("cleanup: deleted %d audit events older than %d days", deleted, days)
+    return deleted
 
 
 def _known_thumbnails(db: Database, ids: list[str]) -> set[str]:
@@ -575,8 +606,9 @@ def run(
     """
     db = db or Database.from_env()
     storage = storage or Storage.from_env()
+    settings = settings or CleanupSettings.from_env()
     if grace is None:
-        grace = (settings or CleanupSettings.from_env()).grace
+        grace = settings.grace
     job_id = uuid.uuid4()
     with db.connect() as conn:
         conn.execute(
@@ -595,6 +627,7 @@ def run(
             only_layers=only_layers,
             only_exports=only_exports,
             only_thumbnails=only_thumbnails,
+            audit_retention_days=settings.audit_retention_days,
         )
         result = {k: v for k, v in outcome.items() if k != "complete"}
         if not outcome["complete"]:
@@ -613,8 +646,8 @@ def run(
         raise CleanupError("internal error") from e
     log.info(
         "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "
-        "%d orphaned export files, %d orphaned thumbnails (%d bytes, %d storage errors) "
-        "and %d retired tables",
+        "%d orphaned export files, %d orphaned thumbnails (%d bytes, %d storage errors), "
+        "%d retired tables and %d audit events",
         job_id,
         result["deleted_builds"],
         result["deleted_orphans"],
@@ -624,6 +657,7 @@ def run(
         result["bytes"],
         result["thumbnail_errors"],
         result["dropped_tables"],
+        result["deleted_audit_events"],
     )
     return {"job_id": str(job_id), **result}
 
@@ -660,6 +694,7 @@ __all__ = [
     "cleanup",
     "cleanup_crons",
     "cleanup_thumbnails",
+    "delete_old_audit_events",
     "parse_build_key",
     "parse_duration",
     "parse_export_key",

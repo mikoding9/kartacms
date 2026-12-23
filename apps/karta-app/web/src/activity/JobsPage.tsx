@@ -1,6 +1,9 @@
 import type { ColumnDef } from "@tanstack/react-table";
+import { useSWRConfig } from "swr";
 import { Link } from "wouter";
+import { api } from "../api/client.ts";
 import type { Job } from "../api/types.ts";
+import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
   Checkbox,
@@ -12,6 +15,7 @@ import {
 } from "../ui/index.tsx";
 import {
   excerpt,
+  isJobActive,
   JOB_STATUS_OPTIONS,
   JOB_TYPE_OPTIONS,
   JobProgress,
@@ -127,6 +131,59 @@ const COLUMNS: ColumnDef<Job>[] = [
   },
 ];
 
+const JOB_WORDS = { noun: ["job", "jobs"] } as const;
+const isRetryable = (job: Job) => job.status === "failed" || job.status === "cancelled";
+
+/** The jobs bulk bar (D-145): cancel the queued or running ones, retry the failed or cancelled ones. */
+function JobsBulkActions({ selected, clear }: { selected: Job[]; clear: () => void }) {
+  const { mutate } = useSWRConfig();
+  const refresh = () =>
+    mutate((key) => typeof key === "string" && /^\/api\/jobs(\?|\/|$)/.test(key));
+  const active = selected.filter(isJobActive);
+  const retryable = selected.filter(isRetryable);
+  const post = (action: "cancel" | "retry") => (job: Job) =>
+    api(`/api/jobs/${job.id}/${action}`, { method: "POST" });
+  return (
+    <>
+      <BulkAction
+        label={`Cancel ${active.length || ""}`.trim()}
+        tone="danger"
+        disabled={active.length === 0}
+        confirm={{
+          title: `Cancel ${active.length === 1 ? "1 job" : `${active.length} jobs`}?`,
+          body:
+            active.length < selected.length
+              ? `Only queued or running jobs can be cancelled; the other ${selected.length - active.length} selected are left as they are.`
+              : "Their work stops, and what they made so far is discarded.",
+          confirmLabel: "Cancel jobs",
+        }}
+        run={() =>
+          runBulk(
+            active,
+            post("cancel"),
+            { ...JOB_WORDS, past: "Cancelled", verb: "cancel" },
+            refresh,
+          )
+        }
+        onDone={clear}
+      />
+      <BulkAction
+        label={`Retry ${retryable.length || ""}`.trim()}
+        disabled={retryable.length === 0}
+        run={() =>
+          runBulk(
+            retryable,
+            post("retry"),
+            { ...JOB_WORDS, past: "Retried", verb: "retry" },
+            refresh,
+          )
+        }
+        onDone={clear}
+      />
+    </>
+  );
+}
+
 const FILTERS: TableFilter<Job>[] = [
   { id: "status", label: "Status", options: JOB_STATUS_OPTIONS },
   { id: "type", label: "Type", options: JOB_TYPE_OPTIONS },
@@ -165,6 +222,9 @@ export function JobsPage() {
           total={data?.total}
           getRowId={(job) => job.id}
           filters={FILTERS}
+          selectable
+          bulkActions={(selected, clear) => <JobsBulkActions selected={selected} clear={clear} />}
+          rowLabel={(job) => `${jobTypeLabel(job.type)} ${job.id.slice(0, 8)}`}
           searchPlaceholder="Search type or error"
           skeletonColumns={5}
           toolbar={

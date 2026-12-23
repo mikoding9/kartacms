@@ -15,6 +15,11 @@ export interface AuthOptions {
   /** Sign-in with one OpenID Connect provider (D-137); undefined: off. */
   oidc?: OidcSettings | undefined;
   log?: ((message: string) => void) | undefined;
+  /**
+   * Called after a session starts, by password or single sign-on, with the
+   * path that started it: the audit log records sign-ins (D-145). Best effort.
+   */
+  onSignIn?: ((userId: string, path: string) => Promise<void>) | undefined;
 }
 
 /** Minimum password length for every account, including the first admin. */
@@ -27,7 +32,7 @@ export const MIN_PASSWORD_LENGTH = 12;
  * Sessions are for /api only; they never go on the tile path (D-044). With
  * `oidc`, one OpenID Connect provider is another way to the same session (D-137).
  */
-export function createAuth({ db, secret, publicAppUrl, oidc, log }: AuthOptions) {
+export function createAuth({ db, secret, publicAppUrl, oidc, log, onSignIn }: AuthOptions) {
   const claims = createSignInClaims();
   const sso = oidc
     ? oidcHooks(oidc, claims, db, log ?? ((m) => console.warn(`[karta-app] ${m}`)))
@@ -93,6 +98,13 @@ export function createAuth({ db, secret, publicAppUrl, oidc, log }: AuthOptions)
               .where(eq(schema.users.id, session.userId));
             if (user?.status !== "active") return false;
             return sso ? sso.beforeSession(session.userId) : true;
+          },
+          after: async (session, context) => {
+            await onSignIn?.(session.userId, `/api/auth${context?.path ?? ""}`).catch((error) =>
+              (log ?? console.warn)(
+                `audit: could not record a sign-in: ${(error as Error).message}`,
+              ),
+            );
           },
         },
       },

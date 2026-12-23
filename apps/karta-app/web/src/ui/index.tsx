@@ -10,10 +10,11 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
 import { Field } from "@base-ui/react/field";
 import { Input as BaseInput } from "@base-ui/react/input";
+import { Menu } from "@base-ui/react/menu";
 import { Progress } from "@base-ui/react/progress";
 import type { ComponentProps, ReactNode, TextareaHTMLAttributes } from "react";
 import { useEffect, useId, useRef, useState } from "react";
-import { LuCheck, LuCopy, LuLoaderCircle } from "react-icons/lu";
+import { LuCheck, LuChevronRight, LuCopy, LuEllipsis, LuLoaderCircle } from "react-icons/lu";
 import { Link } from "wouter";
 import { CONTROL } from "./controls.tsx";
 
@@ -62,6 +63,33 @@ export function Button({
       {busy && <Spinner className="size-4" />}
       {children}
     </BaseButton>
+  );
+}
+
+/** A link that looks like a Button, for a page action that opens another page (D-145). */
+export function ButtonLink({
+  href,
+  variant = "secondary",
+  className,
+  children,
+}: {
+  href: string;
+  variant?: ButtonVariant;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className={cx(
+        "inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium",
+        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
+        BUTTON[variant],
+        className,
+      )}
+    >
+      {children}
+    </Link>
   );
 }
 
@@ -252,23 +280,147 @@ export function PageTabs({
   );
 }
 
+/** One step of a page's breadcrumb trail; the current page has no `href`. */
+export interface Crumb {
+  label: string;
+  href?: string | undefined;
+}
+
+/** An action in a page header's "More actions" menu. Danger items come last, after a separator. */
+export interface PageMenuItem {
+  label: string;
+  onSelect: () => void;
+  danger?: boolean | undefined;
+  disabled?: boolean | undefined;
+  icon?: ReactNode;
+}
+
+/**
+ * The top of every signed-in page (D-145): an optional breadcrumb trail, the
+ * title with its status badges, a description, the page's actions and a "⋯"
+ * menu for secondary and destructive ones. Everything wraps on small screens.
+ */
 export function PageHeader({
   title,
   description,
   actions,
+  breadcrumbs,
+  badges,
+  menu,
 }: {
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
+  breadcrumbs?: Crumb[] | undefined;
+  /** Status badges shown beside the title. */
+  badges?: ReactNode;
+  menu?: PageMenuItem[] | undefined;
 }) {
+  const hasMenu = menu !== undefined && menu.length > 0;
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-      <div>
-        <h1 className="text-xl font-semibold text-neutral-900">{title}</h1>
-        {description && <p className="mt-1 text-sm text-neutral-600">{description}</p>}
+    <div className="mb-6">
+      {breadcrumbs && breadcrumbs.length > 0 && <Breadcrumbs items={breadcrumbs} />}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-64">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="min-w-0 text-xl font-semibold break-words text-neutral-900">{title}</h1>
+            {badges && <div className="flex flex-wrap items-center gap-1.5">{badges}</div>}
+          </div>
+          {description && <div className="mt-1 text-sm text-neutral-600">{description}</div>}
+        </div>
+        {(actions || hasMenu) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {actions}
+            {hasMenu && <PageMenu items={menu} />}
+          </div>
+        )}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
+  );
+}
+
+/** A breadcrumb trail: an ordered list of links, the last step marked as the current page. */
+export function Breadcrumbs({ items, className }: { items: Crumb[]; className?: string }) {
+  return (
+    <nav aria-label="Breadcrumb" className={cx("mb-1.5 min-w-0 text-sm", className)}>
+      <ol className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-neutral-500">
+        {items.map((item, index) => {
+          const last = index === items.length - 1;
+          return (
+            <li
+              key={`${item.href ?? ""}|${item.label}`}
+              className="flex min-w-0 items-center gap-1"
+            >
+              {item.href ? (
+                <Link
+                  href={item.href}
+                  title={item.label}
+                  className="block max-w-[16rem] truncate rounded text-link hover:underline focus-visible:outline-2 focus-visible:outline-primary-600"
+                >
+                  {item.label}
+                </Link>
+              ) : (
+                <span
+                  title={item.label}
+                  aria-current={last ? "page" : undefined}
+                  className="block max-w-[16rem] truncate text-neutral-700"
+                >
+                  {item.label}
+                </span>
+              )}
+              {!last && (
+                <LuChevronRight className="size-3.5 shrink-0 text-neutral-400" aria-hidden />
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+const PAGE_MENU_ITEM =
+  "flex cursor-default items-center gap-2 px-3 py-1.5 text-sm outline-none select-none " +
+  "data-highlighted:bg-neutral-100 data-disabled:text-neutral-400";
+
+/** The "⋯" menu of a page header (Base UI Menu). */
+function PageMenu({ items }: { items: PageMenuItem[] }) {
+  const plain = items.filter((item) => !item.danger);
+  const danger = items.filter((item) => item.danger);
+  const render = (item: PageMenuItem) => (
+    <Menu.Item
+      key={item.label}
+      disabled={item.disabled}
+      onClick={item.onSelect}
+      className={cx(PAGE_MENU_ITEM, item.danger ? "text-danger" : "text-neutral-900")}
+    >
+      {item.icon}
+      {item.label}
+    </Menu.Item>
+  );
+  return (
+    <Menu.Root>
+      <Menu.Trigger
+        aria-label="More actions"
+        className={cx(
+          "inline-flex size-9 items-center justify-center rounded-md border border-neutral-300 bg-surface text-neutral-700",
+          "hover:bg-neutral-50 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
+        )}
+      >
+        <LuEllipsis className="size-4" aria-hidden />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner sideOffset={6} align="end" className="z-50 outline-none">
+          <Menu.Popup className="min-w-44 rounded-md border border-neutral-200 bg-surface py-1 shadow-lg outline-none">
+            {plain.map(render)}
+            {plain.length > 0 && danger.length > 0 && (
+              <Menu.Separator className="my-1 h-px bg-neutral-200" />
+            )}
+            {danger.map(render)}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }
 

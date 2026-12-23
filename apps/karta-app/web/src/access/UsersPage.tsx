@@ -8,9 +8,10 @@
 
 import { Dialog } from "@base-ui/react/dialog";
 import type { ColumnDef } from "@tanstack/react-table";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LuPlus } from "react-icons/lu";
 import { useSWRConfig } from "swr";
+import { useLocation, useSearch } from "wouter";
 import { formatDateTime } from "../activity/shared.tsx";
 import { accessMessage, ROLES_KEY, USERS_KEY, useRoles, useUsers } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
@@ -26,6 +27,7 @@ import type {
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { SelectField } from "../layers/shared.tsx";
+import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
   Badge,
@@ -66,6 +68,18 @@ export function UsersPage() {
   const emailEnabled = useEmailEnabled();
   const roles = useRoles();
   const [action, setAction] = useState<Action | null>(null);
+  const search = useSearch();
+  const [location, navigate] = useLocation();
+
+  // ?add=1 (from the command palette, D-145) opens Add user once, then leaves the URL.
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    if (params.get("add") !== "1") return;
+    params.delete("add");
+    const rest = params.toString();
+    navigate(rest ? `${location}?${rest}` : location, { replace: true });
+    setAction({ kind: "add" });
+  }, [search, location, navigate]);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const reload = () => Promise.all([mutate(USERS_KEY), mutate(ROLES_KEY)]);
@@ -251,6 +265,12 @@ export function UsersPage() {
         getRowId={(user) => user.id}
         rowLabel={(user) => user.name}
         filters={filters}
+        selectable
+        // You cannot disable yourself, so you are not offered.
+        canSelect={(user) => user.id !== me?.id}
+        bulkActions={(selected, clear) => (
+          <UsersBulkActions selected={selected} clear={clear} reload={reload} />
+        )}
         searchPlaceholder="Search name or email"
         searchText={(user) => `${user.name} ${user.email}`}
         skeletonColumns={4}
@@ -338,6 +358,63 @@ export function UsersPage() {
         />
       )}
     </div>
+  );
+}
+
+const USER_NOUN = ["user", "users"] as const;
+
+/**
+ * The users bulk bar (D-145): disable the active ones, enable the disabled ones,
+ * one PATCH each. Deleting stays one at a time, where the dialog can offer to
+ * disable instead.
+ */
+function UsersBulkActions({
+  selected,
+  clear,
+  reload,
+}: {
+  selected: UserJson[];
+  clear: () => void;
+  reload: () => Promise<unknown>;
+}) {
+  const active = selected.filter((user) => user.status === "active");
+  const disabled = selected.filter((user) => user.status === "disabled");
+  const count = (n: number) => (n === 1 ? "1 user" : `${n} users`);
+  return (
+    <>
+      <BulkAction
+        label="Disable"
+        tone="danger"
+        disabled={active.length === 0}
+        confirm={{
+          title: `Disable ${count(active.length)}?`,
+          body: "They are signed out at once and cannot sign in. Their personal keys stop reading within about 5 minutes. You can enable them again later.",
+          confirmLabel: "Disable",
+        }}
+        run={() =>
+          runBulk(
+            active,
+            (user) => patchUser(user.id, { status: "disabled" }),
+            { past: "Disabled", verb: "disable", noun: USER_NOUN },
+            reload,
+          )
+        }
+        onDone={clear}
+      />
+      <BulkAction
+        label="Enable"
+        disabled={disabled.length === 0}
+        run={() =>
+          runBulk(
+            disabled,
+            (user) => patchUser(user.id, { status: "active" }),
+            { past: "Enabled", verb: "enable", noun: USER_NOUN },
+            reload,
+          )
+        }
+        onDone={clear}
+      />
+    </>
   );
 }
 

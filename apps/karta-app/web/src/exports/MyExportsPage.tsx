@@ -21,6 +21,7 @@ import { ApiError, api } from "../api/client.ts";
 import type { ExportJson } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { FilesTabs } from "../files/FilesTabs.tsx";
+import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
   Badge,
@@ -281,6 +282,28 @@ export function MyExportsPage() {
           getRowId={(item) => item.id}
           rowLabel={(item) => item.filename}
           filters={FILTERS}
+          selectable
+          bulkActions={(selected, clear) => (
+            <BulkAction
+              label="Delete"
+              tone="danger"
+              confirm={{
+                title: `Delete ${selected.length === 1 ? "1 export" : `${selected.length} exports`}?`,
+                body: "Their files are deleted now, and links to them stop working.",
+                confirmLabel: "Delete exports",
+              }}
+              run={() =>
+                runBulk(
+                  selected,
+                  (item) =>
+                    api<void>(`/api/exports/${encodeURIComponent(item.id)}`, { method: "DELETE" }),
+                  { past: "Deleted", verb: "delete", noun: ["export", "exports"] },
+                  () => mutate(key),
+                )
+              }
+              onDone={clear}
+            />
+          )}
           searchPlaceholder="Search file or layer"
           skeletonColumns={6}
           toolbar={

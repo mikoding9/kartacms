@@ -1,0 +1,144 @@
+import { Hono } from "hono";
+import { afterEach, describe, expect, it } from "vitest";
+import type { AuthEnv, CurrentUser } from "../auth/guard.js";
+import { type JobEvent, JobEventHub } from "../jobs/events.js";
+import { eventRoutes, jobVisibleTo } from "./events.js";
+
+const ADMIN: CurrentUser = {
+  id: "11111111-1111-4111-8111-111111111111",
+  email: "a@example.test",
+  name: "A",
+  roleId: "r1",
+  roleName: "Admin",
+  isAdmin: true,
+};
+const EDITOR: CurrentUser = {
+  ...ADMIN,
+  id: "22222222-2222-4222-8222-222222222222",
+  roleName: "Editor",
+  isAdmin: false,
+};
+
+const job = (id: string, createdBy: string | null): JobEvent => ({
+  id,
+  type: "export",
+  status: "succeeded",
+  progress: 1,
+  createdBy,
+  layerId: null,
+  uploadId: null,
+  finishedAt: "2026-12-23T00:00:00.000Z",
+});
+
+const aborts: AbortController[] = [];
+afterEach(() => {
+  for (const controller of aborts.splice(0)) controller.abort();
+});
+
+function make(user: CurrentUser, hub: JobEventHub | undefined, pingMs = 60_000) {
+  const app = new Hono<AuthEnv>();
+  app.use("*", async (c, next) => {
+    c.set("user", user);
+    await next();
+  });
+  app.route("/api", eventRoutes(hub, { pingMs }));
+  return app;
+}
+
+/** Opens the stream and returns a reader of its text, cancelled after the test. */
+async function open(app: Hono<AuthEnv>) {
+  const controller = new AbortController();
+  aborts.push(controller);
+  const res = await app.request("/api/events", { signal: controller.signal });
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("no body");
+  const decoder = new TextDecoder();
+  let text = "";
+  /** Reads until `needle` has arrived; fails after a second. */
+  const until = async (needle: string) => {
+    const deadline = Date.now() + 1000;
+    while (!text.includes(needle)) {
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${needle}; got ${text}`);
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    return text;
+  };
+  // A client that goes away cancels the body, as @hono/node-server does on a closed socket.
+  return { res, until, text: () => text, cancel: () => reader.cancel() };
+}
+
+describe("jobVisibleTo (D-145)", () => {
+  it("shows admins every job, others only their own", () => {
+    expect(jobVisibleTo(ADMIN, job("j1", EDITOR.id))).toBe(true);
+    expect(jobVisibleTo(ADMIN, job("j1", null))).toBe(true);
+    expect(jobVisibleTo(EDITOR, job("j1", EDITOR.id))).toBe(true);
+    expect(jobVisibleTo(EDITOR, job("j1", ADMIN.id))).toBe(false);
+    expect(jobVisibleTo(EDITOR, job("j1", null))).toBe(false);
+  });
+});
+
+describe("GET /api/events (D-145)", () => {
+  it("opens an event stream with a retry, then sends job changes", async () => {
+    const hub = new JobEventHub();
+    const stream = await open(make(ADMIN, hub));
+    expect(stream.res.status).toBe(200);
+    expect(stream.res.headers.get("content-type")).toContain("text/event-stream");
+    await stream.until("retry: 5000");
+    expect(stream.text()).toContain("event: ping");
+    hub.publish(job("33333333-3333-4333-8333-333333333333", EDITOR.id));
+    const text = await stream.until("event: job");
+    expect(text).toContain("id: 33333333-3333-4333-8333-333333333333");
+    expect(text).toContain(`"status":"succeeded"`);
+  });
+
+  it("sends a non-admin only the jobs they started", async () => {
+    const hub = new JobEventHub();
+    const stream = await open(make(EDITOR, hub));
+    await stream.until("retry: 5000");
+    hub.publish(job("not-mine", ADMIN.id));
+    hub.publish(job("system", null));
+    hub.publish(job("mine", EDITOR.id));
+    const text = await stream.until("id: mine");
+    expect(text).not.toContain("not-mine");
+    expect(text).not.toContain("id: system");
+  });
+
+  it("pings on its interval, and sends pings only without a source", async () => {
+    const stream = await open(make(ADMIN, undefined, 20));
+    await stream.until("retry: 5000");
+    const first = stream.text().split("event: ping").length;
+    await stream.until("event: ping\ndata: {}\n\nevent: ping");
+    expect(stream.text().split("event: ping").length).toBeGreaterThan(first);
+    expect(stream.text()).not.toContain("event: job");
+  });
+
+  it("unsubscribes when the client goes away", async () => {
+    const hub = new JobEventHub();
+    let subscribers = 0;
+    const counting = {
+      subscribe: (listener: (event: JobEvent) => void) => {
+        subscribers++;
+        const stop = hub.subscribe(listener);
+        return () => {
+          subscribers--;
+          stop();
+        };
+      },
+    };
+    const app = new Hono<AuthEnv>();
+    app.use("*", async (c, next) => {
+      c.set("user", ADMIN);
+      await next();
+    });
+    app.route("/api", eventRoutes(counting, { pingMs: 10 }));
+    const stream = await open(app);
+    await stream.until("retry: 5000");
+    expect(subscribers).toBe(1);
+    await stream.cancel();
+    const deadline = Date.now() + 1000;
+    while (subscribers > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    expect(subscribers).toBe(0);
+  });
+});

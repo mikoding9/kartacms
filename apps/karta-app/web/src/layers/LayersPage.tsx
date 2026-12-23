@@ -1,12 +1,13 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { LuPlus } from "react-icons/lu";
-import useSWR from "swr";
+import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
-import type { ApiError } from "../api/client.ts";
+import { type ApiError, api } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
+import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
   Button,
@@ -121,6 +122,76 @@ const FILTERS: TableFilter<Layer>[] = [
   },
 ];
 
+const LAYER_NOUN = ["layer", "layers"] as const;
+const layerCount = (count: number) => (count === 1 ? "1 layer" : `${count} layers`);
+
+/**
+ * The layers bulk bar (D-145), for admins: visibility and delete, one PATCH or
+ * DELETE per layer. A layer with row rules refuses to go public (D-055); that
+ * failure is counted and shown, and its rules stay.
+ */
+function LayersBulkActions({ selected, clear }: { selected: Layer[]; clear: () => void }) {
+  const { mutate } = useSWRConfig();
+  const refresh = () => mutate((key) => typeof key === "string" && key.startsWith("/api/layers"));
+  const setVisibility = (visibility: Layer["visibility"]) => (layer: Layer) =>
+    api(`/api/layers/${layer.id}`, { method: "PATCH", body: { visibility } });
+  const toPublic = selected.filter((layer) => layer.visibility !== "public");
+  const toPrivate = selected.filter((layer) => layer.visibility !== "private");
+  return (
+    <>
+      <BulkAction
+        label="Make public"
+        disabled={toPublic.length === 0}
+        confirm={{
+          title: `Make ${layerCount(toPublic.length)} public?`,
+          body: "Anyone can then read them without signing in, through /ogc and /pub. A layer with row rules is left private.",
+          confirmLabel: "Make public",
+        }}
+        run={() =>
+          runBulk(
+            toPublic,
+            setVisibility("public"),
+            { past: "Made public", verb: "make public", noun: LAYER_NOUN },
+            refresh,
+          )
+        }
+        onDone={clear}
+      />
+      <BulkAction
+        label="Make private"
+        disabled={toPrivate.length === 0}
+        run={() =>
+          runBulk(
+            toPrivate,
+            setVisibility("private"),
+            { past: "Made private", verb: "make private", noun: LAYER_NOUN },
+            refresh,
+          )
+        }
+        onDone={clear}
+      />
+      <BulkAction
+        label="Delete"
+        tone="danger"
+        confirm={{
+          title: `Delete ${layerCount(selected.length)}?`,
+          body: "Their styles, caches and builds go too, and maps that use them lose them. This cannot be undone.",
+          confirmLabel: "Delete layers",
+        }}
+        run={() =>
+          runBulk(
+            selected,
+            (layer) => api<void>(`/api/layers/${layer.id}`, { method: "DELETE" }),
+            { past: "Deleted", verb: "delete", noun: LAYER_NOUN },
+            refresh,
+          )
+        }
+        onDone={clear}
+      />
+    </>
+  );
+}
+
 /**
  * The layers list (docs/architecture/07-admin-panel.md, "Layers"): searched, filtered,
  * sorted and paged on the server (D-143).
@@ -160,7 +231,10 @@ export function LayersPage() {
           rows={data?.layers}
           total={data?.total}
           getRowId={(layer) => layer.id}
+          rowLabel={(layer) => layer.title}
           filters={FILTERS}
+          selectable={isAdmin}
+          bulkActions={(selected, clear) => <LayersBulkActions selected={selected} clear={clear} />}
           searchPlaceholder="Search title, table or keyword"
           skeletonColumns={5}
           empty={

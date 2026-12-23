@@ -18,6 +18,7 @@ import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import {
   Alert,
   Badge,
+  Breadcrumbs,
   Button,
   ConfirmDialog,
   EmptyState,
@@ -78,7 +79,7 @@ export function MapEditorPage({ id }: { id: string }) {
       <EmptyState
         title="Map not found"
         action={
-          <Link href="/" className="text-sm text-link hover:underline">
+          <Link href="/maps" className="text-sm text-link hover:underline">
             Back to maps
           </Link>
         }
@@ -303,11 +304,9 @@ function MapEditor({
         className="flex min-h-0 w-full flex-col border-neutral-200 bg-surface md:w-[26rem] md:border-l"
       >
         <header className="border-b border-neutral-200 p-4">
-          <div className="mb-1 text-sm">
-            <Link href="/" className="text-link hover:underline">
-              Maps
-            </Link>
-          </div>
+          <Breadcrumbs
+            items={[{ label: "Maps", href: "/maps" }, { label: draft.title || "Untitled map" }]}
+          />
           <div className="flex items-start justify-between gap-2">
             <h1
               className="min-w-0 truncate text-lg font-semibold text-neutral-900"

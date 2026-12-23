@@ -8,8 +8,10 @@ import { z } from "zod";
 import { APP_NAME } from "../brand.js";
 import { apiKeyDocs } from "../routes/api-keys.js";
 import { assetDocs } from "../routes/assets.js";
+import { auditDocs } from "../routes/audit.js";
 import { basemapDocs } from "../routes/basemaps.js";
 import { catalogueDocs } from "../routes/catalogue.js";
+import { eventDocs } from "../routes/events.js";
 import { exportDocs } from "../routes/exports.js";
 import { itemDocs } from "../routes/items.js";
 import { jobDocs } from "../routes/jobs.js";
@@ -19,6 +21,7 @@ import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
 import { roleDocs } from "../routes/roles.js";
 import { settingsDocs } from "../routes/settings.js";
+import { statsDocs } from "../routes/stats.js";
 import { styleDocs } from "../routes/styles.js";
 import { thumbnailDocs } from "../routes/thumbnails.js";
 import { tileTokenDocs } from "../routes/tile-tokens.js";
@@ -140,6 +143,7 @@ export const API_GROUP: DocGroup = {
       name: "Settings",
       description: "Instance settings, such as the public catalogue. Admins only.",
     },
+    { name: "Audit log", description: "Who changed what, and sign-ins. Admins only." },
   ],
   // A getter: routes/pub.ts imports this module, so the lists are read on first use.
   get routes(): RouteDoc[] {
@@ -157,12 +161,15 @@ export const API_GROUP: DocGroup = {
       ...assetDocs,
       ...uploadDocs,
       ...jobDocs,
+      ...eventDocs,
       ...exportDocs,
       ...apiKeyDocs,
       ...tileTokenDocs,
       ...roleDocs,
       ...settingsDocs,
+      ...auditDocs,
       ...thumbnailDocs,
+      ...statsDocs,
     ];
   },
 };

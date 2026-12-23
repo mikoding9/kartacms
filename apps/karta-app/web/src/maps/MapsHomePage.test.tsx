@@ -222,7 +222,7 @@ describe("MapsHomePage", () => {
 
 function renderAtHome(routes: Parameters<typeof stubFetch>[0]) {
   const stub = stubFetch(routes);
-  const rendered = renderAt("/", <MapsHomePage />);
+  const rendered = renderAt("/maps", <MapsHomePage />);
   return { ...stub, ...rendered };
 }
 

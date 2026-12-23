@@ -1,0 +1,177 @@
+import { act, cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExportJson, Job } from "../api/types.ts";
+import { RequireSession } from "../auth/RequireSession.tsx";
+import { ADMIN, EDITOR, findToast, renderAt, stubFetch } from "../test/utils.tsx";
+import { clearToastsForTests } from "../ui/toast.tsx";
+import { resetJobEventsForTests } from "./events.ts";
+import { FakeEventSource, jobEvent, stubEventSource } from "./fakeEventSource.ts";
+import { NotificationBell, resetNotificationsForTests, seenKey } from "./NotificationBell.tsx";
+
+const SEEN = "2026-12-20T12:00:00.000Z";
+
+function job(overrides: Partial<Job>): Job {
+  return {
+    id: "j1",
+    type: "vector_ingest",
+    status: "succeeded",
+    progress: 1,
+    layerId: null,
+    uploadId: null,
+    result: null,
+    error: null,
+    attempts: 1,
+    createdAt: "2026-12-21T10:00:00Z",
+    startedAt: "2026-12-21T10:00:01Z",
+    finishedAt: "2026-12-21T10:01:00Z",
+    createdBy: "u1",
+    ...overrides,
+  };
+}
+
+function exportItem(overrides: Partial<ExportJson>): ExportJson {
+  return {
+    id: "e1",
+    layer: { id: "l1", slug: "roads", title: "Roads" },
+    format: "geojson",
+    crs: "EPSG:4326",
+    filters: null,
+    filtersText: null,
+    attributes: null,
+    filename: "roads.geojson",
+    sizeBytes: 100,
+    featureCount: 3,
+    status: "succeeded",
+    progress: 1,
+    error: null,
+    createdAt: "2026-12-21T10:00:00Z",
+    expiresAt: "2026-12-28T10:00:00Z",
+    stale: false,
+    downloadable: true,
+    ...overrides,
+  };
+}
+
+function renderBell(path = "/") {
+  return renderAt(
+    path,
+    <RequireSession>
+      <NotificationBell collapsed={false} />
+    </RequireSession>,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  stubEventSource();
+});
+
+afterEach(() => {
+  cleanup();
+  clearToastsForTests();
+  resetJobEventsForTests();
+  resetNotificationsForTests();
+  vi.unstubAllGlobals();
+});
+
+describe("NotificationBell (D-145)", () => {
+  it("lists every finished job for admins, counts the unread, and marks them read", async () => {
+    localStorage.setItem(seenKey(ADMIN.id), SEEN);
+    const { calls } = stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": {
+        body: {
+          jobs: [
+            job({ id: "j1" }),
+            job({ id: "j2", status: "failed", error: "Bad file\nmore", type: "export" }),
+            job({ id: "j3", finishedAt: "2026-12-19T10:00:00Z" }),
+          ],
+          total: 3,
+        },
+      },
+    });
+    renderBell();
+    const bell = await screen.findByRole("button", { name: "Notifications, 2 unread" });
+    const url = new URL(calls.find((call) => call.path === "/api/jobs")?.url ?? "", "http://x");
+    expect(url.searchParams.get("sort")).toBe("-finished");
+    expect(url.searchParams.get("status")).toBe("succeeded,failed");
+    expect(url.searchParams.get("mine")).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(bell);
+    const list = await screen.findByRole("list", { name: "Finished work" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(within(items[0] as HTMLElement).getByRole("link")).toHaveAttribute("href", "/jobs/j1");
+    expect(items[1]).toHaveTextContent("Export failed");
+    expect(items[1]).toHaveTextContent("Bad file");
+    expect(within(list).getAllByText("Unread")).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: "Mark all read" }));
+    expect(within(list).queryAllByText("Unread")).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    expect((localStorage.getItem(seenKey(ADMIN.id)) ?? "") > SEEN).toBe(true);
+  });
+
+  it("lists other users' own exports, not jobs, and starts with nothing unread", async () => {
+    const { calls } = stubFetch({
+      "GET /api/me": { body: { user: EDITOR } },
+      "GET /api/exports": {
+        body: {
+          exports: [exportItem({ createdAt: new Date(Date.now() - 60_000).toISOString() })],
+          total: 1,
+        },
+      },
+    });
+    renderBell();
+    const bell = await screen.findByRole("button", { name: "Notifications" });
+    expect(calls.some((call) => call.path === "/api/jobs")).toBe(false);
+    const url = new URL(calls.find((call) => call.path === "/api/exports")?.url ?? "", "http://x");
+    expect(url.searchParams.get("status")).toBe("succeeded,failed");
+    // The first visit starts the clock.
+    expect(localStorage.getItem(seenKey(EDITOR.id))).not.toBeNull();
+
+    await userEvent.setup().click(bell);
+    const link = await screen.findByRole("link", { name: /Export of Roads is ready/ });
+    expect(link).toHaveAttribute("href", "/files/exports");
+  });
+
+  it("toasts once when the user's own job ends, and not for someone else's", async () => {
+    localStorage.setItem(seenKey(ADMIN.id), SEEN);
+    stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    renderBell("/layers");
+    await screen.findByRole("button", { name: "Notifications" });
+    const source = FakeEventSource.latest();
+    act(() => {
+      source.emit("job", jobEvent({ id: "other", status: "failed", createdBy: "someone" }));
+      source.emit("job", jobEvent({ id: "mine", status: "succeeded", createdBy: ADMIN.id }));
+      source.emit("job", jobEvent({ id: "mine", status: "succeeded", createdBy: ADMIN.id }));
+    });
+    const toast = await findToast("Vector ingest finished");
+    expect(toast).toBeInTheDocument();
+    expect(screen.getAllByText("Vector ingest finished")).toHaveLength(1);
+    expect(screen.queryByText("Vector ingest failed")).toBeNull();
+    expect(screen.getByRole("link", { name: "View job" })).toHaveAttribute("href", "/jobs/mine");
+  });
+
+  it("does not toast a job whose page is open", async () => {
+    stubFetch({
+      "GET /api/me": { body: { user: ADMIN } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    renderBell("/jobs/mine");
+    await screen.findByRole("button", { name: "Notifications" });
+    act(() =>
+      FakeEventSource.latest().emit(
+        "job",
+        jobEvent({ id: "mine", status: "failed", createdBy: ADMIN.id }),
+      ),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("Vector ingest failed")).toBeNull();
+  });
+});

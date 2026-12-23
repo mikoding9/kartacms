@@ -169,6 +169,20 @@
       "when": 1797965529252,
       "tag": "0023_list_queries",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797983321610,
+      "tag": "0024_audit_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797983322060,
+      "tag": "0025_audit_grants_job_events",
+      "breakpoints": true
     }
   ]
 }

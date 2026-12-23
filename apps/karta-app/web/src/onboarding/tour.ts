@@ -1,0 +1,142 @@
+/**
+ * The guided tour (D-145), with driver.js: the sidebar, the command palette,
+ * the notifications and the getting-started checklist. It starts once, on a
+ * user's first signed-in visit to the dashboard, and the dashboard's "Take the
+ * tour" (or the palette) replays it. Whether it ran is kept in localStorage per
+ * user. A step whose element is not on screen (hidden, or admin-only) is left out.
+ */
+import { useEffect } from "react";
+import "driver.js/dist/driver.css";
+import "./tour.css";
+
+export interface TourStep {
+  /** The `data-tour` value of the element the step points at. */
+  target: string;
+  title: string;
+  description: string;
+}
+
+/** The steps in order; those whose element is missing or hidden are skipped. */
+export const TOUR_STEPS: TourStep[] = [
+  {
+    target: "nav-/",
+    title: "Your dashboard",
+    description: "What needs attention, what is running and what changed recently.",
+  },
+  {
+    target: "nav-/maps",
+    title: "Maps",
+    description: "Arrange layers into maps, then share them by link, key or role.",
+  },
+  {
+    target: "nav-/layers",
+    title: "Layers",
+    description: "Register PostGIS tables, upload files or add remote sources, then style them.",
+  },
+  {
+    target: "nav-/files",
+    title: "Files",
+    description: "Your uploads and the exports you asked for.",
+  },
+  {
+    target: "nav-/jobs",
+    title: "Jobs",
+    description: "Ingests, builds and exports run here. Failed ones can be retried.",
+  },
+  {
+    target: "palette",
+    title: "Search and commands",
+    description: "Press Ctrl K (⌘K on a Mac) to jump to anything or run an action.",
+  },
+  {
+    target: "notifications",
+    title: "Notifications",
+    description: "Jobs that finish or fail while you work elsewhere show up here.",
+  },
+  {
+    target: "checklist",
+    title: "Getting started",
+    description:
+      "Follow these steps to publish your first map. Replay this tour from the dashboard.",
+  },
+];
+
+const doneKey = (userId: string) => `karta.tour.done.${userId}`;
+
+export function isTourDone(userId: string): boolean {
+  try {
+    return localStorage.getItem(doneKey(userId)) !== null;
+  } catch {
+    return true;
+  }
+}
+
+export function markTourDone(userId: string): void {
+  try {
+    localStorage.setItem(doneKey(userId), new Date().toISOString());
+  } catch {
+    // Private mode or full storage: the tour may show again; nothing else breaks.
+  }
+}
+
+/** Whether the tour may start by itself: not under automation (tests, browser checks). */
+export function autoTourAllowed(): boolean {
+  if (typeof window === "undefined") return false;
+  if (navigator.webdriver) return false;
+  if (import.meta.env.MODE === "test") return false;
+  return !new URLSearchParams(window.location.search).has("notour");
+}
+
+function visible(element: Element | null): element is HTMLElement {
+  return element instanceof HTMLElement && element.getClientRects().length > 0;
+}
+
+const reducedMotion = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Starts the tour over the steps on screen; resolves false when none is.
+ * `userId` marks it done when it ends, however it ends.
+ */
+export async function startTour(userId?: string): Promise<boolean> {
+  const steps = TOUR_STEPS.flatMap((step) => {
+    // The palette and the bell are drawn twice (sidebar and mobile top bar): take the one on screen.
+    const element =
+      [...document.querySelectorAll(`[data-tour="${step.target}"]`)].find(visible) ?? null;
+    return visible(element)
+      ? [{ element, popover: { title: step.title, description: step.description } }]
+      : [];
+  });
+  if (steps.length === 0) return false;
+  const { driver } = await import("driver.js");
+  const tour = driver({
+    steps,
+    animate: !reducedMotion(),
+    smoothScroll: !reducedMotion(),
+    showProgress: true,
+    progressText: "{{current}} of {{total}}",
+    nextBtnText: "Next",
+    prevBtnText: "Back",
+    doneBtnText: "Done",
+    popoverClass: "karta-tour",
+    overlayOpacity: 0.45,
+    stagePadding: 4,
+    onDestroyed: () => {
+      if (userId) markTourDone(userId);
+    },
+  });
+  tour.drive();
+  return true;
+}
+
+/** Starts the tour once for this user, after the page has drawn. Mounted by the dashboard. */
+export function useFirstVisitTour(userId: string, ready: boolean): void {
+  useEffect(() => {
+    if (!ready || isTourDone(userId) || !autoTourAllowed()) return;
+    const timer = setTimeout(() => {
+      void startTour(userId);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [userId, ready]);
+}

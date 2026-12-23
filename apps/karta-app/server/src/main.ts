@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { createFontService } from "./assets/fonts.js";
 import { loadBundledGlyphs } from "./assets/glyphs.js";
 import { createSpriteSetService } from "./assets/sprites.js";
+import { createAuditService } from "./audit/service.js";
 import { createAuth } from "./auth/auth.js";
 import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
@@ -20,6 +21,7 @@ import { setupDatabase } from "./db/setup.js";
 import { waitForDatabase } from "./db/wait.js";
 import { createExportService } from "./exports/service.js";
 import { createGeocoder } from "./geocode/geocoder.js";
+import { JobEventHub } from "./jobs/events.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
 import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
@@ -35,6 +37,7 @@ import { createRemoteProxy } from "./remote/proxy.js";
 import { createRemoteService } from "./remote/service.js";
 import { createRoleService } from "./roles/service.js";
 import { createSecretBox } from "./secrets.js";
+import { createStatsService } from "./stats/service.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
 import { createStyleService } from "./styles/service.js";
@@ -69,11 +72,14 @@ async function main(): Promise<void> {
   // An unknown EPSG code in KARTA_FEATURES_EXTRA_CRS stops the start (D-088).
   await validateExtraCrs(db, config.featuresExtraCrs);
 
+  // The audit log (D-145): changes through /api, and sign-ins.
+  const audit = createAuditService(db);
   const auth = createAuth({
     db,
     secret: config.authSecret,
     publicAppUrl: config.publicAppUrl,
     oidc: config.oidc,
+    onSignIn: (userId, path) => audit.recordSignIn(userId, path),
   });
   if (config.serverRole !== "tiles") {
     const firstAdmin = await ensureFirstAdmin(auth, db, config.firstAdmin);
@@ -93,6 +99,13 @@ async function main(): Promise<void> {
     log,
   });
   if (config.serverRole !== "api") await catalog.start();
+
+  // Job changes for the panel's event stream (D-145): only replicas that serve /api listen.
+  const jobEvents = new JobEventHub({
+    listenUrl: config.serverRole === "tiles" ? undefined : config.listenDatabaseUrl,
+    log,
+  });
+  await jobEvents.start();
 
   // API keys on the tile path resolve from the catalog cache, never the database (D-044).
   const tokens = createTileTokenService({
@@ -157,6 +170,7 @@ async function main(): Promise<void> {
       registry: createLayerRegistry(db, { dataSchema: config.dataSchema, jobs }),
       uploads: createUploadService(db, storage, jobs, { maxBytes: config.uploadMaxBytes, log }),
       jobs,
+      events: jobEvents,
       tokens,
       styles: createStyleService(db, { pubBaseUrl }),
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
@@ -178,7 +192,9 @@ async function main(): Promise<void> {
       settings,
       catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
+      audit,
       roles: createRoleService(db),
+      stats: createStatsService(db),
       permissions,
       // Exports (D-097 to D-101): rights from the database, files through signed URLs.
       exports: createExportService({
@@ -273,7 +289,10 @@ async function main(): Promise<void> {
     log("Shutting down.");
     proxyFetcher.close();
     server.close(
-      () => void Promise.all([catalog.stop(), db.$client.end()]).then(() => process.exit(0)),
+      () =>
+        void Promise.all([catalog.stop(), jobEvents.stop(), db.$client.end()]).then(() =>
+          process.exit(0),
+        ),
     );
   };
   process.once("SIGINT", shutdown);

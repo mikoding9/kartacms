@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
+import type { AuditNote } from "../audit/trail.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { errorJson } from "../errors.js";
@@ -17,7 +18,11 @@ export interface CurrentUser {
 /** Turns request headers into the signed-in user, or null. */
 export type ResolveUser = (headers: Headers) => Promise<CurrentUser | null>;
 
-export type AuthEnv = { Variables: { user: CurrentUser } };
+/**
+ * `audit`: what a handler says about its change for the audit log, or false to
+ * leave it out (D-145; see audit/trail.ts).
+ */
+export type AuthEnv = { Variables: { user: CurrentUser; audit?: AuditNote | false } };
 
 /**
  * Resolves the session cookie (better-auth) and the user's role. A disabled

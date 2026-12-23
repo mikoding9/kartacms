@@ -21,6 +21,7 @@ import type {
   MapRef,
   RefreshedColumns,
   RowRuleDrop,
+  Style,
   UploadDetail,
 } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
@@ -52,6 +53,7 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  type Crumb,
   EmptyState,
   IconButton,
   Input,
@@ -155,9 +157,14 @@ function LayerDetail({
   // Remote layers and uploaded rasters have styles of either kind.
   const hasStyles = layer.kind === "vector" || isRemote(layer) || isUploadedRaster(layer);
   const hasPublishing = isAdmin && !isRemote(layer) && layer.kind === "vector";
+  // The styles list is shared with the Styles tab (one request): it names the open style.
+  const { data: stylesData } = useSWR<{ styles: Style[] }, ApiError>(
+    tab === "styles" && hasStyles ? `/api/layers/${layer.id}/styles` : null,
+  );
+  const breadcrumbs = layerBreadcrumbs(layer, tab, styleId, stylesData?.styles);
   return (
     <div>
-      <LayerHeader layer={layer} isAdmin={isAdmin} />
+      <LayerHeader layer={layer} isAdmin={isAdmin} breadcrumbs={breadcrumbs} />
       {!isAdmin && (
         <div className="mb-4">
           <Alert tone="info">
@@ -180,6 +187,32 @@ function LayerDetail({
       )}
     </div>
   );
+}
+
+const TAB_LABEL: Record<LayerTab, string> = {
+  overview: "Overview",
+  data: "Data",
+  styles: "Styles",
+  publishing: "Publishing",
+  permissions: "Permissions",
+};
+
+/** Layers › <layer> › <tab> › <style> (D-145); the overview ends at the layer. */
+function layerBreadcrumbs(
+  layer: Layer,
+  tab: LayerTab,
+  styleId: string | undefined,
+  styles: Style[] | undefined,
+): Crumb[] {
+  const trail: Crumb[] = [{ label: "Layers", href: "/layers" }];
+  if (tab === "overview") return [...trail, { label: layer.title }];
+  trail.push({ label: layer.title, href: `/layers/${layer.id}` });
+  if (tab !== "styles" || !styles) return [...trail, { label: TAB_LABEL[tab] }];
+  const style = styleId
+    ? styles.find((item) => item.id === styleId)
+    : (styles.find((item) => item.isDefault) ?? styles[0]);
+  if (!style) return [...trail, { label: "Styles" }];
+  return [...trail, { label: "Styles", href: `/layers/${layer.id}/styles` }, { label: style.name }];
 }
 
 function LayerTabs({ layer, tab, isAdmin }: { layer: Layer; tab: LayerTab; isAdmin: boolean }) {
@@ -290,7 +323,15 @@ interface RefreshAnswer {
   columns: RefreshedColumns | null;
 }
 
-function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+function LayerHeader({
+  layer,
+  isAdmin,
+  breadcrumbs,
+}: {
+  layer: Layer;
+  isAdmin: boolean;
+  breadcrumbs: Crumb[];
+}) {
   const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
   const storeLayer = useStoreLayer();
@@ -417,15 +458,11 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
 
   return (
     <>
-      <div className="mb-1 text-sm">
-        <Link href="/layers" className="text-link hover:underline">
-          Layers
-        </Link>
-      </div>
       <PageHeader
         title={layer.title}
-        description={
-          <span className="flex flex-wrap items-center gap-2">
+        breadcrumbs={breadcrumbs}
+        badges={
+          <>
             <VisibilityBadge visibility={layer.visibility} />
             {!remote && !raster && <ModeBadge mode={layer.mode} />}
             {raster && <Badge tone="blue">Raster</Badge>}
@@ -433,8 +470,23 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             {layer.access === "rows" && <RowsLimitedBadge />}
             {remote && <RemoteBadges layer={layer} />}
             {!remote && <Badge>rev {layer.revision}</Badge>}
-            <span className="font-mono text-xs text-neutral-500">{layer.slug}</span>
-          </span>
+          </>
+        }
+        description={<span className="font-mono text-xs text-neutral-500">{layer.slug}</span>}
+        menu={
+          isAdmin
+            ? [
+                {
+                  label: "Delete layer",
+                  danger: true,
+                  icon: <LuTrash2 className="size-4" aria-hidden />,
+                  onSelect: () => {
+                    setDeleteError(null);
+                    setConfirmDelete(true);
+                  },
+                },
+              ]
+            : undefined
         }
         actions={
           isAdmin ? (
@@ -471,16 +523,6 @@ function LayerHeader({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
                   </Button>
                 </Tooltip>
               )}
-              <Button
-                variant="danger"
-                onClick={() => {
-                  setDeleteError(null);
-                  setConfirmDelete(true);
-                }}
-              >
-                <LuTrash2 className="size-4" aria-hidden />
-                Delete
-              </Button>
             </>
           ) : mappable || exportable ? (
             <>

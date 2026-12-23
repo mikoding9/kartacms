@@ -94,12 +94,8 @@ export function AddLayerPage() {
     <div>
       <PageHeader
         title="Add layer"
+        breadcrumbs={[{ label: "Layers", href: "/layers" }, { label: "Add layer" }]}
         description={`Register spatial data so ${APP_NAME} can style it and serve it as tiles and features.`}
-        actions={
-          <Link href="/layers" className="text-sm text-link hover:underline">
-            Back to layers
-          </Link>
-        }
       />
       {!isAdmin && (
         <div className="mb-4">

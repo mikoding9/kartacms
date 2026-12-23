@@ -1,0 +1,167 @@
+import { and, count, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import type { Db } from "../db/client.js";
+import * as schema from "../db/schema.js";
+import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
+
+/** One change, as the middleware or the sign-in hook records it (D-145). */
+export interface AuditEntry {
+  actorId: string | null;
+  actorLabel: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  title: string | null;
+  method: string;
+  route: string;
+  status: number;
+  details: Record<string, unknown> | null;
+}
+
+/** An audit event as the API returns it. */
+export interface AuditEventJson {
+  id: string;
+  at: string;
+  actor: { id: string | null; label: string | null } | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  title: string | null;
+  method: string;
+  route: string;
+  status: number;
+  details: Record<string, unknown> | null;
+}
+
+export const AUDIT_SORTS = ["at"] as const;
+
+export interface AuditFilter {
+  q?: string | undefined;
+  action?: readonly string[] | undefined;
+  entityType?: readonly string[] | undefined;
+  actor?: readonly string[] | undefined;
+  sort?: Sort<(typeof AUDIT_SORTS)[number]> | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export interface AuditService {
+  record(entry: AuditEntry): Promise<void>;
+  /** A sign-in through better-auth: password or single sign-on. */
+  recordSignIn(userId: string, route: string): Promise<void>;
+  /** The name people know an entity by, where one is cheap to read; null otherwise. */
+  titleOf(entityType: string, id: string): Promise<string | null>;
+  list(filter?: AuditFilter): Promise<{ events: AuditEventJson[]; total: number }>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Where each entity's title lives, for the types that have one. */
+const TITLES = {
+  layer: { table: schema.layers, id: schema.layers.id, title: schema.layers.title },
+  map: { table: schema.maps, id: schema.maps.id, title: schema.maps.title },
+  style: { table: schema.styles, id: schema.styles.id, title: schema.styles.name },
+  user: { table: schema.users, id: schema.users.id, title: schema.users.email },
+  role: { table: schema.roles, id: schema.roles.id, title: schema.roles.name },
+  api_key: { table: schema.apiKeys, id: schema.apiKeys.id, title: schema.apiKeys.name },
+  basemap: { table: schema.basemaps, id: schema.basemaps.id, title: schema.basemaps.name },
+  sprite_set: { table: schema.spriteSets, id: schema.spriteSets.id, title: schema.spriteSets.name },
+  font: { table: schema.fonts, id: schema.fonts.id, title: schema.fonts.name },
+  upload: { table: schema.uploads, id: schema.uploads.id, title: schema.uploads.filename },
+} as const;
+
+type Row = typeof schema.auditEvents.$inferSelect;
+
+const toJson = (row: Row): AuditEventJson => ({
+  id: row.id,
+  at: row.at.toISOString(),
+  actor: row.actorId || row.actorLabel ? { id: row.actorId, label: row.actorLabel } : null,
+  action: row.action,
+  entityType: row.entityType,
+  entityId: row.entityId,
+  title: row.title,
+  method: row.method,
+  route: row.route,
+  status: row.status,
+  details: (row.details as Record<string, unknown> | null) ?? null,
+});
+
+/** The audit log (D-145): append-only for karta-app; the worker deletes old rows. */
+export function createAuditService(db: Db): AuditService {
+  const service: AuditService = {
+    async record(entry) {
+      await db.insert(schema.auditEvents).values({
+        actorId: entry.actorId,
+        actorLabel: entry.actorLabel,
+        action: entry.action,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        title: entry.title,
+        method: entry.method,
+        route: entry.route,
+        status: entry.status,
+        details: entry.details,
+      });
+    },
+
+    async recordSignIn(userId, route) {
+      const [user] = await db
+        .select({ email: schema.users.email })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId));
+      await service.record({
+        actorId: userId,
+        actorLabel: user?.email ?? null,
+        action: "sign_in",
+        entityType: "user",
+        entityId: userId,
+        title: user?.email ?? null,
+        method: "POST",
+        route,
+        status: 200,
+        details: null,
+      });
+    },
+
+    async titleOf(entityType, id) {
+      const source = TITLES[entityType as keyof typeof TITLES];
+      if (!source || !UUID.test(id)) return null;
+      const [row] = await db
+        .select({ title: source.title })
+        .from(source.table)
+        .where(eq(source.id, id))
+        .limit(1);
+      return row?.title ?? null;
+    },
+
+    async list(filter = {}) {
+      const t = schema.auditEvents;
+      const where: SQL[] = [];
+      if (filter.action?.length) where.push(inArray(t.action, [...filter.action]));
+      if (filter.entityType?.length) where.push(inArray(t.entityType, [...filter.entityType]));
+      if (filter.actor?.length) where.push(inArray(t.actorId, [...filter.actor]));
+      if (filter.q) {
+        const pattern = containsPattern(filter.q);
+        const match = or(
+          sql`${t.title} ilike ${pattern}`,
+          sql`${t.actorLabel} ilike ${pattern}`,
+          sql`${t.route} ilike ${pattern}`,
+        );
+        if (match) where.push(match);
+      }
+      const condition = where.length ? and(...where) : undefined;
+      const descending = filter.sort?.descending ?? true;
+      const [rows, [counted]] = await Promise.all([
+        db
+          .select()
+          .from(t)
+          .where(condition)
+          .orderBy(descending ? desc(t.at) : t.at, descending ? desc(t.id) : t.id)
+          .limit(filter.limit ?? DEFAULT_LIST_LIMIT)
+          .offset(filter.offset ?? 0),
+        db.select({ total: count() }).from(t).where(condition),
+      ]);
+      return { events: rows.map(toJson), total: counted?.total ?? 0 };
+    },
+  };
+  return service;
+}

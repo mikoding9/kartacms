@@ -17,6 +17,12 @@ const ListQuery = z.strictObject({
     .transform((v) => v === "true")
     .optional()
     .meta({ description: "`true`: include maintenance jobs." }),
+  // The caller's own jobs (D-145), for the panel's notifications.
+  mine: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional()
+    .meta({ description: "`true`: only the jobs the caller started." }),
   q: Search("the type or the error message").optional(),
   sort: sortParam(JOB_SORTS, "-created").optional(),
   limit: Limit.optional(),
@@ -31,7 +37,8 @@ export function jobRoutes(jobs: JobService): Hono<AuthEnv> {
   routes.get("/jobs", async (c) => {
     const parsed = parseListQuery(c, ListQuery);
     if ("response" in parsed) return parsed.response;
-    const page = await jobs.list(parsed.data);
+    const { mine, ...filter } = parsed.data;
+    const page = await jobs.list(mine ? { ...filter, createdBy: c.var.user.id } : filter);
     return c.json({ jobs: page.jobs.map(jobToJson), total: page.total });
   });
 

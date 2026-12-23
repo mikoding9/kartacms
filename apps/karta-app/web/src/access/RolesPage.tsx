@@ -412,13 +412,14 @@ export function RolePage({ id }: { id: string }) {
 
   return (
     <div>
-      <div className="mb-1 text-sm">
-        <Link href="/access/roles" className="text-link hover:underline">
-          Roles
-        </Link>
-      </div>
       <PageHeader
         title={role?.name ?? "Role"}
+        breadcrumbs={[
+          { label: "People", href: "/access/users" },
+          { label: "Roles", href: "/access/roles" },
+          { label: role?.name ?? "Role" },
+        ]}
+        badges={role?.isAdmin ? <Badge tone="blue">Admin</Badge> : undefined}
         description={
           role ? `${count(role.userCount, "user")}. Layers it reads, and how.` : undefined
         }
