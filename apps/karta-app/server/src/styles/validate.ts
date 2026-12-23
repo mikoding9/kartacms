@@ -11,6 +11,7 @@ import {
 import { APP_NAME } from "../brand.js";
 import type { LayerStyleSpec } from "../registry/starting-styles.js";
 import { KARTA_PREFIX } from "./assemble.js";
+import { LEGEND_KEY, legendProblems } from "./legend.js";
 import type { SpriteEntry } from "./types.js";
 
 /** At most this many problems are listed in one message. */
@@ -145,11 +146,16 @@ function shapeProblems(spec: unknown, ctx: ValidationContext): string[] {
   if (spec.metadata !== undefined) {
     if (!isObject(spec.metadata)) {
       problems.push("metadata: must be an object.");
-    } else if (spec.metadata["karta:editor"] !== undefined) {
-      const bytes = new TextEncoder().encode(JSON.stringify(spec.metadata["karta:editor"])).length;
-      if (bytes > MAX_EDITOR_BYTES) {
+    } else {
+      const editor = spec.metadata["karta:editor"];
+      if (
+        editor !== undefined &&
+        new TextEncoder().encode(JSON.stringify(editor)).length > MAX_EDITOR_BYTES
+      ) {
         problems.push(`metadata.karta:editor: larger than ${MAX_EDITOR_BYTES / 1024} KB.`);
       }
+      const legend = spec.metadata[LEGEND_KEY];
+      if (legend !== undefined) problems.push(...legendProblems(legend));
     }
   }
   const layers = spec.layers;

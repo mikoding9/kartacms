@@ -244,6 +244,112 @@ describe("/pub/layers/:slug/style.json: styles, sprites and glyphs (M3)", () => 
   });
 });
 
+describe("legend settings in karta:layers (D-161)", () => {
+  const withLegend = (spec: typeof DOT | typeof LABELS, legend: unknown) => ({
+    ...spec,
+    metadata: { "karta:editor": { kind: "simple" }, "karta:legend": legend },
+  });
+  const dots = withLegend(DOT, { title: "Dots", labels: { "layer:dot": "Park" } });
+  const labels = withLegend(LABELS, { hidden: true });
+  const broken = withLegend(DOT, { title: 3 });
+  const secret = withLegend(DOT, { title: "Secret" });
+  const mapLayer = (layerId: string, styleId: string | null) => ({
+    layerId,
+    styleId,
+    visible: true,
+    opacity: 1,
+  });
+  const open = {
+    id: "map-1",
+    slug: "open",
+    title: "Open",
+    description: null,
+    basemapId: null,
+    noBasemap: true,
+    visibility: "private",
+    view: null,
+    ownerId: "owner",
+    roles: new Map(),
+    layers: [mapLayer("id-parks", "s-label"), mapLayer("id-secret", null)],
+  } as CachedMap;
+  const byDefault = { ...open, id: "map-2", slug: "plain", layers: [mapLayer("id-parks", null)] };
+  const { routes } = app({
+    snapshot: {
+      defaultStyles: new Map([
+        ["id-parks", dots],
+        ["id-secret", secret],
+      ]),
+      stylesByLayer: new Map([
+        [
+          "id-parks",
+          [
+            { id: "s-dot", name: "Dots", spec: dots },
+            { id: "s-label", name: "Labels", spec: labels },
+            { id: "s-plain", name: "Plain", spec: DOT },
+            { id: "s-broken", name: "Broken", spec: broken },
+          ],
+        ],
+      ]),
+      mapsById: new Map([open, byDefault].map((m) => [m.id, m])),
+      mapsBySlug: new Map([open, byDefault].map((m) => [m.slug, m])),
+    },
+  });
+  const entries = async (path: string) => {
+    const { style } = await getStyle(routes, path);
+    const metadata = style?.metadata as
+      | { "karta:layers": { slug: string; legend: unknown }[] }
+      | undefined;
+    return metadata?.["karta:layers"] ?? [];
+  };
+  const token = async (sub: string, admin: boolean) =>
+    (await tokens.issue({ sub, role: "r", admin })).token;
+
+  it("gives a single layer's style one entry, with the legend of the style drawn", async () => {
+    expect(await entries("/layers/parks/style.json?basemap=none")).toEqual([
+      {
+        layerId: "id-parks",
+        slug: "parks",
+        title: "PARKS",
+        styleLayerIds: ["karta:parks:dot"],
+        visible: true,
+        opacity: 1,
+        searchable: false,
+        popupTitle: null,
+        fields: [],
+        legend: { title: "Dots", labels: { "layer:dot": "Park" } },
+      },
+    ]);
+    const chosen = async (id: string) =>
+      (await entries(`/layers/parks/style.json?basemap=none&style=${id}`))[0]?.legend;
+    expect(await chosen("s-label")).toEqual({ hidden: true });
+    expect(await chosen("s-plain")).toBeNull();
+    expect(await chosen("s-broken")).toBeNull();
+  });
+
+  it("uses the style each map chose, else the layer's default", async () => {
+    const admin = await token("u", true);
+    const legends = async (slug: string) =>
+      (await entries(`/maps/${slug}/style.json?token=${admin}`)).map((l) => [l.slug, l.legend]);
+    expect(await legends("open")).toEqual([
+      ["parks", { hidden: true }],
+      ["secret", { title: "Secret" }],
+    ]);
+    expect(await legends("plain")).toEqual([
+      ["parks", { title: "Dots", labels: { "layer:dot": "Park" } }],
+    ]);
+  });
+
+  it("leaves out the legend of a layer the caller cannot read", async () => {
+    expect((await routes.request("/layers/secret/style.json")).status).toBe(404);
+    // The map's owner reads the map, but not another's private layer (D-085).
+    const res = await routes.request(`/maps/open/style.json?token=${await token("owner", false)}`);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain('"slug":"parks"');
+    expect(text).not.toContain("Secret");
+  });
+});
+
 describe("/pub/sprites (D-063, D-065)", () => {
   const snapshot = {
     spriteSets: [

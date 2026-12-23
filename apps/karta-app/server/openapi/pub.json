@@ -963,12 +963,25 @@
                             "type": "string"
                           },
                           "description": "Font-stack names usable in `text-font` with these glyphs."
+                        },
+                        "karta:layers": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "$ref": "#/components/schemas/StyledLayer"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 1,
+                          "maxItems": 1,
+                          "description": "The layer, as in a map's style. `searchable` is false: search goes through a map."
                         }
                       },
                       "required": [
                         "karta:basemap",
                         "karta:basemapStatus",
-                        "karta:fonts"
+                        "karta:fonts",
+                        "karta:layers"
                       ],
                       "additionalProperties": {}
                     }
@@ -1619,142 +1632,7 @@
                         "karta:layers": {
                           "type": "array",
                           "items": {
-                            "type": "object",
-                            "properties": {
-                              "layerId": {
-                                "type": "string",
-                                "format": "uuid"
-                              },
-                              "slug": {
-                                "type": "string"
-                              },
-                              "title": {
-                                "type": "string"
-                              },
-                              "styleLayerIds": {
-                                "type": "array",
-                                "items": {
-                                  "type": "string"
-                                }
-                              },
-                              "visible": {
-                                "type": "boolean"
-                              },
-                              "opacity": {
-                                "type": "number"
-                              },
-                              "searchable": {
-                                "type": "boolean"
-                              },
-                              "popupTitle": {
-                                "description": "The attribute whose value heads a feature's popup (D-158); null: the layer's title.",
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "fields": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "name": {
-                                      "type": "string"
-                                    },
-                                    "kind": {
-                                      "type": "string",
-                                      "enum": [
-                                        "number",
-                                        "text",
-                                        "boolean",
-                                        "date",
-                                        "timestamp",
-                                        "timestamptz",
-                                        "uuid",
-                                        "other"
-                                      ]
-                                    },
-                                    "label": {
-                                      "description": "Shown in place of the name.",
-                                      "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 100
-                                    },
-                                    "description": {
-                                      "type": "string",
-                                      "minLength": 1,
-                                      "maxLength": 500
-                                    },
-                                    "popup": {
-                                      "description": "False: left out of popups. The attribute is still in tiles, the API and exports (D-158).",
-                                      "type": "boolean"
-                                    },
-                                    "format": {
-                                      "type": "object",
-                                      "properties": {
-                                        "decimals": {
-                                          "description": "Numbers: digits after the decimal point.",
-                                          "type": "integer",
-                                          "minimum": 0,
-                                          "maximum": 10
-                                        },
-                                        "thousands": {
-                                          "description": "Numbers: group thousands, the reader's way.",
-                                          "type": "boolean"
-                                        },
-                                        "prefix": {
-                                          "description": "Numbers: before the value.",
-                                          "type": "string",
-                                          "minLength": 1,
-                                          "maxLength": 20
-                                        },
-                                        "suffix": {
-                                          "description": "Numbers: after the value, such as \" ha\". Spaces are kept.",
-                                          "type": "string",
-                                          "minLength": 1,
-                                          "maxLength": 20
-                                        },
-                                        "date": {
-                                          "description": "Dates and timestamps.",
-                                          "type": "string",
-                                          "enum": [
-                                            "short",
-                                            "medium",
-                                            "long",
-                                            "iso"
-                                          ]
-                                        }
-                                      },
-                                      "description": "Only the keys that suit the attribute's type."
-                                    },
-                                    "display": {
-                                      "description": "Text attributes: show an address as a link or an image (D-159).",
-                                      "type": "string",
-                                      "enum": [
-                                        "link",
-                                        "image"
-                                      ]
-                                    }
-                                  },
-                                  "required": [
-                                    "name",
-                                    "kind"
-                                  ]
-                                },
-                                "description": "How attributes are shown, in order (D-158), with each one's kind. Attributes without settings are not listed. `popup: false` only leaves one out of popups."
-                              }
-                            },
-                            "required": [
-                              "layerId",
-                              "slug",
-                              "title",
-                              "styleLayerIds",
-                              "visible",
-                              "opacity",
-                              "searchable",
-                              "popupTitle",
-                              "fields"
-                            ]
+                            "$ref": "#/components/schemas/StyledLayer"
                           },
                           "description": "For a layer switcher: the style layers that make up each map layer, in order."
                         }
@@ -2267,6 +2145,38 @@
         "additionalProperties": {},
         "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned."
       },
+      "LegendSettings": {
+        "type": "object",
+        "properties": {
+          "hidden": {
+            "description": "The layer has no legend.",
+            "type": "boolean",
+            "const": true
+          },
+          "title": {
+            "description": "Replaces the legend's heading.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "labels": {
+            "description": "Row labels, at most 200, by row key: `value:<value>`, `other`, `class:<start>` (`class:` for the first), `nodata` or `layer:<style layer id>`. A key without a row is ignored.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "pattern": "^(other|nodata|value:[\\s\\S]*|class:(-?\\d+(\\.\\d+)?(e[+-]?\\d+)?)?|layer:[\\s\\S]+)$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        },
+        "description": "A style's legend settings, from its `metadata[\"karta:legend\"]` (D-161). They never change how the map is drawn."
+      },
       "MapSearchResults": {
         "type": "object",
         "properties": {
@@ -2412,6 +2322,157 @@
           "places"
         ],
         "description": "Places from the operator's geocoder (D-135)."
+      },
+      "StyledLayer": {
+        "type": "object",
+        "properties": {
+          "layerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "styleLayerIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "visible": {
+            "type": "boolean"
+          },
+          "opacity": {
+            "type": "number"
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "popupTitle": {
+            "description": "The attribute whose value heads a feature's popup (D-158); null: the layer's title.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "number",
+                    "text",
+                    "boolean",
+                    "date",
+                    "timestamp",
+                    "timestamptz",
+                    "uuid",
+                    "other"
+                  ]
+                },
+                "label": {
+                  "description": "Shown in place of the name.",
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "popup": {
+                  "description": "False: left out of popups. The attribute is still in tiles, the API and exports (D-158).",
+                  "type": "boolean"
+                },
+                "format": {
+                  "type": "object",
+                  "properties": {
+                    "decimals": {
+                      "description": "Numbers: digits after the decimal point.",
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10
+                    },
+                    "thousands": {
+                      "description": "Numbers: group thousands, the reader's way.",
+                      "type": "boolean"
+                    },
+                    "prefix": {
+                      "description": "Numbers: before the value.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20
+                    },
+                    "suffix": {
+                      "description": "Numbers: after the value, such as \" ha\". Spaces are kept.",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20
+                    },
+                    "date": {
+                      "description": "Dates and timestamps.",
+                      "type": "string",
+                      "enum": [
+                        "short",
+                        "medium",
+                        "long",
+                        "iso"
+                      ]
+                    }
+                  },
+                  "description": "Only the keys that suit the attribute's type."
+                },
+                "display": {
+                  "description": "Text attributes: show an address as a link or an image (D-159).",
+                  "type": "string",
+                  "enum": [
+                    "link",
+                    "image"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ]
+            },
+            "description": "How attributes are shown, in order (D-158), with each one's kind. Attributes without settings are not listed. `popup: false` only leaves one out of popups."
+          },
+          "legend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LegendSettings"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The legend settings of the style drawn (D-161); null when it has none."
+          }
+        },
+        "required": [
+          "layerId",
+          "slug",
+          "title",
+          "styleLayerIds",
+          "visible",
+          "opacity",
+          "searchable",
+          "popupTitle",
+          "fields",
+          "legend"
+        ],
+        "description": "One layer of an assembled style, for a layer switcher, popups and the legend."
       }
     },
     "securitySchemes": {

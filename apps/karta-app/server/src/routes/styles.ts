@@ -115,7 +115,7 @@ export const StyleSchema = named(
     name: z.string(),
     spec: z.unknown().meta({
       description:
-        "The style: MapLibre style layers for this layer's source, checked against the assembled style when saved.",
+        'The style: MapLibre style layers for this layer\'s source, checked against the assembled style when saved. `metadata["karta:legend"]` holds its legend settings (`LegendSettings` in the /pub document, D-161).',
     }),
     isDefault: z.boolean(),
     usedBy: z.number().int().meta({

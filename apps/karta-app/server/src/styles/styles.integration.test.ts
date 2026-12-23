@@ -212,6 +212,46 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
     expect(await failure(styles.list("not-a-uuid"))).toBe("404 layer_not_found");
   });
 
+  it("keeps the legend settings through saves and copies (D-161)", async () => {
+    const before = await revision();
+    const legend = { title: "Kind", labels: { "value:garden": "Gardens", other: "Other" } };
+    const layers = [{ id: "dot", type: "circle", paint: { "circle-color": "#f00" } }];
+    // As the visual editor saves it, then as the JSON editor does.
+    const visual = {
+      layers,
+      metadata: { "karta:editor": { mode: "simple" }, "karta:legend": legend },
+    };
+    const json = { layers, metadata: { "karta:legend": legend } };
+    const style = await styles.create(parks.id, { name: "Legend", spec: visual });
+    expect((await styles.get(parks.id, style.id)).spec).toEqual(visual);
+    await styles.update(parks.id, style.id, { spec: json });
+    await styles.update(parks.id, style.id, { name: "Legend, renamed" });
+    expect((await styles.get(parks.id, style.id)).spec).toEqual(json);
+    const copy = await styles.create(parks.id, { name: "Legend copy", copyFrom: style.id });
+    expect(copy.spec).toEqual(json);
+
+    const bad = await styles
+      .update(parks.id, style.id, {
+        spec: { layers, metadata: { "karta:legend": { labels: { single: "A" } } } },
+      })
+      .catch((e: unknown) => e as ApiError);
+    expect(bad).toMatchObject({ status: 422, code: "invalid_style" });
+    expect((bad as ApiError).message).toContain(
+      "metadata.karta:legend.labels.single: not a row key",
+    );
+    expect((await styles.get(parks.id, style.id)).spec).toEqual(json);
+
+    const snapshot = await eventually(
+      () => cache.current(),
+      (s) => (s.stylesByLayer.get(parks.id) ?? []).some((st) => st.id === copy.id),
+    );
+    const cached = snapshot.stylesByLayer.get(parks.id)?.find((s) => s.id === copy.id);
+    expect(cached?.spec).toEqual(json);
+    expect(await revision()).toBe(before);
+    await styles.remove(parks.id, copy.id);
+    await styles.remove(parks.id, style.id);
+  });
+
   it("reaches the catalog cache through NOTIFY", async () => {
     const created = await styles.create(parks.id, {
       name: "Cached",
