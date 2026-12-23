@@ -17,11 +17,14 @@ const PLACEHOLDER: Record<FilterInput, string> = {
 
 export function FilterControl({
   attribute,
+  label: name = attribute.name,
   filter,
   onChange,
   compact = false,
 }: {
   attribute: LayerAttribute;
+  /** Names the attribute; its column by default. */
+  label?: string;
   filter: ColumnFilter | undefined;
   onChange: (filter: ColumnFilter) => void;
   /** Smaller, for a chip in the Data tab's filter bar (D-153). */
@@ -30,7 +33,7 @@ export function FilterControl({
   const size = compact ? "h-7! py-0.5! text-xs!" : "";
   const input = filterInput(attribute);
   if (!input) return null;
-  const label = `Filter ${attribute.name}`;
+  const label = `Filter ${name}`;
   const op = filter?.op ?? (input === "text" ? "contains" : "eq");
   const value = filter?.value ?? "";
 

@@ -8,8 +8,11 @@ import { type FormEvent, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { FeatureSettings, Layer, LayerUpdate } from "../api/types.ts";
+import { fieldLabel } from "../fields/layerFields.ts";
 import { Alert, Button, Checkbox, Fieldset, Spinner } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { FieldOption } from "./FieldName.tsx";
+import { fieldOption } from "./fieldText.ts";
 import { Card, SelectField, useStoreLayer } from "./shared.tsx";
 
 export const featureSettingsKey = (layerId: string) =>
@@ -57,15 +60,15 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
     (settings.idCandidates.includes(pk) ||
       (settings.featureIdColumn === null && settings.effectiveFeatureId === pk));
   const idOptions = [
-    { value: "", label: pkUsable ? `Primary key (${pk})` : "None" },
+    { value: "", label: pkUsable ? `Primary key (${fieldLabel(layer, pk)})` : "None" },
     ...settings.idCandidates
       .filter((name) => name !== pk)
-      .map((name) => ({ value: name, label: name })),
+      .map((name) => ({ value: name, label: fieldOption(layer, name) })),
   ];
   const noIds = !pkUsable && settings.idCandidates.length === 0;
   const timeOptions = [
     { value: "", label: "None" },
-    ...settings.timeCandidates.map((name) => ({ value: name, label: name })),
+    ...settings.timeCandidates.map((name) => ({ value: name, label: fieldOption(layer, name) })),
   ];
 
   const changes: LayerUpdate = {};
@@ -165,7 +168,7 @@ function FeatureSettingsForm({ layer, settings }: { layer: Layer; settings: Feat
               return (
                 <Checkbox
                   key={name}
-                  label={<span className="font-mono text-xs">{name}</span>}
+                  label={<FieldOption layer={layer} name={name} />}
                   checked={checked}
                   disabled={!checked && search.length >= 10}
                   onCheckedChange={() => {

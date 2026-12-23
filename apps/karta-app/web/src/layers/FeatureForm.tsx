@@ -17,7 +17,10 @@ import type {
   Layer,
   LayerAttribute,
 } from "../api/types.ts";
+import { fieldLabel } from "../fields/layerFields.ts";
 import { Alert, Button, Checkbox, ConfirmDialog, Input, Select } from "../ui/index.tsx";
+import { FieldName } from "./FieldName.tsx";
+import { displayAttributes } from "./fieldText.ts";
 import {
   type Draft,
   type FieldDraft,
@@ -27,6 +30,7 @@ import {
   sameField,
   toDraft,
 } from "./items.ts";
+import { cx } from "./shared.tsx";
 
 export type SavedAction = "insert" | "update" | "delete";
 
@@ -45,15 +49,6 @@ const CONFLICT = "Someone changed this feature since you opened it.";
 const itemsPath = (layerId: string) => `/api/layers/${encodeURIComponent(layerId)}/items`;
 const itemPath = (layerId: string, id: string | number) =>
   `${itemsPath(layerId)}/${encodeURIComponent(String(id))}`;
-
-/** The attributes the form shows: all but the geometry column, the feature id first. */
-export function formAttributes(layer: Layer, featureId: string | null): LayerAttribute[] {
-  const attributes = layer.attributes.filter(
-    (attribute) => attribute.name !== layer.geometryColumn,
-  );
-  const id = attributes.find((attribute) => attribute.name === featureId);
-  return id ? [id, ...attributes.filter((attribute) => attribute !== id)] : attributes;
-}
 
 export function FeatureForm({
   layer,
@@ -78,7 +73,7 @@ export function FeatureForm({
   /** After a conflict: show the feature as it is now (the form is mounted again with it). */
   onLoadVersion: (item: Item) => void;
 }) {
-  const attributes = formAttributes(layer, featureId);
+  const attributes = displayAttributes(layer, featureId);
   const editable = attributes.filter((attribute) => attribute.name !== featureId);
   // The form is mounted again for another item (its key), so the first values hold.
   const [initial] = useState<Draft>(() => toDraft(editable, item?.properties ?? {}));
@@ -140,7 +135,7 @@ export function FeatureForm({
     for (const attribute of editable) {
       const field = draft[attribute.name];
       if (!field || sameField(field, initial[attribute.name])) continue;
-      const value = fieldValue(attribute.name, fieldInput(attribute), field);
+      const value = fieldValue(fieldLabel(layer, attribute.name), fieldInput(attribute), field);
       if (value.ok) properties[attribute.name] = value.value;
       else errors[attribute.name] = value.error;
     }
@@ -207,10 +202,16 @@ export function FeatureForm({
       <div className="max-h-[26rem] space-y-3 overflow-y-auto pr-1">
         {attributes.map((attribute) =>
           attribute.name === featureId ? (
-            <ReadOnlyId key={attribute.name} name={attribute.name} value={item?.id ?? null} />
+            <ReadOnlyId
+              key={attribute.name}
+              layer={layer}
+              name={attribute.name}
+              value={item?.id ?? null}
+            />
           ) : (
             <AttributeField
               key={attribute.name}
+              layer={layer}
               attribute={attribute}
               input={fieldInput(attribute)}
               field={draft[attribute.name] ?? { text: "", empty: true }}
@@ -281,12 +282,20 @@ export function FeatureForm({
   );
 }
 
-function ReadOnlyId({ name, value }: { name: string; value: string | number | null }) {
+function ReadOnlyId({
+  layer,
+  name,
+  value,
+}: {
+  layer: Layer;
+  name: string;
+  value: string | number | null;
+}) {
   const id = useId();
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium text-neutral-800">
-        <span className="font-mono">{name}</span>{" "}
+        <FieldName name={name} label={fieldLabel(layer, name)} />{" "}
         <span className="font-normal text-neutral-500">(feature id)</span>
       </label>
       <Input
@@ -310,12 +319,14 @@ const INPUT_TYPE: Record<Exclude<FieldInput, "boolean" | "json">, string> = {
 };
 
 function AttributeField({
+  layer,
   attribute,
   input,
   field,
   error,
   onChange,
 }: {
+  layer: Layer;
   attribute: LayerAttribute;
   input: FieldInput;
   field: FieldDraft;
@@ -324,11 +335,14 @@ function AttributeField({
 }) {
   const id = useId();
   const errorId = `${id}-error`;
+  const helpId = `${id}-help`;
+  const help = layer.fields?.find((item) => item.name === attribute.name)?.description;
+  const describedBy = cx(help && helpId, error && errorId) || undefined;
   const shown = field.empty ? "" : field.text;
   const common = {
     id,
     "aria-invalid": error ? true : undefined,
-    "aria-describedby": error ? errorId : undefined,
+    "aria-describedby": describedBy,
   };
   // Typing a value ends the empty state; "Empty" sets it again.
   const type = (text: string) => onChange({ text, empty: false });
@@ -339,7 +353,7 @@ function AttributeField({
       <Select
         id={id}
         invalid={Boolean(error)}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={describedBy}
         value={field.empty ? "" : field.text}
         onValueChange={(next) => onChange({ text: next, empty: next === "" })}
         options={[
@@ -388,13 +402,13 @@ function AttributeField({
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2">
         <label htmlFor={id} className="text-sm font-medium text-neutral-800">
-          <span className="font-mono">{attribute.name}</span>{" "}
+          <FieldName name={attribute.name} label={fieldLabel(layer, attribute.name)} />{" "}
           <span className="font-normal text-neutral-500">{attribute.type}</span>
         </label>
         {input !== "boolean" && (
           <Checkbox
             label="Empty"
-            aria-label={`${attribute.name} is empty`}
+            aria-label={`${fieldLabel(layer, attribute.name)} is empty`}
             checked={field.empty}
             onCheckedChange={(checked) => onChange({ text: field.text, empty: checked })}
             className="items-center gap-1 text-xs text-neutral-600"
@@ -402,6 +416,11 @@ function AttributeField({
         )}
       </div>
       {control}
+      {help && (
+        <p id={helpId} className="text-xs text-neutral-500">
+          {help}
+        </p>
+      )}
       {error && (
         <p id={errorId} className="text-xs text-red-600">
           {error}

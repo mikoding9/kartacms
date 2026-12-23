@@ -1,0 +1,295 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import useSWR from "swr";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Layer } from "../api/types.ts";
+import { findToast, makeLayer, renderAt, type StubHandler, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
+import { FieldsSection } from "./FieldsSection.tsx";
+
+const base = makeLayer({
+  attributes: [
+    { name: "name", type: "text" },
+    { name: "area_ha", type: "double precision" },
+    { name: "opened", type: "date" },
+    { name: "open", type: "boolean" },
+  ],
+});
+const PATH = `/api/layers/${base.id}`;
+const FEATURES = [
+  { name: null, area_ha: 2, opened: null, open: null },
+  { name: "Mauerpark", area_ha: 1234.567, opened: "2026-12-23", open: true },
+];
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** The page's part: the section shows the layer in the cache, as after a save. */
+function Host() {
+  const { data } = useSWR<{ layer: Layer }>(PATH);
+  return data ? <FieldsSection layer={data.layer} /> : null;
+}
+
+async function renderSection(
+  overrides: Partial<Layer> = {},
+  { patch, features = FEATURES }: { patch?: StubHandler; features?: object[] } = {},
+) {
+  const layer = { ...base, ...overrides };
+  const stub = stubFetch({
+    [`GET ${PATH}`]: { body: { layer } },
+    [`GET ${PATH}/items`]: {
+      body: {
+        rows: features.map((properties, id) => ({
+          id,
+          properties,
+          geometryType: null,
+          bbox: null,
+        })),
+        next: null,
+        prev: null,
+        estimatedCount: null,
+        featureId: null,
+        elapsedMs: 1,
+      },
+    },
+    [`PATCH ${PATH}`]:
+      patch ?? (({ body }) => ({ body: { layer: { ...layer, ...(body as Partial<Layer>) } } })),
+  });
+  renderAt(`/layers/${layer.id}`, <Host />);
+  await screen.findByRole("region", { name: "Fields" });
+  const sent = () => stub.calls.filter((call) => call.method === "PATCH").map((call) => call.body);
+  return { sent };
+}
+
+const order = () =>
+  within(screen.getByRole("list", { name: "Fields, in order" }))
+    .getAllByRole("listitem")
+    .map((item) => item.getAttribute("aria-label"));
+const save = () => screen.getByRole("button", { name: "Save" });
+const preview = () => screen.findByTestId("popup-preview");
+const more = (name: string) =>
+  userEvent.click(
+    screen.getByRole("button", { name: new RegExp(`^More settings for ${name}( |$)`) }),
+  );
+
+describe("FieldsSection", () => {
+  it("says what it does not do, and starts with nothing to save", async () => {
+    await renderSection();
+    expect(
+      screen.getByText(/Hidden fields are still in the tiles, the API and exports\./),
+    ).toBeInTheDocument();
+    expect(order()).toEqual(["name", "area_ha", "opened", "open"]);
+    expect(save()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset to defaults" })).toBeDisabled();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("previews a real feature, the fullest first, and follows every edit", async () => {
+    await renderSection();
+    const popup = await preview();
+    expect(popup).toHaveTextContent("Mauerpark");
+    expect(popup).toHaveTextContent("1234.567");
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Label of area_ha" }), "Area");
+    await more("Area");
+    fireEvent.change(screen.getByRole("textbox", { name: "Decimals" }), { target: { value: "1" } });
+    await userEvent.type(screen.getByRole("textbox", { name: "Text after" }), " ha");
+    expect(within(popup).getByText("Area")).toBeInTheDocument();
+    expect(popup).toHaveTextContent(/1234[.,]6 ha/);
+    expect(popup).not.toHaveTextContent("area_ha");
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "opened in popup" }));
+    expect(popup).not.toHaveTextContent("2026-12-23");
+    expect(screen.getByText("3 of 4 in the popup")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Another feature" }));
+    expect(popup).not.toHaveTextContent("Mauerpark");
+  });
+
+  it("saves everything at once, and is clean again", async () => {
+    const { sent } = await renderSection();
+    await userEvent.type(screen.getByRole("textbox", { name: "Label of area_ha" }), "Area");
+    await chooseOption(screen.getByRole("combobox", { name: "Popup title" }), "name");
+    await userEvent.click(save());
+    await findToast("Saved.");
+    expect(sent()).toEqual([
+      { fields: [{ name: "name" }, { name: "area_ha", label: "Area" }], popupTitle: "name" },
+    ]);
+    await waitFor(() => expect(save()).toBeDisabled());
+    expect(screen.getByRole("textbox", { name: "Label of area_ha" })).toHaveValue("Area");
+  });
+
+  it("offers only the settings that suit the type", async () => {
+    await renderSection();
+    await more("name");
+    expect(screen.getByRole("combobox", { name: "Show as" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Decimals" })).toBeNull();
+    await more("name");
+    await more("opened");
+    expect(screen.getByRole("combobox", { name: "Date format" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Show as" })).toBeNull();
+    await more("opened");
+    await more("open");
+    expect(screen.getByRole("textbox", { name: "Description" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /Date format|Show as/ })).toBeNull();
+  });
+
+  it("reorders with the buttons and the keyboard, keeping the focus", async () => {
+    const { sent } = await renderSection();
+    const down = screen.getByRole("button", { name: "Move name down" });
+    await userEvent.click(down);
+    expect(order()).toEqual(["area_ha", "name", "opened", "open"]);
+    expect(screen.getByText("name moved to position 2 of 4.")).toBeInTheDocument();
+    await waitFor(() => expect(down).toHaveFocus());
+
+    screen.getByRole("button", { name: "Reorder open" }).focus();
+    await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    expect(order()).toEqual(["area_ha", "name", "open", "opened"]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reorder open" })).toHaveFocus());
+    await userEvent.click(save());
+    await findToast("Saved.");
+    expect(sent()).toEqual([{ fields: [{ name: "area_ha" }, { name: "name" }, { name: "open" }] }]);
+  });
+
+  it("reorders by dragging a row by its handle", async () => {
+    await renderSection();
+    const items = screen.getAllByRole("listitem") as HTMLElement[];
+    const [first, , third] = items as [HTMLElement, HTMLElement, HTMLElement];
+    expect(third).not.toHaveAttribute("draggable", "true");
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Reorder opened" }));
+    expect(third).toHaveAttribute("draggable", "true");
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(third, { dataTransfer });
+    fireEvent.dragOver(first, { dataTransfer });
+    fireEvent.drop(first, { dataTransfer });
+    expect(order()).toEqual(["opened", "name", "area_ha", "open"]);
+  });
+
+  it("resets to the defaults once saved, and can discard instead", async () => {
+    const stored = {
+      fields: [{ name: "opened", label: "Opened" }],
+      popupTitle: "name",
+    };
+    const { sent } = await renderSection(stored);
+    expect(order()).toEqual(["Opened", "name", "area_ha", "open"]);
+    await userEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    expect(order()).toEqual(["name", "area_ha", "opened", "open"]);
+    await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(order()).toEqual(["Opened", "name", "area_ha", "open"]);
+    expect(save()).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
+    await userEvent.click(save());
+    await findToast("Saved.");
+    expect(sent()).toEqual([{ fields: [], popupTitle: null }]);
+  });
+
+  it("ignores a stale entry and a stale title, and leaves both out of the next save", async () => {
+    const { sent } = await renderSection({
+      fields: [
+        { name: "dropped", label: "Dropped" },
+        { name: "name", label: "Name" },
+      ],
+      popupTitle: "dropped",
+    });
+    expect(order()).toEqual(["Name", "area_ha", "opened", "open"]);
+    expect(screen.getByRole("combobox", { name: "Popup title" })).toHaveTextContent(
+      "Layer title (Country borders)",
+    );
+    // Leftovers alone are nothing to save.
+    expect(save()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Discard changes" })).toBeNull();
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Label of name" }), "s");
+    await userEvent.click(save());
+    await findToast("Saved.");
+    expect(sent()).toEqual([{ fields: [{ name: "name", label: "Names" }] }]);
+  });
+
+  it("sends only what changed", async () => {
+    const { sent } = await renderSection({ fields: [{ name: "name", label: "Name" }] });
+    await chooseOption(screen.getByRole("combobox", { name: "Popup title" }), "opened");
+    await userEvent.click(save());
+    await waitFor(() => expect(sent()).toEqual([{ popupTitle: "opened" }]));
+    await waitFor(() => expect(save()).toBeDisabled());
+    await userEvent.type(screen.getByRole("textbox", { name: "Label of name" }), "s");
+    await userEvent.click(save());
+    await waitFor(() => expect(sent()[1]).toEqual({ fields: [{ name: "name", label: "Names" }] }));
+  });
+
+  it("lets text be dropped into a label, and says where images load", async () => {
+    await renderSection({ fields: [{ name: "name", display: "image" }] });
+    // fireEvent answers false when the drop was taken over.
+    expect(fireEvent.drop(screen.getByRole("textbox", { name: "Label of name" }))).toBe(true);
+    await more("name");
+    expect(
+      screen.getByText(/load in this preview, and when a popup or the feature panel opens/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the server's refusal on the row it is about", async () => {
+    await renderSection(
+      {},
+      {
+        patch: () => ({
+          status: 400,
+          body: {
+            error: "invalid_fields",
+            message: "“opened” is not an attribute of the layer.",
+            attribute: "opened",
+          },
+        }),
+      },
+    );
+    await userEvent.type(screen.getByRole("textbox", { name: "Label of opened" }), "Opened");
+    await userEvent.click(save());
+    const row = await screen.findByRole("listitem", { name: "Opened" });
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "“opened” is not an attribute of the layer.",
+    );
+    expect(within(row).getByRole("textbox", { name: "Label of opened" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    // Opened, so that whatever is wrong can be seen; the edits are still there.
+    expect(within(row).getByRole("combobox", { name: "Date format" })).toBeInTheDocument();
+    expect(save()).toBeEnabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Label of opened" }), "!");
+    expect(within(row).queryByRole("alert")).toBeNull();
+  });
+
+  it("shows a refused popup title above the buttons", async () => {
+    await renderSection(
+      {},
+      { patch: () => ({ status: 400, body: { error: "invalid_popup_title", message: "No." } }) },
+    );
+    await chooseOption(screen.getByRole("combobox", { name: "Popup title" }), "name");
+    await userEvent.click(save());
+    expect(await screen.findByRole("alert")).toHaveTextContent("No.");
+  });
+
+  it("finds a field in a long table, where the order waits for the search to end", async () => {
+    await renderSection({
+      attributes: Array.from({ length: 60 }, (_, i) => ({ name: `column_${i}`, type: "text" })),
+      fields: [{ name: "column_0", label: "Street" }],
+    });
+    expect(order()).toHaveLength(60);
+    const search = screen.getByRole("searchbox", { name: "Find a field" });
+    await userEvent.type(search, "stre{Enter}");
+    expect(order()).toEqual(["Street"]);
+    expect(screen.getByRole("button", { name: "Move Street down" })).toBeDisabled();
+    await userEvent.clear(search);
+    await userEvent.type(search, "zzz");
+    expect(screen.getByText("No field matches “zzz”.")).toBeInTheDocument();
+    await userEvent.clear(search);
+    await userEvent.click(screen.getByRole("button", { name: "Hide all" }));
+    expect(screen.getByText("0 of 60 in the popup")).toBeInTheDocument();
+    await more("column_59");
+    await userEvent.click(screen.getByRole("button", { name: "Move to the top" }));
+    expect(order()[0]).toBe("column_59");
+  });
+
+  it("says when there is no feature to preview", async () => {
+    await renderSection({}, { features: [] });
+    expect(await screen.findByText("The layer has no features to show yet.")).toBeInTheDocument();
+  });
+});

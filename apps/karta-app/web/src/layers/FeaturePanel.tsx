@@ -4,13 +4,15 @@
  * copy it as GeoJSON, and Edit (the feature form, which also deletes). The
  * attributes show from the row at once; the geometry comes with the item.
  */
+import { useState } from "react";
 import { LuCopy, LuPencil, LuX, LuZoomIn } from "react-icons/lu";
 import type { Geometry, ItemRow, LayerAttribute } from "../api/types.ts";
+import type { FieldView } from "../fields/format.ts";
 import { formatMeasure, measure } from "../map/measure.ts";
 import { IconButton, Spinner } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { GeometryIcon } from "./FeatureTable.tsx";
-import { formatCell } from "./items.ts";
+import { type ShownValue, showValue } from "./fieldText.ts";
 import { cx } from "./shared.tsx";
 
 export interface PanelFeature {
@@ -36,6 +38,7 @@ export function featureOf(
 export function FeaturePanel({
   feature,
   attributes,
+  fields,
   featureId,
   canEdit,
   onEdit,
@@ -44,8 +47,10 @@ export function FeaturePanel({
   className,
 }: {
   feature: PanelFeature;
-  /** In table order. */
+  /** In display order, the feature id first. */
   attributes: LayerAttribute[];
+  /** How each attribute is named and shown (D-158). */
+  fields: readonly FieldView[];
   featureId: string | null;
   canEdit: boolean;
   onEdit: () => void;
@@ -119,25 +124,28 @@ export function FeaturePanel({
       {feature.properties ? (
         <dl className="grid min-h-0 grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 overflow-y-auto px-3 py-2 text-sm">
           {attributes.map((attribute) => {
-            const cell = formatCell(feature.properties?.[attribute.name]);
+            const field = fields.find((item) => item.name === attribute.name);
+            const shown = showValue(feature.properties?.[attribute.name], field);
             return (
               <div key={attribute.name} className="contents">
                 <dt
                   className={cx(
-                    "truncate py-1 font-mono text-xs leading-5",
+                    "truncate py-1 text-xs leading-5",
+                    !field?.label && "font-mono",
                     attribute.name === featureId ? "text-primary-700" : "text-neutral-500",
                   )}
-                  title={attribute.type}
+                  title={`${attribute.name} · ${attribute.type}`}
                 >
-                  {attribute.name}
+                  {field?.label ?? attribute.name}
                 </dt>
                 <dd
                   className={cx(
                     "py-1 break-all whitespace-pre-wrap",
-                    cell.isNull ? "text-neutral-400 italic" : "text-neutral-900",
+                    shown.isNull ? "text-neutral-400 italic" : "text-neutral-900",
                   )}
+                  title={shown.stored !== shown.whole ? shown.stored : undefined}
                 >
-                  {cell.full ?? cell.text}
+                  <PanelValue key={shown.href} value={shown} />
                 </dd>
               </div>
             );
@@ -149,5 +157,32 @@ export function FeaturePanel({
         </div>
       )}
     </section>
+  );
+}
+
+/** A value in full: an image or a link when the field asks for it (D-159), else text. */
+function PanelValue({ value }: { value: ShownValue }) {
+  const [broken, setBroken] = useState(false);
+  if (!value.href) return <>{value.whole}</>;
+  return (
+    <a
+      href={value.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="rounded text-link underline focus-visible:outline-2 focus-visible:outline-primary-600"
+    >
+      {value.image && !broken ? (
+        <img
+          src={value.image}
+          alt={value.whole}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setBroken(true)}
+          className="max-h-48 max-w-full rounded object-contain"
+        />
+      ) : (
+        value.whole
+      )}
+    </a>
   );
 }

@@ -5,7 +5,7 @@
  * layer; and the "Add layers" picker.
  */
 import { Toggle } from "@base-ui/react/toggle";
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   LuArrowDown,
   LuArrowUp,
@@ -33,7 +33,8 @@ import {
   Slider,
   Tooltip,
 } from "../ui/index.tsx";
-import { addLayers, MAX_MAP_LAYERS, moveLayer, moveLayerTo } from "./draft.ts";
+import { useReorder } from "../ui/useReorder.ts";
+import { addLayers, MAX_MAP_LAYERS, moveLayerTo } from "./draft.ts";
 
 /** What the panel knows of a layer: from GET /api/layers, or the map's own copy. */
 export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "kind"> & {
@@ -62,44 +63,17 @@ export function MapLayersPanel({
   onZoomTo: (layerId: string) => void;
 }) {
   const [picking, setPicking] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
-  const [dragging, setDragging] = useState<string | null>(null);
-  const [armed, setArmed] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const [focusHandle, setFocusHandle] = useState<string | null>(null);
-  const listRef = useRef<HTMLOListElement>(null);
   const shown = [...layers].reverse();
   const titleOf = (layerId: string) => infoById.get(layerId)?.title ?? "Unknown layer";
-
-  // After a keyboard move React re-orders the rows; put the focus back on the moved row.
-  useEffect(() => {
-    if (!focusHandle) return;
-    const handle = listRef.current?.querySelector<HTMLElement>(
-      `[data-handle="${CSS.escape(focusHandle)}"]`,
-    );
-    handle?.focus();
-    setFocusHandle(null);
-  }, [focusHandle]);
-
-  const move = (layerId: string, by: number, keyboard: boolean) => {
-    const next = moveLayer(layers, layerId, by);
-    if (next === layers) return;
-    onChange(next);
-    const position = next.length - next.findIndex((layer) => layer.layerId === layerId);
-    setAnnouncement(`${titleOf(layerId)} moved to position ${position} of ${next.length}.`);
-    if (keyboard) setFocusHandle(layerId);
-  };
+  const reorder = useReorder<HTMLOListElement>({
+    ids: shown.map((layer) => layer.layerId),
+    titleOf,
+    // The list shows the top layer first; the map keeps the bottom one first.
+    onMove: (layerId, to) => onChange(moveLayerTo(layers, layerId, layers.length - 1 - to)),
+  });
 
   const update = (layerId: string, change: Partial<MapLayerInput>) =>
     onChange(layers.map((layer) => (layer.layerId === layerId ? { ...layer, ...change } : layer)));
-
-  const onRowKeyDown = (event: KeyboardEvent<HTMLLIElement>, layerId: string) => {
-    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
-    const target = event.target as HTMLElement;
-    if (target.closest("input, select, textarea")) return;
-    event.preventDefault();
-    move(layerId, event.key === "ArrowUp" ? 1 : -1, true);
-  };
 
   const full = layers.length >= MAX_MAP_LAYERS;
 
@@ -128,7 +102,7 @@ export function MapLayersPanel({
             The top of the list is drawn on top. Drag a row by its handle, or press Alt+Up or
             Alt+Down on it.
           </p>
-          <ol ref={listRef} aria-label="Map layers, top first" className="space-y-2">
+          <ol ref={reorder.listRef} aria-label="Map layers, top first" className="space-y-2">
             {shown.map((layer, index) => (
               <LayerRow
                 key={layer.layerId}
@@ -137,36 +111,12 @@ export function MapLayersPanel({
                 info={infoById.get(layer.layerId)}
                 isTop={index === 0}
                 isBottom={index === shown.length - 1}
-                dragging={dragging === layer.layerId}
-                dropTarget={dropTarget === layer.layerId && dragging !== layer.layerId}
-                draggable={armed === layer.layerId}
-                onArm={() => setArmed(layer.layerId)}
-                onDragStart={() => setDragging(layer.layerId)}
-                onDragEnd={() => {
-                  setDragging(null);
-                  setArmed(null);
-                  setDropTarget(null);
-                }}
-                onDragOver={() => setDropTarget(layer.layerId)}
-                onDrop={() => {
-                  if (dragging && dragging !== layer.layerId) {
-                    const to = layers.findIndex((item) => item.layerId === layer.layerId);
-                    const next = moveLayerTo(layers, dragging, to);
-                    onChange(next);
-                    setAnnouncement(
-                      `${titleOf(dragging)} moved to position ${index + 1} of ${next.length}.`,
-                    );
-                  }
-                  setDragging(null);
-                  setArmed(null);
-                  setDropTarget(null);
-                }}
-                onKeyDown={(event) => onRowKeyDown(event, layer.layerId)}
-                onMove={(by) => move(layer.layerId, by, true)}
+                reorder={reorder}
+                onMove={(by) => reorder.move(layer.layerId, index + by)}
                 onChange={(change) => update(layer.layerId, change)}
                 onRemove={() => {
                   onChange(layers.filter((item) => item.layerId !== layer.layerId));
-                  setAnnouncement(`${titleOf(layer.layerId)} removed from the map.`);
+                  reorder.setAnnouncement(`${titleOf(layer.layerId)} removed from the map.`);
                 }}
                 onStyles={onStyles}
                 onZoomTo={() => onZoomTo(layer.layerId)}
@@ -176,7 +126,7 @@ export function MapLayersPanel({
         </>
       )}
       <p aria-live="polite" className="sr-only">
-        {announcement}
+        {reorder.announcement}
       </p>
       {picking && (
         <AddLayersDialog
@@ -188,7 +138,7 @@ export function MapLayersPanel({
             setPicking(false);
             if (ids.length === 0) return;
             onChange(addLayers(layers, ids));
-            setAnnouncement(
+            reorder.setAnnouncement(
               ids.length === 1 ? "1 layer added on top." : `${ids.length} layers added on top.`,
             );
           }}
@@ -203,15 +153,7 @@ function LayerRow({
   info,
   isTop,
   isBottom,
-  dragging,
-  dropTarget,
-  draggable,
-  onArm,
-  onDragStart,
-  onDragEnd,
-  onDragOver,
-  onDrop,
-  onKeyDown,
+  reorder,
   onMove,
   onChange,
   onRemove,
@@ -224,15 +166,8 @@ function LayerRow({
   info: LayerInfo | undefined;
   isTop: boolean;
   isBottom: boolean;
-  dragging: boolean;
-  dropTarget: boolean;
-  draggable: boolean;
-  onArm: () => void;
-  onDragStart: () => void;
-  onDragEnd: () => void;
-  onDragOver: () => void;
-  onDrop: () => void;
-  onKeyDown: (event: KeyboardEvent<HTMLLIElement>) => void;
+  reorder: ReturnType<typeof useReorder<HTMLOListElement>>;
+  /** Move this many places down the list; negative is up. */
   onMove: (by: number) => void;
   onChange: (change: Partial<MapLayerInput>) => void;
   onRemove: () => void;
@@ -260,35 +195,20 @@ function LayerRow({
   return (
     <li
       aria-label={title}
-      draggable={draggable}
-      onDragStart={(event) => {
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", layer.layerId);
-        onDragStart();
-      }}
-      onDragEnd={onDragEnd}
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
-        onDragOver();
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        onDrop();
-      }}
-      onKeyDown={onKeyDown}
+      {...reorder.rowProps(layer.layerId)}
       className={cx(
         "rounded-md border bg-surface p-2",
-        dropTarget ? "border-primary-500 ring-2 ring-primary-200" : "border-neutral-200",
-        dragging && "opacity-50",
+        reorder.isDropTarget(layer.layerId)
+          ? "border-primary-500 ring-2 ring-primary-200"
+          : "border-neutral-200",
+        reorder.isDragging(layer.layerId) && "opacity-50",
       )}
     >
       <div className="flex items-center gap-1">
         <IconButton
           label={`Reorder ${title}`}
-          data-handle={layer.layerId}
+          {...reorder.handleProps(layer.layerId)}
           aria-describedby="map-layers-help"
-          onPointerDown={onArm}
           className="cursor-grab p-1 text-neutral-400 hover:bg-transparent hover:text-neutral-700"
         >
           <LuGripVertical className="size-4" aria-hidden />
@@ -322,7 +242,7 @@ function LayerRow({
           className="p-1"
           label={`Move ${title} up`}
           disabled={isTop}
-          onClick={() => onMove(1)}
+          onClick={() => onMove(-1)}
         >
           <LuArrowUp className="size-4" aria-hidden />
         </IconButton>
@@ -330,7 +250,7 @@ function LayerRow({
           className="p-1"
           label={`Move ${title} down`}
           disabled={isBottom}
-          onClick={() => onMove(-1)}
+          onClick={() => onMove(1)}
         >
           <LuArrowDown className="size-4" aria-hidden />
         </IconButton>
