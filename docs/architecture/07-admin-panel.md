@@ -7,9 +7,13 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 - **Login**: email and password (better-auth). The first admin comes from env variables at first start. With single sign-on configured (D-137), "Sign in with <provider>" sits above the password form, and a refused sign-in is explained on the page.
 - **Shared map viewer**: a public page for a shared map.
 
-## Maps (home screen)
+## Dashboard (home screen, D-145)
 
-- **Maps list**. On a new install it prompts to add a layer. New maps are private until shared (D-054).
+- **Dashboard** at `/`: stat tiles, what needs attention (failed jobs), running jobs, recent uploads, recently edited layers and maps, the exports of non-admins, and a getting-started checklist for admins. A guided tour (driver.js) runs once per user and can be replayed.
+
+## Maps
+
+- **Maps list** (`/maps`). On a new install it prompts to add a layer. New maps are private until shared (D-054).
 - **Map editor**: live preview canvas; layers (order, visibility, opacity, style); basemap picker; share (public or by key).
 
 ## Layers
@@ -39,6 +43,7 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 - **Users** (admins): add a user with a name, email and role, then copy the invite link kartaCMS shows. With email on (D-120) the link is also emailed, and the panel says whether it went out. Change a role, disable, issue a new invite or reset link, delete. The last active admin cannot be disabled, demoted or deleted, and admins cannot do these to themselves.
 - **Roles** (admins): create, rename, delete when unused. A role page lists its layer permissions. Permissions themselves are set on each layer's Permissions tab: none, the whole layer, or the rows matching a row rule (D-083, D-084).
 - **API keys**. Admins see every key; other users see and make only their own personal keys (D-085). Where a key is revoked, the screen states that it stops working within about 5 minutes at worst, usually within seconds (D-044).
+- **Audit log** (admins, `/access/audit`, D-145): who changed what and when, searchable and filtered by action and item type; each entry links to the item while it exists, and shows its details.
 - **Account** (everyone): name and password. The invite and password-reset pages (`/invite/:token`, `/reset-password/:token`) are outside the signed-in shell.
 
 ## What non-admin users see (D-085)
@@ -227,7 +232,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 
 ### Sidebar layout (after 0.1.0; D-141)
 
-- **Order**: Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 12 items; others see Maps, Layers, Files, API keys and Account. A section with no item for the user is hidden.
+- **Order** (Dashboard and Audit log added by D-145): Dashboard, Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 12 items; others see Maps, Layers, Files, API keys and Account. A section with no item for the user is hidden.
 - **Pages with tabs** (`PageTabs`, links with their own URLs, as on Layer detail):
   - **Files** (`/files` opens the first tab): Uploads (`/files/uploads`, admins), then Exports (`/files/exports`, everyone). Someone without the Uploads tab sees no tab row.
   - **People** (admins): Users (`/access/users`) and Roles (`/access/roles`).
@@ -241,6 +246,8 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **One `DataTable`** (`web/src/ui/DataTable.tsx`, on `@tanstack/react-table`): sortable headers, a search box, filters as Selects, a pager ("1–50 of 1,234", first/previous/next/last, 25/50/100 rows), a Columns menu kept per browser, a sticky header, the loading skeleton, the empty state, and "No matches" with "Clear filters".
 - **The view is in the URL** (`useTableView`): `q`, `sort`, `page`, `size` and each filter, defaults left out, so links and Back keep it.
 - **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Roles, API keys, Basemaps and Fonts sort and page in the browser.
+- **Columns hidden by default** (`defaultHidden`) until the user shows them, e.g. the audit log's Route.
+- **Selection and bulk actions** (D-145): see below.
 - **Not on it**: icon sprite sets (cards), and the small tables inside cards (Data tab, builds, edit history, permissions).
 
 ### Feedback, loading and decoration (D-142)
@@ -255,3 +262,14 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **Long lists are searchable**: a Select with more than 15 options becomes a Combobox (type to filter), such as attribute or style pickers.
 - **Kept native**: `<form>`, file inputs, the colour picker in ColorField, page links styled as tabs, and the map viewer, which is embedded on other sites and stays free of Base UI to keep it light.
 - **Tests**: a Select is a button and a listbox, so tests pick an option with `chooseOption` from `ui/testing.ts`.
+
+### Navigation, overview and live updates (D-145)
+
+- **Sidebar**: Dashboard and Maps lead the top items; Access gains Audit log (admins). A "Search… ⌘K" button sits under the logo and the notification bell beside the collapse button; both are also in the narrow screens' top bar.
+- **Command palette** (`web/src/palette/`): Ctrl+K / ⌘K, or `/` outside a field. Pages, actions and live results (layers, maps, users, jobs), the last 5 picks first.
+- **Page header**: breadcrumbs on nested pages (Layers › layer › tab, Jobs › job, Files › Uploads › file, People › Roles › role, Maps › map in the editor's bar), status badges beside the title, a "⋯ More actions" menu for destructive and secondary actions.
+- **Dashboard** (`web/src/dashboard/`) over `GET /api/stats` and the D-143 lists; the getting-started checklist is dismissed per user (`karta.dashboard.checklist.dismissed.<user id>`).
+- **Tour** (`web/src/onboarding/`): driver.js, styled with the theme; done-state `karta.tour.done.<user id>`; never starts by itself under automation or with `?notour`; no animation with reduced motion.
+- **Bulk actions**: tick rows in Jobs, Uploads, Exports, Layers and Users; a bar shows "N selected", the actions and Clear selection. One toast reports the result.
+- **Live updates** (`web/src/notifications/events.ts`): one `EventSource` on `/api/events` per tab. Polled lists refetch on a matching job event and poll every 30 s while the stream is up.
+- **Notifications**: the bell lists finished and failed jobs (admins) or your exports (others), with an unread count since you last looked (per browser) and "Mark all read". Your own job ending while you are on another page also shows a toast.
