@@ -112,6 +112,13 @@ export interface Storage {
     partNumber: number,
     options: PresignOptions,
   ): Promise<string>;
+  /** Sends one part itself, for a file the app fetches (D-176). */
+  uploadPart(
+    key: string,
+    uploadId: string,
+    partNumber: number,
+    body: Uint8Array,
+  ): Promise<UploadedPart>;
   /** Completes the upload from the parts' numbers and ETags, in any order. */
   completeMultipartUpload(
     key: string,

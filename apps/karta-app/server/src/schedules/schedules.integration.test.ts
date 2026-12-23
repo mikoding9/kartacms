@@ -1,0 +1,952 @@
+/**
+ * Schedules over PostgreSQL (D-176): the API, and the runner with a real server
+ * to fetch from. The worker's part is played by updates of the job.
+ */
+import { randomUUID } from "node:crypto";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createAuditService } from "../audit/service.js";
+import type { CurrentUser } from "../auth/guard.js";
+import { createDb, type Db } from "../db/client.js";
+import { setupDatabase } from "../db/setup.js";
+import { advisoryLock, SCHEDULE_LOCK_KEY } from "../maintenance.js";
+import { parseAllowPrivate } from "../net/addresses.js";
+import { createDownloader } from "../net/safe-fetch.js";
+import { createSecretBox } from "../secrets.js";
+import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
+import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
+import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { PART_SIZE } from "../uploads/service.js";
+import { type ScheduleRunner, type ScheduleRunnerOptions, startSchedules } from "./runner.js";
+import type { ScheduleFailure, ScheduleJson } from "./service.js";
+
+const SECRET = "Bearer s3cr3t-value";
+const secrets = createSecretBox({ key: Buffer.alloc(32, 7) });
+
+describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
+  let testDb: TestDatabase;
+  let db: Db;
+  let api: ReturnType<typeof testApi>;
+  let planners: TestTeam;
+  let admin: CurrentUser;
+  let manager: CurrentUser;
+  let server: http.Server;
+  let base: string;
+  let handler: http.RequestListener;
+  let requests: http.IncomingMessage[] = [];
+  let runners: ScheduleRunner[] = [];
+  let logged: string[] = [];
+
+  const sql = async (text: string, params?: unknown[]) =>
+    (await testDb.query("superuser", text, params)).rows;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    await setupDatabase({
+      migrationDatabaseUrl: testDb.urlFor("karta_owner"),
+      dataSchema: "karta_data",
+    });
+    await sql(`create schema city;
+      grant usage on schema city to karta_app;
+      alter default privileges in schema city grant select on tables to karta_app;`);
+    planners = await addTeam(testDb, "Planners");
+    admin = await addPerson(testDb, "Ada", "admin");
+    manager = await addPerson(testDb, "Mia", "publisher", [planners]);
+    db = createDb(testDb.urlFor("karta_app"), "10s");
+    server = http.createServer((req, res) => {
+      requests.push(req);
+      handler(req, res);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    server?.closeAllConnections();
+    server?.close();
+    await db?.$client.end();
+    await testDb?.drop();
+  });
+  beforeEach(() => {
+    api = testApi(db);
+    requests = [];
+    logged = [];
+    handler = (_, res) => res.writeHead(200, { "content-length": 7, etag: '"v1"' }).end("content");
+  });
+  afterEach(async () => {
+    await Promise.all(runners.map((r) => r.stop()));
+    runners = [];
+    await sql("delete from karta.layer_schedules");
+    // Nothing that a run logs may name the address, its query or the header.
+    expect(logged.join("\n")).not.toMatch(/127\.0\.0\.1|token=|s3cr3t/);
+  });
+
+  function run(options: Partial<ScheduleRunnerOptions> = {}): ScheduleRunner {
+    const runner = startSchedules({
+      db,
+      lock: advisoryLock(testDb.urlFor("karta_app"), { key: SCHEDULE_LOCK_KEY }),
+      downloader: createDownloader({
+        timeoutMs: 5000,
+        maxBytes: 64 * 1024 * 1024,
+        allowPrivate: parseAllowPrivate("127.0.0.1"),
+      }),
+      uploads: api.uploads,
+      registry: api.registry,
+      jobs: api.jobs,
+      secrets,
+      audit: createAuditService(db),
+      log: (m) => logged.push(m),
+      firstDelayMs: 0,
+      intervalMs: 25,
+      ...options,
+    });
+    runners.push(runner);
+    return runner;
+  }
+
+  async function newLayer(): Promise<string> {
+    const uploadId = randomUUID();
+    await sql(
+      `insert into karta.uploads (id, storage_key, filename, size, content_type, status, team_id)
+       values ($1, $2, 'first.geojson', 7, 'application/geo+json', 'done', $3)`,
+      [uploadId, `uploads/${uploadId}/first.geojson`, planners.id],
+    );
+    const { id } = await addUploadLayer(testDb, { id: uploadId });
+    await givePermission(testDb, planners.id, id, ["read", "manage"]);
+    return id;
+  }
+
+  /** A schedule that an admin has set, due now. */
+  async function newSchedule(
+    layerId: string,
+    values: Record<string, unknown> = {},
+    path = "/data.geojson?token=hidden",
+  ): Promise<void> {
+    const all = {
+      layer_id: layerId,
+      url: base + path,
+      every: "day",
+      address_by_admin: true,
+      next_run_at: new Date(Date.now() - 3 * 86_400_000),
+      set_by: admin.id,
+      ...values,
+    };
+    const names = Object.keys(all);
+    await sql(
+      `insert into karta.layer_schedules (${names.join(", ")})
+       values (${names.map((_, i) => `$${i + 1}`).join(", ")})`,
+      Object.values(all),
+    );
+  }
+
+  const row = async (layerId: string) =>
+    (await sql("select * from karta.layer_schedules where layer_id = $1", [layerId]))[0];
+
+  async function until<T>(what: string, probe: () => Promise<T | false | undefined>): Promise<T> {
+    for (let i = 0; i < 300; i++) {
+      const value = await probe();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`never: ${what}\n${[...new Set(logged)].join("\n")}`);
+  }
+  const ended = (layerId: string) =>
+    until("the run ends", async () => {
+      const r = await row(layerId);
+      return r?.last_status !== null && r?.last_status !== "running" && r;
+    });
+  const withJob = (layerId: string) =>
+    until("the run has a job", async () => {
+      const r = await row(layerId);
+      return r?.job_id !== null && r;
+    });
+
+  /** What the worker does with the job of a replace. */
+  async function work(jobId: string, status = "succeeded", error: string | null = null) {
+    const [job] = await sql(
+      `update karta.jobs set status = $2::karta.job_status, error = $3, finished_at = now()
+       where id = $1 returning *`,
+      [jobId, status, error],
+    );
+    if (status === "succeeded" && job.upload_id) {
+      await sql("update karta.layers set upload_id = $1 where id = $2", [
+        job.upload_id,
+        job.layer_id,
+      ]);
+      await sql("update karta.uploads set status = 'done' where id = $1", [job.upload_id]);
+    }
+    return job;
+  }
+
+  async function ask<T = { schedule: ScheduleJson }>(
+    user: CurrentUser,
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; text: string; json: T & { error?: string } }> {
+    const res = await api.app.request(`/api${path}`, {
+      method,
+      headers: {
+        "x-test-user": user.id,
+        origin: TEST_APP_URL,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await res.text();
+    return { status: res.status, text, json: text ? JSON.parse(text) : undefined };
+  }
+  const put = (user: CurrentUser, layerId: string, body: Record<string, unknown>) =>
+    ask(user, "PUT", `/layers/${layerId}/schedule`, { every: "day", ...body });
+
+  describe("a run", () => {
+    it("stores the file and replaces the data as the system, keeping row rules", async () => {
+      const id = await newLayer();
+      await newSchedule(id, {
+        header_name: "Authorization",
+        secret_ciphertext: secrets.encrypt(SECRET),
+      });
+      run();
+      const running = await withJob(id);
+      expect(running.last_status).toBe("running");
+      expect(running.next_run_at.getTime()).toBeGreaterThan(Date.now());
+      const [job] = await sql("select * from karta.jobs where id = $1", [running.job_id]);
+      const [layer] = await sql("select slug, title from karta.layers where id = $1", [id]);
+      const [upload] = await sql("select * from karta.uploads where id = $1", [job.upload_id]);
+      expect(job).toMatchObject({ type: "vector_ingest", layer_id: id, created_by: null });
+      expect(job.payload).toEqual({
+        job_id: job.id,
+        upload_id: upload.id,
+        layer_id: id,
+        keep_row_rules: true,
+      });
+      expect(upload).toMatchObject({
+        status: "uploaded",
+        filename: `${layer.slug}.geojson`,
+        size: "7",
+        team_id: planners.id,
+        uploaded_by: null,
+      });
+      expect(Buffer.from(api.storage.bodies.get(upload.storage_key) ?? []).toString()).toBe(
+        "content",
+      );
+      expect(requests[0]?.headers.authorization).toBe(SECRET);
+      await until("it is enqueued", async () => api.queue.enqueued.length === 1);
+
+      await work(job.id);
+      const done = await ended(id);
+      expect(done).toMatchObject({ last_status: "ok", failures: 0, run_id: null, etag: '"v1"' });
+      expect(done.last_ended_at).not.toBeNull();
+      // One run missed for three days is one run.
+      expect(requests).toHaveLength(1);
+
+      const [entry] = await until("it is in the audit log", async () => {
+        const found = await sql("select * from karta.audit_events where entity_id = $1", [id]);
+        return found.length > 0 && found;
+      });
+      expect(entry).toMatchObject({
+        actor_id: null,
+        actor_label: "Schedule",
+        action: "scheduled_refresh",
+        title: layer.title,
+        details: { setBy: { id: admin.id, name: "Ada" }, jobId: job.id },
+      });
+      expect(JSON.stringify(entry)).not.toMatch(/127\.0\.0\.1|token|s3cr3t/);
+    });
+
+    it("does nothing for an unchanged file: by its ETag, then by its content", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      run();
+      await work((await withJob(id)).job_id);
+      await ended(id);
+      const again = async () => {
+        await sql(
+          "update karta.layer_schedules set next_run_at = now() - interval '1 s', last_status = null where layer_id = $1",
+          [id],
+        );
+        return ended(id);
+      };
+      handler = (req, res) => {
+        expect(req.headers["if-none-match"]).toBe('"v1"');
+        res.writeHead(304).end();
+      };
+      expect(await again()).toMatchObject({ last_status: "unchanged", job_id: null });
+      handler = (_, res) =>
+        res.writeHead(200, { "content-length": 7, etag: '"v2"' }).end("content");
+      expect(await again()).toMatchObject({ last_status: "unchanged", etag: '"v2"' });
+      expect(await sql("select 1 from karta.jobs where layer_id = $1", [id])).toHaveLength(1);
+      // Its upload, and the first one.
+      expect(api.storage.objects.size).toBe(1);
+
+      // Someone replaced the data by hand: the same file is news again.
+      const other = randomUUID();
+      await sql(
+        `insert into karta.uploads (id, storage_key, filename, size, content_type, status)
+         values ($1, $2, 'b.geojson', 1, 'x', 'done')`,
+        [other, `uploads/${other}/b.geojson`],
+      );
+      await sql("update karta.layers set upload_id = $1 where id = $2", [other, id]);
+      handler = (req, res) => {
+        expect(req.headers["if-none-match"]).toBeUndefined();
+        res.writeHead(200, { "content-length": 7 }).end("content");
+      };
+      await sql("update karta.layer_schedules set next_run_at = now() where layer_id = $1", [id]);
+      const { job_id } = await withJob(id);
+      await work(job_id, "failed", "The file is broken.");
+      expect(await ended(id)).toMatchObject({ last_status: "failed", failures: 1 });
+      // Its team doesn't have the layer's file any more: admins only.
+      const [upload] = await sql(
+        "select team_id from karta.uploads u join karta.jobs j on j.upload_id = u.id where j.id = $1",
+        [job_id],
+      );
+      expect(upload.team_id).toBeNull();
+    });
+
+    it("sends a large file in parts, and leaves nothing of an unchanged one", async () => {
+      const id = await newLayer();
+      const file = Buffer.alloc(PART_SIZE + 10, 5);
+      handler = (_, res) => res.writeHead(200, { "content-length": file.length }).end(file);
+      await newSchedule(id);
+      run();
+      const { job_id, content_sha256 } = await withJob(id);
+      expect(api.storage.completed[0]?.parts).toHaveLength(2);
+      const [upload] = await sql(
+        "select u.* from karta.uploads u join karta.jobs j on j.upload_id = u.id where j.id = $1",
+        [job_id],
+      );
+      expect(upload).toMatchObject({ size: String(file.length), multipart_upload_id: null });
+      expect(api.storage.bodies.get(upload.storage_key)?.length).toBe(file.length);
+      await work(job_id);
+      await ended(id);
+      const count = async () => (await sql("select count(*)::int as n from karta.uploads"))[0].n;
+      const before = await count();
+      await sql(
+        "update karta.layer_schedules set next_run_at = now(), last_status = null where layer_id = $1",
+        [id],
+      );
+      expect(await ended(id)).toMatchObject({ last_status: "unchanged", content_sha256 });
+      expect(await count()).toBe(before);
+      expect(api.storage.multipart.size).toBe(0);
+    });
+
+    it("never records a file that is cut short, a web page or of another kind", async () => {
+      const cases: [http.RequestListener, string, RegExp][] = [
+        [
+          (_, res) => {
+            res.writeHead(200, { "content-length": 100 });
+            res.write("half", () => res.destroy());
+          },
+          "/a.geojson?token=x",
+          /connection broke/,
+        ],
+        [
+          (_, res) => {
+            res.writeHead(200, { "content-length": PART_SIZE * 2 });
+            res.write(Buffer.alloc(PART_SIZE + 5), () => setTimeout(() => res.destroy(), 100));
+          },
+          "/a.geojson",
+          /connection broke/,
+        ],
+        [
+          (_, res) => res.writeHead(200, { "content-type": "text/html" }).end("<html>"),
+          "/a.geojson",
+          /web page/,
+        ],
+        [(_, res) => res.end("tif"), "/a.tif", /raster/],
+        [(_, res) => res.writeHead(200, { "content-length": 0 }).end(), "/a.csv", /empty/],
+        [(_, res) => res.writeHead(500).end(), "/a.csv", /status 500/],
+      ];
+      run();
+      for (const [answer, path, message] of cases) {
+        const id = await newLayer();
+        handler = answer;
+        await newSchedule(id, {}, path);
+        const failed = await ended(id);
+        expect(failed, path).toMatchObject({ last_status: "failed", failures: 1, job_id: null });
+        expect(failed.last_error).toMatch(message);
+        expect(failed.last_error).not.toMatch(/127\.0\.0\.1|token/);
+        expect(await sql("select 1 from karta.jobs where layer_id = $1", [id])).toEqual([]);
+      }
+      expect(api.storage.objects.size).toBe(0);
+      expect(api.storage.multipart.size).toBe(0);
+    });
+
+    it("keeps the choices of the person who loaded the file", async () => {
+      const id = await newLayer();
+      const [{ upload_id }] = await sql("select upload_id from karta.layers where id = $1", [id]);
+      await sql("update karta.uploads set filename = 'a.csv' where id = $1", [upload_id]);
+      await sql(
+        `insert into karta.jobs (type, status, upload_id, layer_id, payload)
+         values ('vector_ingest', 'succeeded', $1, $2, '{"source_srid": 3857}')`,
+        [upload_id, id],
+      );
+      await newSchedule(id, {}, "/a.csv");
+      run();
+      const [job] = await sql("select payload from karta.jobs where id = $1", [
+        (await withJob(id)).job_id,
+      ]);
+      expect(job.payload.source_srid).toBe(3857);
+    });
+
+    it("follows its job: failed counts, cancelled doesn't", async () => {
+      const id = await newLayer();
+      await newSchedule(id, { failures: 3 });
+      run();
+      await work((await withJob(id)).job_id, "cancelled");
+      expect(await ended(id)).toMatchObject({ last_status: "cancelled", failures: 3 });
+      await sql(
+        "update karta.layer_schedules set next_run_at = now(), job_id = null where layer_id = $1",
+        [id],
+      );
+      await work((await withJob(id)).job_id, "failed", "The file is broken.");
+      expect(
+        await until("it fails", async () => {
+          const r = await row(id);
+          return r.last_status === "failed" && r;
+        }),
+      ).toMatchObject({ failures: 4, last_error: "The file is broken.", enabled: true });
+    });
+
+    it("stops after ten failures, and goes on when a run asked for works", async () => {
+      const id = await newLayer();
+      handler = (_, res) => res.writeHead(404).end();
+      await newSchedule(id, { failures: 9 });
+      run();
+      expect(await ended(id)).toMatchObject({ enabled: false, failures: 10, next_run_at: null });
+      const entry = await until(
+        "the stop is recorded",
+        async () =>
+          (await sql("select details from karta.audit_events where entity_id = $1", [id]))[0],
+      );
+      expect(entry.details).toMatchObject({ failures: 10 });
+      const { json } = await ask(manager, "GET", `/layers/${id}/schedule`);
+      expect(json.schedule).toMatchObject({ enabled: false, stopped: true, jobId: null });
+
+      handler = (_, res) => res.writeHead(200, { "content-length": 7 }).end("content");
+      expect((await ask(manager, "POST", `/layers/${id}/schedule/run`)).status).toBe(202);
+      await work((await withJob(id)).job_id);
+      await until("it is on again", async () => (await row(id)).enabled);
+      expect(await row(id)).toMatchObject({ failures: 0, last_status: "ok" });
+      expect((await row(id)).next_run_at).not.toBeNull();
+    });
+
+    it("never reaches a private host for an address that no admin set", async () => {
+      const id = await newLayer();
+      await newSchedule(id, { address_by_admin: false });
+      const off = await newLayer();
+      await newSchedule(off);
+      run();
+      expect(await ended(id)).toMatchObject({ last_status: "failed" });
+      // The other one, which an admin set, was asked.
+      await withJob(off);
+      expect(requests).toHaveLength(1);
+      // An admin's only while the operator's list has the host.
+      await Promise.all(runners.map((r) => r.stop()));
+      requests = [];
+      const third = await newLayer();
+      await newSchedule(third);
+      run({
+        downloader: createDownloader({
+          timeoutMs: 1000,
+          maxBytes: 1000,
+          allowPrivate: parseAllowPrivate("10.0.0.1"),
+        }),
+      });
+      expect(await ended(third)).toMatchObject({ last_status: "failed" });
+      expect(requests).toHaveLength(0);
+    });
+
+    it("waits for a replace that is going on", async () => {
+      const id = await newLayer();
+      const [job] = await sql(
+        `insert into karta.jobs (type, status, layer_id, payload)
+         values ('vector_ingest', 'running', $1, '{}') returning id`,
+        [id],
+      );
+      await newSchedule(id);
+      run();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(requests).toHaveLength(0);
+      await sql("update karta.jobs set status = 'succeeded' where id = $1", [job.id]);
+      await withJob(id);
+    });
+
+    it("keeps the present file and the one before, and never deletes a person's", async () => {
+      const id = await newLayer();
+      const [{ upload_id: first }] = await sql("select upload_id from karta.layers where id = $1", [
+        id,
+      ]);
+      // Two that a run could be mistaken for: their person's account is gone.
+      const theirs = await newLayer();
+      const [{ upload_id: shared }] = await sql(
+        "select upload_id from karta.layers where id = $1",
+        [theirs],
+      );
+      await newSchedule(id);
+      run();
+      let n = 0;
+      handler = (_, res) => {
+        const body = `file ${++n}`;
+        res.writeHead(200, { "content-length": body.length }).end(body);
+      };
+      const load = async (status = "succeeded"): Promise<string> => {
+        await sql(
+          `update karta.layer_schedules set next_run_at = now() - interval '1 s', last_status = null,
+             job_id = null where layer_id = $1`,
+          [id],
+        );
+        const job = await work(
+          (await withJob(id)).job_id,
+          status,
+          status === "failed" ? "Bad." : null,
+        );
+        await ended(id);
+        return job.upload_id;
+      };
+      const left = async () =>
+        (await sql("select id from karta.uploads where schedule_layer_id = $1", [id])).map(
+          (u) => u.id,
+        );
+      const leaves = (ids: string[]) =>
+        until("the old files are gone", async () => {
+          const now = await left();
+          return now.length === ids.length && ids.every((i) => now.includes(i));
+        });
+
+      const a = await load();
+      const b = await load();
+      await leaves([a, b]);
+      const bad = await load("failed");
+      // A failure deletes nothing.
+      await leaves([a, b, bad]);
+      const c = await load();
+      await leaves([b, c]);
+      // Of the storage too.
+      expect([...api.storage.objects.keys()].map((k) => k.split("/")[1]).sort()).toEqual(
+        [b, c].sort(),
+      );
+      // Another layer was made from the one that would go next.
+      await sql("update karta.layers set upload_id = $1 where id = $2", [b, theirs]);
+      const d = await load();
+      const e = await load();
+      await leaves([b, d, e]);
+      const others = await sql("select id from karta.uploads where id = any($1)", [
+        [first, shared],
+      ]);
+      expect(others).toHaveLength(2);
+    });
+
+    it("tries again after the next run when storage fails, and the run stays good", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      const old = [randomUUID(), randomUUID(), randomUUID()];
+      for (const [i, o] of old.entries()) {
+        await sql(
+          `insert into karta.uploads (id, storage_key, filename, size, content_type, status,
+             schedule_layer_id, created_at)
+           values ($1, $2, 'a.geojson', 1, 'x', 'failed', $3, now() - $4 * interval '1 day')`,
+          [o, `uploads/${o}/a.geojson`, id, i + 1],
+        );
+      }
+      const remove = api.storage.delete;
+      let tried = 0;
+      api.storage.delete = async () => {
+        tried++;
+        throw new Error("storage is down");
+      };
+      run();
+      await work((await withJob(id)).job_id);
+      expect(await ended(id)).toMatchObject({ last_status: "ok", failures: 0 });
+      await until("all three are tried", async () => tried === 3);
+      const count = async () =>
+        (await sql("select 1 from karta.uploads where id = any($1)", [old])).length;
+      expect(await count()).toBe(3);
+      api.storage.delete = remove;
+      // An unchanged file is a run that works too.
+      await sql(
+        "update karta.layer_schedules set next_run_at = now(), last_status = null where layer_id = $1",
+        [id],
+      );
+      expect(await ended(id)).toMatchObject({ last_status: "unchanged" });
+      await until("they are gone", async () => (await count()) === 0);
+    });
+
+    it("goes on after the person who set it is gone", async () => {
+      const id = await newLayer();
+      const gone = await addPerson(testDb, `Gus${randomUUID()}`, "admin");
+      await newSchedule(id, { set_by: gone.id });
+      await sql("delete from karta.users where id = $1", [gone.id]);
+      run();
+      await withJob(id);
+    });
+  });
+
+  describe("a registered table", () => {
+    const table = `roads_${randomUUID().slice(0, 8)}`;
+    async function registered(): Promise<string> {
+      await sql(`drop table if exists city.${table};
+        create table city.${table} (id integer primary key, name text, geom geometry(Point, 4326));`);
+      await sql("delete from karta.layers where source_table = $1", [table]);
+      const layer = await api.registry.registerTable({ schema: "city", table });
+      return layer.id;
+    }
+    const revision = async (id: string) =>
+      Number((await sql("select revision from karta.layers where id = $1", [id]))[0].revision);
+
+    it("is refreshed where it is, and built again only when published", async () => {
+      const id = await registered();
+      const before = await revision(id);
+      await newSchedule(id, { url: null });
+      run();
+      expect(await ended(id)).toMatchObject({ last_status: "ok", job_id: null });
+      expect(await revision(id)).toBe(before + 1);
+      expect(requests).toHaveLength(0);
+
+      const [build] = await sql(
+        `insert into karta.builds (id, layer_id, format, storage_key, size, min_zoom, max_zoom)
+         values (gen_random_uuid(), $1, 'pmtiles', $2, 1, 0, 9) returning id`,
+        [id, `builds/${randomUUID()}`],
+      );
+      await sql("update karta.layers set mode = 'published', current_build_id = $1 where id = $2", [
+        build.id,
+        id,
+      ]);
+      await sql("update karta.layer_schedules set next_run_at = now() where layer_id = $1", [id]);
+      const { job_id } = await withJob(id);
+      const [job] = await sql("select * from karta.jobs where id = $1", [job_id]);
+      expect(job).toMatchObject({ type: "vector_tile_build", payload: { max_zoom: 9 } });
+      await work(job_id);
+      await until("it is ok", async () => (await row(id)).run_id === null);
+    });
+
+    it("fails rather than drop a row rule, and names no team", async () => {
+      const id = await registered();
+      await givePermission(testDb, planners.id, id, ["read"], {
+        attr: "name",
+        op: "eq",
+        value: "A",
+      });
+      await sql(`alter table city.${table} drop column name`);
+      const before = await revision(id);
+      await newSchedule(id, { url: null });
+      run();
+      const failed = await ended(id);
+      expect(failed.last_status).toBe("failed");
+      expect(failed.last_error).toMatch(/row rule/);
+      expect(failed.last_error).not.toContain("Planners");
+      expect(await revision(id)).toBe(before);
+      expect(await sql("select 1 from karta.permissions where layer_id = $1", [id])).toHaveLength(
+        1,
+      );
+    });
+  });
+
+  describe("two replicas, and those that die", () => {
+    it("runs each schedule once, whatever the lock does", async () => {
+      const ids = await Promise.all([1, 2, 3, 4].map(newLayer));
+      for (const id of ids) await newSchedule(id);
+      // Both believe they have the lock.
+      const lock = async () => async () => {};
+      run({ lock });
+      run({ lock });
+      for (const id of ids) await withJob(id);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(requests).toHaveLength(4);
+      for (const id of ids) {
+        expect(await sql("select 1 from karta.jobs where layer_id = $1", [id])).toHaveLength(1);
+      }
+    });
+
+    it("starts nothing while another replica has the lock", async () => {
+      const release = await advisoryLock(testDb.urlFor("karta_app"), { key: SCHEDULE_LOCK_KEY })();
+      const id = await newLayer();
+      await newSchedule(id);
+      run();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(requests).toHaveLength(0);
+      await release?.();
+      await withJob(id);
+    });
+
+    it("fails a run whose process died, and follows one that had its job", async () => {
+      const dead = await newLayer();
+      const running = { next_run_at: null, last_status: "running", last_run_at: new Date() };
+      await newSchedule(dead, {
+        ...running,
+        run_id: randomUUID(),
+        run_seen_at: new Date(Date.now() - 10 * 60_000),
+      });
+      const alive = await newLayer();
+      await newSchedule(alive, { ...running, run_id: randomUUID(), run_seen_at: new Date() });
+      const loading = await newLayer();
+      const [job] = await sql(
+        `insert into karta.jobs (type, status, layer_id, payload)
+         values ('vector_ingest', 'running', $1, '{}') returning id`,
+        [loading],
+      );
+      await newSchedule(loading, {
+        ...running,
+        run_id: randomUUID(),
+        run_seen_at: new Date(Date.now() - 10 * 60_000),
+        job_id: job.id,
+      });
+      run();
+      expect(await ended(dead)).toMatchObject({ last_status: "failed", failures: 1 });
+      expect((await row(alive)).last_status).toBe("running");
+      expect((await row(loading)).last_status).toBe("running");
+      await sql("update karta.jobs set status = 'succeeded' where id = $1", [job.id]);
+      expect(await ended(loading)).toMatchObject({ last_status: "ok" });
+    });
+
+    it("gives a run up when it is no longer its own, before anything is replaced", async () => {
+      const id = await newLayer();
+      let finish = () => {};
+      handler = (_, res) => {
+        res.writeHead(200, { "content-length": 7 });
+        res.write("con");
+        finish = () => res.end("tent");
+      };
+      await newSchedule(id);
+      run({ intervalMs: 60_000 });
+      await until("it downloads", async () => requests.length === 1);
+      expect((await put(manager, id, {})).json.error).toBe("schedule_running");
+      expect((await ask(manager, "DELETE", `/layers/${id}/schedule`)).status).toBe(204);
+      finish();
+      await until("the file is given up", async () => {
+        const [upload] = await sql(
+          "select status from karta.uploads where filename <> 'first.geojson' order by created_at desc limit 1",
+        );
+        return upload?.status === "aborted";
+      });
+      expect(await sql("select 1 from karta.jobs where layer_id = $1", [id])).toEqual([]);
+      expect(api.storage.objects.size).toBe(0);
+    });
+
+    it("begins again after a restart in the middle of a download", async () => {
+      const id = await newLayer();
+      handler = (_, res) => void res.writeHead(200, { "content-length": 7 }).write("con");
+      await newSchedule(id);
+      const first = run();
+      await until("it downloads", async () => requests.length === 1);
+      await first.stop();
+      expect(await row(id)).toMatchObject({ run_id: null, failures: 0 });
+      expect((await ask(manager, "GET", `/layers/${id}/schedule`)).json.schedule.lastStatus).toBe(
+        "running",
+      );
+      handler = (_, res) => res.writeHead(200, { "content-length": 7 }).end("content");
+      run();
+      await withJob(id);
+    });
+  });
+
+  describe("the API", () => {
+    const url = "https://data.example/parcels.gpkg?token=hidden";
+
+    it("saves a schedule and never gives the header's value back", async () => {
+      const id = await newLayer();
+      expect((await ask(manager, "GET", `/layers/${id}/schedule`)).json).toEqual({
+        schedule: null,
+      });
+      const header = { name: "Authorization", value: SECRET };
+      const saved = await put(manager, id, { url, header, atHour: 2, atMinute: 30 });
+      expect(saved.status).toBe(200);
+      expect(saved.json.schedule).toMatchObject({
+        url,
+        headerName: "Authorization",
+        hasHeader: true,
+        every: "day",
+        atHour: 2,
+        atMinute: 30,
+        enabled: true,
+        stopped: false,
+        lastStatus: null,
+        setBy: { id: manager.id, name: "Mia" },
+      });
+      expect(saved.json.schedule.nextRunAt).toMatch(/T02:30:00\.000Z$/);
+      expect(saved.text).not.toContain("s3cr3t");
+      const stored = await row(id);
+      expect(secrets.decrypt(stored.secret_ciphertext)).toBe(SECRET);
+
+      await ask(manager, "DELETE", `/layers/${id}/schedule`);
+      const entries = await until("both are recorded", async () => {
+        const found = await sql(
+          "select * from karta.audit_events where entity_id = $1 order by at",
+          [id],
+        );
+        return found.length === 2 && found;
+      });
+      expect(entries.map((e) => [e.entity_type, e.action])).toEqual([
+        ["layer", "set_schedule"],
+        ["layer", "remove_schedule"],
+      ]);
+      expect(JSON.stringify(entries)).not.toMatch(/data\.example|hidden|s3cr3t|Authorization/);
+    });
+
+    it("keeps the header on the same origin only", async () => {
+      const id = await newLayer();
+      const header = { name: "X-Key", value: SECRET };
+      const has = async (body: Record<string, unknown>) =>
+        (await put(manager, id, body)).json.schedule.hasHeader;
+      expect(await has({ url, header })).toBe(true);
+      expect(await has({})).toBe(true);
+      expect(await has({ url: "https://data.example/other.gpkg" })).toBe(true);
+      expect(await has({ header: { name: "X-Key" } })).toBe(true);
+      // Another port, scheme or host is another server, whatever name is sent along.
+      expect(
+        await has({ url: "https://data.example:8443/a.gpkg", header: { name: "X-Key" } }),
+      ).toBe(false);
+      expect((await row(id)).secret_ciphertext).toBeNull();
+      expect((await put(manager, id, { header: { name: "X-Key" } })).json.error).toBe(
+        "invalid_header",
+      );
+      expect(await has({ url, header })).toBe(true);
+      expect(await has({ header: null })).toBe(false);
+      for (const name of ["Host", "Cookie", "bad name"]) {
+        const { status, json } = await put(manager, id, { header: { name, value: "x" } });
+        expect([status, json.error], name).toEqual([400, "invalid_header"]);
+      }
+    });
+
+    it("lets only an admin set an allowed private address, and others change the rest", async () => {
+      const id = await newLayer();
+      const inside = "http://10.1.2.3/a.gpkg";
+      for (const [who, address] of [
+        [manager, inside],
+        [manager, "http://127.0.0.1/a.gpkg"],
+        [admin, "http://127.0.0.1/a.gpkg"],
+        [admin, "http://169.254.169.254/a.gpkg"],
+        [manager, "ftp://data.example/a.gpkg"],
+        [manager, "https://me:pw@data.example/a.gpkg"],
+        [manager, "nonsense"],
+      ] as const) {
+        const { status, json, text } = await put(who, id, { url: address });
+        expect([status, json.error], address).toEqual([422, "url_not_allowed"]);
+        expect(text).not.toContain("a.gpkg");
+      }
+      expect((await put(admin, id, { url: inside })).status).toBe(200);
+      const byAdmin = async () => (await row(id)).address_by_admin;
+      expect(await byAdmin()).toBe(true);
+      // The times, the header and turning it off say nothing of the address.
+      expect((await put(manager, id, { url: inside, enabled: false })).status).toBe(200);
+      expect(await byAdmin()).toBe(true);
+      // What is sent there is the admin's to say: no header added, changed or removed.
+      const setHeader = { header: { name: "X-Key", value: "v" } };
+      const refused = async (body: Record<string, unknown>) => {
+        const { status, json, text } = await put(manager, id, body);
+        expect([status, json.error]).toEqual([403, "admin_required"]);
+        expect(text).not.toContain("10.1.2.3");
+      };
+      await refused(setHeader);
+      expect((await put(admin, id, setHeader)).status).toBe(200);
+      await refused({ url: inside, header: { name: "X-Key", value: "mine" } });
+      await refused({ header: { name: "X-Other" } });
+      await refused({ header: null });
+      expect((await put(manager, id, { header: { name: "X-Key" }, atHour: 4 })).status).toBe(200);
+      const kept = await row(id);
+      expect(secrets.decrypt(kept.secret_ciphertext)).toBe("v");
+      expect(kept).toMatchObject({ address_by_admin: true, at_hour: 4 });
+      expect((await put(manager, id, { url: `${inside}?other` })).json.error).toBe(
+        "url_not_allowed",
+      );
+      expect((await put(manager, id, { url })).status).toBe(200);
+      expect(await byAdmin()).toBe(false);
+      expect((await row(id)).secret_ciphertext).toBeNull();
+      // On a public address that an admin set, the header is anyone's who manages the layer.
+      expect((await put(admin, id, { url: `${url}&admin` })).status).toBe(200);
+      expect((await put(manager, id, setHeader)).status).toBe(200);
+      expect(await byAdmin()).toBe(true);
+      await put(manager, id, { url });
+      // Nor does an admin approve someone else's address by moving the time.
+      await put(admin, id, { url, atHour: 5 });
+      await put(admin, id, { header: { name: "X-Key", value: "v" } });
+      expect(await byAdmin()).toBe(false);
+    });
+
+    it("asks for an address for an upload, and has none for a table or a remote layer", async () => {
+      const id = await newLayer();
+      expect((await put(manager, id, {})).json.error).toBe("url_required");
+      const [table, remote] = await sql(
+        `insert into karta.layers (slug, kind, source_type, title)
+         values ($1, 'vector', 'postgis_table', 'T'), ($2, 'raster', 'remote', 'R') returning id`,
+        [randomUUID(), randomUUID()],
+      );
+      expect((await put(admin, table.id, { url })).json.error).toBe("url_not_allowed");
+      expect((await put(admin, table.id, { every: "week" })).status).toBe(200);
+      expect((await put(admin, remote.id, { url })).json.error).toBe("schedule_not_supported");
+    });
+
+    it("runs on request, once at a time", async () => {
+      const id = await newLayer();
+      expect((await ask(manager, "POST", `/layers/${id}/schedule/run`)).json.error).toBe(
+        "schedule_not_found",
+      );
+      await put(manager, id, { url, every: null, enabled: false });
+      const first = await ask(manager, "POST", `/layers/${id}/schedule/run`);
+      expect([first.status, first.json.schedule.lastStatus]).toEqual([202, "running"]);
+      expect((await ask(manager, "POST", `/layers/${id}/schedule/run`)).json.error).toBe(
+        "schedule_running",
+      );
+      const busy = await newLayer();
+      await put(manager, busy, { url });
+      await sql(
+        `insert into karta.jobs (type, status, layer_id, payload)
+         values ('vector_ingest', 'queued', $1, '{}')`,
+        [busy],
+      );
+      expect((await ask(manager, "POST", `/layers/${busy}/schedule/run`)).json.error).toBe(
+        "replace_active",
+      );
+    });
+
+    it("lists what fails to those who manage it, until it is turned off", async () => {
+      const failed = {
+        last_status: "failed",
+        last_error: "Broken.",
+        last_run_at: new Date(),
+        last_ended_at: new Date(),
+      };
+      const [mine, other, stopped] = [await newLayer(), await newLayer(), await newLayer()];
+      await newSchedule(mine, { ...failed, failures: 2 });
+      await newSchedule(stopped, { ...failed, failures: 10, enabled: false });
+      await newSchedule(other, failed);
+      await sql("delete from karta.permissions where layer_id = $1", [other]);
+      const list = async (user: CurrentUser) =>
+        (await ask<{ failures: ScheduleFailure[] }>(user, "GET", "/schedules/failures")).json
+          .failures;
+      expect((await list(manager)).map((f) => f.layer.id).sort()).toEqual([mine, stopped].sort());
+      expect((await list(manager)).find((f) => f.layer.id === stopped)).toMatchObject({
+        stopped: true,
+        error: "Broken.",
+      });
+      expect(await list(admin)).toHaveLength(3);
+      await put(manager, mine, { enabled: false });
+      expect((await list(manager)).map((f) => f.layer.id)).toEqual([stopped]);
+    });
+
+    it("leaves a schedule's work out of the jobs that are news", async () => {
+      const id = await newLayer();
+      const add = (status: string, by: string | null) =>
+        sql(
+          `insert into karta.jobs (type, status, layer_id, payload, created_by)
+           values ('vector_ingest', $1::karta.job_status, $2, '{}', $3)`,
+          [status, id, by],
+        );
+      await add("succeeded", null);
+      await add("failed", null);
+      await add("succeeded", manager.id);
+      const list = async (query: string) =>
+        (
+          await ask<{ jobs: { layerId: string; status: string; createdBy: string | null }[] }>(
+            manager,
+            "GET",
+            `/jobs?limit=200${query}`,
+          )
+        ).json.jobs.filter((j) => j.layerId === id);
+      expect(await list("")).toHaveLength(3);
+      const news = await list("&routine=false");
+      expect(news).toHaveLength(2);
+      expect(news.some((j) => j.status === "succeeded" && j.createdBy === null)).toBe(false);
+    });
+  });
+});

@@ -245,6 +245,11 @@ export function createStorage(
       });
     },
 
+    async uploadPart(key, uploadId, partNumber, body) {
+      const part = await client.uploadPart(fullKey(key), uploadId, body, partNumber);
+      return { partNumber: part.partNumber, etag: part.etag };
+    },
+
     async completeMultipartUpload(key, uploadId, parts) {
       if (parts.length === 0) throw new RangeError("A multipart upload needs at least one part");
       const sorted = [...parts]
@@ -266,7 +271,7 @@ export function createStorage(
 }
 
 /** Re-cuts any source into parts of exactly `size` bytes (the last may be smaller). */
-async function* chunked(
+export async function* chunked(
   source: Uint8Array | Blob | AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
   size: number,
 ): AsyncGenerator<Uint8Array> {

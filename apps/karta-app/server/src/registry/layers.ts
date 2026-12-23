@@ -196,6 +196,11 @@ export function isCacheable(layer: Pick<Layer, "kind" | "sourceType">): boolean 
 export interface RefreshOptions {
   /** Delete the row rules that no longer fit, and reset the feature-id column and time attribute. */
   allowDroppedColumns?: boolean | undefined;
+  /**
+   * Also build a published layer again, at the maximum zoom it has now (D-176).
+   * A layer in another mode only refreshes: this never publishes one.
+   */
+  rebuild?: boolean | undefined;
 }
 
 /** What a refresh changed in the layer's description of its table (D-132). */
@@ -216,6 +221,8 @@ export interface RefreshResult {
   layer: Layer;
   /** Null for layers without a table: rasters. */
   columns: RefreshedColumns | null;
+  /** With `rebuild`: the build of a published layer. */
+  build: JobRow | null;
 }
 
 /** Highest zoom kartaCMS serves; matches the WebMercatorQuad matrices it declares. */
@@ -888,7 +895,7 @@ export function createLayerRegistry(
 
     async refresh(id, actor, refreshOptions = {}) {
       // The refresh action (D-051): a new revision, so every cache key changes.
-      const { layer, purge, columns } = await transact(db, async (tx) => {
+      const { layer, purge, columns, build } = await transact(db, async (tx) => {
         const management = await lockForChange(tx, actor, id);
         if (management.layer.sourceType === "remote") {
           throw new RegistryError(
@@ -916,10 +923,21 @@ export function createLayerRegistry(
           layer.mode === "cached"
             ? await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null)
             : undefined;
-        return { layer, purge, columns };
+        const [current] =
+          refreshOptions.rebuild && layer.mode === "published" && isPublishable(layer)
+            ? await tx
+                .select({ maxZoom: schema.builds.maxZoom })
+                .from(schema.builds)
+                .where(eq(schema.builds.id, sql`${layer.currentBuildId}::uuid`))
+            : [];
+        const build = current
+          ? await recordBuild(tx, options.jobs, id, current.maxZoom, actor?.id ?? null)
+          : undefined;
+        return { layer, purge, columns, build };
       });
       if (purge?.created) await options.jobs.enqueue(purge.job);
-      return { layer, columns };
+      const built = build?.created ? await options.jobs.enqueue(build.job) : build?.job;
+      return { layer, columns, build: built ?? null };
     },
 
     async cacheStats(id) {

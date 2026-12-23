@@ -27,15 +27,18 @@ import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
 import { createMailer } from "./mail/mailer.js";
-import { advisoryLock, startMaintenance } from "./maintenance.js";
+import { advisoryLock, SCHEDULE_LOCK_KEY, startMaintenance } from "./maintenance.js";
 import { createMapService } from "./maps/service.js";
 import { clientAddress } from "./net/client-address.js";
 import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
-import { createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
+import { createDownloader, createProxyFetcher, createSafeFetcher } from "./net/safe-fetch.js";
+import { createSafePoster } from "./net/safe-post.js";
 import { createPermissionService } from "./permissions/service.js";
 import { createLayerRegistry } from "./registry/layers.js";
 import { createRemoteProxy } from "./remote/proxy.js";
 import { createRemoteService } from "./remote/service.js";
+import { type ScheduleRunner, startSchedules } from "./schedules/runner.js";
+import { createScheduleService } from "./schedules/service.js";
 import { createSecretBox } from "./secrets.js";
 import { createStatsService } from "./stats/service.js";
 import { createStorage } from "./storage/storage.js";
@@ -48,6 +51,8 @@ import { createPmtilesReader, rasterTiles } from "./tiles/pmtiles.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
 import { createUserService } from "./users/service.js";
+import { createWebhookSender, SEND_TIMEOUT_MS } from "./webhooks/sender.js";
+import { createWebhookService } from "./webhooks/service.js";
 
 /** How long a queued or running job may stay unchanged before its run is checked (D-155). */
 const LOST_JOB_AFTER_MS = 15 * 60_000;
@@ -150,6 +155,12 @@ async function main(): Promise<void> {
   // pooled per upstream origin, limited per host, with the operator's allowlist.
   const secrets = createSecretBox(config.secrets);
   const proxyFetcher = createProxyFetcher(config.proxy);
+  // Webhooks (D-177): admins set them, so the operator's allowlist applies.
+  const webhookPoster = createSafePoster({
+    timeoutMs: SEND_TIMEOUT_MS,
+    allowPrivate: config.proxy.allowPrivate,
+  });
+  const webhookSender = createWebhookSender(db, { poster: webhookPoster, secrets, audit, log });
   // One PMTiles cache for published builds and proxied remote files (D-079).
   const pmtiles = createPmtilesReader(storage, { cacheBytes: config.pmtilesCacheBytes });
   // Uploaded rasters' display tiles, from the same reader and cache (D-102).
@@ -169,6 +180,15 @@ async function main(): Promise<void> {
     );
   }
 
+  // Schedules (D-176): their files come through the guard too, with limits of their own.
+  const downloader = createDownloader({
+    timeoutMs: config.scheduleTimeoutMs,
+    maxBytes: config.uploadMaxBytes,
+    allowPrivate: config.proxy.allowPrivate,
+  });
+  const registry = createLayerRegistry(db, { dataSchema: config.dataSchema, jobs });
+  let scheduleRunner: ScheduleRunner | undefined;
+
   const app = createApp({
     serverRole: config.serverRole,
     webDist: config.webDist,
@@ -176,7 +196,12 @@ async function main(): Promise<void> {
       authHandler: auth.handler,
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
-      registry: createLayerRegistry(db, { dataSchema: config.dataSchema, jobs }),
+      registry,
+      schedules: createScheduleService(db, {
+        downloader,
+        secrets,
+        wake: () => scheduleRunner?.wake(),
+      }),
       uploads,
       jobs,
       events: jobEvents,
@@ -202,6 +227,7 @@ async function main(): Promise<void> {
       catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
       audit,
+      webhooks: createWebhookService(db, { secrets, poster: webhookPoster, sender: webhookSender }),
       teams: createTeamService(db),
       stats: createStatsService(db),
       permissions,
@@ -310,13 +336,43 @@ async function main(): Promise<void> {
           log,
         });
 
+  // Every replica with /api sends: they share the messages out among them.
+  if (config.serverRole !== "tiles") webhookSender.start();
+
+  if (config.serverRole !== "tiles") {
+    const runner = startSchedules({
+      db,
+      lock: advisoryLock(config.listenDatabaseUrl, { key: SCHEDULE_LOCK_KEY, name: "schedules" }),
+      downloader,
+      uploads,
+      registry,
+      jobs,
+      secrets,
+      audit,
+      log,
+    });
+    scheduleRunner = runner;
+    // A run ends with its job, which nobody started: no need to wait for the next round.
+    jobEvents.subscribe((job) => {
+      if (job.createdBy === null && job.layerId !== null && job.finishedAt !== null) runner.wake();
+    });
+  }
+
   const shutdown = () => {
     log("Shutting down.");
     proxyFetcher.close();
     const maintenanceStopped = maintenance?.stop();
+    const schedulesStopped = scheduleRunner?.stop();
+    const webhooksStopped = webhookSender.stop();
     server.close(
       () =>
-        void Promise.all([catalog.stop(), jobEvents.stop(), maintenanceStopped])
+        void Promise.all([
+          catalog.stop(),
+          jobEvents.stop(),
+          maintenanceStopped,
+          schedulesStopped,
+          webhooksStopped,
+        ])
           // A pass under way still uses the pool.
           .then(() => db.$client.end())
           .then(() => process.exit(0)),

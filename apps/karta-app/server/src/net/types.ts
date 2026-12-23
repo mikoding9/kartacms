@@ -79,3 +79,44 @@ export interface SafeFetcher {
   /** fetch, then JSON.parse of the body as UTF-8; a parse failure is bad_body. */
   fetchJson(url: string, init?: SafeFetchInit): Promise<{ url: string; json: unknown }>;
 }
+
+/** Options of one download (D-176). */
+export interface DownloadInit {
+  /** An admin set the address, so the operator's list of internal hosts applies. */
+  byAdmin: boolean;
+  /** Checked and dropped on another origin, as in SafeFetchInit. */
+  headers?: Record<string, string> | undefined;
+  /** What the last file came with: an unchanged one is then not sent again. */
+  unlessMatches?: { etag: string | null; lastModified: string | null } | undefined;
+  /** How long the server may say nothing, before its answer or in the middle of the file. */
+  idleTimeoutMs: number;
+  /** Aborts the download; reported as a timeout. */
+  signal?: AbortSignal | undefined;
+}
+
+/** A file on its way in. */
+export interface Download {
+  /** The URL that answered, after redirects. */
+  url: string;
+  headers: Headers;
+  /**
+   * The file, decompressed. It throws an OutboundError when the file is cut
+   * short, too large or too slow: only a body read to its end is whole.
+   */
+  body: AsyncIterable<Uint8Array>;
+}
+
+export interface Downloader {
+  /** Refuses an address the guard would refuse now, without a request to it. */
+  check(url: string, options: { byAdmin: boolean }): Promise<void>;
+  /**
+   * Hands the file to `consume` as it arrives and resolves to its result; null,
+   * without calling it, when the server says the file hasn't changed. Errors of
+   * `consume` pass through; all others are OutboundErrors.
+   */
+  download<T>(
+    url: string,
+    init: DownloadInit,
+    consume: (file: Download) => Promise<T>,
+  ): Promise<T | null>;
+}

@@ -1656,6 +1656,7 @@ Reason: the usual way around this is a second copy of the layer, with its own st
 - **karta-app downloads,** through the outbound guard of rule 13 (public addresses only, limits on redirects, time and size), straight into storage as an upload of the layer's team. The worker never fetches an address. Only an admin may set an address on a host that `KARTA_PROXY_ALLOW_PRIVATE` allows.
 - **A header for the source,** such as a token, is stored encrypted, never returned, and forgotten when the address moves to another host.
 - **Nothing new, nothing done:** an unchanged `ETag`, `Last-Modified` or content hash ends the run without a job.
+- Of the files it loaded, the present one and the one before are kept.
 - **It never widens access:** row rules are kept, and a file that would drop one fails. Whoever manages the layer sets the schedule; an API key can start a reload and never sets the address.
 - **A failure** leaves the data as it was and shows on the layer and in the bell of the people who manage it. After 10 failures in a row the schedule stops and says so.
 - One replica runs the schedules at a time; a run missed while karta-app was down happens once, at the next start.

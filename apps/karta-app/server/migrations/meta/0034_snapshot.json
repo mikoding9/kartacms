@@ -1,5 +1,5 @@
 {
-  "id": "2fbaae94-2dd6-4bce-a3d9-74554b9dce1a",
+  "id": "edb6fff7-b912-4743-af5c-4d6c5b378eac",
   "prevId": "2c4bdd63-86ab-4831-b2a2-23fe2604d9ba",
   "version": "7",
   "dialect": "postgresql",
@@ -1685,6 +1685,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "address_by_admin": {
+          "name": "address_by_admin",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "every": {
           "name": "every",
           "type": "schedule_every",
@@ -1726,8 +1733,32 @@
           "primaryKey": false,
           "notNull": false
         },
+        "run_requested_at": {
+          "name": "run_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_seen_at": {
+          "name": "run_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_run_at": {
           "name": "last_run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_ended_at": {
+          "name": "last_ended_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -1754,6 +1785,12 @@
         },
         "job_id": {
           "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "file_upload_id": {
+          "name": "file_upload_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -3439,6 +3476,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "schedule_layer_id": {
+          "name": "schedule_layer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3499,6 +3542,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "uploads_schedule_layer_id_idx": {
+          "name": "uploads_schedule_layer_id_idx",
+          "columns": [
+            {
+              "expression": "schedule_layer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {},
+          "where": "\"karta\".\"uploads\".\"schedule_layer_id\" is not null"
         }
       },
       "foreignKeys": {
@@ -4049,7 +4108,7 @@
     "karta.schedule_status": {
       "name": "schedule_status",
       "schema": "karta",
-      "values": ["running", "ok", "unchanged", "failed"]
+      "values": ["running", "ok", "unchanged", "failed", "cancelled"]
     },
     "karta.tile_encoding": {
       "name": "tile_encoding",

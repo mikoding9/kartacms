@@ -88,6 +88,8 @@ export interface JobFilter {
   type?: readonly string[] | undefined;
   /** Include maintenance jobs (D-076). An explicit `type` returns its jobs regardless. */
   maintenance?: boolean | undefined;
+  /** False: without the jobs that nobody started and that went well, such as a schedule's (D-176). */
+  routine?: boolean | undefined;
   /** Only jobs this user started (D-145). */
   createdBy?: string | undefined;
   /** Text in the type or the error message, ignoring case. */
@@ -346,6 +348,13 @@ export function createJobService(
       if (filter.type?.length) where.push(inArray(schema.jobs.type, [...filter.type]));
       else if (!filter.maintenance) {
         where.push(notInArray(schema.jobs.type, [...MAINTENANCE_JOB_TYPES]));
+      }
+      if (filter.routine === false) {
+        const notRoutine = or(
+          isNotNull(schema.jobs.createdBy),
+          ne(schema.jobs.status, "succeeded"),
+        );
+        if (notRoutine) where.push(notRoutine);
       }
       if (filter.createdBy) where.push(eq(schema.jobs.createdBy, filter.createdBy));
       if (filter.q) {

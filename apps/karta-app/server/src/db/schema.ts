@@ -127,6 +127,8 @@ export const scheduleStatus = karta.enum("schedule_status", [
   "ok",
   "unchanged",
   "failed",
+  // Its job was cancelled: neither a success nor a failure.
+  "cancelled",
 ]);
 export const deliveryStatus = karta.enum("delivery_status", ["pending", "delivered", "failed"]);
 
@@ -601,12 +603,19 @@ export const uploads = karta.table(
     // The team that gets the layers made from it (D-169). Null: for admins only,
     // chosen so by an admin, or the team is gone.
     teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
+    // The layer whose schedule fetched it (D-176); null: a person uploaded it.
+    // Only these are ever deleted by themselves. No foreign key: it says who
+    // made the file, also when the layer is gone.
+    scheduleLayerId: uuid("schedule_layer_id"),
     ...timestamps,
   },
   (t) => [
     uniqueIndex("uploads_storage_key_key").on(t.storageKey),
     index("uploads_created_at_idx").on(t.createdAt),
     index("uploads_team_id_idx").on(t.teamId),
+    index("uploads_schedule_layer_id_idx")
+      .on(t.scheduleLayerId)
+      .where(sql`${t.scheduleLayerId} is not null`),
   ],
 );
 
@@ -980,6 +989,9 @@ export const layerSchedules = karta.table(
     // One request header for the address, its value encrypted (secrets.ts).
     headerName: text("header_name"),
     secretCiphertext: bytea("secret_ciphertext"),
+    // An admin set this address, so it may be on a host that
+    // KARTA_PROXY_ALLOW_PRIVATE allows, for as long as that does.
+    addressByAdmin: boolean("address_by_admin").notNull().default(false),
     // Null: only when someone asks. Times are UTC; the weekday is ISO's, Monday 1.
     every: scheduleEvery("every"),
     atMinute: smallint("at_minute").notNull().default(0),
@@ -988,14 +1000,26 @@ export const layerSchedules = karta.table(
     // False: turned off, by a person or after too many failures in a row.
     enabled: boolean("enabled").notNull().default(true),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+    // Someone asked for a run now, which no replica has taken yet.
+    runRequestedAt: timestamp("run_requested_at", { withTimezone: true }),
+    // The run under way; null when there is none. Whoever holds it writes to
+    // this row only while it is still theirs.
+    runId: uuid("run_id"),
+    // When the replica that fetches last said so. An old one is a run that died.
+    runSeenAt: timestamp("run_seen_at", { withTimezone: true }),
+    // When the last run started, and when it ended.
     lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    lastEndedAt: timestamp("last_ended_at", { withTimezone: true }),
     lastStatus: scheduleStatus("last_status"),
     // For people; never holds the address or the header.
     lastError: text("last_error"),
     failures: integer("failures").notNull().default(0),
     // The job a run started: the run's outcome is the job's.
     jobId: uuid("job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
-    // Of the file the layer has now, to skip one that hasn't changed.
+    // Of the last file a run loaded, to skip one that hasn't changed. They count
+    // only while the layer's data comes from that upload: not when its job
+    // failed, nor after someone replaced the data by hand.
+    fileUploadId: uuid("file_upload_id"),
     etag: text("etag"),
     lastModified: text("last_modified"),
     contentSha256: text("content_sha256"),
