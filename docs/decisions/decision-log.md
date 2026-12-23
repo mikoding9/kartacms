@@ -1140,6 +1140,7 @@ Reason: organisations share maps with teams, not only with everyone or by key. G
 
 ## Decisions from the Milestone 22c plan
 
+<a id="d-134"></a>
 **D-134. The viewer searches the text attributes an admin marks searchable, through the map and under the reader's access. Extends [D-087](#d-087).**
 - **What is searchable:** a layer's `search_attributes`, chosen by an admin among its text attributes (at most 10) in the layer's Features settings. Empty, the default, means the layer is not searched. It changes no tile, so no revision bump. A column that is later dropped (D-132) is skipped when searching.
 - **Where:** `GET /pub/maps/{slug}/search?q=`, in `/pub` (rule 11): it is kartaCMS's own, not an OGC API. The caller is the one the tile path knows (anonymous, token or key), and each layer is read through the map (`?map=`, D-071, D-133) by `layerAccess`, exactly as its tiles are. A layer the caller can't read is not searched, and its row rule is compiled into the query.
