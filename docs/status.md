@@ -226,8 +226,9 @@ Each item says what is missing and where to look. None is a known security hole;
 - An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
 - `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
-- A row rule that an admin adds to a layer already on a public map does not close that map: the map still reads the layer whole, for everyone, until an admin makes it private or takes the layer off. [D-071, D-170]
-- When a publisher loses the right to make a layer on their public map public, the map stays public and they can no longer change it or make it private; an admin does. [D-170]
+- A row rule that an admin adds to a layer doesn't close the public maps that open it: they still read the layer whole, for everyone, until they are made private or the layer is taken off. Storing the rule names those maps. [D-071, D-170]
+- When a publisher loses the right to make a layer on their public map public, the map stays public and still opens the layer. They can no longer change it, only make it private or delete it. [D-170]
+- When a team makes its public layer private, a publisher's public map leaves the layer out, and its picture is hidden from others while the layer is on it. The map's layer count still counts it, and its owner must take it off before changing anything else. An admin's public map keeps showing the layer. [D-170]
 - A tile token keeps the teams it was made with until it expires, about 5 minutes, so leaving a team reaches map tiles that late; the panel and `/api` follow at once. [D-166]
 - An export can be downloaded while its owner may still export the whole layer, or by every row rule it was made with; losing or changing one of them blocks it, even if the new rule happens to allow the same rows. [D-113, D-166]
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]

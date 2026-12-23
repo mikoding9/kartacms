@@ -53,14 +53,14 @@ Introspection lists tables in every schema the app's role can read, and skips `k
 
 | Table | Key columns |
 |---|---|
-| `maps` | id, slug (unique), title, description, owner_id → users, basemap_id → basemaps (empty: the instance default), no_basemap, visibility (public, private; private by default; a public map's layers are readable through it, D-071), view (centre, zoom, bearing, pitch; empty: fit to the layers), revision (for whole-map saves, D-069) |
+| `maps` | id, slug (unique), title, description, owner_id → users, basemap_id → basemaps (empty: the instance default), no_basemap, visibility (public, private; private by default; a public map's layers are readable through it, D-071), opened_layer_ids (the layers a public map reads whole for everyone though they aren't public, D-170; empty while private), view (centre, zoom, bearing, pitch; empty: fit to the layers), revision (for whole-map saves, D-069) |
 | `map_layers` | map_id → maps, layer_id → layers (a layer at most once per map), style_id → styles (empty: the layer's default), position, visible, opacity (D-068) |
 | `map_teams` | map_id → maps, team_id → teams (once per map), grants (an admin made it, so only admins change the map), granted_layer_ids (the layers the team reads whole through the map (D-168); empty for an owner's share), created_by → users, created_at (D-133) |
 | `basemaps` | id, name, type (vector style, raster tiles), url, attribution, is_default |
 
 - A map is a first-class entity with an owner, like a project, and is what people share.
 - A style belongs to a layer. Each layer has a default. `map_layers` picks which style a map uses.
-- **Permission follows the map**: sharing a map grants read access to its layers, for requests made through that map only. `maps.visibility` covers public maps, and an API key's scope can name a map. A map-scoped tile token names the map, and the tile engine checks the layer belongs to it (D-044).
+- **Permission follows the map**: sharing a map grants read access to its layers, for requests made through that map only. `maps.visibility` and `opened_layer_ids` cover public maps, and an API key's scope can name a map. A map-scoped tile token names the map, and the tile engine checks the layer belongs to it (D-044).
 - **A share with a team grants layers by name** (D-168). `granted_layer_ids` gets the map's layers the team has no permission on when an admin shares the map, and those an admin adds to the map later. A layer leaves it when it leaves the map or when the team is given a permission on it, and does not come back when that permission goes: losing a permission never widens access. Sharing again fills it again. Giving a permission and granting a layer lock the team's row, so they take turns.
 - A default basemap must always exist. The install seeds OpenFreeMap Liberty (the default), Positron and Dark from a small JSON file (D-046). An env variable can point at a replacement file. Seeding happens only when the `basemaps` table is empty.
 

@@ -8,21 +8,22 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Upgrading from 0.3.0
 
-**Back up the database first** ([`docs/operations.md`](docs/operations.md#back-up)): migrations `0028` to `0030` turn roles into teams and add publishing when `karta-app` starts, and can't be undone.
+**Back up the database first** ([`docs/operations.md`](docs/operations.md#back-up)): migrations `0028` to `0031` turn roles into teams and add publishing when `karta-app` starts, and can't be undone.
 
 - People with an admin role get the Admin role. Every other role becomes a team with the same permissions, row rules, map shares and people; those people become Editors if the role could edit a layer, else Viewers.
 - With single sign-on, change `.env` before the start: `KARTA_OIDC_ROLE_MAP` must name only `admin`, `publisher`, `editor` or `viewer`, and `KARTA_OIDC_DEFAULT_ROLE` only `publisher`, `editor` or `viewer`, or `karta-app` does not start. To put people in teams, use the new `KARTA_OIDC_TEAM_MAP`.
 - If `KARTA_OIDC_ROLE_MAP` named roles of your own, set `KARTA_OIDC_TEAM_MAP` for the teams they became. Without it, people stay in those teams when they leave the provider's group, so leaving a group no longer removes their access.
 - Teams whose names differ only by case are renamed: the oldest keeps its name, the others become "name (2)" and so on. Check the names in `KARTA_OIDC_TEAM_MAP` against them.
 - Maps an admin shared keep giving the same layers. An export or write permission without a read, which never did anything, is removed.
+- Public maps keep showing every layer on them.
 - Nobody becomes a Publisher by the upgrade. Give people that role, and give their teams "Can manage" on the layers they should look after. Files uploaded before the upgrade belong to no team, so only admins see them.
 - Scripts that use `/api/roles` must use `/api/teams` (see Changed).
 
 ### Added
 
 - **Publishing without an admin** (D-169): people with the Publisher role upload files into one of their teams and manage the layers that come of it: details, fields, styles, data, serving mode, builds, and deleting them. Admins can give a team "Can manage" on any layer. A publisher sees their teams' uploads, their own jobs and those of layers they manage. Only an admin removes a row rule or gives a team access to a layer.
-- **"Can make public" per team** (D-170), off by default: its publishers can make the layers it manages public, and their own maps of them.
-- **In the API**: `POST /api/uploads` takes `teamId`, and uploads have `team`. Teams have `canMakePublic`, and layer permissions `manage`. Layers have `canManage`, `canMakePublic` and `managedBy`; maps have `canMakePublic`. `GET /api/layers/{id}/maps` adds `otherMaps`, how many maps the caller can't read.
+- **"Can make public" per team** (D-170), off by default: its publishers can make the layers it manages public, and their own maps of them. Such a map opens only those layers: another team's public layer leaves it when that team makes it private. An owner can always make their map private or delete it, unless a map key or an admin's share holds it.
+- **In the API**: `POST /api/uploads` takes `teamId`, and uploads have `team`. Teams have `canMakePublic`, and layer permissions `manage`. Layers have `canManage`, `canMakePublic` and `managedBy`; maps have `canMakePublic` and `canEditWithoutClosed`, and their layers `closed`; a layer's `title`, `slug` and `kind` on a map are null for an owner who can't read it any more. Layers have `canDownloadOriginal`. `GET /api/layers/{id}/maps` adds `otherMaps`, how many maps the caller can't read, with `blocksDelete` and `opensLayer` on each map and `otherOpening`. Storing a row rule answers `publicMaps`, the public maps that still show the layer whole.
 - **Teams and four fixed roles** (D-165, D-166): a person's role, Admin, Publisher, Editor or Viewer, says what they may do; their teams say with which layers and maps. A person can be in up to 20 teams and gets what any of them allows. People has the tabs Users and Teams, and a team's page shows its members, layers and shared maps. `/api/teams` lists, makes, changes and deletes teams, and adds and removes members.
 - **Teams from single sign-on** (D-167): `KARTA_OIDC_TEAM_MAP` maps the provider's groups to teams at each sign-in. It adds and removes people only in the teams it names.
 - **Rows that can be read but not edited** (D-166): items of `/api/layers/{id}/items` say `editable`, and changing a row that isn't answers 403 `row_not_editable`. The Data tab says why a row is read-only.

@@ -1572,7 +1572,7 @@ Reason: before this, removing a team's row rule let it read the whole layer thro
 - **`manage`** is a fourth permission per team and layer. It needs whole-layer read, so the same team can't have a row rule on that layer. It only does something for the team's Publishers. Admins can give it on any layer, registered tables included. Colleagues in a team manage each other's layers.
 - **Uploads** belong to a team, checked when the upload starts and when it completes. In the transaction that creates a layer, the worker gives that team `read`, `export`, `manage` and, for vectors, `write`; so it may insert permission rows, for layers it creates only. If the team is gone by then, the layer is for admins only and the job says so. Admins may pick a team or none.
 - **Managing a layer** is its details, fields, styles, thumbnail, data (replace, refresh, reprocess), serving mode, builds, files, statistics, edit history, and deleting it when it came from an upload and no one else's map uses it.
-- **Only an admin removes a row rule**: anything a publisher does that would drop one is refused, deleting the layer included.
+- **Only an admin removes a row rule**: anything a publisher does that would drop one is refused, deleting the layer included. A replace that is already queued when its publisher loses the right still runs, and still can't drop a rule.
 - **Only admins** give teams access to layers, share maps so that they grant layers, make map keys, register tables and remote layers, and change basemaps, icons, fonts, people, teams and settings.
 - **Jobs and uploads:** a publisher sees and cancels their own jobs and those of layers they manage, retries those whose work they could start now, and sees their teams' uploads. They download an original file only when it is their team's and they manage every layer made from it, because the file holds all of them.
 
@@ -1582,6 +1582,9 @@ Reason: the people who know the data should publish it without asking an admin, 
 **D-170. A team can be allowed to make its layers and maps public; the switch is off by default. Partly supersedes [D-085](#d-085).**
 - With **"Can make public"**, a team's Publishers can make a layer public, or private again, when that same team manages it. A map: their own, when every layer on it is public or passes that test. Afterwards its owner can edit it only while that stays true, for the layers they add as well.
 - Not when a row rule would be removed or bypassed.
+- **A public map records which private layers it opens** (`maps.opened_layer_ids`): for an admin every layer on it, for a publisher only those they could make public themselves. Any other layer reads through the map only while it is public itself, so a team that makes its layer private again closes it on other people's maps too. This narrows [D-071](#d-071).
+- **Withdrawing is always allowed:** the owner can make their own map private, or delete it, whatever happened to its layers since, unless a map key or an admin's share holds it.
+- **A row rule added later** doesn't close the public maps an admin or a managing team opened the layer on. The answer that stores the rule names those maps, and the panel shows them.
 
 Reason: publishing to the world is a bigger step than publishing to colleagues, so an organisation turns it on where it trusts it.
 
