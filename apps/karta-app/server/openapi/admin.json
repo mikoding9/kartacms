@@ -12641,6 +12641,74 @@
         ]
       }
     },
+    "/sprite-sets/{id}/icons/{iconId}/svg": {
+      "get": {
+        "operationId": "getSpriteIconSvg",
+        "tags": [
+          "Sprites and fonts"
+        ],
+        "summary": "Get an icon's SVG",
+        "description": "The file as uploaded, for previews. Maps use the built sheets under `/pub`, never this.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The set's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "iconId",
+            "in": "path",
+            "required": true,
+            "description": "The icon's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SVG.",
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`sprite_set_not_found`: No such sprite set.\n\n`icon_not_found`: No such icon in this set.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/stats": {
       "get": {
         "operationId": "getStats",

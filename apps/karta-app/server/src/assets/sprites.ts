@@ -11,7 +11,7 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { type JobJson, type JobRow, type JobService, jobToJson } from "../jobs/service.js";
 import { pgError } from "../registry/layers.js";
-import type { Storage } from "../storage/types.js";
+import type { GetResult, Storage } from "../storage/types.js";
 import { spriteUrl } from "../styles/assets.js";
 import { checkSvg, MAX_SVG_BYTES } from "./svg.js";
 
@@ -62,6 +62,8 @@ export interface SpriteSetService {
     name: string | undefined,
     userId: string | null,
   ): Promise<{ icons: IconJson[]; job: JobJson }>;
+  /** The icon's SVG as uploaded, for previews in the admin panel (D-149). */
+  iconSvg(setId: string, iconId: string): Promise<GetResult>;
   renameIcon(
     setId: string,
     iconId: string,
@@ -376,6 +378,18 @@ export function createSpriteSetService(
       const job = await jobs.enqueue(result.job);
       const icons = [...result.icons].sort((a, b) => a.name.localeCompare(b.name));
       return { icons: icons.map(iconToJson), job: jobToJson(job) };
+    },
+
+    async iconSvg(setId, iconId) {
+      if (!UUID.test(setId)) throw setNotFound(setId);
+      if (!UUID.test(iconId)) throw iconNotFound(iconId);
+      const [icon] = await db
+        .select({ storageKey: schema.icons.storageKey })
+        .from(schema.icons)
+        .where(and(eq(schema.icons.id, iconId), eq(schema.icons.spriteSetId, setId)));
+      const file = icon && (await storage.get(icon.storageKey));
+      if (!file) throw iconNotFound(iconId);
+      return file;
     },
 
     async renameIcon(setId, iconId, rawName, userId) {

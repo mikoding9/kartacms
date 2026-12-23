@@ -1334,6 +1334,7 @@ Reason: the sign-in page is the first thing people see, and it was a bare card; 
 - Changing it rebuilds a set that has icons. A set built before this keeps its sheet until its next build, so the admin panel reads `sdf` from the built index, not from the set, to decide how to draw an icon and whether to offer a colour.
 - The visual editor writes the main colour as `icon-color` always; MapLibre ignores it for an icon that is not a distance field.
 - **Icons to start from:** the page links to [Temaki](https://github.com/rapideditor/temaki) (CC0 1.0, over 500 map icons), with its authors credited, though CC0 does not ask for it. It is linked, not bundled. Maki, also CC0, was the alternative: it has fewer icons and little infrastructure.
+- **Previews** in the admin panel (the Icons page and the style editor's picker) are drawn from the uploaded SVG, served by `GET /api/sprite-sets/{id}/icons/{iconId}/svg` to signed-in users with a `Content-Security-Policy` that blocks scripts. A recolourable icon is a mask in the text colour. The 1x distance field, sharpened in CSS, was tried first and was blurred. [D-063](#d-063) still holds: raw SVG is never public, and maps use the sheets. An icon shows as soon as it is uploaded, marked until it is in the built sheet.
 - The page states the limit of 100 icons per upload and checks it before sending.
 
 Reason: map icons are nearly always one colour, and black icons that can only be recoloured by editing the SVG are of little use; an empty set gave no hint where to get icons.

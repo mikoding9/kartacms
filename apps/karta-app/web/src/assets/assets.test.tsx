@@ -81,19 +81,19 @@ const SHEET = {
 };
 
 describe("Icons page", () => {
-  it("draws each icon from the built 1x sheet", async () => {
+  it("draws each icon from its uploaded SVG", async () => {
     stubFetch({
       "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET, makeSet()] } },
       "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
     });
     renderAt("/assets/icons", <IconsPage />);
-    const museum = await screen.findByTestId("sprite-icon-museum");
-    expect(museum).toHaveStyle({
-      width: "20px",
-      height: "16px",
-      backgroundPosition: "-24px -8px",
-    });
-    expect(museum.style.backgroundImage).toContain(`${SPRITE_URL}.png`);
+    // Not a distance field in the built sheet: its own colours.
+    await waitFor(() =>
+      expect(screen.getByTestId("sprite-icon-museum")).toHaveAttribute(
+        "src",
+        "/api/sprite-sets/set1/icons/i2/svg",
+      ),
+    );
     expect(screen.getByText("karta-pois")).toBeInTheDocument();
     // The default set cannot be deleted; others can.
     expect(screen.queryByRole("button", { name: "Delete set Default" })).not.toBeInTheDocument();
@@ -206,8 +206,12 @@ describe("Icons page", () => {
     });
     renderAt("/assets/icons", <IconsPage />);
     const cafe = await screen.findByTestId("sprite-icon-cafe");
-    expect(cafe.style.backgroundImage).toBe("");
-    expect(cafe.parentElement?.style.filter).toContain("karta-sdf-icon");
+    expect(cafe.tagName).toBe("SPAN");
+    expect(cafe.getAttribute("style")).toContain("/api/sprite-sets/set1/icons/i1/svg");
+    // The sheet lacks this one: shown already, but marked.
+    expect(
+      await screen.findByRole("img", { name: "museum (not in the built sheet yet)" }),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Edit set Points of interest" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: /Recolourable icons/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));

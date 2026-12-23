@@ -1,7 +1,7 @@
 /**
  * Assets › Icons: sprite sets and their SVG icons (D-063). Each change starts a
  * sprite_build job; the list polls while a set's build is queued or running.
- * Icons are drawn from the set's built 1x sheet.
+ * Icons are drawn from their uploaded SVGs.
  */
 import { type ChangeEvent, useRef, useState } from "react";
 import { LuPencil, LuPlus, LuTrash2, LuUpload } from "react-icons/lu";
@@ -32,7 +32,7 @@ import {
   Tooltip,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
-import { SdfFilter, SpriteIcon, useSpriteIndex } from "./sprite.tsx";
+import { SpriteIcon, useSpriteIndex } from "./sprite.tsx";
 
 export const MAX_ICON_BYTES = 256 * 1024;
 /** The server's limit for one upload (MAX_ICONS_PER_REQUEST). */
@@ -121,7 +121,6 @@ export function IconsPage() {
           ) : undefined
         }
       />
-      <SdfFilter />
       {isAdmin && <IconSources />}
       {!isAdmin && (
         <div className="mb-4">
@@ -377,7 +376,7 @@ function SpriteSetCard({
               key={icon.id}
               className="flex items-center gap-2 rounded-md border border-neutral-200 p-2"
             >
-              <SpriteIcon spriteUrl={set.spriteUrl} index={index} name={icon.name} />
+              <SpriteIcon set={set} icon={icon} index={index} />
               <span className="min-w-0 flex-1 truncate font-mono text-xs" title={icon.name}>
                 {icon.name}
               </span>

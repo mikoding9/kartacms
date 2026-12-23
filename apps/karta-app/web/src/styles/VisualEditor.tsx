@@ -8,7 +8,7 @@ import { LuRefreshCw } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { AttributeStats, Layer, SpriteSet } from "../api/types.ts";
-import { SdfFilter, SpriteIcon, useSpriteIndex } from "../assets/sprite.tsx";
+import { SpriteIcon, useSpriteIndex } from "../assets/sprite.tsx";
 import { SelectField } from "../layers/shared.tsx";
 import {
   Alert,
@@ -730,7 +730,6 @@ function IconEditor({
               Assets › Icons.
             </p>
           )}
-          <SdfFilter />
           {chosenSet && chosenSet.icons.length > 0 && (
             <RadioGroup
               aria-label="Icon"
@@ -747,7 +746,7 @@ function IconEditor({
                   className="w-28 p-2"
                   label={
                     <span className="flex flex-col items-center gap-1">
-                      <SpriteIcon spriteUrl={chosenSet.spriteUrl} index={index} name={item.name} />
+                      <SpriteIcon set={chosenSet} icon={item} index={index} />
                       <span
                         title={item.name}
                         className="w-full truncate text-center font-mono text-xs"

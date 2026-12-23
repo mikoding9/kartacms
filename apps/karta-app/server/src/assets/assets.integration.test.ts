@@ -3,7 +3,7 @@
  * job queue. Storage is a fake, or RustFS when KARTA_TEST_STORAGE=true: then
  * everything is written under a random prefix and deleted at the end.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CatalogCache, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
@@ -176,6 +176,14 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     // Kept as uploaded, under sprites/<set>/icons/<icon>.svg.
     const stored = await storage.get(iconKey(set.id, added.icons[0]?.id ?? ""));
     expect(new TextDecoder().decode(await stored?.bytes())).toBe(new TextDecoder().decode(svg()));
+    // The same bytes come back for previews, only through the icon's own set (D-149).
+    const [first] = added.icons;
+    const served = await sprites.iconSvg(set.id, first?.id ?? "");
+    expect(new TextDecoder().decode(await served.bytes())).toBe(new TextDecoder().decode(svg()));
+    expect(await failure(sprites.iconSvg(randomUUID(), first?.id ?? ""))).toBe(
+      "404 icon_not_found",
+    );
+    expect(await failure(sprites.iconSvg(set.id, "x"))).toBe("404 icon_not_found");
     const keys = await testDb.query(
       "karta_app",
       "select storage_key from karta.icons where sprite_set_id = $1",

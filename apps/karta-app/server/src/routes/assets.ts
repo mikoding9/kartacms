@@ -116,6 +116,20 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
     },
   );
 
+  // The file as uploaded, for signed-in users only: SVG can carry script (D-063).
+  // Uploads are checked for it; the headers stop it should one ever get through.
+  routes.get("/sprite-sets/:id/icons/:iconId/svg", async (c) => {
+    const file = await sprites.iconSvg(c.req.param("id"), c.req.param("iconId"));
+    return c.body(file.body, 200, {
+      "Content-Type": "image/svg+xml",
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+      "X-Content-Type-Options": "nosniff",
+      // An icon's file never changes: a new upload is a new icon.
+      "Cache-Control": "private, max-age=31536000, immutable",
+    });
+  });
+
   routes.patch("/sprite-sets/:id/icons/:iconId", async (c) => {
     const body = IconNameBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
@@ -353,6 +367,19 @@ export const assetDocs: RouteDoc[] = [
         when: `A file is not an .svg, or not an SVG ${APP_NAME} accepts; \`message\` says why.`,
       },
     ],
+  },
+  {
+    method: "get",
+    path: "/sprite-sets/:id/icons/:iconId/svg",
+    operationId: "getSpriteIconSvg",
+    tag: "Sprites and fonts",
+    summary: "Get an icon's SVG",
+    description:
+      "The file as uploaded, for previews. Maps use the built sheets under `/pub`, never this.",
+    auth: "user",
+    params: { id: "The set's id.", iconId: "The icon's id." },
+    responses: { 200: { description: "The SVG.", contentType: "image/svg+xml" } },
+    errors: [setNotFound, iconNotFound],
   },
   {
     method: "patch",
