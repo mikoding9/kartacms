@@ -160,7 +160,7 @@ export function VisualEditor({
 
         {(family === "point" || family === "geometry") && (
           <Section title="Icon">
-            <IconEditor model={model} set={set} />
+            <IconEditor family={family} model={model} set={set} />
           </Section>
         )}
 
@@ -649,9 +649,11 @@ function LabelEditor({
 }
 
 function IconEditor({
+  family,
   model,
   set,
 }: {
+  family: GeometryFamily;
   model: EditorModel;
   set: (change: Partial<EditorModel>) => void;
 }) {
@@ -663,6 +665,8 @@ function IconEditor({
   const sets = data?.spriteSets ?? [];
   const chosenSet = icon ? sets.find((spriteSet) => spriteSet.slug === icon.set) : undefined;
   const { data: index } = useSpriteIndex(chosenSet?.spriteUrl ?? null);
+  // As built, which can lag behind the set's setting.
+  const chosen = icon ? index?.[icon.name] : undefined;
 
   if (model.kind !== "simple") {
     return (
@@ -713,6 +717,19 @@ function IconEditor({
               This set has no icons yet. Upload some under Assets › Icons.
             </p>
           )}
+          {chosen?.sdf && family === "point" && (
+            <ColorField
+              label="Icon colour"
+              value={model.color}
+              onChange={(color) => set({ color })}
+            />
+          )}
+          {chosen && !chosen.sdf && (
+            <p className="text-xs text-neutral-500">
+              This set keeps its icons' own colours. An administrator can make it recolourable under
+              Assets › Icons.
+            </p>
+          )}
           {chosenSet && chosenSet.icons.length > 0 && (
             <RadioGroup
               aria-label="Icon"
@@ -729,7 +746,7 @@ function IconEditor({
                   className="w-28 p-2"
                   label={
                     <span className="flex flex-col items-center gap-1">
-                      <SpriteIcon spriteUrl={chosenSet.spriteUrl} index={index} name={item.name} />
+                      <SpriteIcon set={chosenSet} icon={item} index={index} />
                       <span
                         title={item.name}
                         className="w-full truncate text-center font-mono text-xs"

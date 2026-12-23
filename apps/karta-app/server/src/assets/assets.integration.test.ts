@@ -3,7 +3,7 @@
  * job queue. Storage is a fake, or RustFS when KARTA_TEST_STORAGE=true: then
  * everything is written under a random prefix and deleted at the end.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CatalogCache, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
@@ -133,10 +133,18 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     expect(await failure(sprites.create("Parks + Gardens"))).toBe("409 sprite_set_name_taken"); // same slug
     expect(await failure(sprites.create("Default"))).toBe("409 sprite_set_name_taken");
 
-    const renamed = await sprites.rename(parks.id, "Green spaces");
-    expectDocumented("renameSpriteSet", 200, { spriteSet: renamed });
+    const renamed = await sprites.update(parks.id, { name: "Green spaces" }, null);
+    expectDocumented("updateSpriteSet", 200, { spriteSet: renamed });
     expect(renamed).toMatchObject({ name: "Green spaces", slug: "parks-gardens" });
-    expect(await failure(sprites.rename(parks.id, "Default"))).toBe("409 sprite_set_name_taken");
+    expect(await failure(sprites.update(parks.id, { name: "Default" }, null))).toBe(
+      "409 sprite_set_name_taken",
+    );
+    // Recolourable by default; changing an empty set builds nothing (D-149).
+    expect(parks.sdf).toBe(true);
+    expect((await sprites.update(parks.id, { sdf: false }, null)).sdf).toBe(false);
+    const logos = await sprites.create("Logos", false);
+    expect(logos.sdf).toBe(false);
+    await sprites.remove(logos.id);
     expect((await sprites.list()).map((s) => s.name)).toEqual(["Default", "Green spaces"]);
 
     await sprites.remove(parks.id);
@@ -168,6 +176,14 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     // Kept as uploaded, under sprites/<set>/icons/<icon>.svg.
     const stored = await storage.get(iconKey(set.id, added.icons[0]?.id ?? ""));
     expect(new TextDecoder().decode(await stored?.bytes())).toBe(new TextDecoder().decode(svg()));
+    // The same bytes come back for previews, only through the icon's own set (D-149).
+    const [first] = added.icons;
+    const served = await sprites.iconSvg(set.id, first?.id ?? "");
+    expect(new TextDecoder().decode(await served.bytes())).toBe(new TextDecoder().decode(svg()));
+    expect(await failure(sprites.iconSvg(randomUUID(), first?.id ?? ""))).toBe(
+      "404 icon_not_found",
+    );
+    expect(await failure(sprites.iconSvg(set.id, "x"))).toBe("404 icon_not_found");
     const keys = await testDb.query(
       "karta_app",
       "select storage_key from karta.icons where sprite_set_id = $1",
@@ -184,6 +200,13 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
       null,
     );
     expect(named.icons[0]?.name).toBe("bin_2");
+
+    // Turning recolouring off rebuilds the set; saying the same again does not (D-149).
+    const queued = queue.enqueued.length;
+    const plain = await sprites.update(set.id, { sdf: false }, null);
+    expect(plain).toMatchObject({ sdf: false, job: { type: "sprite_build", status: "queued" } });
+    await sprites.update(set.id, { name: "Icons", sdf: false }, null);
+    expect(queue.enqueued.length).toBe(queued + 1);
 
     // Refusals store nothing and start nothing.
     const before = queue.enqueued.length;

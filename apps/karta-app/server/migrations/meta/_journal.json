@@ -183,6 +183,13 @@
       "when": 1797983322060,
       "tag": "0025_audit_grants_job_events",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798007594379,
+      "tag": "0026_sprite_sdf",
+      "breakpoints": true
     }
   ]
 }

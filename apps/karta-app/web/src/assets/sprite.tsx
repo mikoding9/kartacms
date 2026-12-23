@@ -1,10 +1,11 @@
 /**
- * Icons drawn from a sprite set's built 1x sheet: `<spriteUrl>.json` gives each
- * icon's position and size, `<spriteUrl>.png` is the sheet (D-063). Both are
- * public under /pub, so they are fetched without the session or a token.
+ * Previews of a sprite set's icons, drawn from the SVGs as uploaded so they are
+ * sharp at any size (D-149). Maps use the built sheet instead; its public index,
+ * `<spriteUrl>.json`, says which icons are in it, and whether they are
+ * recolourable.
  */
 import useSWR from "swr";
-import type { SpriteEntry } from "../api/types.ts";
+import type { Icon, SpriteEntry, SpriteSet } from "../api/types.ts";
 
 export type SpriteIndex = Record<string, SpriteEntry>;
 
@@ -21,57 +22,68 @@ export function useSpriteIndex(spriteUrl: string | null) {
   });
 }
 
-/** CSS for one icon of the sheet: the sheet as background, moved to the icon. */
-export function spriteIconStyle(spriteUrl: string, entry: SpriteEntry): React.CSSProperties {
-  return {
-    width: entry.width,
-    height: entry.height,
-    backgroundImage: `url("${spriteUrl}.png")`,
-    backgroundPosition: `-${entry.x}px -${entry.y}px`,
-    backgroundRepeat: "no-repeat",
-  };
-}
+export const iconSvgUrl = (setId: string, iconId: string) =>
+  `/api/sprite-sets/${setId}/icons/${iconId}/svg`;
 
 /**
- * One icon in a square box of `box` px, scaled down if larger. Shows a dashed
- * placeholder when the icon is not in the sheet (yet): a build is pending.
+ * One icon in a square box of `box` px. A recolourable icon is a mask filled
+ * with the text colour, as a style would colour it; others show their own
+ * colours. An icon that is not in the built sheet yet is dimmed and marked.
  */
 export function SpriteIcon({
-  spriteUrl,
+  set,
+  icon,
   index,
-  name,
   box = 32,
 }: {
-  spriteUrl: string | null;
+  set: Pick<SpriteSet, "id" | "sdf" | "spriteUrl">;
+  icon: Pick<Icon, "id" | "name">;
   index: SpriteIndex | undefined;
-  name: string;
   box?: number;
 }) {
-  const entry = index?.[name];
-  if (!spriteUrl || !entry) {
-    return (
-      <span
-        role="img"
-        aria-label={`${name} (not in the built sheet yet)`}
-        title="Not in the built sheet yet"
-        className="inline-block shrink-0 rounded border border-dashed border-neutral-300"
-        style={{ width: box, height: box }}
-      />
-    );
-  }
-  const scale = Math.min(1, box / Math.max(entry.width, entry.height, 1));
+  const entry = index?.[icon.name];
+  const pending = set.spriteUrl === null || (index !== undefined && !entry);
+  // As built when it is, so the preview matches the map.
+  const recolourable = entry ? entry.sdf === true : set.sdf;
+  const url = iconSvgUrl(set.id, icon.id);
+  const size = Math.round(box * 0.75);
+  const label = pending ? `${icon.name} (not in the built sheet yet)` : icon.name;
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center overflow-hidden"
-      style={{ width: box, height: box }}
+      className="relative inline-flex shrink-0 items-center justify-center"
+      title={pending ? "Not in the built sheet yet: maps cannot show it" : undefined}
+      // `auto` leaves icons off screen unloaded: a set can hold hundreds.
+      style={{ width: box, height: box, contentVisibility: "auto" }}
     >
-      <span
-        role="img"
-        aria-label={name}
-        data-testid={`sprite-icon-${name}`}
-        className="inline-block shrink-0"
-        style={{ ...spriteIconStyle(spriteUrl, entry), transform: `scale(${scale})` }}
-      />
+      {recolourable ? (
+        <span
+          role="img"
+          aria-label={label}
+          data-testid={`sprite-icon-${icon.name}`}
+          className={pending ? "opacity-50" : undefined}
+          style={{
+            width: size,
+            height: size,
+            backgroundColor: "currentColor",
+            mask: `url("${url}") center / contain no-repeat`,
+          }}
+        />
+      ) : (
+        <img
+          src={url}
+          alt={label}
+          loading="lazy"
+          data-testid={`sprite-icon-${icon.name}`}
+          className={pending ? "object-contain opacity-50" : "object-contain"}
+          style={{ width: size, height: size }}
+        />
+      )}
+      {pending && (
+        <span
+          aria-hidden="true"
+          className="absolute top-0 right-0 size-2 rounded-full bg-amber-500"
+        />
+      )}
     </span>
   );
 }

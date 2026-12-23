@@ -52,6 +52,7 @@ function makeSet(overrides: Partial<SpriteSet> = {}): SpriteSet {
     name: "Points of interest",
     slug: "pois",
     revision: 4,
+    sdf: true,
     built: true,
     spriteUrl: SPRITE_URL,
     icons: [
@@ -80,19 +81,19 @@ const SHEET = {
 };
 
 describe("Icons page", () => {
-  it("draws each icon from the built 1x sheet", async () => {
+  it("draws each icon from its uploaded SVG", async () => {
     stubFetch({
       "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET, makeSet()] } },
       "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },
     });
     renderAt("/assets/icons", <IconsPage />);
-    const museum = await screen.findByTestId("sprite-icon-museum");
-    expect(museum).toHaveStyle({
-      width: "20px",
-      height: "16px",
-      backgroundPosition: "-24px -8px",
-    });
-    expect(museum.style.backgroundImage).toContain(`${SPRITE_URL}.png`);
+    // Not a distance field in the built sheet: its own colours.
+    await waitFor(() =>
+      expect(screen.getByTestId("sprite-icon-museum")).toHaveAttribute(
+        "src",
+        "/api/sprite-sets/set1/icons/i2/svg",
+      ),
+    );
     expect(screen.getByText("karta-pois")).toBeInTheDocument();
     // The default set cannot be deleted; others can.
     expect(screen.queryByRole("button", { name: "Delete set Default" })).not.toBeInTheDocument();
@@ -177,6 +178,47 @@ describe("Icons page", () => {
     await waitFor(() =>
       expect(calls.find((call) => call.method === "POST")?.body).toEqual({
         name: "Points of interest",
+        sdf: true,
+      }),
+    );
+  });
+
+  it("points admins to Temaki with its credit and the upload limit", async () => {
+    stubFetch({ "GET /api/sprite-sets": { body: { spriteSets: [DEFAULT_SET] } } });
+    renderAt("/assets/icons", <IconsPage />);
+    expect(await screen.findByRole("link", { name: "Temaki" })).toHaveAttribute(
+      "href",
+      "https://rapideditor.github.io/temaki/docs/",
+    );
+    expect(screen.getByText(/Temaki icons by Bryan Housel/)).toBeInTheDocument();
+    expect(screen.getByText(/No icons yet. Upload up to 100 SVG files/)).toBeInTheDocument();
+    const many = Array.from({ length: 101 }, (_, i) => new File(["<svg/>"], `${i}.svg`));
+    expect(checkIconFiles(many)).toMatch(/at most 100 icons at a time: you chose 101/);
+  });
+
+  it("draws a recolourable icon as a mask, and turns recolouring off", async () => {
+    const { calls } = stubFetch({
+      "GET /api/sprite-sets": { body: { spriteSets: [makeSet()] } },
+      "GET /pub/sprites/pois/4/sprite.json": {
+        body: { cafe: { x: 27, y: 0, width: 27, height: 27, pixelRatio: 1, sdf: true } },
+      },
+      "PATCH /api/sprite-sets/set1": { body: { spriteSet: makeSet({ sdf: false }) } },
+    });
+    renderAt("/assets/icons", <IconsPage />);
+    const cafe = await screen.findByTestId("sprite-icon-cafe");
+    expect(cafe.tagName).toBe("SPAN");
+    expect(cafe.getAttribute("style")).toContain("/api/sprite-sets/set1/icons/i1/svg");
+    // The sheet lacks this one: shown already, but marked.
+    expect(
+      await screen.findByRole("img", { name: "museum (not in the built sheet yet)" }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit set Points of interest" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Recolourable icons/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
+        name: "Points of interest",
+        sdf: false,
       }),
     );
   });

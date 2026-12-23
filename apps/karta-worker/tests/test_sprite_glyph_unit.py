@@ -19,15 +19,17 @@ REPO = Path(__file__).resolve().parents[3]
 
 
 def test_spreet_args() -> None:
-    assert sprite_build.spreet_args(Path("/t/icons"), Path("/t/out/sprite"), retina=False) == [
+    icons = Path("/t/icons")
+    assert sprite_build.spreet_args(icons, Path("/t/out/sprite"), retina=False, sdf=False) == [
         "spreet",
         "--minify-index-file",
         "/t/icons",
         "/t/out/sprite",
     ]
-    assert sprite_build.spreet_args(Path("/t/icons"), Path("/t/out/sprite@2x"), retina=True) == [
+    assert sprite_build.spreet_args(icons, Path("/t/out/sprite@2x"), retina=True, sdf=True) == [
         "spreet",
         "--retina",
+        "--sdf",
         "--minify-index-file",
         "/t/icons",
         "/t/out/sprite@2x",

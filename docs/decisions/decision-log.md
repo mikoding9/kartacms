@@ -1325,3 +1325,16 @@ Reason: most people who run Karta want the published images and a few files, not
 - **Page title:** "Sign in · Karta" (and the invitation's or reset's heading).
 
 Reason: the sign-in page is the first thing people see, and it was a bare card; visitors who came for the public data had no way to find it from there.
+
+## Decisions from the icons pass
+
+<a id="d-149"></a>
+**D-149. Sprite sets are recolourable (SDF) by default, and the Icons page points to Temaki. Extends [D-063](#d-063).**
+- **`sprite_sets.sdf`**, true by default, chosen per set when it is made or edited. The worker then runs spreet with `--sdf`: each icon is a signed distance field, one shape that a style colours with `icon-color`. Off, the SVGs keep their own colours, for logos and other icons with several. Per set, not per icon, because spreet builds a sheet one way.
+- Changing it rebuilds a set that has icons. A set built before this keeps its sheet until its next build, so the admin panel reads `sdf` from the built index, not from the set, to decide how to draw an icon and whether to offer a colour.
+- The visual editor writes the main colour as `icon-color` always; MapLibre ignores it for an icon that is not a distance field.
+- **Icons to start from:** the page links to [Temaki](https://github.com/rapideditor/temaki) (CC0 1.0, over 500 map icons), with its authors credited, though CC0 does not ask for it. It is linked, not bundled. Maki, also CC0, was the alternative: it has fewer icons and little infrastructure.
+- **Previews** in the admin panel (the Icons page and the style editor's picker) are drawn from the uploaded SVG, served by `GET /api/sprite-sets/{id}/icons/{iconId}/svg` to signed-in users with a `Content-Security-Policy` that blocks scripts. A recolourable icon is a mask in the text colour. The 1x distance field, sharpened in CSS, was tried first and was blurred. [D-063](#d-063) still holds: raw SVG is never public, and maps use the sheets. An icon shows as soon as it is uploaded, marked until it is in the built sheet.
+- The page states the limit of 100 icons per upload and checks it before sending.
+
+Reason: map icons are nearly always one colour, and black icons that can only be recoloured by editing the SVG are of little use; an empty set gave no hint where to get icons.
