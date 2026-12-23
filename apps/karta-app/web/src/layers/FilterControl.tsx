@@ -19,11 +19,15 @@ export function FilterControl({
   attribute,
   filter,
   onChange,
+  compact = false,
 }: {
   attribute: LayerAttribute;
   filter: ColumnFilter | undefined;
   onChange: (filter: ColumnFilter) => void;
+  /** Smaller, for a chip in the Data tab's filter bar (D-153). */
+  compact?: boolean;
 }) {
+  const size = compact ? "h-7! py-0.5! text-xs!" : "";
   const input = filterInput(attribute);
   if (!input) return null;
   const label = `Filter ${attribute.name}`;
@@ -41,7 +45,7 @@ export function FilterControl({
           { value: "true", label: "true" },
           { value: "false", label: "false" },
         ]}
-        className="min-w-24"
+        className={`min-w-24 ${size}`}
       />
     );
   }
@@ -56,7 +60,7 @@ export function FilterControl({
             { value: "contains", label: "contains" },
             { value: "eq", label: "equals" },
           ]}
-          className="w-auto min-w-0"
+          className={`w-auto min-w-0 ${size}`}
         />
       )}
       <Input
@@ -66,7 +70,7 @@ export function FilterControl({
         placeholder={PLACEHOLDER[input]}
         value={value}
         onChange={(event) => onChange({ op, value: event.target.value })}
-        className="min-w-24"
+        className={compact ? `w-36! min-w-0 ${size}` : "min-w-24"}
       />
     </div>
   );

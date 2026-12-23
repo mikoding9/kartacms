@@ -58,7 +58,7 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
 
 ## Features on `/ogc` (D-087 to D-089)
 
-OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Queryables and Queryables as Query Parameters) sits beside the tiles, over the read-only data service (`src/data/`). The admin panel's data table reads the same service through `/api/layers/:id/items`.
+OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Queryables and Queryables as Query Parameters) sits beside the tiles, over the read-only data service (`src/data/`). The admin panel's data table reads the same service through `/api/layers/:id/items`, with equality and contains filters and, for "Only rows in the map view", the same `bbox` filter (D-153).
 
 | Path | What |
 |---|---|

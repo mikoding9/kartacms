@@ -79,6 +79,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Results of actions are toasts; tables and the maps grid load as skeletons; a Klee-like mosaic decorates the main area (D-142).
 - Lists are sortable, searchable, filterable and paged tables, the view kept in the URL; jobs, uploads, exports and layers page on the server, so every job is reachable (D-143).
 - A dashboard home with a guided tour (driver.js), a command palette (Ctrl+K / ⌘K), page headers with breadcrumbs and a ⋯ menu, bulk actions in tables, an audit log for admins, and live job updates with a notification bell over server-sent events; Maps moved to `/maps` (D-145).
+- A layer's Data tab shows the rows and the map side by side, linked both ways, with the selected feature's details under the map, rows that load as you scroll, filter chips and "Only rows in the map view" (D-153).
 - The Maps page shows each map's picture, private maps included, with search, a "Show" filter, sorting, a grid or list view, bulk delete and a ⋯ menu per map (D-152).
 - The public catalogue follows the theme, opens on the brand's painting with counts and keywords, shows a grid or a list, and a layer's page offers its links, QGIS steps and MapLibre code to copy (D-150).
 - The sign-in, invitation and reset pages show a Klee-inspired painting beside the form, and link to the public catalogue when it is on (D-148).

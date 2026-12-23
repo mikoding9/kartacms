@@ -1,59 +1,87 @@
 /**
- * Layer detail › Data (/layers/:id/data, D-090): the rows behind a feature layer,
- * from the item API with the session. Filters are equality and contains per column;
- * columns are not sortable (a sort on an unindexed column scans the table). The
- * count is PostgreSQL's estimate until "Count rows" asks for the exact one. A
- * selected row is outlined on the preview above: its bounding box at once, then
- * its real geometry from `GET …/items/:fid` (D-129).
+ * Layer detail › Data (/layers/:id/data, D-090, D-153): the rows behind a feature
+ * layer beside its map. The table is on the left (FeatureTable, TanStack), the
+ * map on the right; a handle between them sets the split and the map can be
+ * hidden, both kept per browser. On narrow screens the map comes first.
  *
- * Editing (D-125, D-129), when `layer.canEdit`: each row gets Edit and the card
- * gets "Add feature". Either opens the feature form beside the map and puts the
- * map in edit mode (EditableMap, terra-draw loaded only then). The item being
- * edited is the one fetched when editing began, so a refetch cannot swap it
- * under the form. After a save the rows, the layer and the map's tiles are
- * loaded again, and a note says when the tiles show the change for the mode.
+ * Rows come from the item API with the session, 50 at a time by cursor, loading
+ * more as the table scrolls. Filters are equality and contains per column, as
+ * chips (FilterBar); "Only rows in the map view" adds the map's box (`bbox`).
+ * Columns are not sortable: a sort on an unindexed column scans the table. The
+ * count is PostgreSQL's estimate until "Count rows" asks for the exact one.
+ *
+ * Table and map are linked: a selected row is outlined on the map and zoomed to,
+ * its box at once, then its real geometry from `GET …/items/:fid` (D-129); a
+ * hovered row gets a light outline; a feature clicked on the map is selected
+ * in the table, without moving the camera. The selected feature shows under the
+ * map (FeaturePanel).
+ *
+ * Editing (D-125, D-129), when `layer.canEdit`: Edit in the panel (or E) and
+ * "Add feature" open the feature form under the map and put the map in edit
+ * mode (EditableMap, terra-draw loaded only then). The item being edited is the
+ * one fetched when editing began, so a refetch cannot swap it under the form.
+ * After a save the rows, the layer and the map's tiles are loaded again, and a
+ * note says when the tiles show the change for the mode.
  */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
-  LuChevronLeft,
-  LuChevronRight,
-  LuHash,
-  LuPencil,
-  LuPlus,
-  LuX,
-  LuZoomIn,
-} from "react-icons/lu";
+  type KeyboardEvent,
+  lazy,
+  type PointerEvent,
+  type RefObject,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { LuLoaderCircle, LuMap, LuPlus, LuRows3, LuRows4 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
+import useSWRInfinite from "swr/infinite";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type {
-  Geometry,
-  Item,
-  ItemCount,
-  ItemPage,
-  ItemRow,
-  Layer,
-  LayerMode,
-} from "../api/types.ts";
+import type { Geometry, Item, ItemCount, ItemPage, Layer, LayerMode } from "../api/types.ts";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { layerExportable } from "../exports/formats.ts";
 import type { EditSession } from "../map/EditableMap.tsx";
 import { drawModes, geometryBBox, geometryFamily } from "../map/editing.ts";
 import type { BBox, HighlightTarget } from "../map/highlight.ts";
-import { Alert, Button, CopyField, IconButton, Spinner, TableSkeleton } from "../ui/index.tsx";
+import {
+  Alert,
+  Button,
+  ColumnMenu,
+  CopyField,
+  Spinner,
+  Switch,
+  TableSkeleton,
+  Toggle,
+  ToggleGroup,
+  Tooltip,
+  useHiddenColumns,
+} from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import {
+  clampSplit,
+  SPLIT_DEFAULT,
+  SPLIT_MAX,
+  SPLIT_MIN,
+  useColumnWidths,
+  useDensity,
+  useMapShown,
+  useSplit,
+} from "./dataPrefs.ts";
 import { FeatureForm, type SavedAction, type SavedResult } from "./FeatureForm.tsx";
-import { FilterControl } from "./FilterControl.tsx";
+import { FeaturePanel } from "./FeaturePanel.tsx";
+import { type FeatureRow, FeatureTable } from "./FeatureTable.tsx";
+import { FilterBar } from "./FilterBar.tsx";
 import {
   activeFilters,
   type ColumnFilter,
   countUrl,
   type Filters,
-  filterLabel,
-  formatCell,
   formatElapsed,
   itemsUrl,
   orderColumns,
+  type ViewBox,
 } from "./items.ts";
 import { Card, cx } from "./shared.tsx";
 
@@ -85,6 +113,10 @@ interface Selection {
   key: string;
   id: string | number | null;
   bbox: BBox | null;
+  /** false: a feature clicked on the map, which is in view already. */
+  fit: boolean;
+  /** Raised by "Zoom to feature" to zoom again. */
+  focus: number;
 }
 
 /** The feature being edited: a new one, or an item frozen when editing began. */
@@ -92,17 +124,28 @@ type Editing =
   | { kind: "new"; version: number }
   | { kind: "item"; id: string | number; item: Item | null; version: number };
 
+const keyOf = (id: string | number) => `id:${id}`;
+
 export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const [draft, setDraft] = useState<Filters>({});
   const [applied, setApplied] = useState<Filters>({});
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const [inView, setInView] = useState(false);
+  const [view, setView] = useState<ViewBox | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
+  const [hover, setHover] = useState<BBox | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [drawn, setDrawn] = useState<{ key: string; geometry: Geometry | null } | null>(null);
   const [tilesVersion, setTilesVersion] = useState(0);
   const versionRef = useRef(0);
   const { mutate } = useSWRConfig();
+
+  const [split, setSplit] = useSplit();
+  const [mapShown, setMapShown] = useMapShown();
+  const [density, setDensity] = useDensity();
+  const [widths, setWidths] = useColumnWidths(layer.id);
+  const [hidden, toggleColumn] = useHiddenColumns(`data.${layer.id}`);
+  // Editing draws on the map, so it is shown while a feature is edited.
+  const showMap = mapShown || editing !== null;
 
   const appliedRef = useRef(applied);
   appliedRef.current = applied;
@@ -110,8 +153,6 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     const clean = activeFilters(next);
     if (sameFilters(clean, appliedRef.current)) return;
     setApplied(clean);
-    setCursor(null);
-    setPage(1);
   };
 
   // Typing settles before the rows are fetched again.
@@ -121,16 +162,47 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     return () => clearTimeout(timer);
   }, [draft]);
 
-  const { data, error, isLoading, isValidating } = useSWR<ItemPage, ApiError>(
-    itemsUrl(layer.id, applied, cursor),
-    { keepPreviousData: true },
+  const bbox = showMap && inView ? view : null;
+  const {
+    data: pages,
+    error,
+    isLoading,
+    isValidating,
+    size,
+    setSize,
+    mutate: reloadRows,
+  } = useSWRInfinite<ItemPage, ApiError>(
+    (index, previous: ItemPage | null) => {
+      if (index === 0) return itemsUrl(layer.id, applied, null, bbox);
+      return previous?.next ? itemsUrl(layer.id, applied, previous.next, bbox) : null;
+    },
+    { keepPreviousData: true, revalidateFirstPage: false },
   );
 
-  const featureId = data ? data.featureId : (layer.effectiveFeatureId ?? null);
-  const columns = orderColumns(
-    layer.attributes.filter((attribute) => attribute.name !== layer.geometryColumn),
-    featureId,
+  const first = pages?.[0];
+  const featureId = first ? first.featureId : (layer.effectiveFeatureId ?? null);
+  // Stable between renders, so hovering a row does not rebuild the table's cells.
+  const columns = useMemo(
+    () =>
+      orderColumns(
+        layer.attributes.filter((attribute) => attribute.name !== layer.geometryColumn),
+        featureId,
+      ),
+    [layer.attributes, layer.geometryColumn, featureId],
   );
+  const rows = useMemo<FeatureRow[]>(() => {
+    const all = (pages ?? []).flatMap((page) => page.rows);
+    return all.map((row, index) => ({
+      key: row.id !== null ? keyOf(row.id) : `row:${index}`,
+      index,
+      row,
+    }));
+  }, [pages]);
+  const hasMore = !!pages?.at(-1)?.next;
+  const loadingMore = isValidating && pages !== undefined && size > pages.length;
+  const loadMore = () => {
+    if (hasMore && !loadingMore) void setSize(size + 1);
+  };
 
   const setFilter = (name: string, filter: ColumnFilter) =>
     setDraft((current) => ({ ...current, [name]: filter }));
@@ -141,39 +213,68 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     apply(next);
   };
 
-  const go = (target: string | null | undefined, delta: number) => {
-    if (!target) return;
-    setCursor(target);
-    setPage((current) => Math.max(1, current + delta));
-  };
+  // Selection: from the table, the keyboard or the map.
+  const selectRow = (feature: FeatureRow) =>
+    setSelected({
+      key: feature.key,
+      id: feature.row.id,
+      bbox: feature.row.bbox,
+      fit: true,
+      focus: 0,
+    });
+  const selectedRow = rows.find((feature) => feature.key === selected?.key)?.row ?? null;
 
-  const rowKey = (row: ItemRow, index: number) =>
-    row.id !== null ? `id:${row.id}` : `row:${page}:${index}`;
-  const select = (row: ItemRow, index: number) => {
-    if (row.bbox) setSelected({ key: rowKey(row, index), id: row.id, bbox: row.bbox });
+  const onFeatureClick = ({
+    id,
+    properties,
+  }: {
+    id: string | number | undefined;
+    properties: Record<string, unknown>;
+  }) => {
+    if (editing) return;
+    const value = id ?? (featureId ? properties[featureId] : undefined);
+    if (typeof value !== "string" && typeof value !== "number") {
+      toast.info(
+        "This layer's rows have no id, so a feature on the map cannot be found in the table.",
+      );
+      return;
+    }
+    const row = rows.find((feature) => feature.key === keyOf(value))?.row;
+    setSelected({
+      key: keyOf(value),
+      id: row?.id ?? value,
+      bbox: row?.bbox ?? null,
+      fit: false,
+      focus: 0,
+    });
   };
 
   // The selected row's real geometry (D-129); its box shows until it arrives.
-  const { data: selectedItem } = useSWR<{ item: Item }, ApiError>(
+  const { data: selectedItem, error: selectedError } = useSWR<{ item: Item }, ApiError>(
     selected?.id != null ? itemUrl(layer.id, selected.id) : null,
   );
+  const selectedFeature =
+    selectedItem && selected && String(selectedItem.item.id) === String(selected.id)
+      ? selectedItem.item
+      : null;
   const highlight = useMemo<HighlightTarget | null>(() => {
     if (!selected) return null;
-    const geometry =
-      selectedItem && String(selectedItem.item.id) === String(selected.id)
-        ? selectedItem.item.geometry
-        : null;
-    return { bbox: selected.bbox, geometry };
-  }, [selected, selectedItem]);
+    const geometry = selectedFeature?.geometry ?? null;
+    return {
+      bbox: selected.bbox ?? geometryBBox(geometry),
+      geometry,
+      fit: selected.fit,
+      focus: selected.focus,
+    };
+  }, [selected, selectedFeature]);
 
   // Editing (D-125): only for editors, and only on a layer with a geometry to draw.
   const canEdit = layer.canEdit === true;
   const family = geometryFamily(layer.geometryType);
-  const startEdit = (row: ItemRow, index: number) => {
-    if (row.id === null) return;
-    setSelected({ key: rowKey(row, index), id: row.id, bbox: row.bbox });
+  const startEdit = () => {
+    if (!canEdit || editing || selected?.id == null) return;
     versionRef.current += 1;
-    setEditing({ kind: "item", id: row.id, item: null, version: versionRef.current });
+    setEditing({ kind: "item", id: selected.id, item: null, version: versionRef.current });
   };
   const startNew = () => {
     setSelected(null);
@@ -183,6 +284,20 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   const stopEdit = () => {
     setEditing(null);
     setDrawn(null);
+  };
+
+  const move = (delta: number) => {
+    if (editing || rows.length === 0) return;
+    const at = rows.findIndex((feature) => feature.key === selected?.key);
+    const last = rows.length - 1;
+    let next: number;
+    if (delta === Infinity) next = last;
+    else if (delta === -Infinity) next = 0;
+    else if (at < 0) next = delta > 0 ? 0 : last;
+    else next = Math.min(last, Math.max(0, at + delta));
+    const target = rows[next];
+    if (target) selectRow(target);
+    if (next >= last - 2) loadMore();
   };
 
   // Freeze the item when it arrives, so a refetch does not replace it under the form.
@@ -235,15 +350,17 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     if (result.item) {
       const item = result.item;
       void mutate(itemUrl(layer.id, item.id), { item }, { revalidate: false });
-      setSelected({ key: `id:${item.id}`, id: item.id, bbox: geometryBBox(item.geometry) });
+      setSelected({
+        key: keyOf(item.id),
+        id: item.id,
+        bbox: geometryBBox(item.geometry),
+        fit: true,
+        focus: 0,
+      });
     } else {
       setSelected(null);
     }
-    const prefix = `/api/layers/${encodeURIComponent(layer.id)}/items`;
-    await Promise.all([
-      mutate((key) => typeof key === "string" && key.startsWith(`${prefix}?`)),
-      mutate(`/api/layers/${encodeURIComponent(layer.id)}`),
-    ]);
+    await Promise.all([reloadRows(), mutate(`/api/layers/${encodeURIComponent(layer.id)}`)]);
   };
 
   const loadVersion = (item: Item) => {
@@ -252,11 +369,45 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     setEditing({ kind: "item", id: item.id, item, version: versionRef.current });
   };
 
-  const chips = Object.entries(applied);
-  const filtered = chips.length > 0;
+  const filtered = Object.keys(applied).length > 0 || bbox !== null;
+  const hideable = columns.filter((column) => column.name !== featureId);
+  const panel =
+    selected && !editing ? (
+      <FeaturePanel
+        feature={{
+          id: selected.id,
+          properties: selectedFeature?.properties ?? selectedRow?.properties ?? null,
+          geometryType: selectedRow?.geometryType ?? null,
+          geometry: selectedFeature?.geometry ?? null,
+          loading: selected.id !== null && !selectedFeature && !selectedError,
+          error:
+            selectedError && !selectedRow
+              ? `The feature could not be loaded: ${selectedError.message}`
+              : null,
+        }}
+        attributes={columns}
+        featureId={featureId}
+        canEdit={canEdit}
+        onEdit={startEdit}
+        onZoom={
+          showMap && highlight?.bbox
+            ? () => setSelected({ ...selected, fit: true, focus: selected.focus + 1 })
+            : null
+        }
+        onClose={() => setSelected(null)}
+        className={showMap ? "max-h-[45%] shrink-0" : "h-full"}
+      />
+    ) : null;
+
+  const splitRef = useRef<HTMLDivElement>(null);
+  const template = showMap
+    ? `${split}% 0.75rem minmax(0, 1fr)`
+    : panel
+      ? "minmax(0, 1fr) 0.75rem 22rem"
+      : "minmax(0, 1fr)";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {layer.access === "rows" && (
         <Alert tone="info">Showing only the rows your role can read.</Alert>
       )}
@@ -266,231 +417,255 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
         </Alert>
       )}
 
-      <div className={cx("grid gap-4", editing && "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
-        <div
-          className={cx(
-            "overflow-hidden rounded-lg border border-neutral-200 bg-surface",
-            editing ? "h-[34rem]" : "h-72",
-          )}
-        >
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center">
-                <Spinner label="Loading map" />
-              </div>
-            }
-          >
-            <EditableMap
-              slug={layer.slug}
-              highlight={highlight}
-              tilesVersion={tilesVersion}
-              session={session}
-            />
-          </Suspense>
-        </div>
-        {editing && (
-          <section
-            aria-label="Feature"
-            className="rounded-lg border border-neutral-200 bg-surface p-4"
-          >
-            {editing.kind === "item" && !editItem ? (
-              editError ? (
-                <div className="space-y-3">
-                  <Alert title="The feature could not be loaded">{editError.message}</Alert>
-                  <Button onClick={stopEdit}>Close</Button>
-                </div>
-              ) : (
-                <div className="flex justify-center py-6">
-                  <Spinner label="Loading feature" />
-                </div>
-              )
-            ) : (
-              <FeatureForm
-                key={sessionKey ?? "none"}
-                layer={layer}
-                featureId={featureId}
-                item={editItem}
-                geometry={geometry}
-                geometryChanged={geometryChanged}
-                onSaved={(result) => void onSaved(result)}
-                onCancel={stopEdit}
-                onLoadVersion={loadVersion}
-              />
-            )}
-          </section>
-        )}
-      </div>
-
-      <Card
-        title="Rows"
-        description={<RowEstimate page={data} filtered={filtered || layer.access === "rows"} />}
-        actions={
-          <>
-            {canEdit && drawModes(family).length > 0 && (
-              <Button onClick={startNew}>
-                <LuPlus className="size-4" aria-hidden />
-                Add feature
-              </Button>
-            )}
-            <CountRows layerId={layer.id} filters={applied} />
-            {layerExportable(layer, isAdmin) && (
-              <ExportButton layer={layer} filters={applied} label="Export these rows" />
-            )}
-          </>
-        }
+      <div
+        ref={splitRef}
+        data-testid="data-split"
+        className="flex flex-col gap-4 lg:grid lg:h-[calc(100dvh-14.5rem)] lg:min-h-[34rem] lg:gap-0"
+        style={{ gridTemplateColumns: template }}
       >
-        {chips.length > 0 && (
-          <ul aria-label="Filters" className="mb-3 flex flex-wrap gap-2">
-            {chips.map(([name, filter]) => (
-              <li
-                key={name}
-                className="inline-flex items-center gap-1 rounded-full bg-primary-50 py-0.5 pr-1 pl-2.5 text-xs text-primary-800"
-              >
-                <span className="font-mono">{filterLabel(name, filter)}</span>
-                <IconButton
-                  label={`Remove filter on ${name}`}
-                  onClick={() => removeFilter(name)}
-                  className="rounded-full! p-0.5! text-current! hover:bg-primary-100!"
+        <section
+          aria-labelledby="data-rows-title"
+          className="order-2 flex h-[75vh] min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface lg:order-none lg:h-auto"
+        >
+          <div className="space-y-2 border-b border-neutral-200 p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 id="data-rows-title" className="text-base font-semibold text-neutral-900">
+                  Rows
+                </h2>
+                <p className="text-sm text-neutral-600">
+                  <RowEstimate page={first} filtered={filtered || layer.access === "rows"} />
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {canEdit && drawModes(family).length > 0 && (
+                  <Button onClick={startNew} disabled={editing !== null}>
+                    <LuPlus className="size-4" aria-hidden />
+                    Add feature
+                  </Button>
+                )}
+                <CountRows layerId={layer.id} filters={applied} bbox={bbox} />
+                {layerExportable(layer, isAdmin) && (
+                  <ExportButton
+                    layer={layer}
+                    filters={applied}
+                    label={bbox ? "Export filtered rows" : "Export these rows"}
+                  />
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <FilterBar
+                attributes={columns}
+                filters={draft}
+                onChange={setFilter}
+                onRemove={removeFilter}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Switch
+                  checked={inView && showMap}
+                  onCheckedChange={setInView}
+                  disabled={!showMap}
+                  label={<span className="text-sm font-normal">Only rows in the map view</span>}
+                />
+                <ColumnMenu
+                  columns={hideable.map((column) => ({
+                    id: column.name,
+                    label: column.name,
+                    visible: !hidden.includes(column.name),
+                  }))}
+                  onToggle={toggleColumn}
+                />
+                <ToggleGroup
+                  aria-label="Row density"
+                  value={[density]}
+                  onValueChange={(next) => {
+                    const value = next[0];
+                    if (value === "compact" || value === "comfortable") setDensity(value);
+                  }}
                 >
-                  <LuX className="size-3.5" aria-hidden />
-                </IconButton>
-              </li>
-            ))}
-          </ul>
-        )}
-        {error && (
-          <div className="mb-3">
-            {error.status === 400 ? (
-              <Alert>{error.message}</Alert>
-            ) : (
-              <Alert title="The rows could not be loaded">{error.message}</Alert>
-            )}
-          </div>
-        )}
-
-        <div className="overflow-x-auto rounded-md border border-neutral-200">
-          <table className="min-w-full text-left text-sm">
-            <thead className="bg-neutral-50 text-xs text-neutral-600">
-              <tr>
-                <th scope="col" className="px-3 py-2 font-medium">
-                  Geometry
-                </th>
-                {columns.map((column) => (
-                  <th key={column.name} scope="col" className="px-3 py-2 font-medium">
-                    <span className="inline-flex items-center gap-1 font-mono">
-                      {column.name === featureId && (
-                        <LuHash className="size-3 text-neutral-400" aria-label="Feature id" />
-                      )}
-                      {column.name}
-                    </span>
-                  </th>
-                ))}
-              </tr>
-              <tr className="border-t border-neutral-200">
-                <td className="px-3 py-1.5 text-neutral-400">Filter</td>
-                {columns.map((column) => (
-                  <td key={column.name} className="px-3 py-1.5 align-top">
-                    <FilterControl
-                      attribute={column}
-                      filter={draft[column.name]}
-                      onChange={(filter) => setFilter(column.name, filter)}
-                    />
-                  </td>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {data?.rows.map((row, index) => {
-                const key = rowKey(row, index);
-                const isSelected = selected?.key === key;
-                return (
-                  <tr
-                    key={key}
-                    aria-selected={isSelected}
-                    onClick={() => select(row, index)}
-                    className={cx(
-                      row.bbox && "cursor-pointer",
-                      isSelected ? "bg-amber-50" : "hover:bg-neutral-50",
-                    )}
+                  <Tooltip label="Compact rows">
+                    <Toggle
+                      value="compact"
+                      aria-label="Compact rows"
+                      className="size-7 justify-center"
+                    >
+                      <LuRows4 className="size-4" aria-hidden />
+                    </Toggle>
+                  </Tooltip>
+                  <Tooltip label="Comfortable rows">
+                    <Toggle
+                      value="comfortable"
+                      aria-label="Comfortable rows"
+                      className="size-7 justify-center"
+                    >
+                      <LuRows3 className="size-4" aria-hidden />
+                    </Toggle>
+                  </Tooltip>
+                </ToggleGroup>
+                <Tooltip label={showMap ? "Hide the map" : "Show the map"}>
+                  <Toggle
+                    aria-label="Show map"
+                    pressed={showMap}
+                    disabled={editing !== null}
+                    onPressedChange={setMapShown}
+                    className="size-8 justify-center rounded-md border border-neutral-300"
                   >
-                    <td className="px-3 py-1.5 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-2">
-                        <IconButton
-                          disabled={!row.bbox}
-                          label={`Zoom to row ${row.id ?? index + 1}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            select(row, index);
-                          }}
-                        >
-                          <LuZoomIn className="size-4" aria-hidden />
-                        </IconButton>
-                        {canEdit && row.id !== null && (
-                          <IconButton
-                            label={`Edit row ${row.id}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              startEdit(row, index);
-                            }}
-                          >
-                            <LuPencil className="size-4" aria-hidden />
-                          </IconButton>
-                        )}
-                        <span className="text-neutral-700">
-                          {row.geometryType ?? <span className="text-neutral-400">null</span>}
-                        </span>
-                      </span>
-                    </td>
-                    {columns.map((column) => (
-                      <Cell key={column.name} value={row.properties[column.name]} />
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {isLoading && <TableSkeleton label="Loading rows" columns={3} framed={false} />}
-          {data && data.rows.length === 0 && (
-            <p className="px-3 py-6 text-center text-sm text-neutral-500">
-              {filtered ? "No rows match the filters." : "No rows."}
+                    <LuMap className="size-4" aria-hidden />
+                  </Toggle>
+                </Tooltip>
+              </div>
+            </div>
+          </div>
+
+          {error && (
+            <div className="border-b border-neutral-200 p-3">
+              {error.status === 400 ? (
+                <Alert>{error.message}</Alert>
+              ) : (
+                <Alert title="The rows could not be loaded">{error.message}</Alert>
+              )}
+            </div>
+          )}
+
+          {isLoading && !pages ? (
+            <div className="p-3">
+              <TableSkeleton label="Loading rows" columns={3} framed={false} />
+            </div>
+          ) : (
+            <FeatureTable
+              attributes={columns}
+              featureId={featureId}
+              rows={rows}
+              hidden={hidden}
+              widths={widths}
+              onWidths={setWidths}
+              density={density}
+              selectedKey={selected?.key ?? null}
+              onSelect={selectRow}
+              onHover={(feature) => setHover(feature?.row.bbox ?? null)}
+              onMove={move}
+              onEdit={startEdit}
+              onClear={() => {
+                if (!editing) setSelected(null);
+              }}
+              footer={
+                <TableEnd
+                  count={rows.length}
+                  hasMore={hasMore}
+                  loadingMore={loadingMore}
+                  onLoadMore={loadMore}
+                  empty={
+                    pages !== undefined && rows.length === 0
+                      ? bbox
+                        ? "No rows in the map view."
+                        : Object.keys(applied).length > 0
+                          ? "No rows match the filters."
+                          : "No rows."
+                      : null
+                  }
+                />
+              }
+            />
+          )}
+
+          <footer className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-neutral-200 px-3 py-1.5 text-xs text-neutral-500">
+            <p className="flex items-center gap-2">
+              {rows.length.toLocaleString()} {rows.length === 1 ? "row" : "rows"} loaded
+              {first && ` · ${formatElapsed(first.elapsedMs)}`}
+              {isValidating && !isLoading && <Spinner className="size-3.5 text-neutral-400" />}
+            </p>
+            <p className="hidden sm:block">
+              <kbd className="font-sans">↑</kbd> <kbd className="font-sans">↓</kbd> select ·{" "}
+              {canEdit && (
+                <>
+                  <kbd className="font-sans">E</kbd> edit ·{" "}
+                </>
+              )}
+              <kbd className="font-sans">Esc</kbd> clear
+            </p>
+          </footer>
+          {first && first.featureId === null && (
+            <p className="border-t border-neutral-200 px-3 py-2 text-xs text-neutral-500">
+              {isAdmin ? (
+                <>
+                  Rows have no id: pick a feature id column in{" "}
+                  <Link href={`/layers/${layer.id}`} className="link-inline">
+                    Settings
+                  </Link>{" "}
+                  to link to single features.
+                </>
+              ) : (
+                "Rows have no id, so single features cannot be linked."
+              )}
             </p>
           )}
-        </div>
+        </section>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="flex items-center gap-2 text-xs text-neutral-500">
-            Page {page}
-            {data && ` · ${formatElapsed(data.elapsedMs)}`}
-            {isValidating && !isLoading && <Spinner className="size-3.5 text-neutral-400" />}
-          </p>
-          <div className="flex gap-2">
-            <Button disabled={!data?.prev} onClick={() => go(data?.prev, -1)}>
-              <LuChevronLeft className="size-4" aria-hidden />
-              Previous
-            </Button>
-            <Button disabled={!data?.next} onClick={() => go(data?.next, 1)}>
-              Next
-              <LuChevronRight className="size-4" aria-hidden />
-            </Button>
-          </div>
-        </div>
-
-        {data && data.featureId === null && (
-          <p className="mt-3 text-xs text-neutral-500">
-            {isAdmin ? (
-              <>
-                Rows have no id: pick a feature id column in{" "}
-                <Link href={`/layers/${layer.id}`} className="link-inline">
-                  Settings
-                </Link>{" "}
-                to link to single features.
-              </>
-            ) : (
-              "Rows have no id, so single features cannot be linked."
-            )}
-          </p>
+        {showMap ? (
+          <SplitHandle split={split} onSplit={setSplit} container={splitRef} />
+        ) : (
+          panel && <div aria-hidden className="hidden lg:block" />
         )}
-      </Card>
+
+        {(showMap || panel) && (
+          <div className="order-1 flex min-h-0 min-w-0 flex-col gap-3 lg:order-none">
+            {showMap && (
+              <div className="relative h-72 min-h-0 overflow-hidden rounded-lg border border-neutral-200 bg-surface lg:h-auto lg:min-h-56 lg:flex-1">
+                <Suspense
+                  fallback={
+                    <div className="flex h-full items-center justify-center">
+                      <Spinner label="Loading map" />
+                    </div>
+                  }
+                >
+                  <EditableMap
+                    slug={layer.slug}
+                    highlight={highlight}
+                    hover={hover}
+                    tilesVersion={tilesVersion}
+                    session={session}
+                    onFeatureClick={onFeatureClick}
+                    onViewChange={setView}
+                  />
+                </Suspense>
+              </div>
+            )}
+            {editing && (
+              <section
+                aria-label="Feature"
+                className="min-h-0 overflow-y-auto rounded-lg border border-neutral-200 bg-surface p-4 lg:flex-1"
+              >
+                {editing.kind === "item" && !editItem ? (
+                  editError ? (
+                    <div className="space-y-3">
+                      <Alert title="The feature could not be loaded">{editError.message}</Alert>
+                      <Button onClick={stopEdit}>Close</Button>
+                    </div>
+                  ) : (
+                    <div className="flex justify-center py-6">
+                      <Spinner label="Loading feature" />
+                    </div>
+                  )
+                ) : (
+                  <FeatureForm
+                    key={sessionKey ?? "none"}
+                    layer={layer}
+                    featureId={featureId}
+                    item={editItem}
+                    geometry={geometry}
+                    geometryChanged={geometryChanged}
+                    onSaved={(result) => void onSaved(result)}
+                    onCancel={stopEdit}
+                    onLoadVersion={loadVersion}
+                  />
+                )}
+              </section>
+            )}
+            {panel}
+          </div>
+        )}
+      </div>
 
       <Card title="OGC API Features">
         <CopyField
@@ -503,6 +678,113 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   );
 }
 
+/**
+ * The handle between table and map: drag it, or focus it and use ←/→; a
+ * double-click puts it back.
+ */
+function SplitHandle({
+  split,
+  onSplit,
+  container,
+}: {
+  split: number;
+  onSplit: (split: number) => void;
+  container: RefObject<HTMLDivElement | null>;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const toSplit = (clientX: number) => {
+    const rect = container.current?.getBoundingClientRect();
+    if (rect && rect.width > 0) onSplit(clampSplit(((clientX - rect.left) / rect.width) * 100));
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const step = event.key === "ArrowLeft" ? -5 : event.key === "ArrowRight" ? 5 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    onSplit(clampSplit(split + step));
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: the WAI-ARIA window splitter: focusable and draggable, with a grip inside, which an <hr> cannot hold.
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the table and the map"
+      aria-valuenow={split}
+      aria-valuemin={SPLIT_MIN}
+      aria-valuemax={SPLIT_MAX}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      onDoubleClick={() => onSplit(SPLIT_DEFAULT)}
+      onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setDragging(true);
+      }}
+      onPointerMove={(event) => {
+        if (dragging) toSplit(event.clientX);
+      }}
+      onPointerUp={() => setDragging(false)}
+      onPointerCancel={() => setDragging(false)}
+      className="group hidden cursor-col-resize touch-none items-center justify-center outline-none select-none lg:flex"
+    >
+      <span
+        className={cx(
+          "h-12 w-1 rounded-full transition-colors",
+          dragging
+            ? "bg-primary-500"
+            : "bg-neutral-300 group-hover:bg-neutral-400 group-focus-visible:bg-primary-500",
+        )}
+      />
+    </div>
+  );
+}
+
+/** Under the rows: more load on their own as the end scrolls into view; a button does it too. */
+function TableEnd({
+  count,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+  empty,
+}: {
+  count: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
+  empty: string | null;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const loadRef = useRef(onLoadMore);
+  loadRef.current = onLoadMore;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new count observes again, in case the end is still in view.
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || !hasMore || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadRef.current();
+      },
+      { root: element.parentElement, rootMargin: "300px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasMore, count]);
+
+  if (empty) return <p className="px-3 py-8 text-center text-sm text-neutral-500">{empty}</p>;
+  return (
+    <div ref={ref} className="flex justify-center px-3 py-3 text-xs text-neutral-500">
+      {loadingMore ? (
+        <span className="inline-flex items-center gap-2">
+          <LuLoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
+          Loading more rows
+        </span>
+      ) : hasMore ? (
+        <Button onClick={onLoadMore}>Load more rows</Button>
+      ) : count > 0 ? (
+        `All ${count.toLocaleString()} ${count === 1 ? "row" : "rows"} loaded`
+      ) : null}
+    </div>
+  );
+}
+
 function RowEstimate({ page, filtered }: { page: ItemPage | undefined; filtered: boolean }) {
   if (!page || filtered) return null;
   if (page.estimatedCount === null) return <>Row count not known yet.</>;
@@ -510,8 +792,16 @@ function RowEstimate({ page, filtered }: { page: ItemPage | undefined; filtered:
 }
 
 /** "Count rows": the exact count with the current filters, run only on request. */
-function CountRows({ layerId, filters }: { layerId: string; filters: Filters }) {
-  const url = countUrl(layerId, filters);
+function CountRows({
+  layerId,
+  filters,
+  bbox,
+}: {
+  layerId: string;
+  filters: Filters;
+  bbox: ViewBox | null;
+}) {
+  const url = countUrl(layerId, filters, bbox);
   const [result, setResult] = useState<
     { url: string; count: ItemCount } | { url: string; error: string } | null
   >(null);
@@ -547,20 +837,5 @@ function CountRows({ layerId, filters }: { layerId: string; filters: Filters }) 
         Count rows
       </Button>
     </div>
-  );
-}
-
-function Cell({ value }: { value: unknown }) {
-  const cell = formatCell(value);
-  return (
-    <td
-      className={cx(
-        "px-3 py-1.5 whitespace-nowrap",
-        cell.isNull ? "text-neutral-400 italic" : "text-neutral-900",
-      )}
-      title={cell.full}
-    >
-      {cell.text}
-    </td>
   );
 }

@@ -23,6 +23,10 @@
  *   zooms to it; once the row's geometry is given (D-129) it is drawn instead,
  *   without moving the camera again. The outline is drawn again after every style
  *   load (highlight.ts).
+ * - The Data tab's links (D-153): `hover` outlines a box lightly without moving the
+ *   camera; `onFeatureClick` takes a click on one of the layer's features instead
+ *   of the popup; `onViewChange` gets the view after every move. A highlight with
+ *   `fit: false` is drawn where it is, and a new `focus` zooms to it again.
  * - `tilesVersion` (D-126): a change reloads the layer's tiles in place (same
  *   URLs, `setTiles`), e.g. after a feature edit bumped the revision.
  * - `editing` (D-129): the Data tab's edit mode draws on this map (terra-draw,
@@ -67,10 +71,12 @@ import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
 import { featurePopupContent } from "./featurePopup.ts";
 import {
   applyHighlight,
+  applyHover,
   type BBox,
   fitToBox,
   type HighlightTarget,
   toTarget,
+  viewBox,
 } from "./highlight.ts";
 import { registerPmtilesProtocol } from "./pmtilesProtocol.ts";
 import { captureMap } from "./thumbnail.ts";
@@ -93,6 +99,7 @@ interface Controller {
   url: () => string;
   preview: () => void;
   highlight: (target: HighlightTarget | null) => void;
+  hover: (bbox: BBox | null) => void;
   reloadTiles: () => void;
 }
 
@@ -127,6 +134,9 @@ export function LayerMap({
   tilesVersion,
   editing = false,
   onMapReady,
+  hover,
+  onFeatureClick,
+  onViewChange,
 }: {
   slug: string;
   className?: string;
@@ -155,6 +165,14 @@ export function LayerMap({
   editing?: boolean;
   /** Gets the map after every style load, and null when it is removed. */
   onMapReady?: ((map: MapLibreMap | null) => void) | undefined;
+  /** A box to outline lightly, without moving the camera (the Data tab's hovered row, D-153). */
+  hover?: BBox | null | undefined;
+  /** A click on one of the layer's features calls this instead of opening a popup (D-153). */
+  onFeatureClick?:
+    | ((feature: { id: string | number | undefined; properties: Record<string, unknown> }) => void)
+    | undefined;
+  /** The view after every move, as [west, south, east, north] (D-153). */
+  onViewChange?: ((bbox: BBox) => void) | undefined;
 }) {
   const shared = useTileToken(tokenSource === undefined);
   const [own, setOwn] = useState<{ token: string | undefined; error: ApiError | null }>({
@@ -213,6 +231,9 @@ export function LayerMap({
     valueEncoding,
     editing,
     onMapReady,
+    hover,
+    onFeatureClick,
+    onViewChange,
   });
   latest.current = {
     slug,
@@ -223,6 +244,9 @@ export function LayerMap({
     valueEncoding,
     editing,
     onMapReady,
+    hover,
+    onFeatureClick,
+    onViewChange,
   };
   const [readout, setReadout] = useState<string | null>(null);
 
@@ -367,6 +391,8 @@ export function LayerMap({
         if (state.fitHighlight && state.highlight.bbox) fitToBox(map, state.highlight.bbox);
       }
       state.fitHighlight = false;
+      applyHover(map, latest.current.hover ?? null);
+      latest.current.onViewChange?.(viewBox(map));
       const style = map.getStyle();
       const metadata = style?.metadata as Record<string, unknown> | undefined;
       setBasemapUnavailable(metadata?.["karta:basemapStatus"] === "unavailable");
@@ -413,6 +439,14 @@ export function LayerMap({
       popup?.remove();
       popup = null;
       if (!feature) return;
+      const onFeatureClick = latest.current.onFeatureClick;
+      if (onFeatureClick) {
+        onFeatureClick({
+          id: feature.id,
+          properties: (feature.properties ?? {}) as Record<string, unknown>,
+        });
+        return;
+      }
       popup = new Popup({ maxWidth: "320px" })
         .setLngLat(event.lngLat)
         .setDOMContent(
@@ -473,23 +507,35 @@ export function LayerMap({
       (a ?? null) === (b ?? null) || (!!a && !!b && a.every((value, index) => value === b[index]));
     const highlight = (target: HighlightTarget | null) => {
       const previous = state.highlight;
+      const refocus = !!target?.focus && target.focus !== previous?.focus;
       if (
         previous &&
         target &&
         sameBox(previous.bbox, target.bbox) &&
-        previous.geometry === target.geometry
+        previous.geometry === target.geometry &&
+        !refocus
       ) {
         return;
       }
       state.highlight = target;
       // Only a new box moves the camera: the geometry arriving for the same row does not.
-      const moved = !!target?.bbox && !sameBox(previous?.bbox, target.bbox);
+      const moved =
+        !!target?.bbox &&
+        (refocus || (target.fit !== false && !sameBox(previous?.bbox, target.bbox)));
       if (!state.styleLoaded) {
         state.fitHighlight = moved || state.fitHighlight;
         return;
       }
       applyHighlight(map, target);
       if (moved && target?.bbox) fitToBox(map, target.bbox);
+    };
+
+    map.on("moveend", () => {
+      if (!disposed && state.styleLoaded) latest.current.onViewChange?.(viewBox(map));
+    });
+
+    const hoverBox = (bbox: BBox | null) => {
+      if (!disposed && state.styleLoaded) applyHover(map, bbox);
     };
 
     const reloadTiles = () => {
@@ -506,6 +552,7 @@ export function LayerMap({
       url: () => state.url,
       preview,
       highlight,
+      hover: hoverBox,
       reloadTiles,
     };
     const capture = captureRefRef.current;
@@ -534,6 +581,11 @@ export function LayerMap({
   useEffect(() => {
     controllerRef.current?.highlight(toTarget(highlight));
   }, [highlight]);
+
+  // The hovered row: a light outline, the camera stays.
+  useEffect(() => {
+    controllerRef.current?.hover(hover ?? null);
+  }, [hover]);
 
   // The layer's data changed (an edit): fetch its tiles again.
   const firstTilesVersion = useRef(tilesVersion);

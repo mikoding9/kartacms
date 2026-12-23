@@ -86,8 +86,21 @@ const notFound = (c: Context, id: string) =>
 
 /**
  * The filters of the item API: `eq.<attr>=` and `contains.<attr>=` (D-090),
- * plus `limit` and `cursor` where `paging` is set. Anything else is refused.
+ * `bbox` (D-153, read by `query`), plus `limit` and `cursor` where `paging` is
+ * set. Anything else is refused.
  */
+/** `west,south,east,north` in longitude and latitude (D-153). */
+export function parseBbox(text: string): [number, number, number, number] {
+  const parts = text.split(",");
+  const box = parts.map((part) => (part.trim() === "" ? Number.NaN : Number(part)));
+  if (box.length !== 4 || !box.every(Number.isFinite)) {
+    throw new QueryError(
+      "bbox must be four numbers: west,south,east,north in longitude and latitude.",
+    );
+  }
+  return box as [number, number, number, number];
+}
+
 function parseFilters(layer: CachedLayer, search: URLSearchParams, paging: boolean): RowRule[] {
   const filters: RowRule[] = [];
   for (const name of new Set(search.keys())) {
@@ -95,6 +108,7 @@ function parseFilters(layer: CachedLayer, search: URLSearchParams, paging: boole
     if (values.length > 1) throw new QueryError(`The parameter ${name} is given more than once.`);
     const value = values[0] ?? "";
     if (paging && (name === "limit" || name === "cursor")) continue;
+    if (name === "bbox") continue;
     try {
       if (name.startsWith("eq.")) filters.push(equalityRule(layer, name.slice(3), value));
       else if (name.startsWith("contains.")) {
@@ -182,6 +196,8 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
       limit: paging ? parseLimit(search.get("limit")) : ITEMS_MAX_LIMIT,
       crs,
     };
+    const bboxText = search.get("bbox");
+    if (bboxText !== null) q.bbox = { box: parseBbox(bboxText), crs };
     const cursorText = search.get("cursor");
     if (paging && cursorText !== null) {
       const cursor = decodeCursor(cursorText);
@@ -326,10 +342,14 @@ const ItemsQuery = z.object({
       description: `Rows per page, 1 to ${ITEMS_MAX_LIMIT}; ${ITEMS_DEFAULT_LIMIT} by default.`,
     }),
   cursor: z.string().optional().meta({ description: "`next` or `prev` of an earlier page." }),
+  bbox: z.string().optional().meta({
+    description:
+      "`west,south,east,north` in longitude and latitude: only rows whose geometry meets the box (D-153).",
+  }),
 });
 
 const FILTERS =
-  "Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once; any other parameter is refused.";
+  "Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, and `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153); any other parameter is refused.";
 
 const queryErrors = [
   {

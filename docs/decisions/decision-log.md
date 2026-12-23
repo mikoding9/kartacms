@@ -1371,3 +1371,15 @@ Reason: the form and the map, which are what the page is for, were squeezed into
 - **Finding:** search (title, description, keywords), "Show" (my maps, others', public) and the sort, kept in the URL as on the tables (D-143); grid or list, kept per browser (`karta.maps.layout`). The list is the standard table, with bulk delete of the maps the user may edit.
 
 Reason: a list of titles is hard to scan once there are more than a few maps, and the pictures were already stored.
+
+<a id="d-153"></a>
+**D-153. The Data tab puts the rows and the map side by side, and links them. Extends [D-090](#d-090) and [D-129](#d-129).**
+- **Layout:** the rows on the left, the map on the right, filling the screen's height. A handle between them sets the split (30–75 %, ←/→ when focused, double-click resets); the map can be hidden. Both are kept per browser (`karta.data.split`, `karta.data.map`). Narrow screens stack them, map first.
+- **Table:** TanStack Table (`FeatureTable`), like the other tables but laid out for features: a sticky header and feature id, column widths that can be dragged (kept per layer), the shared Columns menu, compact or comfortable rows. Numbers are right-aligned and shown to six decimals, with the full value on hover. Columns stay unsortable (D-090).
+- **Paging:** the same cursor, but the next 50 rows load as the table scrolls to its end (or with "Load more rows"), instead of Previous and Next.
+- **Linked:** a selected row is outlined and zoomed to as before; a hovered row gets a light dashed outline; a feature clicked on the map is selected in the table (by the tile's feature id), without moving the camera, and fetched when it is not loaded yet. ↑/↓, Home and End move the selection, E edits it and Esc clears it.
+- **The selected feature** shows under the map: every attribute in full, its geometry type with its area or length (on a sphere), Zoom to, Copy as GeoJSON, and Edit, which opens the feature form there (D-129). Delete stays in the form, which holds the etag.
+- **Filters** are chips: "Add filter" lists the columns that can be filtered, and each chip holds its column's control (D-090's operators).
+- **Only rows in the map view:** `GET /api/layers/:id/items` and `…/items/count` accept `bbox=west,south,east,north` in longitude and latitude, the same box filter as OGC API Features. The export keeps the column filters only, so its button then reads "Export filtered rows".
+
+Reason: with the map above a long table, scrolling the rows pushed the map out of view, so a row could not be seen where it lies; and the map could not point back to a row.

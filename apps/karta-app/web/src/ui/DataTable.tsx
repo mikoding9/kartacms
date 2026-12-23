@@ -216,7 +216,8 @@ const toSorting = (sort: string): SortingState =>
 
 const hiddenKey = (id: string) => `karta.table.${id}.hidden`;
 
-function useHiddenColumns(id: string, defaultHidden: string[] = []) {
+/** Hidden columns of table `id`, kept in localStorage (D-145). */
+export function useHiddenColumns(id: string, defaultHidden: string[] = []) {
   const [hidden, setHidden] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(hiddenKey(id));
@@ -631,7 +632,7 @@ const MENU_ITEM =
   "grid cursor-default grid-cols-[1rem_1fr] items-center gap-2 py-1.5 pr-3 pl-2 text-sm outline-none " +
   "select-none data-highlighted:bg-neutral-100";
 
-function ColumnMenu({
+export function ColumnMenu({
   columns,
   onToggle,
 }: {

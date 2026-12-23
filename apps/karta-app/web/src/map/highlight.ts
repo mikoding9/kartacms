@@ -13,6 +13,10 @@ export type BBox = [number, number, number, number];
 export interface HighlightTarget {
   bbox: BBox | null;
   geometry: Geometry | null;
+  /** false: outline it without moving the camera (a feature clicked on the map, D-153). */
+  fit?: boolean | undefined;
+  /** A new value above 0 zooms to the box again, even when it has not changed ("Zoom to feature"). */
+  focus?: number | undefined;
 }
 
 interface Feature {
@@ -134,4 +138,58 @@ export function fitToBox(map: MapLibreMap, [west, south, east, north]: BBox) {
     maxZoom: 17,
     duration: 500,
   });
+}
+
+export const HOVER_SOURCE = "karta-hover";
+
+/**
+ * A lighter, dashed outline of the row under the pointer in the Data tab
+ * (D-153); null clears it. It never moves the camera. Call again after every
+ * style load.
+ */
+export function applyHover(map: MapLibreMap, bbox: BBox | null) {
+  const data: FeatureCollection = {
+    type: "FeatureCollection",
+    features: bbox ? [highlightFeature(bbox)] : [],
+  };
+  const source = map.getSource(HOVER_SOURCE) as
+    | { setData?: (data: FeatureCollection) => unknown }
+    | undefined;
+  if (source?.setData) {
+    source.setData(data);
+    return;
+  }
+  if (!bbox) return;
+  map.addSource(HOVER_SOURCE, { type: "geojson", data } as GeoJSONSourceSpecification);
+  map.addLayer({
+    id: "karta-hover-line",
+    type: "line",
+    source: HOVER_SOURCE,
+    filter: typeIn(LINES) as never,
+    paint: { "line-color": COLOR, "line-width": 1.5, "line-dasharray": [2, 2] },
+  });
+  map.addLayer({
+    id: "karta-hover-point",
+    type: "circle",
+    source: HOVER_SOURCE,
+    filter: typeIn(POINTS) as never,
+    paint: {
+      "circle-radius": 7,
+      "circle-color": "rgba(0,0,0,0)",
+      "circle-stroke-color": COLOR,
+      "circle-stroke-width": 1.5,
+    },
+  });
+}
+
+/** The map's view as [west, south, east, north], clamped to valid longitudes and latitudes. */
+export function viewBox(map: MapLibreMap): BBox {
+  const bounds = map.getBounds();
+  const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
+  return [
+    clamp(bounds.getWest(), 180),
+    clamp(bounds.getSouth(), 90),
+    clamp(bounds.getEast(), 180),
+    clamp(bounds.getNorth(), 90),
+  ];
 }

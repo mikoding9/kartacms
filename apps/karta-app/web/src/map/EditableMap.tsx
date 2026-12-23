@@ -21,6 +21,8 @@ import {
 import type { BBox, HighlightTarget } from "./highlight.ts";
 import { LayerMap } from "./LayerMap.tsx";
 
+type LayerMapProps = Parameters<typeof LayerMap>[0];
+
 export interface EditSession {
   /** A new key loads `geometry` again (another feature, or "Load their version"). */
   key: string;
@@ -62,12 +64,15 @@ export function EditableMap({
   highlight,
   tilesVersion,
   session,
+  hover,
+  onFeatureClick,
+  onViewChange,
 }: {
   slug: string;
   highlight?: BBox | HighlightTarget | null | undefined;
   tilesVersion?: number | undefined;
   session: EditSession | null;
-}) {
+} & Pick<LayerMapProps, "hover" | "onFeatureClick" | "onViewChange">) {
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [status, setStatus] = useState<EditorStatus>({ kind: "idle" });
   const [mode, setMode] = useState<EditorMode>("select");
@@ -133,6 +138,9 @@ export function EditableMap({
         tilesVersion={tilesVersion}
         editing={session !== null}
         onMapReady={setMap}
+        hover={session ? null : hover}
+        onFeatureClick={onFeatureClick}
+        onViewChange={onViewChange}
       />
       {session && (
         <div className="absolute right-2 bottom-8 left-2 z-10 flex flex-col items-start gap-2 sm:right-auto sm:max-w-md">
