@@ -84,17 +84,18 @@ export const hiddenOnMapSql = (userId: string): SQL<boolean> => sql<boolean>`(${
       and ${schema.layers}.id = any(hmt.granted_layer_ids)))`;
 
 /**
- * Whether the map's picture is kept from the person, who neither owns the map
- * nor is an admin: it may show a layer that a public map doesn't open to
- * everyone (D-170), or on a private one a layer hidden from them. For a query
- * that selects from the maps.
+ * Whether the map's picture is kept from the person, who is not an admin: it may
+ * show a layer hidden from them, or one that a public map doesn't open (D-170),
+ * which its owner may still see if they can read it. For a query that selects
+ * from the maps.
  */
 export const mapPictureHiddenSql = (userId: string): SQL<boolean> => sql<boolean>`(
-  ${schema.maps}.owner_id is distinct from ${userId}::uuid
-  and exists (select 1 from ${schema.mapLayers} hml
+  exists (select 1 from ${schema.mapLayers} hml
     join ${schema.layers} on ${schema.layers}.id = hml.layer_id
     where hml.map_id = ${schema.maps}.id and ${notOpenedSql}
-      and (${schema.maps}.visibility = 'public' or ${hiddenOnMapSql(userId)})))`;
+      and ((${schema.maps}.visibility = 'public'
+          and ${schema.maps}.owner_id is distinct from ${userId}::uuid)
+        or ${hiddenOnMapSql(userId)})))`;
 
 /**
  * Which layers of a public map count: all of them, or, with `opened`, only

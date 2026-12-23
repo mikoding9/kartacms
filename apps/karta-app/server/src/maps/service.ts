@@ -1141,12 +1141,15 @@ export function createMapService(db: Db): MapService {
           view: source.view,
           ownerId,
         },
-        source.layers.map(({ layerId, styleId, visible, opacity }) => ({
-          layerId,
-          styleId,
-          visible,
-          opacity,
-        })),
+        // An owner is still told of a layer they can't read, without its title; the copy leaves it out.
+        source.layers
+          .filter(({ layer }) => layer.title !== null)
+          .map(({ layerId, styleId, visible, opacity }) => ({
+            layerId,
+            styleId,
+            visible,
+            opacity,
+          })),
         actor,
       );
     },

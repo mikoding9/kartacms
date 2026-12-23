@@ -1584,6 +1584,7 @@ Reason: the people who know the data should publish it without asking an admin, 
 - Not when a row rule would be removed or bypassed.
 - **A public map records which private layers it opens** (`maps.opened_layer_ids`): for an admin every layer on it, for a publisher only those they could make public themselves. Any other layer reads through the map only while it is public itself, so a team that makes its layer private again closes it on other people's maps too. This narrows [D-071](#d-071).
 - **Withdrawing is always allowed:** the owner can make their own map private, or delete it, whatever happened to its layers since, unless a map key or an admin's share holds it.
+- **Taking a closed layer off is allowed too:** the owner can save the map without it, as long as nothing else stands in the way. Until then the layer is hidden from visitors, its name from everyone who can't read it (the owner included), and the map's picture from anyone it might show it to.
 - **A row rule added later** doesn't close the public maps an admin or a managing team opened the layer on. The answer that stores the rule names those maps, and the panel shows them.
 
 Reason: publishing to the world is a bigger step than publishing to colleagues, so an organisation turns it on where it trusts it.

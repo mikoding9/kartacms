@@ -307,7 +307,7 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       expect((await through(map.id, mine)).read).toBe(false);
     });
 
-    it("hide the rest: its name and picture from readers, its name from an owner who lost it", async () => {
+    it("hide the rest: its name and picture, from readers and from an owner who can't read it", async () => {
       const [mine, theirs] = [await managed(), await layer("public")];
       const map = await mapOf(pat, theirs, mine);
       await publish(map);
@@ -343,7 +343,11 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
         layer: { id: theirs, slug: null, title: null, geometryType: null, kind: null },
       });
       expect(JSON.stringify(own)).not.toContain(title);
-      expect(await maps.thumbnailOf(map.id, actor(pat))).not.toBeNull();
+      expect(await maps.thumbnailOf(map.id, actor(pat))).toBeNull();
+      expect(await summary(pat)).toMatchObject({ panelThumbnailUrl: null });
+      // Their copy leaves it out.
+      const copy = await maps.duplicate(map.id, undefined, pat.id, actor(pat));
+      expect(copy.layers.map((l) => l.layerId)).toEqual([mine]);
       const choices = await maps.teamChoices(map.id, async (_, ids) => [...ids], actor(pat));
       expect(choices[0]?.unreadable.map((l) => l.title === null)).toEqual([true, false]);
       // An admin sees it all.
@@ -363,6 +367,7 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
         closed: true,
         layer: { title },
       });
+      expect(await maps.thumbnailOf(map.id, actor(pat))).not.toBeNull();
     });
 
     it("let the owner take off one that closed, and nothing more than before", async () => {
