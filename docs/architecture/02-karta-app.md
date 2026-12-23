@@ -36,7 +36,7 @@ Three prefixes, then the SPA fallback mounted last on `/*` (D-053).
 
 Every request to the routes below passes through one **auth and permissions middleware**:
 
-- **Admin sessions** (better-auth) on `/api` and the admin SPA. In Milestone 1, every `/api` route that changes anything requires an admin.
+- **Admin sessions** (better-auth) on `/api` and the admin SPA. Most `/api` routes that change something need an admin; `src/auth/guard.ts` lists the ones open to any signed-in user (D-085).
 - **On `/ogc` and `/pub`**, with no database round trip (D-044):
   - short-lived signed tile tokens, verified by signature and expiry only;
   - API keys, for third-party clients such as QGIS, resolved through an in-memory cache of key hash → grants;
@@ -45,21 +45,21 @@ Every request to the routes below passes through one **auth and permissions midd
 - **Admin sessions never go on the tile path.** The admin SPA and the shared map viewer exchange a session or key for a tile token under `/api`, and refresh it before it expires.
 - **API keys** are accepted on `/ogc` and `/pub`, and on `/api` only by the tile-token exchange (D-072).
 
-The middleware identifies the caller and role. Permission rules are compiled into SQL filters further down.
+The middleware identifies the caller, their role and their teams. A role is a set of abilities (`src/auth/roles.ts`), and every check asks for an ability, never for a role's name (D-165). Permission rules are compiled into SQL filters further down.
 
 ## Catalog cache
 
-The tile path reads layer configuration and mode, role permissions and row filters, map membership and visibility from an **in-memory catalog cache**.
+The tile path reads layer configuration and mode, team permissions and row filters, map membership and visibility from an **in-memory catalog cache**.
 
 - It is invalidated by LISTEN/NOTIFY on catalog changes, with a short TTL (about 60 s) as a safety net.
 - LISTEN runs on its own direct connection; it does not work through a transaction-mode pooler.
 - Where correctness depends on the layer revision, it is not taken from the cache: live and cached modes resolve it in the same SQL statement that reads the tile.
 - `karta-app` and `karta-worker` both send the NOTIFY in the same transaction as any catalog write (D-049).
 - Revocation is therefore bounded, not instant: within the token lifetime (about 5 minutes) at worst, usually seconds.
-- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`, entity one of `layer`, `style`, `basemap`, `map`, `api_key`, `user`, `sprite_set`, `font`, ...) for debugging; the cache reloads its whole snapshot on any of them, which is small.
+- The channel is `karta_catalog`. The payload names what changed (`{"entity", "id", "action"}`, entity one of `layer`, `style`, `basemap`, `map`, `api_key`, `user`, `team`, `permission`, `sprite_set`, `font`, ...) for debugging; the cache reloads its whole snapshot on any of them, which is small.
 - After a successful change through `/api`, the replica that made it reloads its own catalog at once, so a client can use a map or style it has just saved. Other replicas learn of it by NOTIFY.
 - The snapshot holds the layers, every layer's styles, the basemaps, the maps with their ordered layers and visibility, the sprite sets that have a build, and the uploaded fonts that are ready.
-- It also holds the API keys that are not revoked, by the SHA-256 of the whole key, with each key user's admin flag and status from the same load. A key write sends NOTIFY `api_key`. A write that changes a user's status or role must send NOTIFY `user`; no such write exists yet.
+- It also holds the API keys that are not revoked, by the SHA-256 of the whole key, with each key user's role, teams and status from the same load. A key write sends NOTIFY `api_key`; a change to a user's role, teams or status sends NOTIFY `user` or `team`.
 - Deleting a layer, style or basemap needs no `map` notification of its own. The foreign keys update the maps in the same transaction, and the reload that the delete's own NOTIFY causes picks that up.
 - Readers wait for a reload only when the snapshot is invalidated or past its TTL. A notification that arrives during a reload triggers another one, so a write that lands mid-load is never lost.
 - If the LISTEN connection drops, the cache reconnects with backoff and reloads, since notifications sent meanwhile are lost. The TTL bounds staleness until then. `/pub/health` reports `"catalog": "listening"` or `"reconnecting"`.
@@ -248,7 +248,7 @@ Every request to a URL an admin typed goes through one guard, `src/net/safe-fetc
 
 ## Maps (D-067 to D-069)
 
-Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). In Milestone 4 every map route needs an admin, reads included.
+Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). Any signed-in user reads the maps they may and changes their own (D-085); visibility and map keys need an admin.
 
 - `GET /api/maps` lists the maps, most recently changed first, with the layer count and the basemap's name.
 - `POST /api/maps` with `{ title, description?, layerIds? }` creates a map. The slug comes from the title, with `-2`, `-3` added when taken. `layerIds` adds those layers with their default style, visible, at full opacity.
@@ -259,12 +259,13 @@ Routes under `/api` (`src/routes/maps.ts`, `src/maps/service.ts`). In Milestone 
 - Every write bumps the revision and sends NOTIFY `map` in its transaction.
 - Map JSON carries `visibility`, `activeKeyCount` (keys neither revoked nor expired) and, for each layer, the layer's own `visibility`.
 - `POST /api/maps/:id/visibility` with `{ visibility: "public" | "private" }` shares or unshares a map (D-071). It sends NOTIFY `map` but does not bump the revision, because the editor's draft does not hold visibility. `PUT` ignores `visibility`.
+- Sharing with teams (D-133): `GET /api/maps/:id/teams` lists every team, whether the map is shared with it and which of the map's layers it can't read on its own. `PUT` and `DELETE /api/maps/:id/teams/:teamId` share and stop sharing, without a revision bump. An admin's share of a map with layers the team can't read answers `share_grants_layers` unless `grantLayers` is true; an owner shares only with a team that reads every layer.
 - Errors: `duplicate_layer` (400), `layer_not_found`, `style_not_found` and `basemap_not_found` (422), `map_slug_taken` and `map_changed` (409). A slug is lower-case letters, digits and single dashes, at most 100 characters. A map has at most 100 layers.
 - The foreign keys keep maps consistent. Deleting a layer removes it from its maps. Deleting a style a map uses makes it use the layer's default. Deleting a basemap a map uses makes it use the instance default. `GET /api/layers/:id/styles` reports `usedBy`, the number of maps that chose each style.
 
 ## API keys (D-072)
 
-Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Every route needs an admin, reads included.
+Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Map keys need an admin. Any signed-in user lists, makes and revokes their own personal keys; admins see and revoke every key (D-085).
 
 - **Format**: `karta_<prefix>_<secret>`.
   - The prefix is 10 random characters of lowercase base32, unique. It names the key in lists and logs.
@@ -273,10 +274,10 @@ Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Every route needs a
   - Parsing is strict: anything that does not match the pattern is not a key.
 - **Kinds**:
   - A map key reads one map's layers, through the map or directly. Deleting the map deletes its keys.
-  - A personal key reads as its user: everything while the user is an active admin, nothing otherwise. Role permissions come later.
+  - A personal key reads as its user while they are active: everything for an admin, otherwise the union of what their teams allow (D-166).
 - **Status** is computed at request time: `revoked`, else `expired` from `expires_at` on, else `active`.
 - `GET /api/api-keys?kind=&mapId=&status=` lists keys, newest first.
-- `POST /api/maps/:id/keys` and `POST /api/api-keys` with `{ name, expiresAt? }` create a map key, or a personal key for the signed-in admin. They answer `201 { key, secret }`. The name is 1 to 100 characters. The expiry is optional, in the future, and at most 5 years ahead.
+- `POST /api/maps/:id/keys` and `POST /api/api-keys` with `{ name, expiresAt? }` create a map key, or a personal key for the signed-in user. They answer `201 { key, secret }`. The name is 1 to 100 characters. The expiry is optional, in the future, and at most 5 years ahead.
 - `POST /api/api-keys/:id/revoke` revokes a key. Revoking twice keeps the first time. There is no delete: revoked keys stay listed.
 - Errors: `invalid_body` (400), `map_not_found` and `api_key_not_found` (404).
 - Every write sends NOTIFY `api_key`. A revoked key stops working within seconds, and within the catalog TTL at worst. A tile token already issued lives out its few minutes.
@@ -286,7 +287,7 @@ Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Every route needs a
 
 `POST /api/tile-tokens` with `Authorization: Bearer karta_…` needs no session. It is registered before the session guard: with a key, the key decides, even next to a session cookie; without one, the session decides as before.
 
-- A map key gets a map token: `{ sub: "key:<id>", role: "", admin: false, map: <map id> }`.
+- A map key gets a map token: `{ sub: "key:<id>", teams: [], admin: false, map: <map id> }`.
 - A personal key gets its user's own claims, read from the database. A key whose user is gone or disabled is refused.
 - The token never outlives the key: its expiry is the earlier of the two.
 - A bad, unknown, revoked or expired key gets `401 { error: "invalid_key" }`.
@@ -373,8 +374,8 @@ Four admin lists page, sort and filter on the server. Common parameters: `limit`
 | Routes | Service | What the service does |
 |---|---|---|
 | Auth routes (`/api`: login, logout, session, tile-token exchange) | better-auth, token service | Email and password login and sessions. Exchanges a session or an API key for a short-lived tile token; this is where the database lookup happens |
-| Admin routes (`/api`: layers, maps, basemaps, users, roles) | Schema registry | Introspects the PostGIS tables the app's role can read; keeps layers, maps, basemaps and metadata in the `karta` schema. New layers and maps are private, and new layers start in live mode with the starting style for their geometry type, read from the schemas package. The refresh action bumps a layer's revision and captures a table's columns again (D-132) |
-| Data routes (`/api` items, OGC Features on `/ogc`) | Data service | Read-only in version 1 (D-051): queries, with row rules as SQL filters in live mode |
+| Admin routes (`/api`: layers, maps, basemaps, users, teams) | Schema registry | Introspects the PostGIS tables the app's role can read; keeps layers, maps, basemaps and metadata in the `karta` schema. New layers and maps are private, and new layers start in live mode with the starting style for their geometry type, read from the schemas package. The refresh action bumps a layer's revision and captures a table's columns again (D-132) |
+| Data routes (`/api` items, OGC Features on `/ogc`) | Data service | Queries, with row rules as SQL filters in live mode. The item API also edits the features of upload layers (D-125); OGC Features is read-only |
 | Tile routes (`/ogc`: OGC Tiles, TileJSON) | Tile engine | Per layer: live `ST_AsMVT`, live with a cache keyed by layer revision and bounded by a maximum age, PMTiles/COG, or a proxied remote source |
 | Style routes (`/ogc`: styles shaped like OGC API Styles) and delivery routes (`/pub`: assembled map styles, sprites, glyphs) | Style service | Assembles each map's style on top of its basemap from stored styles; serves sprites and glyphs |
 | File redirect and proxy routes (`/pub`) | Tile engine | Checks permission and redirects to a fresh pre-signed URL; proxies remote layers when switched on |
@@ -409,29 +410,34 @@ The framework does not decide tile speed. What does: the SQL (`ST_TileEnvelope`,
 
 better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside service.
 
-- Its tables live in the `karta` schema. Roles and permissions are kartaCMS tables, and each user has one role.
+- Its tables live in the `karta` schema. The role is a column of `users`: `admin`, `publisher`, `editor` or `viewer`. Teams, their members and permissions are kartaCMS tables (D-165).
 - The first admin is created at first start from two env variables (`KARTA_ADMIN_EMAIL`, `KARTA_ADMIN_PASSWORD`), and only if no user exists. An advisory lock makes sure only one replica creates it.
 - Sign-up is disabled: admins create the other users. Passwords are at least 12 characters.
 - Email (D-120): `src/mail/` (nodemailer) is the only code that sends mail. `POST /api/users` and `POST /api/users/:id/link` send the invite or reset email after the commit and answer the link with `delivery`: `null` (email off), `{status: "sent", to}` or `{status: "failed", to, error}`. `POST /api/password-resets` (no session) answers `202` for every address and, after answering, makes and emails a link for an active user; `404 email_off` without email. `GET /api/health` has `email: boolean`.
-- Feature editing (D-125 to D-128, `src/data/write.ts`, `src/data/edit-input.ts`): `GET`, `PATCH` and `DELETE /api/layers/:id/items/:fid` and `POST /api/layers/:id/items`, on upload layers with a feature id, for admins and roles with `write` (which needs `read` and uses its row rule). Geometry is GeoJSON in WGS84, transformed to the column's SRID, made multi when the column is, and checked for family, range and validity (`400 invalid_geometry` with `reason`). Values are coerced by PostgreSQL (`jsonb_populate_record`; `400 invalid_value` with `attribute`). Items carry an `etag` (`md5` of the row); `PATCH` and `DELETE` need `If-Match` (`428 etag_required`) and answer `412 edit_conflict` with `current` when the row changed or left the caller's rule. New values outside the rule: `403 out_of_scope`. One transaction locks the layer (`FOR NO KEY UPDATE`), makes the change, writes `karta.feature_edits`, bumps the revision and sends the NOTIFY; after commit a cached layer gets a `stale` purge and a published layer a `vector_tile_build`, unless one is already queued. Layer JSON carries `canEdit` and `editBlock`. `GET /api/layers/:id/edits` (admins) pages the log. OGC API Features stays read-only.
+- Feature editing (D-125 to D-128, `src/data/write.ts`, `src/data/edit-input.ts`): `GET`, `PATCH` and `DELETE /api/layers/:id/items/:fid` and `POST /api/layers/:id/items`, on upload layers with a feature id, for admins, and for Editors and Publishers in a team with `write` (which needs `read`). The rows a person may edit are the union of the rules of the teams that grant `write`, which may be fewer than they read (D-166). Geometry is GeoJSON in WGS84, transformed to the column's SRID, made multi when the column is, and checked for family, range and validity (`400 invalid_geometry` with `reason`). Values are coerced by PostgreSQL (`jsonb_populate_record`; `400 invalid_value` with `attribute`). Items carry an `etag` (`md5` of the row) and `editable`, whether the caller may edit that row; `PATCH` and `DELETE` need `If-Match` (`428 etag_required`) and answer `412 edit_conflict` with `current` when the row changed or is one the caller doesn't read. A row they read but may not edit: `403 row_not_editable`. New values outside the rows they may edit: `403 out_of_scope`. One transaction locks the layer (`FOR NO KEY UPDATE`), makes the change, writes `karta.feature_edits`, bumps the revision and sends the NOTIFY; after commit a cached layer gets a `stale` purge and a published layer a `vector_tile_build`, unless one is already queued. Layer JSON carries `canEdit` and `editBlock`. `GET /api/layers/:id/edits` (admins) pages the log. OGC API Features stays read-only.
 - Catalogue (D-122 to D-124, `src/catalogue/`): `GET /pub/catalogue` (`q`, `type`, `keyword`, `sort`, `limit` ≤ 48, `offset`; strict, `400 invalid_query`; `counts` of every listed map and layer, D-150) and `GET /pub/catalogue/layers/:slug` (metadata, absolute links for developers, public maps using it), both `404 catalogue_off` while the setting is off. Listed: public maps, and public layers the tile path serves. `GET`/`PATCH /api/settings/catalogue` (admins; the setting is cached 10 s per replica). `keywords` on layers and maps (`PATCH /api/layers/:id`, `PUT`/`PATCH /api/maps/:id`), `contact` on layers; changing them bumps no revision. `PUT /api/{maps,layers}/:id/thumbnail` (PNG, JPEG or WebP by magic bytes, ≤ 512 KiB; `400 invalid_image`, `413 image_too_large`) stores `thumbnails/<new id>`; `GET /pub/thumbnails/:id` streams it while a public item points at it; `GET /api/maps/:id/thumbnail` streams a map's to whoever may read the map, whatever its visibility, for the panel (`panelThumbnailUrl`, D-152). `src/spa.ts` puts title, description, Open Graph and Twitter tags and a canonical link into viewer.html for `/explore*` and `/m/*`, `noindex` unless the catalogue is on; `/robots.txt` and `/sitemap.xml` are served with the SPA.
 - Rate limits (D-121): an in-memory fixed-window limiter keyed by the client address (`KARTA_TRUST_PROXY`): sign-in 10 a minute, other `POST /api/auth/*` 60 a minute, forgot password 10 an hour per address and 3 an hour per email address (the latter answers 202 and sends nothing). Over a limit: `429 rate_limited` with `Retry-After`. better-auth's limiter is off.
 - Session cookies are signed with `KARTA_AUTH_SECRET`. better-auth's endpoints sit under `/api/auth/*`; `/api/health` and those endpoints are the only `/api` routes open without a session.
-- A disabled user cannot start a session, and their existing sessions stop working at once: each `/api` request reads the user and role with the session.
-- Requests that change anything (any method but GET, HEAD and OPTIONS) need an admin and are refused when their `Origin` is not the public app URL.
-- Install seeds two roles into an empty table: Admin (`is_admin`) and Editor.
-- kartaCMS signs tile tokens itself: HS256 JWTs with audience `karta-tiles`, carrying user, role, an admin flag, an optional list of layer ids and, for a map token, the map id. A map token is never an admin token. better-auth's JWT plugin keeps its keys in the database, which the tile path must not read.
+- A disabled user cannot start a session, and their existing sessions stop working at once: each `/api` request reads the user, role and teams with the session.
+- Requests that change anything (any method but GET, HEAD and OPTIONS) are refused when their `Origin` is not the public app URL. They need an admin, except the ones a user makes for themselves or through their teams: their name, personal keys, own maps, exports and feature edits.
+- Roles are code, and a new install has no teams.
+- Users and teams (`src/users/`, `src/teams/`, admins only): `POST` and `PATCH /api/users` take `role` and `teamIds`, which replaces the whole set. `/api/teams` lists, makes, changes and deletes teams; `GET /api/teams/:id` adds the members and shared maps, `GET /api/teams/:id/permissions` the layers, and `PUT` and `DELETE /api/teams/:id/members/:userId` add and remove one person. More than 20 teams for one person: `422 too_many_teams`. Deleting a team takes its memberships, permissions and map shares with it. Permissions are set per layer: `PUT` and `DELETE /api/layers/:id/permissions/:teamId`. `GET /api/me` answers the role, its `abilities` and the teams; the panel shows and hides things by ability.
+- Several teams (D-166, `src/tiles/access.ts`): each team is judged alone, then the results are joined. Whole-layer read wins over a row rule, and rules join with OR, de-duplicated and in a fixed order. `export` and `write` count only the teams that grant them.
+- kartaCMS signs tile tokens itself: HS256 JWTs with audience `karta-tiles`, carrying the user, their team ids, an admin flag, an optional list of layer ids and, for a map token, the map id. A map token carries no teams and is never an admin token. A token keeps its teams until it expires. better-auth's JWT plugin keeps its keys in the database, which the tile path must not read.
 - The token-signing secret (`KARTA_TILE_TOKEN_SECRET`) is one env value shared by all replicas. A second, previous value (`KARTA_TILE_TOKEN_PREVIOUS_SECRET`) is accepted for verification only, so the secret can be rotated without invalidating live tokens. Lifetime: `KARTA_TILE_TOKEN_TTL_SECONDS`, 300 by default.
 - Sign-in through one OpenID Connect provider (D-137) is another way to obtain the same session; see Single sign-on below.
 - Session cookies set the `Secure` flag only when the public app URL is HTTPS.
 
-### Single sign-on (D-137)
+### Single sign-on (D-137, D-167)
 
 - One OpenID Connect provider, from `KARTA_OIDC_*` only (`src/config.ts`, `src/auth/oidc.ts`): better-auth's generic OAuth plugin, provider id `oidc`, discovery from `<issuer>/.well-known/openid-configuration`, authorization code with PKCE, the ID token verified against the provider's JWKS, issuer and audience. Redirect URI: `<app>/api/auth/callback/oidc`.
 - `GET /api/health` names it in `sso: {name}` (null when off); the sign-in page shows "Sign in with <name>" above the password form, which always stays. `POST /api/auth/sign-in/social` (`provider: "oidc"`) answers the provider's URL and is rate-limited with sign-in. A refused sign-in comes back to `/login?error=` with `signup_disabled`, `account_not_linked`, `unable_to_create_session` or `unable_to_create_user`.
 - Linking: the first sign-in finds the user by email and adds an `oidc` account (its subject) when the provider says `email_verified`, or with `KARTA_OIDC_TRUST_EMAIL=true`. Later sign-ins find the account by subject.
-- Just in time (`KARTA_OIDC_CREATE_USERS`, off): better-auth's `user.create.before` hook, which only these users pass through (Karta inserts every other user itself), gives the mapped role or `KARTA_OIDC_DEFAULT_ROLE`; a default role that is an admin role is refused.
-- Groups to roles (`KARTA_OIDC_ROLE_CLAIM`, `KARTA_OIDC_ROLE_MAP`): `mapProfileToUser` reads the claim once per sign-in and keeps the result for that sign-in's hooks (in memory, by email, 2 minutes). `session.create.before` then sets the role, in a transaction with the catalog NOTIFY, unless it would demote the last active admin (logged, role kept). No mapped group: the default role, or no session. Password sign-ins don't touch roles.
+- Just in time (`KARTA_OIDC_CREATE_USERS`, off): better-auth's `user.create.before` hook, which only these users pass through (Karta inserts every other user itself), gives the mapped role or `KARTA_OIDC_DEFAULT_ROLE` (`publisher`, `editor` or `viewer`).
+- Groups to roles and teams (`KARTA_OIDC_ROLE_CLAIM` with `KARTA_OIDC_ROLE_MAP`, `KARTA_OIDC_TEAM_MAP` or both). A name in the role map or the default role that is not one of the four, or a default role of `admin`, stops the start. `mapProfileToUser` reads the claim once per sign-in and keeps the result for that sign-in's hooks (in memory, by email, 2 minutes). `session.create.before` then applies both, in a transaction with the catalog NOTIFY.
+  - Role: the first mapped group wins, unless it would demote the last active admin (logged, role kept). No mapped group: the default role, or no session.
+  - Teams: every mapped group counts. The person is added to and removed from only the teams the map names; other memberships stay. A team that doesn't exist, or one over the limit of 20, is logged and skipped.
+  - Password sign-ins touch neither.
 - A disabled user is refused before anything else. Signing out ends Karta's session, not the provider's.
 
 ## Diagram: components

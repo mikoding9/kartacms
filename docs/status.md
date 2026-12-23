@@ -29,7 +29,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Basemaps can be added, checked and set as the default.
 
 **Milestone 5: sharing, API keys and the public viewer** (D-071 to D-073)
-- A map can be made public, shared with a map key, or shared with roles; it opens in the viewer page at `/m/{slug}`, which can be embedded.
+- A map can be made public, shared with a map key, or shared with roles (since Milestone 22b; teams since 28a); it opens in the viewer page at `/m/{slug}`, which can be embedded.
 - Personal and map API keys read tiles on `/ogc` and `/pub`, and can be exchanged for tile tokens.
 
 **Milestone 6: cached mode** (D-074 to D-076)
@@ -41,7 +41,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Rebuild swaps a pointer; superseded builds are deleted after a grace period.
 
 **Milestone 8: users, roles and permissions, with row rules** (D-082 to D-086)
-- Admins invite users by link and give roles read access to layers, whole or narrowed by a row rule compiled into the tile SQL.
+- Admins invited users by link and gave roles read access to layers, whole or narrowed by a row rule compiled into the tile SQL. What a role held is held by a team since Milestone 28a.
 - Non-admin users see what they may and make their own maps. Switching a layer with row rules to cached or published fails closed.
 
 **Milestone 9: the data service and OGC API Features** (D-087 to D-090)
@@ -75,7 +75,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 **Brand** (D-114, D-139)
 - The admin panel, the map viewer and the public catalogue use the Karta brand: the tiled k logo, favicon, earth colours with Moss as the primary through a shared Tailwind theme (scales `primary-*` and `neutral-*`), and self-hosted Inter and Plus Jakarta Sans. Logo files and guidelines are in [`brand/`](brand/README.md). Map drawing tools stay blue and the feature highlight orange.
 - A dark theme (D-115, colours D-139): System, Light or Dark, chosen per browser on the Account page. The public viewer and catalogue stay light.
-- A shorter sidebar (D-141): Users and Roles are one People page, My exports and Uploads one Files page (each with tabs), Basemaps sits under Assets, Jobs is top level, and the theme is set on the Account page only.
+- A shorter sidebar (D-141): Users and Roles (Teams since Milestone 28a) are one People page, My exports and Uploads one Files page (each with tabs), Basemaps sits under Assets, Jobs is top level, and the theme is set on the Account page only.
 - Results of actions are toasts; tables and the maps grid load as skeletons; a Klee-like mosaic decorates the main area (D-142).
 - Lists are sortable, searchable, filterable and paged tables, the view kept in the URL; jobs, uploads, exports and layers page on the server, so every job is reachable (D-143).
 - A dashboard home with a guided tour (driver.js), a command palette (Ctrl+K / ⌘K), page headers with breadcrumbs and a ⋯ menu, bulk actions in tables, an audit log for admins, and live job updates with a notification bell over server-sent events; Maps moved to `/maps` (D-145).
@@ -122,7 +122,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 
 **Milestone 22d: single sign-on with OpenID Connect** (D-137)
 - With `KARTA_OIDC_ISSUER`, `KARTA_OIDC_CLIENT_ID` and `KARTA_OIDC_CLIENT_SECRET`, the sign-in page offers "Sign in with <provider>" beside the password form. Authorization code with PKCE, the ID token verified against the provider's keys.
-- Existing users are linked by an email the provider verified (or that the operator trusts). Accounts just in time are off by default; on, they get a default role that is never an admin role.
+- Existing users are linked by an email the provider verified (or that the operator trusts). Accounts just in time are off by default; on, they get a default role that is never Admin.
 - Optional groups-to-roles mapping, re-read at every sign-in through the provider; it never demotes the last active admin.
 - An integration test signs in through a stand-in provider: linking, refusals, accounts just in time and role mapping.
 
@@ -133,8 +133,8 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Search matches a substring in each searchable column with no index: on a large table the operator may add one (Karta never alters user tables). The search and place limits are per process, like the sign-in limits.
 
 **Milestone 22b: share maps with roles** (D-133)
-- A map can be shared with non-admin roles. Members see it in their maps list and open it read-only, in the panel and in the viewer with their session. Through the map they read each layer as their role allows, row rules included; an admin's share also grants the layers the role has no permission on, after a confirmation, and leaves the map to admins. A non-admin owner shares only with roles that read every layer, and grants nothing.
-- The prod smoke shares a map with the smoke role and reads its private layer through it, and not without it.
+- A map could be shared with non-admin roles, now with teams (Milestone 28a). Members see it in their maps list and open it read-only, in the panel and in the viewer with their session. Through the map they read each layer as their permissions allow, row rules included; an admin's share also grants the layers the role had no permission on, after a confirmation, and leaves the map to admins. A non-admin owner shares only where every layer can be read already, and grants nothing.
+- The prod smoke shared a map with the smoke role and read its private layer through it, and not without it.
 
 **Milestone 22a: refresh a registered table's columns** (D-132)
 - Refresh reads the table's columns, geometry type, SRID and extent again and reports what changed; a row rule, feature-id column or time attribute that uses a gone column is refused, or removed when the admin allows it (fail closed). A published layer's Rebuild refreshes first; a remote layer can't be refreshed.
@@ -145,7 +145,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - CI backs up, removes every volume and `.env`, restores, and checks that a published layer and a public map still serve.
 
 **Milestone 20: feature editing** (D-125 to D-129)
-- People with the `write` permission (admins always; a role per layer, limited by its row rule) edit the features of upload layers on the Data tab: attributes in a form, add and delete, and draw or reshape points, lines and polygons on the map.
+- People with the `write` permission (admins always; a role per layer, limited by its row rule; since Milestone 28a an Editor or Publisher in a team that has it) edit the features of upload layers on the Data tab: attributes in a form, add and delete, and draw or reshape points, lines and polygons on the map.
 - Each change is one checked SQL statement: the etag in `If-Match` refuses a stale edit, the row rule refuses new values outside it, and geometries must match the layer's type and be valid.
 - A saved edit bumps the layer revision; a cached layer's old tiles become unreachable, and a published layer is rebuilt. Every edit is logged, and admins see the Edit history on Layer detail.
 
@@ -168,6 +168,14 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - OGC API Features takes CQL2 filters (`filter`, `filter-lang`, `filter-crs`) as text or JSON: comparisons, `AND`, `OR`, `NOT`, `IS NULL`, `LIKE`, `BETWEEN`, `IN` and `S_INTERSECTS`, always within the caller's row rule.
 - The Data tab's filter chips have operators per type, "Match all" or "Match any", and the table, its count and its export use the same rule.
 - Its columns can be sorted, when the column has an index or the table is not too large.
+
+**Milestone 28a: fixed roles and teams** (D-165 to D-167)
+- A person has one of four fixed roles, which says what they may do: Admin, Publisher, Editor or Viewer. Teams, made by admins, say with which layers and maps: permissions, row rules and map shares belong to them. A person can be in up to 20 teams, or none.
+- Someone in several teams gets what any of them allows: the whole layer wins over a row rule, and row rules join with OR. Editing and exporting follow only the teams that grant them, so a row can be readable and not editable; the Data tab says so.
+- People has the tabs Users and Teams. A team's page shows its members, layers and shared maps. Permissions, Share and "View as a team" work with teams.
+- Single sign-on can set the role (`KARTA_OIDC_ROLE_MAP`) and the teams (`KARTA_OIDC_TEAM_MAP`).
+- A 0.3.0 database is carried over: every role that was not an admin role becomes a team with the same permissions, map shares and people.
+- Publisher can be chosen but acts as an Editor until Milestone 28b, which lets publishers upload and manage layers.
 
 ## Known limitations and open items
 
@@ -210,6 +218,8 @@ Each item says what is missing and where to look. None is a known security hole;
 - An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
 - `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
+- A tile token keeps the teams it was made with until it expires, about 5 minutes, so leaving a team reaches map tiles that late; the panel and `/api` follow at once. [D-166]
+- An export can be downloaded only under the access rule it was made with, so joining or leaving a team that changes which rows a person may export blocks their earlier exports of it. [D-113, D-166]
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
 - API keys work on the tile path and the tile-token exchange only, not on the rest of `/api`; a personal key cannot request an export. [`server/routes/api.ts:96`]
 - Uploaded fonts cannot be used with a vector basemap, which brings its own glyphs. [D-028; roadmap "After version 1"]
@@ -226,6 +236,9 @@ Each item says what is missing and where to look. None is a known security hole;
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. [`web/layers/RemoteSections.tsx:229, 238`]
 - Timestamp values in the row-rule builder carry no time zone (`datetime-local`). [`web/permissions/RuleBuilder.tsx:309-317`]
+- A person can be in at most 20 teams, only admins manage teams (there are no team leads), and the four roles are fixed: there are no custom roles. [D-165]
+- Until Milestone 28b a Publisher can do no more than an Editor, though the role's description in the panel already says they upload data and manage layers. [`web/access/roles.tsx`]
+- "View as" shows what one team reads, not what a person in several teams reads. [D-084, D-166]
 - Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
 - The export box map's drawing is not covered by tests (MapLibre in jsdom).
 - Files › Exports hides Download when an export can no longer be fetched, without saying why (a lost permission, or a changed access rule).
@@ -247,7 +260,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Security hardening
 
 - No Content Security Policy on the app site; MapLibre needs workers and `blob:` URLs, which a policy must allow. [`deploy/caddy/Caddyfile:36`; `docs/architecture/05-deployment.md:45`; `SECURITY.md`]
-- Single sign-on (D-137): one provider; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends (disable them in Karta to end it at once). Users who also have a password can still use it.
+- Single sign-on (D-137, D-167): one provider; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends (disable them in Karta to end it at once). Users who also have a password can still use it.
 - Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. [D-044]

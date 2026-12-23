@@ -1142,6 +1142,7 @@ Reason: an owner's later column must be reachable without deleting and registeri
 
 ## Decisions from the Milestone 22b plan
 
+<a id="d-133"></a>
 **D-133. A map can be shared with roles; an admin's share grants the map's layers, an owner's never widens access. Refines [D-071](#d-071), [D-085](#d-085) and [D-113](#d-113).**
 - **What it is:** a row per map and role in `karta.map_roles`, with `grants`: true when an admin made it. Admin roles can't be chosen, because admins read every map. Members of a role see the maps shared with it in their maps list and open them read-only, in the panel and in the viewer at `/m/<slug>` with their session.
 - **Through the map (`?map=`, D-071), for a role it is shared with:** a layer the role has a permission on reads as that permission, so row rules still apply (the reader is a signed-in role, not anonymous). A layer the role has no permission on reads whole when an admin made the share, and not at all when the owner did. A rule that doesn't fit, or a rule on a layer that isn't live, still denies (D-086).
@@ -1527,7 +1528,7 @@ Reason: people expect to click a header. Reading a whole table to find its first
 
 <a id="d-165"></a>
 **D-165. Four fixed roles say what a person may do; teams, made by admins, say with which layers and maps. Partly supersedes [D-032](#d-032), [D-083](#d-083) and [D-133](#d-133).**
-- **Roles, in code:** Admin, Publisher, Editor, Viewer; one per person. A role is a set of abilities, and every check asks for an ability, never for a role's name, so custom roles stay possible. Viewers read and export what their teams allow, and keep their own private maps and personal keys. Editors also edit features. Publishers also upload and manage layers ([D-168](#d-168)). Admins do everything, everywhere, and need no team.
+- **Roles, in code:** Admin, Publisher, Editor, Viewer; one per person. A role is a set of abilities, and every check asks for an ability, never for a role's name, so custom roles stay possible. Viewers read and export what their teams allow, and keep their own private maps and personal keys. Editors also edit features. Publishers also upload and manage layers (Milestone 28b). Admins do everything, everywhere, and need no team.
 - **Teams:** a name and a description, any number of them, and a person can be in none or in up to 20. Permissions on layers and map shares belong to teams. Only admins create teams and change their members; there are no team leads.
 - **Both are needed:** a Viewer in a team with `write` doesn't edit, and an Editor in no team edits nothing.
 - **Deleting a team** is allowed while it has members, and takes its permissions and shares with it, never a layer or a map.

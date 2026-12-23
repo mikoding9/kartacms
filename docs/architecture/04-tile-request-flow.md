@@ -4,7 +4,7 @@ Every tile request starts the same way (D-044):
 
 1. The client asks for a tile in OGC order: `.../tiles/WebMercatorQuad/{tileMatrix}/{tileRow}/{tileCol}`, which is z/y/x. TileJSON's `tiles` template points at this same endpoint, written `{z}/{y}/{x}`. There is no second z/x/y endpoint.
 2. `karta-app` identifies the caller with no database round trip:
-   - **Tile token**: a short-lived signed token (about 5 minutes) carrying subject, role, scope (a map id or layer ids) and expiry. It is verified by signature and expiry only. First-party clients get one from the exchange endpoint under `/api` and refresh it before it expires.
+   - **Tile token**: a short-lived signed token (about 5 minutes) carrying subject, team ids, an admin flag, scope (a map id or layer ids) and expiry. It is verified by signature and expiry only. First-party clients get one from the exchange endpoint under `/api` and refresh it before it expires.
    - **API key**: accepted directly for third-party clients such as QGIS, and resolved through an in-memory cache of key hash → grants (TTL about 60 s, invalidated by NOTIFY on revoke).
    - **Nothing**: allowed for public layers and maps.
    - Admin sessions are never accepted here.
@@ -17,9 +17,9 @@ Revocation is bounded: a revoked key or changed permission takes effect within t
 
 - An assembled map style (`/pub/maps/{slug}/style.json`) adds `map=<slug>` to every tile URL. Its tiles are then read through the map.
 - **A public map** needs no credential. Its private layers become readable through it, and only through it: a tile request without `?map=` still gets 404.
-- **A private map** is read with a map token, a map key, an admin token, or an active admin's personal key. Its owner reads it too (D-085), with a token or personal key, but then its layers are read through the owner's role, row rules included: an owner's map is not sharing.
-- **A private map shared with a role** (D-133) is read by that role's members, with a token or personal key. Through the map, a layer the role has a permission on reads as that permission, row rule included; a layer it has none on reads whole when an admin made the share, and not at all when the owner did. The shares come from the cached map (role id → grants), so the check needs no lookup (D-044).
-- **The viewer** (`/m/{slug}`) exchanges a key from the link's fragment for a map token at `POST /api/tile-tokens`. Without a key, when the map isn't public, it exchanges the signed-in user's session instead, for a map shared with their role (D-133). The token's expiry is the earlier of the token lifetime and the key's expiry.
+- **A private map** is read with a map token, a map key, an admin token, or an active admin's personal key. Its owner reads it too (D-085), with a token or personal key, but then its layers are read through the owner's teams, row rules included: an owner's map is not sharing.
+- **A private map shared with a team** (D-133) is read by that team's members, with a token or personal key. Through the map, a layer the team has a permission on reads as that permission, row rule included; a layer it has none on reads whole when an admin made the share, and not at all when the owner did. What the person's other teams allow is joined to it (D-166). The shares come from the cached map (team id → grants), so the check needs no lookup (D-044).
+- **The viewer** (`/m/{slug}`) exchanges a key from the link's fragment for a map token at `POST /api/tile-tokens`. Without a key, when the map isn't public, it exchanges the signed-in user's session instead, for a map shared with one of their teams (D-133). The token's expiry is the earlier of the token lifetime and the key's expiry.
 
 ## Endpoints and responses on `/ogc`
 
@@ -39,16 +39,16 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
   - Two different credentials in one request are refused.
   - TileJSON and styles repeat `?map=`, `?token=` and `?api_key=` from their own URL in their tile URLs. A header credential is never written into a document.
   - Any signed-in user gets a token from `POST /api/tile-tokens` (body optionally `{"layers": [ids]}` to narrow it). An API key gets one there too, without a session.
-  - An admin can ask for `{"asRole": <role id>, "layers": [one id]}`: a token that reads that layer as a non-admin role, for the "View as" preview (D-084).
+  - An admin can ask for `{"asTeam": <team id>, "layers": [one id]}`: a token that reads that layer as someone in only that team, for the "View as a team" preview (D-084).
 - **`?map=<slug>`** (D-071) is read on `/ogc/collections/{slug}` and every route under it (tiles, tileset metadata, styles), and on `/pub/layers/{slug}/style.json`. One helper, `mapFromQuery`, resolves it for all of them. It is not applied to the `/ogc/collections` list.
 - **Who reads what**, all in `layerAccess` (`src/tiles/access.ts`), which answers no, the whole layer, or the rows a rule allows:
   1. A public layer: anyone, whole.
   2. Through `?map=`, when the map holds the layer: anyone if the map is public; else a token or map key for that map. Whole: sharing a map shares its layers (D-071).
-  3. A token without a map: an admin role reads every layer whole; another role reads the layers it has a read permission on, whole or by its row rule (D-083). Either way within the token's layer list.
+  3. A token without a map: an admin's reads every layer whole; any other reads the union of what its teams allow (D-083, D-166). A team gives the whole layer or the rows of its rule; the whole layer wins, and rules join with OR. Either way within the token's layer list.
   4. A map token or map key, without `?map=` or through another map: the layers of its own map. QGIS reads them this way.
-  5. A personal key, while its user is active: as the user's role, as in 3.
+  5. A personal key, while its user is active: as the user, as in 3, with their role and teams from the catalog cache.
   6. Nothing else.
-  - A row rule on a layer that is not live, or one that no longer fits the layer's attributes, reads nothing (fail closed, D-086).
+  - A row rule on a layer that is not live, or one that no longer fits the layer's attributes, gives nothing from that team (fail closed, D-086); other teams still count.
   - Permissions and their parsed rules come from the catalog cache, so this adds no database round trip (D-044).
 - **The collections list** shows the layers the caller can read by these rules, except through a map.
 - **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204.
@@ -58,7 +58,7 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
 
 ## Features on `/ogc` (D-087 to D-089)
 
-OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Queryables, Queryables as Query Parameters and Filter, with CQL2) sits beside the tiles, over the read-only data service (`src/data/`). The admin panel's data table reads the same service through `/api/layers/:id/items`, with the same filters, a rule in the row-rule language, and sorting (D-163, D-164).
+OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Queryables, Queryables as Query Parameters and Filter, with CQL2) sits beside the tiles, over the data service (`src/data/`). The admin panel's data table reads the same service through `/api/layers/:id/items`, with the same filters, a rule in the row-rule language, and sorting (D-163, D-164).
 
 | Path | What |
 |---|---|
@@ -77,7 +77,7 @@ OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Query
 
 ## Mode 1: live from PostGIS
 
-1. The tile engine builds one SQL query: tile envelope transformed into the table's coordinate system, zoom rules, the role's row filter.
+1. The tile engine builds one SQL query: tile envelope transformed into the table's coordinate system, zoom rules, the caller's row filter.
    - A row rule (D-084) is compiled into the same statement (`src/permissions/compile.ts`): attribute names quoted as identifiers, values bound as parameters with a fixed cast per type family, a polygon transformed once into the table's SRID. A tile narrowed by a rule is never stored in the tile cache and is `private, no-cache`.
    - The bounding-box filter runs in the table's own SRID, so its GiST index is used. For other SRIDs the envelope is densified before it is transformed; at zoom 0 there is no filter.
    - Geometries are clipped to the buffered tile in the source SRID before the transform to Web Mercator, so data reaching the poles does not break the transform.
@@ -124,13 +124,13 @@ Requirements for signed URLs:
 
 - Sign for the public storage hostname, not the internal one.
 - The bucket's CORS rules must allow the `Range` request header and expose `Content-Range` and `ETag`.
-- A signed URL grants the whole file, so a published layer has layer-level permission only. Switching a layer that has row rules to published removes the rules, after an explicit confirmation, and fails closed: each affected role loses access unless the admin grants it whole-layer read (D-043, D-055).
+- A signed URL grants the whole file, so a published layer has layer-level permission only. Switching a layer that has row rules to published removes the rules, after an explicit confirmation, and fails closed: each affected team loses access unless the admin grants it whole-layer read (D-043, D-055).
 
 ## Remote layer, with proxying switched on
 
 The proxy is served on `/pub`, at `/pub/layers/{slug}/tiles/{z}/{x}/{y}` (D-092).
 
-1. Access is checked as for other tiles, from the catalog cache: tile token, API key, `?map=`, the layer's visibility and role permissions. Row rules do not apply to remote layers (D-096).
+1. Access is checked as for other tiles, from the catalog cache: tile token, API key, `?map=`, the layer's visibility and team permissions. Row rules do not apply to remote layers (D-096).
 2. kartaCMS builds the upstream request itself from the stored template and the tile coordinates (for WMS, the bounding box in EPSG:3857). It then applies the admin's query and header rules, filling in the decrypted secret where a rule says `{secret}` (D-093). Nothing else from the client reaches the remote server.
 3. The request goes through the outbound guard: internal addresses are refused unless the operator allows them (D-094), every redirect is checked, a request with a secret never follows one to another server, and there are timeouts, a size cap and a limit on requests per remote host.
 4. The remote server answers. kartaCMS checks the content type and size, and passes the tile on with the remote ETag and caching time (at most a day, `private` for a private layer). A remote PMTiles file is read by range on the server and served as tiles.
@@ -145,7 +145,7 @@ flowchart TD
   client["Map client"]
   entry["karta-app: auth and tile routes<br/>token checked by signature and expiry,<br/>key, ?map= and layer config from the catalog cache"]
   client -->|"z/y/x + tile token, API key or nothing"| entry
-  entry -->|"mode 1: live"| live["Tile engine builds one SQL query<br/>with the role's row filter"]
+  entry -->|"mode 1: live"| live["Tile engine builds one SQL query<br/>with the caller's row filter"]
   live --> mvt1["PostGIS runs ST_AsMVT"]
   mvt1 --> out["Client gets the tile with an ETag"]
   entry -->|"mode 2: cached"| lookup["Tile engine looks up layer, z/y/x,<br/>current revision in the same statement"]
