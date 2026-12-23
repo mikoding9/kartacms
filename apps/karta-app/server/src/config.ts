@@ -272,7 +272,8 @@ const EnvSchema = z
       .regex(/^[^\s/:]+:\d{1,5}$/, 'must look like "host:port", e.g. "localhost:7077"')
       .optional(),
     HATCHET_CLIENT_TLS_STRATEGY: z.enum(["tls", "mtls", "none"]).default("tls"),
-    HATCHET_CLIENT_API_URL: httpUrl.optional(),
+    // Hatchet's REST API (cancelling runs); the worker reads the same name.
+    HATCHET_CLIENT_SERVER_URL: httpUrl.optional(),
     // 2 GiB by default (D-060).
     KARTA_UPLOAD_MAX_BYTES: z.coerce
       .number()
@@ -523,7 +524,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
             token: e.HATCHET_CLIENT_TOKEN,
             hostPort: e.HATCHET_CLIENT_HOST_PORT,
             tlsStrategy: e.HATCHET_CLIENT_TLS_STRATEGY,
-            apiUrl: e.HATCHET_CLIENT_API_URL,
+            apiUrl: e.HATCHET_CLIENT_SERVER_URL,
           }
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,

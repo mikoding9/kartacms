@@ -17,6 +17,7 @@ import { createDataService } from "./data/service.js";
 import { createFeatureEditService } from "./data/write.js";
 import { createDb } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
+import { waitForDatabase } from "./db/wait.js";
 import { createExportService } from "./exports/service.js";
 import { createGeocoder } from "./geocode/geocoder.js";
 import { createHatchetQueue } from "./jobs/hatchet.js";
@@ -48,6 +49,11 @@ const log = (message: string) => console.log(`[karta-app] ${message}`);
 
 async function main(): Promise<void> {
   const config = loadConfig();
+
+  // Any Compose combination may start karta-app before its database (D-144).
+  await waitForDatabase(config.migrateOnStart ? config.migrationDatabaseUrl : config.databaseUrl, {
+    log,
+  });
 
   if (config.migrateOnStart) {
     await setupDatabase({
