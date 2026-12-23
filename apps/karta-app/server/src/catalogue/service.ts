@@ -51,6 +51,8 @@ export interface CatalogueResult {
   total: number;
   items: CatalogueItem[];
   keywords: { keyword: string; count: number }[];
+  /** Every listed map and layer, before any filter: for the page's heading. */
+  counts: { maps: number; layers: number };
 }
 
 /** What `/explore/layers/:slug` and its API need of one public layer. */
@@ -164,6 +166,7 @@ export function createCatalogueService(db: Db): CatalogueService {
         total: number;
         items: Record<string, unknown>[];
         keywords: { keyword: string; count: number }[];
+        counts: { maps: number; layers: number };
       }>(sql`
         with items as (
           select 'map'::text as type, m.slug, m.title, m.description, m.keywords,
@@ -197,6 +200,10 @@ export function createCatalogueService(db: Db): CatalogueService {
         )
         select
           (select count(*)::int from matched) as total,
+          (select json_build_object(
+             'maps', count(*) filter (where type = 'map'),
+             'layers', count(*) filter (where type = 'layer'))
+           from items) as counts,
           coalesce((select json_agg(p order by p.ord) from page p), '[]'::json) as items,
           coalesce((
             select json_agg(t order by t.count desc, lower(t.keyword))
@@ -235,7 +242,12 @@ export function createCatalogueService(db: Db): CatalogueService {
             : {}),
         };
       });
-      return { total: row?.total ?? 0, items, keywords: row?.keywords ?? [] };
+      return {
+        total: row?.total ?? 0,
+        items,
+        keywords: row?.keywords ?? [],
+        counts: row?.counts ?? { maps: 0, layers: 0 },
+      };
     },
 
     async layer(slug) {

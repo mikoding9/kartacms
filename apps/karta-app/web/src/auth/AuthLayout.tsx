@@ -9,7 +9,7 @@ import { LuArrowRight } from "react-icons/lu";
 import { usePublicCatalogue } from "../api/health.ts";
 import { Logo } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
-import { AuthArt } from "./AuthArt.tsx";
+import { PARNASSUM_GROUND, Parnassum } from "../brand/Parnassum.tsx";
 
 export function AuthLayout({
   title,
@@ -34,8 +34,11 @@ export function AuthLayout({
 
   return (
     <main className="flex min-h-screen flex-col bg-neutral-50 md:flex-row">
-      <section className="relative h-44 shrink-0 overflow-hidden bg-[#3a2a1e] md:h-auto md:w-[58%]">
-        <AuthArt />
+      <section
+        className="relative h-44 shrink-0 overflow-hidden md:h-auto md:w-[58%]"
+        style={{ background: PARNASSUM_GROUND }}
+      >
+        <Parnassum testId="auth-art" />
         <div className="absolute inset-x-0 bottom-0 hidden bg-gradient-to-t from-black/55 to-transparent p-10 pt-28 text-white md:block">
           <p className="font-heading text-3xl font-semibold">Publish your spatial data.</p>
           <p className="mt-1 text-sm text-white/80">
