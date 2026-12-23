@@ -27,6 +27,8 @@ Two clients, both configured from the same storage settings: endpoint, bucket, p
 
 Built on the Hatchet Python SDK. It pulls queued and scheduled tasks, validates payloads against the shared JSON Schema, handles retries and cancellation, and writes status, progress and results to the `jobs` table for every task.
 
+At start it waits up to two minutes each for PostgreSQL and for Hatchet's gRPC and REST addresses (`startup.py`, D-144), so a Compose combination may start it before them. A refused password or a missing database stops it at once.
+
 The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). That role has:
 
 - read/write on `jobs`, `builds`, `exports` and `tile_cache`;
@@ -208,7 +210,7 @@ flowchart TB
   ```
 
 - The fixtures in `tests/fixtures` are a few KB each; `tests/fixtures/make_fixtures.sh` rebuilds them.
-- The build tests (`test_build_integration.py`) use the same flags and need tippecanoe; they make their own schema and table, grant them to `karta_worker` as a database owner would, and drop them again. The cleanup tests (`test_cleanup_integration.py`) need only PostgreSQL and storage (`KARTA_TEST_ADMIN_DATABASE_URL`, `KARTA_TEST_STORAGE=true`), so they also run on the host.
+- The build tests (`test_build_integration.py`) use the same flags and need tippecanoe; they make their own schema and table, grant them to `karta_worker` as a database owner would, and drop them again. The cleanup tests (`test_cleanup_integration.py`) need only PostgreSQL and storage (`KARTA_TEST_ADMIN_DATABASE_URL`, `KARTA_TEST_STORAGE=true`), so they also run on the host, with `.env` and `.env.dev` sourced.
 - The sprite and glyph integration tests (`test_assets_integration.py`) use the same flag and need spreet and build_pbf_glyphs. Their fixtures are two small SVG icons and three tiny TrueType fonts written by `tests/fixtures/make_test_fonts.py`: "Karta Test Regular", one named "Noto Sans Regular" for the clash, and a corrupt one.
 
 ## Schedules (D-112)

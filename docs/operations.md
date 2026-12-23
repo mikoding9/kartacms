@@ -1,6 +1,6 @@
 # Operations: backup, restore and upgrade
 
-This page is for whoever runs kartaCMS with the Compose file (the `prod` profile, [deployment option A](architecture/05-deployment.md#option-a-one-machine-docker-compose-production)). Run every command from the directory that holds `compose.yaml` and `.env`. Decisions D-130 and D-131 explain the reasoning.
+This page is for whoever runs kartaCMS with Compose ([deployment option A](architecture/05-deployment.md#option-a-one-machine-docker-compose-production), `compose.yaml`, or a [split setup](architecture/05-deployment.md#option-a-split-services-elsewhere)). Run every command from the directory that holds the Compose files and `.env`; `COMPOSE_FILE` in `.env` says which services run there. The scripts back up and restore the bundled PostgreSQL, and storage wherever it is; a PostgreSQL someone else runs is backed up with their tools (below). Decisions D-130 and D-131 explain the reasoning.
 
 ## What holds state
 
@@ -42,7 +42,7 @@ Schedule it with cron or a systemd timer, for example nightly:
 15 2 * * * cd /srv/kartacms && scripts/backup.sh --out /mnt/backups >>/var/log/karta-backup.log 2>&1
 ```
 
-**Storage outside Compose:** with an external S3-compatible store, the script copies from `KARTA_STORAGE_ENDPOINT`. Set `KARTA_BACKUP_STORAGE_ENDPOINT` if that address only works from the host. A database outside Compose is not covered by the scripts: use `pg_dump -Fc --exclude-table-data=karta.tile_cache` and `pg_restore` against it yourself, in the same order.
+**Storage outside Compose:** with an external S3-compatible store, the script copies from `KARTA_STORAGE_ENDPOINT`. Set `KARTA_BACKUP_STORAGE_ENDPOINT` if that address only works from the host. **A database outside Compose** (a provider's, or `compose.utils.yaml` on another machine) is not covered by the scripts, which stop and say so: use the provider's backups, or `pg_dump -Fc --exclude-table-data=karta.tile_cache` and `pg_restore` against it yourself, then copy storage, in the same order.
 
 **Point-in-time recovery:** a nightly dump loses up to a day. For a large or busy deployment, use PostgreSQL's [continuous archiving](https://www.postgresql.org/docs/current/continuous-archiving.html) (WAL archiving) as well, and keep copying storage; kartaCMS does not script it.
 
@@ -52,7 +52,7 @@ On a fresh machine, or to roll back on the same one:
 
 1. Get kartaCMS's files at the version the backup was made with (`git checkout vX.Y.Z`, or the release's `compose.yaml` and `deploy/`), and the same image tags.
 2. Put `.env` in place, or leave it out and let the restore take the one in the backup.
-3. Stop kartaCMS, if it runs: `docker compose --profile prod stop karta-app karta-worker caddy`.
+3. Stop kartaCMS, if it runs: `docker compose stop karta-app karta-worker caddy`.
 4. Restore:
 
    ```sh
@@ -64,8 +64,8 @@ On a fresh machine, or to roll back on the same one:
    - **replaces** the `karta` database with the dump. A `--karta-only` backup replaces only the two schemas, and leaves your own tables as they are;
    - marks jobs that were queued or running at backup time as failed ("Interrupted by a restore. Retry it."), since Hatchet starts without them. Retry them on the Jobs page;
    - copies the files into the storage prefix;
-   - starts Hatchet and writes a new `HATCHET_CLIENT_TOKEN` to `.env`.
-5. Start kartaCMS: `docker compose --profile prod up -d`. The worker grants itself what it needs again and re-creates its schedules. Start it from a shell that has not exported `.env`: Compose takes a variable from the shell before `.env`, and would hand out the old token.
+   - starts Hatchet and writes a new `HATCHET_CLIENT_TOKEN` to `.env` (with Hatchet elsewhere, it keeps the token in `.env`).
+5. Start kartaCMS: `docker compose up -d`. The worker grants itself what it needs again and re-creates its schedules. Start it from a shell that has not exported `.env`: Compose takes a variable from the shell before `.env`, and would hand out the old token.
 
 The restore refuses:
 
@@ -90,17 +90,17 @@ From 0.1.0 there is no upgrade: 0.2.0 rewrote the migrations (D-138), so it star
 5. Pull and start the published images:
 
    ```sh
-   docker compose --profile prod pull postgres karta-app karta-worker
-   docker compose --profile prod up -d --no-build
+   docker compose pull
+   docker compose up -d --no-build
    ```
 
    Or, when you build them yourself, build and start:
 
    ```sh
-   docker compose --profile prod up -d --build
+   docker compose up -d --build
    ```
 
    `karta-app` applies the database migrations at start, under a lock, before it serves. Watch it with `docker compose logs -f karta-app`.
 6. Check: `curl -s https://<app>/api/health` reports the new version, and the panel's Jobs page shows the worker picking up work. `scripts/prod-smoke.sh <app-url> <storage-url>` checks the whole stack; it creates and deletes its own test data.
 
-**A new PostgreSQL major version** (the changelog says so when `KARTA_POSTGRES_IMAGE` moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose --profile prod down`, then `docker volume rm <project>_postgres-data`), set the new tags, and restore.
+**A new PostgreSQL major version** (the changelog says so when `KARTA_POSTGRES_IMAGE` moves to one) can't start on the old data volume. Upgrade by back-up and restore instead: back up with the old version, stop everything, remove the `postgres-data` volume (`docker compose down`, then `docker volume rm <project>_postgres-data`), set the new tags, and restore.

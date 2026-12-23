@@ -6,7 +6,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **Deployment presets** (D-144): Compose building blocks in `deploy/compose/`, combined into presets at the root with `COMPOSE_FILE` in `.env`: `compose.yaml` (everything on one machine, as the old `prod` profile), `compose.dev.yaml` (development), `compose.full.yaml` (karta-app, the worker and Caddy against PostgreSQL, S3 and Hatchet from a provider or other machines), `compose.utils.yaml` (PostgreSQL and RustFS), `compose.hatchet.yaml` and `compose.worker.yaml`. Every connection comes from `.env`, and karta-app and the worker wait up to two minutes for their services at start. `scripts/db-setup.sh` prepares a managed PostgreSQL; `scripts/storage-setup.sh` creates a bucket and its CORS rules on any S3.
+
 ### Changed
+
+- **Compose profiles are gone** (D-144). Set `COMPOSE_FILE=compose.dev.yaml` (development) or `COMPOSE_FILE=compose.yaml` (production) in `.env` instead of `COMPOSE_PROFILES`. `.env` now holds what the containers see: move `KARTA_DATABASE_URL`, `KARTA_MIGRATION_DATABASE_URL`, `KARTA_STORAGE_ENDPOINT`, `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_TLS_STRATEGY` and `KARTA_TEST_ADMIN_DATABASE_URL` with host addresses into `.env.dev` (see `.env.dev.example`), which only the dev servers and tests on the host read. karta-app reads Hatchet's REST address from `HATCHET_CLIENT_SERVER_URL`, as the worker does, instead of `HATCHET_CLIENT_API_URL`.
 
 - **New brand** (D-139): a tiled lowercase k in earth colours replaces the blue and orange K. Moss is the primary colour, headings are in Plus Jakarta Sans, links in running text are underlined, and the dark theme has a warm palette. Map drawing tools stay blue and the feature highlight orange.
 

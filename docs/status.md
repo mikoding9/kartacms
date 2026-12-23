@@ -103,6 +103,12 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 **Before 0.2.0: migrations folded** (D-138)
 - Each object is created once, in its final form, in the migration that introduced it: 23 migrations instead of 32, building the same schema (checked once against the old chain). A 0.1.0 database is not upgraded.
 
+**Milestone 23: deployment presets** (D-144)
+- Compose is building blocks in `deploy/compose/` (postgres, storage, hatchet, worker, app, caddy, dev) combined into presets at the root: `compose.yaml` (one machine), `compose.dev.yaml`, `compose.full.yaml` (Karta against services elsewhere), `compose.utils.yaml`, `compose.hatchet.yaml` and `compose.worker.yaml`, chosen with `COMPOSE_FILE`. Profiles are gone.
+- Every connection comes from the environment, defaulting to the bundled service; karta-app and the worker wait up to two minutes for their services at start. Caddy serves the storage site only for the bundled RustFS.
+- `scripts/db-setup.sh` prepares a PostgreSQL someone else runs (the bundled image runs the same `setup.sql`); `scripts/storage-setup.sh` creates a bucket and its CORS rules on any S3. `.env` is what the containers see; the host's dev servers and tests also read `.env.dev`.
+- CI checks every preset and runs the smoke test against a split stack: services in one Compose project, Karta in another, joined only by addresses.
+
 **Milestone 22d: single sign-on with OpenID Connect** (D-137)
 - With `KARTA_OIDC_ISSUER`, `KARTA_OIDC_CLIENT_ID` and `KARTA_OIDC_CLIENT_SECRET`, the sign-in page offers "Sign in with <provider>" beside the password form. Authorization code with PKCE, the ID token verified against the provider's keys.
 - Existing users are linked by an email the provider verified (or that the operator trusts). Accounts just in time are off by default; on, they get a default role that is never an admin role.
@@ -196,7 +202,9 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Operations and deployment
 
-- The Compose setup gives the app and worker RustFS's root credentials; a key limited to the bucket prefix would be safer. [`compose.yaml:92-93` with `.env.example:136`]
+- The Compose setup gives the app and worker RustFS's root credentials; a key limited to the bucket prefix would be safer. [`deploy/compose/storage.yaml` and `deploy/compose/app.yaml` with `.env.example`]
+- Backup and restore script only the bundled PostgreSQL; a PostgreSQL someone else runs is backed up with their tools (D-144). [`scripts/backup-lib.sh`]
+- The bundled PostgreSQL, Hatchet Lite and RustFS speak no TLS: reaching them from another machine is for a private network only (D-144).
 - Proxy secrets need `KARTA_SECRETS_KEY`, which is commented out in `.env.example`; without it a proxied remote layer with a secret cannot be saved. [`.env.example:65`]
 - Published images (GHCR, from 0.1.0) are not signed, and carry no SBOM: only BuildKit's default provenance. [`.github/workflows/release.yml`]
 - Database passwords in `.env` take effect only when the Postgres volume is first created; changing one later needs `ALTER ROLE` as well as `.env` ([`docs/operations.md`](operations.md#restore)).
