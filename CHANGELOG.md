@@ -8,10 +8,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Upgrading from 0.3.0
 
-**Back up the database first** ([`docs/operations.md`](docs/operations.md#back-up)): migration `0028` turns roles into teams when `karta-app` starts, and can't be undone.
+**Back up the database first** ([`docs/operations.md`](docs/operations.md#back-up)): migrations `0028` and `0029` turn roles into teams when `karta-app` starts, and can't be undone.
 
 - People with an admin role get the Admin role. Every other role becomes a team with the same permissions, row rules, map shares and people; those people become Editors if the role could edit a layer, else Viewers.
 - With single sign-on, change `.env` before the start: `KARTA_OIDC_ROLE_MAP` must name only `admin`, `publisher`, `editor` or `viewer`, and `KARTA_OIDC_DEFAULT_ROLE` only `publisher`, `editor` or `viewer`, or `karta-app` does not start. To put people in teams, use the new `KARTA_OIDC_TEAM_MAP`.
+- If `KARTA_OIDC_ROLE_MAP` named roles of your own, set `KARTA_OIDC_TEAM_MAP` for the teams they became. Without it, people stay in those teams when they leave the provider's group, so leaving a group no longer removes their access.
+- Teams whose names differ only by case are renamed: the oldest keeps its name, the others become "name (2)" and so on. Check the names in `KARTA_OIDC_TEAM_MAP` against them.
+- Maps an admin shared keep giving the same layers. An export or write permission without a read, which never did anything, is removed.
 - Scripts that use `/api/roles` must use `/api/teams` (see Changed).
 
 ### Added

@@ -189,9 +189,9 @@ const PermissionBody = z.strictObject({
   rowFilter: z
     .unknown()
     .refine((v) => v !== undefined, "rowFilter is required; null for the whole layer."),
-  // The export permission beside read (D-099); absent leaves it as it is.
+  // The export permission beside read (D-099); absent leaves it as it is, and false for a new read.
   export: z.boolean().optional(),
-  // The write permission beside read (D-125); absent leaves it as it is.
+  // The write permission beside read (D-125); absent leaves it as it is, and false for a new read.
   write: z.boolean().optional(),
 });
 

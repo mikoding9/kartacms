@@ -41,7 +41,8 @@ export function teamRoutes(teams: TeamService): Hono<AuthEnv> {
   });
 
   routes.delete("/teams/:id", async (c) => {
-    await teams.remove(c.req.param("id"));
+    const { members } = await teams.remove(c.req.param("id"));
+    c.set("audit", { details: members.length > 0 ? { members } : undefined });
     return c.body(null, 204);
   });
 
@@ -129,7 +130,7 @@ const TeamDetailSchema = named(
           title: z.string(),
           grants: z.boolean().meta({
             description:
-              "An admin shared it: the team reads the map's layers it has no permission on.",
+              "An admin shared it: the team reads whole the layers it had no permission on then, or when an admin added them.",
           }),
         }),
       )

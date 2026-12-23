@@ -22,7 +22,7 @@ export async function lockUser(tx: Tx, id: string) {
     .orderBy(asc(u.id))
     .for("update", { of: u });
   const [target] = await tx
-    .select({ id: u.id, email: u.email, role: u.role, status: u.status })
+    .select({ id: u.id, name: u.name, email: u.email, role: u.role, status: u.status })
     .from(u)
     .where(eq(u.id, id))
     .for("update", { of: u });

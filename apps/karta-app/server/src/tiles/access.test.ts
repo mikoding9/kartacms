@@ -236,13 +236,13 @@ describe("layerAccess (D-083 to D-086)", () => {
   });
 
   describe("through a map shared with the team (D-133)", () => {
-    const team = (grants: boolean) => ({
+    const team = (granted: CachedLayer[]): CachedMap => ({
       ...mapOf("map-team", "private", [LIVE, UNGRANTED, BROKEN, CACHED]),
       ownerId: "u-other",
-      teams: new Map([[READERS, grants]]),
+      teams: new Map([[READERS, new Set(granted.map((l) => l.id))]]),
     });
-    const ADMIN_SHARE = team(true);
-    const OWNER_SHARE = team(false);
+    const ADMIN_SHARE = team([UNGRANTED, BROKEN, CACHED]);
+    const OWNER_SHARE = team([]);
 
     it("lets members of the team open the map, by token or personal key, and no one else", () => {
       expect(canReadMap(viewerToken(), ADMIN_SHARE)).toBe(true);
@@ -271,6 +271,12 @@ describe("layerAccess (D-083 to D-086)", () => {
       expect(access(token({ teams: ["team-other"] }), UNGRANTED, ADMIN_SHARE)).toEqual({
         read: false,
       });
+    });
+
+    it("grants only the layers the share was made for (D-168)", () => {
+      // The team lost its permission on this one after the share: nothing opens.
+      expect(access(viewerToken(), UNGRANTED, team([BROKEN]))).toEqual({ read: false });
+      expect(access(viewerKey(), UNGRANTED, team([BROKEN]))).toEqual({ read: false });
     });
 
     it("still fails closed for a rule that doesn't fit or a layer that isn't live (D-086)", () => {

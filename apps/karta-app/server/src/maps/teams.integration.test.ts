@@ -9,14 +9,15 @@ import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
 import { createJobService } from "../jobs/service.js";
-import { createLayerRegistry, type Layer } from "../registry/layers.js";
+import { createPermissionService, type PermissionService } from "../permissions/service.js";
+import { createLayerRegistry, type Layer, type LayerRegistry } from "../registry/layers.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { addPerson, addTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { layerAccess } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
 import { teamUnreadableLayers } from "./readable.js";
-import { createMapService, type MapActor, type MapService } from "./service.js";
+import { createMapService, type MapActor, type MapJson, type MapService } from "./service.js";
 
 const USER_TABLES = `
   create schema town;
@@ -207,7 +208,7 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
 
     const cached = await eventually(
       async () => (await cache.current()).mapsById.get(map.id),
-      (m) => m?.teams.get(planning) === true,
+      (m) => m?.teams.get(planning)?.has(pipes.id) === true,
     );
     if (!cached) throw new Error("not cached");
     const snapshot = await cache.current();
@@ -292,7 +293,7 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
     await maps.shareWithTeam(utilities.id, planning, { grantLayers: true }, teamUnreadable);
     const cached = await eventually(
       async () => (await cache.current()).mapsById.get(utilities.id),
-      (m) => m?.teams.get(planning) === true,
+      (m) => m?.teams.get(planning)?.has(pipes.id) === true,
     );
     if (!cached) throw new Error("not cached");
     const snapshot = await cache.current();
@@ -303,5 +304,168 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
         ).toEqual({ read: true, rowFilter: null });
       }
     }
+  });
+
+  describe("what an admin's share grants (D-168)", () => {
+    const BIG = { attr: "kind", op: "eq", value: "big" };
+    const document = (map: MapJson, layers: Layer[]) => ({
+      revision: map.revision,
+      slug: map.slug,
+      title: map.title,
+      description: null,
+      basemapId: null,
+      noBasemap: true,
+      view: null,
+      layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
+    });
+    const save = async (mapId: string, layers: Layer[]) =>
+      maps.replace(mapId, document(await maps.get(mapId), layers));
+    const granted = async (mapId: string, teamId: string): Promise<string[]> =>
+      (
+        await testDb.query(
+          "superuser",
+          "select granted_layer_ids as ids from karta.map_teams where map_id = $1 and team_id = $2",
+          [mapId, teamId],
+        )
+      ).rows[0]?.ids;
+    const through = async (mapId: string, layer: Layer, teamId: string) => {
+      const snapshot = await loadCatalog(db, () => {});
+      const cached = snapshot.layersById.get(layer.id);
+      if (!cached) throw new Error("no layer");
+      return layerAccess(tokenFor(teamId), cached, snapshot.mapsById.get(mapId), snapshot);
+    };
+    /** A map with parks and pipes, shared by an admin with a new team. */
+    const shareWith = async (name: string, rule?: unknown) => {
+      const team = await addTeam(testDb, name);
+      if (rule !== undefined) await permissions.put(parks.id, team.id, rule);
+      const map = await maps.create({ title: name, layerIds: [parks.id, pipes.id] }, null);
+      await maps.shareWithTeam(map.id, team.id, { grantLayers: true }, freshUnreadable);
+      return { team: team.id, map: map.id };
+    };
+    let permissions: PermissionService;
+    let registry: LayerRegistry;
+    let freshUnreadable: ReturnType<typeof teamUnreadableLayers>;
+    beforeAll(() => {
+      permissions = createPermissionService(db);
+      registry = createLayerRegistry(db, {
+        dataSchema: "karta_data",
+        jobs: createJobService(db, fakeQueue()),
+      });
+      freshUnreadable = teamUnreadableLayers({ current: () => loadCatalog(db, () => {}) });
+    });
+
+    it("never opens a layer when the team's permission on it goes", async () => {
+      const { team, map } = await shareWith("Loses it", BIG);
+      expect(await granted(map, team)).toEqual([pipes.id]);
+      expect(await through(map, parks, team)).toEqual({ read: true, rowFilter: BIG });
+
+      await permissions.remove(parks.id, team);
+      expect(await through(map, parks, team)).toEqual({ read: false });
+      expect(await through(map, pipes, team)).toEqual({ read: true, rowFilter: null });
+
+      // An admin shares it again, and is asked again.
+      expect(await refused(maps.shareWithTeam(map, team, {}, freshUnreadable))).toMatchObject({
+        code: "share_grants_layers",
+      });
+      await maps.shareWithTeam(map, team, { grantLayers: true }, freshUnreadable);
+      expect(await through(map, parks, team)).toEqual({ read: true, rowFilter: null });
+    });
+
+    it("never opens it when a switch to cached drops the rule", async () => {
+      const { team, map } = await shareWith("Cached", BIG);
+      await registry.update(parks.id, { mode: "cached", dropRowRules: true });
+      try {
+        expect(await through(map, parks, team)).toEqual({ read: false });
+      } finally {
+        await registry.update(parks.id, { mode: "live" });
+        // The other tests' permissions, dropped with it.
+        await permissions.put(parks.id, planning, BIG);
+      }
+    });
+
+    it("takes a layer out once the team has a permission on it, and tells the catalog", async () => {
+      const { team, map } = await shareWith("Given one");
+      expect(await granted(map, team)).toEqual([parks.id, pipes.id]);
+      const client = await db.$client.connect();
+      const seen: unknown[] = [];
+      client.on("notification", (n) => seen.push(JSON.parse(n.payload ?? "")));
+      await client.query("listen karta_catalog");
+      await permissions.put(pipes.id, team, null);
+      await client.query("select 1");
+      await client.query("unlisten *");
+      client.release();
+      expect(seen).toContainEqual({ entity: "map", id: map, action: "update" });
+      expect(await granted(map, team)).toEqual([parks.id]);
+      await permissions.remove(pipes.id, team);
+      expect(await through(map, pipes, team)).toEqual({ read: false });
+      expect(await through(map, parks, team)).toEqual({ read: true, rowFilter: null });
+    });
+
+    it("follows an admin's save: added layers are granted, removed ones are not", async () => {
+      const { team, map } = await shareWith("Edited", BIG);
+      await permissions.remove(parks.id, team);
+      // Saved with the same layers: a lost one is not granted again.
+      await save(map, [pipes, parks]);
+      expect(await granted(map, team)).toEqual([pipes.id]);
+      await save(map, [parks]);
+      expect(await granted(map, team)).toEqual([]);
+      await save(map, [parks, pipes]);
+      expect(await granted(map, team)).toEqual([pipes.id]);
+      // A layer the team has a permission on is not granted when it is added.
+      await save(map, [parks]);
+      await permissions.put(pipes.id, team, null);
+      await save(map, [parks, pipes]);
+      expect(await granted(map, team)).toEqual([]);
+    });
+
+    it("records nothing for an owner's share, also when the owner adds a layer", async () => {
+      const map = await maps.create({ title: "Owner's", layerIds: [parks.id] }, owner.id, owner);
+      await maps.shareWithTeam(map.id, field, {}, freshUnreadable, owner);
+      await maps.replace(map.id, document(map, [parks, pipes]), owner);
+      expect(await granted(map.id, field)).toEqual([]);
+      expect(await through(map.id, pipes, field)).toEqual({ read: false });
+    });
+
+    it("waits for a permission being given before it grants, so the layer stays out", async () => {
+      const { team, map } = await shareWith("Waits");
+      const blocker = await db.$client.connect();
+      const settled = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      try {
+        // Holds the share, so the permission is stored but not committed yet.
+        await blocker.query("begin");
+        await blocker.query(
+          "select 1 from karta.map_teams where map_id = $1 and team_id = $2 for update",
+          [map, team],
+        );
+        const given = permissions.put(parks.id, team, null);
+        await settled(150);
+        const shared = maps.shareWithTeam(map, team, { grantLayers: true }, freshUnreadable);
+        await settled(150);
+        await blocker.query("commit");
+        await Promise.all([given, shared]);
+      } finally {
+        await blocker.query("rollback");
+        blocker.release();
+      }
+      expect(await granted(map, team)).toEqual([pipes.id]);
+    });
+
+    it("never both grants a layer and leaves its permission, when the two race", async () => {
+      const team = (await addTeam(testDb, "Races")).id;
+      const map = (await maps.create({ title: "Races", layerIds: [parks.id] }, null)).id;
+      for (let i = 0; i < 15; i++) {
+        await Promise.all([
+          maps.shareWithTeam(map, team, { grantLayers: true }, freshUnreadable),
+          permissions.put(parks.id, team, null),
+        ]);
+        expect(await granted(map, team)).toEqual([]);
+        await Promise.all([save(map, [parks, pipes]), permissions.put(pipes.id, team, null)]);
+        expect(await granted(map, team)).toEqual([]);
+        await permissions.remove(parks.id, team);
+        await permissions.remove(pipes.id, team);
+        await save(map, [parks]);
+        await maps.unshareTeam(map, team);
+      }
+    });
   });
 });

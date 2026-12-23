@@ -602,8 +602,11 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       // An admin reads the layer whole, so the narrower file is still theirs to fetch.
       expect((await api("GET", `/exports/${underWest}/download`)).status).toBe(302);
 
-      // Widened.
+      // Widened: everything in the file is still theirs to read (D-166).
       await rule({ any: [WEST, { attr: "region", op: "eq", value: "East" }] });
+      expect((await download(underWest)).status).toBe(302);
+      expect(await downloadable(underWest)).toBe(true);
+      await rule({ attr: "region", op: "eq", value: "East" });
       expect(await error(await download(underWest))).toBe("410 export_rights_changed");
 
       // The same rule again, keys in another order: allowed.
@@ -611,9 +614,9 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       expect((await download(underWest)).status).toBe(302);
       expect(await downloadable(underWest)).toBe(true);
 
-      // The rule removed: the whole layer is not what the export was made under.
+      // The rule removed: they may export the whole layer now.
       await rule(null);
-      expect(await error(await download(underWest))).toBe("410 export_rights_changed");
+      expect((await download(underWest)).status).toBe(302);
 
       // The other way round: made with no rule, then a rule is given.
       const whole = await exportAs("vic");
@@ -672,7 +675,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         // It added nothing to export, so an earlier file is still theirs.
         expect(await download(early.id)).toBe(302);
 
-        // Now it exports the East too: the union, and the earlier file no longer fits.
+        // Now it exports the East too: the union, and the earlier file is part of it.
         await put("ruled", EAST, true, surveyors);
         const both = await exported();
         expect(both.rule.any).toHaveLength(2);
@@ -680,6 +683,10 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         expect(both.rules).toEqual([both.rule]);
         expect(await exact()).toBeGreaterThan(alone);
         expect(await download(both.id)).toBe(302);
+        expect(await download(early.id)).toBe(302);
+        // The union's file needs both teams.
+        vic.teams = [surveyors];
+        expect(await download(both.id)).toBe(410);
         expect(await download(early.id)).toBe(410);
 
         // The order of teams never matters.

@@ -465,7 +465,17 @@ async function describeAgain(
   }
   // Fail closed (D-055, D-117): the team loses the access, it is not widened.
   for (const permission of misfit.permissions) {
-    await tx.delete(schema.permissions).where(eq(schema.permissions.id, permission.id));
+    // Export and write need read (D-099, D-125): they go with it (D-168).
+    await tx
+      .delete(schema.permissions)
+      .where(
+        permission.action === "read"
+          ? and(
+              eq(schema.permissions.layerId, layer.id),
+              eq(schema.permissions.teamId, permission.teamId),
+            )
+          : eq(schema.permissions.id, permission.id),
+      );
     await notifyCatalog(tx, { entity: "permission", id: permission.id, action: "delete" });
   }
   const styles = await tx

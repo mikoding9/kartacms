@@ -200,14 +200,18 @@ export function createPermissionService(
     return layer;
   }
 
-  /** The team; locked in a change, so it can't be deleted before the change is stored. */
+  /**
+   * The team; locked in a change, so it can't be deleted before the change is
+   * stored, and so that a map share being granted waits for the permission, or
+   * the permission for the share (D-168, `lockTeams` in maps/service.ts).
+   */
   async function team(tx: DbOrTx, id: string, lock = false) {
     if (!UUID.test(id)) return undefined;
     const query = tx
       .select({ id: schema.teams.id })
       .from(schema.teams)
       .where(eq(schema.teams.id, id));
-    const [found] = await (lock ? query.for("key share") : query);
+    const [found] = await (lock ? query.for("no key update") : query);
     return found;
   }
 
@@ -304,6 +308,16 @@ export function createPermissionService(
           }
           rule = check.rule;
         }
+        const [had] = await tx
+          .select({ id: schema.permissions.id })
+          .from(schema.permissions)
+          .where(
+            and(
+              eq(schema.permissions.layerId, layer.id),
+              eq(schema.permissions.teamId, found.id),
+              eq(schema.permissions.action, "read"),
+            ),
+          );
         // A JSON null would read as a rule; store SQL null for the whole layer.
         const value = rule === null ? sql`null` : sql`${JSON.stringify(rule)}::jsonb`;
         const [row] = await tx
@@ -342,8 +356,26 @@ export function createPermissionService(
               );
           }
         };
-        await besideRead("export", exportAllowed);
-        await besideRead("write", writeAllowed);
+        // A new read never revives an export or write left from an earlier one (D-168).
+        await besideRead("export", exportAllowed ?? (had ? undefined : false));
+        await besideRead("write", writeAllowed ?? (had ? undefined : false));
+        // From now on the team's own permission decides on its shared maps too, also
+        // once it is gone: the layer leaves what the shares grant (D-168).
+        const maps = await tx
+          .update(schema.mapTeams)
+          .set({
+            grantedLayerIds: sql`array_remove(${schema.mapTeams.grantedLayerIds}, ${layer.id}::uuid)`,
+          })
+          .where(
+            and(
+              eq(schema.mapTeams.teamId, found.id),
+              sql`${layer.id}::uuid = any(${schema.mapTeams.grantedLayerIds})`,
+            ),
+          )
+          .returning({ id: schema.mapTeams.mapId });
+        for (const map of maps) {
+          await notifyCatalog(tx, { entity: "map", id: map.id, action: "update" });
+        }
         await notifyCatalog(tx, { entity: "permission", id: row.id, action: "update" });
         return { teamId: found.id, layerId: layer.id };
       });

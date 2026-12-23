@@ -85,7 +85,10 @@ describe.skipIf(!adminUrl)("job events (integration, D-145)", () => {
 
   it("stays quiet for a change of other columns, and for a rolled-back write", async () => {
     const jobs = createJobService(db, fakeQueue());
+    // The job's own announcement comes after its insert: let it pass first.
+    const created = next(hub, (e) => e.status === "queued");
     const job = await jobs.start({ type: "noop", payload: { message: "quiet" } });
+    expect((await created).id).toBe(job.id);
     const seen: JobEvent[] = [];
     const stop = hub.subscribe((e) => {
       if (e.id === job.id) seen.push(e);

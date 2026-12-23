@@ -136,6 +136,47 @@ describe.skipIf(!adminUrl)("audit log (integration)", () => {
     ]);
   });
 
+  it("names who was in a deleted team", async () => {
+    const team = await addTeam(testDb, "Dissolved");
+    const gus = await addPerson(testDb, "Gus", "viewer", [team]);
+    const abe = await addPerson(testDb, "Abe", "viewer", [team]);
+    expect((await send(`/api/teams/${team.id}`, "DELETE")).status).toBe(204);
+    const { events } = await audit.list({ action: ["delete"], q: "Dissolved" });
+    expect(events).toMatchObject([
+      {
+        entityType: "team",
+        entityId: team.id,
+        details: {
+          members: [
+            { id: abe.id, name: "Abe", email: "abe@example.test" },
+            { id: gus.id, name: "Gus", email: "gus@example.test" },
+          ],
+        },
+      },
+    ]);
+    await testDb.query("superuser", "delete from karta.audit_events where title = 'Dissolved'");
+  });
+
+  it("records what single sign-on changed, with the provider as the actor", async () => {
+    const ivy = await addPerson(testDb, "Ivy", "editor");
+    const details = {
+      role: { from: "viewer", to: "editor" },
+      teamsAdded: [{ id: "t", name: "T" }],
+    };
+    await audit.recordSignOnChange(ivy.id, "update", details);
+    const { events } = await audit.list({ entityType: ["user"], q: "Ivy" });
+    expect(events).toMatchObject([
+      {
+        actor: { id: null, label: "Single sign-on" },
+        action: "update",
+        entityId: ivy.id,
+        title: "Ivy",
+        details: { via: "single_sign_on", ...details },
+      },
+    ]);
+    await testDb.query("superuser", "delete from karta.audit_events where title = 'Ivy'");
+  });
+
   it("filters, searches and pages the list", async () => {
     await audit.recordSignIn(admin.id, "/api/auth/sign-in/email");
     const signIns = await audit.list({ action: ["sign_in"] });

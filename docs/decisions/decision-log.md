@@ -1153,6 +1153,8 @@ Reason: an owner's later column must be reachable without deleting and registeri
 
 Reason: organisations share maps with teams, not only with everyone or by key. Grants follow who made the share, so a non-admin's sharing never reaches data their colleagues couldn't already read.
 
+*Partly superseded by [D-168](#d-168): an admin's share grants the layers it was confirmed for, not every layer the team has no permission on.*
+
 *Partly superseded by [D-165](#d-165): maps are shared with teams. The rules are otherwise unchanged.*
 
 ## Decisions from the Milestone 22c plan
@@ -1540,7 +1542,7 @@ Reason: "role" was doing two jobs. A growing organisation needs new groups of pe
 **D-166. A person in several teams has the union of what the teams allow. Extends [D-086](#d-086); partly supersedes [D-083](#d-083), [D-099](#d-099) and [D-125](#d-125).**
 - **Joining a team never takes access away.** Each team is judged alone, exactly as one role was, then the results are joined: whole-layer read wins over a row rule, and two row rules join with OR. A rule that no longer fits, or on a layer that isn't live, gives nothing from that team only.
 - **`export` and `write` follow the teams that grant them.** Someone may read rows they can't edit or export. Editing such a row is 403 `row_not_editable`, and the items a person reads say whether they can edit each one.
-- **In a fixed order:** the union's rules are de-duplicated and sorted, so the order of teams never matters, and joining a team that adds nothing doesn't block a download made earlier ([D-113](#d-113)). The 50-condition limit is per team's rule.
+- **In a fixed order:** the union's rules are de-duplicated and sorted, so the order of teams never matters, and an export made earlier can still be downloaded while the union holds every rule it was made with, or reads the whole layer ([D-113](#d-113)). The 50-condition limit is per team's rule.
 - **On the tile path** the token carries the user's team ids, and a personal key gets them from the catalog cache: still no extra query ([D-044](#d-044)). A token keeps its teams until it expires, about 5 minutes; on `/api` a change applies at once.
 
 Reason: people belong to several groups, and any other way of joining them would make adding someone to a team a risk.
@@ -1551,3 +1553,12 @@ Reason: people belong to several groups, and any other way of joining them would
 - **`KARTA_OIDC_TEAM_MAP`** maps groups to team names, every match counting, re-read at each sign-in. It adds and removes people only in the teams the map names; other memberships stay as set by hand. A team that doesn't exist is logged and skipped.
 
 Reason: the directory already knows who works together. Limiting it to the teams it names lets both ways of adding people live side by side.
+
+<a id="d-168"></a>
+**D-168. An admin's share of a map records which layers it grants to the team. Partly supersedes [D-133](#d-133).**
+- `map_teams.granted_layer_ids` holds the layers the team had no permission on when an admin shared the map, or when an admin later added them to it. Through the map, the team reads those layers whole; any other layer reads as the team's own permission, and not at all without one.
+- **Losing a permission never widens access.** When a team is given a permission on a layer, the layer leaves its shares' grants, so when that permission goes later, by a switch to cached, a refresh, a replace or an admin, the team loses the layer on the map as well, until an admin shares it again.
+- With a team's read permission go its `export` and `write` on that layer, whoever removes it, so they can't come back with a later read.
+- Existing shares keep what they give today: the migration records the layers each team has no permission on.
+
+Reason: before this, removing a team's row rule let it read the whole layer through a shared map, the opposite of failing closed ([D-055](#d-055)).

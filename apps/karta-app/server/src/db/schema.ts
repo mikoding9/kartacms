@@ -611,7 +611,8 @@ export const teams = karta.table(
     description: text("description"),
     ...timestamps,
   },
-  (t) => [uniqueIndex("teams_name_key").on(t.name)],
+  // Unique regardless of case, as single sign-on finds teams by name (D-167).
+  (t) => [uniqueIndex("teams_name_key").on(sql`lower(${t.name})`)],
 );
 
 /** Who is in a team (D-165): at most MAX_TEAMS_PER_USER teams per person, checked by the app. */
@@ -754,8 +755,10 @@ export const users = karta.table(
   (t) => [uniqueIndex("users_email_key").on(t.email)],
 );
 
-// A map shared with a team (D-133). `grants`: an admin made it, so the team reads
-// the map's layers it has no permission on; an owner's share grants nothing.
+// A map shared with a team (D-133). `grants`: an admin made it, so only admins
+// change the map; an owner's share grants nothing. `grantedLayerIds` (D-168): the
+// layers the team reads whole through the map. A permission given to the team takes
+// its layer out, so losing that permission never opens the layer through the map.
 export const mapTeams = karta.table(
   "map_teams",
   {
@@ -766,6 +769,7 @@ export const mapTeams = karta.table(
       .notNull()
       .references(() => teams.id, { onDelete: "cascade" }),
     grants: boolean("grants").notNull(),
+    grantedLayerIds: uuid("granted_layer_ids").array().notNull().default(sql`'{}'::uuid[]`),
     createdBy: uuid("created_by").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

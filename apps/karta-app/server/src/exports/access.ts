@@ -78,10 +78,21 @@ export function canExport(
   return access.read ? { ok: true, rule: access.rowFilter } : { ok: false, reason: "not_allowed" };
 }
 
+/** The rules an access rule joins with OR, however deep: itself when it joins none. */
+function members(rule: RowRule): RowRule[] {
+  return "any" in rule ? (rule.any as RowRule[]).flatMap(members) : [rule];
+}
+
 /**
- * Whether two access rules are the same (D-113): a download needs the rule
- * the export was made under. Null and undefined both mean no rule.
+ * Whether an export made under `stored` holds only rows that `current` lets
+ * its owner read (D-113, D-166): the current rule is none, the whole layer, or
+ * it joins every rule the stored one did. So a team that adds access never
+ * blocks an earlier export, and losing any part of it does. Rules are compared
+ * as they are written, not by meaning: in doubt it answers no.
  */
-export function sameAccessRule(a: unknown, b: unknown): boolean {
-  return canonicalJson(a ?? null) === canonicalJson(b ?? null);
+export function stillCovers(stored: RowRule | null, current: RowRule | null): boolean {
+  if (current === null) return true;
+  if (stored === null) return false;
+  const now = new Set(members(current).map(canonicalJson));
+  return members(stored).every((rule) => now.has(canonicalJson(rule)));
 }

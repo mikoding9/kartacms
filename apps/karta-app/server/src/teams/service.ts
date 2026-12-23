@@ -12,6 +12,7 @@ import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { liveAttributesFor, ruleFits } from "../permissions/fit.js";
 import { pgError } from "../registry/layers.js";
+import { lockUser } from "../users/lock.js";
 import { addTo, removeFrom, teamIdsOf, tooManyTeams, UUID } from "./members.js";
 
 export const MAX_TEAM_NAME = 60;
@@ -81,8 +82,11 @@ export interface TeamService {
     id: string,
     changes: { name?: string | undefined; description?: string | null | undefined },
   ): Promise<TeamJson>;
-  /** With members too: its memberships, permissions and shares go, never a layer or a map. */
-  remove(id: string): Promise<void>;
+  /**
+   * With members too: its memberships, permissions and shares go, never a layer
+   * or a map. Returns who was in it, for the audit log.
+   */
+  remove(id: string): Promise<{ members: { id: string; name: string; email: string }[] }>;
   /** The team's permissions, by layer title. */
   permissions(id: string): Promise<PermissionJson[]>;
   /** Adds someone; `changed` is false when they were in the team already. */
@@ -194,15 +198,14 @@ export function createTeamService(db: Db): TeamService {
     throw e;
   };
 
-  /** The team's name and the person, both locked until the membership is stored. */
+  /**
+   * The team's name and the person, both locked until the membership is stored.
+   * The admins are locked first, as in every change of a user (`lockUser`): the
+   * new row names the admin who added it, so two changes could otherwise wait
+   * for each other.
+   */
   async function teamAndUser(tx: Tx, id: string, userId: string) {
-    const [member] = UUID.test(userId)
-      ? await tx
-          .select(memberColumns)
-          .from(schema.users)
-          .where(eq(schema.users.id, userId))
-          .for("update")
-      : [];
+    const member = UUID.test(userId) ? (await lockUser(tx, userId))?.target : undefined;
     const [team] = UUID.test(id)
       ? await tx
           .select({ name: schema.teams.name })
@@ -260,7 +263,13 @@ export function createTeamService(db: Db): TeamService {
       if (!UUID.test(id)) throw notFound(id);
       try {
         return await db.transaction(async (tx) => {
-          if (name !== undefined) await ensureNameFree(tx, name, id);
+          const [current] = await tx
+            .select({ name: schema.teams.name })
+            .from(schema.teams)
+            .where(eq(schema.teams.id, id))
+            .for("update");
+          if (!current) throw notFound(id);
+          if (name !== undefined && name !== current.name) await ensureNameFree(tx, name, id);
           const [row] = await tx
             .update(schema.teams)
             .set({
@@ -280,7 +289,19 @@ export function createTeamService(db: Db): TeamService {
 
     async remove(id) {
       if (!UUID.test(id)) throw notFound(id);
-      await db.transaction(async (tx) => {
+      return db.transaction(async (tx) => {
+        // Locked, so nobody joins between the list of members and the delete.
+        await tx
+          .select({ id: schema.teams.id })
+          .from(schema.teams)
+          .where(eq(schema.teams.id, id))
+          .for("update");
+        const members = await tx
+          .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email })
+          .from(schema.teamMembers)
+          .innerJoin(schema.users, eq(schema.users.id, schema.teamMembers.userId))
+          .where(eq(schema.teamMembers.teamId, id))
+          .orderBy(asc(sql`lower(${schema.users.name})`), asc(schema.users.id));
         const [row] = await tx
           .delete(schema.teams)
           .where(eq(schema.teams.id, id))
@@ -288,6 +309,7 @@ export function createTeamService(db: Db): TeamService {
         if (!row) throw notFound(id);
         // Members, permissions and shares cascade; the catalog reloads them.
         await notifyCatalog(tx, { entity: "team", id, action: "delete" });
+        return { members };
       });
     },
 

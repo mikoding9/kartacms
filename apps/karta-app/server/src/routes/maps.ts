@@ -311,7 +311,7 @@ const mapSummaryFields = {
         name: z.string(),
         grants: z.boolean().meta({
           description:
-            "An admin shared it: the team reads the map's layers it has no permission on, whole, through the map. An owner's share grants nothing.",
+            "An admin shared it: through the map the team reads whole the layers it had no permission on then, or when an admin added them (D-168). An owner's share grants nothing.",
         }),
       }),
     )
@@ -547,7 +547,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Share a map with a team",
     description:
-      "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
+      "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is recorded for those layers, and one the team is given a permission on later leaves it, also when that permission goes (D-168). It is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
     auth: "user",
     params: { id: "The map's id.", teamId: "The team's id." },
     bodyOptional: true,

@@ -925,7 +925,12 @@ class _Ingest:
                 if misfit and not self.payload.allow_dropped_columns:
                     raise IngestError(misfit_message(misfit))
                 for permission in misfit.permissions:
-                    conn.execute("DELETE FROM karta.permissions WHERE id = %s", (permission["id"],))
+                    # Export and write need read (D-099, D-125): they go with it (D-168).
+                    conn.execute(
+                        "DELETE FROM karta.permissions WHERE id = %s "
+                        "OR (%s = 'read' AND layer_id = %s AND team_id = %s)",
+                        (permission["id"], permission["action"], layer_id, permission["team_id"]),
+                    )
                     self._notify(conn, "permission", permission["id"], "delete")
 
                 styles = conn.execute(

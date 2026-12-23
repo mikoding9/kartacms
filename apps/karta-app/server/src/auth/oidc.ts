@@ -4,15 +4,18 @@
  * that better-auth leaves to Karta.
  *
  * - The provider's claims are read once per sign-in, in `mapProfileToUser`.
- *   What they say about the role and the teams is kept for a moment
- *   (`SignInClaims`), keyed by email, and taken by the database hooks of the same
- *   sign-in: one to give a just-in-time user a role, one to apply the mapped
- *   role and teams before the session.
+ *   What they say about the role and the teams is kept for the rest of that
+ *   request only (`SignInClaims`), with the subject they are about, for its
+ *   database hooks: one gives a just-in-time user a role, one applies the mapped
+ *   role and teams before the session. The person is the one the subject's
+ *   account belongs to, never one with the same email. No other request, a
+ *   password sign-in above all, can see them.
  * - Users created by an admin, and the first admin, are inserted by Karta, not
  *   by better-auth, so the create hook sees only just-in-time users.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { OidcSettings } from "../config.js";
 import type { Db } from "../db/client.js";
@@ -23,10 +26,6 @@ import { can, MAX_TEAMS_PER_USER, type UserRole } from "./roles.js";
 
 /** The provider id: the redirect URI is `<app>/api/auth/callback/oidc`. */
 export const OIDC_PROVIDER = "oidc";
-
-/** How long a sign-in's claims wait for its hooks; a sign-in takes milliseconds. */
-const CLAIMS_TTL_MS = 2 * 60_000;
-const CLAIMS_MAX = 10_000;
 
 /** The values at a dotted path of the claims, as strings: a string, or an array's strings. */
 export function claimValues(claims: Record<string, unknown>, path: string): string[] {
@@ -67,45 +66,27 @@ export interface MappedClaims {
 }
 
 interface Pending extends MappedClaims {
-  expires: number;
+  /** The provider's `sub`: with the provider, the account the claims are about. */
+  subject: string;
 }
 
-/** What a sign-in's claims said, from `mapProfileToUser` to the hooks of the same sign-in. */
+/** What a sign-in's claims said, from `mapProfileToUser` to the hooks of the same request. */
 export interface SignInClaims {
-  set(email: string, mapped: MappedClaims): void;
-  /** The entry, left in place (user creation comes before the session). */
-  peek(email: string): Pending | undefined;
-  /** The entry, removed. */
-  take(email: string): Pending | undefined;
+  /** Runs one request; claims set in it are seen in it alone. */
+  run<T>(request: () => T): T;
+  set(pending: Pending): void;
+  current(): Pending | undefined;
 }
 
-export function createSignInClaims(now: () => number = Date.now): SignInClaims {
-  const entries = new Map<string, Pending>();
-  const live = (email: string) => {
-    const key = email.toLowerCase();
-    const entry = entries.get(key);
-    if (entry && entry.expires <= now()) {
-      entries.delete(key);
-      return undefined;
-    }
-    return entry;
-  };
+export function createSignInClaims(): SignInClaims {
+  const requests = new AsyncLocalStorage<{ pending?: Pending }>();
   return {
-    set(email, mapped) {
-      const key = email.toLowerCase();
-      entries.delete(key);
-      if (entries.size >= CLAIMS_MAX) {
-        const oldest = entries.keys().next().value;
-        if (oldest !== undefined) entries.delete(oldest);
-      }
-      entries.set(key, { ...mapped, expires: now() + CLAIMS_TTL_MS });
+    run: (request) => requests.run({}, request),
+    set(pending) {
+      const store = requests.getStore();
+      if (store) store.pending = pending;
     },
-    peek: live,
-    take(email) {
-      const entry = live(email);
-      entries.delete(email.toLowerCase());
-      return entry;
-    },
+    current: () => requests.getStore()?.pending,
   };
 }
 
@@ -128,8 +109,9 @@ export function oidcPlugin(settings: OidcSettings, claims: SignInClaims) {
         mapProfileToUser: (profile) => {
           const raw = profile as Record<string, unknown>;
           const email = typeof raw.email === "string" ? raw.email : undefined;
-          if (email) {
-            claims.set(email, {
+          if (typeof raw.sub === "string" || typeof raw.sub === "number") {
+            claims.set({
+              subject: String(raw.sub),
               role: settings.roleMapping
                 ? (mappedRole(raw, settings.roleMapping) ?? null)
                 : undefined,
@@ -153,6 +135,17 @@ export function oidcPlugin(settings: OidcSettings, claims: SignInClaims) {
 }
 
 type Log = (message: string) => void;
+
+/** A team as the audit log names it. */
+type NamedTeam = { id: string; name: string };
+
+/** What single sign-on did to a person, for the audit log (D-145). */
+export interface SignOnChange {
+  action: "create" | "update";
+  role?: { from: UserRole; to: UserRole } | UserRole | undefined;
+  teamsAdded?: NamedTeam[] | undefined;
+  teamsRemoved?: NamedTeam[] | undefined;
+}
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -185,7 +178,7 @@ async function syncTeams(
   mapping: NonNullable<OidcSettings["teamMapping"]>,
   mapped: readonly string[],
   log: Log,
-): Promise<boolean> {
+): Promise<{ added: NamedTeam[]; removed: NamedTeam[] }> {
   const key = (name: string) => name.toLowerCase();
   const named = new Map(mapping.map.map(([, name]) => [key(name), name]));
   // Locked, so none can be deleted before the memberships are stored.
@@ -228,41 +221,66 @@ async function syncTeams(
   for (const t of leaves)
     log(`single sign-on: ${user.email} is no longer in the team "${t.name}".`);
   for (const t of joins) log(`single sign-on: ${user.email} is now in the team "${t.name}".`);
-  return leaves.length + joins.length > 0;
+  return { added: joins, removed: leaves };
 }
 
 /**
  * The database hooks single sign-on needs (D-137, D-167); each returns what
  * better-auth's hooks take: false refuses.
  */
-export function oidcHooks(settings: OidcSettings, claims: SignInClaims, db: Db, log: Log) {
+export function oidcHooks(
+  settings: OidcSettings,
+  claims: SignInClaims,
+  db: Db,
+  log: Log,
+  onChange: (userId: string, change: SignOnChange) => Promise<void> = async () => {},
+) {
   return {
     /** A just-in-time user: the mapped role, or the default one. Teams follow with the session. */
     async beforeUserCreate(user: { email: string } & Record<string, unknown>) {
-      const role = roleFor(settings, claims.peek(user.email), user.email, log);
+      const role = roleFor(settings, claims.current(), user.email, log);
       if (!role) return false;
       return { data: { ...user, role, status: "active" } };
     },
 
+    async afterUserCreate(user: { id: string } & Record<string, unknown>) {
+      await onChange(user.id, { action: "create", role: user.role as UserRole });
+    },
+
     /**
-     * Before the session of a sign-in through the provider: the role its claims
-     * give, with a role map, the last active admin excepted; and the teams they
-     * give, with a team map.
+     * Before a session. When this request read the provider's claims: the role
+     * they give, with a role map, the last active admin excepted; and the teams
+     * they give, with a team map. A password sign-in reads none, so roles and
+     * teams stay as set in Karta. `path`: the better-auth endpoint.
      */
-    async beforeSession(userId: string): Promise<boolean> {
-      const [found] = await db
-        .select({ email: schema.users.email })
-        .from(schema.users)
-        .where(eq(schema.users.id, userId));
-      if (!found) return false;
-      const pending = claims.take(found.email);
-      // A password sign-in, or no map: roles and teams stay as set in Karta.
-      if (!pending || !(settings.roleMapping || settings.teamMapping)) return true;
-      return db.transaction(async (tx) => {
+    async beforeSession(userId: string, path: string | undefined): Promise<boolean> {
+      if (!settings.roleMapping && !settings.teamMapping) return true;
+      const pending = claims.current();
+      if (!pending) {
+        if (!path?.startsWith("/callback/")) return true;
+        log("single sign-on: the provider's claims have no subject; refused.");
+        return false;
+      }
+      // The person the provider means is the one its account belongs to.
+      const [account] = await db
+        .select({ id: schema.accounts.id })
+        .from(schema.accounts)
+        .where(
+          and(
+            eq(schema.accounts.providerId, OIDC_PROVIDER),
+            eq(schema.accounts.accountId, pending.subject),
+            eq(schema.accounts.userId, userId),
+          ),
+        );
+      if (!account) {
+        log("single sign-on: the claims are not about the person signing in; refused.");
+        return false;
+      }
+      const change: SignOnChange = { action: "update" };
+      const allowed = await db.transaction(async (tx) => {
         const locked = await lockUser(tx, userId);
         if (!locked) return false;
         const { target: user, otherAdmins } = locked;
-        let changed = false;
         if (settings.roleMapping) {
           const role = roleFor(settings, pending, user.email, log);
           if (!role) return false;
@@ -274,16 +292,23 @@ export function oidcHooks(settings: OidcSettings, claims: SignInClaims, db: Db, 
           } else if (role !== user.role) {
             await tx.update(schema.users).set({ role }).where(eq(schema.users.id, userId));
             log(`single sign-on: ${user.email} now has the role "${role}" from the provider.`);
-            changed = true;
+            change.role = { from: user.role, to: role };
           }
         }
         if (settings.teamMapping) {
           const moved = await syncTeams(tx, user, settings.teamMapping, pending.teams ?? [], log);
-          changed ||= moved;
+          if (moved.added.length > 0) change.teamsAdded = moved.added;
+          if (moved.removed.length > 0) change.teamsRemoved = moved.removed;
         }
-        if (changed) await notifyCatalog(tx, { entity: "user", id: userId, action: "update" });
+        if (change.role || change.teamsAdded || change.teamsRemoved) {
+          await notifyCatalog(tx, { entity: "user", id: userId, action: "update" });
+        }
         return true;
       });
+      if (allowed && (change.role || change.teamsAdded || change.teamsRemoved)) {
+        await onChange(userId, change);
+      }
+      return allowed;
     },
   };
 }

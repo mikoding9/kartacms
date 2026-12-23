@@ -86,6 +86,8 @@ async function main(): Promise<void> {
     publicAppUrl: config.publicAppUrl,
     oidc: config.oidc,
     onSignIn: (userId, path) => audit.recordSignIn(userId, path),
+    onSignOnChange: (userId, { action, ...details }) =>
+      audit.recordSignOnChange(userId, action, details),
   });
   if (config.serverRole !== "tiles") {
     const firstAdmin = await ensureFirstAdmin(auth, db, config.firstAdmin);

@@ -8,6 +8,7 @@ import { startTestProvider, type TestProvider } from "../testing/oidc-provider.j
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { type Auth, createAuth } from "./auth.js";
 import { ensureFirstAdmin } from "./bootstrap.js";
+import type { SignOnChange } from "./oidc.js";
 import { MAX_TEAMS_PER_USER, type UserRole } from "./roles.js";
 
 const APP_URL = "http://localhost:5173";
@@ -38,6 +39,7 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
     teamMapping: undefined,
     ...over,
   });
+  const changes: (SignOnChange & { userId: string })[] = [];
   const authWith = (over: Partial<OidcSettings> = {}) =>
     createAuth({
       db,
@@ -45,6 +47,9 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
       publicAppUrl: APP_URL,
       oidc: settings(over),
       log: (m) => logs.push(m),
+      onSignOnChange: async (userId, change) => {
+        changes.push({ userId, ...change });
+      },
     });
 
   /**
@@ -319,6 +324,126 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
       expect(seen).toEqual([]);
       await client.query("unlisten *");
       client.release();
+    });
+  });
+
+  describe("whose claims they are (D-167)", () => {
+    const mapped = {
+      defaultRole: "viewer" as const,
+      roleMapping: {
+        claim: "groups",
+        map: [
+          ["g-admins", "admin"],
+          ["g-editors", "editor"],
+        ] as [string, UserRole][],
+      },
+      teamMapping: { claim: "groups", map: [["g-survey", "Survey"]] as [string, string][] },
+    };
+    const passwordSignIn = (auth: Auth) =>
+      auth.handler(
+        new Request(`${APP_URL}/api/auth/sign-in/email`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: APP_URL },
+          body: JSON.stringify(ADMIN),
+        }),
+      );
+    const stateOf = async (email: string) => {
+      const { rows } = await testDb.query(
+        "superuser",
+        `select u.role, array(select t.name from karta.team_members m
+           join karta.teams t on t.id = m.team_id where m.user_id = u.id order by t.name) as teams
+         from karta.users u where u.email = $1`,
+        [email],
+      );
+      return rows[0];
+    };
+    beforeAll(async () => {
+      await db.insert(schema.teams).values({ name: "Survey" });
+    });
+
+    it("follows the account when the email changes at the provider", async () => {
+      await addUser("old@example.test", "viewer");
+      const auth = authWith(mapped);
+      provider.user = {
+        sub: "s-moved",
+        email: "old@example.test",
+        email_verified: true,
+        groups: ["g-admins", "g-survey"],
+      };
+      expect((await ssoSignIn(auth)).location).toBe("/");
+      expect(await stateOf("old@example.test")).toEqual({ role: "admin", teams: ["Survey"] });
+      const id = (await userNamed("old@example.test"))?.id;
+      const [survey] = await db
+        .select({ id: schema.teams.id, name: schema.teams.name })
+        .from(schema.teams)
+        .where(eq(schema.teams.name, "Survey"));
+      expect(changes.at(-1)).toEqual({
+        userId: id,
+        action: "update",
+        role: { from: "viewer", to: "admin" },
+        teamsAdded: [survey],
+      });
+
+      // Renamed there, and out of every group: the role and the team follow.
+      provider.user = { ...provider.user, email: "renamed@example.test", groups: [] };
+      expect((await ssoSignIn(auth)).location).toBe("/");
+      expect(await stateOf("old@example.test")).toEqual({ role: "viewer", teams: [] });
+      expect(changes.at(-1)).toEqual({
+        userId: id,
+        action: "update",
+        role: { from: "admin", to: "viewer" },
+        teamsRemoved: [survey],
+      });
+      // Nothing new, nothing to record.
+      const before = changes.length;
+      expect((await ssoSignIn(auth)).location).toBe("/");
+      expect(changes).toHaveLength(before);
+    });
+
+    it("is never the person who has the claims' email but another account", async () => {
+      // The subject of old@example.test now carries someone else's address.
+      await addUser("taken@example.test", "editor");
+      provider.user = {
+        ...provider.user,
+        email: "taken@example.test",
+        groups: ["g-admins", "g-survey"],
+      };
+      expect((await ssoSignIn(authWith(mapped))).location).toBe("/");
+      expect(await stateOf("taken@example.test")).toEqual({ role: "editor", teams: [] });
+      expect(await stateOf("old@example.test")).toEqual({ role: "admin", teams: ["Survey"] });
+    });
+
+    it("forgets a refused sign-in: its claims never reach a password sign-in", async () => {
+      const auth = authWith(mapped);
+      const before = await stateOf(ADMIN.email);
+      expect(before.role).toBe("admin");
+      provider.user = {
+        sub: "s-impostor",
+        email: ADMIN.email,
+        email_verified: false,
+        groups: ["g-editors", "g-survey"],
+      };
+      expect((await ssoSignIn(auth)).location).toMatch(/^\/login\?error=/);
+      const count = changes.length;
+      expect((await passwordSignIn(auth)).status).toBe(200);
+      expect(await stateOf(ADMIN.email)).toEqual(before);
+      expect(changes).toHaveLength(count);
+    });
+
+    it("reports an account made just in time", async () => {
+      provider.user = {
+        sub: "s-jit",
+        email: "jit@example.test",
+        email_verified: true,
+        groups: ["g-editors", "g-survey"],
+      };
+      const count = changes.length;
+      expect((await ssoSignIn(authWith({ ...mapped, createUsers: true }))).location).toBe("/");
+      const userId = (await userNamed("jit@example.test"))?.id;
+      expect(changes.slice(count)).toMatchObject([
+        { userId, action: "create", role: "editor" },
+        { userId, action: "update", teamsAdded: [{ name: "Survey" }] },
+      ]);
     });
   });
 });

@@ -484,6 +484,20 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       expect(await access(as("admin", []))).toEqual({ read: "whole", export: true, write: true });
     });
 
+    it("gives a new read no export or write left from an earlier one (D-168)", async () => {
+      await testDb.query(
+        "superuser",
+        "delete from karta.permissions where team_id = $1 and layer_id = $2 and action = 'read'",
+        [analysts.id, ids[uni]],
+      );
+      const again = (await json(await put(uni, analysts.id, EAST))).permission;
+      expect(again).toMatchObject({ export: false, write: false });
+      // Absent on a read it has: as they were.
+      await put(uni, analysts.id, EAST, { export: true });
+      const kept = (await json(await put(uni, analysts.id, EAST))).permission;
+      expect(kept).toMatchObject({ export: true, write: false });
+    });
+
     it("drops export and write with a rule that is dropped", async () => {
       const res = await api("PATCH", `/layers/${ids[uni]}`, { mode: "cached", dropRowRules: true });
       expect(res.status).toBe(200);

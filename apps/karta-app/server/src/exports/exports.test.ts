@@ -2,7 +2,7 @@ import type { RowRule } from "@karta/job-types/row-rule";
 import { describe, expect, it } from "vitest";
 import type { CachedPermission } from "../catalog/cache.js";
 import { contentDisposition } from "../storage/storage.js";
-import { canExport, type ExportLayer } from "./access.js";
+import { canExport, type ExportLayer, stillCovers } from "./access.js";
 import { bboxRule, ExportFilterError, exportFilterRule } from "./filters.js";
 import { exportFilename } from "./service.js";
 
@@ -187,5 +187,33 @@ describe("export file names", () => {
     expect(contentDisposition("../x/y.csv")).toBe(
       `attachment; filename=".._x_y.csv"; filename*=UTF-8''.._x_y.csv`,
     );
+  });
+});
+
+describe("stillCovers (D-113, D-166)", () => {
+  const is = (value: string): RowRule => ({ attr: "region", op: "eq", value });
+  const [WEST, EAST, NORTH] = [is("West"), is("East"), is("North")];
+  const any = (...rules: RowRule[]) => ({ any: rules }) as RowRule;
+
+  it.each<[string, RowRule | null, RowRule | null, boolean]>([
+    ["the same rule", WEST, { value: "West", op: "eq", attr: "region" } as RowRule, true],
+    ["the whole layer now", WEST, null, true],
+    ["the whole layer then and now", null, null, true],
+    ["one more rule", WEST, any(EAST, WEST), true],
+    ["one more rule in a union", any(EAST, WEST), any(EAST, NORTH, WEST), true],
+    [
+      "a team's own list of rules inside a union",
+      any(EAST, WEST),
+      any(any(WEST, EAST), NORTH),
+      true,
+    ],
+    ["a rule where there was none", null, WEST, false],
+    ["another rule", WEST, EAST, false],
+    ["one rule of the union gone", any(EAST, WEST), WEST, false],
+    ["one rule of the union replaced", any(EAST, WEST), any(NORTH, WEST), false],
+    ["a narrower rule", WEST, { all: [WEST, EAST] } as RowRule, false],
+    ["a union inside an all", WEST, { all: [any(WEST, EAST)] } as RowRule, false],
+  ])("%s", (_, stored, current, covered) => {
+    expect(stillCovers(stored, current)).toBe(covered);
   });
 });

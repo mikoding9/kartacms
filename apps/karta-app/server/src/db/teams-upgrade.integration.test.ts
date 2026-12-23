@@ -86,6 +86,9 @@ const PERMISSIONS: [keyof typeof ROLE, keyof typeof LAYER, string, unknown?][] =
   // On an admin role: no meaning either.
   ["boss", "parks", "read", WEST],
 ];
+/** Whether the fixture's role reads the layer by a permission of its own, fitting or not. */
+const hasRead = (role: string, layer: string) =>
+  PERMISSIONS.some(([r, l, a]) => r === role && l === layer && a === "read");
 const SHARES: [keyof typeof MAP, keyof typeof ROLE, boolean][] = [
   ["granted", "empty", true],
   ["granted", "west", true],
@@ -102,6 +105,12 @@ const MAP_LAYERS: Record<keyof typeof MAP, (keyof typeof LAYER)[]> = {
 
 async function fill(testDb: TestDatabase): Promise<void> {
   const q = (sql: string, params: unknown[]) => testDb.query("superuser", sql, params);
+  for (const [i, name] of ["Field", "field", "FIELD", "Field (2)"].entries()) {
+    await q(
+      "insert into karta.roles (id, name, created_at) values ($1, $2, now() + $3 * interval '1 s')",
+      [id(90 + i), name, i],
+    );
+  }
   for (const [name, n] of Object.entries(ROLE)) {
     const isAdmin = name === "admin" || name === "boss";
     await q("insert into karta.roles (id, name, is_admin) values ($1, $2, $3)", [
@@ -267,7 +276,10 @@ describe.skipIf(!adminUrl).each([
     await migrateTo(testDb, count);
     await fill(testDb);
     permissionIds = await rows(
-      "select p.id from karta.permissions p join karta.roles r on r.id = p.role_id where not r.is_admin order by p.id",
+      `select p.id from karta.permissions p join karta.roles r on r.id = p.role_id
+       where not r.is_admin and exists (select 1 from karta.permissions q
+         where q.role_id = p.role_id and q.layer_id = p.layer_id and q.action = 'read')
+       order by p.id`,
     );
     await setup();
     db = createDb(testDb.urlFor("karta_app"), "15s");
@@ -300,7 +312,9 @@ describe.skipIf(!adminUrl).each([
   });
 
   it("turns each other role into a team with the same id, name and members", async () => {
-    const teams = await rows("select id, name, description from karta.teams order by id");
+    const teams = await rows(
+      "select id, name, description from karta.teams where name like 'Role %' order by id",
+    );
     expect(teams).toEqual(
       Object.entries(ROLE)
         .filter(([name]) => name !== "admin" && name !== "boss")
@@ -317,11 +331,33 @@ describe.skipIf(!adminUrl).each([
     }
   });
 
-  it("keeps every permission and share but those of admin roles", async () => {
+  it("keeps every permission and share but those of admin roles, and export or write without read", async () => {
     expect(await rows("select id from karta.permissions order by id")).toEqual(permissionIds);
     const shares = await rows("select map_id, team_id, grants, created_by from karta.map_teams");
     expect(shares).toHaveLength(SHARES.filter(([, role]) => role !== "boss").length);
     expect(shares.every((s) => s.created_by === id(31))).toBe(true);
+  });
+
+  it("grants through each admin's share the layers it gives today (D-168)", async () => {
+    const shares = await rows("select map_id, team_id, granted_layer_ids from karta.map_teams");
+    const expected = SHARES.filter(([, role]) => role !== "boss").map(([map, role, grants]) => ({
+      map_id: id(MAP[map]),
+      team_id: id(ROLE[role]),
+      granted_layer_ids: grants
+        ? MAP_LAYERS[map].filter((l) => !hasRead(role, l)).map((l) => id(LAYER[l]))
+        : [],
+    }));
+    expect(shares).toHaveLength(expected.length);
+    expect(shares).toEqual(expect.arrayContaining(expected));
+  });
+
+  it("renames teams whose names differ only by case, the oldest first", async () => {
+    const names = await rows("select name from karta.teams where name ilike 'field%' order by id");
+    // "field (2)" was taken already.
+    expect(names.map((n) => n.name)).toEqual(["Field", "field (3)", "FIELD (4)", "Field (2)"]);
+    await expect(
+      testDb.query("superuser", "insert into karta.teams (name) values ('FIELD')"),
+    ).rejects.toMatchObject({ code: "23505" });
   });
 
   it("leaves no name of the old model behind", async () => {

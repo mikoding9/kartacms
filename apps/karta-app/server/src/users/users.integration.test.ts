@@ -502,7 +502,55 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
     });
   });
 
+  describe("two changes at once", () => {
+    it("never deadlocks adding someone while an admin or that person is changed", async () => {
+      const teams = createTeamService(db);
+      const users = createUserService(db, {
+        publicAppUrl: APP,
+        hashPassword: async (password) => password,
+      });
+      const crews = [await addTeam(testDb, "Race A"), await addTeam(testDb, "Race B")];
+      const other = await invite("Zed", "zed@example.test", "admin", []);
+      const [a, b] = [adminId, other.user.id];
+      const [one, two] = crews.map((t) => t.id) as [string, string];
+      for (let i = 0; i < 25; i++) {
+        // Each admin adds the other: the rows are taken in one order, whoever starts.
+        await Promise.all([teams.addMember(one, a, b), teams.addMember(one, b, a)]);
+        await Promise.all([
+          teams.addMember(two, a, b),
+          users.update(b, { name: `Zed ${i}`, teamIds: [one, two] }, a),
+          users.update(a, { teamIds: [one] }, b),
+        ]);
+        await Promise.all([
+          teams.removeMember(one, a),
+          teams.removeMember(two, a),
+          users.update(b, { teamIds: [] }, a),
+        ]);
+      }
+      await testDb.query("karta_app", "delete from karta.teams where name like 'Race %'");
+      expect((await asAdmin("DELETE", `/users/${b}`)).status).toBe(204);
+    });
+  });
+
   describe("teams", () => {
+    it("has one name per team regardless of case, in the database too", async () => {
+      const team = await addTeam(testDb, "Case");
+      await expect(addTeam(testDb, "CASE")).rejects.toMatchObject({ code: "23505" });
+      // Its own name, or the same in another case, is no clash.
+      for (const name of ["Case", "case"]) {
+        const res = await asAdmin("PATCH", `/teams/${team.id}`, { name, description: "Same" });
+        expect(res.status).toBe(200);
+      }
+      const raced = await Promise.all(
+        ["Twin", "TWIN", "twin"].map((name) => asAdmin("POST", "/teams", { name })),
+      );
+      expect(raced.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+      await testDb.query(
+        "karta_app",
+        "delete from karta.teams where lower(name) in ('case', 'twin')",
+      );
+    });
+
     it("creates, lists, changes and deletes teams", async () => {
       await testDb.query("karta_app", "delete from karta.teams where name <> 'Readers'");
       const created = await asAdmin("POST", "/teams", { name: "  Field team ", description: " " });

@@ -81,7 +81,7 @@ function generate(seed: number): Case {
   const count = Math.floor(next(6));
   const teams = Array.from({ length: count }, (_, i) => `team-${i}`);
   const permissionsByTeam = new Map<string, Map<string, CachedPermission>>();
-  const shares = new Map<string, boolean>();
+  const shares = new Map<string, ReadonlySet<string>>();
   for (const team of teams) {
     if (next(1) < 0.75) {
       const rowFilter = pick<CachedPermission["rowFilter"]>([null, "invalid", ...RULES, ...RULES]);
@@ -95,7 +95,7 @@ function generate(seed: number): Case {
         ]),
       );
     }
-    if (next(1) < 0.4) shares.set(team, next(1) < 0.5);
+    if (next(1) < 0.4) shares.set(team, new Set(next(1) < 0.5 ? ["layer"] : []));
   }
   const map = {
     id: "map",
@@ -230,7 +230,7 @@ describe("one team reads what its role read in 0.3.0", () => {
         ? { read: false }
         : { read: true, rowFilter: permission.rowFilter };
     }
-    return action === "read" && via?.teams.get(role) === true
+    return action === "read" && via?.teams.get(role)?.has("layer") === true
       ? { read: true, rowFilter: null }
       : { read: false };
   };

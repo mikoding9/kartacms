@@ -115,18 +115,19 @@ export function teamsAccess(
 /**
  * What a team reads of a layer through a map shared with it (D-133): its own
  * permission when it has one, row rule included, so a misfit or a rule on a
- * layer that isn't live still denies; otherwise the whole layer when an admin
- * shared the map (`grants`), and nothing when its owner did.
+ * layer that isn't live still denies; otherwise the whole layer when an admin's
+ * share grants this layer, and nothing when it does not (D-168) or when the
+ * map's owner made the share.
  */
 function sharedAccess(
   teamId: string,
-  grants: boolean,
+  granted: ReadonlySet<string>,
   layer: CachedLayer,
   catalog: Pick<AccessCatalog, "permissionsByTeam">,
 ): LayerAccess {
   const permission = catalog.permissionsByTeam.get(teamId)?.get(layer.id);
   if (permission) return permissionAccess(permission, layer);
-  return grants ? WHOLE : NONE;
+  return granted.has(layer.id) ? WHOLE : NONE;
 }
 
 /** What a non-admin reads through their teams, `via` a map shared with some of them. */
@@ -140,10 +141,10 @@ function throughTeams(
   if (!shares) return teamsAccess(teamIds, layer, catalog, "read");
   return unionAccess(
     teamIds.map((teamId) => {
-      const grants = shares.get(teamId);
-      return grants === undefined
+      const granted = shares.get(teamId);
+      return granted === undefined
         ? teamAccess(teamId, layer, catalog)
-        : sharedAccess(teamId, grants, layer, catalog);
+        : sharedAccess(teamId, granted, layer, catalog);
     }),
   );
 }

@@ -48,10 +48,22 @@ export interface AuditService {
   record(entry: AuditEntry): Promise<void>;
   /** A sign-in through better-auth: password or single sign-on. */
   recordSignIn(userId: string, route: string): Promise<void>;
+  /**
+   * What single sign-on did to someone (D-167): made their account, or changed
+   * their role or teams. The actor is the provider, not a person.
+   */
+  recordSignOnChange(
+    userId: string,
+    action: "create" | "update",
+    details: Record<string, unknown>,
+  ): Promise<void>;
   /** The name people know an entity by, where one is cheap to read; null otherwise. */
   titleOf(entityType: string, id: string): Promise<string | null>;
   list(filter?: AuditFilter): Promise<{ events: AuditEventJson[]; total: number }>;
 }
+
+/** The actor of changes the identity provider makes, not a person. */
+const SIGN_ON_ACTOR = "Single sign-on";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -119,6 +131,25 @@ export function createAuditService(db: Db): AuditService {
         route,
         status: 200,
         details: null,
+      });
+    },
+
+    async recordSignOnChange(userId, action, details) {
+      const [user] = await db
+        .select({ name: schema.users.name, email: schema.users.email })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId));
+      await service.record({
+        actorId: null,
+        actorLabel: SIGN_ON_ACTOR,
+        action,
+        entityType: "user",
+        entityId: userId,
+        title: user ? user.name || user.email : null,
+        method: "GET",
+        route: "/api/auth/callback/:id",
+        status: 200,
+        details: { via: "single_sign_on", ...details },
       });
     },
 

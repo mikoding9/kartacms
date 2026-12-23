@@ -11,7 +11,7 @@ export type Ability =
   | "administer"
   /** Edit features where a team has `write` (D-125). */
   | "edit_features"
-  /** Upload into a team, and manage layers where a team has `manage` (D-168). */
+  /** Upload into a team, and manage layers where a team has `manage` (D-169). */
   | "manage_layers";
 
 const ABILITIES: Record<UserRole, readonly Ability[]> = {

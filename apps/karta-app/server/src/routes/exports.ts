@@ -192,7 +192,7 @@ export const ExportSchema = named(
     stale: z.boolean().meta({ description: "The layer's data changed since the export was made." }),
     downloadable: z.boolean().meta({
       description:
-        "The caller can download it now: it is built, not expired, the caller may still export the layer, and under the same row rule as when it was made.",
+        "The caller can download it now: it is built, not expired, the caller may still export the layer, and what it was made under is still within what they may read.",
     }),
   }),
 );
@@ -428,7 +428,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Download an export",
     description:
-      "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). The caller's row rule on the layer must also be the one the export was made under, unless the caller is an admin (D-113).",
+      "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). What it was made under must also still be within the caller's rights: they now export the whole layer, or their row rules still include every rule the export was made with; an admin always may (D-113, D-166).",
     auth: "user",
     params: EXPORT_ID,
     responses: redirect("the file, named as `filename`"),
@@ -445,7 +445,7 @@ export const exportDocs: RouteDoc[] = [
       {
         status: 410,
         code: "export_rights_changed",
-        when: "The caller's row rule on the layer changed since the export was made (narrowed, widened, added or removed); export it again.",
+        when: "The caller's rights no longer include every row rule the export was made under; export it again.",
       },
     ],
   },

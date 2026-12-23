@@ -169,12 +169,13 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The Data tab's filter chips have operators per type, "Match all" or "Match any", and the table, its count and its export use the same rule.
 - Its columns can be sorted, when the column has an index or the table is not too large.
 
-**Milestone 28a: fixed roles and teams** (D-165 to D-167)
+**Milestone 28a: fixed roles and teams** (D-165 to D-168)
 - A person has one of four fixed roles, which says what they may do: Admin, Publisher, Editor or Viewer. Teams, made by admins, say with which layers and maps: permissions, row rules and map shares belong to them. A person can be in up to 20 teams, or none.
 - Someone in several teams gets what any of them allows: the whole layer wins over a row rule, and row rules join with OR. Editing and exporting follow only the teams that grant them, so a row can be readable and not editable; the Data tab says so.
 - People has the tabs Users and Teams. A team's page shows its members, layers and shared maps. Permissions, Share and "View as a team" work with teams.
 - Single sign-on can set the role (`KARTA_OIDC_ROLE_MAP`) and the teams (`KARTA_OIDC_TEAM_MAP`).
 - A 0.3.0 database is carried over: every role that was not an admin role becomes a team with the same permissions, map shares and people.
+- An admin's share of a map grants named layers, so a team that loses its permission on a layer loses it on the shared map too, until an admin shares it again.
 - Publisher can be chosen but acts as an Editor until Milestone 28b, which lets publishers upload and manage layers.
 
 ## Known limitations and open items
@@ -219,7 +220,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
 - A tile token keeps the teams it was made with until it expires, about 5 minutes, so leaving a team reaches map tiles that late; the panel and `/api` follow at once. [D-166]
-- An export can be downloaded only under the access rule it was made with, so joining or leaving a team that changes which rows a person may export blocks their earlier exports of it. [D-113, D-166]
+- An export can be downloaded while its owner may still export the whole layer, or by every row rule it was made with; losing or changing one of them blocks it, even if the new rule happens to allow the same rows. [D-113, D-166]
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
 - API keys work on the tile path and the tile-token exchange only, not on the rest of `/api`; a personal key cannot request an export. [`server/routes/api.ts:96`]
 - Uploaded fonts cannot be used with a vector basemap, which brings its own glyphs. [D-028; roadmap "After version 1"]

@@ -124,6 +124,10 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
       op: "eq",
       value: "oak",
     });
+    await owner(
+      `insert into karta.permissions (team_id, layer_id, action)
+       values ('${teamId}', '${layer.id}', 'export'), ('${teamId}', '${layer.id}', 'write')`,
+    );
     await registry.update(layer.id, { timeAttribute: "planted" });
     expect((await teams.permissions(teamId))[0]?.ruleFits).toBe(true);
 
@@ -156,6 +160,13 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
     expect(columns?.reset).toEqual(["time_attribute"]);
     // Fail closed: the team lost the layer, it did not gain the whole of it.
     expect(await teams.permissions(teamId)).toEqual([]);
+    // Its export and write went too, so a later read can't bring them back (D-168).
+    const { rows } = await testDb.query(
+      "superuser",
+      "select action from karta.permissions where team_id = $1",
+      [teamId],
+    );
+    expect(rows).toEqual([]);
   });
 
   it("keeps field settings over a dropped column, which has them again when it returns (D-158)", async () => {

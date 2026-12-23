@@ -117,10 +117,10 @@ export interface CachedMap {
   ownerId: string | null;
   layers: readonly CachedMapLayer[];
   /**
-   * The teams it is shared with (D-133): team id → `grants`, true when an admin
-   * shared it, so the team reads the map's layers it has no permission on.
+   * The teams it is shared with (D-133): team id → the layers an admin's share
+   * grants, read whole through the map (D-168); none for an owner's share.
    */
-  teams: ReadonlyMap<string, boolean>;
+  teams: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /**
@@ -435,12 +435,13 @@ export async function loadCatalog(
       mapId: schema.mapTeams.mapId,
       teamId: schema.mapTeams.teamId,
       grants: schema.mapTeams.grants,
+      grantedLayerIds: schema.mapTeams.grantedLayerIds,
     })
     .from(schema.mapTeams);
-  const teamsOfMap = new Map<string, Map<string, boolean>>();
+  const teamsOfMap = new Map<string, Map<string, ReadonlySet<string>>>();
   for (const share of shareRows) {
-    const teams = teamsOfMap.get(share.mapId) ?? new Map<string, boolean>();
-    teams.set(share.teamId, share.grants);
+    const teams = teamsOfMap.get(share.mapId) ?? new Map<string, ReadonlySet<string>>();
+    teams.set(share.teamId, new Set(share.grants ? share.grantedLayerIds : []));
     teamsOfMap.set(share.mapId, teams);
   }
   const maps: CachedMap[] = mapRows.map((m) => ({

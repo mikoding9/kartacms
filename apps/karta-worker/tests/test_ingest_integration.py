@@ -877,14 +877,21 @@ def test_removed_columns_are_refused_then_allowed(env: Env) -> None:
     )
     assert permission is not None
     permission_id = str(permission["id"])
-    kept = env.one(
-        "INSERT INTO karta.permissions (team_id, layer_id, action, row_filter) "
-        "VALUES (%s, %s, 'export', %s::jsonb) RETURNING id",
+    export = env.one(
+        "INSERT INTO karta.permissions (team_id, layer_id, action) "
+        "VALUES (%s, %s, 'export') RETURNING id",
         team_id,
+        layer_id,
+    )
+    # Another team's rule still fits.
+    other = env.one(
+        "INSERT INTO karta.permissions (team_id, layer_id, action, row_filter) "
+        "VALUES (%s, %s, 'read', %s::jsonb) RETURNING id",
+        env.team(),
         layer_id,
         json.dumps({"attr": "name", "op": "eq", "value": "P1"}),
     )
-    assert kept is not None
+    assert export is not None and other is not None
     env.q("UPDATE karta.layers SET time_attribute = 'observed' WHERE id = %s", layer_id)
     style = env.one(
         "INSERT INTO karta.styles (layer_id, name, spec) VALUES (%s, 'By district', %s::jsonb) "
@@ -934,7 +941,9 @@ def test_removed_columns_are_refused_then_allowed(env: Env) -> None:
         {"style_id": str(style["id"]), "style_name": "By district", "columns": ["district"]}
     ]
     assert env.one("SELECT id FROM karta.permissions WHERE id = %s", permission_id) is None
-    assert env.one("SELECT id FROM karta.permissions WHERE id = %s", str(kept["id"])) is not None
+    # Its export goes with its read, so a later read can't bring it back (D-168).
+    assert env.one("SELECT id FROM karta.permissions WHERE id = %s", str(export["id"])) is None
+    assert env.one("SELECT id FROM karta.permissions WHERE id = %s", str(other["id"])) is not None
     layer = env.layer(layer_id)
     assert layer["time_attribute"] is None
     assert layer["revision"] == before["revision"] + 1

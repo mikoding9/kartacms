@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import type { OidcSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { createSignInClaims, oidcHooks, oidcPlugin } from "./oidc.js";
+import { createSignInClaims, oidcHooks, oidcPlugin, type SignOnChange } from "./oidc.js";
 
 export interface AuthOptions {
   db: Db;
@@ -20,6 +20,11 @@ export interface AuthOptions {
    * path that started it: the audit log records sign-ins (D-145). Best effort.
    */
   onSignIn?: ((userId: string, path: string) => Promise<void>) | undefined;
+  /**
+   * Called after single sign-on made someone's account or changed their role or
+   * teams (D-167), for the audit log. Best effort.
+   */
+  onSignOnChange?: ((userId: string, change: SignOnChange) => Promise<void>) | undefined;
 }
 
 /** Minimum password length for every account, including the first admin. */
@@ -32,12 +37,32 @@ export const MIN_PASSWORD_LENGTH = 12;
  * Sessions are for /api only; they never go on the tile path (D-044). With
  * `oidc`, one OpenID Connect provider is another way to the same session (D-137).
  */
-export function createAuth({ db, secret, publicAppUrl, oidc, log, onSignIn }: AuthOptions) {
+export function createAuth({
+  db,
+  secret,
+  publicAppUrl,
+  oidc,
+  log,
+  onSignIn,
+  onSignOnChange,
+}: AuthOptions) {
   const claims = createSignInClaims();
   const sso = oidc
-    ? oidcHooks(oidc, claims, db, log ?? ((m) => console.warn(`[karta-app] ${m}`)))
+    ? oidcHooks(
+        oidc,
+        claims,
+        db,
+        log ?? ((m) => console.warn(`[karta-app] ${m}`)),
+        async (userId, change) => {
+          await onSignOnChange?.(userId, change).catch((error) =>
+            (log ?? console.warn)(
+              `audit: could not record a change by single sign-on: ${(error as Error).message}`,
+            ),
+          );
+        },
+      )
     : undefined;
-  return betterAuth({
+  const auth = betterAuth({
     appName: "kartaCMS",
     baseURL: publicAppUrl,
     basePath: "/api/auth",
@@ -87,17 +112,26 @@ export function createAuth({ db, secret, publicAppUrl, oidc, log, onSignIn }: Au
     databaseHooks: {
       // Only just-in-time users of single sign-on come through better-auth:
       // Karta inserts every other user itself.
-      ...(sso ? { user: { create: { before: (user) => sso.beforeUserCreate(user) } } } : {}),
+      ...(sso
+        ? {
+            user: {
+              create: {
+                before: (user) => sso.beforeUserCreate(user),
+                after: (user) => sso.afterUserCreate(user),
+              },
+            },
+          }
+        : {}),
       session: {
         create: {
           // A disabled user cannot start a session.
-          before: async (session) => {
+          before: async (session, context) => {
             const [user] = await db
               .select({ status: schema.users.status })
               .from(schema.users)
               .where(eq(schema.users.id, session.userId));
             if (user?.status !== "active") return false;
-            return sso ? sso.beforeSession(session.userId) : true;
+            return sso ? sso.beforeSession(session.userId, context?.path) : true;
           },
           after: async (session, context) => {
             await onSignIn?.(session.userId, `/api/auth${context?.path ?? ""}`).catch((error) =>
@@ -110,6 +144,11 @@ export function createAuth({ db, secret, publicAppUrl, oidc, log, onSignIn }: Au
       },
     },
   });
+  return {
+    ...auth,
+    // Each request has its own sign-in claims, gone when it ends (D-167).
+    handler: (request: Request) => claims.run(() => auth.handler(request)),
+  };
 }
 
 export type Auth = ReturnType<typeof createAuth>;
