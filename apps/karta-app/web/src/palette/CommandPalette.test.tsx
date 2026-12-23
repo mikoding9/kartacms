@@ -96,6 +96,8 @@ describe("CommandPalette", () => {
     expect(names).not.toContain("People › Users");
     expect(names).not.toContain("Audit log");
     expect(names).not.toContain("New layer");
+    expect(names).not.toContain("Settings › Webhooks");
+    expect(names).not.toContain("New webhook");
     expect(names).toContain("Take the tour");
   });
 

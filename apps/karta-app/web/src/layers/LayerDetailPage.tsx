@@ -47,6 +47,8 @@ import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 import { ProxySection, RemoteSourceSection } from "./RemoteSections.tsx";
 import { columnsSummary, useDroppedColumnsConfirm } from "./refreshColumns.tsx";
 import { isRemote } from "./remote.ts";
+import { ScheduleSection } from "./ScheduleSection.tsx";
+import { isSchedulable } from "./schedule.ts";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const LayerMap = lazy(() =>
@@ -323,6 +325,9 @@ function LayerOverview({ layer, canAdminister }: { layer: Layer; canAdminister: 
         <div className="space-y-6">
           {canManage && isReplaceable(layer) && (
             <DataSourceSection key={`data-source-${layer.id}`} layer={layer} />
+          )}
+          {canManage && isSchedulable(layer) && (
+            <ScheduleSection key={`schedule-${layer.id}`} layer={layer} />
           )}
           {remote ? (
             <>

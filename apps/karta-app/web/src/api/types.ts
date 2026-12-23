@@ -1231,3 +1231,123 @@ export interface CatalogueSettingsUpdate {
   title?: string | null;
   intro?: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Scheduled refresh (D-176)
+
+export type ScheduleEvery = "hour" | "day" | "week";
+
+/** GET /api/layers/:id/schedule, for whoever manages the layer. Times are UTC. */
+export interface LayerSchedule {
+  /** Where an uploaded layer's file comes from; null for a registered table. */
+  url: string | null;
+  headerName: string | null;
+  /** A header value is stored. It is never sent back. */
+  hasHeader: boolean;
+  /** Null: only when someone asks. */
+  every: ScheduleEvery | null;
+  atMinute: number;
+  atHour: number;
+  /** ISO: Monday 1 to Sunday 7. */
+  onWeekday: number;
+  enabled: boolean;
+  /** Turned off by the server after too many failures in a row. */
+  stopped: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  /** When the last run ended; null while one is under way. */
+  endedAt: string | null;
+  lastStatus: "running" | "ok" | "unchanged" | "failed" | "cancelled" | null;
+  lastError: string | null;
+  failures: number;
+  /** The job the last run started, if any. */
+  jobId: string | null;
+  setBy: { id: string; name: string } | null;
+}
+
+/** GET /api/schedules/failures: a layer the caller manages whose last run failed. */
+export interface ScheduleFailure {
+  layer: { id: string; slug: string; title: string };
+  /** When the run ended. */
+  endedAt: string;
+  error: string | null;
+  failures: number;
+  stopped: boolean;
+  /** Set when it was the job that failed: the same failure is in the jobs list too. */
+  jobId: string | null;
+}
+
+/** PUT /api/layers/:id/schedule. */
+export interface LayerScheduleInput {
+  url?: string;
+  /**
+   * Left out keeps the stored one while the address stays on its origin, a name
+   * alone keeps its value under that name; null removes it.
+   */
+  header?: { name: string; value?: string } | null;
+  every: ScheduleEvery | null;
+  atMinute: number;
+  atHour: number;
+  onWeekday: number;
+  enabled: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Webhooks (D-177), admins only
+
+export type WebhookEvent =
+  | "layer.created"
+  | "layer.updated"
+  | "layer.data_changed"
+  | "layer.deleted"
+  | "map.created"
+  | "map.updated"
+  | "map.deleted"
+  | "job.failed";
+
+export type DeliveryStatus = "pending" | "delivered" | "failed";
+
+export interface Webhook {
+  id: string;
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  /** Null: every layer. It may name a layer that is gone. Map events don't look at it. */
+  layerIds: string[] | null;
+  enabled: boolean;
+  /** Turned off by the server after failing for days. */
+  stopped: boolean;
+  stoppedAt: string | null;
+  failingSince: string | null;
+  lastDelivery: { status: DeliveryStatus; at: string } | null;
+  createdAt: string;
+}
+
+export interface WebhookInput {
+  name: string;
+  url: string;
+  events: WebhookEvent[];
+  layerIds: string[] | null;
+}
+
+/** POST /api/webhooks and /:id/rotate-secret: the only answers with the secret. */
+export interface WebhookWithSecret {
+  webhook: Webhook;
+  secret: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  event: WebhookEvent | "test";
+  /** The layer, map or job it is about; null for a test. */
+  subjectId: string | null;
+  title: string | null;
+  status: DeliveryStatus;
+  attempts: number;
+  /** Of the last try, as is `error`; both null while one is under way. */
+  responseStatus: number | null;
+  error: string | null;
+  createdAt: string;
+  lastAttemptAt: string | null;
+  nextAttemptAt: string | null;
+}

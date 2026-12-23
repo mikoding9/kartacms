@@ -105,6 +105,14 @@ export const PAGES: PaletteItem[] = [
     needs: "administer",
   },
   {
+    id: "page:/settings/webhooks",
+    group: "Pages",
+    label: "Settings › Webhooks",
+    href: "/settings/webhooks",
+    keywords: "integrations events notify",
+    needs: "administer",
+  },
+  {
     id: "page:/account",
     group: "Pages",
     label: "Settings › Account",

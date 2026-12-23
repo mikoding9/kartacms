@@ -29,6 +29,8 @@ import { MapsHomePage } from "./maps/MapsHomePage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { BasemapsPage } from "./settings/BasemapsPage.tsx";
 import { CataloguePage } from "./settings/CataloguePage.tsx";
+import { WebhookPage } from "./settings/WebhookPage.tsx";
+import { WebhooksPage } from "./settings/WebhooksPage.tsx";
 import { ThemeSync } from "./theme/theme.ts";
 import { Spinner } from "./ui/index.tsx";
 
@@ -164,6 +166,18 @@ export function App() {
                   <AdminOnly>
                     <CataloguePage />
                   </AdminOnly>
+                </Route>
+                <Route path="/settings/webhooks">
+                  <AdminOnly>
+                    <WebhooksPage />
+                  </AdminOnly>
+                </Route>
+                <Route path="/settings/webhooks/:id">
+                  {(params) => (
+                    <AdminOnly>
+                      <WebhookPage id={params.id} />
+                    </AdminOnly>
+                  )}
                 </Route>
                 <Route component={NotFoundPage} />
               </Switch>

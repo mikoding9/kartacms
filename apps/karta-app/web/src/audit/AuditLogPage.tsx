@@ -58,10 +58,19 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   duplicate: { label: "Duplicated", tone: "green" },
   publish: { label: "Published", tone: "green" },
   refresh: { label: "Refreshed", tone: "blue" },
+  set_schedule: { label: "Set the schedule", tone: "blue" },
+  remove_schedule: { label: "Removed the schedule", tone: "red" },
+  run_schedule: { label: "Started a reload", tone: "blue" },
+  scheduled_refresh: { label: "Refreshed on schedule", tone: "blue" },
+  schedule_stopped: { label: "Stopped the schedule", tone: "red" },
   reprocess: { label: "Processed again", tone: "blue" },
   purge_cache: { label: "Emptied the cache", tone: "blue" },
   set_default: { label: "Made the default", tone: "blue" },
   set_thumbnail: { label: "Set the thumbnail", tone: "blue" },
+  rotate_secret: { label: "Made a new secret", tone: "amber" },
+  test: { label: "Sent a test", tone: "gray" },
+  resend: { label: "Sent again", tone: "blue" },
+  stop: { label: "Turned off after failing", tone: "red" },
   revoke: { label: "Revoked", tone: "red" },
   link: { label: "Made an invite or reset link", tone: "amber" },
   sign_in: { label: "Signed in", tone: "gray" },
@@ -84,6 +93,8 @@ const ENTITY_TYPES: Record<string, string> = {
   sprite_set: "Icon set",
   settings: "Settings",
   permission: "Permission",
+  webhook: "Webhook",
+  webhook_delivery: "Webhook message",
 };
 
 export const actionLabel = (action: string) => ACTIONS[action]?.label ?? action.replace(/_/g, " ");
@@ -118,6 +129,10 @@ export function entityHref(
       return "/assets/icons";
     case "settings":
       return "/settings/catalogue";
+    case "webhook":
+      return id && `/settings/webhooks/${id}`;
+    case "webhook_delivery":
+      return "/settings/webhooks";
     case "export":
       return "/files/exports";
     default:
@@ -231,7 +246,7 @@ const namesIn = (value: unknown): string[] =>
 const roleLabel = (role: unknown) =>
   Object.entries(ROLES).find(([name]) => name === role)?.[1].label ?? String(role);
 
-/** What changed about someone's access, in words: the raw details carry ids and field names. */
+/** What changed about someone's access, or who set a schedule, in words: the raw details carry ids and field names. */
 export function accessChanges(details: unknown): { label: string; text: string }[] {
   if (!isRecord(details)) return [];
   const { via, role } = details;
@@ -250,6 +265,7 @@ export function accessChanges(details: unknown): { label: string; text: string }
     { label: "Removed from", text: namesIn(details.teamsRemoved).join(", ") },
     { label: "Member", text: namesIn([details.member]).join(", ") },
     { label: "Members", text: namesIn(details.members).join(", ") },
+    { label: "Schedule set by", text: namesIn([details.setBy]).join(", ") },
   ];
   return lines.filter((line) => line.text !== "");
 }

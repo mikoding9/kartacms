@@ -64,6 +64,7 @@ describe("AppShell", () => {
       "Audit log",
       "API keys",
       "Catalogue",
+      "Webhooks",
       "Account",
       "API reference",
     ]);
@@ -202,7 +203,7 @@ describe("AppShell", () => {
     );
   });
 
-  it("puts Account under Settings, after Catalogue, for admins", async () => {
+  it("puts Webhooks and Account under Settings, after Catalogue, for admins", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/account", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });
@@ -211,7 +212,7 @@ describe("AppShell", () => {
       within(settings)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Catalogue", "Account"]);
+    ).toEqual(["Catalogue", "Webhooks", "Account"]);
   });
 
   it("gives other users a Settings section with Account only", async () => {

@@ -20,7 +20,7 @@ import {
   skippedText,
   usePolledSWR,
 } from "../activity/shared.tsx";
-import { TEAMS_KEY, useTeams } from "../api/access.ts";
+import { useTeams } from "../api/access.ts";
 import { ApiError } from "../api/client.ts";
 import type { Job, Layer, ReingestResult, UploadSettings } from "../api/types.ts";
 import { can } from "../auth/can.ts";
@@ -39,6 +39,7 @@ import {
   uploadFile,
 } from "../uploads/uploadFile.ts";
 import { layerMessage } from "./messages.ts";
+import { useReloadLayerData } from "./shared.tsx";
 
 const SETTINGS_KEY = "/api/uploads/settings";
 
@@ -82,6 +83,7 @@ export function ReplaceDataDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { mutate } = useSWRConfig();
+  const reloadLayerData = useReloadLayerData(layer);
   const canAdminister = can(useCurrentUser(), "administer");
   const team = canAdminister ? undefined : layer.managedBy[0];
   const settings = useSWR<UploadSettings, ApiError>(open ? SETTINGS_KEY : null);
@@ -112,24 +114,14 @@ export function ReplaceDataDialog({
   useEffect(() => () => controller.current?.abort(), []);
 
   // When the job ends, everything about the layer may have changed: reload it.
+  const reload = useRef(reloadLayerData);
+  reload.current = reloadLayerData;
   const refreshed = useRef<string | null>(null);
   useEffect(() => {
     if (!finished || !job || refreshed.current === job.id) return;
     refreshed.current = job.id;
-    const layerPrefix = `/api/layers/${encodeURIComponent(layer.id)}`;
-    const itemsPrefix = `/ogc/collections/${encodeURIComponent(layer.slug)}/`;
-    void mutate(
-      (key) =>
-        typeof key === "string" &&
-        (key === layerPrefix ||
-          key.startsWith(`${layerPrefix}/`) ||
-          key.startsWith(itemsPrefix) ||
-          key === "/api/layers" ||
-          key === "/api/jobs" ||
-          key === "/api/uploads" ||
-          key === TEAMS_KEY),
-    );
-  }, [finished, job, layer.id, layer.slug, mutate]);
+    void reload.current();
+  }, [finished, job]);
 
   function reset() {
     setState({ phase: "form" });

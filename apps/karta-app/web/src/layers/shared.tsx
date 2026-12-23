@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import { useId } from "react";
 import { useSWRConfig } from "swr";
+import { TEAMS_KEY } from "../api/access.ts";
 import type { Layer } from "../api/types.ts";
 import { Badge, SelectField as KitSelectField, NumberField } from "../ui/index.tsx";
 
@@ -226,6 +227,25 @@ export function useStoreLayer(): (layer: Layer) => Promise<void> {
       ),
     ]);
   };
+}
+
+/** Returns a function that reloads everything shown about a layer, after its data was replaced. */
+export function useReloadLayerData(layer: Pick<Layer, "id" | "slug">): () => Promise<unknown> {
+  const { mutate } = useSWRConfig();
+  const layerPrefix = `/api/layers/${encodeURIComponent(layer.id)}`;
+  const itemsPrefix = `/ogc/collections/${encodeURIComponent(layer.slug)}/`;
+  return () =>
+    mutate(
+      (key) =>
+        typeof key === "string" &&
+        (key === layerPrefix ||
+          key.startsWith(`${layerPrefix}/`) ||
+          key.startsWith(itemsPrefix) ||
+          key === "/api/layers" ||
+          key === "/api/jobs" ||
+          key === "/api/uploads" ||
+          key === TEAMS_KEY),
+    );
 }
 
 /** Whether the caller may delete the layer: a publisher only what came from an upload (D-169). */
