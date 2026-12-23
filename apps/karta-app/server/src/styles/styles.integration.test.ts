@@ -7,9 +7,10 @@ import { createJobService } from "../jobs/service.js";
 import { createLayerRegistry, type Layer, type LayerRegistry } from "../registry/layers.js";
 import { layerPresenter } from "../routes/layers.js";
 import { styleRoutes } from "../routes/styles.js";
-import { asUser, testUser } from "../testing/as-user.js";
+import { asUser } from "../testing/as-user.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createStyleService, type StyleService } from "./service.js";
 
@@ -113,7 +114,7 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
     expect(starting).toMatchObject({ name: "Default", isDefault: true, layerId: parks.id });
 
     // A new style starts from the starting style for the geometry type.
-    const fresh = await styles.create(parks.id, { name: "  Plain " });
+    const fresh = await styles.create(parks.id, { name: "  Plain " }, null);
     expect(fresh).toMatchObject({ name: "Plain", isDefault: false });
     expect((fresh.spec as { layers: { type: string }[] }).layers[0]?.type).toBe("circle");
 
@@ -128,9 +129,9 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
       ],
       metadata: { "karta:editor": { mode: "simple", color: "#f00" } },
     };
-    const custom = await styles.create(parks.id, { name: "Red", spec });
+    const custom = await styles.create(parks.id, { name: "Red", spec }, null);
     expect(custom.spec).toEqual(spec); // metadata is kept (D-062)
-    const copy = await styles.create(parks.id, { name: "Red copy", copyFrom: custom.id });
+    const copy = await styles.create(parks.id, { name: "Red copy", copyFrom: custom.id }, null);
     expect(copy.spec).toEqual(spec);
 
     expect((await styles.list(parks.id)).map((s) => s.name)).toEqual([
@@ -140,17 +141,22 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
       "Red copy",
     ]);
 
-    const renamed = await styles.update(parks.id, copy.id, { name: "Blue" });
+    const renamed = await styles.update(parks.id, copy.id, { name: "Blue" }, null);
     expect(renamed.name).toBe("Blue");
-    const edited = await styles.update(parks.id, copy.id, {
-      spec: { layers: [{ id: "dot", type: "circle", paint: { "circle-color": "#00f" } }] },
-    });
+    const edited = await styles.update(
+      parks.id,
+      copy.id,
+      {
+        spec: { layers: [{ id: "dot", type: "circle", paint: { "circle-color": "#00f" } }] },
+      },
+      null,
+    );
     expect(edited.spec).toEqual({
       layers: [{ id: "dot", type: "circle", paint: { "circle-color": "#00f" } }],
     });
     expect(edited.updatedAt.getTime()).toBeGreaterThanOrEqual(renamed.updatedAt.getTime());
 
-    const layer = await styles.setDefault(parks.id, custom.id);
+    const layer = await styles.setDefault(parks.id, custom.id, null);
     expect(layer.defaultStyleId).toBe(custom.id);
     expect((await styles.list(parks.id)).map((s) => [s.name, s.isDefault])).toEqual([
       ["Red", true],
@@ -159,8 +165,8 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
       ["Plain", false],
     ]);
 
-    expect(await failure(styles.remove(parks.id, custom.id))).toBe("409 style_is_default");
-    await styles.remove(parks.id, starting?.id ?? "");
+    expect(await failure(styles.remove(parks.id, custom.id, null))).toBe("409 style_is_default");
+    await styles.remove(parks.id, starting?.id ?? "", null);
     expect(await failure(styles.get(parks.id, starting?.id ?? ""))).toBe("404 style_not_found");
 
     // Styles never bump the revision: tiles do not change (D-062).
@@ -170,41 +176,52 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
   it("checks names and specs", async () => {
     const [first] = await styles.list(parks.id);
     const name = first?.name ?? "";
-    expect(await failure(styles.create(parks.id, { name }))).toBe("409 style_name_taken");
-    expect(await failure(styles.create(parks.id, { name: name.toUpperCase() }))).toBe(
+    expect(await failure(styles.create(parks.id, { name }, null))).toBe("409 style_name_taken");
+    expect(await failure(styles.create(parks.id, { name: name.toUpperCase() }, null))).toBe(
       "409 style_name_taken",
     );
-    expect(await failure(styles.create(parks.id, { name: "" }))).toBe("400 invalid_body");
-    expect(await failure(styles.create(parks.id, { name: "x".repeat(101) }))).toBe(
+    expect(await failure(styles.create(parks.id, { name: "" }, null))).toBe("400 invalid_body");
+    expect(await failure(styles.create(parks.id, { name: "x".repeat(101) }, null))).toBe(
       "400 invalid_body",
     );
-    const other = await styles.create(parks.id, { name: "Other" });
-    expect(await failure(styles.update(parks.id, other.id, { name }))).toBe("409 style_name_taken");
+    const other = await styles.create(parks.id, { name: "Other" }, null);
+    expect(await failure(styles.update(parks.id, other.id, { name }, null))).toBe(
+      "409 style_name_taken",
+    );
     // Renaming to its own name is fine.
-    expect((await styles.update(parks.id, other.id, { name: "Other" })).name).toBe("Other");
+    expect((await styles.update(parks.id, other.id, { name: "Other" }, null)).name).toBe("Other");
 
     const bad = await styles
-      .create(parks.id, {
-        name: "Bad",
-        spec: { layers: [{ id: "a", type: "fill", source: "x", paint: { "fill-color": 1 } }] },
-      })
+      .create(
+        parks.id,
+        {
+          name: "Bad",
+          spec: { layers: [{ id: "a", type: "fill", source: "x", paint: { "fill-color": 1 } }] },
+        },
+        null,
+      )
       .catch((e: unknown) => e);
     expect(bad).toBeInstanceOf(ApiError);
     expect((bad as ApiError).code).toBe("invalid_style");
     expect((bad as ApiError).status).toBe(422);
     expect((bad as ApiError).message).toContain("layers[0].source: not allowed");
     const badPaint = await styles
-      .update(parks.id, other.id, {
-        spec: { layers: [{ id: "a", type: "fill", paint: { "fill-color": 1 } }] },
-      })
+      .update(
+        parks.id,
+        other.id,
+        {
+          spec: { layers: [{ id: "a", type: "fill", paint: { "fill-color": 1 } }] },
+        },
+        null,
+      )
       .catch((e: unknown) => e as ApiError);
     expect((badPaint as ApiError).message).toContain("layers[0].paint.fill-color: color expected");
 
-    expect(await failure(styles.create(parks.id, { name: "C", copyFrom: "nope" }))).toBe(
+    expect(await failure(styles.create(parks.id, { name: "C", copyFrom: "nope" }, null))).toBe(
       "422 style_not_found",
     );
     expect(
-      await failure(styles.create(parks.id, { name: "C", spec: {}, copyFrom: other.id })),
+      await failure(styles.create(parks.id, { name: "C", spec: {}, copyFrom: other.id }, null)),
     ).toBe("400 invalid_body");
     expect(await failure(styles.list("00000000-0000-4000-8000-000000000000"))).toBe(
       "404 layer_not_found",
@@ -222,18 +239,23 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
       metadata: { "karta:editor": { mode: "simple" }, "karta:legend": legend },
     };
     const json = { layers, metadata: { "karta:legend": legend } };
-    const style = await styles.create(parks.id, { name: "Legend", spec: visual });
+    const style = await styles.create(parks.id, { name: "Legend", spec: visual }, null);
     expect((await styles.get(parks.id, style.id)).spec).toEqual(visual);
-    await styles.update(parks.id, style.id, { spec: json });
-    await styles.update(parks.id, style.id, { name: "Legend, renamed" });
+    await styles.update(parks.id, style.id, { spec: json }, null);
+    await styles.update(parks.id, style.id, { name: "Legend, renamed" }, null);
     expect((await styles.get(parks.id, style.id)).spec).toEqual(json);
-    const copy = await styles.create(parks.id, { name: "Legend copy", copyFrom: style.id });
+    const copy = await styles.create(parks.id, { name: "Legend copy", copyFrom: style.id }, null);
     expect(copy.spec).toEqual(json);
 
     const bad = await styles
-      .update(parks.id, style.id, {
-        spec: { layers, metadata: { "karta:legend": { labels: { single: "A" } } } },
-      })
+      .update(
+        parks.id,
+        style.id,
+        {
+          spec: { layers, metadata: { "karta:legend": { labels: { single: "A" } } } },
+        },
+        null,
+      )
       .catch((e: unknown) => e as ApiError);
     expect(bad).toMatchObject({ status: 422, code: "invalid_style" });
     expect((bad as ApiError).message).toContain(
@@ -248,15 +270,19 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
     const cached = snapshot.stylesByLayer.get(parks.id)?.find((s) => s.id === copy.id);
     expect(cached?.spec).toEqual(json);
     expect(await revision()).toBe(before);
-    await styles.remove(parks.id, copy.id);
-    await styles.remove(parks.id, style.id);
+    await styles.remove(parks.id, copy.id, null);
+    await styles.remove(parks.id, style.id, null);
   });
 
   it("reaches the catalog cache through NOTIFY", async () => {
-    const created = await styles.create(parks.id, {
-      name: "Cached",
-      spec: { layers: [{ id: "c", type: "circle" }], metadata: { "karta:editor": { a: 1 } } },
-    });
+    const created = await styles.create(
+      parks.id,
+      {
+        name: "Cached",
+        spec: { layers: [{ id: "c", type: "circle" }], metadata: { "karta:editor": { a: 1 } } },
+      },
+      null,
+    );
     const snapshot = await eventually(
       () => cache.current(),
       (s) => (s.stylesByLayer.get(parks.id) ?? []).some((st) => st.id === created.id),
@@ -269,7 +295,7 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
     const layer = await registry.get(parks.id);
     expect(cached[0]?.id).toBe(layer.defaultStyleId);
 
-    await styles.setDefault(parks.id, created.id);
+    await styles.setDefault(parks.id, created.id, null);
     const after = await eventually(
       () => cache.current(),
       (s) => s.stylesByLayer.get(parks.id)?.[0]?.id === created.id,
@@ -330,7 +356,7 @@ describe.skipIf(!adminUrl)("style service (integration)", () => {
 
   it("answers the style API as the reference describes (D-109)", async () => {
     const api = asUser(
-      testUser({ id: "00000000-0000-4000-8000-000000000001" }),
+      await addPerson(testDb, "Ada", "admin"),
       styleRoutes(styles, layerPresenter(registry)),
     );
     const base = `/layers/${parks.id}`;

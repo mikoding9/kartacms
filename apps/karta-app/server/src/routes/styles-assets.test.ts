@@ -70,6 +70,25 @@ function make() {
       },
       permissions: {
         ...unusedService<PermissionService>(),
+        managers: async () => new Map(),
+        openUploads: async () => new Set(),
+        downloadableOriginals: async () => new Set(),
+        access: async (_user, layers) =>
+          new Map(
+            layers
+              .filter((l) => l.id === "L")
+              .map((l) => [
+                l.id,
+                {
+                  read: "whole" as const,
+                  export: false,
+                  write: false,
+                  manage: false,
+                  makePublic: false,
+                  managedBy: [],
+                },
+              ]),
+          ),
         readAccess: async (_user, layers) =>
           new Map(layers.filter((l) => l.id === "L").map((l) => [l.id, "whole" as const])),
       },
@@ -110,7 +129,12 @@ describe("style routes", () => {
     const res = await send("/api/layers/L/styles", jsonBody("POST", { name: "A", copyFrom: "S" }));
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ style: { id: "s" } });
-    expect(calls).toEqual([{ name: "create", args: ["L", { name: "A", copyFrom: "S" }] }]);
+    expect(calls).toEqual([
+      {
+        name: "create",
+        args: ["L", { name: "A", copyFrom: "S" }, expect.objectContaining({ isAdmin: true })],
+      },
+    ]);
     expect(
       (await send("/api/layers/L/styles/S", jsonBody("PATCH", { spec: { layers: [] } }))).status,
     ).toBe(200);

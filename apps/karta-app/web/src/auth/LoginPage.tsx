@@ -37,7 +37,7 @@ export function ssoErrorMessage(code: string): string {
     case "signup_disabled":
       return `You have no ${APP_NAME} account yet. Ask an administrator to invite you with the email address you use there.`;
     case "account_not_linked":
-      return "Your sign-in service did not confirm your email address, so it cannot be matched to your account. Ask an administrator.";
+      return "This sign-in could not be matched to your account: your email address is not confirmed there, or the account already uses another sign-in. Ask an administrator.";
     case "unable_to_create_session":
       return "This account is disabled, or your groups give it no role. Ask an administrator.";
     case "unable_to_create_user":

@@ -329,11 +329,8 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     return c.json(result);
   });
 
-  // The edit log (D-128): admins only.
+  // The edit log (D-128), for whoever manages the layer (D-169).
   routes.get("/layers/:id/edits", async (c) => {
-    if (!c.var.user.isAdmin) {
-      return c.json({ error: "admin_required", message: "Only admins can see the edit log." }, 403);
-    }
     const query = EditsQuery.safeParse(c.req.query());
     if (!query.success) {
       return c.json({ error: "invalid_query", message: z.prettifyError(query.error) }, 400);
@@ -701,7 +698,7 @@ export const itemDocs: RouteDoc[] = [
     summary: "List a layer's edits",
     description:
       "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.",
-    auth: "admin",
+    auth: "manage",
     internal: true,
     params: { id: "The layer's id." },
     query: EditsQuery,

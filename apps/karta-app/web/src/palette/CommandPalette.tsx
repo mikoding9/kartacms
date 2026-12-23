@@ -196,7 +196,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     SWR_OPTIONS,
   );
   const jobs = useSWR<{ jobs: Job[] }>(
-    searching && admin ? searchKey("/api/jobs", q) : null,
+    searching && can(user, "manage_layers") ? searchKey("/api/jobs", q) : null,
     SWR_OPTIONS,
   );
   // Maps, users and teams have no server search; their lists are small and loaded once.
@@ -217,7 +217,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         label: "New layer",
         keywords: "add register postgis table",
         href: "/layers/new",
-        adminOnly: true,
+        needs: "administer",
       },
       {
         id: "action:upload",
@@ -225,7 +225,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         label: "Upload data",
         keywords: "file geojson geopackage shapefile csv tiff",
         href: "/layers/new?source=upload",
-        adminOnly: true,
+        needs: "manage_layers",
       },
       {
         id: "action:add-user",
@@ -233,7 +233,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         label: "Invite user",
         keywords: "add person account",
         href: "/access/users?add=1",
-        adminOnly: true,
+        needs: "administer",
       },
       {
         id: "action:new-team",
@@ -241,7 +241,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         label: "New team",
         keywords: "add create group",
         href: "/access/teams?add=1",
-        adminOnly: true,
+        needs: "administer",
       },
       {
         id: "action:theme-light",
@@ -269,7 +269,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         group: "Actions",
         label: "Take the tour",
         keywords: "help onboarding guide introduction",
-        run: () => startTour(user.id),
+        run: () => startTour(user),
       },
       {
         id: "action:sign-out",
@@ -279,11 +279,11 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         run: () => void signOut().catch(() => {}),
       },
     ],
-    [setTheme, signOut, user.id],
+    [setTheme, signOut, user],
   );
 
   const groups = useMemo<ItemGroup[]>(() => {
-    const allowed = (item: PaletteItem) => !item.adminOnly || admin;
+    const allowed = (item: PaletteItem) => !item.needs || can(user, item.needs);
     if (!query.trim()) {
       const start: ItemGroup[] = [
         { group: "Recent", items: readRecent() },
@@ -372,6 +372,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     users.data,
     teams.data,
     jobs.data,
+    user,
   ]);
 
   const choose = (item: PaletteItem) => {

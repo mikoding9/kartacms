@@ -1,13 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { and, count, desc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { visibleJobs } from "../jobs/access.js";
 import type { DbOrTx, JobJson, JobService } from "../jobs/service.js";
 import { jobToJson } from "../jobs/service.js";
+import { assertManages, manageRequired } from "../permissions/manage.js";
+import { managesLayerSql, readsLayerSql } from "../permissions/managed.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import { createSemaphore } from "../semaphore.js";
 import type { Storage } from "../storage/types.js";
+import {
+  assertUpload,
+  assertUploadTeam,
+  type UploadRights,
+  type UploadUser,
+  uploadNotFound,
+  uploadRights,
+} from "./access.js";
 
 export type UploadRow = typeof schema.uploads.$inferSelect;
 /** A reference to a layer (D-111): the rest is at `GET /api/layers/:id`. */
@@ -110,9 +122,11 @@ export interface UploadJson {
   createdAt: Date;
   updatedAt: Date;
   uploadedBy: string | null;
+  /** The team that gets the layers made from it (D-169); null: for admins only. */
+  team: { id: string; name: string } | null;
 }
 
-export function uploadToJson(u: UploadRow): UploadJson {
+export function uploadToJson(u: UploadRow, team: UploadJson["team"]): UploadJson {
   return {
     id: u.id,
     filename: u.filename,
@@ -123,6 +137,7 @@ export function uploadToJson(u: UploadRow): UploadJson {
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
     uploadedBy: u.uploadedBy,
+    team,
   };
 }
 
@@ -168,6 +183,8 @@ export interface NewUpload {
   filename: string;
   size: number;
   contentType: string;
+  /** The team that gets the new layers (D-169): a publisher's own; an admin's choice, or none. */
+  teamId?: string | null | undefined;
 }
 
 export interface UploadPlan {
@@ -250,6 +267,23 @@ export async function checkSourceSrid(tx: DbOrTx, srid: number): Promise<void> {
 /** The jobs that replace or build a layer's data: one at a time per layer (D-116). */
 const REPLACE_JOB_TYPES = ["vector_ingest", "raster_build"];
 
+/** `assertManages` for the layer a request's body names: 422 when they can't see it, like checkReplace. */
+async function assertReplaces(
+  tx: DbOrTx,
+  user: UploadUser,
+  layerId: string,
+): Promise<{ isAdmin: boolean }> {
+  try {
+    return await assertManages(tx, user, layerId);
+  } catch (e) {
+    if (e instanceof ApiError && e.code === "layer_not_found") throw replacedNotFound(layerId);
+    throw e;
+  }
+}
+
+const replacedNotFound = (layerId: string) =>
+  new ApiError(422, "layer_not_found", `No layer with id ${layerId}.`);
+
 /**
  * Whether an upload of this kind may replace the layer's data (D-116): 422
  * when there is no such layer, 409 when it is not an uploaded layer or a
@@ -268,7 +302,7 @@ export async function checkReplace(
     .from(schema.layers)
     .where(eq(schema.layers.id, layerId));
   const [layer] = options.lock ? await query.for("update") : await query;
-  if (!layer) throw new ApiError(422, "layer_not_found", `No layer with id ${layerId}.`);
+  if (!layer) throw replacedNotFound(layerId);
   if (layer.sourceType !== "upload") {
     throw new ApiError(
       409,
@@ -303,10 +337,18 @@ export async function checkReplace(
   }
 }
 
+/**
+ * Every method that takes a person checks what they may do (D-169; see
+ * access.ts), for a change inside its transaction.
+ */
 export interface UploadService {
   settings(): UploadSettings;
-  create(input: NewUpload, userId: string | null): Promise<CreatedUpload>;
-  signParts(id: string, partNumbers: number[]): Promise<{ partNumber: number; url: string }[]>;
+  create(input: NewUpload, user: UploadUser): Promise<CreatedUpload>;
+  signParts(
+    id: string,
+    partNumbers: number[],
+    user: UploadUser,
+  ): Promise<{ partNumber: number; url: string }[]>;
   /**
    * Completes the upload and records its job: `vector_ingest`, or
    * `raster_build` for a raster (by extension, or a zip with kind raster).
@@ -316,12 +358,12 @@ export interface UploadService {
   complete(
     id: string,
     parts: { partNumber: number; etag: string }[] | undefined,
-    userId: string | null,
+    user: UploadUser,
     kind?: UploadKind | undefined,
     replace?: ReplaceTarget | undefined,
     sourceSrid?: number | undefined,
   ): Promise<{ upload: UploadJson; job: JobJson }>;
-  abort(id: string): Promise<UploadJson>;
+  abort(id: string, user: UploadUser): Promise<UploadJson>;
   /**
    * Aborts uploads still pending `olderThanMs` after their last change (D-155).
    * One that fails is logged and tried again next time. Resolves to how many
@@ -336,12 +378,13 @@ export interface UploadService {
    * layer came from it or a job that reads it is queued or running, and 409
    * upload_pending while the browser may still be sending the file.
    */
-  delete(id: string): Promise<void>;
+  delete(id: string, user: UploadUser): Promise<void>;
   /**
    * The upload, if nothing but `exceptLayer` uses it; 409 upload_in_use
-   * otherwise. For a layer that is deleted together with its file.
+   * otherwise, and 403 not_in_team when it isn't a file of the person's teams.
+   * For a layer that is deleted together with its file.
    */
-  checkUnused(id: string, exceptLayer: string): Promise<UploadJson>;
+  checkUnused(id: string, exceptLayer: string, user: UploadUser): Promise<UploadJson>;
   /**
    * Deletes the objects of aborted uploads again, once their signed URLs have
    * expired (D-155): a PUT under way during the abort stores its file after it.
@@ -349,9 +392,14 @@ export interface UploadService {
    */
   deleteLateFiles(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /** `delete`, with any failure logged: false when the file was kept. */
-  tryDelete(id: string): Promise<boolean>;
-  list(filter?: UploadFilter): Promise<{ uploads: UploadJson[]; total: number }>;
-  get(id: string): Promise<{ upload: UploadJson; jobs: JobJson[]; layers: LayerRef[] }>;
+  tryDelete(id: string, user: UploadUser): Promise<boolean>;
+  /** An admin sees every upload; anyone else those of their teams. */
+  list(filter: UploadFilter, user: UploadUser): Promise<{ uploads: UploadJson[]; total: number }>;
+  /** With the jobs and layers of it that the person may see. */
+  get(
+    id: string,
+    user: UploadUser,
+  ): Promise<{ upload: UploadJson; jobs: JobJson[]; layers: LayerRef[] }>;
 }
 
 /** What `GET /api/uploads` sorts by (D-143). */
@@ -369,8 +417,6 @@ export interface UploadFilter {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const notFound = (id: string) => new ApiError(404, "upload_not_found", `No upload with id ${id}.`);
 
 function notPending(upload: UploadRow): ApiError {
   return new ApiError(
@@ -400,8 +446,47 @@ export function createUploadService(
     const [upload] = UUID.test(id)
       ? await db.select().from(schema.uploads).where(eq(schema.uploads.id, id))
       : [];
-    if (!upload) throw notFound(id);
+    if (!upload) throw uploadNotFound(id);
     return upload;
+  }
+
+  async function toJson(tx: DbOrTx, upload: UploadRow): Promise<UploadJson> {
+    const [team] = upload.teamId
+      ? await tx
+          .select({ id: schema.teams.id, name: schema.teams.name })
+          .from(schema.teams)
+          .where(eq(schema.teams.id, upload.teamId))
+      : [];
+    return uploadToJson(upload, team ?? null);
+  }
+
+  /** The person's rights on the upload, held; refuses what they may not do. */
+  async function check(
+    tx: DbOrTx,
+    id: string,
+    user: UploadUser,
+    action: Parameters<typeof assertUpload>[2],
+  ): Promise<UploadRights> {
+    const rights = await uploadRights(tx, user);
+    const [upload] = UUID.test(id)
+      ? await tx.select().from(schema.uploads).where(eq(schema.uploads.id, id))
+      : [];
+    if (!upload) throw uploadNotFound(id);
+    assertUpload(rights, upload, action);
+    return rights;
+  }
+
+  /** The first look at a replace, without waiting for the layer's lock. */
+  async function checkManagesReplaced(layerId: string, userId: string): Promise<void> {
+    const [layer] = await db
+      .select({
+        managed: managesLayerSql(schema.layers.id, userId),
+        seen: readsLayerSql(schema.layers.id, userId),
+      })
+      .from(schema.layers)
+      .where(eq(schema.layers.id, layerId));
+    if (layer?.managed) return;
+    throw layer?.seen ? manageRequired() : replacedNotFound(layerId);
   }
 
   const slot = createSemaphore(STORAGE_TRANSACTIONS);
@@ -416,7 +501,7 @@ export function createUploadService(
     const [upload] = UUID.test(id)
       ? await tx.select().from(schema.uploads).where(eq(schema.uploads.id, id)).for("update")
       : [];
-    if (!upload) throw notFound(id);
+    if (!upload) throw uploadNotFound(id);
     return upload;
   }
 
@@ -459,7 +544,12 @@ export function createUploadService(
   }
 
   /** 409 upload_in_use when a layer (other than `exceptLayer`) or an unfinished job needs the file. */
-  async function refuseInUse(tx: DbOrTx, id: string, exceptLayer?: string): Promise<void> {
+  async function refuseInUse(
+    tx: DbOrTx,
+    id: string,
+    user: UploadUser,
+    exceptLayer?: string,
+  ): Promise<void> {
     // Jobs before layers: a load that finishes in between shows as its layers.
     const [job] = await tx
       .select({ id: schema.jobs.id })
@@ -473,8 +563,13 @@ export function createUploadService(
         ),
       )
       .limit(1);
-    const layers: LayerRef[] = await tx
-      .select({ id: schema.layers.id, slug: schema.layers.slug, title: schema.layers.title })
+    const using = await tx
+      .select({
+        id: schema.layers.id,
+        slug: schema.layers.slug,
+        title: schema.layers.title,
+        seen: user.isAdmin ? sql<boolean>`true` : readsLayerSql(schema.layers.id, user.id),
+      })
       .from(schema.layers)
       .where(
         and(
@@ -483,22 +578,27 @@ export function createUploadService(
         ),
       )
       .orderBy(schema.layers.createdAt);
-    if (!job && layers.length === 0) return;
-    // The layers are named in `layers` only: the panel lists them after the message.
+    if (!job && using.length === 0) return;
+    // Only layers the person reads are named, in `layers`: the panel lists them after the message.
+    const layers: LayerRef[] = using
+      .filter((l) => l.seen)
+      .map(({ id, slug, title }) => ({ id, slug, title }));
     const byLayer = `${exceptLayer ? "Another" : "A"} layer still uses this file.`;
     throw new ApiError(
       409,
       "upload_in_use",
-      layers.length ? byLayer : "A job is still reading this file.",
+      using.length ? byLayer : "A job is still reading this file.",
       { layers },
     );
   }
 
-  async function deleteUpload(id: string): Promise<void> {
+  async function deleteUpload(id: string, user: UploadUser): Promise<void> {
     await storageTransaction(async (tx) => {
+      const rights = await check(tx, id, user, "delete");
       // The lock holds off whatever would use the file: a layer or a job that
       // references the upload needs a key-share lock on this row.
       const upload = await lock(tx, id);
+      assertUpload(rights, upload, "delete");
       // With the record gone, nothing would find a file that arrives later.
       if (upload.status === "pending") {
         throw new ApiError(
@@ -517,7 +617,7 @@ export function createUploadService(
           "The upload was aborted a moment ago and may still be arriving. Try again in an hour.",
         );
       }
-      await refuseInUse(tx, upload.id);
+      await refuseInUse(tx, upload.id, user);
       await tx.delete(schema.uploads).where(eq(schema.uploads.id, upload.id));
       // Last, so a storage failure brings the record back.
       await deleteStored(upload);
@@ -536,8 +636,13 @@ export function createUploadService(
       rasterExtensions: [...settings.rasterExtensions],
     }),
 
-    async create(input, userId) {
+    async create(input, user) {
       const plan = planUpload(input, settings);
+      const teamId = input.teamId ?? null;
+      const mayUpload = async (tx: DbOrTx) =>
+        assertUploadTeam(tx, await uploadRights(tx, user), teamId);
+      // Before storage is touched, and again with the row.
+      await db.transaction(mayUpload);
       const id = randomUUID();
       // Relative to the storage prefix (rule 5); never built from the raw name.
       const storageKey = `uploads/${id}/${plan.storageName}`;
@@ -547,20 +652,24 @@ export function createUploadService(
           : null;
       let row: UploadRow | undefined;
       try {
-        [row] = await db
-          .insert(schema.uploads)
-          .values({
-            id,
-            storageKey,
-            filename: plan.filename,
-            size: plan.size,
-            contentType: plan.contentType,
-            status: "pending",
-            multipartUploadId,
-            partSize: plan.partSize ?? null,
-            uploadedBy: userId,
-          })
-          .returning();
+        [row] = await db.transaction(async (tx) => {
+          await mayUpload(tx);
+          return tx
+            .insert(schema.uploads)
+            .values({
+              id,
+              storageKey,
+              filename: plan.filename,
+              size: plan.size,
+              contentType: plan.contentType,
+              status: "pending",
+              multipartUploadId,
+              partSize: plan.partSize ?? null,
+              uploadedBy: user.id,
+              teamId,
+            })
+            .returning();
+        });
       } catch (e) {
         if (multipartUploadId) {
           await storage.abortMultipartUpload(storageKey, multipartUploadId).catch(() => {});
@@ -568,7 +677,7 @@ export function createUploadService(
         throw e;
       }
       if (!row) throw new Error("Inserting the upload returned no row.");
-      const upload = uploadToJson(row);
+      const upload = await toJson(db, row);
       if (plan.method === "multipart" && plan.partSize && plan.partCount) {
         return { upload, method: "multipart", partSize: plan.partSize, partCount: plan.partCount };
       }
@@ -579,7 +688,8 @@ export function createUploadService(
       return { upload, method: "single", url, headers: { "Content-Type": plan.contentType } };
     },
 
-    async signParts(id, partNumbers) {
+    async signParts(id, partNumbers, user) {
+      await db.transaction((tx) => check(tx, id, user, "send"));
       const upload = await load(id);
       if (upload.status !== "pending") throw notPending(upload);
       if (!upload.multipartUploadId) {
@@ -610,7 +720,8 @@ export function createUploadService(
       );
     },
 
-    async complete(givenId, parts, userId, askedKind, replace, sourceSrid) {
+    async complete(givenId, parts, user, askedKind, replace, sourceSrid) {
+      await db.transaction((tx) => check(tx, givenId, user, "send"));
       const upload = await load(givenId);
       // The row's own id, never the URL's: the job's payload is compared as text.
       const id = upload.id;
@@ -641,7 +752,10 @@ export function createUploadService(
         if (!UUID.test(replace.layerId)) {
           throw new ApiError(422, "layer_not_found", `No layer with id ${replace.layerId}.`);
         }
-        await checkReplace(db, replace.layerId, kind);
+        const { layerId } = replace;
+        // First whether they manage it: anything else would tell about a layer they can't see.
+        if (!user.isAdmin) await checkManagesReplaced(layerId, user.id);
+        await checkReplace(db, layerId, kind);
       }
       await touch(id);
 
@@ -699,60 +813,73 @@ export function createUploadService(
       }
 
       // Mark it uploaded and record the ingest in one transaction; enqueue after commit (D-061).
-      const recorded = await db
-        .transaction(async (tx) => {
-          // Checked again under the layer's lock: one replace per layer at a time (D-116).
-          if (replace) await checkReplace(tx, replace.layerId, kind, { lock: true });
-          const [done] = await tx
+      const recorded = await transact(db, async (tx) => {
+        // Checked again under the layer's lock: the person still manages it
+        // (D-169), and one replace per layer at a time (D-116).
+        let isAdmin = false;
+        if (replace) {
+          isAdmin = (await assertReplaces(tx, user, replace.layerId)).isAdmin;
+          await checkReplace(tx, replace.layerId, kind, { lock: true });
+        }
+        // Held before the upload's row is locked.
+        const rights = await uploadRights(tx, user);
+        const [done] = await tx
+          .update(schema.uploads)
+          .set({ status: "uploaded", multipartUploadId: null, error: null })
+          .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
+          .returning();
+        if (!done) return undefined;
+        // Still in the team that gets the new layers.
+        assertUpload(rights, done, "send");
+        const layerId = replace?.layerId.toLowerCase();
+        // A replace gives no team anything: the layer has its permissions.
+        const team = !layerId && done.teamId ? { team_id: done.teamId } : {};
+        // A raster is inspected and processed by one job; the worker creates
+        // the layer, published, when it completes (D-103, D-105), or swaps
+        // the replaced layer's build (D-116).
+        const job =
+          kind === "raster"
+            ? await jobs.record(tx, {
+                type: "raster_build",
+                payload: layerId
+                  ? { upload_id: id, layer_id: layerId }
+                  : { upload_id: id, ...team },
+                uploadId: id,
+                layerId: layerId ?? null,
+                createdBy: user.id,
+              })
+            : await jobs.record(tx, {
+                type: "vector_ingest",
+                payload: {
+                  upload_id: id,
+                  // Optional fields only when given: no nulls, no false (D-117).
+                  ...(layerId ? { layer_id: layerId } : team),
+                  ...(replace?.sourceTable !== undefined
+                    ? { source_table: replace.sourceTable }
+                    : {}),
+                  ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
+                  // Only an admin removes a row rule (D-169).
+                  ...(replace && !isAdmin ? { keep_row_rules: true } : {}),
+                  ...(sourceSrid !== undefined ? { source_srid: sourceSrid } : {}),
+                },
+                uploadId: id,
+                layerId: layerId ?? null,
+                createdBy: user.id,
+              });
+        return { done, job };
+      }).catch(async (e: unknown) => {
+        // Refused (say, under the layer's lock): the stored file is whole and
+        // the multipart upload is gone, so the upload stays pending as a
+        // single object and can be completed again.
+        if (upload.multipartUploadId) {
+          await db
             .update(schema.uploads)
-            .set({ status: "uploaded", multipartUploadId: null, error: null })
+            .set({ multipartUploadId: null })
             .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
-            .returning();
-          if (!done) return undefined;
-          const layerId = replace?.layerId.toLowerCase();
-          // A raster is inspected and processed by one job; the worker creates
-          // the layer, published, when it completes (D-103, D-105), or swaps
-          // the replaced layer's build (D-116).
-          const job =
-            kind === "raster"
-              ? await jobs.record(tx, {
-                  type: "raster_build",
-                  payload: layerId ? { upload_id: id, layer_id: layerId } : { upload_id: id },
-                  uploadId: id,
-                  layerId: layerId ?? null,
-                  createdBy: userId,
-                })
-              : await jobs.record(tx, {
-                  type: "vector_ingest",
-                  payload: {
-                    upload_id: id,
-                    // Optional fields only when given: no nulls, no false (D-117).
-                    ...(layerId ? { layer_id: layerId } : {}),
-                    ...(replace?.sourceTable !== undefined
-                      ? { source_table: replace.sourceTable }
-                      : {}),
-                    ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
-                    ...(sourceSrid !== undefined ? { source_srid: sourceSrid } : {}),
-                  },
-                  uploadId: id,
-                  layerId: layerId ?? null,
-                  createdBy: userId,
-                });
-          return { done, job };
-        })
-        .catch(async (e: unknown) => {
-          // Refused (say, under the layer's lock): the stored file is whole and
-          // the multipart upload is gone, so the upload stays pending as a
-          // single object and can be completed again.
-          if (upload.multipartUploadId) {
-            await db
-              .update(schema.uploads)
-              .set({ multipartUploadId: null })
-              .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
-              .catch(() => {});
-          }
-          throw e;
-        });
+            .catch(() => {});
+        }
+        throw e;
+      });
       if (!recorded) {
         // Aborted or deleted meanwhile, perhaps before storage completed the
         // file. If another completion won instead, the file is in use.
@@ -762,17 +889,19 @@ export function createUploadService(
             log(`Could not delete the file of upload ${id}, aborted meanwhile: ${String(e)}`);
           });
         }
-        throw now ? notPending(now) : notFound(id);
+        throw now ? notPending(now) : uploadNotFound(id);
       }
       const job = await jobs.enqueue(recorded.job);
-      return { upload: uploadToJson(await load(id)), job: jobToJson(job) };
+      return { upload: await toJson(db, await load(id)), job: jobToJson(job, user) };
     },
 
-    async abort(id) {
+    async abort(id, user) {
       return storageTransaction(async (tx) => {
+        const rights = await check(tx, id, user, "abort");
         const upload = await lock(tx, id);
+        assertUpload(rights, upload, "abort");
         if (upload.status !== "pending") throw notPending(upload);
-        return uploadToJson(await abortLocked(tx, upload));
+        return toJson(tx, await abortLocked(tx, upload));
       });
     },
 
@@ -846,15 +975,24 @@ export function createUploadService(
 
     delete: deleteUpload,
 
-    async checkUnused(id, exceptLayer) {
+    async checkUnused(id, exceptLayer, user) {
       const upload = await load(id);
-      await refuseInUse(db, upload.id, exceptLayer);
-      return uploadToJson(upload);
+      const { isAdmin, publisher, teamIds } = await db.transaction((tx) => uploadRights(tx, user));
+      // They manage the layer, so the file's existence is no news to them.
+      if (!isAdmin && !(publisher && upload.teamId !== null && teamIds.has(upload.teamId))) {
+        throw new ApiError(
+          403,
+          "not_in_team",
+          "The uploaded file belongs to none of your teams, so only an admin can delete it.",
+        );
+      }
+      await refuseInUse(db, upload.id, user, exceptLayer);
+      return toJson(db, upload);
     },
 
-    async tryDelete(id) {
+    async tryDelete(id, user) {
       try {
-        await deleteUpload(id);
+        await deleteUpload(id, user);
         return true;
       } catch (e) {
         log(`Could not delete upload ${id} with its layer; the file is kept: ${String(e)}`);
@@ -862,8 +1000,19 @@ export function createUploadService(
       }
     },
 
-    async list(filter = {}) {
+    async list(filter, user) {
       const where: SQL[] = [];
+      if (!user.isAdmin) {
+        where.push(
+          inArray(
+            schema.uploads.teamId,
+            db
+              .select({ id: schema.teamMembers.teamId })
+              .from(schema.teamMembers)
+              .where(eq(schema.teamMembers.userId, user.id)),
+          ),
+        );
+      }
       if (filter.status?.length) where.push(inArray(schema.uploads.status, [...filter.status]));
       if (filter.q) where.push(sql`${schema.uploads.filename} ilike ${containsPattern(filter.q)}`);
       const condition = where.length ? and(...where) : undefined;
@@ -876,8 +1025,12 @@ export function createUploadService(
       }[sort.field];
       const [rows, [counted]] = await Promise.all([
         db
-          .select()
+          .select({
+            upload: schema.uploads,
+            team: { id: schema.teams.id, name: schema.teams.name },
+          })
           .from(schema.uploads)
+          .leftJoin(schema.teams, eq(schema.teams.id, schema.uploads.teamId))
           .where(condition)
           .orderBy(
             sort.descending ? desc(column) : column,
@@ -887,24 +1040,38 @@ export function createUploadService(
           .offset(filter.offset ?? 0),
         db.select({ total: count() }).from(schema.uploads).where(condition),
       ]);
-      return { uploads: rows.map(uploadToJson), total: counted?.total ?? 0 };
+      return {
+        uploads: rows.map((r) => uploadToJson(r.upload, r.team)),
+        total: counted?.total ?? 0,
+      };
     },
 
-    async get(id) {
+    async get(id, user) {
+      await db.transaction((tx) => check(tx, id, user, "read"));
       const upload = await load(id);
+      const { isAdmin, id: userId } = user;
       const [jobRows, layers] = await Promise.all([
         db
           .select()
           .from(schema.jobs)
-          .where(eq(schema.jobs.uploadId, id))
+          .where(and(eq(schema.jobs.uploadId, id), visibleJobs(user)))
           .orderBy(desc(schema.jobs.createdAt)),
         db
           .select({ id: schema.layers.id, slug: schema.layers.slug, title: schema.layers.title })
           .from(schema.layers)
-          .where(eq(schema.layers.uploadId, id))
+          .where(
+            and(
+              eq(schema.layers.uploadId, id),
+              isAdmin ? undefined : readsLayerSql(schema.layers.id, userId),
+            ),
+          )
           .orderBy(schema.layers.createdAt),
       ]);
-      return { upload: uploadToJson(upload), jobs: jobRows.map(jobToJson), layers };
+      return {
+        upload: await toJson(db, upload),
+        jobs: jobRows.map((j) => jobToJson(j, user)),
+        layers,
+      };
     },
   };
 }

@@ -35,6 +35,8 @@ function summary(overrides: Partial<MapSummary> = {}): MapSummary {
     noBasemap: false,
     visibility: "private",
     activeKeyCount: 0,
+    canMakePublic: true,
+    canEditWithoutClosed: false,
     view: null,
     revision: 1,
     owner: { id: "u1", name: "A" },
@@ -83,6 +85,39 @@ const card = (name: string) =>
   within(screen.getByRole("list", { name: "Maps" })).getByRole("listitem", { name });
 
 describe("MapsHomePage", () => {
+  it("lets an owner withdraw a public map they can't edit, unless admins hold it (D-170)", async () => {
+    user.canAdminister = false;
+    const locked = { visibility: "public", canEdit: false, canMakePublic: false } as const;
+    const { calls } = renderAtHome({
+      "GET /api/maps": {
+        body: {
+          maps: [
+            summary({ ...locked, title: "Open" }),
+            summary({ ...locked, id: "m2", title: "Keyed", activeKeyCount: 1 }),
+            summary({
+              ...locked,
+              id: "m3",
+              title: "Granted",
+              teams: [{ id: "t1", name: "Field", grants: true }],
+            }),
+          ],
+        },
+      },
+      "POST /api/maps/m1/visibility": { body: { map: asMap(summary()) } },
+    });
+    await screen.findByRole("link", { name: "Open" });
+    const viewer = ["Open viewer", "Copy viewer link"];
+    expect(await menuItems("Keyed")).toEqual(viewer);
+    expect(await menuItems("Granted")).toEqual(viewer);
+    expect(await menuItems("Open")).toEqual([...viewer, "Make private", "Delete"]);
+    await choose("Open", "Make private");
+    await waitFor(() =>
+      expect(calls.find((call) => call.path === "/api/maps/m1/visibility")?.body).toEqual({
+        visibility: "private",
+      }),
+    );
+  });
+
   it("lists the maps as cards", async () => {
     renderAtHome({ "GET /api/maps": { body: { maps: MAPS } } });
     expect(await screen.findByRole("link", { name: "City parks" })).toHaveAttribute(

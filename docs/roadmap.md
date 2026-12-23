@@ -301,9 +301,20 @@ A person's role says what they may do, their teams with which layers and maps (D
 4. Groups of the single sign-on provider set the role and the teams.
 5. Admin panel: People with Users and Teams, team pages, and Permissions, Share and "View as" by team.
 
-## Milestone 28b: publishing (next)
+## Milestone 28b: publishing
 
-Publishers upload data into a team and manage its layers, without being admins. Until then a Publisher acts as an Editor.
+Publishers upload data into a team and manage its layers, without being admins (D-169 to D-171).
+
+1. `manage`, a fourth permission per team and layer. The team an upload belongs to gets it on the new layers.
+2. Publishers change, serve and delete those layers. Only an admin removes a row rule or gives a team access.
+3. "Can make public" per team, off by default, for its layers and its publishers' maps.
+4. One table of what every `/api` route needs, checked again under the layer's lock, and a test of every route as each kind of user.
+5. Admin panel: uploads with a team, "Can manage" and "Can make public", and only the actions each person can do.
+6. The prod smoke, as a publisher, uploads a layer, makes it and a map of it public, and deletes them.
+
+## Milestone 29: API keys that write (next)
+
+A personal key can be made to do more than read, so scripts can publish and edit what its owner may. It goes through the same checks as the panel.
 
 ## Then
 

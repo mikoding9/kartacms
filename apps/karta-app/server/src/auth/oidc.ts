@@ -19,6 +19,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { OidcSettings } from "../config.js";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { addTo, removeFrom, teamIdsOf } from "../teams/members.js";
 import { lockUser } from "../users/lock.js";
@@ -236,6 +237,29 @@ export function oidcHooks(
   onChange: (userId: string, change: SignOnChange) => Promise<void> = async () => {},
 ) {
   return {
+    /**
+     * Refuses to link the provider's account to someone who already has one
+     * with another subject (D-167): the provider gave a reused address to
+     * someone else. Better-auth asks before it links by email, once it knows
+     * that no account has the subject. Sign-ins by a linked account pass.
+     */
+    async refuseLink(userId: string | undefined, action: string) {
+      if (action !== "link-account") return undefined;
+      const [other] = await db
+        .select({ id: schema.accounts.id })
+        .from(schema.accounts)
+        .where(
+          and(
+            eq(schema.accounts.providerId, OIDC_PROVIDER),
+            eq(schema.accounts.userId, userId ?? ""),
+          ),
+        )
+        .limit(1);
+      if (!other) return undefined;
+      log("single sign-on: the email belongs to someone linked to another account; refused.");
+      return { error: "account_not_linked" };
+    },
+
     /** A just-in-time user: the mapped role, or the default one. Teams follow with the session. */
     async beforeUserCreate(user: { email: string } & Record<string, unknown>) {
       const role = roleFor(settings, claims.current(), user.email, log);
@@ -276,8 +300,10 @@ export function oidcHooks(
         log("single sign-on: the claims are not about the person signing in; refused.");
         return false;
       }
-      const change: SignOnChange = { action: "update" };
-      const allowed = await db.transaction(async (tx) => {
+      let change: SignOnChange = { action: "update" };
+      const allowed = await transact(db, async (tx) => {
+        // Run again after a deadlock: what the undone run noted is not a change.
+        change = { action: "update" };
         const locked = await lockUser(tx, userId);
         if (!locked) return false;
         const { target: user, otherAdmins } = locked;

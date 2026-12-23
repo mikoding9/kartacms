@@ -82,14 +82,30 @@ export function analyseSource(source: SourceTable): Analysis {
   };
 }
 
-/** Add a layer (docs/architecture/07-admin-panel.md, "Layers"). */
+/**
+ * Add a layer (docs/architecture/07-admin-panel.md, "Layers"). Only admins register
+ * tables and remote sources, so a publisher gets the upload straight away (D-169).
+ */
 export function AddLayerPage() {
   const canAdminister = can(useCurrentUser(), "administer");
   // ?source=upload opens the upload directly (e.g. from Files › Uploads).
   const wanted = new URLSearchParams(useSearch()).get("source");
   const [source, setSource] = useState<"postgis" | "upload" | "remote">(
-    canAdminister && (wanted === "upload" || wanted === "remote") ? wanted : "postgis",
+    wanted === "upload" || wanted === "remote" ? wanted : "postgis",
   );
+
+  if (!canAdminister) {
+    return (
+      <div>
+        <PageHeader
+          title="Add layer"
+          breadcrumbs={[{ label: "Layers", href: "/layers" }, { label: "Add layer" }]}
+          description={`Upload a file so ${APP_NAME} can style it and serve it as tiles and features.`}
+        />
+        <UploadPanel />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -98,11 +114,6 @@ export function AddLayerPage() {
         breadcrumbs={[{ label: "Layers", href: "/layers" }, { label: "Add layer" }]}
         description={`Register spatial data so ${APP_NAME} can style it and serve it as tiles and features.`}
       />
-      {!canAdminister && (
-        <div className="mb-4">
-          <Alert tone="info">Only administrators can add layers. You can browse the sources.</Alert>
-        </div>
-      )}
       <Fieldset
         className="mb-6"
         legend="Source"
@@ -128,32 +139,22 @@ export function AddLayerPage() {
           <SourceOption
             icon={<LuUpload className="size-5" aria-hidden />}
             title="Upload a file"
-            description={
-              canAdminister
-                ? "GeoPackage, GeoJSON, a zipped Shapefile, CSV, KML and more, or a raster such as a GeoTIFF."
-                : "Only administrators can upload files."
-            }
+            description="GeoPackage, GeoJSON, a zipped Shapefile, CSV, KML and more, or a raster such as a GeoTIFF."
             value="upload"
             selected={source === "upload"}
-            disabled={!canAdminister}
           />
           <SourceOption
             icon={<LuCloudDownload className="size-5" aria-hidden />}
             title="Remote source"
-            description={
-              canAdminister
-                ? "XYZ or vector tiles, WMS, TileJSON or a PMTiles file."
-                : "Only administrators can add remote sources."
-            }
+            description="XYZ or vector tiles, WMS, TileJSON or a PMTiles file."
             value="remote"
             selected={source === "remote"}
-            disabled={!canAdminister}
           />
         </ToggleGroup>
       </Fieldset>
-      {source === "postgis" && <PostgisSources canAdminister={canAdminister} />}
-      {source === "upload" && canAdminister && <UploadPanel />}
-      {source === "remote" && canAdminister && <AddRemoteLayer />}
+      {source === "postgis" && <PostgisSources />}
+      {source === "upload" && <UploadPanel />}
+      {source === "remote" && <AddRemoteLayer />}
     </div>
   );
 }
@@ -165,26 +166,22 @@ function SourceOption({
   description,
   value,
   selected = false,
-  disabled = false,
 }: {
   icon: React.ReactNode;
   title: string;
   description: string;
   value: string;
   selected?: boolean;
-  disabled?: boolean;
 }) {
   return (
     <Toggle
       value={value}
-      disabled={disabled}
       className={cx(
         "flex items-start gap-3 rounded-lg border bg-surface p-4 text-left",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
         selected
           ? "border-primary-600 ring-1 ring-primary-600"
           : "border-neutral-200 hover:border-neutral-300",
-        disabled && "cursor-not-allowed opacity-60 hover:border-neutral-200",
       )}
     >
       <span className={selected ? "text-link" : "text-neutral-500"}>{icon}</span>
@@ -211,7 +208,7 @@ function GrantHelp() {
   );
 }
 
-function PostgisSources({ canAdminister }: { canAdminister: boolean }) {
+function PostgisSources() {
   const sources = useSWR<{ tables: SourceTable[] }, ApiError>("/api/sources/postgis");
   const layers = useSWR<{ layers: Layer[] }, ApiError>("/api/layers");
   const [filter, setFilter] = useState("");
@@ -283,7 +280,6 @@ function PostgisSources({ canAdminister }: { canAdminister: boolean }) {
                 key={key}
                 table={table}
                 registeredLayer={registered.get(key)}
-                canAdminister={canAdminister}
                 onRegister={() => setRegistering(table)}
               />
             );
@@ -305,12 +301,10 @@ function PostgisSources({ canAdminister }: { canAdminister: boolean }) {
 function SourceRow({
   table,
   registeredLayer,
-  canAdminister,
   onRegister,
 }: {
   table: SourceTable;
   registeredLayer: Layer | undefined;
-  canAdminister: boolean;
   onRegister: () => void;
 }) {
   const analysis = analyseSource(table);
@@ -378,7 +372,7 @@ function SourceRow({
           >
             Open layer
           </Link>
-        ) : canAdminister ? (
+        ) : (
           <Button
             variant="primary"
             disabled={analysis.blockers.length > 0}
@@ -387,7 +381,7 @@ function SourceRow({
           >
             Register
           </Button>
-        ) : null}
+        )}
       </div>
     </li>
   );

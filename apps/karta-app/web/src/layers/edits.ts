@@ -1,5 +1,5 @@
 /**
- * The edit log of a layer (D-128): `GET /api/layers/:id/edits`, admins only,
+ * The edit log of a layer (D-128): `GET /api/layers/:id/edits`, managers only,
  * newest first, paged by an opaque cursor. Types live here until api/types.ts
  * has them.
  */

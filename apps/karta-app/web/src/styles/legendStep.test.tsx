@@ -55,6 +55,8 @@ it("in the map editor", async () => {
     <MapLayersPanel
       layers={[{ layerId: "l", styleId: null, visible: true, opacity: 1 }]}
       infoById={new Map([["l", info]])}
+      closedIds={new Set()}
+      saveOpens={false}
       allLayers={[]}
       onChange={vi.fn()}
       onStyles={vi.fn()}

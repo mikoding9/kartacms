@@ -14,7 +14,7 @@ import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 
 /**
  * Thumbnails of maps and layers (D-123), under /api: the body is the image
- * itself. A layer's needs an admin (the guard); a map's, whoever may edit the
+ * itself. A layer's is for whoever manages it (D-169); a map's, whoever may edit the
  * map. Mounted before the map routes, so their 1 MB body limit comes second.
  */
 export function thumbnailRoutes(
@@ -35,20 +35,22 @@ export function thumbnailRoutes(
     if (!thumbnails) throw new ApiError(503, "unavailable", "Thumbnails are not stored here.");
     return thumbnails;
   };
-  /** Admins as before; a non-admin with the owner rules (D-085), as the map routes. */
-  const actorOf = (user: CurrentUser): MapActor | undefined =>
-    user.isAdmin
-      ? undefined
-      : {
-          id: user.id,
-          isAdmin: false,
-          teamIds: user.teams.map((t) => t.id),
-          unreadable: (ids) => unreadable(user, ids),
-        };
+  /** As the map routes: an admin, or someone under the owner rules (D-085). */
+  const actorOf = (user: CurrentUser): MapActor => ({
+    id: user.id,
+    isAdmin: user.isAdmin,
+    teamIds: user.teams.map((t) => t.id),
+    unreadable: (ids) => unreadable(user, ids),
+  });
 
   routes.put("/layers/:id/thumbnail", limit, async (c) => {
     const bytes = new Uint8Array(await c.req.arrayBuffer());
-    const url = await service().forLayer(c.req.param("id"), c.req.header("content-type"), bytes);
+    const url = await service().forLayer(
+      c.req.param("id"),
+      c.req.header("content-type"),
+      bytes,
+      c.var.user,
+    );
     return c.json({ thumbnailUrl: url });
   });
 
@@ -117,12 +119,12 @@ export const thumbnailDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Set a layer's thumbnail",
     description: `The picture the catalogue shows for the layer, captured from its preview in the browser. ${stored}`,
-    auth: "admin",
+    auth: "manage",
     internal: true,
     params: { id: "The layer's id." },
     rawBody,
     responses: { 200: { description: "Stored.", schema: ThumbnailAnswer } },
-    errors: [...imageErrors, { status: 404, code: "layer_not_found", when: "No such layer." }],
+    errors: [...imageErrors],
   },
   {
     method: "put",

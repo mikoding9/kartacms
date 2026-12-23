@@ -39,7 +39,7 @@ import { eventRoutes } from "./events.js";
 import { exportRoutes } from "./exports.js";
 import { itemRoutes } from "./items.js";
 import { jobRoutes } from "./jobs.js";
-import { layerPresenter, layerReadGuard, layerRoutes } from "./layers.js";
+import { layerPresenter, layerReadGuard, layerRightOf, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
 import { settingsRoutes } from "./settings.js";
@@ -168,9 +168,10 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     }),
   );
 
-  // Everything below needs a signed-in user; who may change what is in guardApi (D-085).
+  // Everything below needs a signed-in user; what else each route needs is in
+  // auth/requirements.ts, applied by guardApi (D-171).
   api.use("*", requireUser(deps.resolveUser));
-  api.use("*", guardApi(deps.publicAppUrl));
+  api.use("*", guardApi(deps.publicAppUrl, layerRightOf(deps.registry, deps.permissions)));
   api.use("*", async (c, next) => {
     await next();
     const change = c.req.method !== "GET" && c.req.method !== "HEAD";
@@ -216,7 +217,13 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", uploadRoutes(deps.uploads));
   api.route("/", jobRoutes(deps.jobs));
   api.route("/", auditRoutes(deps.audit));
-  api.route("/", eventRoutes(deps.events));
+  api.route(
+    "/",
+    eventRoutes(deps.events, {
+      personNow: deps.resolveUser,
+      managedOf: deps.permissions?.managedOf,
+    }),
+  );
   api.route("/", userRoutes(deps.users));
   api.route("/", teamRoutes(deps.teams));
   api.route("/", settingsRoutes({ settings: deps.settings, catalogue: deps.catalogue }));

@@ -6,9 +6,11 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { MapActor, MapService } from "../maps/service.js";
+import { lockForChange, type Manager } from "../permissions/manage.js";
 import type { Storage } from "../storage/types.js";
 
 export const MAX_THUMBNAIL_BYTES = 512 * 1024;
@@ -84,8 +86,16 @@ export async function storeThumbnail(
 }
 
 export interface ThumbnailService {
-  /** Checks, stores and points the layer at a new thumbnail; returns its URL. Admins only (the guard). */
-  forLayer(layerId: string, contentType: string | undefined, bytes: Uint8Array): Promise<string>;
+  /**
+   * Checks, stores and points the layer at a new thumbnail; returns its URL. For
+   * whoever manages the layer (D-169); null is the server itself.
+   */
+  forLayer(
+    layerId: string,
+    contentType: string | undefined,
+    bytes: Uint8Array,
+    actor: Manager | null,
+  ): Promise<string>;
   /** The same for a map, for whoever may edit it (D-085, D-113). */
   forMap(
     mapId: string,
@@ -103,10 +113,6 @@ export interface ThumbnailService {
   ): Promise<{ body: ReadableStream<Uint8Array>; type: string; length?: number } | null>;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const layerNotFound = (id: string) =>
-  new ApiError(404, "layer_not_found", `No layer with id ${id}.`);
-
 /**
  * Thumbnails of layers and maps (D-123). The item is checked before the
  * object is written, so a caller who may not edit it stores nothing; the row
@@ -119,24 +125,17 @@ export function createThumbnailService(
   maps: Pick<MapService, "checkEditable" | "setThumbnail" | "thumbnailOf">,
 ): ThumbnailService {
   return {
-    async forLayer(layerId, contentType, bytes) {
+    async forLayer(layerId, contentType, bytes, actor) {
       const { type } = checkThumbnail(contentType, bytes);
-      const exists = async () =>
-        UUID.test(layerId) &&
-        (
-          await db
-            .select({ id: schema.layers.id })
-            .from(schema.layers)
-            .where(eq(schema.layers.id, layerId))
-        ).length > 0;
-      if (!(await exists())) throw layerNotFound(layerId);
+      await transact(db, (tx) => lockForChange(tx, actor, layerId));
       const id = await storeThumbnail(storage, bytes, type);
-      const updated = await db
-        .update(schema.layers)
-        .set({ thumbnailId: id, thumbnailType: type })
-        .where(eq(schema.layers.id, layerId))
-        .returning({ id: schema.layers.id });
-      if (updated.length === 0) throw layerNotFound(layerId);
+      await transact(db, async (tx) => {
+        await lockForChange(tx, actor, layerId);
+        await tx
+          .update(schema.layers)
+          .set({ thumbnailId: id, thumbnailType: type })
+          .where(eq(schema.layers.id, layerId));
+      });
       return `/pub/thumbnails/${id}`;
     },
 

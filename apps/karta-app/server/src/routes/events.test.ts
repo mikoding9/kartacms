@@ -19,6 +19,12 @@ const EDITOR: CurrentUser = {
   isAdmin: false,
 };
 
+const PUBLISHER: CurrentUser = {
+  ...EDITOR,
+  id: "33333333-3333-4333-8333-333333333333",
+  role: "publisher",
+};
+
 const job = (id: string, createdBy: string | null): JobEvent => ({
   id,
   type: "export",
@@ -35,13 +41,13 @@ afterEach(() => {
   for (const controller of aborts.splice(0)) controller.abort();
 });
 
-function make(user: CurrentUser, hub: JobEventHub | undefined, pingMs = 60_000) {
+function make(user: CurrentUser, hub: JobEventHub | undefined, pingMs = 60_000, options = {}) {
   const app = new Hono<AuthEnv>();
   app.use("*", async (c, next) => {
     c.set("user", user);
     await next();
   });
-  app.route("/api", eventRoutes(hub, { pingMs }));
+  app.route("/api", eventRoutes(hub, { pingMs, ...options }));
   return app;
 }
 
@@ -103,6 +109,45 @@ describe("GET /api/events (D-145)", () => {
     const text = await stream.until("id: mine");
     expect(text).not.toContain("not-mine");
     expect(text).not.toContain("id: system");
+  });
+
+  it("sends a publisher the jobs of the layers they manage now (D-169)", async () => {
+    const hub = new JobEventHub();
+    let managed = ["L1"];
+    const stream = await open(
+      make(PUBLISHER, hub, 60_000, {
+        personNow: async () => PUBLISHER,
+        managedOf: async (_user: CurrentUser, ids: string[]) =>
+          new Set(ids.filter((id) => managed.includes(id))),
+      }),
+    );
+    await stream.until("retry: 5000");
+    hub.publish({ ...job("managed", ADMIN.id), layerId: "L1" });
+    hub.publish({ ...job("unmanaged", ADMIN.id), layerId: "L2" });
+    await stream.until("id: managed");
+    managed = [];
+    hub.publish({ ...job("lost", ADMIN.id), layerId: "L1" });
+    hub.publish(job("mine", PUBLISHER.id));
+    const text = await stream.until("id: mine");
+    expect(text).not.toContain("unmanaged");
+    expect(text).not.toContain("id: lost");
+  });
+
+  it("follows a lost role before the next job, and ends without the person", async () => {
+    const hub = new JobEventHub();
+    let now: CurrentUser | null = ADMIN;
+    const stream = await open(make(ADMIN, hub, 60_000, { personNow: async () => now }));
+    await stream.until("retry: 5000");
+    hub.publish(job("as-admin", EDITOR.id));
+    await stream.until("id: as-admin");
+    now = { ...ADMIN, role: "editor", isAdmin: false };
+    hub.publish(job("after-demotion", EDITOR.id));
+    hub.publish(job("own", ADMIN.id));
+    expect(await stream.until("id: own")).not.toContain("after-demotion");
+    now = null;
+    hub.publish(job("after-sign-out", ADMIN.id));
+    // `until` returns at the stream's end.
+    expect(await stream.until("nothing more")).not.toContain("after-sign-out");
   });
 
   it("pings on its interval, and sends pings only without a source", async () => {

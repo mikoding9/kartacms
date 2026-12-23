@@ -1,0 +1,953 @@
+/**
+ * Who may call what (D-169 to D-171): every operation of the admin API, called
+ * for real as seven people, against one written table. A route without a row
+ * fails. Each call gets its own layer, map, upload and so on, so that a change
+ * by one person is never seen by the next. What an answer below 400 says is
+ * checked too: nothing in one to the outsider is of the things made for others.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createDb, type Db } from "../db/client.js";
+import { setupDatabase } from "../db/setup.js";
+import { API_GROUP } from "../openapi/groups.js";
+import type { RouteDoc } from "../openapi/types.js";
+import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
+import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
+import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+
+/**
+ * - `viewer`, `editor`: read the layer and see the map through the team Readers.
+ * - `manager`: a publisher in Planners, which manages the layer.
+ * - `outsider`: a publisher whose team manages another layer and doesn't read this one.
+ * - `ruled`: a publisher in Planners too, but on the layer they ask for
+ *   Planners has a row rule (and a stray `manage` beside it).
+ */
+const PEOPLE = ["viewer", "editor", "manager", "outsider", "ruled", "admin"] as const;
+type Person = (typeof PEOPLE)[number];
+
+/**
+ * What each gets, in the order of PEOPLE: `2xx` for an answer below 400, else
+ * the error's code, whose status is in STATUS. Someone signed out gets 401 everywhere but on public routes.
+ */
+const EXPECTED: Record<string, string> = {
+  // One's own account.
+  getMe: "2xx 2xx 2xx 2xx 2xx 2xx",
+  updateMe: "2xx 2xx 2xx 2xx 2xx 2xx",
+  getStats: "2xx 2xx 2xx 2xx 2xx 2xx",
+  streamEvents: "2xx 2xx 2xx 2xx 2xx 2xx",
+  createTileToken: "2xx 2xx 2xx 2xx 2xx 2xx",
+  listApiKeys: "2xx 2xx 2xx 2xx 2xx 2xx",
+  createPersonalApiKey: "2xx 2xx 2xx 2xx 2xx 2xx",
+  // Someone else's.
+  revokeApiKey:
+    "api_key_not_found api_key_not_found api_key_not_found api_key_not_found api_key_not_found 2xx",
+  createMapApiKey: "admin_required admin_required admin_required admin_required admin_required 2xx",
+
+  // Layers: reading.
+  listLayers: "2xx 2xx 2xx 2xx 2xx 2xx",
+  getLayer: "2xx 2xx 2xx layer_not_found 2xx 2xx",
+  listStyles: "2xx 2xx 2xx layer_not_found 2xx 2xx",
+  getStyle: "2xx 2xx 2xx layer_not_found 2xx 2xx",
+  listLayerItems: "2xx 2xx 2xx layer_not_found 2xx 2xx",
+  countLayerItems: "2xx 2xx 2xx layer_not_found 2xx 2xx",
+  getLayerItem: "2xx 2xx 2xx layer_not_found 2xx 2xx",
+  // Layers: managing.
+  updateLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  deleteLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  getLayerFeatureSettings:
+    "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  refreshLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  getLayerCache: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  emptyLayerCache: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  publishLayer: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  listLayerBuilds: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  listLayerFiles: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  // Not a raster: 409 to those who may ask.
+  reprocessRaster:
+    "manage_required manage_required layer_not_raster layer_not_found manage_required layer_not_raster",
+  listLayerEdits: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  listLayerMaps: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  downloadLayerUpload: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  setLayerThumbnail: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  createStyle: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  updateStyle: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  deleteStyle: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  setDefaultStyle: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  getAttributeStats: "manage_required manage_required 2xx layer_not_found manage_required 2xx",
+  // Layers: admins.
+  listPostgisSources:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  registerLayer: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  // Let through, and refused for its address.
+  probeRemoteSource:
+    "admin_required admin_required admin_required admin_required admin_required invalid_url",
+  createRemoteLayer:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  // Not a remote layer: 409 to an admin.
+  updateRemoteSource:
+    "admin_required admin_required admin_required admin_required admin_required layer_not_remote",
+  listLayerPermissions:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  putLayerPermission:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  deleteLayerPermission:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+
+  // Features: Planners may also edit and export, Readers only read.
+  createLayerItem: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  updateLayerItem: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  deleteLayerItem: "write_required write_required 2xx layer_not_found 2xx 2xx",
+  estimateExport: "export_not_allowed export_not_allowed 2xx layer_not_found 2xx 2xx",
+  createExport: "export_not_allowed export_not_allowed 2xx layer_not_found 2xx 2xx",
+  // Not a raster.
+  downloadRasterCog:
+    "cog_not_found cog_not_found cog_not_found layer_not_found cog_not_found cog_not_found",
+  // Someone else's export.
+  listExports: "2xx 2xx 2xx 2xx 2xx 2xx",
+  getExport:
+    "export_not_found export_not_found export_not_found export_not_found export_not_found 2xx",
+  // Finished: 409 to an admin.
+  cancelExport:
+    "export_not_found export_not_found export_not_found export_not_found export_not_found export_not_cancellable",
+  deleteExport:
+    "export_not_found export_not_found export_not_found export_not_found export_not_found 2xx",
+  downloadExport:
+    "export_not_found export_not_found export_not_found export_not_found export_not_found 2xx",
+
+  // Someone else's map, shared with Readers and Planners.
+  listMaps: "2xx 2xx 2xx 2xx 2xx 2xx",
+  createMap: "2xx 2xx 2xx 2xx 2xx 2xx",
+  getMap: "2xx 2xx 2xx map_not_found 2xx 2xx",
+  duplicateMap: "2xx 2xx 2xx map_not_found 2xx 2xx",
+  getMapThumbnail: "2xx 2xx 2xx map_not_found 2xx 2xx",
+  saveMap: "admin_required admin_required admin_required map_not_found admin_required 2xx",
+  updateMap: "admin_required admin_required admin_required map_not_found admin_required 2xx",
+  deleteMap: "admin_required admin_required admin_required map_not_found admin_required 2xx",
+  setMapThumbnail: "admin_required admin_required admin_required map_not_found admin_required 2xx",
+  listMapTeamChoices:
+    "admin_required admin_required admin_required map_not_found admin_required 2xx",
+  shareMapWithTeam: "admin_required admin_required admin_required map_not_found admin_required 2xx",
+  unshareMapWithTeam:
+    "admin_required admin_required admin_required map_not_found admin_required 2xx",
+  setMapVisibility: "admin_required admin_required admin_required map_not_found admin_required 2xx",
+
+  // Uploads of Planners, started by someone else, and a job of a managed layer.
+  getUploadSettings: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  listUploads: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  createUpload: "ability_required ability_required 2xx not_in_team 2xx 2xx",
+  getUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
+  // Sent whole, so it has no parts: 409 to an admin.
+  signUploadParts:
+    "ability_required ability_required not_your_upload upload_not_found not_your_upload upload_not_multipart",
+  completeUpload:
+    "ability_required ability_required not_your_upload upload_not_found not_your_upload 2xx",
+  abortUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
+  deleteUpload: "ability_required ability_required 2xx upload_not_found 2xx 2xx",
+  listJobs: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  getJob: "ability_required ability_required 2xx job_not_found job_not_found 2xx",
+  cancelJob: "ability_required ability_required 2xx job_not_found job_not_found 2xx",
+  retryJob: "ability_required ability_required 2xx job_not_found job_not_found 2xx",
+
+  // What maps are made with: anyone picks, admins change.
+  listBasemaps: "2xx 2xx 2xx 2xx 2xx 2xx",
+  checkBasemap: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  createBasemap: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  updateBasemap: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  setDefaultBasemap:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  deleteBasemap: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  listSpriteSets: "2xx 2xx 2xx 2xx 2xx 2xx",
+  getSpriteIconSvg: "2xx 2xx 2xx 2xx 2xx 2xx",
+  createSpriteSet: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  updateSpriteSet: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  deleteSpriteSet: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  addSpriteIcons: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  renameSpriteIcon:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  deleteSpriteIcon:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  listFonts: "2xx 2xx 2xx 2xx 2xx 2xx",
+  uploadFont: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  deleteFont: "admin_required admin_required admin_required admin_required admin_required 2xx",
+
+  // People, teams, settings, the audit log.
+  listUsers: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  createUser: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  updateUser: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  createUserLink: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  deleteUser: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  listTeams: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  createTeam: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  getTeam: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  updateTeam: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  deleteTeam: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  listTeamPermissions:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  addTeamMember: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  removeTeamMember:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  getCatalogueSettings:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  updateCatalogueSettings:
+    "admin_required admin_required admin_required admin_required admin_required 2xx",
+  listAuditEvents: "admin_required admin_required admin_required admin_required admin_required 2xx",
+};
+
+/** Routes that ask for no session: the same for everyone, signed out too. */
+const PUBLIC: Record<string, number> = {
+  apiHealth: 200,
+  apiOpenApi: 200,
+  // better-auth answers these; a stand-in does here.
+  signIn: 200,
+  signInSso: 200,
+  signOut: 200,
+  getSession: 200,
+  // An unknown link.
+  getInvitation: 404,
+  acceptInvitation: 404,
+  // Email is off in this app.
+  requestPasswordReset: 404,
+};
+
+/** The same operations on what the person owns: their team's upload that they started, their own map. */
+const OWN: Record<string, string> = {
+  completeUpload: "ability_required ability_required 2xx 2xx 2xx 2xx",
+  // With a layer their team manages, and the team's public switch on.
+  setMapVisibility: "make_public_required make_public_required 2xx 2xx make_public_required 2xx",
+};
+
+/** The status of each code in the tables; every use of a code has the same one. */
+const STATUS: Record<string, number> = {
+  invalid_url: 400,
+  ability_required: 403,
+  admin_required: 403,
+  export_not_allowed: 403,
+  make_public_required: 403,
+  manage_required: 403,
+  not_in_team: 403,
+  not_your_upload: 403,
+  write_required: 403,
+  api_key_not_found: 404,
+  cog_not_found: 404,
+  export_not_found: 404,
+  job_not_found: 404,
+  layer_not_found: 404,
+  map_not_found: 404,
+  upload_not_found: 404,
+  export_not_cancellable: 409,
+  layer_not_raster: 409,
+  layer_not_remote: 409,
+  upload_not_multipart: 409,
+};
+
+/**
+ * The lists a person who isn't an admin gets, with ways of asking, and what of
+ * the things made for others an admin finds there: `all` is a query that asks
+ * for as much as an admin may see.
+ */
+const LISTS: Record<
+  string,
+  { queries: string[]; all: string; shows: (keyof Things)[]; titled: boolean }
+> = {
+  listLayers: { queries: [""], all: "", shows: ["layer"], titled: true },
+  listMaps: { queries: [""], all: "", shows: ["map"], titled: true },
+  listUploads: {
+    queries: ["", "?q=$q", "?status=uploaded"],
+    all: "",
+    shows: ["upload"],
+    titled: true,
+  },
+  listJobs: {
+    queries: ["", "?maintenance=true", "?type=tile_cache_purge", "?q=$q", "?mine=true"],
+    all: "?maintenance=true",
+    shows: ["job"],
+    titled: true,
+  },
+  listExports: {
+    queries: ["", "?all=true", "?q=$q"],
+    all: "?all=true",
+    shows: ["export"],
+    titled: true,
+  },
+  listApiKeys: {
+    queries: ["", "?kind=personal", "?status=active"],
+    all: "",
+    shows: ["key"],
+    titled: true,
+  },
+};
+/** Lists of what everyone may use. */
+const SHARED_LISTS = ["listBasemaps", "listSpriteSets", "listFonts"];
+
+/** One of each kind of thing, made for others; `title` is in the name of each. */
+interface Things {
+  title: string;
+  layer: string;
+  map: string;
+  upload: string;
+  job: string;
+  export: string;
+  key: string;
+}
+
+const PUBLIC_BODIES: Record<string, unknown> = {
+  signIn: { email: "a@example.test", password: "x" },
+  acceptInvitation: { password: "a long enough password" },
+  requestPasswordReset: { email: "a@example.test" },
+};
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>';
+const TILES = "https://tiles.example/{z}/{x}/{y}.png";
+
+describe("the table", () => {
+  it("has a row for every operation, and no other", () => {
+    const operations = API_GROUP.routes.map((r) => r.operationId).sort();
+    expect([...Object.keys(EXPECTED), ...Object.keys(PUBLIC)].sort()).toEqual(operations);
+    for (const [id, row] of Object.entries(EXPECTED)) {
+      expect(row, id).toMatch(/^([a-z0-9_]+ ){5}[a-z0-9_]+$/);
+    }
+    const codes = [...Object.values(EXPECTED), ...Object.values(OWN)].flatMap((r) => r.split(" "));
+    expect(Object.keys(STATUS).sort()).toEqual(
+      [...new Set(codes.filter((c) => c !== "2xx"))].sort(),
+    );
+  });
+
+  it("looks into every list that the outsider gets", () => {
+    const lists = API_GROUP.routes
+      .map((r) => r.operationId)
+      .filter((id) => id.startsWith("list") && EXPECTED[id]?.split(" ")[3] === "2xx");
+    expect([...Object.keys(LISTS), ...SHARED_LISTS].sort()).toEqual(lists.sort());
+  });
+});
+
+describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
+  let testDb: TestDatabase;
+  let db: Db;
+  let api: ReturnType<typeof testApi>;
+  let readers: TestTeam;
+  let planners: TestTeam;
+  let others: TestTeam;
+  /** Owns the maps, exports and keys, and started the uploads: nobody who asks. */
+  let owner: string;
+  const people = {} as Record<Person, string>;
+
+  const sql = async (text: string, params?: unknown[]) =>
+    (await testDb.query("superuser", text, params)).rows;
+  /** Ids and titles of what was made for others: never in an answer to the outsider. */
+  const hidden = new Set<string>();
+  const hide = <T extends string>(value: T): T => {
+    hidden.add(value);
+    return value;
+  };
+  const found = (text: string) => [...hidden].filter((h) => text.includes(h));
+
+  const idOf = async (text: string, params?: unknown[]): Promise<string> =>
+    (await sql(`${text} returning id`, params))[0].id;
+
+  beforeAll(async () => {
+    testDb = await createTestDatabase();
+    await setupDatabase({
+      migrationDatabaseUrl: testDb.urlFor("karta_owner"),
+      dataSchema: "karta_data",
+    });
+    await sql(`create schema city;
+      grant usage on schema city to karta_app;
+      alter default privileges in schema city grant select on tables to karta_app;`);
+    readers = await addTeam(testDb, "Readers");
+    planners = await addTeam(testDb, "Planners");
+    others = await addTeam(testDb, "Others");
+    owner = (await addPerson(testDb, "Olive", "publisher", [planners])).id;
+    people.viewer = (await addPerson(testDb, "Vic", "viewer", [readers])).id;
+    people.editor = (await addPerson(testDb, "Ed", "editor", [readers])).id;
+    people.manager = (await addPerson(testDb, "Mia", "publisher", [planners])).id;
+    people.outsider = (await addPerson(testDb, "Otto", "publisher", [others])).id;
+    people.ruled = (await addPerson(testDb, "Rui", "publisher", [planners])).id;
+    people.admin = (await addPerson(testDb, "Ada", "admin")).id;
+    db = createDb(testDb.urlFor("karta_app"), "10s");
+    api = testApi(db);
+    const elsewhere = await addUploadLayer(testDb);
+    await givePermission(testDb, others.id, elsewhere.id, ["read", "manage"]);
+    await sql("update karta.teams set can_make_public = true where id = any($1)", [
+      [planners.id, others.id],
+    ]);
+    for (const value of [owner, planners.id, planners.name, readers.id, readers.name]) hide(value);
+  });
+  afterAll(async () => {
+    await db?.$client.end();
+    await testDb?.drop();
+  });
+
+  // --- What each call asks for, made for it alone. ---
+
+  async function newUpload(
+    status = "uploaded",
+    { by = owner, team = planners.id as string | null, title = `points ${randomUUID()}` } = {},
+  ): Promise<string> {
+    const id = randomUUID();
+    const key = `uploads/${id}/points.geojson`;
+    if (by === owner) for (const value of [id, title]) hide(value);
+    await sql(
+      `insert into karta.uploads (id, storage_key, filename, size, content_type, status, uploaded_by, team_id)
+       values ($1, $2, $6, 10, 'application/geo+json', $3::karta.upload_status, $4, $5)`,
+      [id, key, status, by, team, `${title}.geojson`],
+    );
+    api.storage.objects.set(key, 10);
+    return id;
+  }
+
+  async function newLayer(person: Person | null): Promise<string> {
+    const { id, table } = await addUploadLayer(testDb, { id: await newUpload() });
+    // The title is made from the table's name, which is unique.
+    const title = `Layer ${table}`;
+    await sql("update karta.layers set title = $1 where id = $2", [title, id]);
+    for (const value of [id, table, title]) hide(value);
+    await givePermission(testDb, readers.id, id, ["read"]);
+    await givePermission(
+      testDb,
+      planners.id,
+      id,
+      ["read", "export", "write", "manage"],
+      person === "ruled" ? { attr: "region", op: "eq", value: "West" } : null,
+    );
+    return id;
+  }
+
+  async function newMap(person: Person | null): Promise<string> {
+    const id = await idOf(
+      `insert into karta.maps (slug, title, owner_id, thumbnail_id, thumbnail_type)
+       values ($1, $3, $2, gen_random_uuid(), 'image/png')`,
+      [hide(`plan-${randomUUID()}`), owner, hide(`Plan ${randomUUID()}`)],
+    );
+    hide(id);
+    const [map] = await sql("select thumbnail_id from karta.maps where id = $1", [id]);
+    await api.storage.put(`thumbnails/${map.thumbnail_id}`, PNG);
+    await sql("insert into karta.map_layers (map_id, layer_id, position) values ($1, $2, 0)", [
+      id,
+      await newLayer(person),
+    ]);
+    for (const team of [readers, planners]) {
+      await sql("insert into karta.map_teams (map_id, team_id, grants) values ($1, $2, false)", [
+        id,
+        team.id,
+      ]);
+    }
+    return id;
+  }
+
+  async function newExport(title = `export ${randomUUID()}`): Promise<string> {
+    const id = hide(randomUUID());
+    const done = await idOf(
+      `insert into karta.jobs (type, status, payload, created_by, finished_at)
+       values ('export', 'succeeded', '{}', $1, now())`,
+      [owner],
+    );
+    await sql(
+      `insert into karta.exports (id, layer_id, job_id, requested_by, format, crs, layer_revision,
+         storage_key, filename, expires_at, size_bytes)
+       values ($1, $2, $3, $4, 'geojson', 'EPSG:4326', 1, $5, $6, now() + interval '1 day', 9)`,
+      [id, await newLayer(null), done, owner, `exports/${id}`, `${title}.geojson`],
+    );
+    hide(done);
+    hide(title);
+    api.storage.objects.set(`exports/${id}`, 9);
+    return id;
+  }
+
+  const newJob = async (status: string, person: Person | null, error: string | null = null) => {
+    const layer = await newLayer(person);
+    const id = await idOf(
+      `insert into karta.jobs (type, status, layer_id, payload, created_by, error)
+       values ('tile_cache_purge', $1::karta.job_status, $2, $3, $4, $5)`,
+      [status, layer, JSON.stringify({ layer_id: layer, scope: "all" }), owner, error],
+    );
+    return hide(id);
+  };
+
+  const newKey = async (name = `key ${randomUUID()}`) =>
+    hide(
+      await idOf(
+        `insert into karta.api_keys (name, kind, user_id, prefix, key_hash)
+         values ($3, 'personal', $1, $2, $2)`,
+        [owner, randomUUID(), hide(name)],
+      ),
+    );
+
+  /** One of everything, that the outsider sees nothing of. */
+  async function newThings(): Promise<Things> {
+    const title = hide(`secret ${randomUUID()}`);
+    const layer = await newLayer(null);
+    await sql("update karta.layers set title = $1 where id = $2", [title, layer]);
+    const map = await newMap(null);
+    await sql("update karta.maps set title = $1 where id = $2", [title, map]);
+    return {
+      title,
+      layer,
+      map,
+      upload: await newUpload("uploaded", { title }),
+      job: await newJob("failed", null, title),
+      export: await newExport(title),
+      key: await newKey(title),
+    };
+  }
+
+  const teamOf = (person: Person): string | null =>
+    person === "admin"
+      ? null
+      : person === "outsider"
+        ? others.id
+        : person === "viewer" || person === "editor"
+          ? readers.id
+          : planners.id;
+
+  /** A map of the person's own, with a layer their team manages, or, of `ruled`, with a row rule. */
+  async function ownMap(person: Person): Promise<string> {
+    const { id: layer } = await addUploadLayer(testDb);
+    const team = teamOf(person);
+    if (team) {
+      const rule = person === "ruled" ? { attr: "region", op: "eq", value: "West" } : null;
+      await givePermission(testDb, team, layer, ["read", "manage"], rule);
+    }
+    const id = await idOf(
+      "insert into karta.maps (slug, title, owner_id) values ($1, 'Mine', $2)",
+      [`mine-${randomUUID()}`, people[person]],
+    );
+    await sql("insert into karta.map_layers (map_id, layer_id, position) values ($1, $2, 0)", [
+      id,
+      layer,
+    ]);
+    return id;
+  }
+
+  async function newIcon() {
+    const name = randomUUID().slice(0, 13);
+    const set = await idOf("insert into karta.sprite_sets (name, slug) values ($1, $1)", [name]);
+    const key = `sprites/${name}/pin.svg`;
+    await api.storage.put(key, SVG);
+    const icon = await idOf(
+      "insert into karta.icons (sprite_set_id, name, storage_key) values ($1, 'pin', $2)",
+      [set, key],
+    );
+    return { set, icon };
+  }
+
+  const newPerson = async () => (await addPerson(testDb, `P${randomUUID()}`, "viewer")).id;
+  const newTeam = async () => (await addTeam(testDb, `T${randomUUID()}`)).id;
+
+  /** The path's parameters. */
+  async function params(
+    route: RouteDoc,
+    person: Person | null,
+    own: boolean,
+  ): Promise<Record<string, string>> {
+    if (own && person) {
+      return route.operationId === "setMapVisibility"
+        ? { id: await ownMap(person) }
+        : { id: await newUpload("pending", { by: people[person], team: teamOf(person) }) };
+    }
+    const [, group] = route.path.split("/");
+    switch (group) {
+      case "layers": {
+        if (!route.path.includes(":id")) return {};
+        const id = await newLayer(person);
+        const styleId = await idOf(
+          "insert into karta.styles (layer_id, name, spec) values ($1, 'Second', '{\"layers\":[]}')",
+          [id],
+        );
+        return { id, styleId, name: "name", teamId: readers.id, fid: "1" };
+      }
+      case "maps":
+        return route.path.includes(":id") ? { id: await newMap(person), teamId: readers.id } : {};
+      case "uploads": {
+        const status = ["signUploadParts", "completeUpload", "abortUpload"].includes(
+          route.operationId,
+        )
+          ? "pending"
+          : "uploaded";
+        return { id: await newUpload(status) };
+      }
+      case "jobs":
+        return { id: await newJob(route.operationId === "retryJob" ? "failed" : "queued", person) };
+      case "exports":
+        return { id: await newExport() };
+      case "api-keys":
+        return {
+          id: await newKey(),
+        };
+      case "basemaps":
+        return {
+          id: await idOf(
+            "insert into karta.basemaps (name, type, url) values ($1, 'raster_tiles', $2)",
+            [randomUUID(), TILES],
+          ),
+        };
+      case "sprite-sets": {
+        const { set, icon } = await newIcon();
+        return { id: set, iconId: icon };
+      }
+      case "fonts":
+        return {
+          id: await idOf(
+            "insert into karta.fonts (filename, source_key, name, status) values ('a.ttf', $1, $1, 'ready')",
+            [randomUUID()],
+          ),
+        };
+      case "users":
+        return { id: await newPerson() };
+      case "teams":
+        return { id: await newTeam(), userId: await newPerson() };
+      default:
+        return { token: "nope" };
+    }
+  }
+
+  /** The body, where the route takes one. */
+  async function body(
+    route: RouteDoc,
+    p: Record<string, string>,
+    own: boolean,
+  ): Promise<{ json: unknown } | { form: FormData } | { png: true } | undefined> {
+    const file = (name: string, content: string | Uint8Array<ArrayBuffer>) => {
+      const form = new FormData();
+      form.append("file", new File([content], name));
+      return { form };
+    };
+    const [map] =
+      route.operationId === "saveMap"
+        ? await sql("select * from karta.maps where id = $1", [p.id])
+        : [];
+    const point = { type: "Point", coordinates: [13.4, 52.5] };
+    const bodies: Record<string, unknown> = {
+      updateMe: { name: "New name" },
+      createTileToken: {},
+      createPersonalApiKey: { name: "Mine" },
+      createMapApiKey: { name: "Site" },
+      updateLayer: { title: "New title" },
+      refreshLayer: {},
+      publishLayer: {},
+      reprocessRaster: { settings: { kind: "imagery" } },
+      createStyle: { name: "Third" },
+      updateStyle: { name: "Renamed" },
+      registerLayer: { schema: "city", table: p.table },
+      probeRemoteSource: { protocol: "xyz", url: "https://tiles.example/no-placeholders" },
+      createRemoteLayer: { title: "Aerial", protocol: "xyz", url: TILES },
+      updateRemoteSource: { url: TILES },
+      putLayerPermission: { rowFilter: null },
+      createLayerItem: { properties: { name: "C", region: "West" }, geometry: point },
+      updateLayerItem: { properties: { name: "B" } },
+      estimateExport: {},
+      createExport: { format: "geojson" },
+      createMap: { title: "New map" },
+      saveMap: map && {
+        revision: map.revision,
+        slug: map.slug,
+        title: "Saved",
+        basemapId: null,
+        noBasemap: false,
+        view: null,
+        layers: [],
+      },
+      updateMap: { title: "Patched" },
+      duplicateMap: {},
+      shareMapWithTeam: {},
+      setMapVisibility: { visibility: own ? "public" : "private" },
+      createUpload: {
+        filename: "new.geojson",
+        size: 10,
+        contentType: "application/geo+json",
+        teamId: planners.id,
+      },
+      signUploadParts: { partNumbers: [1] },
+      completeUpload: {},
+      checkBasemap: { type: "raster_tiles", url: TILES },
+      createBasemap: { name: randomUUID(), type: "raster_tiles", url: TILES },
+      updateBasemap: { attribution: "Someone" },
+      createSpriteSet: { name: randomUUID() },
+      updateSpriteSet: { name: randomUUID() },
+      renameSpriteIcon: { name: "marker" },
+      createUser: { name: "New", email: `${randomUUID()}@example.test`, role: "viewer" },
+      updateUser: { name: "Renamed" },
+      createTeam: { name: randomUUID() },
+      updateTeam: { description: "Changed" },
+      updateCatalogueSettings: { enabled: false },
+    };
+    if (route.operationId === "setLayerThumbnail" || route.operationId === "setMapThumbnail") {
+      return { png: true };
+    }
+    if (route.operationId === "addSpriteIcons") return file("star.svg", SVG);
+    if (route.operationId === "uploadFont") {
+      return file("a.ttf", new Uint8Array([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    }
+    const json = bodies[route.operationId];
+    return json === undefined ? undefined : { json };
+  }
+
+  /** One request, as someone, with what it answers. */
+  async function ask(method: string, path: string, person: Person | null, json?: unknown) {
+    const headers = new Headers({ origin: TEST_APP_URL });
+    if (person) headers.set("x-test-user", people[person]);
+    if (method !== "get") headers.set("content-type", "application/json");
+    const res = await api.app.request(`/api${path}`, {
+      method: method.toUpperCase(),
+      headers,
+      ...(method === "get" ? {} : { body: JSON.stringify(json) }),
+    });
+    return { status: res.status, text: await res.text() };
+  }
+
+  async function call(route: RouteDoc, person: Person | null, own = false): Promise<string> {
+    const p = await params(route, person, own);
+    if (route.operationId === "registerLayer") {
+      p.table = `t_${randomUUID().slice(0, 8)}`;
+      await sql(
+        `create table city.${p.table} (id integer primary key, geom geometry(Point, 4326));
+         grant select on city.${p.table} to karta_app`,
+      );
+    }
+    const headers = new Headers({ origin: TEST_APP_URL });
+    if (person) headers.set("x-test-user", people[person]);
+    if (route.operationId === "updateLayerItem" || route.operationId === "deleteLayerItem") {
+      const res = await api.app.request(`/api/layers/${p.id}/items/${p.fid}`, {
+        headers: { "x-test-user": people.admin },
+      });
+      headers.set("if-match", `"${((await res.json()) as { item: { etag: string } }).item.etag}"`);
+    }
+    const sent = await body(route, p, own);
+    if (sent && "json" in sent) headers.set("content-type", "application/json");
+    if (sent && "png" in sent) headers.set("content-type", "image/png");
+    const path = route.path.replace(/:([A-Za-z0-9_]+)/g, (_, name: string) => {
+      if (!p[name]) throw new Error(`${route.operationId}: nothing for :${name}`);
+      return p[name];
+    });
+    const controller = new AbortController();
+    const res = await api.app.request(`/api${path}`, {
+      method: route.method.toUpperCase(),
+      headers,
+      signal: controller.signal,
+      ...(sent
+        ? { body: "json" in sent ? JSON.stringify(sent.json) : "form" in sent ? sent.form : PNG }
+        : {}),
+    });
+    if (route.operationId === "streamEvents" && res.status < 400) {
+      // Never ends by itself; what it sends has its own test below.
+      await res.body?.cancel();
+      controller.abort();
+      return "2xx";
+    }
+    const text = await res.text();
+    if (person === "outsider") {
+      // An error may repeat what the path or the body named.
+      const asked = `${path} ${sent && "json" in sent ? JSON.stringify(sent.json) : ""}`;
+      const told = found(text).filter((h) => res.status < 400 || !asked.includes(h));
+      expect(told, `${route.operationId} tells the outsider`).toEqual([]);
+    }
+    if (res.status < 400) return "2xx";
+    const code = (JSON.parse(text) as { error: string }).error;
+    if (person) expect(res.status, `${route.operationId} ${person}: ${code}`).toBe(STATUS[code]);
+    return person ? code : String(res.status);
+  }
+
+  for (const route of API_GROUP.routes) {
+    const row = EXPECTED[route.operationId];
+    const open = PUBLIC[route.operationId];
+    it(`${route.method.toUpperCase()} ${route.path}`, async () => {
+      if (open !== undefined) {
+        for (const person of [null, ...PEOPLE]) {
+          const { status } = await ask(
+            route.method,
+            route.path.replace(":token", "nope"),
+            person,
+            PUBLIC_BODIES[route.operationId],
+          );
+          expect(status < 400 ? 200 : status, `${person}`).toBe(open);
+        }
+        return;
+      }
+      const got: string[] = [];
+      expect(await call(route, null), "signed out").toBe("401");
+      for (const person of PEOPLE) got.push(await call(route, person));
+      expect(got.join(" ")).toBe(row);
+    });
+  }
+
+  for (const [operationId, row] of Object.entries(OWN)) {
+    it(`${operationId}, of their own`, async () => {
+      const route = API_GROUP.routes.find((r) => r.operationId === operationId);
+      if (!route) throw new Error(`no route ${operationId}`);
+      const got: string[] = [];
+      for (const person of PEOPLE) got.push(await call(route, person, true));
+      expect(got.join(" ")).toBe(row);
+    });
+  }
+
+  it("lets a publisher make their own map public only with the team's switch", async () => {
+    await sql("update karta.teams set can_make_public = false where id = $1", [planners.id]);
+    try {
+      const { status } = await ask(
+        "post",
+        `/maps/${await ownMap("manager")}/visibility`,
+        "manager",
+        { visibility: "public" },
+      );
+      expect(status).toBe(403);
+    } finally {
+      await sql("update karta.teams set can_make_public = true where id = $1", [planners.id]);
+    }
+  });
+
+  it("lets every owner make their own map private again (D-170)", async () => {
+    for (const person of PEOPLE) {
+      const id = await ownMap(person);
+      await sql("update karta.maps set visibility = 'public' where id = $1", [id]);
+      const path = `/maps/${id}/visibility`;
+      const { status } = await ask("post", path, person, { visibility: "private" });
+      expect(status, person).toBe(200);
+    }
+  });
+
+  describe("what the outsider's answers hold", () => {
+    for (const [operationId, { queries, all, shows, titled }] of Object.entries(LISTS)) {
+      it(`${operationId}: nothing of others, which an admin finds there`, async () => {
+        const route = API_GROUP.routes.find((r) => r.operationId === operationId);
+        const totals: number[] = [];
+        for (const query of queries) {
+          const { text } = await ask("get", `${route?.path}${query}`, "outsider");
+          totals.push(query.includes("$q") ? 0 : (JSON.parse(text).total ?? 0));
+        }
+        const things = await newThings();
+        for (const [i, query] of queries.entries()) {
+          const path = `${route?.path}${query.replace("$q", encodeURIComponent(things.title))}`;
+          const { status, text } = await ask("get", path, "outsider");
+          expect(status, path).toBe(200);
+          expect(found(text), path).toEqual([]);
+          // Nor counts them.
+          expect(JSON.parse(text).total ?? 0, path).toBe(totals[i]);
+        }
+        const { text } = await ask("get", `${route?.path}${all}`, "admin");
+        for (const kind of shows) expect(text).toContain(things[kind]);
+        if (titled) expect(text).toContain(things.title);
+      });
+    }
+
+    it("getStats: counts only what they see", async () => {
+      const stats = async (person: Person) =>
+        JSON.parse((await ask("get", "/stats", person)).text) as Record<string, number | null>;
+      const [before, all] = [await stats("outsider"), await stats("admin")];
+      await newThings();
+      expect(await stats("outsider")).toEqual(before);
+      expect(before).toMatchObject({ users: null, storageBytes: null, jobs: null });
+      const after = await stats("admin");
+      for (const figure of ["layers", "maps", "styles", "storageBytes"]) {
+        expect(after[figure], figure).toBeGreaterThan(all[figure] as number);
+      }
+    });
+
+    it("streamEvents: sends only their own jobs and those of layers they manage", async () => {
+      const things = await newThings();
+      const event = (id: string, createdBy: string, layerId: string | null) =>
+        api.events.publish({
+          id,
+          type: "export",
+          status: "running",
+          progress: 0,
+          createdBy,
+          layerId,
+          uploadId: things.upload,
+          finishedAt: null,
+        });
+      const stream = async (person: Person) => {
+        const controller = new AbortController();
+        const res = await api.app.request("/api/events", {
+          headers: { "x-test-user": people[person] },
+          signal: controller.signal,
+        });
+        const reader = res.body?.pipeThrough(new TextDecoderStream()).getReader();
+        let text = "";
+        const until = async (needle: string) => {
+          while (!text.includes(needle)) {
+            const part = await reader?.read();
+            if (!part || part.done) throw new Error(`the stream ended before ${needle}`);
+            text += part.value;
+          }
+          return text;
+        };
+        await until("retry:");
+        return { until, close: () => controller.abort() };
+      };
+      const [outsider, manager] = [await stream("outsider"), await stream("manager")];
+      event(things.job, owner, things.layer);
+      event(things.export, owner, null);
+      api.events.publish({
+        id: "their-own",
+        type: "export",
+        status: "running",
+        progress: 0,
+        createdBy: people.outsider,
+        layerId: null,
+        uploadId: null,
+        finishedAt: null,
+      });
+      expect(found(await outsider.until("id: their-own"))).toEqual([]);
+      expect(await manager.until(`id: ${things.job}`)).not.toContain("their-own");
+      outsider.close();
+      manager.close();
+    });
+
+    it("searchMap: finds nothing in a layer they can't read, on a map shared with them", async () => {
+      const things = await newThings();
+      await sql("update karta.layers set search_attributes = '{name}' where id = $1", [
+        things.layer,
+      ]);
+      const [layer] = await sql("select source_table from karta.layers where id = $1", [
+        things.layer,
+      ]);
+      await sql(`update karta_data.${layer.source_table} set name = '${things.title}'`);
+      const map = await idOf(
+        "insert into karta.maps (slug, title, owner_id) values ($1, 'Open to both', $2)",
+        [`both-${randomUUID()}`, owner],
+      );
+      await sql("insert into karta.map_layers (map_id, layer_id, position) values ($1, $2, 0)", [
+        map,
+        things.layer,
+      ]);
+      for (const team of [planners, others]) {
+        await sql("insert into karta.map_teams (map_id, team_id, grants) values ($1, $2, false)", [
+          map,
+          team.id,
+        ]);
+      }
+      const [{ slug }] = await sql("select slug from karta.maps where id = $1", [map]);
+      const search = async (person: Person) => {
+        const { token } = JSON.parse((await ask("post", "/tile-tokens", person, {})).text);
+        const res = await api.app.request(
+          `/pub/maps/${slug}/search?q=${encodeURIComponent(things.title)}`,
+          { headers: { authorization: `Bearer ${token}` } },
+        );
+        expect(res.status, person).toBe(200);
+        return res.text();
+      };
+      expect(await search("manager")).toContain(things.title);
+      const text = await search("outsider");
+      expect(JSON.parse(text)).toEqual({ results: [] });
+      expect(found(text)).toEqual([]);
+    });
+
+    it("searchCatalogue: finds only what is public", async () => {
+      const things = await newThings();
+      expect((await ask("patch", "/settings/catalogue", "admin", { enabled: true })).status).toBe(
+        200,
+      );
+      const search = async () => {
+        const res = await api.app.request(`/pub/catalogue?q=${encodeURIComponent(things.title)}`);
+        expect(res.status).toBe(200);
+        return res.text();
+      };
+      expect(found(await search())).toEqual([]);
+      await sql("update karta.layers set visibility = 'public' where id = $1", [things.layer]);
+      const text = await search();
+      expect(text).toContain(things.title);
+      expect(text).not.toContain(things.map);
+      await sql("update karta.layers set visibility = 'private' where id = $1", [things.layer]);
+    });
+  });
+});

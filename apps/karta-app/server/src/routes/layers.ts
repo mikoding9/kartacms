@@ -3,7 +3,7 @@ import { attributeKind } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
-import type { AuthEnv, CurrentUser } from "../auth/guard.js";
+import { type AuthEnv, adminOnly, type CurrentUser, type LayerRight } from "../auth/guard.js";
 import { APP_NAME } from "../brand.js";
 import { Keywords } from "../catalogue/keywords.js";
 import type { EditBlock } from "../data/editable.js";
@@ -193,6 +193,8 @@ const PermissionBody = z.strictObject({
   export: z.boolean().optional(),
   // The write permission beside read (D-125); absent leaves it as it is, and false for a new read.
   write: z.boolean().optional(),
+  // The manage permission (D-169); needs the whole layer. Absent as for write.
+  manage: z.boolean().optional(),
 });
 
 /** Stands in when no permission service is given: nothing readable, nothing to change. */
@@ -206,6 +208,11 @@ const noPermissions: PermissionService = {
   readAccess: async () => new Map(),
   access: async () => new Map(),
   teamPermissions: async () => ({ permissionsByTeam: new Map() }),
+  managedOf: async () => new Set(),
+  managers: async () => new Map(),
+  openUploads: async () => new Set(),
+  downloadableOriginals: async () => new Set(),
+  publicMapsOpening: async () => [],
 };
 
 /** The layer, or undefined when there is none; other errors are thrown. */
@@ -254,6 +261,13 @@ export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   canEdit: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
   editBlock: EditBlock | null;
+  /** Whether the caller manages the layer (D-169). */
+  canManage: boolean;
+  /** Whether the caller may make it public, or private again (D-170). */
+  canMakePublic: boolean;
+  /** The teams with `manage`: all of them for admins, their own for others. */
+  managedBy: { id: string; name: string }[];
+  canDownloadOriginal: boolean;
 };
 
 /** Turns layers into what the caller sees of them (D-111). */
@@ -270,11 +284,16 @@ export interface LayerPresenter {
  * and the proxy flag for others, never the secret, D-093), `build` for an
  * uploaded raster (its current build's tile and value encoding and file sizes,
  * D-102, D-103), and what the caller may do with it: `access`, `canExport`,
- * and `canEdit` with the layer's `editBlock` (D-125).
+ * `canEdit` with the layer's `editBlock` (D-125), `canManage` and
+ * `canMakePublic` (D-169, D-170). `uploadId` is null for a caller who may not
+ * open that upload.
  */
 export function layerPresenter(
   registry: Pick<LayerRegistry, "rasterBuilds" | "editBlocks">,
-  permissions: Pick<PermissionService, "access"> = noPermissions,
+  permissions: Pick<
+    PermissionService,
+    "access" | "managers" | "openUploads" | "downloadableOriginals"
+  > = noPermissions,
   remote?: Pick<RemoteService, "forLayers"> | undefined,
 ): LayerPresenter {
   async function many(layers: Layer[], user: CurrentUser): Promise<LayerView[]> {
@@ -286,6 +305,19 @@ export function layerPresenter(
       ? await registry.rasterBuilds(readable)
       : new Map<string, RasterBuildJson>();
     const blocks = await registry.editBlocks(readable);
+    const managers = user.isAdmin
+      ? await permissions.managers(readable.map((l) => l.id))
+      : undefined;
+    const uploads = user.isAdmin
+      ? undefined
+      : await permissions.openUploads(
+          user,
+          readable.flatMap((l) => (l.uploadId ? [l.uploadId] : [])),
+        );
+    const originals = await permissions.downloadableOriginals(
+      user,
+      readable.filter((l) => l.uploadId).map((l) => l.id),
+    );
     return readable.map((l) => {
       const row = rows.get(l.id);
       const mine = access?.get(l.id);
@@ -293,6 +325,7 @@ export function layerPresenter(
         ...layerJson(l),
         // The extent covers every row: not for a caller under a row rule (D-113).
         ...(mine?.read === "rows" ? { extent: null } : {}),
+        ...(uploads && !(l.uploadId && uploads.has(l.uploadId)) ? { uploadId: null } : {}),
         ...(row ? { remote: remoteJson(row, user.isAdmin) } : {}),
         ...(l.kind === "raster" && l.sourceType === "upload"
           ? { build: rasters.get(l.id) ?? null }
@@ -301,6 +334,10 @@ export function layerPresenter(
         canExport: mine ? mine.export : isExportable(l),
         canEdit: (mine ? mine.write : user.isAdmin) && (blocks.get(l.id) ?? null) === null,
         editBlock: blocks.get(l.id) ?? null,
+        canManage: mine ? mine.manage : user.isAdmin,
+        canMakePublic: mine ? mine.makePublic : user.isAdmin,
+        managedBy: mine ? mine.managedBy : (managers?.get(l.id) ?? []),
+        canDownloadOriginal: originals.has(l.id),
       };
     });
   }
@@ -310,7 +347,7 @@ export function layerPresenter(
   };
 }
 
-/** The layer as the caller sees it, for a caller who has just changed it (an admin). */
+/** The layer as the caller sees it, for a caller who has just changed it. */
 export async function presentChanged(
   present: LayerPresenter,
   layer: Layer,
@@ -360,8 +397,25 @@ export function layerReadGuard(
 }
 
 /**
- * Routes for the schema registry and layer permissions, under /api. Changes
- * need an admin (the /api guards). A non-admin reads only the layers their
+ * What a non-admin may do with one layer, for the guard (D-171): from the
+ * database, so a change applies at once.
+ */
+export function layerRightOf(
+  registry: Pick<LayerRegistry, "get">,
+  permissions: Pick<PermissionService, "access"> = noPermissions,
+) {
+  return async (user: CurrentUser, id: string): Promise<LayerRight> => {
+    const layer = await findLayer(registry, id);
+    const access = layer && (await permissions.access(user, [layer])).get(layer.id);
+    if (!access) return "none";
+    return access.manage ? "manages" : "reads";
+  };
+}
+
+/**
+ * Routes for the schema registry and layer permissions, under /api. What each
+ * needs is in auth/requirements.ts (D-171), applied by the /api guards; who
+ * manages a layer is checked again by the services that change it. A non-admin reads only the layers their
  * teams can read (D-085), each with `access`: "whole" or "rows" (null for
  * admins, who read all), and `canExport`: whether the caller may export it
  * (D-099).
@@ -380,10 +434,9 @@ export function layerRoutes(
 
   routes.onError(apiErrorResponse);
 
-  const adminRequired = (what: string) => ({
-    error: "admin_required",
-    message: `Only admins can ${what}.`,
-  });
+  // Who reads a layer is for admins alone (D-169), whatever the guard's table says.
+  routes.use("/layers/:id/permissions", adminOnly);
+  routes.use("/layers/:id/permissions/*", adminOnly);
 
   // PostGIS tables the app's database role can read, with what registration needs to know.
   routes.get("/sources/postgis", async (c) => c.json({ tables: await registry.listSources() }));
@@ -432,8 +485,6 @@ export function layerRoutes(
       fields !== undefined ||
       popupTitle !== undefined
     ) {
-      // Admins only, as every layer change (the /api guards); checked here too.
-      if (!c.var.user.isAdmin) return c.json(adminRequired("change feature settings"), 403);
       const layer = await registry.get(id);
       before = layer;
       if (featureIdColumn !== undefined && featureIdColumn !== null) {
@@ -480,7 +531,7 @@ export function layerRoutes(
         if (problem) return c.json({ error: "invalid_popup_title", message: problem }, 400);
       }
     }
-    const layer = await registry.update(id, changes, c.var.user.id);
+    const layer = await registry.update(id, changes, c.var.user);
     // The audit trail says which field settings changed (D-145, D-158), not just were sent.
     const old = before;
     const fieldSettings = old
@@ -490,9 +541,8 @@ export function layerRoutes(
     return c.json({ layer: await presentChanged(present, layer, c.var.user) });
   });
 
-  // The feature id and time attribute settings (D-088, D-089), admins only.
+  // The feature id and time attribute settings (D-088, D-089), for whoever manages the layer.
   routes.get("/layers/:id/feature-settings", async (c) => {
-    if (!c.var.user.isAdmin) return c.json(adminRequired("see feature settings"), 403);
     const layer = await registry.get(c.req.param("id"));
     const [idCandidates, timeCandidates] = features
       ? await Promise.all([features.featureIdCandidates(layer), features.timeCandidates(layer)])
@@ -517,17 +567,17 @@ export function layerRoutes(
     // The file the caller saw, by id: a replace may have given the layer another since.
     const named = query.data.deleteUpload?.toLowerCase();
     if (!named) {
-      await registry.remove(c.req.param("id"), c.var.user.id);
+      await registry.remove(c.req.param("id"), c.var.user);
       return c.body(null, 204);
     }
     if (!uploads) throw new ApiError(503, "unavailable", "Uploads are not served here.");
     // Refused before anything is deleted (D-156); remove checks the upload again, under a lock.
     const { id, uploadId } = await registry.get(c.req.param("id"));
     if (uploadId !== named) throw uploadChanged();
-    const upload = await uploads.checkUnused(named, id);
-    await registry.remove(id, c.var.user.id, { uploadId: named });
+    const upload = await uploads.checkUnused(named, id, c.var.user);
+    await registry.remove(id, c.var.user, { uploadId: named });
     // The layer is gone by now: a file that cannot be deleted is logged and kept.
-    const uploadDeleted = await uploads.tryDelete(named);
+    const uploadDeleted = await uploads.tryDelete(named, c.var.user);
     c.set("audit", {
       details: { upload: { id: named, filename: upload.filename, deleted: uploadDeleted } },
     });
@@ -550,25 +600,18 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const { layer, columns } = await registry.refresh(c.req.param("id"), c.var.user.id, body.data);
+    const { layer, columns } = await registry.refresh(c.req.param("id"), c.var.user, body.data);
     return c.json({ layer: await presentChanged(present, layer, c.var.user), columns });
   });
 
-  // The tile cache (D-075, D-076). Admins only, reads included: the guard
-  // lets any signed-in user read, so the statistics check it here.
+  // The tile cache (D-075, D-076).
   routes.get("/layers/:id/cache", async (c) => {
-    if (!c.var.user.isAdmin) {
-      return c.json(
-        { error: "admin_required", message: "Only admins can see the tile cache." },
-        403,
-      );
-    }
     return c.json({ cache: await registry.cacheStats(c.req.param("id")) });
   });
 
   // Emptying the cache only frees space: tiles are drawn again on request.
   routes.delete("/layers/:id/cache", async (c) => {
-    const job = await registry.emptyCache(c.req.param("id"), c.var.user.id);
+    const job = await registry.emptyCache(c.req.param("id"), c.var.user);
     return c.json({ job: jobToJson(job) }, 202);
   });
 
@@ -587,18 +630,16 @@ export function layerRoutes(
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const job = await registry.publish(c.req.param("id"), body.data, c.var.user.id);
+    const job = await registry.publish(c.req.param("id"), body.data, c.var.user);
     return c.json({ job: jobToJson(job) }, 202);
   });
 
   // Permissions (D-083), admins only, reads included.
   routes.get("/layers/:id/permissions", async (c) => {
-    if (!c.var.user.isAdmin) return c.json(adminRequired("see permissions"), 403);
     return c.json(await permissions.forLayer(c.req.param("id")));
   });
 
   routes.put("/layers/:id/permissions/:teamId", async (c) => {
-    if (!c.var.user.isAdmin) return c.json(adminRequired("change permissions"), 403);
     const body = PermissionBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
@@ -609,38 +650,46 @@ export function layerRoutes(
       body.data.rowFilter,
       body.data.export,
       body.data.write,
+      body.data.manage,
     );
-    return c.json({ permission });
+    // Read after the rule is stored: a map made public since had to be an admin's to open it.
+    const publicMaps =
+      permission.rowFilter === null ? [] : await permissions.publicMapsOpening(c.req.param("id"));
+    return c.json({ permission, publicMaps });
   });
 
   routes.delete("/layers/:id/permissions/:teamId", async (c) => {
-    if (!c.var.user.isAdmin) return c.json(adminRequired("change permissions"), 403);
     await permissions.remove(c.req.param("id"), c.req.param("teamId"));
     return c.body(null, 204);
   });
 
-  // Reprocess an uploaded raster with new settings (D-103), admins only.
+  // Reprocess an uploaded raster with new settings (D-103).
   routes.post("/layers/:id/reprocess", async (c) => {
-    if (!c.var.user.isAdmin) return c.json(adminRequired("reprocess rasters"), 403);
     const body = ReprocessBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) {
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
-    const job = await registry.reprocess(c.req.param("id"), body.data.settings, c.var.user.id);
+    const job = await registry.reprocess(c.req.param("id"), body.data.settings, c.var.user);
     return c.json({ job: jobToJson(job) }, 202);
   });
 
-  // The files the layer's data came from (D-116). Admins only, like the builds.
+  // The files the layer's data came from (D-116). An upload the caller may not
+  // open keeps its name, without its id.
   routes.get("/layers/:id/files", async (c) => {
-    if (!c.var.user.isAdmin) return c.json(adminRequired("see a layer's files"), 403);
-    return c.json({ files: await registry.files(c.req.param("id")) });
+    const files = await registry.files(c.req.param("id"));
+    const open = await permissions.openUploads(
+      c.var.user,
+      files.flatMap((f) => (f.uploadId ? [f.uploadId] : [])),
+    );
+    return c.json({
+      files: c.var.user.isAdmin
+        ? files
+        : files.map((f) => (f.uploadId && open.has(f.uploadId) ? f : { ...f, uploadId: null })),
+    });
   });
 
-  // The layer's builds and the build job to show. Admins only, like the cache.
+  // The layer's builds and the build job to show.
   routes.get("/layers/:id/builds", async (c) => {
-    if (!c.var.user.isAdmin) {
-      return c.json({ error: "admin_required", message: "Only admins can see builds." }, 403);
-    }
     return c.json(await registry.builds(c.req.param("id")));
   });
 
@@ -728,7 +777,10 @@ const layerRowShape = {
   raster: z.record(z.string(), z.unknown()).nullable().meta({
     description: "Raster layers: the worker's inspection and the build's settings (D-103).",
   }),
-  uploadId: Uuid.nullable(),
+  uploadId: Uuid.nullable().meta({
+    description:
+      "The upload the data came from. Null too for a caller who may not open it: someone who isn't a publisher in its team, nor an admin (D-169).",
+  }),
   attributes: z
     .array(z.strictObject({ name: z.string(), type: z.string() }))
     .meta({ description: "The columns put in tiles as properties, with their PostgreSQL types." }),
@@ -814,6 +866,22 @@ export const LayerSchema = named(
       description:
         "Why the layer cannot be edited now: `not_upload` (a registered table, a remote or raster layer), `no_feature_id`, or `replace_active` (its data is being replaced). Null when it can.",
     }),
+    canManage: z.boolean().meta({
+      description:
+        "The caller manages the layer (D-169): an admin, or a publisher in a team with `manage` on it.",
+    }),
+    canMakePublic: z.boolean().meta({
+      description:
+        "The caller may make the layer public, or private again (D-170): an admin, or a publisher in a team that manages it and may make its layers public.",
+    }),
+    managedBy: z.array(z.strictObject({ id: Uuid, name: z.string() })).meta({
+      description:
+        "The teams with `manage` on the layer, by name: all of them for admins, only the caller's own for others.",
+    }),
+    canDownloadOriginal: z.boolean().meta({
+      description:
+        "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded.",
+    }),
   }),
 );
 
@@ -828,14 +896,18 @@ const LayerPermissionSchema = named(
     layerId: Uuid,
     layerSlug: z.string(),
     layerTitle: z.string(),
-    action: z.enum(["read", "export", "write"]).meta({
+    action: z.enum(["read", "export", "write", "manage"]).meta({
       description:
-        "Always `read`: the export and write permissions show as `export` and `write` (D-099, D-125).",
+        "Always `read`: the other permissions show as `export`, `write` and `manage` (D-099, D-125, D-169).",
     }),
     rowFilter: RowRuleJson.nullable().meta({ description: "Null: the whole layer." }),
     export: z.boolean(),
     write: z.boolean().meta({
       description: "The team may also edit the layer's features, within the same row rule (D-125).",
+    }),
+    manage: z.boolean().meta({
+      description:
+        "The team's publishers manage the layer (D-169). Only with the whole layer, never with a row rule.",
     }),
     rowFilterText: z.string().nullable().meta({ description: "The rule in plain words." }),
     ruleFits: z.boolean().meta({
@@ -855,6 +927,11 @@ const rowRulesPresent = {
   status: 409,
   code: "row_rules_present",
   when: "The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
+} as const;
+const rowRuleAdminOnly = {
+  status: 403,
+  code: "row_rule_admin_only",
+  when: "The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
 } as const;
 const strayTeams = {
   status: 400,
@@ -1016,7 +1093,7 @@ export const layerDocs: RouteDoc[] = [
       "- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.",
       "- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.",
     ].join("\n"),
-    auth: "admin",
+    auth: "manage",
     params: LAYER_ID,
     body: UpdateBody,
     responses: { 200: { description: "The changed layer.", schema: LayerBody } },
@@ -1064,9 +1141,14 @@ export const layerDocs: RouteDoc[] = [
         code: "invalid_popup_title",
         when: "Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
       },
-      layerNotFound,
+      {
+        status: 403,
+        code: "make_public_required",
+        when: "A publisher changes `visibility`, and none of their teams that manage the layer may make its layers public (D-170).",
+      },
       { ...rasterAlwaysPublished, when: "A mode change of an uploaded raster (D-105)." },
       rowRulesPresent,
+      rowRuleAdminOnly,
     ],
   },
   {
@@ -1077,7 +1159,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "Delete a layer",
     description:
       "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).",
-    auth: "admin",
+    auth: "manage",
     params: LAYER_ID,
     query: DeleteQuery,
     responses: {
@@ -1093,7 +1175,17 @@ export const layerDocs: RouteDoc[] = [
       204: { description: "Deleted, without `deleteUpload`." },
     },
     errors: [
-      layerNotFound,
+      {
+        status: 409,
+        code: "not_uploaded",
+        when: "The layer wasn't made from an upload, and the user is not an admin (D-169).",
+      },
+      {
+        status: 409,
+        code: "layer_in_use",
+        when: "Other people's maps use the layer, and the user is not an admin. `otherMaps` says how many.",
+      },
+      rowRuleAdminOnly,
       {
         status: 409,
         code: "upload_changed",
@@ -1114,7 +1206,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "Get feature id, time and search settings",
     description:
       "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).",
-    auth: "admin",
+    auth: "manage",
     internal: true,
     params: LAYER_ID,
     responses: {
@@ -1131,7 +1223,6 @@ export const layerDocs: RouteDoc[] = [
         }),
       },
     },
-    errors: [layerNotFound],
   },
   {
     method: "post",
@@ -1141,7 +1232,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "Refresh a layer",
     description: `Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside ${APP_NAME}. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.`,
     bodyOptional: true,
-    auth: "admin",
+    auth: "manage",
     params: LAYER_ID,
     body: RefreshBody,
     responses: {
@@ -1151,7 +1242,6 @@ export const layerDocs: RouteDoc[] = [
       },
     },
     errors: [
-      layerNotFound,
       {
         status: 409,
         code: "columns_no_longer_fit",
@@ -1168,6 +1258,7 @@ export const layerDocs: RouteDoc[] = [
         when: "The table or its geometry column is gone, or Karta's read access was revoked.",
       },
       { status: 409, code: "not_refreshable", when: "The layer is a remote layer." },
+      rowRuleAdminOnly,
     ],
   },
   {
@@ -1177,7 +1268,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Get tile cache statistics",
     description: "Counted from the cache when asked (D-075).",
-    auth: "admin",
+    auth: "manage",
     internal: true,
     params: LAYER_ID,
     responses: {
@@ -1197,7 +1288,6 @@ export const layerDocs: RouteDoc[] = [
         }),
       },
     },
-    errors: [layerNotFound],
   },
   {
     method: "delete",
@@ -1207,10 +1297,10 @@ export const layerDocs: RouteDoc[] = [
     summary: "Empty the tile cache",
     description:
       "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).",
-    auth: "admin",
+    auth: "manage",
     params: LAYER_ID,
     responses: { 202: { description: "The purge job.", schema: JobAccepted } },
-    errors: [layerNotFound, rasterAlwaysPublished],
+    errors: [rasterAlwaysPublished],
   },
   {
     method: "post",
@@ -1221,7 +1311,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.",
     bodyOptional: true,
-    auth: "admin",
+    auth: "manage",
     params: LAYER_ID,
     body: PublishBody,
     responses: { 202: { description: "The build job.", schema: JobAccepted } },
@@ -1237,9 +1327,9 @@ export const layerDocs: RouteDoc[] = [
         code: "mode_not_supported",
         when: "Not a vector layer from a table or an upload.",
       },
-      layerNotFound,
       rasterAlwaysPublished,
       rowRulesPresent,
+      rowRuleAdminOnly,
     ],
   },
   {
@@ -1250,7 +1340,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "List a layer's builds",
     description:
       "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.",
-    auth: "admin",
+    auth: "manage",
     params: LAYER_ID,
     responses: {
       200: {
@@ -1281,7 +1371,6 @@ export const layerDocs: RouteDoc[] = [
         }),
       },
     },
-    errors: [layerNotFound],
   },
   {
     method: "get",
@@ -1291,7 +1380,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "List the files of a layer's data",
     description:
       "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.",
-    auth: "admin",
+    auth: "manage",
     params: LAYER_ID,
     responses: {
       200: {
@@ -1325,7 +1414,6 @@ export const layerDocs: RouteDoc[] = [
         }),
       },
     },
-    errors: [layerNotFound],
   },
   {
     method: "post",
@@ -1335,7 +1423,7 @@ export const layerDocs: RouteDoc[] = [
     summary: "Reprocess an uploaded raster",
     description:
       "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.",
-    auth: "admin",
+    auth: "manage",
     params: LAYER_ID,
     body: ReprocessBody,
     responses: { 202: { description: "The build job.", schema: JobAccepted } },
@@ -1345,7 +1433,6 @@ export const layerDocs: RouteDoc[] = [
         code: "invalid_settings",
         when: "The settings do not fit the raster; `problems` lists why.",
       },
-      layerNotFound,
       { status: 409, code: "layer_not_raster", when: "Not an uploaded raster layer." },
       { status: 409, code: "no_upload", when: "The raster's upload is gone." },
       { status: 409, code: "build_active", when: "A build of the raster is queued or running." },
@@ -1384,14 +1471,22 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Let a team read a layer",
     description:
-      "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
+      "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).",
     auth: "admin",
     params: { ...LAYER_ID, teamId: "The team's id." },
     body: PermissionBody,
     responses: {
       200: {
         description: "The permission.",
-        schema: z.strictObject({ permission: LayerPermissionSchema }),
+        schema: z.strictObject({
+          permission: LayerPermissionSchema,
+          publicMaps: z
+            .array(z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }))
+            .meta({
+              description:
+                "With a row rule: the public maps that still read the layer whole for everyone, because an admin or a managing team opened it there (D-170). Make them private or take the layer off to close them. Empty without a rule.",
+            }),
+        }),
       },
     },
     errors: [
@@ -1412,6 +1507,11 @@ export const layerDocs: RouteDoc[] = [
         code: "row_rule_not_allowed",
         when: "A row rule cannot be added now; `reason` says why, as in the list.",
       },
+      {
+        status: 409,
+        code: "manage_needs_whole_read",
+        when: "`manage: true` with a row rule.",
+      },
     ],
   },
   {
@@ -1421,7 +1521,7 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Stop a team reading a layer",
     description:
-      "Removes the team's read permission and, with it, its export and write permissions.",
+      "Removes the team's read permission and, with it, its export, write and manage permissions.",
     auth: "admin",
     params: { ...LAYER_ID, teamId: "The team's id." },
     responses: { 204: { description: "Removed, or there was none." } },

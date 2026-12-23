@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DemEncoding, Layer, LayerBuilds, Style, StyleSpec } from "../api/types.ts";
 import { LayerDetailPage, type LayerTab } from "../layers/LayerDetailPage.tsx";
 import { LayersPage } from "../layers/LayersPage.tsx";
-import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { makeLayer, renderAt, type StubRoutes, stubFetch, UNMANAGED } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 
 const user = vi.hoisted(() => ({ canAdminister: true }));
@@ -76,6 +76,7 @@ const dem: Layer = makeLayer({
   mode: "published",
   currentBuildId: "b2",
   uploadId: "up9",
+  canDownloadOriginal: true,
   minZoom: 8,
   maxZoom: 14,
   raster: {
@@ -123,7 +124,7 @@ function renderLayer(layer: Layer = dem, routes: StubRoutes = {}, tab: LayerTab 
   const stub = stubFetch({
     [`GET /api/layers/${layer.id}`]: { body: { layer } },
     [`GET /api/layers/${layer.id}/builds`]: { body: BUILDS },
-    [`GET /api/layers/${layer.id}/maps`]: { body: { maps: [] } },
+    [`GET /api/layers/${layer.id}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
     "GET /api/uploads/up9": { body: { upload: { filename: "dem.tif" }, jobs: [], layers: [] } },
     ...routes,
   });
@@ -185,7 +186,7 @@ describe("Raster layer page", () => {
 
   it("gives others the COG download only, when they may export", async () => {
     user.canAdminister = false;
-    renderLayer({ ...dem, canExport: true });
+    renderLayer({ ...dem, ...UNMANAGED, canDownloadOriginal: false, canExport: true });
     const processing = within(await screen.findByRole("region", { name: "Processing" }));
     expect(processing.getByRole("link", { name: "Download COG" })).toBeInTheDocument();
     expect(processing.queryByRole("link", { name: "Download original file" })).toBeNull();
@@ -222,6 +223,7 @@ describe("Reprocess", () => {
       progress: 0,
       layerId: dem.id,
       uploadId: "up9",
+      canDownloadOriginal: true,
       result: null,
       error: null,
       attempts: 0,

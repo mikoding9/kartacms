@@ -227,3 +227,9 @@ export function useStoreLayer(): (layer: Layer) => Promise<void> {
     ]);
   };
 }
+
+/** Whether the caller may delete the layer: a publisher only what came from an upload (D-169). */
+export const isDeletable = (
+  layer: Pick<Layer, "canManage" | "sourceType">,
+  canAdminister: boolean,
+): boolean => canAdminister || (layer.canManage && layer.sourceType === "upload");

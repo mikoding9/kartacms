@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { SWRConfig } from "swr";
 import { Route, Switch } from "wouter";
-import { AdminOnly } from "./access/AdminOnly.tsx";
+import { AdminOnly, ManagersOnly } from "./access/AdminOnly.tsx";
 import { ApiKeysPage } from "./access/ApiKeysPage.tsx";
 import { TeamPage } from "./access/TeamPage.tsx";
 import { TeamsPage } from "./access/TeamsPage.tsx";
@@ -72,9 +72,9 @@ export function App() {
                 <Route path="/maps/:id">{(params) => <MapEditorPage id={params.id} />}</Route>
                 <Route path="/layers" component={LayersPage} />
                 <Route path="/layers/new">
-                  <AdminOnly>
+                  <ManagersOnly>
                     <AddLayerPage />
-                  </AdminOnly>
+                  </ManagersOnly>
                 </Route>
                 <Route path="/layers/:id">{(params) => <LayerDetailPage id={params.id} />}</Route>
                 <Route path="/layers/:id/data">
@@ -106,27 +106,27 @@ export function App() {
                   </AdminOnly>
                 </Route>
                 <Route path="/jobs">
-                  <AdminOnly>
+                  <ManagersOnly>
                     <JobsPage />
-                  </AdminOnly>
+                  </ManagersOnly>
                 </Route>
                 <Route path="/jobs/:id">
                   {(params) => (
-                    <AdminOnly>
+                    <ManagersOnly>
                       <JobDetailPage id={params.id} />
-                    </AdminOnly>
+                    </ManagersOnly>
                   )}
                 </Route>
                 <Route path="/files/uploads">
-                  <AdminOnly>
+                  <ManagersOnly>
                     <UploadsPage />
-                  </AdminOnly>
+                  </ManagersOnly>
                 </Route>
                 <Route path="/files/uploads/:id">
                   {(params) => (
-                    <AdminOnly>
+                    <ManagersOnly>
                       <UploadDetailPage id={params.id} />
-                    </AdminOnly>
+                    </ManagersOnly>
                   )}
                 </Route>
                 <Route path="/access/users">

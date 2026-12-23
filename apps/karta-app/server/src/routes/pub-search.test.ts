@@ -60,6 +60,7 @@ const map = (over: Partial<CachedMap> = {}): CachedMap => ({
   visibility: "public",
   view: null,
   ownerId: null,
+  openedLayerIds: new Set([parks.id, secret.id, plain.id]),
   teams: new Map(),
   layers: [parks, secret, plain].map((l) => ({
     layerId: l.id,
@@ -84,7 +85,12 @@ function app(
     mapsById: new Map(maps.map((m) => [m.id, m])),
     mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
     permissionsByTeam: new Map([
-      ["t1", new Map([[secret.id, { id: "p", rowFilter: RULE, export: false, write: false }]])],
+      [
+        "t1",
+        new Map([
+          [secret.id, { id: "p", rowFilter: RULE, export: false, write: false, manage: false }],
+        ]),
+      ],
     ]),
   });
   const queries: FeatureQuery[] = [];

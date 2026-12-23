@@ -20,19 +20,23 @@ export interface ChecklistStep {
   done: boolean;
 }
 
-/** The getting-started steps, each ticked from what exists (D-145). */
-export function checklistSteps(facts: ChecklistFacts): ChecklistStep[] {
-  return [
+/**
+ * The getting-started steps, each ticked from what exists (D-145). A publisher
+ * only uploads (D-169), and an upload makes its layers, so they have no second step.
+ */
+export function checklistSteps(facts: ChecklistFacts, admin: boolean): ChecklistStep[] {
+  const steps: (ChecklistStep & { adminOnly?: true })[] = [
     {
       label: "Upload data",
       hint: "A GeoPackage, shapefile, GeoJSON, CSV or GeoTIFF.",
-      href: "/files/uploads",
+      href: admin ? "/files/uploads" : "/layers/new",
       done: facts.uploads > 0,
     },
     {
       label: "Create a layer",
       hint: "From an upload, a PostGIS table or a remote source.",
       href: "/layers/new",
+      adminOnly: true,
       done: facts.layers > 0,
     },
     {
@@ -49,11 +53,14 @@ export function checklistSteps(facts: ChecklistFacts): ChecklistStep[] {
     },
     {
       label: "Share it",
-      hint: "Make the map public, share it with a team, or give it a key.",
+      hint: admin
+        ? "Make the map public, share it with a team, or give it a key."
+        : "Share the map with your teams, or make it public if a team of yours may.",
       href: "/maps",
       done: facts.sharedMaps > 0,
     },
   ];
+  return steps.filter((step) => admin || !step.adminOnly);
 }
 
 const dismissedKey = (userId: string) => `karta.dashboard.checklist.dismissed.${userId}`;
@@ -67,9 +74,17 @@ function readDismissed(userId: string): boolean {
 }
 
 /** The checklist card; hidden once every step is done or the user dismissed it. */
-export function Checklist({ userId, facts }: { userId: string; facts: ChecklistFacts }) {
+export function Checklist({
+  userId,
+  admin,
+  facts,
+}: {
+  userId: string;
+  admin: boolean;
+  facts: ChecklistFacts;
+}) {
   const [dismissed, setDismissed] = useState(() => readDismissed(userId));
-  const steps = checklistSteps(facts);
+  const steps = checklistSteps(facts, admin);
   const done = steps.filter((s) => s.done).length;
   if (dismissed || done === steps.length) return null;
 
@@ -94,9 +109,9 @@ export function Checklist({ userId, facts }: { userId: string; facts: ChecklistF
       }
     >
       <p className="mb-3 text-sm text-neutral-600">
-        {done} of {steps.length} done. Publish your first map in five steps.
+        {done} of {steps.length} done. Publish your first map in {admin ? "five" : "four"} steps.
       </p>
-      <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+      <ol className={`grid gap-2 sm:grid-cols-2 ${admin ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
         {steps.map((step, i) => (
           <li key={step.label}>
             <Link

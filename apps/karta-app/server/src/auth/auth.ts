@@ -97,6 +97,12 @@ export function createAuth({
       },
     },
     user: {
+      ...(sso
+        ? {
+            validateUserInfo: ({ user, source }) =>
+              sso.refuseLink(user.id === undefined ? undefined : String(user.id), source.action),
+          }
+        : {}),
       additionalFields: {
         // One of the four roles (D-165); set by kartaCMS, never by the client. The
         // column is NOT NULL; better-auth must not insist on it before the

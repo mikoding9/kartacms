@@ -33,6 +33,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 
 - read/write on `jobs`, `builds`, `exports` and `tile_cache`;
 - INSERT and UPDATE on `layers`, `styles` and `uploads`;
+- SELECT, INSERT and DELETE on `permissions`: insert for the team an upload belongs to, on layers it creates only (D-169), delete for a replace that removes what no longer fits (D-117); SELECT on `teams.id`;
 - SELECT and UPDATE on `sprite_sets` and `fonts`, SELECT on `icons`;
 - SELECT on registered user tables;
 - DDL only in the `karta_data` schema.
@@ -54,6 +55,8 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 The worker writes the catalog rows for what it produces, in the same transaction that completes the job, and sends the NOTIFY on the `karta_catalog` channel that invalidates `karta-app`'s catalog cache (D-049).
 
 - **Ingest**: inserts the layer (private, live mode) and its starting style through the shared SQL function `karta.register_layer(...)` (D-058), and marks the upload done. A **re-ingest** (`layer_id` in the payload, D-116, D-117) loads one table of the new file into a new table, then in one transaction checks it against the layer (geometry family; row rules, feature-id column and time attribute against the new columns, removed only with `allow_dropped_columns`), describes it with `karta.describe_source`, points the layer at it, bumps the revision, and records the old table in `karta.retired_tables` for `cleanup`. For a published layer it also records a `vector_tile_build` and enqueues it after commit through `karta_worker/queue.py`, the worker's only Hatchet-enqueueing module (D-118). A raster replace is a `raster_build` with the layer and a new upload: it builds into new keys and swaps the build, as a reprocess does.
+- **The upload's team** (`team_id` in the payload of a `vector_ingest` or `raster_build` that makes new layers, D-169): `karta_worker/teams.py` gives it `read`, `export`, `manage` and, for vectors, `write` on each layer the job creates, in the transaction that creates them. It is the only place the worker inserts permission rows, and it never changes or removes one there. If the team is gone by then, the layers are for admins only and the result has `team_gone`. A replace gives nothing.
+- **A publisher's replace** has `keep_row_rules` in its payload: when the new data lacks a column that a row rule uses, the job fails and the layer is untouched, even with `allow_dropped_columns` (D-169).
 - **Build**: inserts the `builds` row, marks the previous build superseded, and sets `layers.current_build_id` and `mode = 'published'`, without bumping the revision. NOTIFY `{"entity": "layer", "id": ..., "action": "update"}` (D-078).
 - **Sprite build**: sets the sprite set's `storage_prefix` and bumps its `revision`. NOTIFY `{"entity": "sprite_set", "id": ..., "action": "update"}`.
 - **Glyph build**: sets the font's `name`, `status = 'ready'` and `storage_prefix`. NOTIFY `{"entity": "font", "id": ..., "action": "update"}`.
@@ -77,7 +80,7 @@ The worker writes the catalog rows for what it produces, in the same transaction
 Notes:
 
 - Tile-cache purge (D-076):
-  - Each run is a job of type `tile_cache_purge`. `karta-app` enqueues one per layer after a cached layer's revision is bumped, when the layer leaves cached mode, and when an admin empties its cache; it skips the enqueue when that layer already has a queued purge. Hatchet runs one purge per layer at a time.
+  - Each run is a job of type `tile_cache_purge`. `karta-app` enqueues one per layer after a cached layer's revision is bumped, when the layer leaves cached mode, and when someone who manages it empties its cache; it skips the enqueue when that layer already has a queued purge. Hatchet runs one purge per layer at a time.
   - A purge deletes tiles of old revisions, tiles past their layer's maximum age, and all tiles of layers that are no longer cached or no longer exist. Emptying a cache deletes all of a layer's tiles. Deletes run in batches of 5,000 rows.
   - The sweep covers all layers on the schedule in `KARTA_TILE_CACHE_SWEEP_CRON` (every 15 minutes by default), writing its own job row. It is the safety net for purges that were never enqueued, and it removes the tiles of deleted layers.
 - How the tile-cache purge is built (Milestone 6):

@@ -1,0 +1,70 @@
+/**
+ * Who sees and steers a job (D-145, D-169): an admin every one; a publisher
+ * their own and those of layers they manage; anyone else only their own.
+ */
+import { eq, or, type SQL } from "drizzle-orm";
+import type { CurrentUser } from "../auth/guard.js";
+import * as schema from "../db/schema.js";
+import { ApiError } from "../errors.js";
+import { assertManages, isAdminNow } from "../permissions/manage.js";
+import { managesLayerSql } from "../permissions/managed.js";
+import { assertUploadTeam, uploadRights } from "../uploads/access.js";
+import type { DbOrTx, JobRow } from "./service.js";
+
+/** Who asks. `system`: the app itself, after its own checks; never from a request. */
+export type JobUser = Pick<CurrentUser, "id" | "isAdmin"> | "system";
+
+/** The jobs the person sees; undefined for all of them. */
+export function visibleJobs(user: JobUser): SQL | undefined {
+  if (user === "system" || user.isAdmin) return undefined;
+  return or(eq(schema.jobs.createdBy, user.id), managesLayerSql(schema.jobs.layerId, user.id));
+}
+
+/** The layer a job reads, builds or empties; null for one that makes new layers, or has none. */
+function layerOf(job: Pick<JobRow, "layerId" | "payload">): string | null {
+  const named = (job.payload as { layer_id?: unknown } | null)?.layer_id;
+  return typeof named === "string" ? named : job.layerId;
+}
+
+/**
+ * Refuses a retry unless the person could start the same work now: they manage
+ * its layer, or may still upload into the team that gets the new layers. A
+ * job being their own isn't enough. Call it before the layer or the upload is
+ * locked. Resolves to whether they are an admin.
+ */
+export async function assertMayRetry(
+  tx: DbOrTx,
+  user: JobUser,
+  job: Pick<JobRow, "type" | "layerId" | "payload" | "createdBy">,
+): Promise<{ isAdmin: boolean }> {
+  if (user === "system" || (await isAdminNow(tx, user))) return { isAdmin: true };
+  const layerId = layerOf(job);
+  if (layerId !== null) {
+    await assertManages(tx, user, layerId);
+    return { isAdmin: false };
+  }
+  const own = job.createdBy === user.id;
+  const rights = await uploadRights(tx, user);
+  if (own && (job.type === "vector_ingest" || job.type === "raster_build")) {
+    // The team the worker will give the layers to.
+    const teamId = (job.payload as { team_id?: unknown } | null)?.team_id;
+    await assertUploadTeam(tx, rights, typeof teamId === "string" ? teamId : null);
+    return { isAdmin: false };
+  }
+  // The table of a layer they deleted: the worker keeps one that a layer uses.
+  if (own && rights.publisher && job.type === "drop_uploaded_table") return { isAdmin: false };
+  throw new ApiError(403, "admin_required", "Only admins can retry this job.");
+}
+
+/** Refuses a cancel unless the job is the person's own or of a layer they manage now. */
+export async function assertMayCancel(
+  tx: DbOrTx,
+  user: JobUser,
+  job: Pick<JobRow, "layerId" | "createdBy">,
+): Promise<void> {
+  if (user === "system" || job.createdBy === user.id || (await isAdminNow(tx, user))) return;
+  if (job.layerId === null) {
+    throw new ApiError(403, "admin_required", "Only admins can cancel this job.");
+  }
+  await assertManages(tx, user, job.layerId);
+}

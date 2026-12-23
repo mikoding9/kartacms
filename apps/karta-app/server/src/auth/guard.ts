@@ -4,7 +4,9 @@ import type { AuditNote } from "../audit/trail.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { errorJson } from "../errors.js";
+import { manageRequired } from "../permissions/manage.js";
 import type { Auth } from "./auth.js";
+import { requirementFor } from "./requirements.js";
 import { can, type UserRole } from "./roles.js";
 import { teamsOfUser, type UserTeam } from "./teams.js";
 
@@ -54,53 +56,8 @@ export function sessionResolver(auth: Auth, db: Db): ResolveUser {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-const ID = "[^/]+";
-const route = (method: string, path: string) => ({ method, path: new RegExp(`^/api${path}$`) });
-
-/**
- * Changes open to any signed-in user (D-085). Each route checks the rest:
- * that the key or map is the user's own, and that a map stays private.
- * Exchanging a session for a tile token (D-044) changes nothing in the catalog.
- */
-const OPEN_CHANGES = [
-  route("POST", "/tile-tokens"),
-  route("PATCH", "/me"),
-  route("POST", "/api-keys"),
-  route("POST", `/api-keys/${ID}/revoke`),
-  route("POST", "/maps"),
-  route("PUT", `/maps/${ID}`),
-  route("PATCH", `/maps/${ID}`),
-  route("DELETE", `/maps/${ID}`),
-  route("POST", `/maps/${ID}/duplicate`),
-  // Sharing with teams (D-133): the service lets an owner share only what the team reads.
-  route("PUT", `/maps/${ID}/teams/${ID}`),
-  route("DELETE", `/maps/${ID}/teams/${ID}`),
-  // A map's thumbnail (D-123): the service checks the map as for an edit.
-  route("PUT", `/maps/${ID}/thumbnail`),
-  // Exports (D-099, D-100): the service checks the layer and that an export is one's own.
-  route("POST", `/layers/${ID}/exports`),
-  route("POST", `/layers/${ID}/exports/estimate`),
-  route("POST", `/exports/${ID}/cancel`),
-  route("DELETE", `/exports/${ID}`),
-  // Feature edits (D-125): the edit service checks the write permission.
-  route("POST", `/layers/${ID}/items`),
-  route("PATCH", `/layers/${ID}/items/${ID}`),
-  route("DELETE", `/layers/${ID}/items/${ID}`),
-];
-
-/**
- * Reads only admins may make (D-085): jobs, uploads, a layer's cache, builds,
- * files (D-116), permissions and maps, registration sources, attribute statistics (unfiltered
- * by row rules), feature settings (D-089), the original upload (D-101), the
- * edit log (D-128), users and teams.
- */
-const ADMIN_READS = [
-  /^\/api\/(jobs|uploads|users|teams|sources|settings)(\/|$)/,
-  // The original upload (D-101) may hold attributes that were never registered.
-  new RegExp(
-    `^/api/layers/${ID}/(cache|builds|files|permissions|maps|attributes|feature-settings|upload|edits)(/|$)`,
-  ),
-];
+/** What someone may do with one layer, as the guard asks it (D-171). */
+export type LayerRight = "manages" | "reads" | "none";
 
 /** Requires a signed-in, active user; answers 401 otherwise. */
 export const requireUser = (resolveUser: ResolveUser) =>
@@ -111,20 +68,19 @@ export const requireUser = (resolveUser: ResolveUser) =>
     await next();
   });
 
-/** Whether a non-admin may make this request at all; the route may still refuse it. */
-export function openToAnyUser(method: string, path: string): boolean {
-  if (SAFE_METHODS.has(method)) return !ADMIN_READS.some((r) => r.test(path));
-  return OPEN_CHANGES.some((r) => r.method === method && r.path.test(path));
-}
-
 /**
- * Who may change what (D-085): a non-admin may make only the changes in
- * OPEN_CHANGES, and none of the reads in ADMIN_READS; everything else needs
- * an admin (403 admin_required). Cross-site requests that change anything are
- * refused: the session cookie is SameSite=Lax, and an Origin other than the
- * app's is rejected here as well.
+ * Who may call what (D-171): the one place that applies auth/requirements.ts.
+ * A route the table doesn't name needs an admin. For `manage` on a layer the
+ * person can't read, the answer is 404, as if it did not exist (D-085).
+ * `layerRight` says what a non-admin may do with a layer; without it they
+ * manage and read none (fail closed). Cross-site requests that change anything
+ * are refused: the session cookie is SameSite=Lax, and an Origin other than
+ * the app's is rejected here as well.
  */
-export const guardApi = (publicAppUrl: string) =>
+export const guardApi = (
+  publicAppUrl: string,
+  layerRight: (user: CurrentUser, layerId: string) => Promise<LayerRight> = async () => "none",
+) =>
   createMiddleware<AuthEnv>(async (c, next) => {
     if (!SAFE_METHODS.has(c.req.method)) {
       const origin = c.req.header("origin");
@@ -138,10 +94,29 @@ export const guardApi = (publicAppUrl: string) =>
         );
       }
     }
-    if (!c.var.user.isAdmin && !openToAnyUser(c.req.method, c.req.path)) {
-      return c.json(errorJson("admin_required", "Only admins can do this."), 403);
+    const user = c.var.user;
+    if (user.isAdmin) return next();
+    const match = requirementFor(c.req.method, c.req.path);
+    const requirement = match?.requirement ?? { need: "admin" };
+    switch (requirement.need) {
+      case "user":
+        return next();
+      case "ability":
+        if (can(user, requirement.ability)) return next();
+        return c.json(errorJson("ability_required", "Your role does not let you do this."), 403);
+      case "manage": {
+        const id = match?.params[requirement.param] ?? "";
+        const right = await layerRight(user, id);
+        if (right === "manages") return next();
+        if (right === "reads") {
+          const { code, message } = manageRequired();
+          return c.json(errorJson(code, message), 403);
+        }
+        return c.json(errorJson("layer_not_found", `No layer with id ${id}.`), 404);
+      }
+      case "admin":
+        return c.json(errorJson("admin_required", "Only admins can do this."), 403);
     }
-    await next();
   });
 
 /** For route groups that are admin-only as a whole, reads included. */

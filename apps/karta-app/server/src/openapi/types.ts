@@ -13,13 +13,17 @@ export type HttpMethod = "get" | "post" | "put" | "patch" | "delete";
 /**
  * Who may call a route.
  * - `public`: anyone, no credentials.
- * - `user`: any signed-in user (session cookie). The guard's openToAnyUser
- *   must agree (checked by the coverage test).
+ * - `user`: any signed-in user (session cookie).
+ * - `publisher`: someone who may manage layers (D-169): a publisher or an admin.
+ * - `manage`: whoever manages the layer in the path (D-169): an admin, or a
+ *   publisher in a team with `manage` on it.
  * - `admin`: a signed-in admin.
+ *   These four are what auth/requirements.ts says of the route (D-171); the
+ *   coverage test compares them.
  * - `tile`: /ogc and /pub: a tile token, an API key's token or `?token=`, or
  *   none for public layers and maps.
  */
-export type RouteAuth = "public" | "user" | "admin" | "tile";
+export type RouteAuth = "public" | "user" | "publisher" | "manage" | "admin" | "tile";
 
 /** One response of a route. */
 export interface ResponseDoc {

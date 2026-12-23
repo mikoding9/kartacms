@@ -4,8 +4,6 @@ import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Job, Layer, UploadDetail } from "../api/types.ts";
-import { can } from "../auth/can.ts";
-import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../layers/shared.tsx";
 import {
   Alert,
@@ -33,9 +31,8 @@ import {
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
-/** Jobs › one job: status, times, the full error, results, retry and cancel. */
+/** Jobs › one job: status, times, the full error, results, retry and cancel, for whoever may see it (D-169). */
 export function JobDetailPage({ id }: { id: string }) {
-  const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, isLoading } = usePolledSWR<{ job: Job }>(
     `/api/jobs/${encodeURIComponent(id)}`,
     jobRefreshInterval,
@@ -68,7 +65,7 @@ export function JobDetailPage({ id }: { id: string }) {
       <Alert title="The job could not be loaded">{error?.message ?? "No data received."}</Alert>
     );
   }
-  return <JobDetail job={data.job} canAdminister={canAdminister} />;
+  return <JobDetail job={data.job} />;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -80,7 +77,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function JobDetail({ job, canAdminister }: { job: Job; canAdminister: boolean }) {
+function JobDetail({ job }: { job: Job }) {
   const { mutate } = useSWRConfig();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState<"retry" | "cancel" | null>(null);
@@ -115,7 +112,7 @@ function JobDetail({ job, canAdminister }: { job: Job; canAdminister: boolean })
         badges={<JobStatusBadge status={job.status} />}
         description={<span className="font-mono text-xs text-neutral-500">{job.id}</span>}
         actions={
-          canAdminister && (canRetry || canCancel) ? (
+          canRetry || canCancel ? (
             <>
               {canRetry && (
                 <Button variant="primary" busy={busy === "retry"} onClick={() => act("retry")}>
@@ -139,11 +136,6 @@ function JobDetail({ job, canAdminister }: { job: Job; canAdminister: boolean })
           ) : undefined
         }
       />
-      {!canAdminister && (canRetry || canCancel) && (
-        <div className="mb-4">
-          <Alert tone="info">Only administrators can retry or cancel jobs.</Alert>
-        </div>
-      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card title="Status">
           <dl className="divide-y divide-neutral-100 text-sm">
@@ -284,6 +276,13 @@ function JobResult({ job }: { job: Job }) {
           </Row>
         )}
       </dl>
+      {succeeded && job.result?.team_gone === true && (
+        <div className="mt-4">
+          <Alert tone="warning">
+            The team was deleted during the upload, so only admins can see this layer.
+          </Alert>
+        </div>
+      )}
     </Card>
   );
 }

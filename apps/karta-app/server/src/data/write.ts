@@ -28,6 +28,7 @@ import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { JobRow, JobService } from "../jobs/service.js";
@@ -35,7 +36,6 @@ import { compileRowRule, type RuleLayer } from "../permissions/compile.js";
 import {
   buildZoomLimits,
   layersBeingReplaced,
-  pgError,
   recordBuild,
   recordPurge,
 } from "../registry/layers.js";

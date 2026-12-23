@@ -14,7 +14,15 @@ vi.mock("driver.js", () => ({
   },
 }));
 
-import { autoTourAllowed, isTourDone, markTourDone, startTour } from "./tour.ts";
+import { ADMIN, EDITOR, PUBLISHER, VIEWER } from "../test/utils.tsx";
+import {
+  autoTourAllowed,
+  isTourDone,
+  markTourDone,
+  startTour,
+  TOUR_STEPS,
+  tourSteps,
+} from "./tour.ts";
 
 function target(name: string, shown = true) {
   const el = document.createElement("a");
@@ -42,7 +50,7 @@ describe("guided tour (D-145)", () => {
     target("home");
     target("nav-/jobs", false);
     target("checklist");
-    expect(await startTour("u1")).toBe(true);
+    expect(await startTour(ADMIN)).toBe(true);
     expect(driverMock.drive).toHaveBeenCalledOnce();
     const steps = driverMock.config?.steps as {
       element: HTMLElement;
@@ -57,14 +65,23 @@ describe("guided tour (D-145)", () => {
     expect(driverMock.config?.popoverClass).toBe("karta-tour");
   });
 
+  it("speaks to what each kind of person can do (D-169)", () => {
+    const layers = (user: typeof ADMIN) =>
+      tourSteps(user).find((step) => step.target === "nav-/layers")?.description;
+    expect(tourSteps(ADMIN)).toBe(TOUR_STEPS);
+    expect(layers(PUBLISHER)).toMatch(/^Upload files into one of your teams/);
+    expect(layers(EDITOR)).toBe(layers(VIEWER));
+    expect(layers(VIEWER)).not.toMatch(/PostGIS|[Uu]pload/);
+  });
+
   it("does nothing when no step is on screen", async () => {
-    expect(await startTour("u1")).toBe(false);
+    expect(await startTour(ADMIN)).toBe(false);
     expect(driverMock.drive).not.toHaveBeenCalled();
   });
 
   it("marks the tour done for the user when it ends", async () => {
     target("nav-/maps");
-    await startTour("u1");
+    await startTour(ADMIN);
     expect(isTourDone("u1")).toBe(false);
     const onDestroyed = driverMock.config?.onDestroyed as () => void;
     onDestroyed();

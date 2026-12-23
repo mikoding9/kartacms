@@ -19,11 +19,12 @@ import { ParamError } from "../data/params.js";
 import type { FeatureQuery } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { JobService, JobStatus } from "../jobs/service.js";
+import { managesWholeUploadSql } from "../permissions/managed.js";
 import type { PermissionService } from "../permissions/service.js";
-import { pgError } from "../registry/layers.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import type { Storage } from "../storage/types.js";
 import { layerAccess } from "../tiles/access.js";
@@ -128,7 +129,10 @@ export interface ExportService {
   remove(user: User, id: string): Promise<void>;
   /** A signed URL that names the file, after every check (D-100). */
   downloadUrl(user: User, id: string): Promise<string>;
-  /** The original file of an uploaded layer, for admins (D-101). */
+  /**
+   * The original file of an uploaded layer (D-101): for admins, and for a
+   * publisher when it is a file of their team and they manage every layer of it.
+   */
   originalUploadUrl(user: User, layerId: string): Promise<string>;
   /**
    * A raster layer's COG, for anyone who may export it (D-105): a signed URL
@@ -587,7 +591,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           "Only a queued or running export can be cancelled.",
         );
       }
-      await deps.jobs.cancel(row.jobId);
+      await deps.jobs.cancel(row.jobId, "system");
       return one(user, id);
     },
 
@@ -595,7 +599,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const row = await own(user, id);
       if (row.jobId && row.jobStatus && UNFINISHED.includes(row.jobStatus)) {
         // It may have ended meanwhile; the row expires regardless.
-        await deps.jobs.cancel(row.jobId).catch(() => undefined);
+        await deps.jobs.cancel(row.jobId, "system").catch(() => undefined);
       }
       await db
         .update(schema.exports)
@@ -649,9 +653,6 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
     },
 
     async originalUploadUrl(user, layerId) {
-      if (!user.isAdmin) {
-        throw new ApiError(403, "admin_required", "Only admins can download original files.");
-      }
       const [found] = UUID.test(layerId)
         ? await db
             .select({
@@ -659,12 +660,22 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
               storageKey: schema.uploads.storageKey,
               filename: schema.uploads.filename,
               status: schema.uploads.status,
+              allowed: user.isAdmin
+                ? sql<boolean>`true`
+                : managesWholeUploadSql(schema.layers.uploadId, user.id),
             })
             .from(schema.layers)
             .leftJoin(schema.uploads, eq(schema.uploads.id, schema.layers.uploadId))
             .where(eq(schema.layers.id, layerId))
         : [];
       if (!found) throw layerNotFound(layerId);
+      if (!found.allowed) {
+        throw new ApiError(
+          403,
+          "manage_required",
+          "The original file belongs to another team, or holds other layers you don't manage.",
+        );
+      }
       if (
         found.sourceType !== "upload" ||
         !found.storageKey ||

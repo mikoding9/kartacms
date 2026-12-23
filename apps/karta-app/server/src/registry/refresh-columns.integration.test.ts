@@ -82,7 +82,7 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
   it("adds a column the owner added later, and bumps the revision", async () => {
     const layer = await registry.registerTable({ schema: "town", table: "trees" });
     await owner("alter table town.trees add column girth integer");
-    const { layer: after, columns } = await registry.refresh(layer.id);
+    const { layer: after, columns } = await registry.refresh(layer.id, null);
     expect(after.revision).toBe(layer.revision + 1);
     expect(after.attributes.map((a) => a.name)).toEqual([
       "id",
@@ -109,7 +109,7 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
          '["get", "girth"]'::jsonb) where id = '${layer.defaultStyleId}'`,
     );
     await owner("alter table town.trees drop column girth, alter column height type integer");
-    const { columns } = await registry.refresh(layer.id);
+    const { columns } = await registry.refresh(layer.id, null);
     expect(columns).toMatchObject({ added: [], removed: ["girth"], retyped: ["height"] });
     expect(columns?.styleWarnings).toEqual([
       { styleId: layer.defaultStyleId, styleName: "Default", columns: ["girth"] },
@@ -128,7 +128,7 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
       `insert into karta.permissions (team_id, layer_id, action)
        values ('${teamId}', '${layer.id}', 'export'), ('${teamId}', '${layer.id}', 'write')`,
     );
-    await registry.update(layer.id, { timeAttribute: "planted" });
+    await registry.update(layer.id, { timeAttribute: "planted" }, null);
     expect((await teams.permissions(teamId))[0]?.ruleFits).toBe(true);
 
     await owner("alter table town.trees drop column species, drop column planted");
@@ -136,7 +136,7 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
     expect((await teams.permissions(teamId))[0]?.ruleFits).toBe(false);
 
     const revision = (await registry.get(layer.id)).revision;
-    const error = await refused(registry.refresh(layer.id));
+    const error = await refused(registry.refresh(layer.id, null));
     expect(error).toMatchObject({ status: 409, code: "columns_no_longer_fit" });
     expect(error.message).toContain('"planted", "species"');
     expect(error.details).toMatchObject({
@@ -178,24 +178,24 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
       { name: "area", label: "Area", format: { decimals: 1, suffix: " ha" } },
       { name: "name", popup: false },
     ];
-    const set = await registry.update(id, { fields, popupTitle: "area" });
+    const set = await registry.update(id, { fields, popupTitle: "area" }, null);
     expect(set).toMatchObject({ fields, popupTitle: "area", revision });
     expect(fieldViews(set).map((f) => f.name)).toEqual(["area", "name"]);
 
     await owner("alter table town.signs drop column area");
-    const { layer: without } = await registry.refresh(id);
+    const { layer: without } = await registry.refresh(id, null);
     expect(without).toMatchObject({ fields, popupTitle: "area" });
     expect(fieldViews(without)).toEqual([{ name: "name", kind: "text", popup: false }]);
     expect(popupTitleOf(without)).toBeNull();
 
     // Back as text: the label applies again, the number format does not.
     await owner("alter table town.signs add column area text");
-    const { layer: text } = await registry.refresh(id);
+    const { layer: text } = await registry.refresh(id, null);
     expect(fieldViews(text)[0]).toEqual({ name: "area", kind: "text", label: "Area" });
     expect(popupTitleOf(text)).toBe("area");
 
     await owner("alter table town.signs drop column area, add column area numeric");
-    const { layer: back } = await registry.refresh(id);
+    const { layer: back } = await registry.refresh(id, null);
     expect(fieldViews(back)[0]).toEqual({ ...fields[0], kind: "number" });
   });
 
@@ -205,16 +205,16 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
       "insert into town.paths values (2, 'b', ST_SetSRID(ST_MakeLine(ST_MakePoint(10, 50), ST_MakePoint(11, 51)), 4326))",
     );
     // Geometry(Geometry) stays the generic family: rows of any kind are fine.
-    await registry.refresh(paths.id);
+    await registry.refresh(paths.id, null);
     await owner(
       "delete from town.paths where id = 1; alter table town.paths alter column geom type geometry(LineString, 4326)",
     );
-    expect(await refused(registry.refresh(paths.id))).toMatchObject({
+    expect(await refused(registry.refresh(paths.id, null))).toMatchObject({
       status: 409,
       code: "geometry_family_changed",
     });
     await owner("revoke select on town.paths from karta_app");
-    expect(await refused(registry.refresh(paths.id))).toMatchObject({
+    expect(await refused(registry.refresh(paths.id, null))).toMatchObject({
       status: 409,
       code: "source_unreadable",
     });

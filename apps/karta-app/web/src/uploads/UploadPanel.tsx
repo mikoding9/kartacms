@@ -1,16 +1,21 @@
 /**
  * Add layer › Upload a file: pick or drop a file, send it to storage, then follow its job.
  * A .zip may hold vector data or a raster: the panel asks, and says so on completion (M12).
- * A .csv takes the coordinate system of its x/y columns (D-119).
+ * A .csv takes the coordinate system of its x/y columns (D-119). The file and its
+ * layers belong to a team (D-169): a publisher picks one of theirs, an admin any or none.
  */
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { LuFileUp } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { useLocation } from "wouter";
+import { TEAMS_KEY, useTeams } from "../api/access.ts";
 import { ApiError } from "../api/client.ts";
-import type { UploadSettings } from "../api/types.ts";
+import type { TeamRef, UploadSettings } from "../api/types.ts";
+import { can } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { SESSION_KEY } from "../auth/session.ts";
 import { APP_NAME } from "../brand/name.ts";
-import { Card, cx } from "../layers/shared.tsx";
+import { Card, cx, SelectField } from "../layers/shared.tsx";
 import { Alert, Button, Fieldset, ProgressBar, Radio, RadioGroup, Spinner } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "./CsvOptions.tsx";
 import {
@@ -31,9 +36,22 @@ type State =
   | { phase: "uploading"; file: File; progress: UploadProgress; cancelling: boolean };
 
 export function UploadPanel() {
-  const settings = useSWR<UploadSettings, ApiError>("/api/uploads/settings");
+  const user = useCurrentUser();
+  const canAdminister = can(user, "administer");
+  const noTeam = !canAdminister && user.teams.length === 0;
+  const settings = useSWR<UploadSettings, ApiError>(noTeam ? null : "/api/uploads/settings");
+  const allTeams = useTeams(canAdminister);
 
-  if (settings.isLoading) {
+  if (noTeam) {
+    return (
+      <Alert tone="info" title="You need a team to upload">
+        An uploaded file and its layers belong to a team, and you're not in one yet. Ask an admin to
+        add you to a team.
+      </Alert>
+    );
+  }
+
+  if (settings.isLoading || allTeams.isLoading) {
     return (
       <div className="flex justify-center py-12">
         <Spinner label="Loading upload settings" />
@@ -47,10 +65,49 @@ export function UploadPanel() {
       </Alert>
     );
   }
-  return <Uploader settings={settings.data} />;
+  // Without the list the file would quietly go to no team.
+  if (canAdminister && !allTeams.data) {
+    return (
+      <Alert title="The teams could not be loaded">
+        <p>You can upload once they are here, so that the file goes to the team you mean.</p>
+        <Button
+          className="mt-2"
+          onClick={() => void allTeams.mutate()}
+          busy={allTeams.isValidating}
+        >
+          Retry
+        </Button>
+      </Alert>
+    );
+  }
+  return (
+    <Uploader
+      settings={settings.data}
+      teams={canAdminister ? (allTeams.data?.teams ?? []) : user.teams}
+      teamRequired={!canAdminister}
+    />
+  );
 }
 
-function Uploader({ settings }: { settings: UploadSettings }) {
+/** The "no team" choice; a team's id is a uuid, so it can't clash. */
+const NO_TEAM = "none";
+
+/** The refusals about the chosen team, said beside its field. */
+const TEAM_REFUSALS = new Map([
+  ["team_required", "Choose a team."],
+  ["not_in_team", "You aren't in that team any more. Choose another one."],
+  ["team_not_found", "That team does not exist any more. Choose another one."],
+]);
+
+function Uploader({
+  settings,
+  teams,
+  teamRequired,
+}: {
+  settings: UploadSettings;
+  teams: TeamRef[];
+  teamRequired: boolean;
+}) {
   const [, navigate] = useLocation();
   const { mutate } = useSWRConfig();
   const inputId = useId();
@@ -61,6 +118,10 @@ function Uploader({ settings }: { settings: UploadSettings }) {
   const [dragging, setDragging] = useState(false);
   const [srid, setSrid] = useState("");
   const [sridError, setSridError] = useState<string | null>(null);
+  const [teamId, setTeamId] = useState(() =>
+    teamRequired ? (teams.length === 1 ? (teams[0]?.id ?? "") : "") : NO_TEAM,
+  );
+  const [teamError, setTeamError] = useState<string | undefined>();
 
   // Leaving the page cancels an upload in progress.
   useEffect(() => () => controller.current?.abort(), []);
@@ -97,6 +158,13 @@ function Uploader({ settings }: { settings: UploadSettings }) {
       return;
     }
     setSridError(null);
+    // Also when the user has left the team since they chose it.
+    const team = teams.find((item) => item.id === teamId);
+    if (teamRequired && !team) {
+      setTeamError("Choose a team.");
+      return;
+    }
+    setTeamError(undefined);
     const abort = new AbortController();
     controller.current = abort;
     setState({
@@ -109,6 +177,7 @@ function Uploader({ settings }: { settings: UploadSettings }) {
       const { upload, job } = await uploadFile(file, {
         signal: abort.signal,
         ...(askKind(file) ? { kind } : {}),
+        ...(team ? { teamId: team.id } : {}),
         ...(sourceSrid !== undefined ? { sourceSrid } : {}),
         onProgress: (progress) =>
           setState((current) =>
@@ -138,6 +207,14 @@ function Uploader({ settings }: { settings: UploadSettings }) {
       if (error instanceof ApiError && error.code === "srid_not_found") {
         setState({ phase: "ready", file, kind });
         setSridError(error.message);
+        return;
+      }
+      // The team went, or the user left it, meanwhile: keep the file and ask again.
+      if (error instanceof ApiError && TEAM_REFUSALS.has(error.code)) {
+        setState({ phase: "ready", file, kind });
+        setTeamError(TEAM_REFUSALS.get(error.code));
+        void mutate(SESSION_KEY);
+        void mutate(TEAMS_KEY);
         return;
       }
       const text =
@@ -204,6 +281,28 @@ function Uploader({ settings }: { settings: UploadSettings }) {
         </div>
       ) : (
         <div className="space-y-4">
+          {(teamRequired || teams.length > 0) && (
+            <SelectField
+              label="Team"
+              className="max-w-sm"
+              description={
+                teamRequired
+                  ? "The team reads, exports and edits the new layers, and its publishers manage them."
+                  : "The team reads, exports and edits the new layers, and its publishers manage them. Without one, only admins do."
+              }
+              value={teamId}
+              placeholder="Choose a team"
+              error={teamError}
+              options={[
+                ...(teamRequired ? [] : [{ value: NO_TEAM, label: "No team" }]),
+                ...teams.map((team) => ({ value: team.id, label: team.name })),
+              ]}
+              onChange={(event) => {
+                setTeamId(event.target.value);
+                setTeamError(undefined);
+              }}
+            />
+          )}
           <label
             htmlFor={inputId}
             onDragEnter={(event) => {

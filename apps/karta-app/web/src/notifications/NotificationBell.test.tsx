@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExportJson, Job } from "../api/types.ts";
 import { RequireSession } from "../auth/RequireSession.tsx";
-import { ADMIN, EDITOR, findToast, renderAt, stubFetch } from "../test/utils.tsx";
+import { ADMIN, EDITOR, findToast, PUBLISHER, renderAt, stubFetch } from "../test/utils.tsx";
 import { clearToastsForTests } from "../ui/toast.tsx";
 import { resetJobEventsForTests } from "./events.ts";
 import { FakeEventSource, jobEvent, stubEventSource } from "./fakeEventSource.ts";
@@ -112,6 +112,21 @@ describe("NotificationBell (D-145)", () => {
     expect(within(list).queryAllByText("Unread")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Notifications" })).toBeInTheDocument();
     expect((localStorage.getItem(seenKey(ADMIN.id)) ?? "") > SEEN).toBe(true);
+  });
+
+  it("lists the jobs the server gives a publisher, each leading to its page (D-169)", async () => {
+    localStorage.setItem(seenKey(PUBLISHER.id), SEEN);
+    const { calls } = stubFetch({
+      "GET /api/me": { body: { user: PUBLISHER } },
+      "GET /api/jobs": { body: { jobs: [job({ id: "j1" })], total: 1 } },
+    });
+    renderBell();
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    const list = await screen.findByRole("list", { name: "Finished work" });
+    expect(within(list).getByRole("link")).toHaveAttribute("href", "/jobs/j1");
+    expect(calls.some((call) => call.path === "/api/exports")).toBe(false);
   });
 
   it("lists other users' own exports, not jobs, and starts with nothing unread", async () => {

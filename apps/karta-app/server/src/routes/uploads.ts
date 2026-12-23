@@ -28,6 +28,11 @@ const CreateBody = z.strictObject({
   filename: z.string().trim().min(1).max(255),
   size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   contentType: z.string().max(255),
+  // D-169: whose the layers will be.
+  teamId: Uuid.nullable().optional().meta({
+    description:
+      "The team that gets the new layers (D-169): in full read, export and manage, and write for vector data. Required unless the caller is an admin, and then one of the caller's own; an admin may name any team, or none for layers only admins reach. To replace a layer's data, a team that manages the layer.",
+  }),
 });
 
 const PartsBody = z.strictObject({
@@ -81,21 +86,23 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
   routes.get("/uploads", async (c) => {
     const parsed = parseListQuery(c, ListQuery);
     if ("response" in parsed) return parsed.response;
-    return c.json(await uploads.list(parsed.data));
+    return c.json(await uploads.list(parsed.data, c.var.user));
   });
 
   routes.post("/uploads", async (c) => {
     const body = CreateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json(await uploads.create(body.data, c.var.user.id), 201);
+    return c.json(await uploads.create(body.data, c.var.user), 201);
   });
 
-  routes.get("/uploads/:id", async (c) => c.json(await uploads.get(c.req.param("id"))));
+  routes.get("/uploads/:id", async (c) => c.json(await uploads.get(c.req.param("id"), c.var.user)));
 
   routes.post("/uploads/:id/parts", async (c) => {
     const body = PartsBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json({ parts: await uploads.signParts(c.req.param("id"), body.data.partNumbers) });
+    return c.json({
+      parts: await uploads.signParts(c.req.param("id"), body.data.partNumbers, c.var.user),
+    });
   });
 
   routes.post("/uploads/:id/complete", async (c) => {
@@ -123,16 +130,16 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
       ? { layerId: replaceLayerId, sourceTable, allowDroppedColumns }
       : undefined;
     return c.json(
-      await uploads.complete(c.req.param("id"), parts, c.var.user.id, kind, replace, sourceSrid),
+      await uploads.complete(c.req.param("id"), parts, c.var.user, kind, replace, sourceSrid),
     );
   });
 
   routes.post("/uploads/:id/abort", async (c) =>
-    c.json({ upload: await uploads.abort(c.req.param("id")) }),
+    c.json({ upload: await uploads.abort(c.req.param("id"), c.var.user) }),
   );
 
   routes.delete("/uploads/:id", async (c) => {
-    await uploads.delete(c.req.param("id"));
+    await uploads.delete(c.req.param("id"), c.var.user);
     return c.body(null, 204);
   });
 
@@ -158,6 +165,10 @@ export const UploadSchema = named(
     createdAt: Timestamp,
     updatedAt: Timestamp,
     uploadedBy: Uuid.nullable(),
+    team: z.strictObject({ id: Uuid, name: z.string() }).nullable().meta({
+      description:
+        "The team that gets the layers made from it (D-169). Null: they are for admins only.",
+    }),
   }),
 );
 
@@ -167,6 +178,10 @@ const notPending = {
   code: "upload_not_pending",
   when: "The upload is no longer pending.",
 } as const;
+const notYours = [
+  { status: 403, code: "not_your_upload", when: "Someone else of the team started the upload." },
+  { status: 403, code: "not_in_team", when: "The caller is no longer in the upload's team." },
+] as const;
 const UPLOAD_ID = { id: "The upload's id." };
 
 export const uploadDocs: RouteDoc[] = [
@@ -178,7 +193,7 @@ export const uploadDocs: RouteDoc[] = [
     summary: "Get upload limits",
     description:
       "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.",
-    auth: "admin",
+    auth: "publisher",
     responses: {
       200: {
         description: "The settings.",
@@ -207,8 +222,9 @@ export const uploadDocs: RouteDoc[] = [
     operationId: "listUploads",
     tag: "Uploads",
     summary: "List uploads",
-    description: "One page, newest first by default (D-143). Empty parameters count as absent.",
-    auth: "admin",
+    description:
+      "One page, newest first by default (D-143). Empty parameters count as absent. A publisher sees their teams' uploads.",
+    auth: "publisher",
     query: ListQuery,
     responses: {
       200: {
@@ -231,7 +247,7 @@ export const uploadDocs: RouteDoc[] = [
       "",
       `Upload URLs last ${UPLOAD_URL_LIFETIME / 60} minutes.`,
     ].join("\n"),
-    auth: "admin",
+    auth: "publisher",
     body: CreateBody,
     bodyExamples: {
       "A GeoPackage": {
@@ -263,6 +279,9 @@ export const uploadDocs: RouteDoc[] = [
       },
     },
     errors: [
+      { status: 403, code: "not_in_team", when: "A non-admin names a team they aren't in." },
+      { status: 422, code: "team_required", when: "A non-admin names no team." },
+      { status: 422, code: "team_not_found", when: "An admin names a team that doesn't exist." },
       { status: 400, code: "empty_file", when: "`size` is 0." },
       { status: 413, code: "file_too_large", when: "`size` is above the limit." },
       {
@@ -278,8 +297,9 @@ export const uploadDocs: RouteDoc[] = [
     operationId: "getUpload",
     tag: "Uploads",
     summary: "Get an upload",
-    description: "The upload, its jobs (newest first) and the layers made from it.",
-    auth: "admin",
+    description:
+      "The upload, its jobs (newest first) and the layers made from it. A publisher opens their teams' uploads, with the jobs and layers of it they may see.",
+    auth: "publisher",
     params: UPLOAD_ID,
     responses: {
       200: {
@@ -300,7 +320,7 @@ export const uploadDocs: RouteDoc[] = [
     tag: "Uploads",
     summary: "Get URLs for parts",
     description: `Pre-signed PUT URLs for parts of a multipart upload, up to ${MAX_PARTS_PER_CALL} per call. Parts are numbered from 1.`,
-    auth: "admin",
+    auth: "publisher",
     params: UPLOAD_ID,
     body: PartsBody,
     responses: {
@@ -317,6 +337,7 @@ export const uploadDocs: RouteDoc[] = [
         code: "invalid_part_number",
         when: "A part number is above the upload's part count.",
       },
+      ...notYours,
       uploadNotFound,
       notPending,
       { status: 409, code: "upload_not_multipart", when: "The upload is a single PUT." },
@@ -333,10 +354,12 @@ export const uploadDocs: RouteDoc[] = [
       "",
       "With `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).",
       "",
+      "Only who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.",
+      "",
       "A CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.",
     ].join("\n"),
     bodyOptional: true,
-    auth: "admin",
+    auth: "publisher",
     params: UPLOAD_ID,
     body: CompleteBody,
     responses: {
@@ -364,6 +387,12 @@ export const uploadDocs: RouteDoc[] = [
         code: "invalid_body",
         when: "`sourceTable` or `allowDroppedColumns: true` is given without `replaceLayerId`, or for a raster; or `sourceSrid` is given for a file that is not a CSV.",
       },
+      ...notYours,
+      {
+        status: 403,
+        code: "manage_required",
+        when: "A non-admin replaces the data of a layer none of their teams manages, but they can read.",
+      },
       { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
       {
         status: 400,
@@ -387,7 +416,11 @@ export const uploadDocs: RouteDoc[] = [
         code: "upload_incomplete",
         when: "Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload cannot be resumed.",
       },
-      { status: 422, code: "layer_not_found", when: "No layer with the `replaceLayerId` id." },
+      {
+        status: 422,
+        code: "layer_not_found",
+        when: "No layer with the `replaceLayerId` id, or one the caller can't read.",
+      },
       {
         status: 422,
         code: "srid_not_found",
@@ -403,7 +436,7 @@ export const uploadDocs: RouteDoc[] = [
     summary: "Abort an upload",
     description:
       "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.",
-    auth: "admin",
+    auth: "publisher",
     params: UPLOAD_ID,
     responses: {
       200: { description: "The aborted upload.", schema: z.strictObject({ upload: UploadSchema }) },
@@ -418,7 +451,7 @@ export const uploadDocs: RouteDoc[] = [
     summary: "Delete an upload",
     description:
       "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.",
-    auth: "admin",
+    auth: "publisher",
     params: UPLOAD_ID,
     responses: { 204: { description: "Deleted." } },
     errors: [

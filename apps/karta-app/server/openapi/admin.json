@@ -1453,7 +1453,7 @@
           "Jobs"
         ],
         "summary": "Stream job changes",
-        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`. It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; other users only the jobs they started. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`. It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team or session counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -2367,7 +2367,7 @@
           "Jobs"
         ],
         "summary": "List jobs",
-        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent.\n\nAdmins only.",
+        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "status",
@@ -2518,7 +2518,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2542,7 +2542,7 @@
           "Jobs"
         ],
         "summary": "Get a job",
-        "description": "Admins only.",
+        "description": "Publishers and admins only.",
         "parameters": [
           {
             "name": "id",
@@ -2584,7 +2584,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2618,7 +2618,7 @@
           "Jobs"
         ],
         "summary": "Cancel a job",
-        "description": "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back.\n\nAdmins only.",
+        "description": "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back. A publisher cancels their own jobs and those of layers they manage.\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "id",
@@ -2660,7 +2660,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2704,7 +2704,7 @@
           "Jobs"
         ],
         "summary": "Retry a job",
-        "description": "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start.\n\nAdmins only.",
+        "description": "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "id",
@@ -2746,7 +2746,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`manage_required`: The caller can no longer do what the job does: they don't manage its layer (404 `layer_not_found` when they can't read it either). For an upload, `not_in_team`.\n\n`admin_required`: The job is of a kind only admins retry.\n\n`not_in_team`: The caller left the team that gets the new layers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3158,7 +3158,7 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nAdmins only.",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -3441,7 +3441,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`make_public_required`: A publisher changes `visibility`, and none of their teams that manage the layer may make its layers public (D-170).\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3451,7 +3451,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3483,7 +3483,7 @@
           "Layers"
         ],
         "summary": "Delete a layer",
-        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\nAdmins only.",
+        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -3549,7 +3549,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3559,7 +3559,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3569,7 +3569,7 @@
             }
           },
           "409": {
-            "description": "`upload_changed`: `deleteUpload` is not the upload the layer's data comes from: the data was replaced, or the layer has none. Nothing is deleted.\n\n`upload_in_use`: With `deleteUpload`: other layers came from the same file, or a job that reads it is queued or running. Nothing is deleted. The answer lists the other `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
+            "description": "`not_uploaded`: The layer wasn't made from an upload, and the user is not an admin (D-169).\n\n`layer_in_use`: Other people's maps use the layer, and the user is not an admin. `otherMaps` says how many.\n\n`upload_changed`: `deleteUpload` is not the upload the layer's data comes from: the data was replaced, or the layer has none. Nothing is deleted.\n\n`upload_in_use`: With `deleteUpload`: other layers came from the same file, or a job that reads it is queued or running. Nothing is deleted. The answer lists the other `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3593,7 +3593,7 @@
           "Styles"
         ],
         "summary": "Get an attribute's statistics",
-        "description": "For the visual style editor: counts, the 50 most common values and, for numbers, the range and class breaks. Computed from the whole table, without row rules, under the statement timeout.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "For the visual style editor: counts, the 50 most common values and, for numbers, the range and class breaks. Computed from the whole table, without row rules, under the statement timeout.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "x-internal-use": true,
         "parameters": [
           {
@@ -3749,7 +3749,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3759,7 +3759,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`attribute_not_found`: No such attribute, a layer without a source table, or the column is gone.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read (D-085).\n\n`attribute_not_found`: No such attribute, a layer without a source table, or the column is gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3793,7 +3793,7 @@
           "Layers"
         ],
         "summary": "List a layer's builds",
-        "description": "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.\n\nAdmins only.",
+        "description": "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -3985,7 +3985,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3995,7 +3995,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4019,7 +4019,7 @@
           "Layers"
         ],
         "summary": "Get tile cache statistics",
-        "description": "Counted from the cache when asked (D-075).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "Counted from the cache when asked (D-075).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "x-internal-use": true,
         "parameters": [
           {
@@ -4119,7 +4119,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4129,7 +4129,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4151,7 +4151,7 @@
           "Layers"
         ],
         "summary": "Empty the tile cache",
-        "description": "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).\n\nAdmins only.",
+        "description": "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -4193,7 +4193,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4203,7 +4203,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4306,7 +4306,7 @@
           "Items"
         ],
         "summary": "List a layer's edits",
-        "description": "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "x-internal-use": true,
         "parameters": [
           {
@@ -4549,7 +4549,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4559,7 +4559,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5064,7 +5064,7 @@
           "Layers"
         ],
         "summary": "Get feature id, time and search settings",
-        "description": "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5152,7 +5152,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5162,7 +5162,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5186,7 +5186,7 @@
           "Layers"
         ],
         "summary": "List the files of a layer's data",
-        "description": "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.\n\nAdmins only.",
+        "description": "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -5302,7 +5302,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5312,7 +5312,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6391,7 +6391,7 @@
           "Maps"
         ],
         "summary": "List the maps a layer is in",
-        "description": "For the layer's delete dialog: the maps the layer will be removed from.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "x-internal-use": true,
         "parameters": [
           {
@@ -6426,18 +6426,42 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "blocksDelete": {
+                            "type": "boolean",
+                            "description": "The map is someone else's, so the caller can't delete the layer while it is on it (D-169). Always false for an admin; every map in `otherMaps` does too for a publisher."
+                          },
+                          "opensLayer": {
+                            "type": "boolean",
+                            "description": "The map is public and opens the layer to everyone, so it keeps showing it once the layer is private (D-170)."
                           }
                         },
                         "required": [
                           "id",
                           "slug",
-                          "title"
+                          "title",
+                          "blocksDelete",
+                          "opensLayer"
                         ]
                       }
+                    },
+                    "otherMaps": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many more maps it is in that the caller can't read."
+                    },
+                    "otherOpening": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many of `otherMaps` open the layer as `opensLayer` says."
                     }
                   },
                   "required": [
-                    "maps"
+                    "maps",
+                    "otherMaps",
+                    "otherOpening"
                   ]
                 }
               }
@@ -6454,7 +6478,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6464,7 +6488,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6597,7 +6621,7 @@
           "Layers"
         ],
         "summary": "Let a team read a layer",
-        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.",
+        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -6631,6 +6655,9 @@
                   },
                   "write": {
                     "type": "boolean"
+                  },
+                  "manage": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -6651,10 +6678,35 @@
                   "properties": {
                     "permission": {
                       "$ref": "#/components/schemas/LayerPermission"
+                    },
+                    "publicMaps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "title"
+                        ]
+                      },
+                      "description": "With a row rule: the public maps that still read the layer whole for everyone, because an admin or a managing team opened it there (D-170). Make them private or take the layer off to close them. Empty without a rule."
                     }
                   },
                   "required": [
-                    "permission"
+                    "permission",
+                    "publicMaps"
                   ]
                 }
               }
@@ -6701,7 +6753,7 @@
             }
           },
           "409": {
-            "description": "`row_rule_not_allowed`: A row rule cannot be added now; `reason` says why, as in the list.",
+            "description": "`row_rule_not_allowed`: A row rule cannot be added now; `reason` says why, as in the list.\n\n`manage_needs_whole_read`: `manage: true` with a row rule.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6723,7 +6775,7 @@
           "Layers"
         ],
         "summary": "Stop a team reading a layer",
-        "description": "Removes the team's read permission and, with it, its export and write permissions.\n\nAdmins only.",
+        "description": "Removes the team's read permission and, with it, its export, write and manage permissions.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -6793,7 +6845,7 @@
           "Layers"
         ],
         "summary": "Publish a layer",
-        "description": "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.\n\nAdmins only.",
+        "description": "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -6872,7 +6924,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6882,7 +6934,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6916,7 +6968,7 @@
           "Layers"
         ],
         "summary": "Refresh a layer",
-        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside Karta. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.\n\nAdmins only.",
+        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside Karta. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -7091,7 +7143,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7101,7 +7153,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7480,7 +7532,7 @@
           "Layers"
         ],
         "summary": "Reprocess an uploaded raster",
-        "description": "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.\n\nAdmins only.",
+        "description": "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -7612,7 +7664,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7622,7 +7674,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7723,7 +7775,7 @@
           "Styles"
         ],
         "summary": "Add a style",
-        "description": "With `spec`, that style; with `copyFrom`, a copy of another style of the layer; with neither, the layer's starting style. Never bumps the layer revision (D-051).\n\nAdmins only.",
+        "description": "With `spec`, that style; with `copyFrom`, a copy of another style of the layer; with neither, the layer's starting style. Never bumps the layer revision (D-051).\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -7801,7 +7853,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7811,7 +7863,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read (D-085).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7937,7 +7989,7 @@
           "Styles"
         ],
         "summary": "Change a style",
-        "description": "Renames the style or replaces its spec. Maps that use it change with it.\n\nAdmins only.",
+        "description": "Renames the style or replaces its spec. Maps that use it change with it.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -8017,7 +8069,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8027,7 +8079,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8079,7 +8131,7 @@
           "Styles"
         ],
         "summary": "Delete a style",
-        "description": "Maps that used it fall back to the layer's default style.\n\nAdmins only.",
+        "description": "Maps that used it fall back to the layer's default style.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -8115,7 +8167,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8125,7 +8177,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8159,7 +8211,7 @@
           "Styles"
         ],
         "summary": "Make a style the default",
-        "description": "Maps that did not choose a style use the default.\n\nAdmins only.",
+        "description": "Maps that did not choose a style use the default.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -8210,7 +8262,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8220,7 +8272,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read. No such layer, or one the caller cannot read (D-085).\n\n`style_not_found`: No such style on this layer.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8244,7 +8296,7 @@
           "Layers"
         ],
         "summary": "Set a layer's thumbnail",
-        "description": "The picture the catalogue shows for the layer, captured from its preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "The picture the catalogue shows for the layer, captured from its preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "x-internal-use": true,
         "parameters": [
           {
@@ -8310,7 +8362,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8320,7 +8372,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8354,7 +8406,7 @@
           "Exports"
         ],
         "summary": "Download an uploaded layer's original file",
-        "description": "The file as it was uploaded (D-101).\n\nAdmins only.",
+        "description": "The file as it was uploaded (D-101). It may hold more than the layer: a publisher gets it only when it is one of their teams' files and they manage every layer made from it; 403 `manage_required` otherwise.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
         "parameters": [
           {
             "name": "id",
@@ -8389,7 +8441,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8399,7 +8451,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`original_file_not_found`: Not an uploaded layer, or its file is gone.",
+            "description": "`layer_not_found`: No such layer, or one the user cannot read.\n\n`original_file_not_found`: Not an uploaded layer, or its file is gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8939,7 +8991,15 @@
                           },
                           "canEdit": {
                             "type": "boolean",
-                            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113) and no share an admin made (D-133)."
+                            "description": "Whether the caller may change the map: an admin, or the owner while it has no active map key (D-113) and no share an admin made (D-133), and it is private or `canMakePublic` is true. An owner may make their map private or delete it whenever no such key or share holds it, also when this is false (D-170)."
+                          },
+                          "canEditWithoutClosed": {
+                            "type": "boolean",
+                            "description": "`canEdit` is false, but only because of layers with `closed`: the owner may save the map (`PUT`) without them (D-170)."
+                          },
+                          "canMakePublic": {
+                            "type": "boolean",
+                            "description": "Whether the caller may make the map public (D-170): an admin, or its owner while it has no active map key and no admin's share, if they are a publisher and every layer on it is public, or managed by a team of theirs with `canMakePublic` and free of row rules."
                           },
                           "layerCount": {
                             "type": "integer",
@@ -8973,6 +9033,8 @@
                           "createdAt",
                           "updatedAt",
                           "canEdit",
+                          "canEditWithoutClosed",
+                          "canMakePublic",
                           "layerCount",
                           "basemapName"
                         ]
@@ -9199,7 +9261,7 @@
           "Maps"
         ],
         "summary": "Save a whole map",
-        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own private maps with no active map key, and add only layers their teams read.",
+        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).",
         "parameters": [
           {
             "name": "id",
@@ -9360,6 +9422,10 @@
                         "opacity"
                       ]
                     }
+                  },
+                  "grantLayers": {
+                    "description": "An admin confirms that teams the map is shared with may read the added layers whole through it, though they have no permission on them (D-168).",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -9415,7 +9481,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9435,7 +9501,7 @@
             }
           },
           "409": {
-            "description": "`map_changed`: Someone saved the map since `revision`; reload it.\n\n`map_slug_taken`: Another map uses the slug.",
+            "description": "`share_grants_layers`: `teams`, with whom an admin shared the map, would read the `layers` added, and `grantLayers` is not true.\n\n`map_changed`: Someone saved the map since `revision`; reload it.\n\n`map_slug_taken`: Another map uses the slug.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9572,7 +9638,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9624,7 +9690,7 @@
           "Maps"
         ],
         "summary": "Delete a map",
-        "description": "A non-admin may delete only their own private maps with no active map key. The map's API keys are deleted with it.",
+        "description": "A non-admin may delete only their own maps, and only without an active map key or an admin's share; a public one too, whatever its layers (D-170). The map's API keys are deleted with it.",
         "parameters": [
           {
             "name": "id",
@@ -9651,7 +9717,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9685,7 +9751,7 @@
           "Maps"
         ],
         "summary": "Duplicate a map",
-        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A non-admin can copy only a map whose layers their teams read.",
+        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.",
         "parameters": [
           {
             "name": "id",
@@ -9932,7 +9998,7 @@
           "Maps"
         ],
         "summary": "List the teams a map can be shared with",
-        "description": "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.",
+        "description": "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). `granted` lists those an admin's share lets it read whole through the map (D-168); `unreadable` the others. An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.",
         "parameters": [
           {
             "name": "id",
@@ -9992,7 +10058,34 @@
                                   "format": "uuid"
                                 },
                                 "title": {
-                                  "type": "string"
+                                  "description": "Null when the map's owner can't read the layer any more.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "title"
+                              ]
+                            }
+                          },
+                          "granted": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "title": {
+                                  "description": "Null when the map's owner can't read the layer any more.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -10006,7 +10099,8 @@
                           "id",
                           "name",
                           "shared",
-                          "unreadable"
+                          "unreadable",
+                          "granted"
                         ]
                       }
                     }
@@ -10029,7 +10123,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "description": "`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10140,7 +10234,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10233,7 +10327,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10449,7 +10543,7 @@
           "Maps"
         ],
         "summary": "Share or unshare a map",
-        "description": "A public map can be read by anyone, with every layer in it, private ones included, through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A public map can no longer be changed by its non-admin owner.\n\nAdmins only.",
+        "description": "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it.",
         "parameters": [
           {
             "name": "id",
@@ -10524,7 +10618,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -12618,6 +12712,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "canMakePublic": {
+                    "description": "The team's publishers may make public the layers the team manages, and their own maps of such layers (D-170). Off by default.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -12784,7 +12882,7 @@
           "Teams"
         ],
         "summary": "Change a team",
-        "description": "Changes the name or the description. A `null` or empty description clears it.\n\nAdmins only.",
+        "description": "Changes the name, the description, or whether its publishers may make the layers it manages public (D-170). A `null` or empty description clears it.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -12818,6 +12916,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "canMakePublic": {
+                    "description": "The team's publishers may make public the layers the team manages, and their own maps of such layers (D-170). Off by default.",
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -13204,6 +13306,10 @@
                             "type": "boolean",
                             "description": "The team may also edit the layer's features, within the same row rule."
                           },
+                          "manage": {
+                            "type": "boolean",
+                            "description": "The team's publishers manage the layer (D-169)."
+                          },
                           "rowFilterText": {
                             "description": "The row rule in plain words.",
                             "type": [
@@ -13235,6 +13341,7 @@
                           "rowFilter",
                           "export",
                           "write",
+                          "manage",
                           "rowFilterText",
                           "ruleFits",
                           "createdAt",
@@ -13433,7 +13540,7 @@
           "Uploads"
         ],
         "summary": "List uploads",
-        "description": "One page, newest first by default (D-143). Empty parameters count as absent.\n\nAdmins only.",
+        "description": "One page, newest first by default (D-143). Empty parameters count as absent. A publisher sees their teams' uploads.\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "status",
@@ -13547,7 +13654,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13569,7 +13676,7 @@
           "Uploads"
         ],
         "summary": "Start an upload",
-        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\nAdmins only.",
+        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\nPublishers and admins only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13590,6 +13697,18 @@
                   "contentType": {
                     "type": "string",
                     "maxLength": 255
+                  },
+                  "teamId": {
+                    "description": "The team that gets the new layers (D-169): in full read, export and manage, and write for vector data. Required unless the caller is an admin, and then one of the caller's own; an admin may name any team, or none for layers only admins reach. To replace a layer's data, a team that manages the layer.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -13706,7 +13825,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: A non-admin names a team they aren't in.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13734,6 +13853,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "`team_required`: A non-admin names no team.\n\n`team_not_found`: An admin names a team that doesn't exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -13750,7 +13879,7 @@
           "Uploads"
         ],
         "summary": "Get an upload",
-        "description": "The upload, its jobs (newest first) and the layers made from it.\n\nAdmins only.",
+        "description": "The upload, its jobs (newest first) and the layers made from it. A publisher opens their teams' uploads, with the jobs and layers of it they may see.\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "id",
@@ -13806,7 +13935,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13838,7 +13967,7 @@
           "Uploads"
         ],
         "summary": "Delete an upload",
-        "description": "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.\n\nAdmins only.",
+        "description": "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "id",
@@ -13865,7 +13994,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13909,7 +14038,7 @@
           "Uploads"
         ],
         "summary": "Abort an upload",
-        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.\n\nAdmins only.",
+        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "id",
@@ -13951,7 +14080,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13995,7 +14124,7 @@
           "Uploads"
         ],
         "summary": "Complete an upload",
-        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nA CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.\n\nAdmins only.",
+        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nOnly who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.\n\nA CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "id",
@@ -14143,7 +14272,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_your_upload`: Someone else of the team started the upload.\n\n`not_in_team`: The caller is no longer in the upload's team.\n\n`manage_required`: A non-admin replaces the data of a layer none of their teams manages, but they can read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14173,7 +14302,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: No layer with the `replaceLayerId` id.\n\n`srid_not_found`: PostGIS does not know the `sourceSrid` coordinate system.",
+            "description": "`layer_not_found`: No layer with the `replaceLayerId` id, or one the caller can't read.\n\n`srid_not_found`: PostGIS does not know the `sourceSrid` coordinate system.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14197,7 +14326,7 @@
           "Uploads"
         ],
         "summary": "Get URLs for parts",
-        "description": "Pre-signed PUT URLs for parts of a multipart upload, up to 100 per call. Parts are numbered from 1.\n\nAdmins only.",
+        "description": "Pre-signed PUT URLs for parts of a multipart upload, up to 100 per call. Parts are numbered from 1.\n\nPublishers and admins only.",
         "parameters": [
           {
             "name": "id",
@@ -14292,7 +14421,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_your_upload`: Someone else of the team started the upload.\n\n`not_in_team`: The caller is no longer in the upload's team.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14336,7 +14465,7 @@
           "Uploads"
         ],
         "summary": "Get upload limits",
-        "description": "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.\n\nAdmins only.",
+        "description": "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.\n\nPublishers and admins only.",
         "responses": {
           "200": {
             "description": "The settings.",
@@ -14405,7 +14534,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16013,7 +16142,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The upload the data came from. Null too for a caller who may not open it: someone who isn't a publisher in its team, nor an admin (D-169)."
           },
           "attributes": {
             "type": "array",
@@ -16302,6 +16432,38 @@
               }
             ],
             "description": "Why the layer cannot be edited now: `not_upload` (a registered table, a remote or raster layer), `no_feature_id`, or `replace_active` (its data is being replaced). Null when it can."
+          },
+          "canManage": {
+            "type": "boolean",
+            "description": "The caller manages the layer (D-169): an admin, or a publisher in a team with `manage` on it."
+          },
+          "canMakePublic": {
+            "type": "boolean",
+            "description": "The caller may make the layer public, or private again (D-170): an admin, or a publisher in a team that manages it and may make its layers public."
+          },
+          "managedBy": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "description": "The teams with `manage` on the layer, by name: all of them for admins, only the caller's own for others."
+          },
+          "canDownloadOriginal": {
+            "type": "boolean",
+            "description": "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded."
           }
         },
         "required": [
@@ -16345,7 +16507,11 @@
           "access",
           "canExport",
           "canEdit",
-          "editBlock"
+          "editBlock",
+          "canManage",
+          "canMakePublic",
+          "managedBy",
+          "canDownloadOriginal"
         ],
         "description": "A layer, as the caller sees it: with how much of it they read and whether they may export and edit it. Every response holding a layer holds this object."
       },
@@ -16452,9 +16618,10 @@
             "enum": [
               "read",
               "export",
-              "write"
+              "write",
+              "manage"
             ],
-            "description": "Always `read`: the export and write permissions show as `export` and `write` (D-099, D-125)."
+            "description": "Always `read`: the other permissions show as `export`, `write` and `manage` (D-099, D-125, D-169)."
           },
           "rowFilter": {
             "anyOf": [
@@ -16478,6 +16645,10 @@
           "write": {
             "type": "boolean",
             "description": "The team may also edit the layer's features, within the same row rule (D-125)."
+          },
+          "manage": {
+            "type": "boolean",
+            "description": "The team's publishers manage the layer (D-169). Only with the whole layer, never with a row rule."
           },
           "rowFilterText": {
             "description": "The rule in plain words.",
@@ -16510,6 +16681,7 @@
           "rowFilter",
           "export",
           "write",
+          "manage",
           "rowFilterText",
           "ruleFits",
           "createdAt",
@@ -16683,7 +16855,15 @@
           },
           "canEdit": {
             "type": "boolean",
-            "description": "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113) and no share an admin made (D-133)."
+            "description": "Whether the caller may change the map: an admin, or the owner while it has no active map key (D-113) and no share an admin made (D-133), and it is private or `canMakePublic` is true. An owner may make their map private or delete it whenever no such key or share holds it, also when this is false (D-170)."
+          },
+          "canEditWithoutClosed": {
+            "type": "boolean",
+            "description": "`canEdit` is false, but only because of layers with `closed`: the owner may save the map (`PUT`) without them (D-170)."
+          },
+          "canMakePublic": {
+            "type": "boolean",
+            "description": "Whether the caller may make the map public (D-170): an admin, or its owner while it has no active map key and no admin's share, if they are a publisher and every layer on it is public, or managed by a team of theirs with `canMakePublic` and free of row rules."
           },
           "layers": {
             "type": "array",
@@ -16711,6 +16891,8 @@
           "createdAt",
           "updatedAt",
           "canEdit",
+          "canEditWithoutClosed",
+          "canMakePublic",
           "layers"
         ],
         "description": "A saved map: layers in order, bottom first, over a basemap."
@@ -16742,6 +16924,10 @@
             "minimum": 0,
             "maximum": 1
           },
+          "closed": {
+            "type": "boolean",
+            "description": "The map is public but doesn't open this layer, which isn't public (D-170): only those who may read the layer themselves see it on the map."
+          },
           "layer": {
             "type": "object",
             "properties": {
@@ -16750,10 +16936,17 @@
                 "format": "uuid"
               },
               "slug": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "title": {
-                "type": "string"
+                "description": "Null, with `slug`, `geometryType`, `kind` and `styleName`, for the map's owner when they can't read the layer any more. For anyone else such a layer is left out of the map.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "geometryType": {
                 "type": [
@@ -16762,10 +16955,17 @@
                 ]
               },
               "kind": {
-                "type": "string",
-                "enum": [
-                  "vector",
-                  "raster"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "vector",
+                      "raster"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "visibility": {
@@ -16774,7 +16974,7 @@
                   "public",
                   "private"
                 ],
-                "description": "A private layer in a public map becomes readable through the map."
+                "description": "A private layer is readable through a public map that an admin, or a publisher who may make the layer public, made public or saved (D-170)."
               }
             },
             "required": [
@@ -16799,6 +16999,7 @@
           "styleId",
           "visible",
           "opacity",
+          "closed",
           "layer",
           "styleName"
         ],
@@ -17385,6 +17586,10 @@
             "maximum": 9007199254740991,
             "description": "Maps shared with the team."
           },
+          "canMakePublic": {
+            "type": "boolean",
+            "description": "Its publishers may make public the layers it manages (D-170)."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -17397,6 +17602,7 @@
           "memberCount",
           "layerCount",
           "mapCount",
+          "canMakePublic",
           "createdAt"
         ],
         "description": "A team: a group of people that layer permissions, row rules and map shares are given to."
@@ -17434,6 +17640,10 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
             "description": "Maps shared with the team."
+          },
+          "canMakePublic": {
+            "type": "boolean",
+            "description": "Its publishers may make public the layers it manages (D-170)."
           },
           "createdAt": {
             "type": "string",
@@ -17483,6 +17693,7 @@
           "memberCount",
           "layerCount",
           "mapCount",
+          "canMakePublic",
           "createdAt",
           "members",
           "maps"
@@ -17584,6 +17795,30 @@
                 "type": "null"
               }
             ]
+          },
+          "team": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The team that gets the layers made from it (D-169). Null: they are for admins only."
           }
         },
         "required": [
@@ -17595,7 +17830,8 @@
           "error",
           "createdAt",
           "updatedAt",
-          "uploadedBy"
+          "uploadedBy",
+          "team"
         ],
         "description": "A file uploaded to storage, to be loaded as layers (D-059, D-060)."
       },

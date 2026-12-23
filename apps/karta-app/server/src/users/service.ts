@@ -19,11 +19,12 @@ import { can, type UserRole } from "../auth/roles.js";
 import { OUTER_USER_ID, teamsOfUser, type UserTeam } from "../auth/teams.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
-import { pgError } from "../registry/layers.js";
 import { replaceTeams, UUID } from "../teams/members.js";
 import { lockUser } from "./lock.js";
 
@@ -268,7 +269,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     async create(input, actorId) {
       const email = input.email.trim().toLowerCase();
       try {
-        const created = await db.transaction(async (tx) => {
+        const created = await transact(db, async (tx) => {
           const [taken] = await tx
             .select({ id: schema.users.id })
             .from(schema.users)
@@ -300,7 +301,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     },
 
     update(id, changes, actorId) {
-      return db.transaction(async (tx) => {
+      return transact(db, async (tx) => {
         const { target, otherAdmins } = await lock(tx, id);
         const before = await one(tx, id);
         const role = changes.role ?? target.role;
@@ -343,7 +344,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     },
 
     async createLink(id, actorId) {
-      const { link, email, mail } = await db.transaction(async (tx) => {
+      const { link, email, mail } = await transact(db, async (tx) => {
         const { target } = await lock(tx, id);
         if (target.status !== "active") {
           throw new ApiError(409, "user_disabled", "Enable the user before making a link.");
@@ -361,7 +362,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       // Without email nobody could receive the link: make none.
       if (!options.mailer) return null;
       const address = email.trim().toLowerCase();
-      const made = await db.transaction(async (tx) => {
+      const made = await transact(db, async (tx) => {
         const [user] = await tx
           .select({ id: schema.users.id })
           .from(schema.users)
@@ -381,7 +382,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     },
 
     async remove(id, actorId) {
-      await db.transaction(async (tx) => {
+      await transact(db, async (tx) => {
         const { target, otherAdmins } = await lock(tx, id);
         if (id === actorId) throw cannotChangeSelf();
         if (target.status === "active" && can(target, "administer") && otherAdmins === 0)
@@ -393,7 +394,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     },
 
     async rename(id, name) {
-      await db.transaction(async (tx) => {
+      await transact(db, async (tx) => {
         await tx
           .update(schema.users)
           .set({ name, updatedAt: new Date() })
@@ -426,7 +427,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
 
     async acceptInvitation(token, password) {
       const passwordHash = await options.hashPassword(password);
-      await db.transaction(async (tx) => {
+      await transact(db, async (tx) => {
         // A link works exactly once: of two concurrent uses, one updates the row.
         const [link] = await tx
           .update(schema.invitations)

@@ -45,6 +45,8 @@ const MESSAGES: Record<string, string> = {
   team_not_found: "That team does not exist any more. Reload the page.",
   team_name_taken: "Another team has this name.",
   too_many_teams: `One person can be in at most ${MAX_TEAMS_PER_USER} teams.`,
+  manage_needs_whole_read:
+    "A team that manages the layer reads all of it. Remove its row rule first, or take “Can manage” away.",
   admin_required: "Only admins can do this.",
 };
 

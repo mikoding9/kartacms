@@ -7,9 +7,12 @@
 import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import { type Layer, pgError } from "../registry/layers.js";
+import { lockForChange, type Manager } from "../permissions/manage.js";
+import type { Layer } from "../registry/layers.js";
 import { startingStyleFor } from "../registry/starting-styles.js";
 import { RemoteOptions } from "../remote/options.js";
 import { glyphsUrl, spriteId, spriteUrl } from "./assets.js";
@@ -57,13 +60,22 @@ export interface AttributeStats {
   };
 }
 
+/**
+ * `actor` is who asks: they must manage the layer (D-169), which each change
+ * checks in its transaction. Null is the server itself, with every right.
+ */
 export interface StyleService {
   list(layerId: string): Promise<StyleJson[]>;
   get(layerId: string, styleId: string): Promise<StyleJson>;
-  create(layerId: string, input: NewStyle): Promise<StyleJson>;
-  update(layerId: string, styleId: string, changes: StyleChanges): Promise<StyleJson>;
-  remove(layerId: string, styleId: string): Promise<void>;
-  setDefault(layerId: string, styleId: string): Promise<Layer>;
+  create(layerId: string, input: NewStyle, actor: Manager | null): Promise<StyleJson>;
+  update(
+    layerId: string,
+    styleId: string,
+    changes: StyleChanges,
+    actor: Manager | null,
+  ): Promise<StyleJson>;
+  remove(layerId: string, styleId: string, actor: Manager | null): Promise<void>;
+  setDefault(layerId: string, styleId: string, actor: Manager | null): Promise<Layer>;
   attributeStats(layerId: string, attribute: string, classes: number): Promise<AttributeStats>;
 }
 
@@ -118,14 +130,16 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
   const styleNotFound = (id: string, status: 404 | 422 = 404) =>
     new ApiError(status, "style_not_found", `No style with id ${id} on this layer.`);
 
-  async function getLayer(tx: Db | Tx, id: string, lock = false): Promise<Layer> {
+  async function getLayer(id: string): Promise<Layer> {
     if (!UUID.test(id)) throw layerNotFound(id);
-    const query = tx.select().from(schema.layers).where(eq(schema.layers.id, id));
-    // Writes lock the layer row, so name checks and the default pointer never race.
-    const [layer] = lock ? await query.for("update") : await query;
+    const [layer] = await db.select().from(schema.layers).where(eq(schema.layers.id, id));
     if (!layer) throw layerNotFound(id);
     return layer;
   }
+
+  /** The layer for a change by `actor`: locked, so name checks and the default pointer never race. */
+  const lockLayer = async (tx: Tx, id: string, actor: Manager | null): Promise<Layer> =>
+    (await lockForChange(tx, actor, id)).layer;
 
   async function getStyle(
     tx: Db | Tx,
@@ -231,7 +245,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
 
   return {
     async list(layerId) {
-      const layer = await getLayer(db, layerId);
+      const layer = await getLayer(layerId);
       const rows = await db
         .select()
         .from(schema.styles)
@@ -243,7 +257,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     },
 
     async get(layerId, styleId) {
-      const layer = await getLayer(db, layerId);
+      const layer = await getLayer(layerId);
       const used = await usage(db, layerId, styleId);
       return styleToJson(
         await getStyle(db, layerId, styleId),
@@ -252,15 +266,15 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       );
     },
 
-    async create(layerId, input) {
+    async create(layerId, input, actor) {
       const name = cleanName(input.name);
       if (input.spec !== undefined && input.copyFrom !== undefined) {
         throw new ApiError(400, "invalid_body", "Give spec or copyFrom, not both.");
       }
-      const layer = await getLayer(db, layerId);
+      const layer = await getLayer(layerId);
       const spec = input.spec !== undefined ? await checkSpec(layer, input.spec) : undefined;
-      return db.transaction(async (tx) => {
-        const locked = await getLayer(tx, layerId, true);
+      return transact(db, async (tx) => {
+        const locked = await lockLayer(tx, layerId, actor);
         await ensureNameFree(tx, layerId, name);
         const source =
           spec ??
@@ -286,12 +300,12 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       });
     },
 
-    async update(layerId, styleId, changes) {
+    async update(layerId, styleId, changes, actor) {
       const name = changes.name !== undefined ? cleanName(changes.name) : undefined;
-      const layer = await getLayer(db, layerId);
+      const layer = await getLayer(layerId);
       const spec = changes.spec !== undefined ? await checkSpec(layer, changes.spec) : undefined;
-      return db.transaction(async (tx) => {
-        const locked = await getLayer(tx, layerId, true);
+      return transact(db, async (tx) => {
+        const locked = await lockLayer(tx, layerId, actor);
         await getStyle(tx, layerId, styleId);
         if (name !== undefined) await ensureNameFree(tx, layerId, name, styleId);
         const [row] = await tx
@@ -310,9 +324,9 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       });
     },
 
-    async remove(layerId, styleId) {
-      await db.transaction(async (tx) => {
-        const layer = await getLayer(tx, layerId, true);
+    async remove(layerId, styleId, actor) {
+      await transact(db, async (tx) => {
+        const layer = await lockLayer(tx, layerId, actor);
         await getStyle(tx, layerId, styleId);
         if (layer.defaultStyleId === styleId) {
           throw new ApiError(
@@ -326,9 +340,9 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       });
     },
 
-    async setDefault(layerId, styleId) {
-      return db.transaction(async (tx) => {
-        await getLayer(tx, layerId, true);
+    async setDefault(layerId, styleId, actor) {
+      return transact(db, async (tx) => {
+        await lockLayer(tx, layerId, actor);
         await getStyle(tx, layerId, styleId);
         const [layer] = await tx
           .update(schema.layers)
@@ -342,7 +356,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     },
 
     async attributeStats(layerId, attributeName, classes) {
-      const layer = await getLayer(db, layerId);
+      const layer = await getLayer(layerId);
       const attribute = layer.attributes.find((a) => a.name === attributeName);
       if (!attribute || !layer.sourceSchema || !layer.sourceTable) {
         throw new ApiError(

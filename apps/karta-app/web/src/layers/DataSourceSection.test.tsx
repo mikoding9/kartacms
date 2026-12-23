@@ -1,11 +1,24 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, Layer, LayerFile, Upload, UploadSettings } from "../api/types.ts";
 import { createFakeXhr } from "../test/fakeXhr.ts";
-import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import {
+  ADMIN,
+  makeLayer,
+  PUBLISHER,
+  renderAt,
+  type StubRoutes,
+  stubFetch,
+} from "../test/utils.tsx";
 import { DataSourceSection } from "./DataSourceSection.tsx";
 
+const current = vi.hoisted(() => ({ user: null as unknown }));
+vi.mock("../auth/RequireSession.tsx", () => ({ useCurrentUser: () => current.user }));
+
+beforeEach(() => {
+  current.user = ADMIN;
+});
 afterEach(() => vi.unstubAllGlobals());
 
 const layer = makeLayer({
@@ -35,6 +48,7 @@ const UPLOAD: Upload = {
   createdAt: "2026-12-21T10:00:00Z",
   updatedAt: "2026-12-21T10:00:00Z",
   uploadedBy: "u1",
+  team: null,
 };
 
 const JOB: Job = {
@@ -157,6 +171,42 @@ describe("Data source section", () => {
   it("says when no file is recorded", async () => {
     setup({ [`GET ${FILES_PATH}`]: { body: { files: [] } } });
     expect(await screen.findByText("No file is recorded for this layer.")).toBeInTheDocument();
+  });
+});
+
+describe("Replace data as a publisher (D-169)", () => {
+  it("sends the file for a team that manages the layer, and says a row rule is an admin's", async () => {
+    current.user = PUBLISHER;
+    const { calls } = setup({}, { ...layer, managedBy: [{ id: "t-field", name: "Field" }] });
+    const dialog = await openDialog();
+    expect(
+      await within(dialog).findByRole("checkbox", { name: "Reset settings that no longer fit" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/only an admin can remove a rule/)).toBeInTheDocument();
+    await pickAndReplace(dialog);
+    await vi.waitFor(() =>
+      expect(calls.find((call) => call.path === "/api/uploads")?.body).toMatchObject({
+        teamId: "t-field",
+      }),
+    );
+  });
+
+  it("explains a refusal over a row rule", async () => {
+    current.user = PUBLISHER;
+    setup(
+      {
+        "POST /api/uploads/up1/complete": {
+          status: 403,
+          body: { error: "row_rule_admin_only", message: "x" },
+        },
+      },
+      { ...layer, managedBy: [{ id: "t-field", name: "Field" }] },
+    );
+    const dialog = await openDialog();
+    await pickAndReplace(dialog);
+    expect(
+      await within(dialog).findByText(/only an admin can do that\. Ask an admin\./),
+    ).toBeInTheDocument();
   });
 });
 

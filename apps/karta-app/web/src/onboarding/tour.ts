@@ -3,9 +3,11 @@
  * the notifications and the getting-started checklist. It starts once, on a
  * user's first signed-in visit to the dashboard, and the dashboard's "Take the
  * tour" (or the palette) replays it. Whether it ran is kept in localStorage per
- * user. A step whose element is not on screen (hidden, or admin-only) is left out.
+ * user. A step whose element is not on screen (hidden, or not for this user) is left out.
  */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import type { CurrentUser } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import "driver.js/dist/driver.css";
 import "./tour.css";
 
@@ -62,6 +64,30 @@ export const TOUR_STEPS: TourStep[] = [
   },
 ];
 
+type TourUser = Pick<CurrentUser, "id" | "abilities">;
+
+/** What a step says to someone who isn't an admin, where that differs. */
+const FOR_OTHERS: Record<string, string> = {
+  "nav-/maps": "Arrange layers into maps, then share them with your teams.",
+  "nav-/files": "The exports you asked for.",
+  "nav-/layers": "The layers your teams can read, and the public ones.",
+};
+const FOR_PUBLISHERS: Record<string, string> = {
+  "nav-/layers": "Upload files into one of your teams, then style and publish the layers.",
+  "nav-/files": "Your teams' uploads and the exports you asked for.",
+  "nav-/jobs": "Your uploads, builds and exports run here. Failed ones can be retried.",
+};
+
+/** The steps in this user's words. */
+export function tourSteps(user: TourUser): TourStep[] {
+  if (can(user, "administer")) return TOUR_STEPS;
+  const own = can(user, "manage_layers") ? { ...FOR_OTHERS, ...FOR_PUBLISHERS } : FOR_OTHERS;
+  return TOUR_STEPS.map((step) => ({
+    ...step,
+    description: own[step.target] ?? step.description,
+  }));
+}
+
 const doneKey = (userId: string) => `karta.tour.done.${userId}`;
 
 export function isTourDone(userId: string): boolean {
@@ -98,10 +124,10 @@ const reducedMotion = () =>
 
 /**
  * Starts the tour over the steps on screen; resolves false when none is.
- * `userId` marks it done when it ends, however it ends.
+ * It is marked done for `user` when it ends, however it ends.
  */
-export async function startTour(userId?: string): Promise<boolean> {
-  const steps = TOUR_STEPS.flatMap((step) => {
+export async function startTour(user: TourUser): Promise<boolean> {
+  const steps = tourSteps(user).flatMap((step) => {
     // The palette and the bell are drawn twice (sidebar and mobile top bar): take the one on screen.
     const element =
       [...document.querySelectorAll(`[data-tour="${step.target}"]`)].find(visible) ?? null;
@@ -124,7 +150,7 @@ export async function startTour(userId?: string): Promise<boolean> {
     overlayOpacity: 0.45,
     stagePadding: 4,
     onDestroyed: () => {
-      if (userId) markTourDone(userId);
+      markTourDone(user.id);
     },
   });
   tour.drive();
@@ -132,11 +158,15 @@ export async function startTour(userId?: string): Promise<boolean> {
 }
 
 /** Starts the tour once for this user, after the page has drawn. Mounted by the dashboard. */
-export function useFirstVisitTour(userId: string, ready: boolean): void {
+export function useFirstVisitTour(user: TourUser, ready: boolean): void {
+  // The user object changes with every session refresh; the tour starts once per id.
+  const latest = useRef(user);
+  latest.current = user;
+  const userId = user.id;
   useEffect(() => {
     if (!ready || isTourDone(userId) || !autoTourAllowed()) return;
     const timer = setTimeout(() => {
-      void startTour(userId);
+      void startTour(latest.current);
     }, 600);
     return () => clearTimeout(timer);
   }, [userId, ready]);

@@ -67,6 +67,7 @@ function makeUpload(overrides: Partial<Upload> = {}): Upload {
     createdAt: "2026-12-21T10:00:00Z",
     updatedAt: "2026-12-21T10:05:00Z",
     uploadedBy: "u1",
+    team: null,
     ...overrides,
   };
 }
@@ -429,18 +430,6 @@ describe("JobDetailPage", () => {
     );
   });
 
-  it("offers no actions to non-admins", async () => {
-    user.canAdminister = false;
-    stubFetch({
-      "GET /api/jobs/job1": { body: { job: makeJob({ status: "failed", uploadId: null }) } },
-    });
-    renderAt("/jobs/job1", <JobDetailPage id="job1" />);
-    expect(
-      await screen.findByText("Only administrators can retry or cancel jobs."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
-  });
-
   it("shows a tile-cache purge with its layer and counts", async () => {
     stubFetch({
       "GET /api/jobs/job1": {
@@ -695,13 +684,5 @@ describe("Deleting an upload from its page (D-156)", () => {
     stubFetch({ "GET /api/uploads/up1": { body: detail({ jobs }) } });
     renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
     expect(await openMenu()).not.toHaveAttribute("aria-disabled", "true");
-  });
-
-  it("offers no delete to non-admins", async () => {
-    user.canAdminister = false;
-    stubFetch({ "GET /api/uploads/up1": { body: detail() } });
-    renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
-    await screen.findByRole("heading", { name: "roads.gpkg" });
-    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
   });
 });

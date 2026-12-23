@@ -18,6 +18,7 @@ import {
   LuLayoutGrid,
   LuLink,
   LuList,
+  LuLock,
   LuMap,
   LuPencil,
   LuPlus,
@@ -25,7 +26,7 @@ import {
 } from "react-icons/lu";
 import useSWR from "swr";
 import { Link, useLocation } from "wouter";
-import { ApiError, api } from "../api/client.ts";
+import { type ApiError, api } from "../api/client.ts";
 import type { KartaMap, Layer, MapSummary } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
@@ -54,12 +55,10 @@ import {
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
-import { canEditMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
+import { mapMessage } from "./messages.ts";
+import { canEditMap, canWithdrawMap, mapOwnerId, mapOwnerName } from "./ownership.ts";
 
 const LIST = "/api/maps";
-
-const toMessage = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
 
 const LINK_BUTTON =
   "inline-flex items-center gap-2 rounded-md bg-primary-600 px-3 py-1.5 text-sm font-medium text-on-primary " +
@@ -96,6 +95,7 @@ export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCoun
 export function MapsHomePage() {
   const user = useCurrentUser();
   const canAdminister = can(user, "administer");
+  const canAdd = can(user, "manage_layers");
   const [, navigate] = useLocation();
   const { data, error, isLoading, mutate } = useSWR<{ maps: MapSummary[] }, ApiError>(LIST);
   const empty = data !== undefined && data.maps.length === 0;
@@ -128,15 +128,29 @@ export function MapsHomePage() {
       toast.success(`“${toDelete.title}” was deleted.`);
       setToDelete(null);
     } catch (caught) {
-      setDeleteError(toMessage(caught));
+      setDeleteError(mapMessage(caught));
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function makePrivate(map: MapSummary) {
+    try {
+      await api<{ map: KartaMap }>(`${LIST}/${encodeURIComponent(map.id)}/visibility`, {
+        method: "POST",
+        body: { visibility: "private" },
+      });
+      await mutate();
+      toast.success(`“${map.title}” is private.`);
+    } catch (caught) {
+      toast.error(mapMessage(caught), "The map could not be made private");
     }
   }
 
   const actions: MapActions = {
     duplicate: canAdminister ? (map) => setTitleAction({ kind: "duplicate", map }) : null,
     rename: (map) => setTitleAction({ kind: "rename", map }),
+    makePrivate: (map) => void makePrivate(map),
     remove: (map) => {
       setDeleteError(null);
       setToDelete(map);
@@ -162,7 +176,7 @@ export function MapsHomePage() {
           <Spinner label="Loading layers" />
         </div>
       ) : layersData.layers.length === 0 ? (
-        canAdminister ? (
+        canAdd ? (
           <EmptyState
             title="No maps yet"
             action={
@@ -433,6 +447,7 @@ interface MapActions {
   /** Null when the user may not duplicate (admins only). */
   duplicate: ((map: MapSummary) => void) | null;
   rename: (map: MapSummary) => void;
+  makePrivate: (map: MapSummary) => void;
   remove: (map: MapSummary) => void;
 }
 
@@ -473,6 +488,15 @@ function MapMenu({ map, actions }: { map: MapSummary; actions: MapActions }) {
       icon: <LuPencil className="size-4" aria-hidden />,
       onSelect: () => actions.rename(map),
     });
+  }
+  if (canWithdrawMap(map, user)) {
+    if (map.visibility === "public") {
+      items.push({
+        label: "Make private",
+        icon: <LuLock className="size-4" aria-hidden />,
+        onSelect: () => actions.makePrivate(map),
+      });
+    }
     items.push({
       label: "Delete",
       danger: true,
@@ -708,7 +732,7 @@ function MapsTable({
       rowLabel={(map) => map.title}
       defaultHidden={["createdAt"]}
       selectable
-      canSelect={(map) => canEditMap(map, user)}
+      canSelect={(map) => canWithdrawMap(map, user)}
       bulkActions={(selected, clear) => (
         <BulkAction
           label="Delete"
@@ -782,7 +806,7 @@ function MapTitleDialog({
               });
       await onDone(result.map);
     } catch (caught) {
-      setError(toMessage(caught));
+      setError(mapMessage(caught));
       setBusy(false);
     }
   }

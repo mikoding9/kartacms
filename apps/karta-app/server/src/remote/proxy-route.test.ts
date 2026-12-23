@@ -210,6 +210,7 @@ const publicMap: CachedMap = {
   visibility: "public",
   view: null,
   ownerId: null,
+  openedLayerIds: new Set(["id-private"]),
   teams: new Map(),
   layers: [{ layerId: "id-private", styleId: null, visible: true, opacity: 1 }],
 };

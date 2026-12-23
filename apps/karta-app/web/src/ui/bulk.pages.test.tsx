@@ -10,7 +10,7 @@ import type { ExportJson, Job, Upload, UserJson } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
 import { MyExportsPage } from "../exports/MyExportsPage.tsx";
 import { LayersPage } from "../layers/LayersPage.tsx";
-import { ADMIN, EDITOR, findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { ADMIN, findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
 import { clearToastsForTests } from "./toast.tsx";
 
 afterEach(() => {
@@ -97,6 +97,7 @@ function makeUpload(overrides: Partial<Upload>): Upload {
     createdAt: "2026-12-21T10:00:00Z",
     updatedAt: "2026-12-21T10:05:00Z",
     uploadedBy: "u1",
+    team: null,
     ...overrides,
   };
 }
@@ -193,18 +194,6 @@ describe("Uploads bulk actions", () => {
     await tick("roads.gpkg");
     expect(within(bar()).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(bar()).getByRole("button", { name: "Abort 1" })).toBeEnabled();
-  });
-
-  it("offers no checkboxes to non-admins", async () => {
-    stubFetch({ "GET /api/uploads": { body: { uploads: [makeUpload({})], total: 1 } } });
-    renderAt(
-      "/files/uploads",
-      <CurrentUserProvider user={EDITOR}>
-        <UploadsPage />
-      </CurrentUserProvider>,
-    );
-    expect(await screen.findByRole("link", { name: "roads.gpkg" })).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: /^Select/ })).toBeNull();
   });
 });
 

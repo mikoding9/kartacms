@@ -80,8 +80,8 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       dataSchema: "karta_data",
     });
     await testDb.query("superuser", USER_TABLES);
-    ownerId = (await addPerson(testDb, "Ada", "admin")).id;
-    otherId = (await addPerson(testDb, "Bob", "admin")).id;
+    ownerId = (await addPerson(testDb, "Ada", "editor")).id;
+    otherId = (await addPerson(testDb, "Bob", "editor")).id;
     db = createDb(testDb.urlFor("karta_app"), "5s");
     registry = createLayerRegistry(db, {
       dataSchema: "karta_data",
@@ -92,18 +92,26 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     parks = await registry.registerTable({ schema: "city", table: "parks", title: "City parks" });
     roads = await registry.registerTable({ schema: "city", table: "roads", title: "Roads" });
     zones = await registry.registerTable({ schema: "city", table: "zones", title: "Zones" });
-    parks = await registry.update(parks.id, {
-      visibility: "public",
-      description: "Green 100% spaces",
-      keywords: ["Nature", "Leisure"],
-      contact: "gis@example.test",
-    });
-    zones = await registry.update(zones.id, {
-      visibility: "public",
-      keywords: ["nature", "Planning"],
-    });
+    parks = await registry.update(
+      parks.id,
+      {
+        visibility: "public",
+        description: "Green 100% spaces",
+        keywords: ["Nature", "Leisure"],
+        contact: "gis@example.test",
+      },
+      null,
+    );
+    zones = await registry.update(
+      zones.id,
+      {
+        visibility: "public",
+        keywords: ["nature", "Planning"],
+      },
+      null,
+    );
     // Roads stay private, with a keyword that must never show.
-    roads = await registry.update(roads.id, { keywords: ["Secret"], description: "Nature" });
+    roads = await registry.update(roads.id, { keywords: ["Secret"], description: "Nature" }, null);
   });
   afterAll(async () => {
     await db?.$client.end();
@@ -112,7 +120,7 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
 
   it("changes keywords and contact without a new revision", async () => {
     const before = await registry.get(parks.id);
-    const after = await registry.update(parks.id, { contact: "maps@example.test" });
+    const after = await registry.update(parks.id, { contact: "maps@example.test" }, null);
     expect(after.revision).toBe(before.revision);
     expect(after).toMatchObject({ keywords: ["Nature", "Leisure"], contact: "maps@example.test" });
   });
@@ -229,23 +237,27 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
   });
 
   it("gives a layer's attributes in display order, with labels and descriptions (D-158)", async () => {
-    await registry.update(parks.id, {
-      fields: [
-        { name: "gone", label: "Gone" },
-        { name: "name", label: "Park", description: "Its name" },
-      ],
-    });
+    await registry.update(
+      parks.id,
+      {
+        fields: [
+          { name: "gone", label: "Gone" },
+          { name: "name", label: "Park", description: "Its name" },
+        ],
+      },
+      null,
+    );
     expect((await catalogue.layer("city-parks"))?.attributes).toEqual([
       { name: "name", type: "text", label: "Park", description: "Its name" },
       { name: "id", type: "integer", label: null, description: null },
     ]);
-    await registry.update(parks.id, { fields: [] });
+    await registry.update(parks.id, { fields: [] }, null);
   });
 
   it("stores each thumbnail under a new key and serves it only while public", async () => {
     const thumbnails = createThumbnailService(db, storage, maps);
-    const first = await thumbnails.forLayer(parks.id, "image/png", PNG);
-    const second = await thumbnails.forLayer(parks.id, "image/png", PNG);
+    const first = await thumbnails.forLayer(parks.id, "image/png", PNG, null);
+    const second = await thumbnails.forLayer(parks.id, "image/png", PNG, null);
     expect(first).not.toBe(second);
     const id = second.split("/").pop() ?? "";
     expect(objects.get(`thumbnails/${id}`)).toEqual({ type: "image/png", size: PNG.byteLength });
@@ -255,11 +267,13 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     expect(await catalogue.thumbnailType(first.split("/").pop() ?? "")).toBeUndefined();
     expect((await registry.get(parks.id)).revision).toBe(parks.revision);
 
-    const roadsThumb = await thumbnails.forLayer(roads.id, "image/png", PNG);
+    const roadsThumb = await thumbnails.forLayer(roads.id, "image/png", PNG, null);
     expect(await catalogue.thumbnailType(roadsThumb.split("/").pop() ?? "")).toBeUndefined();
     expect(await catalogue.thumbnailType("not-a-uuid")).toBeUndefined();
     expect(
-      await failure(thumbnails.forLayer("00000000-0000-4000-8000-000000000000", "image/png", PNG)),
+      await failure(
+        thumbnails.forLayer("00000000-0000-4000-8000-000000000000", "image/png", PNG, null),
+      ),
     ).toBe("404 layer_not_found");
 
     const [map] = (await maps.list()).filter((m) => m.slug === "town-map");
@@ -284,7 +298,7 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     await maps.setVisibility(plans?.id ?? "", "public");
     expect(
       await failure(thumbnails.forMap(plans?.id ?? "", "image/png", PNG, actor(ownerId))),
-    ).toBe("403 admin_required");
+    ).toBe("403 make_public_required");
     await maps.setVisibility(plans?.id ?? "", "private");
 
     // The panel's URL serves it whatever the visibility, to whoever may read the map (D-152).

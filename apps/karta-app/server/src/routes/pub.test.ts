@@ -269,6 +269,7 @@ describe("legend settings in karta:layers (D-161)", () => {
     visibility: "private",
     view: null,
     ownerId: "owner",
+    openedLayerIds: new Set(),
     teams: new Map(),
     layers: [mapLayer("id-parks", "s-label"), mapLayer("id-secret", null)],
   } as CachedMap;
@@ -484,6 +485,7 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
     visibility: "private",
     view: null,
     ownerId: null,
+    openedLayerIds: new Set(["id-secret", "id-parks"]),
     teams: new Map(),
     layers: [
       { layerId: "id-secret", styleId: null, visible: true, opacity: 1 },
@@ -657,6 +659,7 @@ describe("styles for a caller under a row rule (D-113)", () => {
     visibility: "private",
     view: null,
     ownerId: "u1",
+    openedLayerIds: new Set(),
     teams: new Map(),
     layers: [{ layerId: ruled.id, styleId: null, visible: true, opacity: 1 }],
   };
@@ -679,6 +682,7 @@ describe("styles for a caller under a row rule (D-113)", () => {
                   rowFilter: { attr: "name", op: "eq", value: "A" },
                   export: false,
                   write: false,
+                  manage: false,
                 },
               ],
             ]),

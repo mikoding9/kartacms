@@ -1,12 +1,14 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { type AuthEnv, adminOnly, type CurrentUser } from "../auth/guard.js";
+import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { Keywords } from "../catalogue/keywords.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
 import type { UnreadableLayers } from "../maps/readable.js";
 import {
   canEditMap,
+  canEditMapWithoutClosed,
+  canMakeMapPublic,
   MAP_SLUG,
   MAX_MAP_DESCRIPTION,
   MAX_MAP_LAYERS,
@@ -69,6 +71,10 @@ export const ReplaceBody = z
     visibility: z.unknown().optional(),
     view: MapView.nullable(),
     layers: z.array(MapLayer).max(MAX_MAP_LAYERS),
+    grantLayers: z.boolean().optional().meta({
+      description:
+        "An admin confirms that teams the map is shared with may read the added layers whole through it, though they have no permission on them (D-168).",
+    }),
   })
   .refine((b) => !(b.noBasemap && b.basemapId !== null), {
     message: "noBasemap and a basemapId cannot go together",
@@ -89,7 +95,7 @@ const VisibilityBody = z.strictObject({ visibility: z.enum(["public", "private"]
 const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
 
 /**
- * With `canEdit` for the caller (D-085, D-133). Teams are listed in full to
+ * With `canEdit` and `canMakePublic` for the caller (D-085, D-133, D-170). Teams are listed in full to
  * admins and the owner; another reader sees only their own.
  */
 function forCaller<
@@ -98,18 +104,30 @@ function forCaller<
     visibility: MapVisibility;
     activeKeyCount: number;
     teams: MapTeamJson[];
+    publishable: boolean;
+    publishableWithoutClosed: boolean;
   },
->(map: T, user: CurrentUser): T & { canEdit: boolean } {
+>(
+  { publishable, publishableWithoutClosed, ...map }: T,
+  user: CurrentUser,
+): Omit<T, "publishable" | "publishableWithoutClosed"> & {
+  canEdit: boolean;
+  canEditWithoutClosed: boolean;
+  canMakePublic: boolean;
+} {
   const ownerId = map.owner?.id ?? null;
   const { visibility, activeKeyCount } = map;
   const adminShared = map.teams.some((t) => t.grants);
   const own = new Set(user.teams.map((t) => t.id));
   const teams =
     user.isAdmin || ownerId === user.id ? map.teams : map.teams.filter((t) => own.has(t.id));
+  const state = { ownerId, visibility, activeKeyCount, adminShared, publishable };
   return {
     ...map,
     teams,
-    canEdit: canEditMap({ ownerId, visibility, activeKeyCount, adminShared }, user),
+    canEdit: canEditMap(state, user),
+    canEditWithoutClosed: canEditMapWithoutClosed({ ...state, publishableWithoutClosed }, user),
+    canMakePublic: canMakeMapPublic(state, user),
   };
 }
 
@@ -119,7 +137,7 @@ const ShareTeamBody = z.strictObject({ grantLayers: z.boolean().optional() });
  * Saved maps (D-026, D-067 to D-069), under /api. Non-admins read their own
  * maps and public ones, and make, edit and delete their own private maps from
  * layers their teams read (D-085), unless an admin made a map key for the map
- * (D-113). Sharing stays admin-only.
+ * (D-113). A publisher makes their own map public within D-170.
  */
 export function mapRoutes(
   maps: MapService,
@@ -132,21 +150,16 @@ export function mapRoutes(
     maxSize: 1024 * 1024,
     onError: (c) => c.json(errorJson("body_too_large", "The map is larger than 1 MB."), 413),
   });
-  routes.use("/maps/:id/visibility", adminOnly);
-  routes.use("/layers/:id/maps", adminOnly);
   routes.use("/maps", limit);
   routes.use("/maps/*", limit);
 
-  /** Admins as before; a non-admin with the owner rules (D-085). */
-  const actorOf = (user: CurrentUser): MapActor | undefined =>
-    user.isAdmin
-      ? undefined
-      : {
-          id: user.id,
-          isAdmin: false,
-          teamIds: user.teams.map((t) => t.id),
-          unreadable: (ids) => unreadable(user, ids),
-        };
+  /** An admin, or someone under the owner rules (D-085): the service looks again when it writes. */
+  const actorOf = (user: CurrentUser): MapActor => ({
+    id: user.id,
+    isAdmin: user.isAdmin,
+    teamIds: user.teams.map((t) => t.id),
+    unreadable: (ids) => unreadable(user, ids),
+  });
 
   routes.get("/maps", async (c) => {
     const user = c.var.user;
@@ -204,7 +217,11 @@ export function mapRoutes(
   routes.post("/maps/:id/visibility", async (c) => {
     const body = VisibilityBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const map = await maps.setVisibility(c.req.param("id"), body.data.visibility);
+    const map = await maps.setVisibility(
+      c.req.param("id"),
+      body.data.visibility,
+      actorOf(c.var.user),
+    );
     return c.json({ map: forCaller(map, c.var.user) });
   });
 
@@ -251,7 +268,7 @@ export function mapRoutes(
 
   // For the layer's delete dialog: the maps it will be removed from.
   routes.get("/layers/:id/maps", async (c) =>
-    c.json({ maps: await maps.usingLayer(c.req.param("id")) }),
+    c.json(await maps.usingLayer(c.req.param("id"), actorOf(c.var.user))),
   );
 
   return routes;
@@ -323,7 +340,15 @@ const mapSummaryFields = {
   updatedAt: Timestamp,
   canEdit: z.boolean().meta({
     description:
-      "Whether the caller may change or delete the map: an admin, or the owner of a private map with no active map key (D-113) and no share an admin made (D-133).",
+      "Whether the caller may change the map: an admin, or the owner while it has no active map key (D-113) and no share an admin made (D-133), and it is private or `canMakePublic` is true. An owner may make their map private or delete it whenever no such key or share holds it, also when this is false (D-170).",
+  }),
+  canEditWithoutClosed: z.boolean().meta({
+    description:
+      "`canEdit` is false, but only because of layers with `closed`: the owner may save the map (`PUT`) without them (D-170).",
+  }),
+  canMakePublic: z.boolean().meta({
+    description:
+      "Whether the caller may make the map public (D-170): an admin, or its owner while it has no active map key and no admin's share, if they are a publisher and every layer on it is public, or managed by a team of theirs with `canMakePublic` and free of row rules.",
   }),
 };
 
@@ -336,14 +361,22 @@ export const MapLayerSchema = named(
     styleId: Uuid.nullable().meta({ description: "Null: the layer's default style." }),
     visible: z.boolean(),
     opacity: z.number().min(0).max(1),
+    closed: z.boolean().meta({
+      description:
+        "The map is public but doesn't open this layer, which isn't public (D-170): only those who may read the layer themselves see it on the map.",
+    }),
     layer: z.strictObject({
       id: Uuid,
-      slug: z.string(),
-      title: z.string(),
+      slug: z.string().nullable(),
+      title: z.string().nullable().meta({
+        description:
+          "Null, with `slug`, `geometryType`, `kind` and `styleName`, for the map's owner when they can't read the layer any more. For anyone else such a layer is left out of the map.",
+      }),
       geometryType: z.string().nullable(),
-      kind: z.enum(["vector", "raster"]),
+      kind: z.enum(["vector", "raster"]).nullable(),
       visibility: z.enum(["public", "private"]).meta({
-        description: "A private layer in a public map becomes readable through the map.",
+        description:
+          "A private layer is readable through a public map that an admin, or a publisher who may make the layer public, made public or saved (D-170).",
       }),
     }),
     styleName: z.string().nullable().meta({
@@ -359,6 +392,13 @@ export const MapSchema = named(
   z.strictObject({ ...mapSummaryFields, layers: z.array(MapLayerSchema) }),
 );
 
+const NamedLayer = z.strictObject({
+  id: Uuid,
+  title: z.string().nullable().meta({
+    description: "Null when the map's owner can't read the layer any more.",
+  }),
+});
+
 const OneMap = z.strictObject({ map: MapSchema });
 
 const mapNotFound: ErrorDoc = {
@@ -369,8 +409,20 @@ const mapNotFound: ErrorDoc = {
 const notEditable: ErrorDoc = {
   status: 403,
   code: "admin_required",
-  when: "A non-admin changes a map that is public, not their own, or has an active map key (D-113).",
+  when: "A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
 };
+const notPublishable: ErrorDoc[] = [
+  {
+    status: 403,
+    code: "make_public_required",
+    when: "The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).",
+  },
+  {
+    status: 403,
+    code: "row_rule_admin_only",
+    when: "The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
+  },
+];
 const tooLarge: ErrorDoc = { status: 413, code: "body_too_large", when: "The body is over 1 MB." };
 const layerNotFound: ErrorDoc = {
   status: 422,
@@ -448,7 +500,9 @@ export const mapDocs: RouteDoc[] = [
       "",
       "`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.",
       "",
-      "A non-admin may save only their own private maps with no active map key, and add only layers their teams read.",
+      "A non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.",
+      "",
+      "When an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).",
     ].join("\n"),
     auth: "user",
     params: { id: "The map's id." },
@@ -462,7 +516,13 @@ export const mapDocs: RouteDoc[] = [
       },
       duplicateLayer,
       notEditable,
+      ...notPublishable,
       mapNotFound,
+      {
+        status: 409,
+        code: "share_grants_layers",
+        when: "`teams`, with whom an admin shared the map, would read the `layers` added, and `grantLayers` is not true.",
+      },
       {
         status: 409,
         code: "map_changed",
@@ -498,6 +558,7 @@ export const mapDocs: RouteDoc[] = [
         when: "A field is invalid, e.g. more than 20 keywords or one longer than 50 characters.",
       },
       notEditable,
+      ...notPublishable,
       mapNotFound,
       { status: 409, code: "map_slug_taken", when: "Another map uses the slug." },
       tooLarge,
@@ -510,7 +571,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Duplicate a map",
     description:
-      'Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original\'s with " (copy)". A non-admin can copy only a map whose layers their teams read.',
+      'Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original\'s with " (copy)". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.',
     auth: "user",
     params: { id: "The map to copy." },
     bodyOptional: true,
@@ -533,12 +594,12 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Share or unshare a map",
     description:
-      "A public map can be read by anyone, with every layer in it, private ones included, through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A public map can no longer be changed by its non-admin owner.",
-    auth: "admin",
+      "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it.",
+    auth: "user",
     params: { id: "The map's id." },
     body: VisibilityBody,
     responses: { 200: { description: "The map.", schema: OneMap } },
-    errors: [mapNotFound, tooLarge],
+    errors: [notEditable, ...notPublishable, mapNotFound, tooLarge],
   },
   {
     method: "put",
@@ -556,6 +617,7 @@ export const mapDocs: RouteDoc[] = [
     errors: [
       mapNotFound,
       notEditable,
+      ...notPublishable,
       { status: 404, code: "team_not_found", when: "No such team." },
       {
         status: 409,
@@ -576,7 +638,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "List the teams a map can be shared with",
     description:
-      "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.",
+      "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). `granted` lists those an admin's share lets it read whole through the map (D-168); `unreadable` the others. An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.",
     auth: "user",
     params: { id: "The map's id." },
     responses: {
@@ -588,7 +650,8 @@ export const mapDocs: RouteDoc[] = [
               id: Uuid,
               name: z.string(),
               shared: z.strictObject({ grants: z.boolean() }).nullable(),
-              unreadable: z.array(z.strictObject({ id: Uuid, title: z.string() })),
+              unreadable: z.array(NamedLayer),
+              granted: z.array(NamedLayer),
             }),
           ),
         }),
@@ -616,7 +679,7 @@ export const mapDocs: RouteDoc[] = [
     tag: "Maps",
     summary: "Delete a map",
     description:
-      "A non-admin may delete only their own private maps with no active map key. The map's API keys are deleted with it.",
+      "A non-admin may delete only their own maps, and only without an active map key or an admin's share; a public one too, whatever its layers (D-170). The map's API keys are deleted with it.",
     auth: "user",
     params: { id: "The map's id." },
     responses: { 204: { description: "Deleted." } },
@@ -628,18 +691,38 @@ export const mapDocs: RouteDoc[] = [
     operationId: "listLayerMaps",
     tag: "Maps",
     summary: "List the maps a layer is in",
-    description: "For the layer's delete dialog: the maps the layer will be removed from.",
-    auth: "admin",
+    description:
+      "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.",
+    auth: "manage",
     internal: true,
     params: { id: "The layer's id." },
     responses: {
       200: {
         description: "The maps, by title.",
         schema: z.strictObject({
-          maps: z.array(z.strictObject({ id: Uuid, slug: z.string(), title: z.string() })),
+          maps: z.array(
+            z.strictObject({
+              id: Uuid,
+              slug: z.string(),
+              title: z.string(),
+              blocksDelete: z.boolean().meta({
+                description:
+                  "The map is someone else's, so the caller can't delete the layer while it is on it (D-169). Always false for an admin; every map in `otherMaps` does too for a publisher.",
+              }),
+              opensLayer: z.boolean().meta({
+                description:
+                  "The map is public and opens the layer to everyone, so it keeps showing it once the layer is private (D-170).",
+              }),
+            }),
+          ),
+          otherMaps: z.number().int().meta({
+            description: "How many more maps it is in that the caller can't read.",
+          }),
+          otherOpening: z.number().int().meta({
+            description: "How many of `otherMaps` open the layer as `opensLayer` says.",
+          }),
         }),
       },
     },
-    errors: [{ status: 404, code: "layer_not_found", when: "No such layer." }],
   },
 ];

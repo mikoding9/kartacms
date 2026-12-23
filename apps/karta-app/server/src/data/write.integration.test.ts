@@ -306,8 +306,8 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
         "invalid_cursor",
       );
       const viewer = await send(`/layers/${id}/edits`, { user: "vic" });
-      expect(viewer.status).toBe(403);
-      expect((await json(viewer)).error).toBe("admin_required");
+      expect(viewer.status).toBe(404);
+      expect((await json(viewer)).error).toBe("layer_not_found");
     });
 
     it("bumps the revision and notifies the catalog in the same transaction", async () => {

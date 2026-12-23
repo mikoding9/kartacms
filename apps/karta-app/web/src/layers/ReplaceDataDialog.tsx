@@ -6,6 +6,8 @@
  * The dialog follows the job and summarises its result; closing it while the
  * job runs does not stop the job, and opening it again shows where it is.
  * A .csv takes the coordinate system of its x/y columns (D-119).
+ * A publisher's file belongs to a team of theirs that manages the layer (D-169),
+ * and only an admin removes a row rule, so a publisher is told what then stops.
  */
 import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useId, useRef, useState } from "react";
@@ -21,6 +23,8 @@ import {
 import { TEAMS_KEY, useTeams } from "../api/access.ts";
 import { ApiError } from "../api/client.ts";
 import type { Job, Layer, ReingestResult, UploadSettings } from "../api/types.ts";
+import { can } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Checkbox, ProgressBar, Spinner, TextField } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "../uploads/CsvOptions.tsx";
@@ -34,6 +38,7 @@ import {
   type UploadProgress,
   uploadFile,
 } from "../uploads/uploadFile.ts";
+import { layerMessage } from "./messages.ts";
 
 const SETTINGS_KEY = "/api/uploads/settings";
 
@@ -65,9 +70,7 @@ function modeNote(layer: Layer): string {
 }
 
 const errorText = (error: unknown) =>
-  error instanceof ApiError || error instanceof StorageError
-    ? error.message
-    : "Something went wrong. Try again.";
+  error instanceof StorageError ? error.message : layerMessage(error);
 
 export function ReplaceDataDialog({
   layer,
@@ -79,6 +82,8 @@ export function ReplaceDataDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { mutate } = useSWRConfig();
+  const canAdminister = can(useCurrentUser(), "administer");
+  const team = canAdminister ? undefined : layer.managedBy[0];
   const settings = useSWR<UploadSettings, ApiError>(open ? SETTINGS_KEY : null);
   const [state, setState] = useState<Phase>({ phase: "form" });
   const [file, setFile] = useState<File | null>(null);
@@ -176,6 +181,7 @@ export function ReplaceDataDialog({
       const { upload, job: started } = await uploadFile(file, {
         signal: abort.signal,
         replaceLayerId: layer.id,
+        ...(team ? { teamId: team.id } : {}),
         ...(extensionOf(file.name) === ".zip" ? { kind: layer.kind } : {}),
         ...(vector && table ? { sourceTable: table } : {}),
         ...(vector && allowDropped ? { allowDroppedColumns: true } : {}),
@@ -328,7 +334,9 @@ export function ReplaceDataDialog({
                   <Checkbox
                     label={
                       <span className="font-medium">
-                        Remove permissions and settings that no longer fit
+                        {canAdminister
+                          ? "Remove permissions and settings that no longer fit"
+                          : "Reset settings that no longer fit"}
                       </span>
                     }
                     checked={allowDropped}
@@ -337,9 +345,10 @@ export function ReplaceDataDialog({
                   />
                   <p id={allowHelpId} className="mt-1 ml-6 text-xs text-neutral-500">
                     When a column the layer depends on is missing from the new file, the replace
-                    stops unless this is on. With it on, teams whose row rule uses a missing column
-                    lose access to the layer, and a feature-id column or time attribute that is gone
-                    is reset.
+                    stops unless this is on.{" "}
+                    {canAdminister
+                      ? "With it on, teams whose row rule uses a missing column lose access to the layer, and a feature-id column or time attribute that is gone is reset."
+                      : "With it on, a feature-id column or time attribute that is gone is reset. If a team's row rule uses a missing column, the replace still stops: only an admin can remove a rule."}
                   </p>
                 </div>
               )}
@@ -463,7 +472,8 @@ function ResultSummary({ layer, result }: { layer: Layer; result: ReingestResult
   const permissions = result.removed_permissions ?? [];
   const reset = result.reset ?? [];
   const warnings = result.style_warnings ?? [];
-  const teams = useTeams(permissions.length > 0);
+  const canAdminister = can(useCurrentUser(), "administer");
+  const teams = useTeams(canAdminister && permissions.length > 0);
   const teamNames = [
     ...new Set(
       permissions.map(
@@ -514,9 +524,11 @@ function ResultSummary({ layer, result }: { layer: Layer; result: ReingestResult
           {teamNames.length === 1 ? "This team" : "These teams"} no longer{" "}
           {teamNames.length === 1 ? "reads" : "read"} the layer:{" "}
           <span className="font-medium">{teamNames.join(", ")}</span>.{" "}
-          <Link href={`/layers/${layer.id}/permissions`} className="underline">
-            Open Permissions
-          </Link>
+          {canAdminister && (
+            <Link href={`/layers/${layer.id}/permissions`} className="underline">
+              Open Permissions
+            </Link>
+          )}
         </Alert>
       )}
 

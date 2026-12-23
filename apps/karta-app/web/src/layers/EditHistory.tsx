@@ -1,5 +1,5 @@
 /**
- * Layer detail › Overview › Edit history (admins, D-128): every saved feature
+ * Layer detail › Overview › Edit history (managers, D-128): every saved feature
  * edit, newest first, each expandable to the attributes it changed and whether
  * the geometry changed. Paged by cursor with "Load more".
  */

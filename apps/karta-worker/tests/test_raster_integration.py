@@ -217,6 +217,7 @@ class Env:
         *,
         layer_id: str | None = None,
         settings: dict[str, Any] | None = None,
+        team_id: str | None = None,
         limits: RasterLimits | None = None,
         deps: RasterDeps | None = None,
         **kw: Any,
@@ -227,6 +228,8 @@ class Env:
             payload["layer_id"] = layer_id
         if settings:
             payload["settings"] = settings
+        if team_id:
+            payload["team_id"] = team_id
         self.q(
             "INSERT INTO karta.jobs (id, type, status, payload, upload_id, layer_id) "
             "VALUES (%s, 'raster_build', 'queued', %s::jsonb, %s, %s)",
@@ -593,6 +596,29 @@ def test_reprocess_swaps_builds_and_cleanup_deletes_both_keys(env: Env) -> None:
     assert counts["deleted_orphans"] == 2
     assert not env.storage.exists(f"builds/{layer_id}/{orphan}.tif")
     assert env.storage.exists(current["tiles_key"])
+
+
+def test_the_uploads_team_gets_the_raster_without_write(env: Env) -> None:
+    """D-169: read, export and manage; a raster has no features to write."""
+    team_id = str(uuid.uuid4())
+    env.q("INSERT INTO karta.teams (id, name) VALUES (%s, %s)", team_id, f"test-{team_id[:8]}")
+    try:
+        given = env.run(env.upload(make("rgb", env.tmp / "given.tif")), team_id=team_id)
+    finally:
+        rows = env.q(
+            "SELECT layer_id, action::text AS action, row_filter FROM karta.permissions "
+            "WHERE team_id = %s ORDER BY action::text",
+            team_id,
+        )
+        env.q("DELETE FROM karta.teams WHERE id = %s", team_id)
+    assert "team_gone" not in given
+    assert [(str(r["layer_id"]), r["action"], r["row_filter"]) for r in rows] == [
+        (given["layer_id"], action, None) for action in ("export", "manage", "read")
+    ]
+    # The team is gone: the layer is made all the same, for admins only.
+    alone = env.run(env.upload(make("rgb", env.tmp / "alone.tif")), team_id=team_id)
+    assert alone["team_gone"] is True and env.job()["result"]["team_gone"] is True
+    assert not env.q("SELECT 1 FROM karta.permissions WHERE layer_id = %s", alone["layer_id"])
 
 
 def test_replace_with_a_new_upload(env: Env) -> None:

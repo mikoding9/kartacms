@@ -16,7 +16,7 @@ Revocation is bounded: a revoked key or changed permission takes effect within t
 ## Sharing a map (D-071 to D-073)
 
 - An assembled map style (`/pub/maps/{slug}/style.json`) adds `map=<slug>` to every tile URL. Its tiles are then read through the map.
-- **A public map** needs no credential. Its private layers become readable through it, and only through it: a tile request without `?map=` still gets 404.
+- **A public map** needs no credential. The private layers it opens become readable through it, and only through it: a tile request without `?map=` still gets 404. An admin makes a map or a layer public. So does a publisher: a layer that a team of theirs manages, or their own map of such layers, when that team may make things public (D-170). The tile path sees the visibility and the cached list of layers the map opens (`maps.opened_layer_ids`): an admin's map opens every layer on it, a publisher's only those they could make public themselves. Any other layer reads through the map as if it were private, so a team that makes its layer private closes it on other people's maps too. A row rule never applies through a public map, so only an admin can open a map with a layer that has one.
 - **A private map** is read with a map token, a map key, an admin token, or an active admin's personal key. Its owner reads it too (D-085), with a token or personal key, but then its layers are read through the owner's teams, row rules included: an owner's map is not sharing.
 - **A private map shared with a team** (D-133) is read by that team's members, with a token or personal key. Through the map, a layer the team has a permission on reads as that permission, row rule included; a layer it has none on reads whole only when an admin's share grants that layer (D-168), and not at all otherwise, as when the owner made the share or the team lost its permission since. What the person's other teams allow is joined to it (D-166). The shares come from the cached map (team id → the layers its share grants), so the check needs no lookup (D-044).
 - **The viewer** (`/m/{slug}`) exchanges a key from the link's fragment for a map token at `POST /api/tile-tokens`. Without a key, when the map isn't public, it exchanges the signed-in user's session instead, for a map shared with one of their teams (D-133). The token's expiry is the earlier of the token lifetime and the key's expiry.
@@ -43,7 +43,7 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
 - **`?map=<slug>`** (D-071) is read on `/ogc/collections/{slug}` and every route under it (tiles, tileset metadata, styles), and on `/pub/layers/{slug}/style.json`. One helper, `mapFromQuery`, resolves it for all of them. It is not applied to the `/ogc/collections` list.
 - **Who reads what**, all in `layerAccess` (`src/tiles/access.ts`), which answers no, the whole layer, or the rows a rule allows:
   1. A public layer: anyone, whole.
-  2. Through `?map=`, when the map holds the layer: anyone if the map is public; else a token or map key for that map. Whole: sharing a map shares its layers (D-071).
+  2. Through `?map=`, when the map holds the layer: anyone if the map is public and opens the layer (D-170); else a token or map key for that map. Whole: sharing a map shares its layers (D-071). A layer a public map doesn't open falls to the rules below.
   3. A token without a map: an admin's reads every layer whole; any other reads the union of what its teams allow (D-083, D-166). A team gives the whole layer or the rows of its rule; the whole layer wins, and rules join with OR. Either way within the token's layer list.
   4. A map token or map key, without `?map=` or through another map: the layers of its own map. QGIS reads them this way.
   5. A personal key, while its user is active: as the user, as in 3, with their role and teams from the catalog cache.
@@ -52,7 +52,7 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
   - Permissions and their parsed rules come from the catalog cache, so this adds no database round trip (D-044).
 - **The collections list** shows the layers the caller can read by these rules, except through a map.
 - **Status codes**: an unknown layer and a layer the caller cannot read get the same 404, so private layers do not leak. A bad or expired token gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`. A malformed, unknown, revoked or expired key gets the same 401 with body `error: "invalid_key"`. A malformed index gets 400; a tile outside the zoom range or the matrix gets 404; an empty tile gets 204.
-- **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for a public layer, or a private layer read through a public map that holds it. Otherwise it is `private, no-cache` plus `Vary: Authorization`. Either way clients revalidate and see edits made outside kartaCMS.
+- **Caching**: the ETag is a hash of the tile bytes, and `If-None-Match` gets 304. `Cache-Control` is `public, no-cache` for a public layer, or a private layer read through a public map that opens it. Otherwise it is `private, no-cache` plus `Vary: Authorization`. Either way clients revalidate and see edits made outside kartaCMS.
 - **CORS**: `Access-Control-Allow-Origin: *`. Tokens and keys are bearer credentials, never cookies.
 - The tileset metadata advertises tile matrix limits from the stored extent, but tiles outside them are served (empty), because the extent can be out of date when the table is edited outside kartaCMS.
 
@@ -124,7 +124,7 @@ Requirements for signed URLs:
 
 - Sign for the public storage hostname, not the internal one.
 - The bucket's CORS rules must allow the `Range` request header and expose `Content-Range` and `ETag`.
-- A signed URL grants the whole file, so a published layer has layer-level permission only. Switching a layer that has row rules to published removes the rules, after an explicit confirmation, and fails closed: each affected team loses access unless the admin grants it whole-layer read (D-043, D-055).
+- A signed URL grants the whole file, so a published layer has layer-level permission only. Switching a layer that has row rules to published removes the rules, after an explicit confirmation, and fails closed: each affected team loses access unless the admin grants it whole-layer read (D-043, D-055). Only an admin can do it (D-169).
 
 ## Remote layer, with proxying switched on
 

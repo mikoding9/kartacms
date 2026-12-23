@@ -1,7 +1,7 @@
 /**
  * Map editor › Share (D-071 to D-073, D-133): the teams it is shared with, the
  * map's visibility, its viewer link, its map keys and an embed snippet. A
- * non-admin owner sees the teams and the link only. Visibility is changed at once with its
+ * non-admin owner sees the teams and the link, and the visibility where they may change it (D-170). Visibility is changed at once with its
  * own request; it is not part of the editor's draft. Links use the saved
  * slug, since an unsaved one does not work yet.
  */
@@ -42,6 +42,8 @@ import {
   Spinner,
   Tooltip,
 } from "../ui/index.tsx";
+import { layerNames, UNSEEN_LAYER } from "./layerNames.ts";
+import { mapMessage } from "./messages.ts";
 import { embedSnippet, keyLink, viewerUrl } from "./share.ts";
 
 export const mapKeysUrl = (mapId: string) =>
@@ -54,10 +56,16 @@ export function ShareDialog({
   draftSlug,
   onMapChange,
   canAdminister = true,
+  withdrawOnly = null,
   origin = window.location.origin,
 }: {
-  /** Admins share every way; a non-admin owner only with teams (D-133). */
+  /** Admins share every way; a non-admin owner with teams (D-133), and publicly where the map says so (D-170). */
   canAdminister?: boolean;
+  /**
+   * The owner can only make this public map private now (D-170): only admins can
+   * change it, or it has closed layers to remove first.
+   */
+  withdrawOnly?: "locked" | "closed" | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The saved map. */
@@ -89,7 +97,13 @@ export function ShareDialog({
               <Dialog.Description className="mt-1 text-sm text-neutral-600">
                 {canAdminister
                   ? "Share it with teams, make it public, or give out keys for it. Viewers see the saved map."
-                  : "Share it with teams that can read every layer on it. Viewers see the saved map."}
+                  : withdrawOnly
+                    ? withdrawOnly === "closed"
+                      ? "Remove the layers visitors no longer see, and save, before you share it with teams. You can make it private now."
+                      : "Only admins can change this map now, but you can make it private."
+                    : map.canMakePublic
+                      ? "Share it with teams that can read every layer on it, or make it public. Viewers see the saved map."
+                      : "Share it with teams that can read every layer on it. Viewers see the saved map."}
               </Dialog.Description>
             </div>
             <Tooltip label="Close">
@@ -108,13 +122,21 @@ export function ShareDialog({
             </div>
           )}
           <div className="mt-5 space-y-6">
-            <TeamsSection
-              map={map}
-              canAdminister={canAdminister}
-              open={open}
-              onMapChange={onMapChange}
-            />
-            {canAdminister && <VisibilitySection map={map} onMapChange={onMapChange} />}
+            {withdrawOnly === null && (
+              <TeamsSection
+                map={map}
+                canAdminister={canAdminister}
+                open={open}
+                onMapChange={onMapChange}
+              />
+            )}
+            {(map.canMakePublic || withdrawOnly !== null) && (
+              <VisibilitySection
+                map={map}
+                canAdminister={canAdminister}
+                onMapChange={onMapChange}
+              />
+            )}
             <LinkSection map={map} origin={origin} />
             {canAdminister && (
               <>
@@ -140,9 +162,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     </section>
   );
 }
-
-const titles = (layers: readonly { title: string }[]) =>
-  layers.map((l) => `“${l.title}”`).join(", ");
 
 /**
  * Teams (D-133): a checkbox per team. An admin sharing with a team that
@@ -216,6 +235,10 @@ function TeamsSection({
         >
           {data.teams.map((team) => {
             const shared = team.shared !== null;
+            // Those the share doesn't open either: added, or no longer allowed, since it was made.
+            const missing = team.unreadable.filter(
+              (layer) => !team.granted.some((item) => item.id === layer.id),
+            );
             const blocked = !shared && !canAdminister && team.unreadable.length > 0;
             return (
               <li key={team.id} className="flex items-start gap-3 p-3">
@@ -230,17 +253,33 @@ function TeamsSection({
                   }}
                   label={<span className="font-medium text-neutral-900">{team.name}</span>}
                   description={
-                    shared && team.shared?.grants && team.unreadable.length > 0
-                      ? `Reads ${titles(team.unreadable)} through this map, which it can't on its own.`
+                    shared && (team.granted.length > 0 || missing.length > 0)
+                      ? [
+                          team.granted.length > 0 &&
+                            `Reads ${layerNames(team.granted)} through this map, which it can't on its own.`,
+                          missing.length > 0 && `Can't read ${layerNames(missing)}.`,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")
                       : shared
                         ? "Shared. Reads the layers as the team's permissions allow."
                         : blocked
-                          ? `Can't read ${titles(team.unreadable)}. Only an admin can share the map with this team.`
+                          ? `Can't read ${layerNames(team.unreadable)}. Only an admin can share the map with this team.`
                           : team.unreadable.length > 0
-                            ? `Can't read ${titles(team.unreadable)} on its own.`
+                            ? `Can't read ${layerNames(team.unreadable)} on its own.`
                             : "Reads every layer on this map."
                   }
                 />
+                {shared && canAdminister && missing.length > 0 && (
+                  <Button
+                    className="px-2 py-1 text-xs"
+                    aria-label={`Grant ${team.name} ${layerNames(missing)}`}
+                    disabled={busy !== null}
+                    onClick={() => setConfirm({ ...team, unreadable: missing })}
+                  >
+                    Grant
+                  </Button>
+                )}
                 {busy === team.id && <Spinner className="size-3.5 text-neutral-500" />}
                 <Saving show={busy === team.id} />
               </li>
@@ -264,7 +303,7 @@ function TeamsSection({
         </p>
         <ul aria-label="Layers the share grants" className="mt-2 list-disc space-y-1 pl-5">
           {confirm?.unreadable.map((layer) => (
-            <li key={layer.id}>{layer.title}</li>
+            <li key={layer.id}>{layer.title ?? UNSEEN_LAYER}</li>
           ))}
         </ul>
         <p className="mt-2">
@@ -278,9 +317,12 @@ function TeamsSection({
 
 function VisibilitySection({
   map,
+  canAdminister,
   onMapChange,
 }: {
   map: KartaMap;
+  /** Only admins may read the row rules a public map bypasses; the server refuses others then. */
+  canAdminister: boolean;
   onMapChange: (map: KartaMap) => void;
 }) {
   const { mutate } = useSWRConfig();
@@ -301,7 +343,7 @@ function VisibilitySection({
       void mutate("/api/maps");
       setConfirmPublic(false);
     } catch (caught) {
-      setError(toMessage(caught));
+      setError(mapMessage(caught));
       setConfirmPublic(false);
     } finally {
       setBusy(false);
@@ -372,20 +414,27 @@ function VisibilitySection({
             <ul aria-label="Private layers" className="mt-1 list-disc pl-5 text-neutral-800">
               {privateLayers.map((item) => (
                 <li key={item.layerId}>
-                  {item.layer.title}
-                  {confirmPublic && <LayerRowRules layerId={item.layerId} />}
+                  {item.layer.title ?? UNSEEN_LAYER}
+                  {confirmPublic && canAdminister && <LayerRowRules layerId={item.layerId} />}
                 </li>
               ))}
             </ul>
             <p className="mt-2">
-              They stay private everywhere else. Row rules do not apply through a public map: it
-              reads its layers whole.
+              They stay private everywhere else.
+              {canAdminister &&
+                " Row rules do not apply through a public map: it reads its layers whole."}
             </p>
           </>
         ) : (
           <p className="mt-2">All its layers are public already.</p>
         )}
         <p className="mt-2">Layers added to the map later become readable through it too.</p>
+        {!canAdminister && (
+          <p className="mt-2">
+            While it is public, you can change the map only as long as you may make every layer on
+            it public.
+          </p>
+        )}
       </ConfirmDialog>
     </Section>
   );

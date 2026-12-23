@@ -2,7 +2,14 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Build, Job, Layer, LayerBuilds, LayerCacheStats } from "../api/types.ts";
-import { findToast, makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import {
+  findToast,
+  makeLayer,
+  renderAt,
+  type StubRoutes,
+  stubFetch,
+  UNMANAGED,
+} from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 import {
@@ -419,7 +426,9 @@ describe("Publishing tab", () => {
 
   it("is not shown to non-admins, who get the overview instead (D-085)", async () => {
     user.canAdminister = false;
-    const { calls } = renderTab(makeLayer({ mode: "cached", cacheMaxAgeSeconds: 86400 }));
+    const { calls } = renderTab(
+      makeLayer({ ...UNMANAGED, mode: "cached", cacheMaxAgeSeconds: 86400 }),
+    );
     await screen.findByRole("heading", { name: "Country borders" });
     const nav = screen.getByRole("navigation", { name: "Layer sections" });
     expect(
@@ -439,7 +448,7 @@ describe("Refresh on a cached layer", () => {
     const cached = makeLayer({ mode: "cached", cacheMaxAgeSeconds: 3600 });
     stubFetch({
       [`GET ${PATH}`]: { body: { layer: cached } },
-      [`GET ${PATH}/maps`]: { body: { maps: [] } },
+      [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
       [`POST ${PATH}/refresh`]: { body: { layer: { ...cached, revision: 4 } } },
       [`GET ${CACHE}`]: { body: stats() },
     });
@@ -678,7 +687,7 @@ describe("Rebuild on a published layer", () => {
   it("publishes again with the current build's maximum zoom", async () => {
     const { calls } = stubFetch({
       [`GET ${PATH}`]: { body: { layer: PUBLISHED } },
-      [`GET ${PATH}/maps`]: { body: { maps: [] } },
+      [`GET ${PATH}/maps`]: { body: { maps: [], otherMaps: 0, otherOpening: 0 } },
       [`GET ${BUILDS}`]: { body: PUBLISHED_BUILDS },
       [`POST ${PUBLISH}`]: { status: 202, body: { job: buildJob() } },
       // The build reads the recorded columns, so Rebuild captures them first (D-132).

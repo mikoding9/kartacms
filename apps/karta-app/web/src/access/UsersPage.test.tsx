@@ -14,6 +14,7 @@ const team = (id: string, name: string): TeamJson => ({
   id,
   name,
   description: null,
+  canMakePublic: false,
   memberCount: 1,
   layerCount: 0,
   mapCount: 0,

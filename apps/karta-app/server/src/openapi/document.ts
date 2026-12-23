@@ -93,6 +93,8 @@ export const clashes = new Set<string>();
 const AUTH_SECURITY: Record<RouteAuth, Json[]> = {
   public: [],
   user: [{ sessionCookie: [] }],
+  publisher: [{ sessionCookie: [] }],
+  manage: [{ sessionCookie: [] }],
   admin: [{ sessionCookie: [] }],
   tile: [{}, { tileToken: [] }, { tileTokenQuery: [] }, { apiKeyQuery: [] }],
 };
@@ -108,7 +110,7 @@ function commonErrors(route: RouteDoc): ErrorDoc[] {
       when: "The request does not match the schema; `message` says what is wrong.",
     });
   }
-  if (route.auth === "user" || route.auth === "admin") {
+  if (route.auth !== "public" && route.auth !== "tile") {
     errors.push({ status: 401, code: "unauthenticated", when: "No valid session." });
     if (route.method !== "get") {
       errors.push({
@@ -120,6 +122,23 @@ function commonErrors(route: RouteDoc): ErrorDoc[] {
   }
   if (route.auth === "admin") {
     errors.push({ status: 403, code: "admin_required", when: "The user is not an admin." });
+  }
+  if (route.auth === "publisher") {
+    errors.push({
+      status: 403,
+      code: "ability_required",
+      when: "The user's role does not let them publish: only publishers and admins can.",
+    });
+  }
+  if (route.auth === "manage") {
+    errors.push(
+      {
+        status: 403,
+        code: "manage_required",
+        when: "The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+      },
+      { status: 404, code: "layer_not_found", when: "No such layer, or one the user cannot read." },
+    );
   }
   if (route.auth === "tile") {
     errors.push({
@@ -186,6 +205,9 @@ function operation(route: RouteDoc, writer: SchemaWriter): Json {
   if (route.internal)
     notes.push("**Internal:** used by the admin panel; may change without notice.");
   if (route.auth === "admin") notes.push("Admins only.");
+  if (route.auth === "publisher") notes.push("Publishers and admins only.");
+  if (route.auth === "manage")
+    notes.push("For admins, and publishers in a team that manages the layer (D-169).");
   if (notes.length > 0) op.description = notes.join("\n\n");
   if (route.internal) op["x-internal-use"] = true;
   if (parameters.length > 0) op.parameters = parameters;

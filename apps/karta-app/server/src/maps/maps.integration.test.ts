@@ -159,6 +159,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         styleId: null,
         visible: true,
         opacity: 1,
+        closed: false,
         layer: {
           id: parks.id,
           slug: "parks",
@@ -194,10 +195,14 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
       "409 map_slug_taken",
     );
 
-    const red = await styles.create(roads.id, {
-      name: "Red",
-      spec: { layers: [{ id: "line", type: "line", paint: { "line-color": "#f00" } }] },
-    });
+    const red = await styles.create(
+      roads.id,
+      {
+        name: "Red",
+        spec: { layers: [{ id: "line", type: "line", paint: { "line-color": "#f00" } }] },
+      },
+      null,
+    );
     const positron = (await basemaps.list()).find((b) => b.name === "OpenFreeMap Positron");
     const view = { center: [10.5, 50.5] as [number, number], zoom: 9, bearing: 15, pitch: 30 };
     const saved = await maps.replace(created.id, {
@@ -348,7 +353,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
       "create table city.trees (id integer primary key, geom geometry(Point, 4326)); grant select on city.trees to karta_app",
     );
     const trees = await registry.registerTable({ schema: "city", table: "trees" });
-    const blue = await styles.create(parks.id, { name: "Blue" });
+    const blue = await styles.create(parks.id, { name: "Blue" }, null);
     const extraBasemap = await basemaps.create({
       name: "Tiles",
       type: "raster_tiles",
@@ -367,15 +372,19 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
       layers: [ml(trees), ml(parks, { styleId: blue.id })],
     });
     expect((await basemaps.list()).find((b) => b.id === extraBasemap.id)?.usedBy).toBe(1);
-    expect(await maps.usingLayer(trees.id)).toEqual([
-      { id: map.id, slug: map.slug, title: "Cascade" },
-    ]);
+    expect(await maps.usingLayer(trees.id)).toEqual({
+      maps: [
+        { id: map.id, slug: map.slug, title: "Cascade", blocksDelete: false, opensLayer: false },
+      ],
+      otherMaps: 0,
+      otherOpening: 0,
+    });
     expect(await failure(maps.usingLayer("00000000-0000-4000-8000-000000000000"))).toBe(
       "404 layer_not_found",
     );
 
-    await registry.remove(trees.id);
-    await styles.remove(parks.id, blue.id);
+    await registry.remove(trees.id, null);
+    await styles.remove(parks.id, blue.id, null);
     await basemaps.remove(extraBasemap.id);
 
     const after = await maps.get(map.id);

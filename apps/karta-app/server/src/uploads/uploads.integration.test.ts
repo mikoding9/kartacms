@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { CurrentUser } from "../auth/guard.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
@@ -34,6 +35,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
   let jobs: JobService;
   let uploads: UploadService;
   let registry: LayerRegistry;
+  let admin: CurrentUser;
 
   const row = async (id: string) =>
     (await testDb.query("karta_app", "select * from karta.uploads where id = $1", [id])).rows[0];
@@ -45,6 +47,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       dataSchema: "karta_data",
     });
     db = createDb(testDb.urlFor("karta_app"), "5s");
+    admin = await addPerson(testDb, "Boss", "admin");
   });
 
   afterAll(async () => {
@@ -63,7 +66,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
   it("signs one PUT for a small file, then completes it and starts the ingest", async () => {
     const created = await uploads.create(
       { filename: "My Rivers (final).GPKG", size: 1234, contentType: "" },
-      null,
+      admin,
     );
     if (created.method !== "single") throw new Error("expected a single PUT");
     const { upload } = created;
@@ -72,7 +75,8 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       size: 1234,
       contentType: "application/octet-stream",
       status: "pending",
-      uploadedBy: null,
+      uploadedBy: admin.id,
+      team: null,
     });
     expect(upload).not.toHaveProperty("storageKey");
     expect(created.headers).toEqual({ "Content-Type": "application/octet-stream" });
@@ -87,17 +91,17 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     ]);
 
     // Nothing stored yet, then the wrong size: the upload stays pending.
-    expect(await apiError(uploads.complete(upload.id, undefined, null))).toBe(
+    expect(await apiError(uploads.complete(upload.id, undefined, admin))).toBe(
       "409 upload_incomplete",
     );
     storage.objects.set(key, 1000);
-    expect(await apiError(uploads.complete(upload.id, undefined, null))).toBe(
+    expect(await apiError(uploads.complete(upload.id, undefined, admin))).toBe(
       "409 upload_incomplete",
     );
     expect((await row(upload.id)).status).toBe("pending");
 
     storage.objects.set(key, 1234);
-    const done = await uploads.complete(upload.id, undefined, null);
+    const done = await uploads.complete(upload.id, undefined, admin);
     expect(done.upload.status).toBe("uploaded");
     expect(done.job).toMatchObject({
       type: "vector_ingest",
@@ -111,22 +115,22 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
         runId: "run-1",
       },
     ]);
-    expect(await apiError(uploads.complete(upload.id, undefined, null))).toBe(
+    expect(await apiError(uploads.complete(upload.id, undefined, admin))).toBe(
       "409 upload_not_pending",
     );
-    expect(await apiError(uploads.abort(upload.id))).toBe("409 upload_not_pending");
+    expect(await apiError(uploads.abort(upload.id, admin))).toBe("409 upload_not_pending");
 
-    const detail = await uploads.get(upload.id);
+    const detail = await uploads.get(upload.id, admin);
     expect(detail.jobs.map((j) => j.id)).toEqual([done.job.id]);
     expect(detail.layers).toEqual([]);
-    expect((await uploads.list()).uploads[0]?.id).toBe(upload.id);
+    expect((await uploads.list({}, admin)).uploads[0]?.id).toBe(upload.id);
   });
 
   it("uses multipart above 64 MiB: signs parts, checks them, completes", async () => {
     const size = 100 * MiB;
     const created = await uploads.create(
       { filename: "big.fgb", size, contentType: "application/octet-stream" },
-      null,
+      admin,
     );
     if (created.method !== "multipart") throw new Error("expected multipart");
     expect(created).toMatchObject({ partSize: 16 * MiB, partCount: 7 });
@@ -134,26 +138,28 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     const mpId = (await row(id)).multipart_upload_id;
     expect(storage.multipart.get(mpId)).toBe(`uploads/${id}/big.fgb`);
 
-    const parts = await uploads.signParts(id, [1, 2, 2]);
+    const parts = await uploads.signParts(id, [1, 2, 2], admin);
     expect(parts.map((p) => p.partNumber)).toEqual([1, 2]);
     expect(
       storage.presigned.every((p) => (p.options as { expiresIn: number }).expiresIn === 3600),
     ).toBe(true);
-    expect(await apiError(uploads.signParts(id, [8]))).toBe("400 invalid_part_number");
+    expect(await apiError(uploads.signParts(id, [8], admin))).toBe("400 invalid_part_number");
 
     const all = Array.from({ length: 7 }, (_, i) => ({ partNumber: i + 1, etag: `"e${i}"` }));
-    expect(await apiError(uploads.complete(id, undefined, null))).toBe("409 upload_incomplete");
-    expect(await apiError(uploads.complete(id, all.slice(1), null))).toBe("409 upload_incomplete");
-    expect(await apiError(uploads.complete(id, [...all, { partNumber: 8, etag: "x" }], null))).toBe(
-      "409 upload_incomplete",
-    );
+    expect(await apiError(uploads.complete(id, undefined, admin))).toBe("409 upload_incomplete");
+    expect(await apiError(uploads.complete(id, all.slice(1), admin))).toBe("409 upload_incomplete");
     expect(
-      await apiError(uploads.complete(id, [{ partNumber: 1, etag: "bad" }, ...all.slice(1)], null)),
+      await apiError(uploads.complete(id, [...all, { partNumber: 8, etag: "x" }], admin)),
+    ).toBe("409 upload_incomplete");
+    expect(
+      await apiError(
+        uploads.complete(id, [{ partNumber: 1, etag: "bad" }, ...all.slice(1)], admin),
+      ),
     ).toBe("409 upload_incomplete");
     expect((await row(id)).status).toBe("pending");
 
     storage.completedSize = size;
-    const done = await uploads.complete(id, all, null);
+    const done = await uploads.complete(id, all, admin);
     expect(done.upload.status).toBe("uploaded");
     expect((await row(id)).multipart_upload_id).toBeNull();
     expect(storage.completed[0]?.parts).toHaveLength(7);
@@ -162,12 +168,12 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
   it("fails a multipart upload whose completed size differs from the declared one", async () => {
     const created = await uploads.create(
       { filename: "big.zip", size: 70 * MiB, contentType: "application/zip" },
-      null,
+      admin,
     );
     const id = created.upload.id;
     storage.completedSize = 1;
     const parts = Array.from({ length: 5 }, (_, i) => ({ partNumber: i + 1, etag: "e" }));
-    expect(await apiError(uploads.complete(id, parts, null))).toBe("409 upload_incomplete");
+    expect(await apiError(uploads.complete(id, parts, admin))).toBe("409 upload_incomplete");
     expect(await row(id)).toMatchObject({ status: "failed", multipart_upload_id: null });
     expect(storage.objects.size).toBe(0);
     expect(queue.enqueued).toEqual([]);
@@ -180,12 +186,12 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       ["d143-a.geojson", 100],
       ["d143%c.geojson", 200],
     ] as const) {
-      const created = await uploads.create({ filename, size, contentType: "" }, null);
+      const created = await uploads.create({ filename, size, contentType: "" }, admin);
       made.push(created.upload.id);
     }
     const [underscore, dash, percent] = made;
     const ids = async (filter: Parameters<UploadService["list"]>[0]) => {
-      const page = await uploads.list(filter);
+      const page = await uploads.list(filter, admin);
       return { ids: page.uploads.map((u) => u.id), total: page.total };
     };
     expect(await ids({ q: "D143", sort: { field: "size", descending: false } })).toEqual({
@@ -203,23 +209,25 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
   });
 
   it("aborts single and multipart uploads", async () => {
-    const single = await uploads.create({ filename: "a.json", size: 5, contentType: "" }, null);
+    const single = await uploads.create({ filename: "a.json", size: 5, contentType: "" }, admin);
     const key = (await row(single.upload.id)).storage_key;
     storage.objects.set(key, 5);
-    expect(await apiError(uploads.signParts(single.upload.id, [1]))).toBe(
+    expect(await apiError(uploads.signParts(single.upload.id, [1], admin))).toBe(
       "409 upload_not_multipart",
     );
-    expect((await uploads.abort(single.upload.id)).status).toBe("aborted");
+    expect((await uploads.abort(single.upload.id, admin)).status).toBe("aborted");
     expect(storage.objects.has(key)).toBe(false);
-    expect(await apiError(uploads.abort(single.upload.id))).toBe("409 upload_not_pending");
-    expect(await apiError(uploads.signParts(single.upload.id, [1]))).toBe("409 upload_not_pending");
+    expect(await apiError(uploads.abort(single.upload.id, admin))).toBe("409 upload_not_pending");
+    expect(await apiError(uploads.signParts(single.upload.id, [1], admin))).toBe(
+      "409 upload_not_pending",
+    );
 
     const multi = await uploads.create(
       { filename: "b.gpkg", size: 65 * MiB, contentType: "" },
-      null,
+      admin,
     );
     const mpId = (await row(multi.upload.id)).multipart_upload_id;
-    expect((await uploads.abort(multi.upload.id)).status).toBe("aborted");
+    expect((await uploads.abort(multi.upload.id, admin)).status).toBe("aborted");
     expect(storage.aborted).toEqual([mpId]);
     expect(await row(multi.upload.id)).toMatchObject({ multipart_upload_id: null });
   });
@@ -227,23 +235,26 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
   it("refuses files over the limit or of the wrong kind before anything is stored", async () => {
     const small = createUploadService(db, storage, jobs, { maxBytes: 100 });
     expect(
-      await apiError(small.create({ filename: "a.gpkg", size: 101, contentType: "" }, null)),
+      await apiError(small.create({ filename: "a.gpkg", size: 101, contentType: "" }, admin)),
     ).toBe("413 file_too_large");
     expect(
-      await apiError(small.create({ filename: "a.vrt", size: 1, contentType: "" }, null)),
+      await apiError(small.create({ filename: "a.vrt", size: 1, contentType: "" }, admin)),
     ).toBe("415 unsupported_format");
     expect(
-      await apiError(small.create({ filename: "a.gpkg", size: 0, contentType: "" }, null)),
+      await apiError(small.create({ filename: "a.gpkg", size: 0, contentType: "" }, admin)),
     ).toBe("400 empty_file");
     expect(storage.multipart.size).toBe(0);
-    expect(await apiError(uploads.get("nope"))).toBe("404 upload_not_found");
+    expect(await apiError(uploads.get("nope", admin))).toBe("404 upload_not_found");
   });
 
   it("records a failed ingest job when Hatchet is down; the upload is still uploaded", async () => {
-    const created = await uploads.create({ filename: "a.geojson", size: 3, contentType: "" }, null);
+    const created = await uploads.create(
+      { filename: "a.geojson", size: 3, contentType: "" },
+      admin,
+    );
     storage.objects.set((await row(created.upload.id)).storage_key, 3);
     queue.failWith = new Error("UNAVAILABLE: No connection established");
-    const done = await uploads.complete(created.upload.id, undefined, null);
+    const done = await uploads.complete(created.upload.id, undefined, admin);
     expect(done.upload.status).toBe("uploaded");
     expect(done.job.status).toBe("failed");
     expect(done.job.error).toMatch(/^Could not enqueue the job: UNAVAILABLE/);
@@ -286,7 +297,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
     expect(styles.rows[0].n).toBe(0);
     const {
       jobs: [job],
-    } = await jobs.list({ type: ["drop_uploaded_table"] });
+    } = await jobs.list({ type: ["drop_uploaded_table"] }, "system");
     expect(job).toMatchObject({ status: "queued", uploadId: upload.id, hatchetRunId: "run-1" });
     expect(queue.enqueued).toEqual([
       {

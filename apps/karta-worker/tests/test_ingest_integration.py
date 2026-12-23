@@ -159,6 +159,7 @@ class Env:
         run_task: RunTask | None = None,
         created_by: str | None = None,
         source_srid: int | None = None,
+        keep_row_rules: bool | None = None,
     ) -> tuple[str, dict[str, Any]]:
         """A re-ingest job as karta-app records it, run. Returns (job id, result)."""
         payload: dict[str, Any] = {"upload_id": upload_id, "layer_id": layer_id}
@@ -168,6 +169,8 @@ class Env:
             payload["source_srid"] = source_srid
         if allow is not None:
             payload["allow_dropped_columns"] = allow
+        if keep_row_rules is not None:
+            payload["keep_row_rules"] = keep_row_rules
         job_id = self.new_job("vector_ingest", payload, upload_id=upload_id)
         self.q(
             "UPDATE karta.jobs SET layer_id = (SELECT id FROM karta.layers WHERE id = %s), "
@@ -220,10 +223,18 @@ class Env:
         return job_id
 
     def ingest(
-        self, upload_id: str, job_id: str, source_srid: int | None = None, **kw: Any
+        self,
+        upload_id: str,
+        job_id: str,
+        source_srid: int | None = None,
+        team_id: str | None = None,
+        **kw: Any,
     ) -> dict[str, Any]:
         payload = VectorIngestJob(
-            job_id=uuid.UUID(job_id), upload_id=uuid.UUID(upload_id), source_srid=source_srid
+            job_id=uuid.UUID(job_id),
+            upload_id=uuid.UUID(upload_id),
+            source_srid=source_srid,
+            team_id=uuid.UUID(team_id) if team_id else None,
         )
         result = vector_ingest.run(payload, deps=self.deps(), **kw)
         self.tables.update(result.get("tables", []))
@@ -948,6 +959,106 @@ def test_removed_columns_are_refused_then_allowed(env: Env) -> None:
     assert layer["time_attribute"] is None
     assert layer["revision"] == before["revision"] + 1
     assert {"entity": "permission", "id": permission_id, "action": "delete"} in notified
+
+
+def team_permissions(env: Env, layer_id: str) -> list[tuple[str, str, Any]]:
+    rows = env.q(
+        "SELECT team_id, action::text AS action, row_filter FROM karta.permissions "
+        "WHERE layer_id = %s ORDER BY action",
+        layer_id,
+    )
+    return [(str(r["team_id"]), r["action"], r["row_filter"]) for r in rows]
+
+
+def test_the_uploads_team_gets_every_new_layer(env: Env) -> None:
+    team_id = env.team()
+    env.team()  # another team gets nothing
+    upload_id, job_id = env.upload("two_layers.gpkg")
+    result = env.ingest(upload_id, job_id, team_id=team_id)
+    assert len(result["layer_ids"]) == 2
+    assert "team_gone" not in result
+    for layer_id in result["layer_ids"]:
+        given = team_permissions(env, layer_id)
+        assert sorted(a for _, a, _ in given) == ["export", "manage", "read", "write"]
+        assert {(t, f) for t, _, f in given} == {(team_id, None)}
+
+
+def test_without_a_team_the_layers_are_for_admins(env: Env) -> None:
+    upload_id, job_id = env.upload("points.geojson")
+    result = env.ingest(upload_id, job_id)
+    assert "team_gone" not in result
+    assert team_permissions(env, result["layer_ids"][0]) == []
+
+
+def test_a_team_deleted_before_the_end(env: Env) -> None:
+    upload_id, job_id = env.upload("points.geojson")
+    result = env.ingest(upload_id, job_id, team_id=str(uuid.uuid4()))
+    assert result["team_gone"] is True
+    assert team_permissions(env, result["layer_ids"][0]) == []
+    assert env.job(job_id)["result"]["team_gone"] is True
+    assert env.upload_row(upload_id)["status"] == "done"
+
+
+def test_a_team_deleted_during_the_last_transaction(env: Env) -> None:
+    """The insert waits for the deletion, then the layer stays, without the team."""
+    team_id = env.team()
+    upload_id, job_id = env.upload("points.geojson")
+    waiting = (
+        "SELECT 1 AS x FROM pg_stat_activity WHERE datname = current_database() "
+        "AND wait_event_type = 'Lock' AND query ILIKE '%%karta.permissions%%'"
+    )
+    dsn = env.admin.info.dsn + _password(env)
+    with psycopg.connect(dsn) as deleting, ThreadPoolExecutor(1) as pool:
+        deleting.execute("DELETE FROM karta.teams WHERE id = %s", (team_id,))
+        run = pool.submit(env.ingest, upload_id, job_id, team_id=team_id)
+        try:
+            until = time.monotonic() + 30
+            while env.one(waiting) is None and not run.done():
+                assert time.monotonic() < until
+                time.sleep(0.02)
+            assert not run.done()
+        finally:
+            deleting.commit()
+        result = run.result(30)
+    assert result["team_gone"] is True
+    assert team_permissions(env, result["layer_ids"][0]) == []
+    row = env.upload_row(upload_id)
+    assert row["status"] == "done"
+
+
+def test_a_replace_that_must_keep_row_rules(env: Env) -> None:
+    """A publisher's replace never removes a row rule, whatever it allows (D-169)."""
+    before = load_points(env, points(3))
+    layer_id = str(before["id"])
+    env.q("UPDATE karta.layers SET time_attribute = 'observed' WHERE id = %s", layer_id)
+    data = geojson([({"name": "Q"}, point(106.9, -6.3))])
+    team_id = env.team()
+    env.q(
+        "INSERT INTO karta.permissions (team_id, layer_id, action, row_filter) "
+        "VALUES (%s, %s, 'read', %s::jsonb)",
+        team_id,
+        layer_id,
+        json.dumps({"attr": "district", "op": "eq", "value": "North"}),
+    )
+    given = team_permissions(env, layer_id)
+    for allow in (True, None):
+        upload_id = env.upload_data(data, "slim.geojson")
+        with pytest.raises(IngestError):
+            env.replace(layer_id, upload_id, allow=allow, keep_row_rules=True)
+        assert assert_failed(env, upload_id, env.jobs[-1]) == vector_ingest.ROW_RULES_KEPT
+        assert env.layer(layer_id)["source_table"] == before["source_table"]
+        assert team_permissions(env, layer_id) == given
+
+    # What isn't a row rule may still be reset, and a rule that fits stays.
+    env.q(
+        "UPDATE karta.permissions SET row_filter = %s::jsonb WHERE layer_id = %s",
+        json.dumps({"attr": "name", "op": "eq", "value": "Q"}),
+        layer_id,
+    )
+    upload_id = env.upload_data(data, "slim.geojson")
+    _job, result = env.replace(layer_id, upload_id, allow=True, keep_row_rules=True)
+    assert (result["reset"], result["removed_permissions"]) == (["time_attribute"], [])
+    assert len(team_permissions(env, layer_id)) == 1
 
 
 def test_a_geometry_family_change_is_refused(env: Env) -> None:

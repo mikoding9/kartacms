@@ -145,6 +145,7 @@ const MAP: CachedMap = {
   visibility: "public",
   view: null,
   ownerId: null,
+  openedLayerIds: new Set([AERIAL.id, DEM.id]),
   teams: new Map(),
   layers: [
     { layerId: AERIAL.id, styleId: null, visible: true, opacity: 0.5 },

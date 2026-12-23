@@ -332,12 +332,12 @@ export const exportDocs: RouteDoc[] = [
     operationId: "downloadLayerUpload",
     tag: "Exports",
     summary: "Download an uploaded layer's original file",
-    description: "The file as it was uploaded (D-101).",
-    auth: "admin",
+    description:
+      "The file as it was uploaded (D-101). It may hold more than the layer: a publisher gets it only when it is one of their teams' files and they manage every layer made from it; 403 `manage_required` otherwise.",
+    auth: "manage",
     params: LAYER_ID,
     responses: redirect("the original file"),
     errors: [
-      { status: 404, code: "layer_not_found", when: "No such layer." },
       {
         status: 404,
         code: "original_file_not_found",

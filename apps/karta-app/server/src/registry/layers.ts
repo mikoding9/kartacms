@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { DatabaseError } from "pg";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, structuralEditBlock } from "../data/editable.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import {
@@ -14,6 +15,14 @@ import {
   jobToJson,
 } from "../jobs/service.js";
 import { dropRowRules, type RowRuleDrop } from "../permissions/drop.js";
+import {
+  lockForChange,
+  type Management,
+  type Manager,
+  makePublicRequired,
+  refuseRuleRemoval,
+  rowRuleAdminOnly,
+} from "../permissions/manage.js";
 import {
   type ColumnAttribute,
   checkFit,
@@ -42,9 +51,10 @@ export interface RegisterTableInput {
 }
 
 /**
- * Fields an admin can change. Zoom range changes alter tile contents (rule 4).
+ * Fields that whoever manages the layer can change (D-169). Zoom range changes alter tile contents (rule 4).
  * A switch from live to cached, or to public, removes the layer's row rules
- * only with `dropRowRules` (D-086).
+ * only with `dropRowRules` (D-086), and only for an admin. A publisher changes
+ * `visibility` through a team that may make its layers public (D-170).
  */
 export interface LayerUpdate extends RowRuleDrop {
   title?: string | undefined;
@@ -209,44 +219,50 @@ export interface RefreshResult {
 /** Highest zoom kartaCMS serves; matches the WebMercatorQuad matrices it declares. */
 export const MAX_ZOOM = 24;
 
+/**
+ * `actor` is who asks: they must manage the layer (D-169), which each change
+ * checks in its transaction, and are recorded on the jobs it starts. Null is
+ * the server itself, with every right; a route always passes its user.
+ */
 export interface LayerRegistry {
   listSources(): Promise<SourceTable[]>;
   registerTable(input: RegisterTableInput): Promise<Layer>;
   list(): Promise<Layer[]>;
   get(id: string): Promise<Layer>;
-  /** userId: who asked, recorded on a tile-cache purge the change starts. */
-  update(id: string, changes: LayerUpdate, userId?: string | null): Promise<Layer>;
+  update(id: string, changes: LayerUpdate, actor: Manager | null): Promise<Layer>;
   /**
-   * userId: who asked, recorded on the drop job of an upload layer. With
-   * `uploadId`, only while the layer's data still came from that upload: 409
-   * upload_changed otherwise (D-156).
+   * With `uploadId`, only while the layer's data still came from that upload:
+   * 409 upload_changed otherwise (D-156). Someone who isn't an admin deletes
+   * only layers made from an upload (409 not_uploaded), that no row rule is on
+   * and nobody else's map uses (409 layer_in_use with `otherMaps`, D-169).
    */
   remove(
     id: string,
-    userId?: string | null,
+    actor: Manager | null,
     options?: { uploadId?: string | undefined },
   ): Promise<void>;
   /**
    * The refresh action (D-051). A vector layer read from a table also captures
    * its columns, geometry type, SRID and extent again (D-132): refused when a
    * row rule, the feature-id column or the time attribute no longer fits,
-   * unless `allowDroppedColumns` removes them (fail closed).
+   * unless `allowDroppedColumns` removes them (fail closed). Only an admin
+   * removes a row rule: 403 row_rule_admin_only for anyone else.
    */
-  refresh(id: string, userId?: string | null, options?: RefreshOptions): Promise<RefreshResult>;
+  refresh(id: string, actor: Manager | null, options?: RefreshOptions): Promise<RefreshResult>;
   cacheStats(id: string): Promise<LayerCacheStats>;
   /**
    * Starts a purge of all of the layer's cached tiles, in any mode. Returns
    * the job, or the purge already queued that covers it (D-076).
    */
-  emptyCache(id: string, userId?: string | null): Promise<JobRow>;
+  emptyCache(id: string, actor: Manager | null): Promise<JobRow>;
   /**
    * Starts a vector_tile_build of the layer (D-078), or returns the one already
    * queued. `maxZoom` defaults to min(layer max zoom, 14).
    */
   publish(
     id: string,
-    options?: { maxZoom?: number | undefined } & RowRuleDrop,
-    userId?: string | null,
+    options: { maxZoom?: number | undefined } & RowRuleDrop,
+    actor: Manager | null,
   ): Promise<JobRow>;
   builds(id: string): Promise<LayerBuilds>;
   /** Current builds of uploaded raster layers, by layer id, for the layer JSON. */
@@ -255,7 +271,7 @@ export interface LayerRegistry {
    * Records a raster_build of an uploaded raster layer with new settings
    * (D-103), checked against its inspection. 409 while one is unfinished.
    */
-  reprocess(id: string, settings: RasterSettingsInput, userId?: string | null): Promise<JobRow>;
+  reprocess(id: string, settings: RasterSettingsInput, actor: Manager | null): Promise<JobRow>;
   /** The files the layer's data came from, newest first (D-116). */
   files(id: string): Promise<LayerFile[]>;
   /** Why each layer cannot be edited now, by id; null when it can (D-125). */
@@ -361,14 +377,6 @@ export function nextFreeSlug(base: string, taken: Iterable<string>): string {
   }
 }
 
-/** The driver's error, through drizzle's wrapper (it keeps it as `cause`). */
-export function pgError(e: unknown): DatabaseError | undefined {
-  for (let cur: unknown = e; cur; cur = cur instanceof Error ? cur.cause : undefined) {
-    if (cur instanceof DatabaseError) return cur;
-  }
-  return undefined;
-}
-
 /** SQLSTATE of the errors karta.register_layer raises; DETAIL holds the code. */
 const REGISTRY_SQLSTATE = "KA001";
 const REGISTRY_STATUS: Record<string, RegistryStatus> = {
@@ -393,7 +401,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 async function describeAgain(
   tx: DbOrTx,
-  layer: Layer,
+  { layer, isAdmin }: Management,
   options: RefreshOptions,
 ): Promise<{ change: RefreshedColumns; values: Partial<typeof schema.layers.$inferInsert> }> {
   let described: {
@@ -455,6 +463,8 @@ async function describeAgain(
     )
     .orderBy(schema.permissions.createdAt, schema.permissions.id);
   const misfit = checkFit(layer, rules, attributes);
+  // Before the answer that names the teams (D-169).
+  if (misfit.permissions.length > 0 && !isAdmin) throw rowRuleAdminOnly();
   if (hasMisfit(misfit) && !options.allowDroppedColumns) {
     throw new ApiError(409, "columns_no_longer_fit", misfitMessage(misfit), {
       missing: misfit.missing,
@@ -465,7 +475,7 @@ async function describeAgain(
   }
   // Fail closed (D-055, D-117): the team loses the access, it is not widened.
   for (const permission of misfit.permissions) {
-    // Export and write need read (D-099, D-125): they go with it (D-168).
+    // The others need read (D-099, D-125, D-169): they go with it (D-168).
     await tx
       .delete(schema.permissions)
       .where(
@@ -665,73 +675,77 @@ export function createLayerRegistry(
 
     get,
 
-    async update(id, changes, userId = null) {
-      const current = await get(id);
-      const minZoom = changes.minZoom ?? current.minZoom;
-      const maxZoom = changes.maxZoom ?? current.maxZoom;
-      if (minZoom < 0 || maxZoom > MAX_ZOOM || minZoom > maxZoom) {
-        throw new RegistryError(
-          400,
-          "invalid_zoom_range",
-          `The zoom range must satisfy 0 <= minZoom <= maxZoom <= ${MAX_ZOOM}.`,
-        );
-      }
-      const title = changes.title?.trim();
-      if (changes.title !== undefined && !title) {
-        throw new RegistryError(400, "invalid_title", "The title cannot be empty.");
-      }
-      if (
-        isUploadedRaster(current) &&
-        changes.mode !== undefined &&
-        changes.mode !== current.mode
-      ) {
-        throw rasterAlwaysPublished();
-      }
-      if (changes.mode === "published" && current.mode !== "published") {
-        throw new RegistryError(
-          400,
-          "use_publish",
-          "A layer is published by a build: use POST /api/layers/:id/publish.",
-        );
-      }
-      if (changes.mode === "cached" && current.mode !== "cached" && !isCacheable(current)) {
-        throw new RegistryError(
-          400,
-          "mode_not_supported",
-          "Only vector layers from a table or an upload can be cached.",
-        );
-      }
-      const maxAge = changes.cacheMaxAgeSeconds;
-      if (
-        maxAge !== undefined &&
-        (!Number.isInteger(maxAge) || maxAge < MIN_CACHE_MAX_AGE || maxAge > MAX_CACHE_MAX_AGE)
-      ) {
-        throw new RegistryError(
-          400,
-          "invalid_cache_max_age",
-          `The maximum age must be a whole number of seconds from ${MIN_CACHE_MAX_AGE} to ${MAX_CACHE_MAX_AGE}.`,
-        );
-      }
-      const mode = changes.mode ?? current.mode;
-      // A cached layer always has a maximum age (D-074); one set while live is kept.
-      const cacheMaxAgeSeconds =
-        maxAge ?? current.cacheMaxAgeSeconds ?? (mode === "cached" ? DEFAULT_CACHE_MAX_AGE : null);
-      // The zoom range decides which tiles exist: a new revision, so caches miss (D-051).
-      // The mode and the maximum age do not change tile contents (D-074).
-      const altersTiles = minZoom !== current.minZoom || maxZoom !== current.maxZoom;
-      const leavesPublished = current.mode === "published" && mode !== "published";
-      const { layer, purge } = await db.transaction(async (tx) => {
+    async update(id, changes, actor) {
+      const { layer, purge } = await transact(db, async (tx) => {
         // Locked first, so a row rule added meanwhile is either seen here or
-        // refused for the new mode or visibility (D-086).
-        const [locked] = await tx
-          .select({ mode: schema.layers.mode, visibility: schema.layers.visibility })
-          .from(schema.layers)
-          .where(eq(schema.layers.id, id))
-          .for("update");
-        if (!locked) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
-        const toPublic = changes.visibility === "public" && locked.visibility !== "public";
-        const toCached = locked.mode === "live" && mode === "cached";
+        // refused for the new mode or visibility (D-086), and everything below
+        // judges the layer as it is now.
+        const management = await lockForChange(tx, actor, id);
+        const current = management.layer;
+        const minZoom = changes.minZoom ?? current.minZoom;
+        const maxZoom = changes.maxZoom ?? current.maxZoom;
+        if (minZoom < 0 || maxZoom > MAX_ZOOM || minZoom > maxZoom) {
+          throw new RegistryError(
+            400,
+            "invalid_zoom_range",
+            `The zoom range must satisfy 0 <= minZoom <= maxZoom <= ${MAX_ZOOM}.`,
+          );
+        }
+        const title = changes.title?.trim();
+        if (changes.title !== undefined && !title) {
+          throw new RegistryError(400, "invalid_title", "The title cannot be empty.");
+        }
+        if (
+          isUploadedRaster(current) &&
+          changes.mode !== undefined &&
+          changes.mode !== current.mode
+        ) {
+          throw rasterAlwaysPublished();
+        }
+        if (changes.mode === "published" && current.mode !== "published") {
+          throw new RegistryError(
+            400,
+            "use_publish",
+            "A layer is published by a build: use POST /api/layers/:id/publish.",
+          );
+        }
+        if (changes.mode === "cached" && current.mode !== "cached" && !isCacheable(current)) {
+          throw new RegistryError(
+            400,
+            "mode_not_supported",
+            "Only vector layers from a table or an upload can be cached.",
+          );
+        }
+        const maxAge = changes.cacheMaxAgeSeconds;
+        if (
+          maxAge !== undefined &&
+          (!Number.isInteger(maxAge) || maxAge < MIN_CACHE_MAX_AGE || maxAge > MAX_CACHE_MAX_AGE)
+        ) {
+          throw new RegistryError(
+            400,
+            "invalid_cache_max_age",
+            `The maximum age must be a whole number of seconds from ${MIN_CACHE_MAX_AGE} to ${MAX_CACHE_MAX_AGE}.`,
+          );
+        }
+        const mode = changes.mode ?? current.mode;
+        // A cached layer always has a maximum age (D-074); one set while live is kept.
+        const cacheMaxAgeSeconds =
+          maxAge ??
+          current.cacheMaxAgeSeconds ??
+          (mode === "cached" ? DEFAULT_CACHE_MAX_AGE : null);
+        // The zoom range decides which tiles exist: a new revision, so caches miss (D-051).
+        // The mode and the maximum age do not change tile contents (D-074).
+        const altersTiles = minZoom !== current.minZoom || maxZoom !== current.maxZoom;
+        const leavesPublished = current.mode === "published" && mode !== "published";
+        const toPublic = changes.visibility === "public" && current.visibility !== "public";
+        const toCached = current.mode === "live" && mode === "cached";
+        if (changes.visibility !== undefined && changes.visibility !== current.visibility) {
+          // Through a team that manages this very layer (D-170).
+          const allowed = management.isAdmin || management.teams.some((t) => t.canMakePublic);
+          if (!allowed) throw makePublicRequired();
+        }
         if (toPublic || toCached) {
+          await refuseRuleRemoval(tx, management);
           await dropRowRules(tx, id, toPublic ? "public" : "cached", changes);
         }
         const [layer] = await tx
@@ -783,7 +797,7 @@ export function createLayerRegistry(
           (altersTiles && layer.mode === "cached") ||
           (current.mode === "cached" && layer.mode !== "cached");
         const purge = needsPurge
-          ? await recordPurge(tx, options.jobs, id, "stale", userId)
+          ? await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null)
           : undefined;
         return { layer, purge };
       });
@@ -792,17 +806,43 @@ export function createLayerRegistry(
       return layer;
     },
 
-    async remove(id, userId = null, { uploadId } = {}) {
-      await get(id);
-      const job = await db.transaction(async (tx) => {
+    async remove(id, actor, { uploadId } = {}) {
+      const job = await transact(db, async (tx) => {
         // Locked and read again: a replace finishing now (D-116) swaps the
         // layer's upload and its table.
-        const [layer] = await tx
-          .select()
-          .from(schema.layers)
-          .where(eq(schema.layers.id, id))
-          .for("update");
-        if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        const management = await lockForChange(tx, actor, id);
+        const { layer } = management;
+        if (actor && !management.isAdmin) {
+          if (layer.sourceType !== "upload") {
+            throw new RegistryError(
+              409,
+              "not_uploaded",
+              "This layer wasn't made from an upload: only an admin can delete it.",
+            );
+          }
+          await refuseRuleRemoval(tx, management);
+          // The layer's lock keeps new uses out: a map's row for it needs a share of it.
+          const [used] = await tx
+            .select({ maps: sql<number>`count(*)::int` })
+            .from(schema.mapLayers)
+            .innerJoin(schema.maps, eq(schema.maps.id, schema.mapLayers.mapId))
+            .where(
+              and(
+                eq(schema.mapLayers.layerId, layer.id),
+                sql`${schema.maps.ownerId} is distinct from ${actor.id}::uuid`,
+              ),
+            );
+          const otherMaps = used?.maps ?? 0;
+          if (otherMaps > 0) {
+            // How many, never which: they may not be able to open them.
+            throw new ApiError(
+              409,
+              "layer_in_use",
+              `Other people's maps use this layer (${otherMaps}): only an admin can delete it.`,
+              { otherMaps },
+            );
+          }
+        }
         if (uploadId !== undefined && layer.uploadId !== uploadId) throw uploadChanged();
         // The layer's builds outlive it (their layer_id becomes null), superseded
         // now: cleanup removes the files only after the grace period from this
@@ -829,35 +869,28 @@ export function createLayerRegistry(
           type: "drop_uploaded_table",
           payload: { table: layer.sourceTable },
           uploadId: layer.uploadId,
-          createdBy: userId,
+          createdBy: actor?.id ?? null,
         });
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
       if (job) await options.jobs.enqueue(job);
     },
 
-    async refresh(id, userId = null, refreshOptions = {}) {
-      const before = await get(id);
-      if (before.sourceType === "remote") {
-        throw new RegistryError(
-          409,
-          "not_refreshable",
-          "A remote layer's data is not in Karta: there is nothing to refresh.",
-        );
-      }
-      const described = before.kind === "vector";
+    async refresh(id, actor, refreshOptions = {}) {
       // The refresh action (D-051): a new revision, so every cache key changes.
-      const { layer, purge, columns } = await db.transaction(async (tx) => {
+      const { layer, purge, columns } = await transact(db, async (tx) => {
+        const management = await lockForChange(tx, actor, id);
+        if (management.layer.sourceType === "remote") {
+          throw new RegistryError(
+            409,
+            "not_refreshable",
+            "A remote layer's data is not in Karta: there is nothing to refresh.",
+          );
+        }
         let columns: RefreshedColumns | null = null;
         let set: Partial<typeof schema.layers.$inferInsert> = {};
-        if (described) {
-          const [current] = await tx
-            .select()
-            .from(schema.layers)
-            .where(eq(schema.layers.id, id))
-            .for("update");
-          if (!current) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
-          const { change, values } = await describeAgain(tx, current, refreshOptions);
+        if (management.layer.kind === "vector") {
+          const { change, values } = await describeAgain(tx, management, refreshOptions);
           columns = change;
           set = values;
         }
@@ -871,7 +904,7 @@ export function createLayerRegistry(
         // The tiles of the old revision are never served again (D-076).
         const purge =
           layer.mode === "cached"
-            ? await recordPurge(tx, options.jobs, id, "stale", userId)
+            ? await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null)
             : undefined;
         return { layer, purge, columns };
       });
@@ -918,50 +951,47 @@ export function createLayerRegistry(
       };
     },
 
-    async emptyCache(id, userId = null) {
-      // A raster's tiles are in its build, never in the tile cache (D-105).
-      if (isUploadedRaster(await get(id))) throw rasterAlwaysPublished();
-      const { job, created } = await db.transaction((tx) =>
-        recordPurge(tx, options.jobs, id, "all", userId),
-      );
+    async emptyCache(id, actor) {
+      const { job, created } = await transact(db, async (tx) => {
+        const { layer } = await lockForChange(tx, actor, id);
+        // A raster's tiles are in its build, never in the tile cache (D-105).
+        if (isUploadedRaster(layer)) throw rasterAlwaysPublished();
+        return recordPurge(tx, options.jobs, id, "all", actor?.id ?? null);
+      });
       return created ? options.jobs.enqueue(job) : job;
     },
 
-    async publish(id, publishOptions = {}, userId = null) {
-      const layer = await get(id);
-      if (isUploadedRaster(layer)) throw rasterAlwaysPublished();
-      if (!isPublishable(layer)) {
-        throw new RegistryError(
-          400,
-          "mode_not_supported",
-          "Only vector layers from a table or an upload can be published.",
-        );
-      }
-      const limits = buildZoomLimits(layer);
-      const maxZoom = publishOptions.maxZoom ?? limits.default;
-      if (!Number.isInteger(maxZoom) || maxZoom < limits.min || maxZoom > limits.max) {
-        throw new RegistryError(
-          400,
-          "invalid_max_zoom",
-          limits.min > limits.max
-            ? `This layer cannot be published: its minimum zoom is above ${MAX_BUILD_ZOOM}.`
-            : `The maximum zoom must be a whole number from ${limits.min} to ${limits.max}.`,
-        );
-      }
-      const { job, created } = await db.transaction(async (tx) => {
-        // Serialises publishes of the layer, so two at once record one job.
-        const [locked] = await tx
-          .select({ id: schema.layers.id })
-          .from(schema.layers)
-          .where(eq(schema.layers.id, id))
-          .for("update");
-        if (!locked) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+    async publish(id, publishOptions, actor) {
+      const { job, created } = await transact(db, async (tx) => {
+        // The lock also serialises publishes of the layer, so two at once record one job.
+        const management = await lockForChange(tx, actor, id);
+        const { layer } = management;
+        if (isUploadedRaster(layer)) throw rasterAlwaysPublished();
+        if (!isPublishable(layer)) {
+          throw new RegistryError(
+            400,
+            "mode_not_supported",
+            "Only vector layers from a table or an upload can be published.",
+          );
+        }
+        const limits = buildZoomLimits(layer);
+        const maxZoom = publishOptions.maxZoom ?? limits.default;
+        if (!Number.isInteger(maxZoom) || maxZoom < limits.min || maxZoom > limits.max) {
+          throw new RegistryError(
+            400,
+            "invalid_max_zoom",
+            limits.min > limits.max
+              ? `This layer cannot be published: its minimum zoom is above ${MAX_BUILD_ZOOM}.`
+              : `The maximum zoom must be a whole number from ${limits.min} to ${limits.max}.`,
+          );
+        }
         // A published file is read whole: the rules go now, with the request
         // that starts the build. A build that fails leaves the layer live
         // without them, so access stays narrower (D-086).
+        await refuseRuleRemoval(tx, management);
         await dropRowRules(tx, id, "cached", publishOptions);
         // A queued build will read the layer when it runs: return it (D-078).
-        return recordBuild(tx, options.jobs, id, maxZoom, userId);
+        return recordBuild(tx, options.jobs, id, maxZoom, actor?.id ?? null);
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
       return created ? options.jobs.enqueue(job) : job;
@@ -1055,33 +1085,27 @@ export function createLayerRegistry(
       return result;
     },
 
-    async reprocess(id, settings, userId = null) {
-      const layer = await get(id);
-      if (!isUploadedRaster(layer)) {
-        throw new RegistryError(
-          409,
-          "layer_not_raster",
-          "Only an uploaded raster layer can be reprocessed.",
-        );
-      }
-      const problems = rasterSettingsProblems(settings, layer.raster);
-      if (problems.length > 0) {
-        throw new ApiError(
-          400,
-          "invalid_settings",
-          `The settings do not fit this raster:\n${problems.map((p) => `- ${p}`).join("\n")}`,
-          { problems },
-        );
-      }
-      const job = await db.transaction(async (tx) => {
-        // Serialises reprocesses of the layer, so two at once record one job.
-        const [locked] = await tx
-          .select({ uploadId: schema.layers.uploadId })
-          .from(schema.layers)
-          .where(eq(schema.layers.id, id))
-          .for("update");
-        if (!locked) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
-        if (!locked.uploadId) {
+    async reprocess(id, settings, actor) {
+      const job = await transact(db, async (tx) => {
+        // The lock also serialises reprocesses of the layer, so two at once record one job.
+        const { layer } = await lockForChange(tx, actor, id);
+        if (!isUploadedRaster(layer)) {
+          throw new RegistryError(
+            409,
+            "layer_not_raster",
+            "Only an uploaded raster layer can be reprocessed.",
+          );
+        }
+        const problems = rasterSettingsProblems(settings, layer.raster);
+        if (problems.length > 0) {
+          throw new ApiError(
+            400,
+            "invalid_settings",
+            `The settings do not fit this raster:\n${problems.map((p) => `- ${p}`).join("\n")}`,
+            { problems },
+          );
+        }
+        if (!layer.uploadId) {
           throw new RegistryError(
             409,
             "no_upload",
@@ -1108,10 +1132,10 @@ export function createLayerRegistry(
         }
         return options.jobs.record(tx, {
           type: "raster_build",
-          payload: { upload_id: locked.uploadId, layer_id: id, settings: jobSettings(settings) },
+          payload: { upload_id: layer.uploadId, layer_id: id, settings: jobSettings(settings) },
           layerId: id,
-          uploadId: locked.uploadId,
-          createdBy: userId,
+          uploadId: layer.uploadId,
+          createdBy: actor?.id ?? null,
         });
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.

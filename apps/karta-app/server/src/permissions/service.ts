@@ -2,7 +2,8 @@
  * Permissions (D-083, D-165): one read permission per team and layer, for the
  * whole layer or narrowed by a row rule (D-084), and optionally export and
  * write permissions beside it, which need the read one and use its rule
- * (D-099, D-125). Write is given only on layers that can be edited. Someone in
+ * (D-099, D-125). Write is given only on layers that can be edited. `manage`
+ * (D-169) goes beside a read of the whole layer only. Someone in
  * several teams has the union of what each allows (D-166); admins read, export
  * and edit everything, and need no team. A rule is accepted only while the
  * layer is a live, private vector layer with no build queued or running
@@ -10,13 +11,14 @@
  * to cached or a publish.
  */
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { EDIT_BLOCK_MESSAGES, structuralEditBlock } from "../data/editable.js";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { canExport } from "../exports/access.js";
@@ -24,6 +26,8 @@ import type { DbOrTx } from "../jobs/service.js";
 import { type PermissionJson, rowFilterText } from "../teams/service.js";
 import { layerAccess, teamsAccess } from "../tiles/access.js";
 import { liveAttributesFor, ruleFits } from "./fit.js";
+import { type ManagingTeam, managesLayer, managingTeams } from "./manage.js";
+import { managesLayerSql, managesWholeUploadSql } from "./managed.js";
 
 /** Why a row rule cannot be added to the layer now; null when it can. */
 export type RowRuleBlock = "not_live" | "public" | "build_active" | "not_vector";
@@ -49,6 +53,12 @@ export interface LayerUserAccess {
    * features (admins always), within that team's rule (D-166). Whether the layer can be edited now is the layer's `editBlock`.
    */
   write: boolean;
+  /** They manage the layer (D-169): one of their teams has `manage`, and their role allows it. */
+  manage: boolean;
+  /** They may make it public, or private again (D-170): through a team that manages it. */
+  makePublic: boolean;
+  /** Their own teams that have `manage` on the layer, whatever their role, by name. */
+  managedBy: { id: string; name: string }[];
 }
 
 export interface PermissionService {
@@ -56,8 +66,10 @@ export interface PermissionService {
   /**
    * Upserts the team's read permission; `rowFilter` is checked against the
    * layer. `exportAllowed` and `writeAllowed` add or remove the export
-   * (D-099) and write (D-125) permissions beside it; undefined leaves each
-   * as it is. Write on a layer that cannot be edited is 400 not_editable.
+   * (D-099) and write (D-125) permissions beside it, `manageAllowed` the
+   * manage one (D-169); undefined leaves each as it is. Write on a layer that
+   * cannot be edited is 400 not_editable. Manage needs the whole layer: with a
+   * row rule it is 409 manage_needs_whole_read, and a new rule takes it away.
    */
   put(
     layerId: string,
@@ -65,8 +77,9 @@ export interface PermissionService {
     rowFilter: unknown,
     exportAllowed?: boolean | undefined,
     writeAllowed?: boolean | undefined,
+    manageAllowed?: boolean | undefined,
   ): Promise<PermissionJson>;
-  /** Removes the team's read permission, and with it the export and write ones. */
+  /** Removes the team's read permission, and with it the export, write and manage ones. */
   remove(layerId: string, teamId: string): Promise<void>;
   /** The team, for the "View as" tile token (D-084); undefined if unknown. */
   team(id: string): Promise<{ id: string } | undefined>;
@@ -79,7 +92,7 @@ export interface PermissionService {
     user: AccessUser,
     layers: readonly CachedLayer[],
   ): Promise<Map<string, LayerReadAccess>>;
-  /** `readAccess` with whether the user may export (`canExport`) and edit each layer. */
+  /** `readAccess` with whether the user may export (`canExport`), edit and manage each layer. */
   access(user: AccessUser, layers: readonly CachedLayer[]): Promise<Map<string, LayerUserAccess>>;
   /**
    * The permissions of the user's teams on these layers, from the database,
@@ -90,6 +103,26 @@ export interface PermissionService {
     user: Pick<CurrentUser, "teams" | "isAdmin">,
     layers: readonly CachedLayer[],
   ): Promise<Pick<CatalogSnapshot, "permissionsByTeam">>;
+  /** Which of these layers someone who isn't an admin manages now (D-169), read at once. */
+  managedOf(user: Pick<CurrentUser, "id">, layerIds: readonly string[]): Promise<Set<string>>;
+  /** Every team that has `manage` on each layer, by name: for admins (D-169). */
+  managers(layerIds: readonly string[]): Promise<Map<string, { id: string; name: string }[]>>;
+  /** Which of these uploads the user may open: a publisher those of their teams (D-169). */
+  openUploads(
+    user: Pick<CurrentUser, "role" | "isAdmin" | "teams">,
+    uploadIds: readonly string[],
+  ): Promise<Set<string>>;
+  /**
+   * Of these layers, those whose original file the user may download (D-101):
+   * it was uploaded, and they manage every layer made from it. Whether the file
+   * is still stored is only known when it is asked for.
+   */
+  downloadableOriginals(
+    user: Pick<CurrentUser, "id" | "isAdmin">,
+    layerIds: readonly string[],
+  ): Promise<Set<string>>;
+  /** The public maps that read the layer whole for everyone, whatever its row rules (D-170). */
+  publicMapsOpening(layerId: string): Promise<{ id: string; slug: string; title: string }[]>;
 }
 
 const EMPTY: Pick<CatalogSnapshot, "permissionsByTeam"> = { permissionsByTeam: new Map() };
@@ -132,6 +165,13 @@ async function rowRuleBlock(
   return build ? "build_active" : null;
 }
 
+/** On a `manage` row: the same team reads the whole layer (D-169). Without that it means nothing. */
+const wholeRead = sql`exists (
+  select 1 from ${schema.permissions} r
+  where r.team_id = ${schema.permissions.teamId} and r.layer_id = ${schema.permissions.layerId}
+    and r.action = 'read' and r.row_filter is null
+)`;
+
 const permissionColumns = {
   id: schema.permissions.id,
   teamId: schema.permissions.teamId,
@@ -159,10 +199,11 @@ export function createPermissionService(
       .innerJoin(schema.layers, eq(schema.layers.id, schema.permissions.layerId))
       .where(where)
       .orderBy(asc(schema.teams.name), asc(schema.teams.id));
-    const marked = (action: "export" | "write") =>
+    const marked = (action: "export" | "write" | "manage") =>
       new Set(rows.filter((r) => r.action === action).map((r) => `${r.teamId}/${r.layerId}`));
     const exported = marked("export");
     const written = marked("write");
+    const managed = marked("manage");
     const reads = rows.filter((r) => r.action === "read");
     const live = await liveAttributesFor(tx, reads);
     return reads.map((r) => ({
@@ -170,6 +211,7 @@ export function createPermissionService(
       rowFilter: (r.rowFilter ?? null) as RowRule | null,
       export: exported.has(`${r.teamId}/${r.layerId}`),
       write: written.has(`${r.teamId}/${r.layerId}`),
+      manage: managed.has(`${r.teamId}/${r.layerId}`),
       rowFilterText: rowFilterText(r.rowFilter),
       ruleFits: ruleFits(r.rowFilter, live.get(r.layerId)),
     }));
@@ -246,7 +288,14 @@ export function createPermissionService(
     const result = new Map<string, LayerUserAccess>();
     if (user.isAdmin) {
       for (const l of layers) {
-        result.set(l.id, { read: "whole", export: canExport(user, l, EMPTY).ok, write: true });
+        result.set(l.id, {
+          read: "whole",
+          export: canExport(user, l, EMPTY).ok,
+          write: true,
+          manage: true,
+          makePublic: true,
+          managedBy: [],
+        });
       }
       return result;
     }
@@ -255,6 +304,23 @@ export function createPermissionService(
       permissionsByTeam: await teamPermissions(user, layers),
     };
     const teamIds = user.teams.map((t) => t.id);
+    const known = teamIds.filter((id) => UUID.test(id));
+    // By name, as managedBy lists them.
+    const teams = new Map<string, ManagingTeam>(
+      known.length > 0
+        ? (
+            await db
+              .select({
+                id: schema.teams.id,
+                name: schema.teams.name,
+                canMakePublic: schema.teams.canMakePublic,
+              })
+              .from(schema.teams)
+              .where(inArray(schema.teams.id, known))
+              .orderBy(sql`lower(${schema.teams.name})`, asc(schema.teams.id))
+          ).map((t) => [t.id, t])
+        : [],
+    );
     // The token the session would exchange for (D-044); its expiry is not read.
     const caller = {
       kind: "token" as const,
@@ -264,11 +330,17 @@ export function createPermissionService(
     for (const layer of layers) {
       const read = layerAccess(caller, layer, undefined, catalog);
       if (!read.read) continue;
+      const managing = new Set(managingTeams(teamIds, layer, catalog));
+      const managedBy = [...teams.values()].filter((t) => managing.has(t.id));
+      const manage = managesLayer(user, layer, catalog);
       result.set(layer.id, {
         read: read.rowFilter === null ? "whole" : "rows",
         export: canExport(user, layer, catalog).ok,
         // Both are needed: the role that edits, and a team with write (D-165).
         write: can(user, "edit_features") && teamsAccess(teamIds, layer, catalog, "write").read,
+        manage,
+        makePublic: manage && managedBy.some((t) => t.canMakePublic),
+        managedBy: managedBy.map(({ id, name }) => ({ id, name })),
       });
     }
     return result;
@@ -287,8 +359,8 @@ export function createPermissionService(
       };
     },
 
-    async put(layerId, teamId, rowFilter, exportAllowed, writeAllowed) {
-      const id = await db.transaction(async (tx) => {
+    async put(layerId, teamId, rowFilter, exportAllowed, writeAllowed, manageAllowed) {
+      const id = await transact(db, async (tx) => {
         // Locked first: a switch to cached, a publish or a change to public
         // waits for this, or this sees its result (D-086).
         const layer = await lockedLayer(tx, layerId);
@@ -307,6 +379,13 @@ export function createPermissionService(
             });
           }
           rule = check.rule;
+        }
+        if (manageAllowed === true && rule !== null) {
+          throw new ApiError(
+            409,
+            "manage_needs_whole_read",
+            "A team that manages a layer reads all of it: it can't have a row rule on it.",
+          );
         }
         const [had] = await tx
           .select({ id: schema.permissions.id })
@@ -338,7 +417,10 @@ export function createPermissionService(
           if (block) throw new ApiError(400, "not_editable", EDIT_BLOCK_MESSAGES.not_upload);
         }
         // No rule of their own: the read rule applies to exports and edits (D-099, D-125).
-        const besideRead = async (action: "export" | "write", allowed: boolean | undefined) => {
+        const besideRead = async (
+          action: "export" | "write" | "manage",
+          allowed: boolean | undefined,
+        ) => {
           if (allowed === true) {
             await tx
               .insert(schema.permissions)
@@ -359,6 +441,8 @@ export function createPermissionService(
         // A new read never revives an export or write left from an earlier one (D-168).
         await besideRead("export", exportAllowed ?? (had ? undefined : false));
         await besideRead("write", writeAllowed ?? (had ? undefined : false));
+        // Manage goes with a row rule too (D-169).
+        await besideRead("manage", rule ? false : (manageAllowed ?? (had ? undefined : false)));
         // From now on the team's own permission decides on its shared maps too, also
         // once it is gone: the layer leaves what the shares grant (D-168).
         const maps = await tx
@@ -388,13 +472,13 @@ export function createPermissionService(
     },
 
     async remove(layerId, teamId) {
-      await db.transaction(async (tx) => {
+      await transact(db, async (tx) => {
         await lockedLayer(tx, layerId);
         if (!UUID.test(teamId)) throw teamNotFound(teamId);
         const removed = await tx
           .delete(schema.permissions)
           .where(
-            // Export and write need read: all go (D-099, D-125).
+            // Export, write and manage need read: all go (D-099, D-125, D-169).
             and(eq(schema.permissions.layerId, layerId), eq(schema.permissions.teamId, teamId)),
           )
           .returning({ id: schema.permissions.id });
@@ -413,6 +497,92 @@ export function createPermissionService(
 
     async teamPermissions(user, layers) {
       return { permissionsByTeam: await teamPermissions(user, layers) };
+    },
+
+    async managedOf(user, layerIds) {
+      if (layerIds.length === 0 || !UUID.test(user.id)) return new Set();
+      const l = schema.layers;
+      const rows = await db
+        .select({ id: l.id })
+        .from(l)
+        .where(and(inArray(l.id, [...layerIds]), managesLayerSql(sql`${l}.id`, user.id)));
+      return new Set(rows.map((r) => r.id));
+    },
+
+    async managers(layerIds) {
+      const result = new Map<string, { id: string; name: string }[]>();
+      if (layerIds.length === 0) return result;
+      const rows = await db
+        .select({
+          layerId: schema.permissions.layerId,
+          id: schema.teams.id,
+          name: schema.teams.name,
+        })
+        .from(schema.permissions)
+        .innerJoin(schema.teams, eq(schema.teams.id, schema.permissions.teamId))
+        .where(
+          and(
+            inArray(schema.permissions.layerId, [...layerIds]),
+            eq(schema.permissions.action, "manage"),
+            wholeRead,
+          ),
+        )
+        .orderBy(sql`lower(${schema.teams.name})`, asc(schema.teams.id));
+      for (const { layerId, ...team } of rows) {
+        const teams = result.get(layerId) ?? [];
+        teams.push(team);
+        result.set(layerId, teams);
+      }
+      return result;
+    },
+
+    async openUploads(user, uploadIds) {
+      if (user.isAdmin) return new Set(uploadIds);
+      const teamIds = user.teams.map((t) => t.id).filter((id) => UUID.test(id));
+      if (!can(user, "manage_layers") || teamIds.length === 0 || uploadIds.length === 0) {
+        return new Set();
+      }
+      const rows = await db
+        .select({ id: schema.uploads.id })
+        .from(schema.uploads)
+        .where(
+          and(inArray(schema.uploads.id, [...uploadIds]), inArray(schema.uploads.teamId, teamIds)),
+        );
+      return new Set(rows.map((r) => r.id));
+    },
+
+    async downloadableOriginals(user, layerIds) {
+      if (layerIds.length === 0) return new Set();
+      const l = schema.layers;
+      const rows = await db
+        .select({ id: l.id })
+        .from(l)
+        .innerJoin(schema.uploads, eq(schema.uploads.id, l.uploadId))
+        .where(
+          and(
+            inArray(l.id, [...layerIds]),
+            eq(l.sourceType, "upload"),
+            notInArray(schema.uploads.status, ["pending", "aborted"]),
+            user.isAdmin ? undefined : managesWholeUploadSql(sql`${l}.upload_id`, user.id),
+          ),
+        );
+      return new Set(rows.map((r) => r.id));
+    },
+
+    async publicMapsOpening(layerId) {
+      if (!UUID.test(layerId)) return [];
+      return db
+        .select({ id: schema.maps.id, slug: schema.maps.slug, title: schema.maps.title })
+        .from(schema.maps)
+        .innerJoin(schema.mapLayers, eq(schema.mapLayers.mapId, schema.maps.id))
+        .where(
+          and(
+            eq(schema.mapLayers.layerId, layerId),
+            eq(schema.maps.visibility, "public"),
+            sql`${layerId}::uuid = any(${schema.maps.openedLayerIds})`,
+          ),
+        )
+        .orderBy(asc(schema.maps.title), asc(schema.maps.id));
     },
 
     access,

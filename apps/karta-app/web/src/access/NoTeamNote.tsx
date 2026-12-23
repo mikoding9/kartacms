@@ -8,7 +8,10 @@ export function NoTeamNote() {
   if (can(user, "administer") || user.teams.length > 0) return null;
   return (
     <div className="mb-4">
-      <Alert tone="info">You're not in a team yet, so you see public layers only.</Alert>
+      <Alert tone="info">
+        You're not in a team yet, so you see public layers only.
+        {can(user, "manage_layers") && " Once an admin adds you to one, you can upload files."}
+      </Alert>
     </div>
   );
 }

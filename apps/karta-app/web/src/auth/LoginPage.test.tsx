@@ -208,7 +208,7 @@ describe("LoginPage, single sign-on (D-137)", () => {
 
   it.each([
     ["signup_disabled", /no Karta account yet/],
-    ["account_not_linked", /did not confirm your email/],
+    ["account_not_linked", /could not be matched to your account/],
     ["unable_to_create_session", /disabled, or your groups give it no role/],
     ["something_else", /Single sign-on failed/],
   ])("explains a refused sign-in (%s)", async (code, message) => {

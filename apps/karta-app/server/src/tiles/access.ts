@@ -40,8 +40,8 @@ function withinLimit(caller: TileCaller, layerId: string): boolean {
   return layers === undefined || layers.includes(layerId);
 }
 
-/** What a person may do with a layer through their teams (D-083, D-099, D-125). */
-export type AccessAction = "read" | "export" | "write";
+/** What a person may do with a layer through their teams (D-083, D-099, D-125, D-169). */
+export type AccessAction = "read" | "export" | "write" | "manage";
 
 /**
  * A team's permission as access. A row rule holds in live mode only (D-043):
@@ -92,8 +92,9 @@ export function unionAccess(accesses: readonly LayerAccess[]): LayerAccess {
  * What these teams together allow on the layer (D-166): for `export` and
  * `write`, only through the teams that grant them, each with its own rule, so
  * someone may read rows they cannot export or edit. `write` also needs the
- * ability `edit_features`, which the caller of this checks (D-165). In the
- * answer, `read` says whether the action is allowed, `rowFilter` on which rows.
+ * ability `edit_features`, and `manage` the ability `manage_layers`, which the
+ * caller of this checks (D-165). A team manages only what it reads whole
+ * (D-169), so with a row rule its `manage` gives nothing. In the answer, `read` says whether the action is allowed, `rowFilter` on which rows.
  */
 export function teamsAccess(
   teamIds: Iterable<string>,
@@ -106,6 +107,7 @@ export function teamsAccess(
     if (action !== "read") {
       const permission = catalog.permissionsByTeam.get(teamId)?.get(layer.id);
       if (permission?.[action] !== true) continue;
+      if (action === "manage" && permission.rowFilter !== null) continue;
     }
     accesses.push(teamAccess(teamId, layer, catalog));
   }
@@ -150,13 +152,24 @@ function throughTeams(
 }
 
 /**
+ * Whether the map reads the layer whole for everyone: it is public, holds the
+ * layer, and was made public or saved by someone who may open it (D-170).
+ */
+function opensLayer(map: CachedMap | undefined, layerId: string): boolean {
+  return (
+    map?.visibility === "public" && map.openedLayerIds.has(layerId) && mapHasLayer(map, layerId)
+  );
+}
+
+/**
  * Read check for the tile path, from the caller and cached catalog data
  * alone: no database round trip (D-044). `via` is the map named by `?map=`
  * (D-071).
  *
  * 1. A public layer: anyone, whole.
- * 2. Through `via`, when the layer is in it: whole if the map is public, or
- *    the token or map key names it (within a token's layer limit).
+ * 2. Through `via`, when the layer is in it: whole if the map is public and
+ *    opens the layer (D-170), or the token or map key names it (within a
+ *    token's layer limit). A layer it doesn't open reads as if by no map.
  * 3. A token that names no map: an admin's reads every layer whole, within
  *    its limit; any other reads the union of what its teams allow (D-166),
  *    within its limit, each team through `via` when shared with it (D-133).
@@ -176,9 +189,15 @@ export function layerAccess(
 ): LayerAccess {
   if (layer.visibility === "public") return WHOLE;
   const ownMap = callerMapId(caller);
-  if (via && mapHasLayer(via, layer.id)) {
-    if (via.visibility === "public") return WHOLE;
-    if (ownMap !== undefined && ownMap === via.id && withinLimit(caller, layer.id)) return WHOLE;
+  if (opensLayer(via, layer.id)) return WHOLE;
+  if (
+    via &&
+    mapHasLayer(via, layer.id) &&
+    ownMap !== undefined &&
+    ownMap === via.id &&
+    withinLimit(caller, layer.id)
+  ) {
+    return WHOLE;
   }
   if (caller.kind === "token" && caller.claims.map === undefined) {
     if (!withinLimit(caller, layer.id)) return NONE;
@@ -252,11 +271,27 @@ export function mapFromQuery(
 
 /**
  * Whether a response about this layer is the same for everyone: the layer is
- * public, or it is read through a public map that holds it (D-071).
+ * public, or it is read through a public map that opens it (D-071, D-170).
  */
 export function isPublicRead(layer: CachedLayer, via?: CachedMap): boolean {
-  if (layer.visibility === "public") return true;
-  return via?.visibility === "public" && mapHasLayer(via, layer.id);
+  return layer.visibility === "public" || opensLayer(via, layer.id);
+}
+
+/**
+ * Whether the map's style is the same for everyone who may read it: a public
+ * map, unless a layer on it reads by the caller's own rights (D-170).
+ */
+export function isPublicMapRead(
+  map: CachedMap,
+  layersById: ReadonlyMap<string, CachedLayer>,
+): boolean {
+  return (
+    map.visibility === "public" &&
+    map.layers.every(({ layerId }) => {
+      const layer = layersById.get(layerId);
+      return layer === undefined || isPublicRead(layer, map);
+    })
+  );
 }
 
 /**

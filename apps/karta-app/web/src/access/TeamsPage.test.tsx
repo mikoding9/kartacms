@@ -14,6 +14,7 @@ const FIELD: TeamJson = {
   id: "t-field",
   name: "Field",
   description: "Crews in the north",
+  canMakePublic: false,
   memberCount: 1,
   layerCount: 1,
   mapCount: 1,
@@ -42,6 +43,7 @@ const PERMISSION: PermissionJson = {
   layerSlug: "roads",
   layerTitle: "Roads",
   action: "read",
+  manage: false,
   export: true,
   write: false,
   rowFilter: { attr: "status", op: "eq", value: "open" },
@@ -108,8 +110,28 @@ describe("TeamsPage (D-165)", () => {
     expect(calls.find((call) => call.method === "POST")?.body).toEqual({
       name: "Planning",
       description: null,
+      canMakePublic: false,
     });
     expect(current()).toBe("/access/teams/t-new");
+  });
+
+  it("lets a team make layers and maps public (D-170)", async () => {
+    const { calls } = renderPage("/access/teams", <TeamsPage />, {
+      "PATCH /api/teams/t-field": { body: { team: { ...FIELD, canMakePublic: true } } },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Field" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit “Field”" });
+    const box = within(dialog).getByRole("checkbox", { name: "Can make public" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/to everyone on the web/);
+    await userEvent.click(box);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(calls.find((call) => call.method === "PATCH")?.body).toMatchObject({
+        name: "Field",
+        canMakePublic: true,
+      }),
+    );
   });
 
   it("puts a taken name on the field", async () => {
@@ -156,8 +178,9 @@ describe("TeamPage (D-165)", () => {
     expect(within(vera).getByText("Viewer")).toBeInTheDocument();
     const roads = await screen.findByRole("row", { name: "Roads" });
     expect(roads).toHaveTextContent("Rows where status is open");
-    expect(within(roads).getByRole("cell", { name: "Yes" })).toBeInTheDocument();
-    expect(within(roads).getByRole("cell", { name: "No" })).toBeInTheDocument();
+    const cells = within(roads).getAllByRole("cell");
+    // Exports, Edits, Manages.
+    expect(cells.slice(2).map((cell) => cell.textContent)).toEqual(["Yes", "No", "No"]);
     expect(within(roads).getByRole("link")).toHaveAttribute("href", "/layers/l1/permissions");
     const maps = screen.getByRole("list", { name: "Shared maps" });
     expect(within(maps).getByRole("link", { name: "City parks" })).toHaveAttribute(

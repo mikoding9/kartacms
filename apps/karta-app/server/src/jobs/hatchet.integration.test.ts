@@ -48,7 +48,7 @@ describe.skipIf(!enabled)("Hatchet job queue (integration, KARTA_TEST_HATCHET)",
     // The dev worker reads the dev database, not this test database, so it
     // never claims this job: it is still queued and can be cancelled. The
     // cancel goes through Hatchet's REST API, best effort, so check the log.
-    const cancelled = await jobs.cancel(job.id);
+    const cancelled = await jobs.cancel(job.id, "system");
     expect(cancelled.status).toBe("cancelled");
     expect(logged).toEqual([]);
   });

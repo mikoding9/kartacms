@@ -5,7 +5,7 @@ import { Route } from "wouter";
 import polygonStyle from "../../../../../packages/schemas/styles/polygon.json";
 import type { Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
-import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { makeLayer, renderAt, type StubRoutes, stubFetch, UNMANAGED } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { defaultModel, EDITOR_KEY, modelToSpec } from "./model.ts";
 
@@ -107,7 +107,7 @@ afterEach(() => {
 
 function renderStyles(path: string, routes: StubRoutes = {}) {
   const stub = stubFetch({
-    [`GET ${LAYER}`]: { body: { layer } },
+    [`GET ${LAYER}`]: { body: { layer: user.canAdminister ? layer : { ...layer, ...UNMANAGED } } },
     [`GET ${STYLES}`]: { body: { styles: [STARTING, EXPRESSION, VISUAL] } },
     ...routes,
   });

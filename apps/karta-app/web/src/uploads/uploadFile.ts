@@ -10,6 +10,7 @@ import type {
   CompletedPart,
   CompleteUploadInput,
   CompleteUploadResponse,
+  CreateUploadInput,
   CreateUploadResponse,
   UploadPartUrls,
   UploadSettings,
@@ -33,6 +34,8 @@ export interface UploadFileOptions {
   partRetries?: number;
   /** What a .zip holds; the server tells other files apart by extension (M12). */
   kind?: "vector" | "raster";
+  /** The team the upload and its layers belong to; only admins may leave it out (D-169). */
+  teamId?: string;
   /** Replace this layer's data instead of adding layers (re-ingest, D-116). */
   replaceLayerId?: string;
   /** With `replaceLayerId`, vector only: the table in the file to load. */
@@ -202,7 +205,12 @@ export async function uploadFile(
 
   const created = await api<CreateUploadResponse>("/api/uploads", {
     method: "POST",
-    body: { filename: file.name, size: file.size, contentType: contentTypeFor(file) },
+    body: {
+      filename: file.name,
+      size: file.size,
+      contentType: contentTypeFor(file),
+      ...(options.teamId ? { teamId: options.teamId } : {}),
+    } satisfies CreateUploadInput,
   });
   const base = `/api/uploads/${encodeURIComponent(created.upload.id)}`;
   report({ loaded: 0, total: file.size });

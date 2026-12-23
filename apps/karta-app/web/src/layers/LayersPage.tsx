@@ -8,7 +8,7 @@ import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
-import { BulkAction, runBulk } from "../ui/bulk.tsx";
+import { BulkAction, type BulkFailure, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
   Button,
@@ -19,10 +19,12 @@ import {
   type TableFilter,
   useTableView,
 } from "../ui/index.tsx";
+import { layerMessage } from "./messages.ts";
 import { isRemote, protocolLabel } from "./remote.ts";
 import {
   formatDate,
   formatGeometry,
+  isDeletable,
   MODE_LABEL,
   ModeBadge,
   RemoteBadges,
@@ -124,85 +126,112 @@ const FILTERS: TableFilter<Layer>[] = [
   },
 ];
 
+/** The first failure in the panel's words, e.g. someone else's map uses the layer. */
+const explainRefusal = (failures: BulkFailure<Layer>[]) => layerMessage(failures[0]?.error);
+
 const LAYER_NOUN = ["layer", "layers"] as const;
 const layerCount = (count: number) => (count === 1 ? "1 layer" : `${count} layers`);
 
 /**
- * The layers bulk bar (D-145), for admins: visibility and delete, one PATCH or
- * DELETE per layer. A layer with row rules refuses to go public (D-055); that
+ * The layers bulk bar (D-145): visibility and delete, one PATCH or DELETE per
+ * layer, each for the ticked layers the user may do it to (D-169, D-170); an
+ * action they can do to none of them isn't shown. A layer with row rules refuses to go public (D-055); that
  * failure is counted and shown, and its rules stay.
  */
 function LayersBulkActions({ selected, clear }: { selected: Layer[]; clear: () => void }) {
+  const canAdminister = can(useCurrentUser(), "administer");
   const { mutate } = useSWRConfig();
   const refresh = () => mutate((key) => typeof key === "string" && key.startsWith("/api/layers"));
   const setVisibility = (visibility: Layer["visibility"]) => (layer: Layer) =>
     api(`/api/layers/${layer.id}`, { method: "PATCH", body: { visibility } });
-  const toPublic = selected.filter((layer) => layer.visibility !== "public");
-  const toPrivate = selected.filter((layer) => layer.visibility !== "private");
+  const switchable = selected.filter((layer) => layer.canMakePublic);
+  const deletable = selected.filter((layer) => isDeletable(layer, canAdminister));
+  const toPublic = switchable.filter((layer) => layer.visibility !== "public");
+  const toPrivate = switchable.filter((layer) => layer.visibility !== "private");
+  const left = selected.length - deletable.length;
+  if (switchable.length === 0 && deletable.length === 0) {
+    return <span className="text-sm text-neutral-600">You can't change these layers.</span>;
+  }
   return (
     <>
-      <BulkAction
-        label="Make public"
-        disabled={toPublic.length === 0}
-        confirm={{
-          title: `Make ${layerCount(toPublic.length)} public?`,
-          body: "Anyone can then read them without signing in, through /ogc and /pub. A layer with row rules is left private.",
-          confirmLabel: "Make public",
-        }}
-        run={() =>
-          runBulk(
-            toPublic,
-            setVisibility("public"),
-            { past: "Made public", verb: "make public", noun: LAYER_NOUN },
-            refresh,
-          )
-        }
-        onDone={clear}
-      />
-      <BulkAction
-        label="Make private"
-        disabled={toPrivate.length === 0}
-        run={() =>
-          runBulk(
-            toPrivate,
-            setVisibility("private"),
-            { past: "Made private", verb: "make private", noun: LAYER_NOUN },
-            refresh,
-          )
-        }
-        onDone={clear}
-      />
-      <BulkAction
-        label="Delete"
-        tone="danger"
-        confirm={{
-          title: `Delete ${layerCount(selected.length)}?`,
-          body: (
-            <>
-              <p>
-                Their styles, caches and builds go too, and maps that use them lose them. This
-                cannot be undone.
-              </p>
-              {selected.some((layer) => layer.sourceType === "upload") && (
-                <p className="mt-3">
-                  Data loaded from uploaded files goes too, but the files themselves are kept in
-                  Files › Uploads.
+      {switchable.length > 0 && (
+        <>
+          <BulkAction
+            label="Make public"
+            disabled={toPublic.length === 0}
+            confirm={{
+              title: `Make ${layerCount(toPublic.length)} public?`,
+              body: "Anyone can then read them without signing in, through /ogc and /pub. A layer with row rules is left private.",
+              confirmLabel: "Make public",
+            }}
+            run={() =>
+              runBulk(
+                toPublic,
+                setVisibility("public"),
+                { past: "Made public", verb: "make public", noun: LAYER_NOUN },
+                refresh,
+                explainRefusal,
+              )
+            }
+            onDone={clear}
+          />
+          <BulkAction
+            label="Make private"
+            disabled={toPrivate.length === 0}
+            run={() =>
+              runBulk(
+                toPrivate,
+                setVisibility("private"),
+                { past: "Made private", verb: "make private", noun: LAYER_NOUN },
+                refresh,
+                explainRefusal,
+              )
+            }
+            onDone={clear}
+          />
+        </>
+      )}
+      {deletable.length > 0 && (
+        <BulkAction
+          label="Delete"
+          tone="danger"
+          confirm={{
+            title: `Delete ${layerCount(deletable.length)}?`,
+            body: (
+              <>
+                <p>
+                  Their styles, caches and builds go too, and maps that use them lose them. This
+                  cannot be undone.
                 </p>
-              )}
-            </>
-          ),
-          confirmLabel: "Delete layers",
-        }}
-        run={() =>
-          runBulk(
-            selected,
-            (layer) => api<void>(`/api/layers/${layer.id}`, { method: "DELETE" }),
-            { past: "Deleted", verb: "delete", noun: LAYER_NOUN },
-            refresh,
-          )
-        }
-        onDone={clear}
-      />
+                {left > 0 && (
+                  <p className="mt-3">
+                    The other {left} selected {left === 1 ? "is" : "are"} left as{" "}
+                    {left === 1 ? "it is" : "they are"}: you can't delete{" "}
+                    {left === 1 ? "it" : "them"}.
+                  </p>
+                )}
+                {deletable.some((layer) => layer.sourceType === "upload") && (
+                  <p className="mt-3">
+                    Data loaded from uploaded files goes too, but the files themselves are kept in
+                    Files › Uploads.
+                  </p>
+                )}
+              </>
+            ),
+            confirmLabel: "Delete layers",
+          }}
+          run={() =>
+            runBulk(
+              deletable,
+              (layer) => api<void>(`/api/layers/${layer.id}`, { method: "DELETE" }),
+              { past: "Deleted", verb: "delete", noun: LAYER_NOUN },
+              refresh,
+              explainRefusal,
+            )
+          }
+          onDone={clear}
+        />
+      )}
     </>
   );
 }
@@ -212,7 +241,9 @@ function LayersBulkActions({ selected, clear }: { selected: Layer[]; clear: () =
  * sorted and paged on the server (D-143).
  */
 export function LayersPage() {
-  const canAdminister = can(useCurrentUser(), "administer");
+  const user = useCurrentUser();
+  const canAdminister = can(user, "administer");
+  const canAdd = can(user, "manage_layers");
   const [, navigate] = useLocation();
   const table = useTableView({ sort: "title", filters: ["kind", "source", "mode", "visibility"] });
   const { data, error } = useSWR<{ layers: Layer[]; total?: number }, ApiError>(
@@ -220,7 +251,7 @@ export function LayersPage() {
     { keepPreviousData: true },
   );
 
-  const addButton = canAdminister ? (
+  const addButton = canAdd ? (
     <Button variant="primary" onClick={() => navigate("/layers/new")}>
       <LuPlus className="size-4" aria-hidden />
       Add layer
@@ -249,7 +280,8 @@ export function LayersPage() {
           getRowId={(layer) => layer.id}
           rowLabel={(layer) => layer.title}
           filters={FILTERS}
-          selectable={canAdminister}
+          // Publishers get the tick boxes once a layer on the page is theirs to change.
+          selectable={canAdminister || (data?.layers ?? []).some((layer) => layer.canManage)}
           bulkActions={(selected, clear) => <LayersBulkActions selected={selected} clear={clear} />}
           searchPlaceholder="Search title, table or keyword"
           skeletonColumns={5}
@@ -257,7 +289,9 @@ export function LayersPage() {
             <EmptyState title="No layers yet" action={addButton}>
               {canAdminister
                 ? "Add a layer from a PostGIS table or an uploaded file to publish it as tiles and features."
-                : "There are no layers you can read yet. Ask an admin."}
+                : canAdd
+                  ? "Upload a file to make your first layer."
+                  : "There are no layers you can read yet. Ask an admin."}
             </EmptyState>
           }
         />

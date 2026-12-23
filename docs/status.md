@@ -14,7 +14,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The admin panel shows the layer over OpenFreeMap Liberty. The storage libraries (s3mini, obstore) were checked against RustFS.
 
 **Milestone 2: uploads and the worker** (D-058 to D-061)
-- Admins upload GeoPackage, GeoJSON, FlatGeobuf or zipped Shapefile straight to storage, single or multipart (CSV, KML and KMZ since Milestone 17).
+- Admins (publishers too since Milestone 28b) upload GeoPackage, GeoJSON, FlatGeobuf or zipped Shapefile straight to storage, single or multipart (CSV, KML and KMZ since Milestone 17).
 - The worker loads the file into `karta_data` and registers a private live layer. Deleting the layer drops its table.
 - Jobs are recorded by kartaCMS and run on Hatchet. Jobs and Files › Uploads show them, with retry and cancel.
 
@@ -54,7 +54,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 
 **Milestone 11: exports** (D-097 to D-101)
 - Export a layer to GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf or KML, in a chosen coordinate system, narrowed by area, rows and attributes.
-- A new `export` permission; files are made by the worker and fetched through signed URLs. Admins can download the original upload.
+- A new `export` permission; files are made by the worker and fetched through signed URLs. Admins can download the original upload, and since Milestone 28b publishers their team's.
 
 **Milestone 12: raster layers** (D-102 to D-107)
 - Upload GeoTIFF, JPEG 2000, Erdas Imagine or ASCII grid rasters. The worker builds a Web Mercator COG and raster PMTiles.
@@ -87,7 +87,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Controls on Base UI (D-140): selects (searchable past 15 options), checkboxes, radios, switches, sliders, number fields with steppers, toggles, tooltips on icon buttons, confirmation dialogs and toasts, in the admin panel and the public catalogue. The map viewer keeps native controls.
 
 **Milestone 16: replace a layer's data** (D-116 to D-118)
-- Admins replace an uploaded vector or raster layer's data with a new file; the layer keeps its styles, permissions, maps and URLs. Layer detail shows the files its data came from.
+- Admins, and since Milestone 28b whoever manages the layer, replace an uploaded vector or raster layer's data with a new file; the layer keeps its styles, permissions, maps and URLs. Layer detail shows the files its data came from.
 - A vector replace loads beside the old table and swaps in one transaction. A different geometry family is refused; row rules, the feature-id column or time attribute that no longer fit are refused unless the admin allows removing them (fail closed). Style columns that are gone are reported.
 - A published layer is rebuilt automatically; the old table is dropped by cleanup after the grace period.
 
@@ -127,7 +127,7 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - An integration test signs in through a stand-in provider: linking, refusals, accounts just in time and role mapping.
 
 **Milestone 22c: viewer search, measure and PNG** (D-134 to D-136)
-- An admin marks a layer's text attributes searchable (Features settings). The shared map viewer's search box finds features of a map's searchable layers, through the map and under the reader's access, row rules included, and opens the found feature's popup.
+- Whoever manages a layer marks its text attributes searchable (Features settings). The shared map viewer's search box finds features of a map's searchable layers, through the map and under the reader's access, row rules included, and opens the found feature's popup.
 - With `KARTA_GEOCODER_URL` set (Nominatim, Photon or Pelias, answering GeoJSON), the same box finds places. karta-app calls the geocoder itself, through its outbound guard. Unset, the default, there is no place search.
 - The viewer measures distances and areas, and saves the view as a PNG with the title and attribution; both in the browser.
 - Search matches a substring in each searchable column with no index: on a large table the operator may add one (Karta never alters user tables). The search and place limits are per process, like the sign-in limits.
@@ -147,15 +147,15 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 **Milestone 20: feature editing** (D-125 to D-129)
 - People with the `write` permission (admins always; a role per layer, limited by its row rule; since Milestone 28a an Editor or Publisher in a team that has it) edit the features of upload layers on the Data tab: attributes in a form, add and delete, and draw or reshape points, lines and polygons on the map.
 - Each change is one checked SQL statement: the etag in `If-Match` refuses a stale edit, the row rule refuses new values outside it, and geometries must match the layer's type and be valid.
-- A saved edit bumps the layer revision; a cached layer's old tiles become unreachable, and a published layer is rebuilt. Every edit is logged, and admins see the Edit history on Layer detail.
+- A saved edit bumps the layer revision; a cached layer's old tiles become unreachable, and a published layer is rebuilt. Every edit is logged, and whoever manages the layer (admins only before Milestone 28b) sees the Edit history on Layer detail.
 
 **Milestone 24: cleanup fixes** (D-155 to D-157)
 - Jobs whose Hatchet run is lost fail with a message to retry them, and uploads left unfinished for a day are aborted, both by karta-app every 10 minutes.
-- Admins delete uploaded files no layer uses, on Files › Uploads or together with the layer.
+- Admins (publishers too since Milestone 28b, their teams' files) delete uploaded files no layer uses, on Files › Uploads or together with the layer.
 - The worker's cleanup removes the files of deleted icons, sprite sets and fonts, and replaced sprite sheets.
 
 **Milestone 25: field settings and popups** (D-158, D-159)
-- An admin gives a layer's fields a label, a description, an order and a format, shows text as a link or an image, chooses what popups show and which field heads them, with a live preview, on Layer detail › Overview.
+- Whoever manages a layer gives its fields a label, a description, an order and a format, shows text as a link or an image, chooses what popups show and which field heads them, with a live preview, on Layer detail › Overview.
 - Popups in the shared viewer and the panel use them, for clicks and search hits alike, in the reader's language and time zone. So do the Data tab, the feature panel and form, the attribute pickers, the catalogue's layer page and the OGC queryables.
 - It changes presentation only: a field hidden from popups is still in tiles, the API and exports.
 
@@ -176,7 +176,14 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Single sign-on can set the role (`KARTA_OIDC_ROLE_MAP`) and the teams (`KARTA_OIDC_TEAM_MAP`).
 - A 0.3.0 database is carried over: every role that was not an admin role becomes a team with the same permissions, map shares and people.
 - An admin's share of a map grants named layers, so a team that loses its permission on a layer loses it on the shared map too, until an admin shares it again.
-- Publisher can be chosen but acts as an Editor until Milestone 28b, which lets publishers upload and manage layers.
+
+**Milestone 28b: publishing** (D-169 to D-171)
+- Publishers upload into one of their teams, without an admin. The team reads, exports and edits the new layers, and its publishers manage them: details, fields, styles, thumbnail, data, serving mode, builds, files and edit history. Admins can give "Can manage" on any other layer, registered tables included.
+- They delete layers made from an upload, unless someone else's map uses them, and their teams' unused files. They see, cancel and retry their own jobs and those of layers they manage.
+- With a team's "Can make public" switch, off by default, its publishers make the layers it manages public, or private again, and their own maps of such layers.
+- Only an admin removes a row rule, gives a team access to a layer, shares a map so that it opens layers, or makes a map key.
+- The panel shows each person what they can do: Add layer is only the upload for publishers, and a layer names the teams that manage it.
+- What every `/api` route needs is in one table, checked before the route runs and again when the layer is locked. A test calls every route as each kind of user.
 
 ## Known limitations and open items
 
@@ -187,7 +194,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
 - Only upload layers can be edited; a registered PostGIS table stays read-only, even when its owner would grant Karta write. Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. The edit log is never pruned. [D-125, D-126, D-128]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
-- A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. [D-116, D-117]
+- A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule: it is refused in the job, not at once. [D-116, D-117, D-169]
 - CSV uploads must be UTF-8; there is no encoding option. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]
 - KML uploads keep only each placemark's name and description: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
 - In PMTiles builds only non-negative integer keys become feature ids, and ids above 2^53 lose precision. [`worker/tasks/vector_tile_build.py:28, 192`]
@@ -219,6 +226,9 @@ Each item says what is missing and where to look. None is a known security hole;
 - An unknown `/api` path answers 401 when signed out, because the session guard runs before the 404. [`server/routes/api.ts:88-98`, `server/app.ts:39-45`]
 - `no_upload` (409) and `mode_not_supported` (400) don't follow D-111's naming. [`server/registry/layers.ts:377, 578, 749`; `server/routes/layers.ts:780`]
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
+- A row rule that an admin adds to a layer doesn't close the public maps that open it: they still read the layer whole, for everyone, until they are made private or the layer is taken off. Storing the rule names those maps. [D-071, D-170]
+- When a publisher loses the right to make a layer on their public map public, the map stays public and still opens the layer. They can no longer change it, only make it private or delete it. [D-170]
+- When a team makes its public layer private, a publisher's public map leaves the layer out, and its picture is hidden from others while the layer is on it. The map's layer count still counts it, and its owner must take it off before changing anything else. An admin's public map keeps showing the layer. [D-170]
 - A tile token keeps the teams it was made with until it expires, about 5 minutes, so leaving a team reaches map tiles that late; the panel and `/api` follow at once. [D-166]
 - An export can be downloaded while its owner may still export the whole layer, or by every row rule it was made with; losing or changing one of them blocks it, even if the new rule happens to allow the same rows. [D-113, D-166]
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
@@ -238,7 +248,8 @@ Each item says what is missing and where to look. None is a known security hole;
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. [`web/layers/RemoteSections.tsx:229, 238`]
 - Timestamp values in the row-rule builder carry no time zone (`datetime-local`). [`web/permissions/RuleBuilder.tsx:309-317`]
 - A person can be in at most 20 teams, only admins manage teams (there are no team leads), and the four roles are fixed: there are no custom roles. [D-165]
-- Until Milestone 28b a Publisher can do no more than an Editor, though the role's description in the panel already says they upload data and manage layers. [`web/access/roles.tsx`]
+- A publisher cannot give another team access to a layer they manage; an admin does. They can share a map of it with teams that already read it. [D-169]
+- An upload's team can't be changed afterwards. Files uploaded before 0.4.0, or by an admin without a team, are for admins only, even when a team manages the layer made from them. [D-169]
 - "View as" shows what one team reads, not what a person in several teams reads. [D-084, D-166]
 - Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
 - The export box map's drawing is not covered by tests (MapLibre in jsdom).

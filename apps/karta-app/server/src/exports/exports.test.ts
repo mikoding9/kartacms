@@ -119,7 +119,17 @@ describe("canExport (D-099)", () => {
             [
               "viewers",
               new Map([
-                ["L", { id: "p", rowFilter: null, export: false, write: false, ...permission }],
+                [
+                  "L",
+                  {
+                    id: "p",
+                    rowFilter: null,
+                    export: false,
+                    write: false,
+                    manage: false,
+                    ...permission,
+                  },
+                ],
               ]),
             ],
           ]

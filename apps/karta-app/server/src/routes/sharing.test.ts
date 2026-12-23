@@ -55,12 +55,18 @@ const mapOf = (
   visibility,
   view: null,
   ownerId: null,
+  openedLayerIds: new Set(visibility === "public" ? layers.map((l) => l.id) : []),
   teams: new Map(),
   layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
 });
 
 /** Public, with a private layer. */
 const OPEN = mapOf("map-open", "open", "public", [PARKS, SECRET]);
+/** Public, opening one private layer and not the other (D-170). */
+const PARTLY: CachedMap = {
+  ...mapOf("map-partly", "partly", "public", [PARKS, SECRET, HIDDEN]),
+  openedLayerIds: new Set([SECRET.id]),
+};
 /** Private, shared by key. */
 const CITY = mapOf("map-city", "city", "private", [SECRET, PARKS]);
 /** Private, with another private layer. */
@@ -87,7 +93,7 @@ const cached = (over: Partial<CachedApiKey>): CachedApiKey => ({
 });
 
 const layers = [PARKS, SECRET, HIDDEN, LONE];
-const maps = [OPEN, CITY, OTHER];
+const maps = [OPEN, PARTLY, CITY, OTHER];
 const snapshot = snapshotOf({
   layersById: new Map(layers.map((l) => [l.id, l])),
   layersBySlug: new Map(layers.map((l) => [l.slug, l])),
@@ -283,6 +289,21 @@ describe("/pub/maps/:slug/style.json with sharing", () => {
     });
     // The style's tile URLs then work anonymously.
     expect((await get(tile("secret", "?map=open"))).status).toBe(200);
+  });
+
+  it("leaves out a layer the public map doesn't open, and varies by who asks (D-170)", async () => {
+    const anyone = await styleOf("/pub/maps/partly/style.json");
+    expect(Object.keys(anyone.style?.sources ?? {})).toEqual(["karta:parks", "karta:secret"]);
+    expect(anyone.res.headers.get("cache-control")).toBe("private, no-cache");
+    expect(anyone.res.headers.get("vary")).toBe("Authorization");
+    const admin = await styleOf("/pub/maps/partly/style.json", bearer(adminKey.key));
+    expect(Object.keys(admin.style?.sources ?? {})).toContain("karta:hidden");
+    expect((await get(tile("secret", "?map=partly"))).status).toBe(200);
+    expect((await get(tile("hidden", "?map=partly"))).status).toBe(404);
+    expect((await get("/pub/layers/hidden/style.json?map=partly")).status).toBe(404);
+    const own = await get(tile("hidden", "?map=partly"), bearer(adminKey.key));
+    expect(own.headers.get("cache-control")).toBe("private, no-cache");
+    expect(own.headers.get("vary")).toBe("Authorization");
   });
 
   it("serves a private map to its map key and map token, privately", async () => {

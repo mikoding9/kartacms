@@ -94,19 +94,6 @@ describe("AddLayerPage", () => {
     expect(screen.getByRole("button", { name: /Remote source/ })).toBeEnabled();
   });
 
-  it("disables uploads for non-admins, with the reason", async () => {
-    user.canAdminister = false;
-    stubFetch({
-      "GET /api/sources/postgis": { body: { tables: [] } },
-      "GET /api/layers": { body: { layers: [] } },
-    });
-    renderAt("/layers/new?source=upload", <AddLayerPage />);
-    const option = screen.getByRole("button", { name: /Upload a file/ });
-    expect(option).toBeDisabled();
-    expect(option).toHaveTextContent("Only administrators can upload files.");
-    expect(screen.queryByLabelText("Choose a file to upload")).not.toBeInTheDocument();
-  });
-
   it("lists tables, marks registered ones, filters and shows problems", async () => {
     stubFetch({
       "GET /api/sources/postgis": {
@@ -263,17 +250,5 @@ describe("AddLayerPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Register" }));
     expect(await within(dialog).findByLabelText("Key column")).toBeInTheDocument();
     expect(within(dialog).getByText("Name a column with unique values.")).toBeInTheDocument();
-  });
-
-  it("hides the register action from non-admins", async () => {
-    user.canAdminister = false;
-    stubFetch({
-      "GET /api/sources/postgis": { body: { tables: [source()] } },
-      "GET /api/layers": { body: { layers: [] } },
-    });
-    renderAt("/layers/new", <AddLayerPage />);
-    await screen.findByText("public.country_borders");
-    expect(screen.getByText(/Only administrators can add layers/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Register/ })).not.toBeInTheDocument();
   });
 });

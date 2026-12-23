@@ -26,6 +26,7 @@ import {
   LuX,
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
+import type { Ability } from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
@@ -43,7 +44,7 @@ interface NavItem {
   href: string;
   icon: IconType;
   isActive: (path: string) => boolean;
-  adminOnly?: boolean;
+  needs?: Ability;
   /** Opens a page outside the signed-in shell (the API reference). */
   leavesShell?: boolean;
 }
@@ -52,7 +53,7 @@ interface NavSection {
   /** A heading for the group, e.g. "Assets"; none for the top items. */
   label?: string;
   items: NavItem[];
-  adminOnly?: boolean;
+  needs?: Ability;
   /** Pushed to the bottom of the sidebar. */
   atBottom?: boolean;
 }
@@ -71,20 +72,20 @@ const NAV: NavSection[] = [
     items: [
       { label: "Maps", href: "/maps", icon: LuMap, isActive: under("/maps") },
       { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
-      // /files opens Uploads for admins, Exports for everyone else.
+      // /files opens Uploads for those who have them, Exports for everyone else.
       { label: "Files", href: "/files", icon: LuFolder, isActive: under("/files") },
       {
         label: "Jobs",
         href: "/jobs",
         icon: LuListChecks,
         isActive: under("/jobs"),
-        adminOnly: true,
+        needs: "manage_layers",
       },
     ],
   },
   {
     label: "Assets",
-    adminOnly: true,
+    needs: "administer",
     items: [
       { label: "Icons", href: "/assets/icons", icon: LuShapes, isActive: under("/assets/icons") },
       { label: "Fonts", href: "/assets/fonts", icon: LuType, isActive: under("/assets/fonts") },
@@ -104,14 +105,14 @@ const NAV: NavSection[] = [
         href: "/access/users",
         icon: LuUsers,
         isActive: (path) => under("/access/users")(path) || under("/access/teams")(path),
-        adminOnly: true,
+        needs: "administer",
       },
       {
         label: "Audit log",
         href: "/access/audit",
         icon: LuHistory,
         isActive: under("/access/audit"),
-        adminOnly: true,
+        needs: "administer",
       },
       {
         label: "API keys",
@@ -129,7 +130,7 @@ const NAV: NavSection[] = [
         href: "/settings/catalogue",
         icon: LuCompass,
         isActive: under("/settings/catalogue"),
-        adminOnly: true,
+        needs: "administer",
       },
       { label: "Account", href: "/account", icon: LuUserRound, isActive: under("/account") },
     ],
@@ -267,10 +268,10 @@ function SidebarContent({
     }
   };
 
-  const sections = NAV.filter((section) => !section.adminOnly || can(user, "administer"))
+  const sections = NAV.filter((section) => !section.needs || can(user, section.needs))
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => !item.adminOnly || can(user, "administer")),
+      items: section.items.filter((item) => !item.needs || can(user, item.needs)),
     }))
     .filter((section) => section.items.length > 0);
 

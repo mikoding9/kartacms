@@ -8,7 +8,7 @@ import { Hono } from "hono";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createAuditService } from "./audit/service.js";
 import { auditTrail } from "./audit/trail.js";
-import type { AuthEnv } from "./auth/guard.js";
+import type { AuthEnv, CurrentUser } from "./auth/guard.js";
 import { createDb, type Db } from "./db/client.js";
 import { setupDatabase } from "./db/setup.js";
 import { ApiError } from "./errors.js";
@@ -22,6 +22,7 @@ import { createStorage } from "./storage/storage.js";
 import { asUser, testUser } from "./testing/as-user.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "./testing/fakes.js";
 import { expectDocumented } from "./testing/openapi.js";
+import { addPerson } from "./testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "./testing/pg.js";
 import { createUploadService, type UploadService } from "./uploads/service.js";
 
@@ -64,6 +65,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
        where id = $1`,
       [id, minutes],
     );
+  let admin: CurrentUser;
   const failLost = () => jobs.failLost({ olderThanMs: 15 * MINUTE });
   const abortAbandoned = () => uploads.abortAbandoned({ olderThanMs: DAY });
 
@@ -105,6 +107,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       dataSchema: "karta_data",
     });
     db = createDb(testDb.urlFor("karta_app"), "10s");
+    admin = await addPerson(testDb, "Boss", "admin");
   });
   afterAll(async () => {
     await db?.$client.end();
@@ -163,7 +166,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
         expect(await uploadRow(upload)).toMatchObject({ status: "failed", error: LOST });
       }
       // And it can be retried.
-      expect((await jobs.retry(queued.id)).status).toBe("queued");
+      expect((await jobs.retry(queued.id, "system")).status).toBe("queued");
       expect((await uploadRow(a)).status).toBe("uploaded");
     });
 
@@ -287,8 +290,8 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       queue.states.set("run-1", "ended");
       queue.whileAsked = async () => {
         queue.whileAsked = undefined;
-        await jobs.cancel(job.id);
-        await jobs.retry(job.id);
+        await jobs.cancel(job.id, "system");
+        await jobs.retry(job.id, "system");
       };
       expect(await failLost()).toBe(0);
       expect(await jobRow(job.id)).toMatchObject({ status: "queued", hatchet_run_id: "run-2" });
@@ -344,7 +347,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
     const multipart = async () => {
       const created = await uploads.create(
         { filename: "big.gpkg", size: 70 * MiB, contentType: "" },
-        null,
+        admin,
       );
       const row = await uploadRow(created.upload.id);
       return {
@@ -381,7 +384,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
     it("signing parts counts as a change", async () => {
       const upload = await multipart();
       await age("uploads", upload.id, 25 * 60);
-      await uploads.signParts(upload.id, [1]);
+      await uploads.signParts(upload.id, [1], admin);
       expect(await abortAbandoned()).toBe(0);
       expect((await uploadRow(upload.id)).status).toBe("pending");
     });
@@ -410,7 +413,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       await age("uploads", upload.id, 25 * 60);
       let completing: Promise<string> | undefined;
       storage.beforeDelete = async () => {
-        completing ??= apiError(uploads.complete(upload.id, upload.parts, null));
+        completing ??= apiError(uploads.complete(upload.id, upload.parts, admin));
         // Time for it to reach the row, which the sweep has locked.
         await new Promise((r) => setTimeout(r, 200));
       };
@@ -432,7 +435,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
         swept = await abortAbandoned();
         return result;
       };
-      const done = await uploads.complete(upload.id, upload.parts, null);
+      const done = await uploads.complete(upload.id, upload.parts, admin);
       expect(swept).toBe(0);
       expect(done.upload.status).toBe("uploaded");
       expect(storage.objects.has(upload.key)).toBe(true);
@@ -443,7 +446,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       await age("uploads", first.id, 26 * 60);
       await age("uploads", second.id, 25 * 60);
       storage.beforeDelete = async (key) => {
-        if (key === first.key) await uploads.signParts(second.id, [1]);
+        if (key === first.key) await uploads.signParts(second.id, [1], admin);
       };
       expect(await abortAbandoned()).toBe(1);
       expect((await uploadRow(second.id)).status).toBe("pending");
@@ -505,13 +508,13 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
         const service = createUploadService(db, real, jobs, { maxBytes: MiB });
         const created = await service.create(
           { filename: "a.gpkg", size: 4, contentType: "" },
-          null,
+          admin,
         );
         if (created.method !== "single") throw new Error("expected a single PUT");
         const { id } = created.upload;
         const key = (await uploadRow(id)).storage_key;
         try {
-          await service.abort(id);
+          await service.abort(id, admin);
           const put = await fetch(created.url, {
             method: "PUT",
             body: "late",
@@ -519,12 +522,12 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
           });
           expect(put.status).toBe(200);
           expect(await real.head(key)).toMatchObject({ size: 4 });
-          expect(await apiError(service.delete(id))).toBe("409 upload_pending");
+          expect(await apiError(service.delete(id, admin))).toBe("409 upload_pending");
           expect(await service.deleteLateFiles()).toBe(0);
           await age("uploads", id, 66);
           expect(await service.deleteLateFiles()).toBe(1);
           expect(await real.head(key)).toBeNull();
-          await service.delete(id);
+          await service.delete(id, admin);
         } finally {
           await real.delete(key);
         }
@@ -549,49 +552,49 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
     it("deletes the file and the record; its jobs stay but cannot be retried", async () => {
       const id = await newUpload("failed");
       const job = await ingest(id);
-      await jobs.cancel(job.id);
-      await uploads.delete(id.toUpperCase());
+      await jobs.cancel(job.id, "system");
+      await uploads.delete(id.toUpperCase(), admin);
       expect(await uploadRow(id)).toBeUndefined();
       expect(storage.objects.size).toBe(0);
       expect(await jobRow(job.id)).toMatchObject({ status: "cancelled", upload_id: null });
-      await expect(jobs.retry(job.id)).rejects.toMatchObject({
+      await expect(jobs.retry(job.id, "system")).rejects.toMatchObject({
         status: 409,
         code: "job_not_retryable",
         message: "The uploaded file was deleted.",
       });
       expect((await jobRow(job.id)).status).toBe("cancelled");
-      expect(await apiError(uploads.delete(id))).toBe("404 upload_not_found");
-      expect(await apiError(uploads.delete("nope"))).toBe("404 upload_not_found");
+      expect(await apiError(uploads.delete(id, admin))).toBe("404 upload_not_found");
+      expect(await apiError(uploads.delete("nope", admin))).toBe("404 upload_not_found");
     });
 
     it("refuses a pending upload, and an aborted one until its URLs have expired", async () => {
       const { upload } = await uploads.create(
         { filename: "big.gpkg", size: 70 * MiB, contentType: "" },
-        null,
+        admin,
       );
-      await expect(uploads.delete(upload.id)).rejects.toMatchObject({
+      await expect(uploads.delete(upload.id, admin)).rejects.toMatchObject({
         status: 409,
         code: "upload_pending",
         message: "The file is still being uploaded. Abort it first.",
       });
       expect(storage.multipart.size).toBe(1);
-      await uploads.abort(upload.id);
+      await uploads.abort(upload.id, admin);
       await age("uploads", upload.id, 64);
-      await expect(uploads.delete(upload.id)).rejects.toMatchObject({
+      await expect(uploads.delete(upload.id, admin)).rejects.toMatchObject({
         status: 409,
         code: "upload_pending",
         message:
           "The upload was aborted a moment ago and may still be arriving. Try again in an hour.",
       });
       await age("uploads", upload.id, 66);
-      await uploads.delete(upload.id);
+      await uploads.delete(upload.id, admin);
       expect(await uploadRow(upload.id)).toBeUndefined();
     });
 
     it("refuses while a layer came from it, naming the layer in `layers` only", async () => {
       const id = await newUpload();
       const layerId = await newLayer(id, "Roads");
-      const refused = await inUse(uploads.delete(id));
+      const refused = await inUse(uploads.delete(id, admin));
       expect(refused.layers).toEqual([{ id: layerId, slug: "roads", title: "Roads" }]);
       expect(refused.message).toBe("A layer still uses this file.");
       expect(storage.objects.size).toBe(1);
@@ -600,15 +603,15 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
     it("refuses while a job reads it, but not for the job that drops a table", async () => {
       const id = await newUpload("uploaded");
       const job = await ingest(id);
-      expect(await inUse(uploads.delete(id))).toEqual({
+      expect(await inUse(uploads.delete(id, admin))).toEqual({
         message: "A job is still reading this file.",
         layers: [],
       });
       await one("update karta.jobs set status = 'running' where id = $1", [job.id]);
-      await inUse(uploads.delete(id));
+      await inUse(uploads.delete(id, admin));
       await one("update karta.jobs set status = 'failed' where id = $1", [job.id]);
       await jobs.start({ type: "drop_uploaded_table", payload: { table: "t" }, uploadId: id });
-      await uploads.delete(id);
+      await uploads.delete(id, admin);
       expect(await uploadRow(id)).toBeUndefined();
     });
 
@@ -617,23 +620,23 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       storage.beforeDelete = () => {
         throw new Error("storage is down");
       };
-      await expect(uploads.delete(id)).rejects.toThrow("storage is down");
+      await expect(uploads.delete(id, admin)).rejects.toThrow("storage is down");
       expect((await uploadRow(id)).status).toBe("done");
       storage.beforeDelete = undefined;
-      await uploads.delete(id);
+      await uploads.delete(id, admin);
       expect(storage.objects.size).toBe(0);
     });
 
     it("a retry while the file is being deleted waits, then is refused", async () => {
       const id = await newUpload("failed");
       const job = await ingest(id);
-      await jobs.cancel(job.id);
+      await jobs.cancel(job.id, "system");
       let retrying: Promise<string> | undefined;
       storage.beforeDelete = async () => {
-        retrying ??= apiError(jobs.retry(job.id));
+        retrying ??= apiError(jobs.retry(job.id, "system"));
         await new Promise((r) => setTimeout(r, 200));
       };
-      await uploads.delete(id);
+      await uploads.delete(id, admin);
       expect(await retrying).toBe("409 job_not_retryable");
       expect((await jobRow(job.id)).status).toBe("cancelled");
       expect(queue.enqueued).toHaveLength(1);
@@ -658,7 +661,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
           );
           await client.query("update karta.uploads set status = 'done' where id = $1", [id]);
           await client.query("update karta.jobs set status = 'succeeded' where id = $1", [job.id]);
-          const deleting = inUse(uploads.delete(id));
+          const deleting = inUse(uploads.delete(id, admin));
           await new Promise((r) => setTimeout(r, 200));
           await client.query("commit");
           expect((await deleting).layers.map((l) => l.title)).toEqual(["Race"]);
@@ -675,20 +678,20 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       for (const gone of [false, true]) {
         const { upload } = await uploads.create(
           { filename: "a.gpkg", size: 5, contentType: "" },
-          null,
+          admin,
         );
         const key = (await uploadRow(upload.id)).storage_key;
         storage.objects.set(key, 5);
         const head = storage.head;
         storage.head = async (k) => {
           const found = await head(k);
-          await uploads.abort(upload.id);
+          await uploads.abort(upload.id, admin);
           if (gone) await one("delete from karta.uploads where id = $1", [upload.id]);
           // The file lands after the abort deleted it.
           storage.objects.set(key, 5);
           return found;
         };
-        expect(await apiError(uploads.complete(upload.id, undefined, null))).toBe(
+        expect(await apiError(uploads.complete(upload.id, undefined, admin))).toBe(
           gone ? "404 upload_not_found" : "409 upload_not_pending",
         );
         storage.head = head;
@@ -700,7 +703,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
     it("of two completions at once, the one that loses keeps the file", async () => {
       const { upload } = await uploads.create(
         { filename: "a.gpkg", size: 5, contentType: "" },
-        null,
+        admin,
       );
       const key = (await uploadRow(upload.id)).storage_key;
       storage.objects.set(key, 5);
@@ -708,10 +711,10 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       storage.head = async (k) => {
         storage.head = head;
         const found = await head(k);
-        await uploads.complete(upload.id, undefined, null);
+        await uploads.complete(upload.id, undefined, admin);
         return found;
       };
-      expect(await apiError(uploads.complete(upload.id, undefined, null))).toBe(
+      expect(await apiError(uploads.complete(upload.id, undefined, admin))).toBe(
         "409 upload_not_pending",
       );
       expect(storage.objects.has(key)).toBe(true);
@@ -731,24 +734,24 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
         await gate;
         hanging--;
       };
-      const deleting = Promise.all(ids.map((id) => uploads.delete(id)));
+      const deleting = Promise.all(ids.map((id) => uploads.delete(id, admin)));
       await expect.poll(() => hanging).toBe(2);
       // Everything else still gets a connection.
-      expect((await uploads.list()).total).toBe(14);
+      expect((await uploads.list({}, admin)).total).toBe(14);
       expect(db.$client.waitingCount).toBe(0);
       open();
       await deleting;
       expect(most).toBe(2);
-      expect((await uploads.list()).total).toBe(0);
+      expect((await uploads.list({}, admin)).total).toBe(0);
     });
 
     it("records its own id in the job when the URL has it in capitals", async () => {
       const { upload } = await uploads.create(
         { filename: "a.gpkg", size: 5, contentType: "" },
-        null,
+        admin,
       );
       storage.objects.set((await uploadRow(upload.id)).storage_key, 5);
-      await uploads.complete(upload.id.toUpperCase(), undefined, null);
+      await uploads.complete(upload.id.toUpperCase(), undefined, admin);
       expect(queue.enqueued[0]?.input.upload_id).toBe(upload.id);
     });
   });
@@ -842,7 +845,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       const busy = await call(`/layers/${roads}?deleteUpload=${id}`, "DELETE");
       expect(busy).toMatchObject({ status: 409, body: { error: "upload_in_use", layers: [] } });
       expect((await registry.get(roads)).id).toBe(roads);
-      await jobs.cancel(job.id);
+      await jobs.cancel(job.id, "system");
       expect((await call(`/layers/${roads}?deleteUpload=${id}`, "DELETE")).body).toEqual({
         uploadDeleted: true,
       });

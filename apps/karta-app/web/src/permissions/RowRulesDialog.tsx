@@ -4,13 +4,18 @@
  * request it reads the layer's permissions and asks when rules exist; it also
  * catches the server's 409 `row_rules_present`. Confirm retries the change with
  * `dropRowRules: true` and, for cached and publish, `wholeLayerRead`. A team
- * left unchecked loses access to the layer (it fails closed).
+ * left unchecked loses access to the layer (it fails closed). Only admins are
+ * asked: a publisher can't remove a row rule (D-169), so theirs is refused, and said.
  */
 import { useState } from "react";
 import { layerPermissionsKey } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
 import type { LayerPermissions, RowRuleDrop } from "../api/types.ts";
+import { can } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { ROW_RULE_ADMIN_ONLY } from "../layers/messages.ts";
 import { Checkbox, ConfirmDialog } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 
 export type RowRuleChange = "cached" | "publish" | "public";
 
@@ -56,6 +61,7 @@ export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
   const [pending, setPending] = useState<{ teams: TeamRef[]; retry: Retry } | null>(null);
   const [whole, setWhole] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const canAdminister = can(useCurrentUser(), "administer");
 
   const open = (teams: TeamRef[], retry: Retry) => {
     setWhole(new Set());
@@ -67,6 +73,8 @@ export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
    * opened: the caller then waits for Confirm, which calls `retry`.
    */
   async function ask(retry: Retry): Promise<boolean> {
+    // Permissions are for admins to read; for others the server decides.
+    if (!canAdminister) return false;
     let data: LayerPermissions;
     try {
       data = await api<LayerPermissions>(layerPermissionsKey(layerId));
@@ -86,10 +94,14 @@ export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
     return true;
   }
 
-  /** True when `error` is the 409 `row_rules_present` and the dialog opened. */
+  /** True when `error` is the 409 `row_rules_present`: the dialog opened, or a non-admin was told why. */
   function intercept(error: unknown, retry: Retry): boolean {
     const teams = rowRulesTeams(error);
     if (teams === null) return false;
+    if (!canAdminister) {
+      toast.error(ROW_RULE_ADMIN_ONLY);
+      return true;
+    }
     open(teams, retry);
     return true;
   }
