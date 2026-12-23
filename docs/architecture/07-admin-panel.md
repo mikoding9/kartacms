@@ -130,6 +130,8 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - Another basemap loads the style again with `?basemap=`, keeps the camera and applies the draft again.
   - **Layers**: the top layer is listed first. The API order is bottom first, and Save sends it that way. "Add layers" has a search and checkboxes; layers already on the map, and raster layers, cannot be picked. New layers go on top.
   - A layer row has a drag handle, Move up and Move down, visibility, opacity (a slider and a number), the style ("Default (name)" or another), Zoom to layer and Remove. Alt+Up and Alt+Down move the focused row. A screen reader hears where a layer moved.
+  - **Groups** (D-174): New group adds a titled block that folds, moves as one, and can be removed without its layers. Layers move in and out of open groups by drag, keyboard or the row's Group list. A group left folded starts folded for visitors.
+  - **Filter** (D-175): a button on each layer row opens the Data tab's filter controls for this map only, with a line saying it isn't a permission. The canvas draws it before it is saved.
   - **Legend** (D-160): under each visible layer, for the style chosen on this map and at its opacity. It can be closed. A lone swatch is beside the title instead.
   - **Basemap**: "Instance default (name)", a basemap, or None.
   - **Initial view**: "Use current view" saves the map's centre, zoom, bearing and pitch, rounded. "Fit to layers" clears the view, so viewers see the layers' extent, and fits the map to it now.
@@ -168,6 +170,7 @@ Milestone 5 adds sharing: the Share dialog in the map editor, badges on the Maps
   - With a key, the viewer exchanges it at `POST /api/tile-tokens` (`Authorization: Bearer <key>`, no cookies) for a map token, and refreshes the token a minute before it expires. MapLibre sends the token only to `/ogc/` and `/pub/` on the same origin. Without a key, the style is fetched anonymously.
   - A malformed key, a refused key (401), and a style that answers 401 or 404 all show the same page: "This map is not available".
   - The page is a full-screen map with a header: the title, the description (it can be hidden) and a layer switcher with a checkbox per layer, from `metadata["karta:layers"]`. The switcher shows and hides each layer's style layers.
+  - Layer groups (D-174) are headings in the switcher, from `karta:groups`: each folds, and its checkbox shows or hides all its layers.
   - **Legend** (D-160, D-161), under each layer in the switcher and hidden with it: worked out in the browser from the style layers (`src/legend/`), with the style's own title and labels from `karta:layers`. A lone swatch is beside the title. Over 12 rows, "Show all" opens the rest.
   - Zoom buttons, attribution and a Fit button, which goes back to the style's camera: the map's saved view, or the server's fit to the layers.
   - A click shows the clicked kartaCMS feature's properties in a popup: at most 50, written as text, never as HTML, with the layer's field settings: labels, order, formats, links and images (D-158, D-159).

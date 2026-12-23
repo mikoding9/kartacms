@@ -6,6 +6,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **Layer groups on maps** (D-174): titled groups in the map editor, which visitors can fold and switch on or off at once. `PUT /api/maps/{id}` takes `groups` and each layer's `groupId`; a map's style has `karta:groups`, and `group` in `karta:layers`.
+- **Filters per map** (D-175): a map can show only some rows of a layer. This is for display, not a permission. Layers of `PUT /api/maps/{id}` take `filter`, and the map's search follows it.
+
 ### Fixed
 
 - **Published point layers keep their points when zoomed out.** A build dropped most points below its maximum zoom, however few there were: of 60 points, 6 were left at zoom 11. Now points are dropped only where a tile would be too large. Rebuild published point layers to get them back (Layer › Publishing › Rebuild).

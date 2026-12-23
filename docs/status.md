@@ -190,7 +190,14 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - No key, an admin's included, manages people, teams, permissions, map shares, visibility, keys, the account or settings, or opens data through another change.
 - The audit log names the key. `docs/automation.md` shows how to load and replace a layer's data with `curl`.
 
+**Milestone 30: layer groups and map filters** (D-174, D-175)
+- A map's layers can stand in titled groups that fold and switch as one, in the editor and in the shared viewer.
+- A layer can have a filter on one map, so that the same layer serves several maps. It is for display: the other rows stay readable.
+- Published point layers keep all their points at low zooms, as long as the tiles stay small enough.
+
 ## Known limitations and open items
+
+- A map filter can't use a shape, nor compare numbers beyond ±(2^52 − 1). On whole-number columns that hold values below −2^52, "less than" and "more than" can pick wrong rows on the map. [D-175]
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
 
