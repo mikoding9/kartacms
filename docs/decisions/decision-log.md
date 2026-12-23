@@ -1280,6 +1280,8 @@ Reason: jobs past the 50th were unreachable, and the other lists returned everyt
 
 Reason: most operators already have managed PostgreSQL and S3, and some want Hatchet Cloud or workers on more machines. With every address hardcoded to a bundled service and profiles that can only add services, none of that worked without editing the file.
 
+*Amended by [D-147](#d-147): the presets moved to `deploy/`, the blocks pull the published images, and the bundled PostgreSQL is `imresamu/postgis`.*
+
 ## Decisions from the enterprise UI pass
 
 <a id="d-145"></a>
@@ -1294,3 +1296,15 @@ Reason: most operators already have managed PostgreSQL and S3, and some want Hat
 - **Notifications**: a bell in the sidebar lists finished and failed jobs (admins) or the user's exports (others; `/api/jobs` stays admin-only), unread since "last seen", kept per browser. A toast when one of your own jobs ends while you are elsewhere. Derived from jobs: no notifications table.
 
 Reason: the panel had no overview, no quick way to move around, no way to act on many rows, and no record of who changed what; long jobs were followed by polling each list.
+
+## Decisions from the deploy bundle pass
+
+<a id="d-147"></a>
+**D-147. The presets live in `deploy/`, the blocks pull the published images, and each release attaches a deploy bundle, so Karta runs without the repository. The bundled PostgreSQL is `imresamu/postgis`, not an image of our own. Amends [D-144](#d-144).**
+- **Presets in `deploy/`** beside the blocks (`deploy/compose.yaml`, `deploy/compose.dev.yaml`, …), each including blocks with `project_directory: ..`, so paths still start from the repository root. `COMPOSE_FILE` names them (`COMPOSE_FILE=deploy/compose.yaml`); Compose still reads the `.env` of the directory it runs in. Two presets join the others, `deploy/compose.storage.yaml` (RustFS) and `deploy/compose.app.yaml` (karta-app, for a proxy of your own), because a later file's relative paths resolve from the first file's directory: combinations name presets, never blocks.
+- **Pull by default.** `karta-app` and `karta-worker` are `ghcr.io/mikoding9/kartacms/…:${KARTA_VERSION:-latest}`, with no `build:`; `KARTA_APP_IMAGE` and `KARTA_WORKER_IMAGE` replace the whole name. `deploy/compose.build.yaml` is a build file, not a preset: `docker compose -f deploy/compose.build.yaml build` tags `kartacms/karta-app:local` and `kartacms/karta-worker:local`, which `.env` then names. An overlay was rejected: adding it to a preset without karta-app would have created an incomplete karta-app service. The dev worker still builds from the dev block.
+- **Deploy bundle.** `scripts/deploy-bundle.sh X.Y.Z` makes `kartacms-deploy-X.Y.Z.tar.gz`, which the release workflow attaches: the presets and blocks except the development ones, the Caddy, PostgreSQL, RustFS and Hatchet files they mount, the backup, restore, `db-setup` and `storage-setup` scripts, the licence, a README, and `.env.example` with `COMPOSE_FILE=deploy/compose.yaml`, `KARTA_VERSION=X.Y.Z` and the `*.localhost` addresses. Upgrading is unpacking the next bundle over it and setting `KARTA_VERSION`. Baking the configuration into images (a Caddy image, a PostgreSQL image with `setup.sql`) was rejected: more images to publish, and a Caddyfile operators can no longer edit.
+- **CI runs the release shape.** The presets job checks every preset and documented combination in the repository and in a freshly made bundle: every mounted file exists, and nothing in the bundle builds. The production smoke test, the backup round trip and the split stack run from an unpacked bundle, with the images built from the pull request named through `KARTA_APP_IMAGE` and `KARTA_WORKER_IMAGE`.
+- **PostgreSQL + PostGIS from `imresamu/postgis`**, the Alpine tag (`18-3.6.1-alpine3.23`), pinned by digest; `deploy/postgres/Dockerfile` and the `postgres-postgis` image are gone. It is multi-arch, built by one of the PostGIS Docker images' maintainers, where `postgis/postgis` is amd64 only. Its Debian tags were last rebuilt on PostgreSQL 18.1, so the Alpine tag, rebuilt on each PostgreSQL release (18.7), was chosen. That is PostGIS 3.6 instead of 3.7; nothing in kartaCMS needs 3.7. Alpine's databases sort text bytewise (musl), so no query may let the collation decide a result: the catalogue's keyword list now shows each keyword's most common spelling, ties broken bytewise, instead of `min()`.
+
+Reason: most people who run Karta want the published images and a few files, not the source tree; a release should be runnable with Docker alone. Publishing our own PostGIS image only repackaged PostgreSQL and PostGIS for arm64, which a maintained image already does.

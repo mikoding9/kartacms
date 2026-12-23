@@ -213,6 +213,7 @@ An operator chooses what runs where: everything on one machine, or Karta against
 3. Caddy serves the storage site only for the bundled RustFS.
 4. `scripts/db-setup.sh` and `scripts/storage-setup.sh` for services someone else runs; `.env` for containers, `.env.dev` for the host.
 5. CI checks every preset and runs a split stack: backing services in one Compose project, Karta in another.
+6. The presets in `deploy/`, the images pulled from GHCR, and a deploy bundle with each release, so Karta runs without the repository; PostgreSQL + PostGIS from `imresamu/postgis` (D-147).
 
 ## Milestone 22d: single sign-on with OpenID Connect
 
