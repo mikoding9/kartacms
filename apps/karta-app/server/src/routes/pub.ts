@@ -17,6 +17,7 @@ import { metadataView, rasterTileJson } from "../ogc/tileset.js";
 import { groupDocument, PUB_GROUP } from "../openapi/groups.js";
 import { named, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { FieldViewSchema, fieldViews, popupTitleOf } from "../registry/fields.js";
 import { type LayerStyleSpec, startingStyleFor } from "../registry/starting-styles.js";
 import type { RemoteProxy } from "../remote/proxy.js";
 import { parseTile } from "../remote/upstream.js";
@@ -391,6 +392,9 @@ export function pubRoutes(deps: PubDeps): Hono {
           visible,
           opacity,
           searchable: featureSearch && isSearchable(layer),
+          // How the viewer's popups show its features (D-158).
+          popupTitle: popupTitleOf(layer),
+          fields: fieldViews(layer),
         })),
       },
     });
@@ -767,6 +771,14 @@ const MapStyleSchema = z.looseObject({
           visible: z.boolean(),
           opacity: z.number(),
           searchable: z.boolean(),
+          popupTitle: z.string().nullable().meta({
+            description:
+              "The attribute whose value heads a feature's popup (D-158); null: the layer's title.",
+          }),
+          fields: z.array(FieldViewSchema).meta({
+            description:
+              "How attributes are shown, in order (D-158), with each one's kind. Attributes without settings are not listed. `popup: false` only leaves one out of popups.",
+          }),
         }),
       )
       .meta({

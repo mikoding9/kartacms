@@ -5,6 +5,7 @@
 import type { RowRule } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type AuditService, createAuditService } from "../audit/service.js";
 import type { CurrentUser } from "../auth/guard.js";
 import { loadCatalog } from "../catalog/cache.js";
 import { createDataService } from "../data/service.js";
@@ -79,6 +80,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
   let testDb: TestDatabase;
   let db: Db;
   let tokens: TileTokenService;
+  let audit: AuditService;
   let app: Hono;
   let admin: CurrentUser;
   let viewer: CurrentUser;
@@ -170,6 +172,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       apiKeys: async (hash) => (await loadCatalog(db)).apiKeysByHash.get(hash),
     });
     const data = createDataService(db);
+    audit = createAuditService(db);
     app = new Hono();
     app.route(
       "/api",
@@ -192,6 +195,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         permissions,
         catalog,
         data,
+        audit,
       }),
     );
     app.route(
@@ -538,6 +542,121 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         200,
       );
       expect(await search("p00")).toEqual([]);
+    });
+  });
+
+  describe("field settings (D-158)", () => {
+    const styleLayers = async (slug: string, query = "") => {
+      const body = await json(await app.request(`/pub/maps/${slug}/style.json${query}`));
+      return body.metadata["karta:layers"];
+    };
+
+    it("saves them without a new revision, and puts them in the map's style", async () => {
+      const before = (await json(await api("GET", `/layers/${ids.places}`))).layer;
+      expect(before).toMatchObject({ fields: [], popupTitle: null });
+      const res = await api("PATCH", `/layers/${ids.places}`, {
+        fields: [
+          { name: "seen", label: " Last seen ", format: { date: "long" } },
+          { name: "id", format: { thousands: true, suffix: " ha" } },
+          { name: "code", popup: false, display: "link", description: "Code" },
+        ],
+        popupTitle: "name",
+      });
+      expect(res.status).toBe(200);
+      const body = await json(res);
+      expectDocumented("updateLayer", 200, body);
+      const fields = [
+        { name: "seen", label: "Last seen", format: { date: "long" } },
+        { name: "id", format: { thousands: true, suffix: " ha" } },
+        { name: "code", popup: false, display: "link", description: "Code" },
+      ];
+      expect(body.layer).toMatchObject({ fields, popupTitle: "name", revision: before.revision });
+
+      const [layer] = await styleLayers("city-map");
+      expect(layer.popupTitle).toBe("name");
+      expect(layer.fields).toEqual([
+        { ...fields[0], kind: "date" },
+        { ...fields[1], kind: "number" },
+        { ...fields[2], kind: "text" },
+      ]);
+      const doc = await json(
+        await app.request(`/ogc/collections/${slugs.places}/queryables?map=city-map`),
+      );
+      expect(doc.properties.seen.title).toBe("Last seen");
+      expect(doc.properties.code).toMatchObject({ title: "code", description: "Code" });
+
+      const cleared = await api("PATCH", `/layers/${ids.places}`, { fields: [], popupTitle: null });
+      expect((await json(cleared)).layer).toMatchObject({ fields: [], popupTitle: null });
+      expect((await styleLayers("city-map"))[0]).toMatchObject({ fields: [], popupTitle: null });
+    });
+
+    it("carries them only for the layers the caller reads", async () => {
+      await api("PATCH", `/layers/${ids.nokey}`, { fields: [{ name: "name", label: "Hidden" }] });
+      const viewerRole = viewer.roleId;
+      const map = await testDb.query(
+        "superuser",
+        "insert into karta.maps (slug, title, visibility, owner_id) values ('mine', 'Mine', 'private', $1) returning id",
+        [viewer.id],
+      );
+      await testDb.query(
+        "superuser",
+        "insert into karta.map_layers (map_id, layer_id, position) values ($1, $2, 0), ($1, $3, 1)",
+        [map.rows[0].id, ids.open, ids.nokey],
+      );
+      const token = async (admin: boolean) =>
+        (await tokens.issue({ sub: viewer.id, role: viewerRole ?? "", admin })).token;
+      const slugsOf = async (admin: boolean) =>
+        (await styleLayers("mine", `?token=${await token(admin)}`)).map(
+          (l: { slug: string }) => l.slug,
+        );
+      expect(await slugsOf(false)).toEqual([slugs.open]);
+      expect(await slugsOf(true)).toEqual([slugs.open, slugs.nokey]);
+      const text = await (
+        await app.request(`/pub/maps/mine/style.json?token=${await token(false)}`)
+      ).text();
+      expect(text).not.toContain("Hidden");
+    });
+
+    it("says in the audit trail which of them changed", async () => {
+      const last = async (body: unknown) => {
+        expect((await api("PATCH", `/layers/${ids.numkey}`, body)).status).toBe(200);
+        return (await audit.list({ limit: 1 })).events[0];
+      };
+      const fields = [{ name: "name", label: "Name", format: undefined, popup: false }];
+      expect(await last({ title: "Numbers", fields, popupTitle: "name" })).toMatchObject({
+        action: "update",
+        entityType: "layer",
+        entityId: ids.numkey,
+        title: "Numbers",
+        route: "/api/layers/:id",
+        details: { fieldSettings: ["fields", "popupTitle"] },
+      });
+      // Sent again as they are, only the changed one is named; other changes have no details.
+      expect((await last({ fields, popupTitle: null }))?.details).toEqual({
+        fieldSettings: ["popupTitle"],
+      });
+      expect((await last({ fields, popupTitle: null }))?.details).toBeNull();
+      expect((await last({ title: "Numkey" }))?.details).toBeNull();
+    });
+
+    it("refuses what does not fit, naming the attribute, and non-admins", async () => {
+      const refused = async (body: unknown) => {
+        const res = await api("PATCH", `/layers/${ids.places}`, body);
+        expect(res.status, JSON.stringify(body)).toBe(400);
+        const { error, attribute } = await json(res);
+        return [error, attribute];
+      };
+      expect(await refused({ fields: [{ name: "nope" }] })).toEqual(["invalid_fields", "nope"]);
+      expect(await refused({ fields: [{ name: "name", label: "" }] })).toEqual([
+        "invalid_fields",
+        "name",
+      ]);
+      expect(await refused({ popupTitle: "geom" })).toEqual(["invalid_popup_title", undefined]);
+      expect(await refused({ popupTitle: 3 })).toEqual(["invalid_popup_title", undefined]);
+      expect(await refused({ fields: [], nope: 1 })).toEqual(["invalid_body", undefined]);
+      expect((await api("PATCH", `/layers/${ids.places}`, { fields: [] }, "viewer")).status).toBe(
+        403,
+      );
     });
   });
 

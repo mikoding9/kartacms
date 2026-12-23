@@ -41,6 +41,8 @@ const layer = (
       { name: "n", type: "integer" },
     ],
     searchAttributes,
+    fields: [],
+    popupTitle: null,
   }) as unknown as CachedLayer;
 
 const parks = layer("parks", "public", ["code", "name"]);

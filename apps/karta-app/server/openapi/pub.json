@@ -384,14 +384,28 @@
                               },
                               "type": {
                                 "type": "string"
+                              },
+                              "label": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "description": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
                               "name",
-                              "type"
+                              "type",
+                              "label",
+                              "description"
                             ]
                           },
-                          "description": "A vector layer's attributes; empty for others."
+                          "description": "A vector layer's attributes, in display order, with the label and description an admin gave them (D-158); empty for others."
                         }
                       },
                       "required": [
@@ -1631,6 +1645,103 @@
                               },
                               "searchable": {
                                 "type": "boolean"
+                              },
+                              "popupTitle": {
+                                "description": "The attribute whose value heads a feature's popup (D-158); null: the layer's title.",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "fields": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "number",
+                                        "text",
+                                        "boolean",
+                                        "date",
+                                        "timestamp",
+                                        "timestamptz",
+                                        "uuid",
+                                        "other"
+                                      ]
+                                    },
+                                    "label": {
+                                      "description": "Shown in place of the name.",
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 100
+                                    },
+                                    "description": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 500
+                                    },
+                                    "popup": {
+                                      "description": "False: left out of popups. The attribute is still in tiles, the API and exports (D-158).",
+                                      "type": "boolean"
+                                    },
+                                    "format": {
+                                      "type": "object",
+                                      "properties": {
+                                        "decimals": {
+                                          "description": "Numbers: digits after the decimal point.",
+                                          "type": "integer",
+                                          "minimum": 0,
+                                          "maximum": 10
+                                        },
+                                        "thousands": {
+                                          "description": "Numbers: group thousands, the reader's way.",
+                                          "type": "boolean"
+                                        },
+                                        "prefix": {
+                                          "description": "Numbers: before the value.",
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 20
+                                        },
+                                        "suffix": {
+                                          "description": "Numbers: after the value, such as \" ha\". Spaces are kept.",
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 20
+                                        },
+                                        "date": {
+                                          "description": "Dates and timestamps.",
+                                          "type": "string",
+                                          "enum": [
+                                            "short",
+                                            "medium",
+                                            "long",
+                                            "iso"
+                                          ]
+                                        }
+                                      },
+                                      "description": "Only the keys that suit the attribute's type."
+                                    },
+                                    "display": {
+                                      "description": "Text attributes: show an address as a link or an image (D-159).",
+                                      "type": "string",
+                                      "enum": [
+                                        "link",
+                                        "image"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "kind"
+                                  ]
+                                },
+                                "description": "How attributes are shown, in order (D-158), with each one's kind. Attributes without settings are not listed. `popup: false` only leaves one out of popups."
                               }
                             },
                             "required": [
@@ -1640,7 +1751,9 @@
                               "styleLayerIds",
                               "visible",
                               "opacity",
-                              "searchable"
+                              "searchable",
+                              "popupTitle",
+                              "fields"
                             ]
                           },
                           "description": "For a layer switcher: the style layers that make up each map layer, in order."

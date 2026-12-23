@@ -71,6 +71,10 @@ export interface LayerUpdate extends RowRuleDrop {
   timeAttribute?: string | null | undefined;
   /** Text attributes the viewer searches (D-134), checked by the route; no revision bump. */
   searchAttributes?: string[] | undefined;
+  /** How attributes are shown (D-158), checked by the route; replaces the list, no revision bump. */
+  fields?: schema.LayerField[] | undefined;
+  /** The attribute that heads popups (D-158), checked by the route; no revision bump. */
+  popupTitle?: string | null | undefined;
 }
 
 /** A cached layer's maximum age: 1 minute to 30 days, 1 hour by default (D-074). */
@@ -739,6 +743,8 @@ export function createLayerRegistry(
             ...(changes.searchAttributes !== undefined
               ? { searchAttributes: changes.searchAttributes }
               : {}),
+            ...(changes.fields !== undefined ? { fields: changes.fields } : {}),
+            ...(changes.popupTitle !== undefined ? { popupTitle: changes.popupTitle } : {}),
             minZoom,
             maxZoom,
             mode,

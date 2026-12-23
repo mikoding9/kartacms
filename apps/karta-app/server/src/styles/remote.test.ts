@@ -43,6 +43,8 @@ function remoteLayer(
     featureIdColumn: null,
     timeAttribute: null,
     searchAttributes: [],
+    fields: [],
+    popupTitle: null,
     raster: null,
     defaultStyleId: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),

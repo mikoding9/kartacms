@@ -249,8 +249,18 @@ const CatalogueLayerSchema = z.strictObject({
     updatedAt: Timestamp,
     thumbnailUrl: z.string().nullable(),
     attributes: z
-      .array(z.strictObject({ name: z.string(), type: z.string() }))
-      .meta({ description: "A vector layer's attributes; empty for others." }),
+      .array(
+        z.strictObject({
+          name: z.string(),
+          type: z.string(),
+          label: z.string().nullable(),
+          description: z.string().nullable(),
+        }),
+      )
+      .meta({
+        description:
+          "A vector layer's attributes, in display order, with the label and description an admin gave them (D-158); empty for others.",
+      }),
   }),
   links: z
     .array(

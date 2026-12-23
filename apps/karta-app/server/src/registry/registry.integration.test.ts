@@ -438,4 +438,23 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
   it("never altered the user's tables (rule 1)", async () => {
     expect(await schemaSnapshot()).toBe(snapshotBefore);
   });
+
+  it("brings saved field settings to a running cache through NOTIFY (D-158)", async () => {
+    await testDb.query(
+      "superuser",
+      `create table city.signs (id integer primary key, name text, geom geometry(Point, 4326));
+       grant select on city.signs to karta_app`,
+    );
+    const { id } = await registry.registerTable({ schema: "city", table: "signs" });
+    // The cache holds the layer without settings first.
+    const cached = await eventually(() => cache.layerById(id), Boolean);
+    expect(cached?.fields).toEqual([]);
+    const fields = [{ name: "name", label: "Sign" }];
+    await registry.update(id, { fields, popupTitle: "name" });
+    const after = await eventually(
+      () => cache.layerById(id),
+      (l) => l?.popupTitle === "name",
+    );
+    expect(after).toMatchObject({ fields, popupTitle: "name" });
+  });
 });

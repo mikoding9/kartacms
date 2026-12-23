@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { attributeKind } from "@karta/job-types/row-rule";
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -20,6 +21,13 @@ import { jobToJson } from "../jobs/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { LayerUserAccess, PermissionService } from "../permissions/service.js";
+import {
+  fieldsBodyProblem,
+  fieldsProblem,
+  LayerFieldJson,
+  LayerFieldSchema,
+  popupTitleProblem,
+} from "../registry/fields.js";
 import type { Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { uploadChanged } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
@@ -128,6 +136,9 @@ const UpdateBody = z.strictObject({
   timeAttribute: z.string().min(1).max(63).nullable().optional(),
   // D-134: text attributes only, checked below.
   searchAttributes: z.array(z.string().min(1).max(63)).max(MAX_SEARCH_ATTRIBUTES).optional(),
+  // D-158: shape errors answer invalid_fields and invalid_popup_title too.
+  fields: z.array(LayerFieldSchema).optional(),
+  popupTitle: z.string().min(1).nullable().optional(),
 });
 
 const DeleteQuery = z.strictObject({
@@ -403,21 +414,28 @@ export function layerRoutes(
   });
 
   routes.patch("/layers/:id", async (c) => {
-    const body = UpdateBody.safeParse(await c.req.json().catch(() => undefined));
+    const raw = await c.req.json().catch(() => undefined);
+    const body = UpdateBody.safeParse(raw);
     if (!body.success) {
+      const problem = fieldsBodyProblem(body.error, raw);
+      if (problem) return c.json(problem, 400);
       return c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400);
     }
     const id = c.req.param("id");
     const changes = { ...body.data };
-    const { featureIdColumn, timeAttribute, searchAttributes } = changes;
+    const { featureIdColumn, timeAttribute, searchAttributes, fields, popupTitle } = changes;
+    let before: Layer | undefined;
     if (
       featureIdColumn !== undefined ||
       timeAttribute !== undefined ||
-      searchAttributes !== undefined
+      searchAttributes !== undefined ||
+      fields !== undefined ||
+      popupTitle !== undefined
     ) {
       // Admins only, as every layer change (the /api guards); checked here too.
       if (!c.var.user.isAdmin) return c.json(adminRequired("change feature settings"), 403);
       const layer = await registry.get(id);
+      before = layer;
       if (featureIdColumn !== undefined && featureIdColumn !== null) {
         if (featureIdColumn === layer.primaryKey) {
           // The default: stored as null, so it follows the primary key (D-089).
@@ -453,8 +471,22 @@ export function layerRoutes(
         const problem = searchAttributesProblem(layer, searchAttributes);
         if (problem) return c.json({ error: "invalid_search_attributes", message: problem }, 400);
       }
+      if (fields !== undefined) {
+        const problem = fieldsProblem(layer, fields);
+        if (problem) return c.json({ error: "invalid_fields", ...problem }, 400);
+      }
+      if (popupTitle !== undefined) {
+        const problem = popupTitleProblem(layer, popupTitle);
+        if (problem) return c.json({ error: "invalid_popup_title", message: problem }, 400);
+      }
     }
     const layer = await registry.update(id, changes, c.var.user.id);
+    // The audit trail says which field settings changed (D-145, D-158), not just were sent.
+    const old = before;
+    const fieldSettings = old
+      ? (["fields", "popupTitle"] as const).filter((k) => !isDeepStrictEqual(old[k], layer[k]))
+      : [];
+    if (fieldSettings.length > 0) c.set("audit", { details: { fieldSettings } });
     return c.json({ layer: await presentChanged(present, layer, c.var.user) });
   });
 
@@ -684,6 +716,14 @@ const layerRowShape = {
     .meta({ description: "The date or timestamp attribute `datetime` filters on (D-088)." }),
   searchAttributes: z.array(z.string()).meta({
     description: "The text attributes the shared map viewer searches (D-134); empty: not searched.",
+  }),
+  fields: z.array(LayerFieldJson).meta({
+    description:
+      "How attributes are shown, in order (D-158). An entry whose attribute is gone stays until the next save, and is to be ignored.",
+  }),
+  popupTitle: z.string().nullable().meta({
+    description:
+      "The attribute whose value heads a feature's popup (D-158); null: the layer's title. Ignored while the attribute is gone.",
   }),
   raster: z.record(z.string(), z.unknown()).nullable().meta({
     description: "Raster layers: the worker's inspection and the build's settings (D-103).",
@@ -972,6 +1012,7 @@ export const layerDocs: RouteDoc[] = [
       "- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).",
       "- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.",
       "- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.",
+      "- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.",
       "- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.",
       "- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.",
     ].join("\n"),
@@ -1012,6 +1053,16 @@ export const layerDocs: RouteDoc[] = [
         status: 400,
         code: "invalid_search_attributes",
         when: "An attribute is not a registered text attribute, or is listed twice (D-134).",
+      },
+      {
+        status: 400,
+        code: "invalid_fields",
+        when: "An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.",
+      },
+      {
+        status: 400,
+        code: "invalid_popup_title",
+        when: "Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
       },
       layerNotFound,
       { ...rasterAlwaysPublished, when: "A mode change of an uploaded raster (D-105)." },
