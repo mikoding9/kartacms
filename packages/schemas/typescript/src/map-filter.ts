@@ -49,7 +49,8 @@ export type MapFilterResult =
 /**
  * The longest expression, as JSON. It is repeated in each style layer of the
  * assembled style, and a list on a numeric column takes far more room here than
- * in the rule. A list of 200 values, the most a rule may have, fits.
+ * in the rule. A list of 200 numbers, the most a rule may have, fits; one of 200
+ * long texts may not.
  */
 const MAX_EXPRESSION_LENGTH = 64_000;
 

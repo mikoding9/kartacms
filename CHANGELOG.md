@@ -13,7 +13,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Fixed
 
-- **Published point layers keep their points when zoomed out.** A build dropped most points below its maximum zoom, however few there were: of 60 points, 6 were left at zoom 11. Now points are dropped only where a tile would be too large. Rebuild published point layers to get them back (Layer › Publishing › Rebuild).
+- **Published point layers keep their points when zoomed out.** A build dropped most points below its maximum zoom, however few there were: of 60 points, 6 were left at zoom 11. Now points are dropped only where a tile would be too large. Rebuild published point layers to get them back (Layer › Publishing › Rebuild). Files of large point layers get bigger: about three times, in a test with a million points.
 
 ## [0.4.0] - 2026-12-24
 

@@ -29,8 +29,8 @@ How the tiles match live tiles (``apps/karta-app/server/src/tiles/live.ts``):
 - Properties: every registered attribute, by name. Integers, floats, booleans
   and text-like columns keep their JSON type; every other type goes through its
   text output (numeric ``'12.50'``, dates, ``uuid``, arrays ``'{a,b}'``),
-  json/jsonb as their JSON text, timestamps in UTC (the session's TimeZone is
-  UTC, as karta-app's is). Null values are left out, as ``ST_AsMVT`` does.
+  json/jsonb as their JSON text, dates in ISO form and timestamps in UTC (set
+  for the session, as karta-app does). Null values are left out, as ``ST_AsMVT`` does.
 """
 
 from __future__ import annotations
