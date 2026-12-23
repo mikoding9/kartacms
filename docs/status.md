@@ -1,6 +1,6 @@
 # Status
 
-What kartaCMS does today, what is known to be missing or limited, and what is out of scope. Release `0.3.1`, December 2026. The API is not stable before 1.0.0.
+What kartaCMS does today, what is known to be missing or limited, and what is out of scope. Release `0.4.0`, December 2026. The API is not stable before 1.0.0.
 
 The design and its reasons are in [`architecture/`](architecture/README.md) and the [decision log](decisions/decision-log.md); the plan is in the [roadmap](roadmap.md). This page is updated when a milestone ends.
 
