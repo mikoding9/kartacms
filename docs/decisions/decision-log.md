@@ -650,6 +650,8 @@ Reason: a closed language that is checked when saved and compiled with bound val
 
 Reason: sharing widens access, so only admins do it; reading and composing within one's own rights is safe.
 
+*Partly superseded by [D-169](#d-169) and [D-170](#d-170): Publishers manage the layers of their teams, and may make them public where the team is allowed to; [D-171](#d-171) has the guard.*
+
 <a id="d-086"></a>
 **D-086. How row rules fail closed. Refines [D-043](#d-043) and [D-055](#d-055).**
 - Two actions need the confirmation: switching a layer with row rules to cached, and publishing one. Both list the affected roles. The API refuses unless the request says `dropRowRules: true`, and it takes `wholeLayerRead`, the list of role ids that get whole-layer read instead.
@@ -1530,7 +1532,7 @@ Reason: people expect to click a header. Reading a whole table to find its first
 
 <a id="d-165"></a>
 **D-165. Four fixed roles say what a person may do; teams, made by admins, say with which layers and maps. Partly supersedes [D-032](#d-032), [D-083](#d-083) and [D-133](#d-133).**
-- **Roles, in code:** Admin, Publisher, Editor, Viewer; one per person. A role is a set of abilities, and every check asks for an ability, never for a role's name, so custom roles stay possible. Viewers read and export what their teams allow, and keep their own private maps and personal keys. Editors also edit features. Publishers also upload and manage layers (Milestone 28b). Admins do everything, everywhere, and need no team.
+- **Roles, in code:** Admin, Publisher, Editor, Viewer; one per person. A role is a set of abilities, and every check asks for an ability, never for a role's name, so custom roles stay possible. Viewers read and export what their teams allow, and keep their own private maps and personal keys. Editors also edit features. Publishers also upload and manage layers ([D-169](#d-169)). Admins do everything, everywhere, and need no team.
 - **Teams:** a name and a description, any number of them, and a person can be in none or in up to 20. Permissions on layers and map shares belong to teams. Only admins create teams and change their members; there are no team leads.
 - **Both are needed:** a Viewer in a team with `write` doesn't edit, and an Editor in no team edits nothing.
 - **Deleting a team** is allowed while it has members, and takes its permissions and shares with it, never a layer or a map.
@@ -1562,3 +1564,28 @@ Reason: the directory already knows who works together. Limiting it to the teams
 - Existing shares keep what they give today: the migration records the layers each team has no permission on.
 
 Reason: before this, removing a team's row rule let it read the whole layer through a shared map, the opposite of failing closed ([D-055](#d-055)).
+
+<a id="d-169"></a>
+**D-169. Publishers upload into a team and manage the layers that team has `manage` on. Partly supersedes [D-085](#d-085) and [D-125](#d-125).**
+- **`manage`** is a fourth permission per team and layer. It needs whole-layer read, so the same team can't have a row rule on that layer. It only does something for the team's Publishers. Admins can give it on any layer, registered tables included. Colleagues in a team manage each other's layers.
+- **Uploads** belong to a team, checked when the upload starts and when it completes. In the transaction that creates a layer, the worker gives that team `read`, `export`, `manage` and, for vectors, `write`; so it may insert permission rows, for layers it creates only. If the team is gone by then, the layer is for admins only and the job says so. Admins may pick a team or none.
+- **Managing a layer** is its details, fields, styles, thumbnail, data (replace, refresh, reprocess), serving mode, builds, files, statistics, edit history, and deleting it when it came from an upload and no one else's map uses it.
+- **Only an admin removes a row rule**: anything a publisher does that would drop one is refused.
+- **Only admins** give teams access to layers, share maps so that they grant layers, make map keys, register tables and remote layers, and change basemaps, icons, fonts, people, teams and settings.
+- **Jobs and uploads:** a publisher sees, cancels and retries their own jobs and those of layers they manage, and sees their teams' uploads.
+
+Reason: the people who know the data should publish it without asking an admin, and who sees what is still decided in one place.
+
+<a id="d-170"></a>
+**D-170. A team can be allowed to make its layers and maps public; the switch is off by default. Partly supersedes [D-085](#d-085).**
+- With **"Can make public"**, a team's Publishers can make a layer public, or private again, when that same team manages it. A map: their own, when every layer on it is public or passes that test. Afterwards its owner can edit it only while that stays true, for the layers they add as well.
+- Not when a row rule would be removed or bypassed.
+
+Reason: publishing to the world is a bigger step than publishing to colleagues, so an organisation turns it on where it trusts it.
+
+<a id="d-171"></a>
+**D-171. Every `/api` route names what it needs, in one table. Refines [D-085](#d-085).**
+- A route needs one of: signed in, an ability, `manage` on the layer in its path, or admin. A route not in the table is for admins only. The check runs in one place; services check again inside their transaction, when they lock the layer.
+- A test walks every route of the OpenAPI document as each kind of user against a written table of expected answers. A route without a row fails the test.
+
+Reason: with four roles, lists of exceptions kept beside the routes would soon disagree with them.
