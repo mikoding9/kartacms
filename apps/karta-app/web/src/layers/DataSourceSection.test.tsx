@@ -89,15 +89,16 @@ function setup(routes: StubRoutes = {}, target: Layer = layer) {
     },
     "POST /api/uploads/up1/abort": { body: { upload: { ...UPLOAD, status: "aborted" } } },
     "GET /api/jobs/job1": { body: { job: JOB } },
-    "GET /api/roles": {
+    "GET /api/teams": {
       body: {
-        roles: [
+        teams: [
           {
             id: "r-field",
             name: "Field team",
-            isAdmin: false,
-            userCount: 1,
-            permissionCount: 0,
+            description: null,
+            memberCount: 1,
+            layerCount: 0,
+            mapCount: 0,
             createdAt: "2026-12-01T10:00:00Z",
           },
         ],
@@ -171,7 +172,7 @@ describe("Replace data dialog", () => {
         name: "Remove permissions and settings that no longer fit",
       }),
     ).not.toBeChecked();
-    expect(within(dialog).getByText(/roles whose row rule uses a missing column/)).toBeVisible();
+    expect(within(dialog).getByText(/teams whose row rule uses a missing column/)).toBeVisible();
     expect(within(dialog).getByText("Maps show the new data at once.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Upload and replace" })).toBeDisabled();
 
@@ -206,7 +207,7 @@ describe("Replace data dialog", () => {
       columns_removed: ["lanes"],
       features_before: 1200,
       features_after: 1350,
-      removed_permissions: [{ id: "p1", role_id: "r-field", action: "read" }],
+      removed_permissions: [{ id: "p1", team_id: "r-field", action: "read" }],
       reset: ["time_attribute"],
       style_warnings: [{ style_id: "s1", style_name: "By lanes", columns: ["lanes"] }],
       rebuild_job_id: "job2",

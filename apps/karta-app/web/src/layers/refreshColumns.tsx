@@ -11,7 +11,7 @@ import { ConfirmDialog } from "../ui/index.tsx";
 
 export interface ColumnsMisfit {
   missing: string[];
-  permissions: { id: string; roleId: string; roleName: string; action: string }[];
+  permissions: { id: string; teamId: string; teamName: string; action: string }[];
   featureIdColumn: string | null;
   timeAttribute: string | null;
 }
@@ -29,8 +29,8 @@ export function columnsMisfit(error: unknown): ColumnsMisfit | null {
           ? [
               {
                 id: p.id,
-                roleId: typeof p.roleId === "string" ? p.roleId : "",
-                roleName: typeof p.roleName === "string" ? p.roleName : String(p.roleId ?? ""),
+                teamId: typeof p.teamId === "string" ? p.teamId : "",
+                teamName: typeof p.teamName === "string" ? p.teamName : String(p.teamId ?? ""),
                 action: typeof p.action === "string" ? p.action : "read",
               },
             ]
@@ -99,8 +99,8 @@ export function useDroppedColumnsConfirm() {
           <ul aria-label="What the refresh removes" className="mt-3 list-disc space-y-1 pl-5">
             {misfit.permissions.map((p) => (
               <li key={p.id}>
-                The row rule of <span className="font-medium">{p.roleName}</span> (
-                {ACTION_WORD[p.action] ?? p.action}). The role loses this access; it does not get
+                The row rule of <span className="font-medium">{p.teamName}</span> (
+                {ACTION_WORD[p.action] ?? p.action}). The team loses this access; it does not get
                 the whole layer.
               </li>
             ))}

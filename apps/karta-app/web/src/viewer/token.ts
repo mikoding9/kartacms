@@ -30,7 +30,7 @@ type Fetch = typeof fetch;
 
 /**
  * POST /api/tile-tokens with the key as a bearer, or, for `null`, with the
- * session cookie of a signed-in user (D-133: a map shared with their role).
+ * session cookie of a signed-in user (D-133: a map shared with their team).
  * Throws KeyRejectedError on 401.
  */
 export async function exchangeKey(

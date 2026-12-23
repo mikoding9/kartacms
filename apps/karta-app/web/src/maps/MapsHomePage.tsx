@@ -27,6 +27,7 @@ import useSWR from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { KartaMap, Layer, MapSummary } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatDate } from "../layers/shared.tsx";
 import { relativeTime } from "../notifications/format.ts";
@@ -72,29 +73,29 @@ export function basemapLabel(map: MapSummary): string {
 }
 
 /**
- * "Public"; for a private map, what it is shared with: roles by name (D-133)
+ * "Public"; for a private map, what it is shared with: teams by name (D-133)
  * and the number of active keys, joined by " · "; null when neither.
  */
-export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCount" | "roles">) {
+export function sharingLabel(map: Pick<MapSummary, "visibility" | "activeKeyCount" | "teams">) {
   if (map.visibility === "public") return "Public";
   const parts: string[] = [];
-  const roles = map.roles ?? [];
-  if (roles.length > 0) {
+  const teams = map.teams ?? [];
+  if (teams.length > 0) {
     parts.push(
-      roles.length <= 2
-        ? `Shared with ${roles.map((r) => r.name).join(" and ")}`
-        : `Shared with ${roles.length} roles`,
+      teams.length <= 2
+        ? `Shared with ${teams.map((r) => r.name).join(" and ")}`
+        : `Shared with ${teams.length} teams`,
     );
   }
   const count = map.activeKeyCount ?? 0;
   if (count > 0) parts.push(`${count === 1 ? "1 key" : `${count} keys`}`);
   if (parts.length === 0) return null;
-  return roles.length > 0 ? parts.join(" · ") : `Shared · ${parts.join("")}`;
+  return teams.length > 0 ? parts.join(" · ") : `Shared · ${parts.join("")}`;
 }
 
 export function MapsHomePage() {
   const user = useCurrentUser();
-  const isAdmin = user.isAdmin;
+  const canAdminister = can(user, "administer");
   const [, navigate] = useLocation();
   const { data, error, isLoading, mutate } = useSWR<{ maps: MapSummary[] }, ApiError>(LIST);
   const empty = data !== undefined && data.maps.length === 0;
@@ -134,7 +135,7 @@ export function MapsHomePage() {
   }
 
   const actions: MapActions = {
-    duplicate: isAdmin ? (map) => setTitleAction({ kind: "duplicate", map }) : null,
+    duplicate: canAdminister ? (map) => setTitleAction({ kind: "duplicate", map }) : null,
     rename: (map) => setTitleAction({ kind: "rename", map }),
     remove: (map) => {
       setDeleteError(null);
@@ -161,7 +162,7 @@ export function MapsHomePage() {
           <Spinner label="Loading layers" />
         </div>
       ) : layersData.layers.length === 0 ? (
-        isAdmin ? (
+        canAdminister ? (
           <EmptyState
             title="No maps yet"
             action={
@@ -175,7 +176,7 @@ export function MapsHomePage() {
           </EmptyState>
         ) : (
           <EmptyState title="No maps yet">
-            <p>No layers are shared with your role yet. Ask an admin.</p>
+            <p>There are no layers you can read yet. Ask an admin.</p>
           </EmptyState>
         )
       ) : (
@@ -231,9 +232,9 @@ export function MapsHomePage() {
       <PageHeader
         title="Maps"
         description={
-          isAdmin
+          canAdminister
             ? "Maps arrange your layers over a basemap. Share one from its editor: make it public, or give out keys."
-            : "Your maps, and public maps. Your maps are private; only admins share maps."
+            : "Your maps, maps shared with your teams, and public maps. Yours are private until you share them with a team."
         }
         actions={data && data.maps.length > 0 ? newButton : undefined}
       />

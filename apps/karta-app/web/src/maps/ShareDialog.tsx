@@ -1,7 +1,7 @@
 /**
- * Map editor › Share (D-071 to D-073, D-133): the roles it is shared with, the
+ * Map editor › Share (D-071 to D-073, D-133): the teams it is shared with, the
  * map's visibility, its viewer link, its map keys and an embed snippet. A
- * non-admin owner sees the roles and the link only. Visibility is changed at once with its
+ * non-admin owner sees the teams and the link only. Visibility is changed at once with its
  * own request; it is not part of the editor's draft. Links use the saved
  * slug, since an unsaved one does not work yet.
  */
@@ -27,7 +27,7 @@ import type {
   ApiKey,
   CreatedApiKey,
   KartaMap,
-  MapRoleChoice,
+  MapTeamChoice,
   MapVisibility,
 } from "../api/types.ts";
 import {
@@ -53,11 +53,11 @@ export function ShareDialog({
   map,
   draftSlug,
   onMapChange,
-  isAdmin = true,
+  canAdminister = true,
   origin = window.location.origin,
 }: {
-  /** Admins share every way; a non-admin owner only with roles (D-133). */
-  isAdmin?: boolean;
+  /** Admins share every way; a non-admin owner only with teams (D-133). */
+  canAdminister?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The saved map. */
@@ -87,9 +87,9 @@ export function ShareDialog({
                 Share “{map.title}”
               </Dialog.Title>
               <Dialog.Description className="mt-1 text-sm text-neutral-600">
-                {isAdmin
-                  ? "Share it with roles, make it public, or give out keys for it. Viewers see the saved map."
-                  : "Share it with roles that can read every layer on it. Viewers see the saved map."}
+                {canAdminister
+                  ? "Share it with teams, make it public, or give out keys for it. Viewers see the saved map."
+                  : "Share it with teams that can read every layer on it. Viewers see the saved map."}
               </Dialog.Description>
             </div>
             <Tooltip label="Close">
@@ -108,10 +108,15 @@ export function ShareDialog({
             </div>
           )}
           <div className="mt-5 space-y-6">
-            <RolesSection map={map} isAdmin={isAdmin} open={open} onMapChange={onMapChange} />
-            {isAdmin && <VisibilitySection map={map} onMapChange={onMapChange} />}
+            <TeamsSection
+              map={map}
+              canAdminister={canAdminister}
+              open={open}
+              onMapChange={onMapChange}
+            />
+            {canAdminister && <VisibilitySection map={map} onMapChange={onMapChange} />}
             <LinkSection map={map} origin={origin} />
-            {isAdmin && (
+            {canAdminister && (
               <>
                 <KeysSection map={map} origin={origin} created={created} onCreated={setCreated} />
                 <EmbedSection map={map} origin={origin} created={created} />
@@ -140,37 +145,37 @@ const titles = (layers: readonly { title: string }[]) =>
   layers.map((l) => `“${l.title}”`).join(", ");
 
 /**
- * Roles (D-133): a switch per non-admin role. An admin sharing with a role that
- * can't read some layers confirms first, since the role then reads them whole
- * through the map; a non-admin owner can share only with roles that read them all.
+ * Teams (D-133): a checkbox per team. An admin sharing with a team that
+ * can't read some layers confirms first, since the team then reads them whole
+ * through the map; a non-admin owner can share only with teams that read them all.
  */
-function RolesSection({
+function TeamsSection({
   map,
-  isAdmin,
+  canAdminister,
   open,
   onMapChange,
 }: {
   map: KartaMap;
-  isAdmin: boolean;
+  canAdminister: boolean;
   open: boolean;
   onMapChange: (map: KartaMap) => void;
 }) {
   const { mutate } = useSWRConfig();
-  const key = open ? `/api/maps/${encodeURIComponent(map.id)}/roles` : null;
+  const key = open ? `/api/maps/${encodeURIComponent(map.id)}/teams` : null;
   const {
     data,
     error: loadError,
     mutate: reload,
-  } = useSWR<{ roles: MapRoleChoice[] }, ApiError>(key);
+  } = useSWR<{ teams: MapTeamChoice[] }, ApiError>(key);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<MapRoleChoice | null>(null);
+  const [confirm, setConfirm] = useState<MapTeamChoice | null>(null);
 
-  async function change(role: MapRoleChoice, share: boolean, grantLayers = false) {
-    setBusy(role.id);
+  async function change(team: MapTeamChoice, share: boolean, grantLayers = false) {
+    setBusy(team.id);
     setError(null);
     try {
-      const path = `/api/maps/${encodeURIComponent(map.id)}/roles/${encodeURIComponent(role.id)}`;
+      const path = `/api/maps/${encodeURIComponent(map.id)}/teams/${encodeURIComponent(team.id)}`;
       const result = await api<{ map: KartaMap }>(
         path,
         share
@@ -190,54 +195,54 @@ function RolesSection({
   }
 
   return (
-    <Section title="Roles">
+    <Section title="Teams">
       <p className="text-xs text-neutral-600">
-        Members of a role see the map in their list and open it with their own account. They read
-        each layer as their role allows, row rules included.
+        Members of a team see the map in their list and open it with their own account. They read
+        each layer as their teams allow, row rules included.
       </p>
       {loadError && <Alert>{loadError.message}</Alert>}
       {!data && !loadError && (
         <p className="flex items-center gap-2 text-xs text-neutral-500">
-          <Spinner className="size-3.5 text-neutral-500" /> Loading roles…
+          <Spinner className="size-3.5 text-neutral-500" /> Loading teams…
         </p>
       )}
-      {data && data.roles.length === 0 && (
-        <p className="text-sm text-neutral-600">There are no roles besides Admin yet.</p>
+      {data && data.teams.length === 0 && (
+        <p className="text-sm text-neutral-600">There are no teams yet.</p>
       )}
-      {data && data.roles.length > 0 && (
+      {data && data.teams.length > 0 && (
         <ul
-          aria-label="Roles"
+          aria-label="Teams"
           className="divide-y divide-neutral-200 rounded-md border border-neutral-200"
         >
-          {data.roles.map((role) => {
-            const shared = role.shared !== null;
-            const blocked = !shared && !isAdmin && role.unreadable.length > 0;
+          {data.teams.map((team) => {
+            const shared = team.shared !== null;
+            const blocked = !shared && !canAdminister && team.unreadable.length > 0;
             return (
-              <li key={role.id} className="flex items-start gap-3 p-3">
+              <li key={team.id} className="flex items-start gap-3 p-3">
                 <Checkbox
                   className="min-w-0 flex-1"
                   checked={shared}
                   disabled={busy !== null || blocked}
                   onCheckedChange={() => {
-                    if (shared) void change(role, false);
-                    else if (isAdmin && role.unreadable.length > 0) setConfirm(role);
-                    else void change(role, true);
+                    if (shared) void change(team, false);
+                    else if (canAdminister && team.unreadable.length > 0) setConfirm(team);
+                    else void change(team, true);
                   }}
-                  label={<span className="font-medium text-neutral-900">{role.name}</span>}
+                  label={<span className="font-medium text-neutral-900">{team.name}</span>}
                   description={
-                    shared && role.shared?.grants && role.unreadable.length > 0
-                      ? `Reads ${titles(role.unreadable)} through this map, which its role can't on its own.`
+                    shared && team.shared?.grants && team.unreadable.length > 0
+                      ? `Reads ${titles(team.unreadable)} through this map, which it can't on its own.`
                       : shared
-                        ? "Shared. Reads the layers as its role allows."
+                        ? "Shared. Reads the layers as the team's permissions allow."
                         : blocked
-                          ? `Can't read ${titles(role.unreadable)}. Only an admin can share the map with this role.`
-                          : role.unreadable.length > 0
-                            ? `Can't read ${titles(role.unreadable)} on its own.`
+                          ? `Can't read ${titles(team.unreadable)}. Only an admin can share the map with this team.`
+                          : team.unreadable.length > 0
+                            ? `Can't read ${titles(team.unreadable)} on its own.`
                             : "Reads every layer on this map."
                   }
                 />
-                {busy === role.id && <Spinner className="size-3.5 text-neutral-500" />}
-                <Saving show={busy === role.id} />
+                {busy === team.id && <Spinner className="size-3.5 text-neutral-500" />}
+                <Saving show={busy === team.id} />
               </li>
             );
           })}
@@ -247,7 +252,7 @@ function RolesSection({
       <ConfirmDialog
         open={confirm !== null}
         onOpenChange={(next) => !next && busy === null && setConfirm(null)}
-        title={`Share with ${confirm?.name ?? "this role"}?`}
+        title={`Share with ${confirm?.name ?? "this team"}?`}
         confirmLabel="Share and grant these layers"
         tone="danger"
         busy={busy !== null}
@@ -263,7 +268,7 @@ function RolesSection({
           ))}
         </ul>
         <p className="mt-2">
-          Only admins can change the map while it is shared this way. Layers the role already reads
+          Only admins can change the map while it is shared this way. Layers the team already reads
           keep its row rules.
         </p>
       </ConfirmDialog>
@@ -395,7 +400,7 @@ function LayerRowRules({ layerId }: { layerId: string }) {
     <ul aria-label="Row rules bypassed" className="list-[circle] pl-5 text-xs text-neutral-600">
       {rules.map((permission) => (
         <li key={permission.id}>
-          {permission.roleName} reads only rows where {permission.rowFilterText}
+          {permission.teamName} reads only rows where {permission.rowFilterText}
         </li>
       ))}
     </ul>
@@ -412,7 +417,7 @@ function LinkSection({ map, origin }: { map: KartaMap; origin: string }) {
         description={
           map.visibility === "public"
             ? "Anyone with this link can open the map."
-            : "While the map is private, this link works only with a key, or for signed-in members of the roles above."
+            : "While the map is private, this link works only with a key, or for signed-in members of the teams above."
         }
       />
       {map.visibility === "public" && (

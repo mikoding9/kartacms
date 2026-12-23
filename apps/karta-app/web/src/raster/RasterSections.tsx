@@ -130,9 +130,15 @@ export function RasterFileSection({ layer }: { layer: Layer }) {
  * The current settings, the files and their downloads, and for admins
  * Reprocess with the build in progress.
  */
-export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+export function RasterProcessingSection({
+  layer,
+  canAdminister,
+}: {
+  layer: Layer;
+  canAdminister: boolean;
+}) {
   const { mutate } = useSWRConfig();
-  const builds = usePolledSWR<LayerBuilds>(isAdmin ? buildsKey(layer.id) : null, (data) =>
+  const builds = usePolledSWR<LayerBuilds>(canAdminister ? buildsKey(layer.id) : null, (data) =>
     isBuilding(data) ? POLL_MS : 0,
   );
   const [open, setOpen] = useState(false);
@@ -141,7 +147,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
   const [cancelError, setCancelError] = useState<string | null>(null);
   const job = builds.data?.activeJob ?? null;
   const building = job !== null && isJobActive(job);
-  const canDownload = layerExportable(layer, isAdmin);
+  const canDownload = layerExportable(layer, canAdminister);
   const settings = layer.raster?.settings;
   const proposed = layer.raster?.proposed;
   const sizes = layer.build?.sizes;
@@ -190,7 +196,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
       <Card
         title="Processing"
         actions={
-          isAdmin ? (
+          canAdminister ? (
             <Button onClick={() => setOpen(true)} disabled={building || !layer.raster}>
               <LuRefreshCw className="size-4" aria-hidden />
               Reprocess
@@ -200,16 +206,18 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
       >
         <dl className="divide-y divide-neutral-100 text-sm">
           <Row label="Settings">{describeSettings(settings)}</Row>
-          {isAdmin && proposed && describeSettings(proposed) !== describeSettings(settings) && (
-            <Row label="Proposed">{describeSettings(proposed)}</Row>
-          )}
+          {canAdminister &&
+            proposed &&
+            describeSettings(proposed) !== describeSettings(settings) && (
+              <Row label="Proposed">{describeSettings(proposed)}</Row>
+            )}
           <Row label="COG">
             {sizes?.cog != null ? formatBytes(sizes.cog) : "—"}
             <span className="text-neutral-500"> Web Mercator</span>
           </Row>
           <Row label="Tiles">{sizes?.tiles != null ? formatBytes(sizes.tiles) : "—"}</Row>
         </dl>
-        {(canDownload || isAdmin) && (
+        {(canDownload || canAdminister) && (
           <div className="mt-4 flex flex-wrap gap-4 text-sm">
             {canDownload && (
               <a
@@ -221,7 +229,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
               </a>
             )}
             {/* D-101: the stored original, for admins only. */}
-            {isAdmin && layer.uploadId && (
+            {canAdminister && layer.uploadId && (
               <a
                 href={`/api/layers/${encodeURIComponent(layer.id)}/upload/download`}
                 className="inline-flex items-center gap-1 text-link hover:underline"
@@ -232,7 +240,7 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
             )}
           </div>
         )}
-        {isAdmin && job && (
+        {canAdminister && job && (
           <div className="mt-4 space-y-2 border-t border-neutral-100 pt-4">
             <h3 className="text-sm font-medium text-neutral-900">
               {building ? "Processing" : "Last processing"}
@@ -268,14 +276,14 @@ export function RasterProcessingSection({ layer, isAdmin }: { layer: Layer; isAd
             )}
           </div>
         )}
-        {isAdmin && builds.isLoading && !builds.data && (
+        {canAdminister && builds.isLoading && !builds.data && (
           <TableSkeleton label="Loading builds" columns={5} framed={false} />
         )}
       </Card>
-      {isAdmin && (builds.data?.builds.length ?? 0) > 0 && builds.data && (
+      {canAdminister && (builds.data?.builds.length ?? 0) > 0 && builds.data && (
         <HistorySection data={builds.data} />
       )}
-      {isAdmin && layer.raster && (
+      {canAdminister && layer.raster && (
         <ReprocessDialog
           layer={layer}
           open={open}

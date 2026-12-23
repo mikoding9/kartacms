@@ -6,20 +6,20 @@ import { findToast, renderAt, stubFetch } from "../test/utils.tsx";
 import { checkFontFile, FontsPage, fontsRefreshInterval } from "./FontsPage.tsx";
 import { checkIconFiles, IconsPage, spriteSetsRefreshInterval } from "./IconsPage.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -224,7 +224,7 @@ describe("Icons page", () => {
   });
 
   it("hides the changes from non-admins", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     stubFetch({
       "GET /api/sprite-sets": { body: { spriteSets: [makeSet()] } },
       "GET /pub/sprites/pois/4/sprite.json": { body: SHEET },

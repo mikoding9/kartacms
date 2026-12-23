@@ -4,6 +4,7 @@ import { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
 import { api } from "../api/client.ts";
 import type { Upload, UploadDetail } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { FilesTabs } from "../files/FilesTabs.tsx";
@@ -154,7 +155,7 @@ function UploadsBulkActions({ selected, clear }: { selected: Upload[]; clear: ()
 
 /** Files › Uploads: files sent to Karta, newest first, paged on the server (D-141, D-143). */
 export function UploadsPage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const table = useTableView({ sort: "-created", filters: ["status"] });
   const { data, error } = usePolledSWR<{ uploads: Upload[]; total?: number }>(
     `/api/uploads?${table.query()}`,
@@ -168,7 +169,7 @@ export function UploadsPage() {
         title="Files"
         description={`Files uploaded to ${APP_NAME}. Each is loaded into a table and becomes one or more layers.`}
         actions={
-          isAdmin ? (
+          canAdminister ? (
             <ButtonLink href="/layers/new?source=upload" variant="primary">
               <LuUpload className="size-4" aria-hidden />
               Upload a file
@@ -191,7 +192,7 @@ export function UploadsPage() {
           getRowId={(upload) => upload.id}
           rowLabel={(upload) => upload.filename}
           filters={FILTERS}
-          selectable={isAdmin}
+          selectable={canAdminister}
           bulkActions={(selected, clear) => (
             <UploadsBulkActions selected={selected} clear={clear} />
           )}
@@ -313,7 +314,7 @@ function DeleteUploadDialog({
 
 /** Files › Uploads › one upload: the file, its jobs and the layers made from it. */
 export function UploadDetailPage({ id }: { id: string }) {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const [asking, setAsking] = useState(false);
   const { data, error, isLoading } = usePolledSWR<UploadDetail>(
     `/api/uploads/${encodeURIComponent(id)}`,
@@ -358,7 +359,7 @@ export function UploadDetailPage({ id }: { id: string }) {
         ]}
         badges={<UploadStatusBadge status={upload.status} />}
         menu={
-          isAdmin
+          canAdminister
             ? [
                 {
                   label: "Delete upload",

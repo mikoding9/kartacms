@@ -6,15 +6,15 @@ import { findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
 import { clearToastsForTests } from "../ui/toast.tsx";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 const preview = vi.hoisted(() => ({
@@ -37,7 +37,7 @@ const layer = makeLayer();
 const PATH = `/api/layers/${layer.id}`;
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
 });
 afterEach(() => {
   clearToastsForTests();
@@ -328,7 +328,7 @@ describe("LayerDetailPage", () => {
                   geometryTypeChanged: false,
                   sridChanged: false,
                   removedPermissions: [
-                    { id: "p1", roleId: "r1", roleName: "Foresters", action: "read" },
+                    { id: "p1", teamId: "r1", teamName: "Foresters", action: "read" },
                   ],
                   reset: ["time_attribute"],
                   styleWarnings: [],
@@ -341,7 +341,7 @@ describe("LayerDetailPage", () => {
                 error: "columns_no_longer_fit",
                 message: 'The table no longer has the column "species", which this layer uses.',
                 missing: ["species"],
-                permissions: [{ id: "p1", roleId: "r1", roleName: "Foresters", action: "read" }],
+                permissions: [{ id: "p1", teamId: "r1", teamName: "Foresters", action: "read" }],
                 featureIdColumn: null,
                 timeAttribute: "species",
               },
@@ -438,7 +438,7 @@ describe("LayerDetailPage", () => {
   });
 
   it("is read-only for non-admins: overview and styles, no change actions (D-085)", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderDetail({ [`GET ${PATH}`]: { body: { layer: { ...layer, access: "rows" } } } });
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.getByText(/Only admins can change layers/)).toBeInTheDocument();
@@ -532,7 +532,7 @@ describe("LayerDetailPage", () => {
     expect(screen.queryByRole("region", { name: "Edit history" })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
     cleanup();
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("region", { name: "Edit history" })).not.toBeInTheDocument();
@@ -544,7 +544,7 @@ describe("LayerDetailPage", () => {
     expect(screen.queryByRole("region", { name: "Data source" })).not.toBeInTheDocument();
     vi.unstubAllGlobals();
     cleanup();
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderDetail({ [`GET ${PATH}`]: { body: { layer: makeLayer({ sourceType: "upload" }) } } });
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("region", { name: "Data source" })).not.toBeInTheDocument();
@@ -572,7 +572,7 @@ describe("LayerDetailPage", () => {
   });
 
   it("has no original-file link for non-admins or registered tables (D-101)", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     const uploaded = makeLayer({ sourceType: "upload", uploadId: "up1" });
     renderDetail({
       [`GET ${PATH}`]: { body: { layer: uploaded } },
@@ -594,15 +594,15 @@ describe("LayerDetailPage", () => {
     expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
   });
 
-  it("hides Export from a role without the export permission", async () => {
-    user.isAdmin = false;
+  it("hides Export from a team without the export permission", async () => {
+    user.canAdminister = false;
     renderDetail({ [`GET ${PATH}`]: { body: { layer: { ...layer, canExport: false } } } });
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
   });
 
-  it("shows Export to a role with the export permission", async () => {
-    user.isAdmin = false;
+  it("shows Export to a team with the export permission", async () => {
+    user.canAdminister = false;
     renderDetail({ [`GET ${PATH}`]: { body: { layer: { ...layer, canExport: true } } } });
     await screen.findByRole("heading", { name: "Country borders" });
     expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();

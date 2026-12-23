@@ -127,7 +127,7 @@ type Mode = "visual" | "json";
 export function RasterStyleEditor({
   layer,
   style,
-  isAdmin,
+  canAdminister,
   onSaved,
   onDirtyChange,
   dem,
@@ -135,7 +135,7 @@ export function RasterStyleEditor({
 }: {
   layer: Layer;
   style: Style;
-  isAdmin: boolean;
+  canAdminister: boolean;
   /** The style's "⋯" menu, shown in the toolbar. */
   menu?: ReactNode;
   onSaved: (style: Style) => void;
@@ -214,7 +214,7 @@ export function RasterStyleEditor({
         }
         status={dirty ? "Unsaved changes." : undefined}
         save={
-          isAdmin
+          canAdminister
             ? {
                 onDiscard: () => {
                   setText(prettyJson(saved.spec));
@@ -253,13 +253,13 @@ export function RasterStyleEditor({
           !spec ? (
             <Alert tone="info">Fix the JSON to use the controls.</Alert>
           ) : dem ? (
-            <ReliefControls spec={spec} context={dem} disabled={!isAdmin} onChange={edit} />
+            <ReliefControls spec={spec} context={dem} disabled={!canAdminister} onChange={edit} />
           ) : rasterIndex(spec) === -1 ? (
             <Alert tone="info">This style has no raster layer. Add one in the JSON mode.</Alert>
           ) : (
             <RasterControls
               spec={spec}
-              disabled={!isAdmin}
+              disabled={!canAdminister}
               onChange={(property, value) => edit(setRasterPaint(spec, property, value))}
             />
           )
@@ -267,7 +267,7 @@ export function RasterStyleEditor({
           <JsonEditor
             text={text}
             error={parsed.ok ? null : parsed.error}
-            disabled={!isAdmin}
+            disabled={!canAdminister}
             visual={false}
             help={
               dem ? (
@@ -296,8 +296,8 @@ export function RasterStyleEditor({
           valueStep={dem?.encoding?.scale}
           settings={readLegendSettings(lastSpec.current.metadata?.[LEGEND_KEY])}
           getImage={getImage}
-          disabled={!isAdmin || spec === null}
-          note={isAdmin && spec === null ? "Fix the JSON to change the legend." : undefined}
+          disabled={!canAdminister || spec === null}
+          note={canAdminister && spec === null ? "Fix the JSON to change the legend." : undefined}
           onChange={(settings) => spec && edit(withLegend(spec, settings))}
         />
       </EditorFrame>

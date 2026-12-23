@@ -16,6 +16,7 @@ import { Link, useLocation } from "wouter";
 import { excerpt, jobTypeLabel } from "../activity/shared.tsx";
 import type { ApiError } from "../api/client.ts";
 import type { ExportJson, Job } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Tooltip } from "../ui/controls.tsx";
 import { toast } from "../ui/toast.tsx";
@@ -30,8 +31,8 @@ export const NOTIFICATIONS_REFRESH_MS = 60_000;
 const FINISHED = "succeeded,failed";
 
 /** What the bell lists: every finished job for admins, the user's own exports for others. */
-export function notificationsUrl(isAdmin: boolean): string {
-  return isAdmin
+export function notificationsUrl(canAdminister: boolean): string {
+  return canAdminister
     ? `/api/jobs?${new URLSearchParams({ sort: "-finished", limit: "20", status: FINISHED })}`
     : `/api/exports?${new URLSearchParams({ sort: "-created", limit: "20", status: FINISHED })}`;
 }
@@ -50,7 +51,7 @@ export interface Notice {
 /** The answer of either list, as notices. */
 export function toNotices(
   data: { jobs?: Job[]; exports?: ExportJson[] } | undefined,
-  isAdmin: boolean,
+  canAdminister: boolean,
 ): Notice[] {
   if (!data) return [];
   if (data.jobs) {
@@ -63,7 +64,7 @@ export function toNotices(
               failed: job.status === "failed",
               error: job.error,
               at: job.finishedAt,
-              href: jobHref(job, isAdmin),
+              href: jobHref(job, canAdminister),
             },
           ]
         : [],
@@ -101,8 +102,8 @@ function readSeen(userId: string): string {
 }
 
 /** Where a job leads: the job for admins, My exports for anyone's export. */
-export function jobHref(job: Pick<Job, "id" | "type">, isAdmin: boolean): string | null {
-  if (isAdmin) return `/jobs/${job.id}`;
+export function jobHref(job: Pick<Job, "id" | "type">, canAdminister: boolean): string | null {
+  if (canAdminister) return `/jobs/${job.id}`;
   if (job.type === "export") return "/files/exports";
   return null;
 }
@@ -120,7 +121,7 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(() => readSeen(user.id));
   const { data, mutate } = useSWR<{ jobs?: Job[]; exports?: ExportJson[] }, ApiError>(
-    notificationsUrl(user.isAdmin),
+    notificationsUrl(can(user, "administer")),
     { refreshInterval: NOTIFICATIONS_REFRESH_MS },
   );
 
@@ -132,18 +133,18 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     // Already looking at it: the page shows the outcome.
     if (location === `/jobs/${event.id}`) return;
     if (event.type === "export" && location.startsWith("/files/exports")) return;
-    const href = jobHref(event, user.isAdmin);
+    const href = jobHref(event, can(user, "administer"));
     const label = jobTypeLabel(event.type);
     const content = href ? (
       <Link href={href} className="font-medium underline">
-        {event.type === "export" && !user.isAdmin ? "Open My exports" : "View job"}
+        {event.type === "export" && !can(user, "administer") ? "Open My exports" : "View job"}
       </Link>
     ) : undefined;
     if (event.status === "failed") toast.error(content, `${label} failed`);
     else toast.success(content, `${label} finished`);
   });
 
-  const notices = toNotices(data, user.isAdmin);
+  const notices = toNotices(data, can(user, "administer"));
   const isUnread = (notice: Notice) => notice.at > seen;
   const unread = notices.filter(isUnread).length;
 

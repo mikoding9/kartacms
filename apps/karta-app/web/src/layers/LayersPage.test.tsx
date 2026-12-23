@@ -4,20 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
 import { LayersPage } from "./LayersPage.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true, teams: [{ id: "t-field", name: "Field" }] }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: user.isAdmin ? "admin" : "viewer",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : user.teams,
   }),
 }));
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
+  user.teams = [{ id: "t-field", name: "Field" }];
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -105,8 +106,18 @@ describe("LayersPage", () => {
     expect(within(rows[1] as HTMLElement).getByText("Cached")).toBeInTheDocument();
   });
 
+  it("says so to someone in no team (D-165)", async () => {
+    user.canAdminister = false;
+    user.teams = [];
+    stubFetch({ "GET /api/layers": { body: { layers: [] } } });
+    renderAt("/layers", <LayersPage />);
+    expect(
+      await screen.findByText("You're not in a team yet, so you see public layers only."),
+    ).toBeInTheDocument();
+  });
+
   it("hides the add action from non-admins", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     stubFetch({ "GET /api/layers": { body: { layers: [] } } });
     renderAt("/layers", <LayersPage />);
     expect(await screen.findByText("No layers yet")).toBeInTheDocument();

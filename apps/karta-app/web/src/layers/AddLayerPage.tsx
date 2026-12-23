@@ -6,6 +6,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, RegisterLayerInput, SourceTable } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import {
@@ -83,11 +84,11 @@ export function analyseSource(source: SourceTable): Analysis {
 
 /** Add a layer (docs/architecture/07-admin-panel.md, "Layers"). */
 export function AddLayerPage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   // ?source=upload opens the upload directly (e.g. from Files › Uploads).
   const wanted = new URLSearchParams(useSearch()).get("source");
   const [source, setSource] = useState<"postgis" | "upload" | "remote">(
-    isAdmin && (wanted === "upload" || wanted === "remote") ? wanted : "postgis",
+    canAdminister && (wanted === "upload" || wanted === "remote") ? wanted : "postgis",
   );
 
   return (
@@ -97,7 +98,7 @@ export function AddLayerPage() {
         breadcrumbs={[{ label: "Layers", href: "/layers" }, { label: "Add layer" }]}
         description={`Register spatial data so ${APP_NAME} can style it and serve it as tiles and features.`}
       />
-      {!isAdmin && (
+      {!canAdminister && (
         <div className="mb-4">
           <Alert tone="info">Only administrators can add layers. You can browse the sources.</Alert>
         </div>
@@ -128,31 +129,31 @@ export function AddLayerPage() {
             icon={<LuUpload className="size-5" aria-hidden />}
             title="Upload a file"
             description={
-              isAdmin
+              canAdminister
                 ? "GeoPackage, GeoJSON, a zipped Shapefile, CSV, KML and more, or a raster such as a GeoTIFF."
                 : "Only administrators can upload files."
             }
             value="upload"
             selected={source === "upload"}
-            disabled={!isAdmin}
+            disabled={!canAdminister}
           />
           <SourceOption
             icon={<LuCloudDownload className="size-5" aria-hidden />}
             title="Remote source"
             description={
-              isAdmin
+              canAdminister
                 ? "XYZ or vector tiles, WMS, TileJSON or a PMTiles file."
                 : "Only administrators can add remote sources."
             }
             value="remote"
             selected={source === "remote"}
-            disabled={!isAdmin}
+            disabled={!canAdminister}
           />
         </ToggleGroup>
       </Fieldset>
-      {source === "postgis" && <PostgisSources isAdmin={isAdmin} />}
-      {source === "upload" && isAdmin && <UploadPanel />}
-      {source === "remote" && isAdmin && <AddRemoteLayer />}
+      {source === "postgis" && <PostgisSources canAdminister={canAdminister} />}
+      {source === "upload" && canAdminister && <UploadPanel />}
+      {source === "remote" && canAdminister && <AddRemoteLayer />}
     </div>
   );
 }
@@ -210,7 +211,7 @@ function GrantHelp() {
   );
 }
 
-function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
+function PostgisSources({ canAdminister }: { canAdminister: boolean }) {
   const sources = useSWR<{ tables: SourceTable[] }, ApiError>("/api/sources/postgis");
   const layers = useSWR<{ layers: Layer[] }, ApiError>("/api/layers");
   const [filter, setFilter] = useState("");
@@ -282,7 +283,7 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
                 key={key}
                 table={table}
                 registeredLayer={registered.get(key)}
-                isAdmin={isAdmin}
+                canAdminister={canAdminister}
                 onRegister={() => setRegistering(table)}
               />
             );
@@ -304,12 +305,12 @@ function PostgisSources({ isAdmin }: { isAdmin: boolean }) {
 function SourceRow({
   table,
   registeredLayer,
-  isAdmin,
+  canAdminister,
   onRegister,
 }: {
   table: SourceTable;
   registeredLayer: Layer | undefined;
-  isAdmin: boolean;
+  canAdminister: boolean;
   onRegister: () => void;
 }) {
   const analysis = analyseSource(table);
@@ -377,7 +378,7 @@ function SourceRow({
           >
             Open layer
           </Link>
-        ) : isAdmin ? (
+        ) : canAdminister ? (
           <Button
             variant="primary"
             disabled={analysis.blockers.length > 0}

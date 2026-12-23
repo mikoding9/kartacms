@@ -468,6 +468,7 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   tone = "primary",
   busy = false,
+  confirmDisabled = false,
   onConfirm,
 }: {
   open: boolean;
@@ -478,13 +479,15 @@ export function ConfirmDialog({
   cancelLabel?: string;
   tone?: "primary" | "danger";
   busy?: boolean;
+  /** Off until the dialog can say what the action does, e.g. while it loads. */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
 }) {
   return (
     <AlertDialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <AlertDialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
+        <AlertDialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
           <AlertDialog.Title className="text-base font-semibold text-neutral-900">
             {title}
           </AlertDialog.Title>
@@ -497,7 +500,7 @@ export function ConfirmDialog({
             <AlertDialog.Close render={<Button variant="secondary" />}>
               {cancelLabel}
             </AlertDialog.Close>
-            <Button variant={tone} busy={busy} onClick={onConfirm}>
+            <Button variant={tone} busy={busy} disabled={confirmDisabled} onClick={onConfirm}>
               {confirmLabel}
             </Button>
           </div>
@@ -536,7 +539,7 @@ export function FormDialog({
     <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-surface p-5 shadow-xl">
           <Dialog.Title className="text-base font-semibold text-neutral-900">{title}</Dialog.Title>
           {description && (
             <Dialog.Description render={<div />} className="mt-1 text-sm text-neutral-600">

@@ -19,10 +19,11 @@ function renderAccount(routes: StubRoutes = {}) {
 }
 
 describe("AccountPage", () => {
-  it("shows the role read-only and links to the API keys", () => {
+  it("shows the role and teams read-only and links to the API keys", () => {
     renderAccount();
-    const role = within(screen.getByRole("region", { name: "Role" }));
+    const role = within(screen.getByRole("region", { name: "Role and teams" }));
     expect(role.getByText("Editor")).toBeInTheDocument();
+    expect(role.getByText(/^Your teams: Field\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Your API keys" })).toHaveAttribute(
       "href",
       "/access/api-keys",

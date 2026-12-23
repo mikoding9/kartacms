@@ -95,18 +95,18 @@ export const ADMIN: CurrentUser = {
   id: "u1",
   email: "ada@example.org",
   name: "Ada Admin",
-  roleId: "r-admin",
-  roleName: "Admin",
-  isAdmin: true,
+  role: "admin",
+  abilities: ["administer", "manage_layers", "edit_features"],
+  teams: [],
 };
 
 export const EDITOR: CurrentUser = {
   id: "u2",
   email: "ed@example.org",
   name: "Ed Editor",
-  roleId: "r-editor",
-  roleName: "Editor",
-  isAdmin: false,
+  role: "editor",
+  abilities: ["edit_features"],
+  teams: [{ id: "t-field", name: "Field" }],
 };
 
 export function makeLayer(overrides: Partial<Layer> = {}): Layer {

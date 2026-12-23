@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAt, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
-import { type AuditEvent, AuditLogPage, entityHref } from "./AuditLogPage.tsx";
+import { type AuditEvent, AuditLogPage, entityHref, entityTypeLabel } from "./AuditLogPage.tsx";
 
 function event(overrides: Partial<AuditEvent>): AuditEvent {
   return {
@@ -38,7 +38,7 @@ const EVENTS = [
     id: "a3",
     actor: null,
     action: "create",
-    entityType: "role",
+    entityType: "team",
     entityId: "r9",
     title: "Editors",
     details: { name: "Editors" },
@@ -102,6 +102,14 @@ describe("AuditLogPage (D-145)", () => {
 });
 
 describe("entityHref", () => {
+  it("leads to a team, and names a role from before teams without a link (D-165)", () => {
+    expect(entityHref({ entityType: "team", entityId: "t1", action: "update" })).toBe(
+      "/access/teams/t1",
+    );
+    expect(entityTypeLabel("role")).toBe("Role");
+    expect(entityHref({ entityType: "role", entityId: "t1", action: "update" })).toBeNull();
+  });
+
   it("leads to the item's page, or its list when it has no page of its own", () => {
     expect(entityHref({ entityType: "job", entityId: "j1", action: "update" })).toBe("/jobs/j1");
     expect(entityHref({ entityType: "user", entityId: "u1", action: "update" })).toBe(

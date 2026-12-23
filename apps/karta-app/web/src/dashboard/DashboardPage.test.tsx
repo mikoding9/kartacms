@@ -170,6 +170,34 @@ describe("DashboardPage (D-145)", () => {
     expect(calls.some((c) => c.path === "/api/jobs" || c.path === "/api/uploads")).toBe(false);
   });
 
+  it("tells someone in no team why they see so little (D-165)", async () => {
+    current.user = { ...EDITOR, teams: [] };
+    stubFetch({
+      "GET /api/stats": {
+        body: { layers: 2, maps: 1, styles: 2, users: null, storageBytes: null, jobs: null },
+      },
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/layers": { body: { layers: [], total: 0 } },
+      "GET /api/exports": {
+        body: {
+          exports: [
+            {
+              id: "e1",
+              filename: "roads.geojson",
+              layer: { id: "l1", slug: "roads", title: "Roads" },
+              status: "succeeded",
+            },
+          ],
+          total: 1,
+        },
+      },
+    });
+    renderAt("/", <DashboardPage />);
+    expect(
+      await screen.findByText("You're not in a team yet, so you see public layers only."),
+    ).toBeInTheDocument();
+  });
+
   it("ticks the checklist from real counts and hides it once dismissed", async () => {
     current.user = ADMIN;
     stubFetch(adminRoutes());

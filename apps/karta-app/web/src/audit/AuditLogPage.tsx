@@ -52,6 +52,8 @@ const ENTITY_TYPES: Record<string, string> = {
   map: "Map",
   style: "Style",
   user: "User",
+  team: "Team",
+  // Up to 0.3.0, before teams (D-165); the entries stay.
   role: "Role",
   api_key: "API key",
   upload: "Upload",
@@ -78,8 +80,8 @@ export function entityHref(
       return id && `/layers/${id}`;
     case "map":
       return id && `/maps/${id}`;
-    case "role":
-      return id && `/access/roles/${id}`;
+    case "team":
+      return id && `/access/teams/${id}`;
     case "job":
       return id && `/jobs/${id}`;
     case "upload":

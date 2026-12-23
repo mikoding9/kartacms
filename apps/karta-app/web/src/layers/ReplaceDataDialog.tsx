@@ -18,7 +18,7 @@ import {
   skippedText,
   usePolledSWR,
 } from "../activity/shared.tsx";
-import { ROLES_KEY, useRoles } from "../api/access.ts";
+import { TEAMS_KEY, useTeams } from "../api/access.ts";
 import { ApiError } from "../api/client.ts";
 import type { Job, Layer, ReingestResult, UploadSettings } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
@@ -122,7 +122,7 @@ export function ReplaceDataDialog({
           key === "/api/layers" ||
           key === "/api/jobs" ||
           key === "/api/uploads" ||
-          key === ROLES_KEY),
+          key === TEAMS_KEY),
     );
   }, [finished, job, layer.id, layer.slug, mutate]);
 
@@ -337,7 +337,7 @@ export function ReplaceDataDialog({
                   />
                   <p id={allowHelpId} className="mt-1 ml-6 text-xs text-neutral-500">
                     When a column the layer depends on is missing from the new file, the replace
-                    stops unless this is on. With it on, roles whose row rule uses a missing column
+                    stops unless this is on. With it on, teams whose row rule uses a missing column
                     lose access to the layer, and a feature-id column or time attribute that is gone
                     is reset.
                   </p>
@@ -463,13 +463,13 @@ function ResultSummary({ layer, result }: { layer: Layer; result: ReingestResult
   const permissions = result.removed_permissions ?? [];
   const reset = result.reset ?? [];
   const warnings = result.style_warnings ?? [];
-  const roles = useRoles(permissions.length > 0);
-  const roleNames = [
+  const teams = useTeams(permissions.length > 0);
+  const teamNames = [
     ...new Set(
       permissions.map(
         (permission) =>
-          roles.data?.roles.find((role) => role.id === permission.role_id)?.name ??
-          permission.role_id,
+          teams.data?.teams.find((team) => team.id === permission.team_id)?.name ??
+          permission.team_id,
       ),
     ),
   ];
@@ -511,9 +511,9 @@ function ResultSummary({ layer, result }: { layer: Layer; result: ReingestResult
           title={`${count(permissions.length)} ${permissions.length === 1 ? "permission was" : "permissions were"} removed`}
         >
           Their row rules used columns that are gone.{" "}
-          {roleNames.length === 1 ? "This role" : "These roles"} no longer{" "}
-          {roleNames.length === 1 ? "reads" : "read"} the layer:{" "}
-          <span className="font-medium">{roleNames.join(", ")}</span>.{" "}
+          {teamNames.length === 1 ? "This team" : "These teams"} no longer{" "}
+          {teamNames.length === 1 ? "reads" : "read"} the layer:{" "}
+          <span className="font-medium">{teamNames.join(", ")}</span>.{" "}
           <Link href={`/layers/${layer.id}/permissions`} className="underline">
             Open Permissions
           </Link>

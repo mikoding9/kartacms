@@ -1,19 +1,21 @@
 /**
- * /account (everyone, D-082): your name, your password, your role, a link to
+ * /account (everyone, D-082): your name, your password, your role and teams, a link to
  * your API keys and the colour theme of this browser (D-115). The password is changed through better-auth, which also
  * signs out your other sessions.
  */
 import { type FormEvent, useState } from "react";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
+import { RoleBadge } from "../access/roles.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { CurrentUser } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { MAX_PASSWORD, MIN_PASSWORD, passwordProblem } from "../auth/InvitePage.tsx";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SESSION_KEY } from "../auth/session.ts";
 import { Card } from "../layers/shared.tsx";
 import { ThemePicker } from "../theme/ThemeControls.tsx";
-import { Badge, Button, PageHeader, TextField } from "../ui/index.tsx";
+import { Button, PageHeader, TextField } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 
 const toMessage = (error: unknown) =>
@@ -25,19 +27,26 @@ export function AccountPage() {
     <div className="mx-auto max-w-2xl">
       <PageHeader
         title="Account"
-        badges={<Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>}
+        badges={<RoleBadge role={user.role} />}
         description={user.email}
       />
       <div className="space-y-6">
         <NameSection user={user} />
         <PasswordSection />
-        <Card title="Role">
+        <Card title="Role and teams">
           <p className="flex items-center gap-2 text-sm text-neutral-700">
-            <Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>
-            {user.isAdmin
+            <RoleBadge role={user.role} />
+            {can(user, "administer")
               ? "Admins see and change everything."
-              : "Your role decides which layers you can read. Only admins change it."}
+              : "Your role says what you may do. Only admins change it, and your teams."}
           </p>
+          {!can(user, "administer") && (
+            <p className="mt-2 text-sm text-neutral-700">
+              {user.teams.length > 0
+                ? `Your teams: ${user.teams.map((team) => team.name).join(", ")}. They decide which layers and maps you work with.`
+                : "You're not in a team yet, so you see public layers only."}
+            </p>
+          )}
         </Card>
         <Card title="Appearance">
           <div className="space-y-2">

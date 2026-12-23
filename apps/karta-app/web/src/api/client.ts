@@ -10,7 +10,7 @@ export class ApiError extends Error {
     /** The server's error code, e.g. "primary_key_missing"; "network" when unreachable. */
     readonly code: string,
     message: string,
-    /** The rest of the error body, e.g. `roles` of `row_rules_present` or `errors` of `invalid_row_rule`. */
+    /** The rest of the error body, e.g. `teams` of `row_rules_present` or `errors` of `invalid_row_rule`. */
     readonly details: Record<string, unknown> = {},
   ) {
     super(message);

@@ -9,7 +9,7 @@ export interface ChecklistFacts {
   layers: number;
   styles: number;
   maps: number;
-  /** Maps that are public, or shared with a role or by a key. */
+  /** Maps that are public, or shared with a team or by a key. */
   sharedMaps: number;
 }
 
@@ -49,7 +49,7 @@ export function checklistSteps(facts: ChecklistFacts): ChecklistStep[] {
     },
     {
       label: "Share it",
-      hint: "Make the map public, share it with a role, or give it a key.",
+      hint: "Make the map public, share it with a team, or give it a key.",
       href: "/maps",
       done: facts.sharedMaps > 0,
     },

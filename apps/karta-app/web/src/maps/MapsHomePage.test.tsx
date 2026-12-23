@@ -6,20 +6,20 @@ import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 import { MapsHomePage, sharingLabel } from "./MapsHomePage.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -207,7 +207,7 @@ describe("MapsHomePage", () => {
   });
 
   it("shows non-admins their maps and public maps, editing only their own (D-085)", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderAtHome({
       "GET /api/maps": {
         body: {
@@ -241,19 +241,19 @@ function renderAtHome(routes: Parameters<typeof stubFetch>[0]) {
 }
 
 describe("sharingLabel (D-133)", () => {
-  const role = (name: string) => ({ id: `r-${name}`, name, grants: false });
-  it("names up to two roles, counts more, and adds the keys", () => {
+  const team = (name: string) => ({ id: `r-${name}`, name, grants: false });
+  it("names up to two teams, counts more, and adds the keys", () => {
     const base = { visibility: "private" as const, activeKeyCount: 0 };
-    expect(sharingLabel({ ...base, roles: [] })).toBeNull();
-    expect(sharingLabel({ ...base, roles: [role("Planning")] })).toBe("Shared with Planning");
-    expect(sharingLabel({ ...base, roles: [role("Field"), role("Planning")] })).toBe(
+    expect(sharingLabel({ ...base, teams: [] })).toBeNull();
+    expect(sharingLabel({ ...base, teams: [team("Planning")] })).toBe("Shared with Planning");
+    expect(sharingLabel({ ...base, teams: [team("Field"), team("Planning")] })).toBe(
       "Shared with Field and Planning",
     );
     expect(
-      sharingLabel({ ...base, activeKeyCount: 2, roles: [role("A"), role("B"), role("C")] }),
-    ).toBe("Shared with 3 roles · 2 keys");
+      sharingLabel({ ...base, activeKeyCount: 2, teams: [team("A"), team("B"), team("C")] }),
+    ).toBe("Shared with 3 teams · 2 keys");
     expect(sharingLabel({ ...base, activeKeyCount: 1 })).toBe("Shared · 1 key");
-    expect(sharingLabel({ visibility: "public", activeKeyCount: 0, roles: [role("A")] })).toBe(
+    expect(sharingLabel({ visibility: "public", activeKeyCount: 0, teams: [team("A")] })).toBe(
       "Public",
     );
   });

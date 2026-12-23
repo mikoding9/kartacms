@@ -139,6 +139,23 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(current()).toBe("/layers/l9"));
   });
 
+  it("finds teams for admins (D-165)", async () => {
+    const team = { id: "t9", name: "Harbour crew", description: null };
+    stubFetch({
+      "GET /api/layers": { body: { layers: [], total: 0 } },
+      "GET /api/maps": { body: { maps: [] } },
+      "GET /api/users": { body: { users: [] } },
+      "GET /api/teams": { body: { teams: [team] } },
+      "GET /api/jobs": { body: { jobs: [], total: 0 } },
+    });
+    const { current } = renderPalette();
+    pressCtrlK();
+    await waitForPalette();
+    await userEvent.keyboard("harbour");
+    await userEvent.click(await screen.findByRole("option", { name: /Harbour crew/ }));
+    await waitFor(() => expect(current()).toBe("/access/teams/t9"));
+  });
+
   it("runs actions: theme and the tour", async () => {
     stubFetch({
       "GET /api/layers": { body: { layers: [], total: 0 } },

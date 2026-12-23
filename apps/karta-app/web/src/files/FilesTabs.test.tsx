@@ -2,18 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAt } from "../test/utils.tsx";
 import { FilesIndex } from "./FilesTabs.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: false }));
+const user = vi.hoisted(() => ({ canAdminister: false }));
 vi.mock("../auth/RequireSession.tsx", () => ({
-  useCurrentUser: () => ({ id: "u1", isAdmin: user.isAdmin }),
+  useCurrentUser: () => ({ id: "u1", abilities: user.canAdminister ? ["administer"] : [] }),
 }));
 
 afterEach(() => {
-  user.isAdmin = false;
+  user.canAdminister = false;
 });
 
 describe("FilesIndex", () => {
   it("opens Uploads for admins", async () => {
-    user.isAdmin = true;
+    user.canAdminister = true;
     const { current } = renderAt("/files", <FilesIndex />);
     await vi.waitFor(() => expect(current()).toBe("/files/uploads"));
   });

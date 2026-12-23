@@ -6,15 +6,15 @@ import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.t
 import { chooseOption } from "../ui/testing.ts";
 import type { OverlayLayerInput } from "./overlay.ts";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 
@@ -137,7 +137,7 @@ function makeMap(overrides: Partial<KartaMap> = {}): KartaMap {
 }
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
   canvas.props = null;
   canvas.capture = undefined;
 });
@@ -525,10 +525,10 @@ describe("MapEditorPage", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Town");
   });
 
-  it("lets non-admins edit their own map, and share it with roles only (D-085, D-133)", async () => {
-    user.isAdmin = false;
+  it("lets non-admins edit their own map, and share it with teams only (D-085, D-133)", async () => {
+    user.canAdminister = false;
     renderEditor(
-      { "GET /api/maps/m1/roles": { body: { roles: [] } } },
+      { "GET /api/maps/m1/teams": { body: { teams: [] } } },
       makeMap({ owner: { id: "u1", name: "A" }, canEdit: true }),
     );
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("City");
@@ -536,12 +536,12 @@ describe("MapEditorPage", () => {
     expect(screen.getByRole("textbox", { name: "Title" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
     const share = await screen.findByRole("dialog", { name: /Share/ });
-    expect(within(share).getByRole("region", { name: "Roles" })).toBeInTheDocument();
+    expect(within(share).getByRole("region", { name: "Teams" })).toBeInTheDocument();
     expect(within(share).queryByRole("region", { name: "Visibility" })).not.toBeInTheDocument();
   });
 
   it("opens someone else's public map read-only", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderEditor(
       {},
       makeMap({ visibility: "public", owner: { id: "u9", name: "Ada" }, canEdit: false }),
@@ -554,7 +554,7 @@ describe("MapEditorPage", () => {
   });
 
   it("locks the owner's own map once an admin made a map key for it (D-113)", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderEditor(
       {},
       makeMap({ owner: { id: "u1", name: "Me" }, activeKeyCount: 1, canEdit: false }),

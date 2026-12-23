@@ -7,15 +7,15 @@ import { LayersPage } from "../layers/LayersPage.tsx";
 import { makeLayer, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: user.isAdmin ? "admin" : "editor",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 
@@ -40,7 +40,7 @@ vi.mock("../map/LayerMap.tsx", () => ({
 }));
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
   mapProps.encoding = undefined;
   mapProps.preview = null;
 });
@@ -184,7 +184,7 @@ describe("Raster layer page", () => {
   });
 
   it("gives others the COG download only, when they may export", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderLayer({ ...dem, canExport: true });
     const processing = within(await screen.findByRole("region", { name: "Processing" }));
     expect(processing.getByRole("link", { name: "Download COG" })).toBeInTheDocument();

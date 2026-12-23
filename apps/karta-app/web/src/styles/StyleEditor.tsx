@@ -148,7 +148,7 @@ export function StyleEditor({
   layer,
   style,
   family,
-  isAdmin,
+  canAdminister,
   onSaved,
   onDirtyChange,
   sourceLayers,
@@ -157,7 +157,7 @@ export function StyleEditor({
   layer: Layer;
   style: Style;
   family: GeometryFamily;
-  isAdmin: boolean;
+  canAdminister: boolean;
   /** The style's "⋯" menu, shown in the toolbar. */
   menu?: ReactNode;
   /** A remote vector layer's source layers (D-095); undefined for other layers. */
@@ -339,7 +339,7 @@ export function StyleEditor({
             : undefined
         }
         save={
-          isAdmin
+          canAdminister
             ? {
                 onDiscard: discard,
                 canDiscard: draft.edited,
@@ -393,7 +393,7 @@ export function StyleEditor({
                 family={family}
                 model={draft.model}
                 fonts={fontList}
-                disabled={!isAdmin}
+                disabled={!canAdminister}
                 onChange={(change) => {
                   setSaveError(null);
                   setDraft((current) =>
@@ -412,7 +412,7 @@ export function StyleEditor({
           ) : (
             <JsonOnlyNotice
               spec={candidate ?? saved.spec}
-              isAdmin={isAdmin}
+              canAdminister={canAdminister}
               onStart={startVisual}
             />
           )
@@ -421,7 +421,7 @@ export function StyleEditor({
             text={draft.jsonText}
             ownSourceLayer={sourceLayers !== undefined}
             error={parsed.ok ? null : parsed.error}
-            disabled={!isAdmin}
+            disabled={!canAdminister}
             visual={draft.model !== null || storedIsVisual}
             onChange={(jsonText) => update({ jsonText })}
           />
@@ -431,8 +431,10 @@ export function StyleEditor({
           settings={legendSettings}
           fields={fields}
           getImage={getImage}
-          disabled={!isAdmin || candidate === null}
-          note={isAdmin && candidate === null ? "Fix the JSON to change the legend." : undefined}
+          disabled={!canAdminister || candidate === null}
+          note={
+            canAdminister && candidate === null ? "Fix the JSON to change the legend." : undefined
+          }
           onChange={(settings) => {
             setSaveError(null);
             setDraft((current) => withDraftLegend(current, settings, sourceLayers));
@@ -489,11 +491,11 @@ export function ModeSwitch({
 
 function JsonOnlyNotice({
   spec,
-  isAdmin,
+  canAdminister,
   onStart,
 }: {
   spec: StyleSpec;
-  isAdmin: boolean;
+  canAdminister: boolean;
   onStart: () => void;
 }) {
   const [confirm, setConfirm] = useState(false);
@@ -501,9 +503,9 @@ function JsonOnlyNotice({
     <div className="space-y-3">
       <Alert tone="info" title="This style is JSON-only">
         Its layers are more than the visual editor can show, so it is edited in the JSON mode.
-        {isAdmin && " You can also start a visual style, which replaces its layers."}
+        {canAdminister && " You can also start a visual style, which replaces its layers."}
       </Alert>
-      {isAdmin && (
+      {canAdminister && (
         <Button onClick={() => setConfirm(true)}>
           <LuPalette className="size-4" aria-hidden />
           Start a visual style

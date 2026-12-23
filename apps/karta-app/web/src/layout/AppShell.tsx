@@ -26,6 +26,7 @@ import {
   LuX,
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { Logo, LogoMark } from "../brand/Logo.tsx";
@@ -102,7 +103,7 @@ const NAV: NavSection[] = [
         label: "People",
         href: "/access/users",
         icon: LuUsers,
-        isActive: (path) => under("/access/users")(path) || under("/access/roles")(path),
+        isActive: (path) => under("/access/users")(path) || under("/access/teams")(path),
         adminOnly: true,
       },
       {
@@ -266,10 +267,10 @@ function SidebarContent({
     }
   };
 
-  const sections = NAV.filter((section) => !section.adminOnly || user.isAdmin)
+  const sections = NAV.filter((section) => !section.adminOnly || can(user, "administer"))
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => !item.adminOnly || user.isAdmin),
+      items: section.items.filter((item) => !item.adminOnly || can(user, "administer")),
     }))
     .filter((section) => section.items.length > 0);
 

@@ -5,15 +5,15 @@ import type { Layer, RemoteLayerPatch, RemoteSource } from "../api/types.ts";
 import { findToast, makeLayer, renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
 import { LayerDetailPage } from "./LayerDetailPage.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 vi.mock("../map/LayerMap.tsx", () => ({
@@ -21,7 +21,7 @@ vi.mock("../map/LayerMap.tsx", () => ({
 }));
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -114,7 +114,7 @@ describe("Remote layer detail", () => {
   });
 
   it("shows no Proxied badge and no proxy section to non-admins", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     const layer = remoteLayer();
     layer.remote = { protocol: "xyz", proxy: false };
     renderDetail(layer);

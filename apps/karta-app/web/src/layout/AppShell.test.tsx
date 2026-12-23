@@ -124,7 +124,7 @@ describe("AppShell", () => {
     expect(within(nav).getByRole("list", { name: "Access" })).toBeInTheDocument();
   });
 
-  it("gives admins People, active on Users and on Roles", async () => {
+  it("gives admins People, active on Users and on Teams", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/access/users", app, { toaster: false });
     const nav = await screen.findByRole("navigation", { name: "Main" });

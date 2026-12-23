@@ -1,11 +1,12 @@
 import { Redirect } from "wouter";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { PageTabs } from "../ui/index.tsx";
 
 /** `/files`: the first tab the user has, Uploads for admins and Exports for others. */
 export function FilesIndex() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
-  return <Redirect to={isAdmin ? "/files/uploads" : "/files/exports"} replace />;
+  const canAdminister = can(useCurrentUser(), "administer");
+  return <Redirect to={canAdminister ? "/files/uploads" : "/files/exports"} replace />;
 }
 
 /**
@@ -13,8 +14,8 @@ export function FilesIndex() {
  * exports; everyone else has only exports and sees no tab row.
  */
 export function FilesTabs({ current }: { current: "exports" | "uploads" }) {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
-  if (!isAdmin) return null;
+  const canAdminister = can(useCurrentUser(), "administer");
+  if (!canAdminister) return null;
   return (
     <PageTabs
       label="Files sections"
