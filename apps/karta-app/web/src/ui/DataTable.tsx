@@ -653,7 +653,7 @@ export function ColumnMenu({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner sideOffset={6} align="end" className="z-50 outline-none">
-          <Menu.Popup className="min-w-44 rounded-md border border-neutral-200 bg-surface py-1 text-neutral-900 shadow-lg outline-none">
+          <Menu.Popup className="max-h-[min(24rem,var(--available-height))] min-w-44 overflow-y-auto rounded-md border border-neutral-200 bg-surface py-1 text-neutral-900 shadow-lg outline-none">
             {columns.map((column) => (
               <Menu.CheckboxItem
                 key={column.id}

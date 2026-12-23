@@ -154,6 +154,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Admins delete uploaded files no layer uses, on Files › Uploads or together with the layer.
 - The worker's cleanup removes the files of deleted icons, sprite sets and fonts, and replaced sprite sheets.
 
+**Milestone 25: field settings and popups** (D-158, D-159)
+- An admin gives a layer's fields a label, a description, an order and a format, shows text as a link or an image, chooses what popups show and which field heads them, with a live preview, on Layer detail › Overview.
+- Popups in the shared viewer and the panel use them, for clicks and search hits alike, in the reader's language and time zone. So do the Data tab, the feature panel and form, the attribute pickers, the catalogue's layer page and the OGC queryables.
+- It changes presentation only: a field hidden from popups is still in tiles, the API and exports.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -202,6 +207,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Admin panel
 
+- A row rule's description in words uses column names, not labels, and a field's description in a popup shows only on hover. [D-158]
 - The browser's Back button doesn't trigger the unsaved-changes warning (wouter has no navigation blocker); in-app links and tab close do. [`web/ui/useUnsavedChangesGuard.tsx:6-8`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]
 - The remote layer Edit dialog takes WMS and vector source layer names as comma-separated text. [`web/layers/RemoteSections.tsx:229, 238`]

@@ -1140,6 +1140,7 @@ Reason: organisations share maps with teams, not only with everyone or by key. G
 
 ## Decisions from the Milestone 22c plan
 
+<a id="d-134"></a>
 **D-134. The viewer searches the text attributes an admin marks searchable, through the map and under the reader's access. Extends [D-087](#d-087).**
 - **What is searchable:** a layer's `search_attributes`, chosen by an admin among its text attributes (at most 10) in the layer's Features settings. Empty, the default, means the layer is not searched. It changes no tile, so no revision bump. A column that is later dropped (D-132) is skipped when searching.
 - **Where:** `GET /pub/maps/{slug}/search?q=`, in `/pub` (rule 11): it is kartaCMS's own, not an OGC API. The caller is the one the tile path knows (anonymous, token or key), and each layer is read through the map (`?map=`, D-071, D-133) by `layerAccess`, exactly as its tiles are. A layer the caller can't read is not searched, and its row rule is compiled into the query.
@@ -1426,3 +1427,24 @@ Reason: originals are kept for ever so that data can be exported and processed a
 - Keys that do not parse are logged and left alone, as for builds.
 
 Reason: deleting an icon, a set or a font left its files for a cleanup that did not handle them.
+
+## Decisions from the Milestone 25 plan
+
+<a id="d-158"></a>
+**D-158. A layer's fields get settings for how they are shown: label, description, order, popup, format. They change presentation only. Extends [D-044](#d-044) and [D-153](#d-153).**
+- **What it is:** `layers.fields`, an ordered list with at most one entry per attribute, and `layers.popup_title`, the attribute whose value heads the popup. An entry may hold `label`, `description`, `popup: false`, `format` (numbers: decimals, thousands separator, prefix, suffix; dates: short, medium, long or ISO) and `display` (`link` or `image`, text attributes only). They are apart from `attributes`, which registration, Refresh and a replace rewrite.
+- **Presentation only, and the screen says so.** A field hidden from the popup is still in the tiles, the API and exports. No revision bump, no rebuild: tiles don't change (rule 4). Names in tiles, GeoJSON, filters, row rules, styles and exported files stay the column names.
+- **By column name.** An entry whose column is gone is ignored, not refused, as for the searchable attributes ([D-134](#d-134)), so Refresh and a replace need no new check and a column that comes back has its settings. The next save of the list drops it; a popup title whose column is gone stays until the title is changed. A format that no longer fits the column's type is ignored too. A new column shows under its own name.
+- **Where it travels:** the catalog cache, so no database round trip; `karta:layers` in a map's style, for the layers the caller reads; `title` and `description` in the OGC queryables; the public catalogue page. Labels and descriptions of a public layer are public.
+- **Who:** admins, through `PATCH /api/layers/{id}`, until publishers arrive (M28).
+
+Reason: a reader should not need to know the table behind a map. Really hiding a column must cover tiles, features, search, exports, filters and published files; a presentation setting that seemed to do it would be a trap, so the two are kept apart.
+
+<a id="d-159"></a>
+**D-159. Popups show formatted values, built from text nodes, with web links and images only from checked addresses. Extends [D-073](#d-073).**
+- **One formatter and one popup builder** (`web/src/fields/`), used by the viewer and the admin's maps; the formatter also serves the Data tab. Without settings a value shows as before.
+- **The reader's language and time zone:** numbers and dates use the browser's. A `date` never shifts by a zone, and a `timestamp` without one shows as stored; only `timestamptz` is converted.
+- **Popups leave out empty values.** Tiles don't carry nulls, so a click and a search hit now show the same popup.
+- **Links:** `http` and `https` only, parsed with `URL`, opened in a new tab with `rel="noopener noreferrer"`. **Images:** `https` only, no referrer, loaded only in an open popup or feature panel and in the settings' own preview, never in the table. Anything else stays text. Values and labels never go through `innerHTML`.
+
+Reason: attribute values are user data shown on public pages. An image address does tell its host who looked, which is why it is a choice per field and off by default.

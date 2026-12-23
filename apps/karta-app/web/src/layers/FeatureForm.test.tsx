@@ -269,3 +269,35 @@ describe("FeatureForm", () => {
     expect(onCancel).toHaveBeenCalled();
   });
 });
+
+describe("FeatureForm with field settings (D-158)", () => {
+  it("uses labels and descriptions, and keeps the raw value to edit", async () => {
+    const { calls } = renderForm(
+      { [`PATCH ${ITEMS}/7`]: saved() },
+      {
+        layer: {
+          ...layer,
+          fields: [
+            {
+              name: "rating",
+              label: "Score",
+              description: "From 0 to 5",
+              format: { decimals: 0, suffix: " pts" },
+            },
+          ],
+        },
+      },
+    );
+    const score = screen.getByLabelText("Score double precision");
+    expect(score).toHaveValue(4.5);
+    expect(score).toHaveAccessibleDescription("From 0 to 5");
+    await userEvent.clear(score);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Score must be a number.")).toBeInTheDocument();
+    expect(score).toHaveAccessibleDescription("From 0 to 5 Score must be a number.");
+    await userEvent.type(score, "3");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.body).toEqual({ properties: { rating: 3 } });
+  });
+});

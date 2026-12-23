@@ -98,7 +98,7 @@ export function filterLabel(name: string, filter: ColumnFilter): string {
     : `${name} = ${filter.value}`;
 }
 
-const TEXT_LIMIT = 80;
+export const TEXT_LIMIT = 80;
 const JSON_LIMIT = 60;
 
 /**
@@ -120,7 +120,7 @@ export function formatNumber(value: number): { text: string; full?: string } {
   return text === full || text === "0" || text === "-0" ? { text: full } : { text, full };
 }
 
-function cut(text: string, limit: number): { text: string; full?: string } {
+export function cut(text: string, limit: number): { text: string; full?: string } {
   return text.length > limit ? { text: `${text.slice(0, limit - 1)}…`, full: text } : { text };
 }
 

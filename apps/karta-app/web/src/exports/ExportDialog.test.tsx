@@ -263,3 +263,33 @@ describe("ExportDialog", () => {
     expect(await d.findByText(/You have 3 exports still running/)).toBeInTheDocument();
   });
 });
+
+describe("ExportDialog with field settings (D-158)", () => {
+  it("shows labels with their columns, and sends the columns", async () => {
+    const { calls } = stubFetch({
+      [`POST ${BASE}/estimate`]: { body: { estimated: 10, limit: 1000 } },
+      [`POST ${BASE}`]: { status: 202, body: { export: created } },
+    });
+    renderAt(
+      "/",
+      <ExportDialog
+        layer={{ ...layer, fields: [{ name: "name", label: "Place name" }] }}
+        open
+        onOpenChange={() => {}}
+        initialFilters={{ name: { op: "contains", value: "berg" } }}
+      />,
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
+      "Place name (name)",
+    );
+    expect(dialog.getByRole("textbox", { name: "Filter Place name" })).toHaveValue("berg");
+    expect(dialog.getByRole("checkbox", { name: "Place name (name)" })).toBeChecked();
+    await userEvent.click(dialog.getByRole("checkbox", { name: "population_total" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(calls.some((call) => call.path === BASE)).toBe(true));
+    expect(calls.find((call) => call.path === BASE)?.body).toMatchObject({
+      attributes: ["gid", "name"],
+    });
+  });
+});

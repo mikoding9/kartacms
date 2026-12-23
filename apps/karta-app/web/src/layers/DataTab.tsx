@@ -42,6 +42,7 @@ import { ApiError, api } from "../api/client.ts";
 import type { Geometry, Item, ItemCount, ItemPage, Layer, LayerMode } from "../api/types.ts";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { layerExportable } from "../exports/formats.ts";
+import { fieldViews } from "../fields/layerFields.ts";
 import type { EditSession } from "../map/EditableMap.tsx";
 import { drawModes, geometryBBox, geometryFamily } from "../map/editing.ts";
 import type { BBox, HighlightTarget } from "../map/highlight.ts";
@@ -73,6 +74,7 @@ import { FeatureForm, type SavedAction, type SavedResult } from "./FeatureForm.t
 import { FeaturePanel } from "./FeaturePanel.tsx";
 import { type FeatureRow, FeatureTable } from "./FeatureTable.tsx";
 import { FilterBar } from "./FilterBar.tsx";
+import { displayAttributes, distinctLabel } from "./fieldText.ts";
 import {
   activeFilters,
   type ColumnFilter,
@@ -80,7 +82,6 @@ import {
   type Filters,
   formatElapsed,
   itemsUrl,
-  orderColumns,
   type ViewBox,
 } from "./items.ts";
 import { Card, cx } from "./shared.tsx";
@@ -182,14 +183,8 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   const first = pages?.[0];
   const featureId = first ? first.featureId : (layer.effectiveFeatureId ?? null);
   // Stable between renders, so hovering a row does not rebuild the table's cells.
-  const columns = useMemo(
-    () =>
-      orderColumns(
-        layer.attributes.filter((attribute) => attribute.name !== layer.geometryColumn),
-        featureId,
-      ),
-    [layer.attributes, layer.geometryColumn, featureId],
-  );
+  const columns = useMemo(() => displayAttributes(layer, featureId), [layer, featureId]);
+  const fields = useMemo(() => fieldViews(layer), [layer]);
   const rows = useMemo<FeatureRow[]>(() => {
     const all = (pages ?? []).flatMap((page) => page.rows);
     return all.map((row, index) => ({
@@ -386,6 +381,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
               : null,
         }}
         attributes={columns}
+        fields={fields}
         featureId={featureId}
         canEdit={canEdit}
         onEdit={startEdit}
@@ -456,6 +452,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <FilterBar
+                layer={layer}
                 attributes={columns}
                 filters={draft}
                 onChange={setFilter}
@@ -471,7 +468,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                 <ColumnMenu
                   columns={hideable.map((column) => ({
                     id: column.name,
-                    label: column.name,
+                    label: distinctLabel(layer, column.name),
                     visible: !hidden.includes(column.name),
                   }))}
                   onToggle={toggleColumn}
@@ -535,6 +532,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
           ) : (
             <FeatureTable
               attributes={columns}
+              fields={fields}
               featureId={featureId}
               rows={rows}
               hidden={hidden}

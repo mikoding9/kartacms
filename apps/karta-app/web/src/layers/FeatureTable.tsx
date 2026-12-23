@@ -34,8 +34,9 @@ import {
   LuType,
 } from "react-icons/lu";
 import type { ItemRow, LayerAttribute } from "../api/types.ts";
+import type { FieldView } from "../fields/format.ts";
 import type { Density } from "./dataPrefs.ts";
-import { formatCell } from "./items.ts";
+import { showValue } from "./fieldText.ts";
 import { cx } from "./shared.tsx";
 
 const features = tableFeatures({
@@ -94,6 +95,7 @@ export function GeometryIcon({ type, className }: { type: string | null; classNa
 
 export function FeatureTable({
   attributes,
+  fields,
   featureId,
   rows,
   hidden,
@@ -108,8 +110,10 @@ export function FeatureTable({
   onClear,
   footer,
 }: {
-  /** In table order, the feature id first. */
+  /** In display order, the feature id first. */
   attributes: LayerAttribute[];
+  /** How each attribute is named and shown (D-158). */
+  fields: readonly FieldView[];
   featureId: string | null;
   rows: FeatureRow[];
   hidden: string[];
@@ -126,8 +130,9 @@ export function FeatureTable({
   /** Under the rows, inside the scroll area: loading, "Load more", the end. */
   footer?: ReactNode;
 }) {
-  const columns = useMemo<Column[]>(
-    () => [
+  const columns = useMemo<Column[]>(() => {
+    const byName = new Map(fields.map((field) => [field.name, field]));
+    return [
       {
         id: GEOMETRY_COLUMN,
         header: () => <span className="sr-only">Geometry</span>,
@@ -143,6 +148,7 @@ export function FeatureTable({
       },
       ...attributes.map<Column>((attribute) => {
         const isId = attribute.name === featureId;
+        const field = byName.get(attribute.name);
         const Icon = isId ? LuKeyRound : typeIcon(attribute);
         return {
           id: attribute.name,
@@ -159,19 +165,18 @@ export function FeatureTable({
                 aria-hidden={isId ? undefined : true}
               />
               <span
-                className="truncate font-mono normal-case"
+                className={cx("truncate normal-case", !field?.label && "font-mono")}
                 title={`${attribute.name} · ${attribute.type}`}
               >
-                {attribute.name}
+                {field?.label ?? attribute.name}
               </span>
             </span>
           ),
-          cell: ({ getValue }) => <CellValue value={getValue()} />,
+          cell: ({ getValue }) => <CellValue value={getValue()} field={field} />,
         };
       }),
-    ],
-    [attributes, featureId],
-  );
+    ];
+  }, [attributes, fields, featureId]);
 
   const columnVisibility = useMemo(
     () => Object.fromEntries(hidden.map((name) => [name, false])),
@@ -330,12 +335,30 @@ interface ColumnMeta {
   attribute: LayerAttribute;
 }
 
-function CellValue({ value }: { value: unknown }) {
-  const cell = formatCell(value);
+function CellValue({ value, field }: { value: unknown; field: FieldView | undefined }) {
+  const cell = showValue(value, field);
+  const title = cell.stored ?? cell.text;
+  if (cell.href) {
+    return (
+      // Opening a link must not select its row. The table is one keyboard stop, so
+      // the keyboard reaches the link in the feature panel instead.
+      <a
+        href={cell.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        tabIndex={-1}
+        title={title}
+        onClick={(event) => event.stopPropagation()}
+        className="text-link underline"
+      >
+        {cell.text}
+      </a>
+    );
+  }
   return (
     <span
       className={cx(cell.isNull ? "text-neutral-400 italic" : "text-neutral-900")}
-      title={cell.full ?? cell.text}
+      title={title}
     >
       {cell.text}
     </span>

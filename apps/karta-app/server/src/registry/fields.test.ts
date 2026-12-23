@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import type { LayerField } from "../db/schema.js";
+import {
+  describedAttributes,
+  fieldsBodyProblem,
+  fieldsProblem,
+  fieldViews,
+  LayerFieldSchema,
+  popupTitleOf,
+  popupTitleProblem,
+} from "./fields.js";
+
+const layer = {
+  kind: "vector" as const,
+  sourceType: "postgis_table" as const,
+  geometryColumn: "geom",
+  attributes: [
+    { name: "id", type: "integer" },
+    { name: "name", type: "text" },
+    { name: "area", type: "numeric(10,2)" },
+    { name: "seen", type: "timestamp with time zone" },
+    { name: "geom", type: "geometry" },
+    { name: "tags", type: "text[]" },
+  ],
+};
+const raster = { ...layer, kind: "raster" as const, sourceType: "upload" as const };
+const remote = { ...layer, sourceType: "remote" as const };
+const Body = z.strictObject({
+  fields: z.array(LayerFieldSchema).optional(),
+  popupTitle: z.string().nullable().optional(),
+});
+
+describe("field settings (D-158)", () => {
+  it("accepts settings that suit each attribute", () => {
+    expect(
+      fieldsProblem(layer, [
+        { name: "area", format: { decimals: 0, thousands: true, prefix: "~", suffix: " ha" } },
+        { name: "seen", format: { date: "iso" } },
+        { name: "name", display: "image" },
+        { name: "tags", label: "Tags", popup: false },
+      ]),
+    ).toBeUndefined();
+    expect(fieldsProblem(raster, [])).toBeUndefined();
+  });
+
+  it.each<[LayerField[], string, string]>([
+    [[{ name: "nope" }], "nope", "is not an attribute"],
+    [[{ name: "geom" }], "geom", "is the geometry"],
+    [[{ name: "id" }, { name: "id" }], "id", "is listed twice"],
+    [[{ name: "name", format: { decimals: 1 } }], "name", "for numbers"],
+    [[{ name: "id", format: { date: "iso" } }], "id", "for dates and timestamps"],
+    [[{ name: "seen", format: { suffix: "x" } }], "seen", "for numbers"],
+    [[{ name: "tags", display: "link" }], "tags", "only text can"],
+  ])("refuses %j", (fields, attribute, message) => {
+    const problem = fieldsProblem(layer, fields);
+    expect(problem?.attribute).toBe(attribute);
+    expect(problem?.message).toContain(message);
+  });
+
+  it("refuses layers without field settings", () => {
+    for (const other of [raster, remote]) {
+      expect(fieldsProblem(other, [{ name: "id" }])?.message).toMatch(/^Only vector layers/);
+      expect(popupTitleProblem(other, "id")).toMatch(/^Only vector layers/);
+      expect(popupTitleProblem(other, null)).toBeUndefined();
+    }
+    expect(popupTitleProblem(layer, "id")).toBeUndefined();
+    expect(popupTitleProblem(layer, "geom")).toContain("“geom”");
+  });
+
+  it("trims text, except the prefix and suffix", () => {
+    const field = {
+      name: "id",
+      label: " A ",
+      description: " B ",
+      format: { prefix: " ", suffix: " ha" },
+    };
+    expect(LayerFieldSchema.parse(field)).toEqual({
+      name: "id",
+      label: "A",
+      description: "B",
+      format: { prefix: " ", suffix: " ha" },
+    });
+  });
+
+  it.each([
+    [{ label: "  " }, "label must be 1 to 100"],
+    [{ label: "x".repeat(101) }, "label must be 1 to 100"],
+    [{ description: "x".repeat(501) }, "description must be 1 to 500"],
+    [{ format: { suffix: "x".repeat(21) } }, "suffix must be 1 to 20"],
+    [{ format: { prefix: "" } }, "prefix must be 1 to 20"],
+    [{ format: { decimals: 1.5 } }, "decimals must be a whole number"],
+    [{ format: { decimals: 11 } }, "decimals must be a whole number"],
+    [{ format: { date: "full" } }, "date must be short"],
+    [{ display: "video" }, "display must be link or image"],
+    [{ colour: "red" }, "colour"],
+    [{ format: { colour: "red" } }, "colour"],
+  ])("names the attribute of a shape error: %j", (settings, message) => {
+    const raw = { fields: [{ name: "id" }, { name: "name", ...settings }] };
+    const parsed = Body.safeParse(raw);
+    if (parsed.success) throw new Error("expected an error");
+    const problem = fieldsBodyProblem(parsed.error, raw);
+    expect(problem).toMatchObject({ error: "invalid_fields", attribute: "name" });
+    expect(problem?.message).toContain(message);
+  });
+
+  it("answers shape errors without an attribute, and leaves other bodies alone", () => {
+    const of = (raw: unknown) => {
+      const parsed = Body.safeParse(raw);
+      return parsed.success ? "ok" : fieldsBodyProblem(parsed.error, raw);
+    };
+    expect(of({ fields: "x" })).toMatchObject({ error: "invalid_fields" });
+    expect(of({ fields: [null] })).toMatchObject({ error: "invalid_fields" });
+    expect(of({ fields: [{ label: "x" }] })).not.toHaveProperty("attribute");
+    expect(of({ popupTitle: 3 })).toMatchObject({ error: "invalid_popup_title" });
+    expect(of({ fields: "x", nope: 1 })).toBeUndefined();
+    expect(of(undefined)).toBeUndefined();
+  });
+
+  it("views only what fits now, in order", () => {
+    const fields: LayerField[] = [
+      { name: "seen", label: "Seen", format: { decimals: 2, date: "short" } },
+      { name: "gone", label: "Gone" },
+      { name: "id", display: "link", format: { date: "iso" }, popup: false },
+      { name: "geom", label: "Shape" },
+    ];
+    expect(fieldViews({ ...layer, fields })).toEqual([
+      { name: "seen", kind: "timestamptz", label: "Seen", format: { date: "short" } },
+      { name: "id", kind: "number", popup: false },
+    ]);
+    expect(popupTitleOf({ ...layer, popupTitle: "gone" })).toBeNull();
+    expect(popupTitleOf({ ...layer, popupTitle: "name" })).toBe("name");
+  });
+
+  it("orders attributes for the catalogue: configured first, then table order", () => {
+    const attributes = layer.attributes.slice(0, 3);
+    expect(
+      describedAttributes(attributes, [{ name: "gone" }, { name: "area", label: "Area" }]).map(
+        (a) => [a.name, a.label, a.description],
+      ),
+    ).toEqual([
+      ["area", "Area", null],
+      ["id", null, null],
+      ["name", null, null],
+    ]);
+  });
+});

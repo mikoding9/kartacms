@@ -267,6 +267,14 @@ Nothing waits for ever and nothing stays in storage by accident (D-155 to D-157)
 3. Cleanup covers icon, sprite and font files.
 4. `status.md` and this page say what is true again.
 
+## Milestone 25: field settings and popups
+
+A reader understands a map without knowing the table behind it (D-158, D-159).
+
+1. Per field: label, description, order, in the popup or not, format, link or image; and a popup title.
+2. One popup for the viewer and the panel, for clicks and search hits.
+3. The labels on the Data tab, in the feature panel and form, pickers, the catalogue and the OGC queryables.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

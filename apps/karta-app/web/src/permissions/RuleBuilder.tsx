@@ -5,7 +5,7 @@
  * model is in ruleDraft.ts; this file only draws it.
  */
 import type { RuleAttribute } from "@karta/job-types/row-rule";
-import { attributeKind, operatorsFor } from "@karta/job-types/row-rule";
+import { operatorsFor } from "@karta/job-types/row-rule";
 import { lazy, type ReactNode, Suspense, useMemo } from "react";
 import { LuMapPinned, LuPlus, LuSquarePlus, LuTrash2 } from "react-icons/lu";
 import { cx } from "../layers/shared.tsx";
@@ -45,6 +45,8 @@ export interface RuleBuilderProps {
   /** The layer's slug, for the area map. */
   slug: string;
   attributes: readonly RuleAttribute[];
+  /** How the attribute list names one, e.g. "Area (area_ha)". */
+  optionOf: (attribute: RuleAttribute) => string;
   value: GroupDraft;
   onChange: (value: GroupDraft) => void;
   /** Error sentences by node id. */
@@ -150,6 +152,7 @@ function GroupEditor({
               <ConditionEditor
                 node={item}
                 attributes={attributes}
+                optionOf={props.optionOf}
                 errors={props.errors}
                 disabled={disabled === true}
                 onChange={(next) => edit(item.id, () => next)}
@@ -208,6 +211,7 @@ function Row({
 function ConditionEditor({
   node,
   attributes,
+  optionOf,
   errors,
   disabled,
   onChange,
@@ -215,6 +219,7 @@ function ConditionEditor({
 }: {
   node: ConditionDraft;
   attributes: readonly RuleAttribute[];
+  optionOf: (attribute: RuleAttribute) => string;
   errors: Map<string, string[]>;
   disabled: boolean | undefined;
   onChange: (node: ConditionDraft) => void;
@@ -236,10 +241,7 @@ function ConditionEditor({
             ...(!known && node.attr ? [{ value: node.attr, label: node.attr }] : []),
             ...attributes.map((attribute) => ({
               value: attribute.name,
-              label:
-                attributeKind(attribute.type) === "other"
-                  ? `${attribute.name} (${attribute.type})`
-                  : attribute.name,
+              label: optionOf(attribute),
             })),
           ]}
           onValueChange={(attr) => onChange(withAttribute(node, attr, attributes))}

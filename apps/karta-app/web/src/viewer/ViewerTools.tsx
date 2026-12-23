@@ -5,13 +5,25 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { LuImageDown, LuMapPin, LuRuler, LuSearch, LuSquareDashed, LuX } from "react-icons/lu";
 import type { MeasureMode } from "./measure.ts";
-import { MIN_QUERY, type SearchHit, searchFeatures, searchPlaces } from "./search.ts";
+import {
+  type FeatureHit,
+  MIN_QUERY,
+  type SearchHit,
+  searchFeatures,
+  searchPlaces,
+} from "./search.ts";
 import type { ViewerMeta } from "./style.ts";
 
 /** Typing pauses this long before a search is sent. */
 export const SEARCH_DEBOUNCE_MS = 300;
 
 type Status = "idle" | "searching" | "done" | "failed";
+
+/** The found attribute as the map's popups name it (D-158). */
+const attributeLabel = (meta: ViewerMeta, hit: FeatureHit) =>
+  meta.layers
+    .find((layer) => layer.layerId === hit.layerId)
+    ?.fields.find((field) => field.name === hit.attribute)?.label || hit.attribute;
 
 export function SearchBox({
   meta,
@@ -174,7 +186,9 @@ export function SearchBox({
                     {hit.kind === "feature" ? hit.value : hit.label}
                   </span>
                   <span className="block truncate text-xs text-neutral-500">
-                    {hit.kind === "feature" ? `${hit.layerTitle} · ${hit.attribute}` : "Place"}
+                    {hit.kind === "feature"
+                      ? `${hit.layerTitle} · ${attributeLabel(meta, hit)}`
+                      : "Place"}
                   </span>
                 </span>
               </div>

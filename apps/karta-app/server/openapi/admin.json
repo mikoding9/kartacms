@@ -3158,7 +3158,7 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nAdmins only.",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -3305,6 +3305,95 @@
                       "minLength": 1,
                       "maxLength": 63
                     }
+                  },
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "label": {
+                          "description": "Shown in place of the name.",
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "description": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "popup": {
+                          "description": "False: left out of popups. The attribute is still in tiles, the API and exports (D-158).",
+                          "type": "boolean"
+                        },
+                        "format": {
+                          "type": "object",
+                          "properties": {
+                            "decimals": {
+                              "description": "Numbers: digits after the decimal point.",
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 10
+                            },
+                            "thousands": {
+                              "description": "Numbers: group thousands, the reader's way.",
+                              "type": "boolean"
+                            },
+                            "prefix": {
+                              "description": "Numbers: before the value.",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 20
+                            },
+                            "suffix": {
+                              "description": "Numbers: after the value, such as \" ha\". Spaces are kept.",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 20
+                            },
+                            "date": {
+                              "description": "Dates and timestamps.",
+                              "type": "string",
+                              "enum": [
+                                "short",
+                                "medium",
+                                "long",
+                                "iso"
+                              ]
+                            }
+                          },
+                          "additionalProperties": false,
+                          "description": "Only the keys that suit the attribute's type."
+                        },
+                        "display": {
+                          "description": "Text attributes: show an address as a link or an image (D-159).",
+                          "type": "string",
+                          "enum": [
+                            "link",
+                            "image"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "popupTitle": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -3332,7 +3421,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a role without a row rule on the layer (`roleIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a role without a row rule on the layer (`roleIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).\n\n`invalid_fields`: An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.\n\n`invalid_popup_title`: Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15546,6 +15635,20 @@
             },
             "description": "The text attributes the shared map viewer searches (D-134); empty: not searched."
           },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayerField"
+            },
+            "description": "How attributes are shown, in order (D-158). An entry whose attribute is gone stays until the next save, and is to be ignored."
+          },
+          "popupTitle": {
+            "description": "The attribute whose value heads a feature's popup (D-158); null: the layer's title. Ignored while the attribute is gone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "raster": {
             "anyOf": [
               {
@@ -15875,6 +15978,8 @@
           "featureIdColumn",
           "timeAttribute",
           "searchAttributes",
+          "fields",
+          "popupTitle",
           "raster",
           "uploadId",
           "attributes",
@@ -15903,6 +16008,80 @@
           "editBlock"
         ],
         "description": "A layer, as the caller sees it: with how much of it they read and whether they may export and edit it. Every response holding a layer holds this object."
+      },
+      "LayerField": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "description": "Shown in place of the name.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "popup": {
+            "description": "False: left out of popups. The attribute is still in tiles, the API and exports (D-158).",
+            "type": "boolean"
+          },
+          "format": {
+            "type": "object",
+            "properties": {
+              "decimals": {
+                "description": "Numbers: digits after the decimal point.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "thousands": {
+                "description": "Numbers: group thousands, the reader's way.",
+                "type": "boolean"
+              },
+              "prefix": {
+                "description": "Numbers: before the value.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              "suffix": {
+                "description": "Numbers: after the value, such as \" ha\". Spaces are kept.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              "date": {
+                "description": "Dates and timestamps.",
+                "type": "string",
+                "enum": [
+                  "short",
+                  "medium",
+                  "long",
+                  "iso"
+                ]
+              }
+            },
+            "description": "Only the keys that suit the attribute's type."
+          },
+          "display": {
+            "description": "Text attributes: show an address as a link or an image (D-159).",
+            "type": "string",
+            "enum": [
+              "link",
+              "image"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "description": "How one attribute is shown (D-158). Absent keys mean the default."
       },
       "LayerPermission": {
         "type": "object",

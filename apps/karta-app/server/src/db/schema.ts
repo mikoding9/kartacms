@@ -37,6 +37,30 @@ export interface LayerAttribute {
   type: string;
 }
 
+/** How numbers and dates are shown (D-158); only the keys that suit the attribute's type apply. */
+export interface FieldFormat {
+  /** Numbers: 0 to 10 digits after the decimal point. */
+  decimals?: number | undefined;
+  /** Numbers: group thousands, the reader's way. */
+  thousands?: boolean | undefined;
+  /** Numbers: before and after the value, such as a unit. */
+  prefix?: string | undefined;
+  suffix?: string | undefined;
+  date?: "short" | "medium" | "long" | "iso" | undefined;
+}
+
+/** One attribute's presentation (D-158). Absent keys mean the default. */
+export interface LayerField {
+  name: string;
+  label?: string | undefined;
+  description?: string | undefined;
+  /** False: left out of popups. It is still in tiles, the API and exports. */
+  popup?: boolean | undefined;
+  format?: FieldFormat | undefined;
+  /** Text attributes: show an http(s) address as a link, or an https one as an image (D-159). */
+  display?: "link" | "image" | undefined;
+}
+
 export const layerKind = karta.enum("layer_kind", ["vector", "raster"]);
 export const layerSourceType = karta.enum("layer_source_type", [
   "postgis_table",
@@ -127,6 +151,11 @@ export const layers = karta.table(
     // Columns put in tiles as feature properties, captured at registration, so
     // the tile path never introspects the source table (D-044).
     attributes: jsonb("attributes").$type<LayerAttribute[]>().notNull().default([]),
+    // How attributes are shown (D-158): ordered, at most one entry each, by name.
+    // Presentation only, so no revision bump. An entry whose attribute is gone is
+    // ignored. popupTitle: the attribute whose value heads a feature's popup.
+    fields: jsonb("fields").$type<LayerField[]>().notNull().default([]),
+    popupTitle: text("popup_title"),
     // New layers start live and private (D-013, D-054).
     mode: layerMode("mode").notNull().default("live"),
     // Bumped by a re-ingest, a tile-altering configuration change, or refresh (D-051).

@@ -7,18 +7,23 @@
 import { Menu } from "@base-ui/react/menu";
 import { useEffect, useRef, useState } from "react";
 import { LuFilter, LuPlus, LuX } from "react-icons/lu";
-import type { LayerAttribute } from "../api/types.ts";
+import type { Layer, LayerAttribute } from "../api/types.ts";
 import { IconButton } from "../ui/index.tsx";
+import { FieldName } from "./FieldName.tsx";
 import { FilterControl } from "./FilterControl.tsx";
+import { distinctLabel } from "./fieldText.ts";
 import { type ColumnFilter, type Filters, filterInput } from "./items.ts";
 import { cx } from "./shared.tsx";
 
 export function FilterBar({
+  layer,
   attributes,
   filters,
   onChange,
   onRemove,
 }: {
+  /** For the attributes' labels. */
+  layer: Pick<Layer, "attributes" | "fields">;
   attributes: LayerAttribute[];
   filters: Filters;
   onChange: (name: string, filter: ColumnFilter) => void;
@@ -34,7 +39,8 @@ export function FilterBar({
   useEffect(() => {
     if (!added) return;
     const control = listRef.current?.querySelector<HTMLElement>(
-      `[aria-label="Filter ${CSS.escape(added)}"]`,
+      // The value's control: a text filter's operator comes before it.
+      `[data-filter="${CSS.escape(added)}"] [aria-label^="Filter "]:not([aria-label$=": match"])`,
     );
     control?.focus();
     setAdded(null);
@@ -70,11 +76,11 @@ export function FilterBar({
               {free.map((attribute) => (
                 <Menu.Item
                   key={attribute.name}
-                  aria-label={attribute.name}
+                  aria-label={distinctLabel(layer, attribute.name)}
                   onClick={() => add(attribute)}
                   className="flex cursor-default items-center justify-between gap-4 px-3 py-1.5 text-sm outline-none select-none data-highlighted:bg-neutral-100"
                 >
-                  <span className="font-mono">{attribute.name}</span>
+                  <FieldName name={attribute.name} label={distinctLabel(layer, attribute.name)} />
                   <span className="text-xs text-neutral-500">{attribute.type}</span>
                 </Menu.Item>
               ))}
@@ -87,17 +93,23 @@ export function FilterBar({
           {chosen.map((attribute) => (
             <li
               key={attribute.name}
+              data-filter={attribute.name}
               className="inline-flex items-center gap-1.5 rounded-md border border-primary-200 bg-primary-50 py-0.5 pr-0.5 pl-2 text-sm"
             >
-              <span className="font-mono text-xs text-primary-900">{attribute.name}</span>
+              <FieldName
+                name={attribute.name}
+                label={distinctLabel(layer, attribute.name)}
+                className="text-xs text-primary-900"
+              />
               <FilterControl
                 attribute={attribute}
+                label={distinctLabel(layer, attribute.name)}
                 filter={filters[attribute.name]}
                 onChange={(filter) => onChange(attribute.name, filter)}
                 compact
               />
               <IconButton
-                label={`Remove filter on ${attribute.name}`}
+                label={`Remove filter on ${distinctLabel(layer, attribute.name)}`}
                 onClick={() => onRemove(attribute.name)}
                 className="p-1! text-primary-800!"
               >

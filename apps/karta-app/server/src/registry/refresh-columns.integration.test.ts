@@ -11,6 +11,7 @@ import { createJobService } from "../jobs/service.js";
 import { createRoleService, type RoleService } from "../roles/service.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { fieldViews, popupTitleOf } from "./fields.js";
 import { createLayerRegistry, type LayerRegistry } from "./layers.js";
 
 const USER_TABLES = `
@@ -155,6 +156,36 @@ describe.skipIf(!adminUrl)("refresh captures the columns again (integration)", (
     expect(columns?.reset).toEqual(["time_attribute"]);
     // Fail closed: the role lost the layer, it did not gain the whole of it.
     expect(await roles.permissions(roleId)).toEqual([]);
+  });
+
+  it("keeps field settings over a dropped column, which has them again when it returns (D-158)", async () => {
+    await owner(`
+      create table town.signs (id integer primary key, area numeric, name text, geom geometry(Point, 4326));
+      grant select on town.signs to karta_app;`);
+    const { id, revision } = await registry.registerTable({ schema: "town", table: "signs" });
+    const fields = [
+      { name: "area", label: "Area", format: { decimals: 1, suffix: " ha" } },
+      { name: "name", popup: false },
+    ];
+    const set = await registry.update(id, { fields, popupTitle: "area" });
+    expect(set).toMatchObject({ fields, popupTitle: "area", revision });
+    expect(fieldViews(set).map((f) => f.name)).toEqual(["area", "name"]);
+
+    await owner("alter table town.signs drop column area");
+    const { layer: without } = await registry.refresh(id);
+    expect(without).toMatchObject({ fields, popupTitle: "area" });
+    expect(fieldViews(without)).toEqual([{ name: "name", kind: "text", popup: false }]);
+    expect(popupTitleOf(without)).toBeNull();
+
+    // Back as text: the label applies again, the number format does not.
+    await owner("alter table town.signs add column area text");
+    const { layer: text } = await registry.refresh(id);
+    expect(fieldViews(text)[0]).toEqual({ name: "area", kind: "text", label: "Area" });
+    expect(popupTitleOf(text)).toBe("area");
+
+    await owner("alter table town.signs drop column area, add column area numeric");
+    const { layer: back } = await registry.refresh(id);
+    expect(fieldViews(back)[0]).toEqual({ ...fields[0], kind: "number" });
   });
 
   it("refuses a geometry of another family, and a table it can no longer read", async () => {

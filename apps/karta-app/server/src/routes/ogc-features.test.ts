@@ -5,6 +5,7 @@ import type { CachedLayer, CachedMap } from "../catalog/cache.js";
 import { decodeCursor, encodeCursor } from "../data/cursor.js";
 import type { FeatureQuery } from "../data/query.js";
 import type { DataService } from "../data/service.js";
+import { queryables } from "../ogc/features.js";
 import { CONFORMS_TO } from "../ogc/landing.js";
 import { snapshotOf } from "../testing/catalog.js";
 import type { TileAuthResult, TileService, TileTokenService } from "../tiles/types.js";
@@ -53,6 +54,8 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     featureIdColumn: null,
     timeAttribute: "opened",
     searchAttributes: [],
+    fields: [],
+    popupTitle: null,
     raster: null,
     defaultStyleId: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -501,6 +504,23 @@ describe("queryables", () => {
       },
       additionalProperties: false,
     });
+  });
+
+  it("has the labels and descriptions of the field settings (D-158)", () => {
+    const doc = queryables(BASE, {
+      ...ROADS,
+      fields: [
+        { name: "width", label: "Width (m)", description: "Kerb to kerb" },
+        { name: "name", description: "Official name" },
+        { name: "gone", label: "Gone" },
+      ],
+    });
+    expect(doc.properties).toMatchObject({
+      width: { title: "Width (m)", description: "Kerb to kerb", type: "number" },
+      name: { title: "name", description: "Official name", type: "string" },
+      toll: { title: "toll", type: "boolean" },
+    });
+    expect(doc.properties).not.toHaveProperty("gone");
   });
 
   it("refuses unknown parameters", async () => {

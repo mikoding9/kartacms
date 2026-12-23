@@ -316,6 +316,31 @@ describe("LayerMap", () => {
     expect(content?.querySelector("b")).toBeNull();
   });
 
+  it("shows the popup with the layer's field settings (D-158)", async () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <LayerMap
+          slug="roads"
+          popupTitle="name"
+          fields={[
+            { name: "width", kind: "number", label: "Width", format: { suffix: " m" } },
+            { name: "name", kind: "text", popup: false },
+          ]}
+        />
+      </SWRConfig>,
+    );
+    const map = await createdMap();
+    loadStyle(map);
+    map.queryRenderedFeatures.mockReturnValue([
+      { id: 7, source: "karta:roads", properties: { name: "Main St", width: 4 } },
+    ]);
+    act(() => map.fire("click", { point: { x: 1, y: 1 }, lngLat: { lng: 0, lat: 0 } }));
+    const content = fake.popups.at(-1)?.content;
+    expect(content?.querySelector(".karta-popup-title")?.textContent).toBe("Main St");
+    expect(content?.querySelector(".karta-popup-note")?.textContent).toBe("Feature 7");
+    expect(content?.querySelector("dl")?.textContent).toBe("Width4 m");
+  });
+
   it("explains when WebGL is unavailable", async () => {
     fake.throwOnCreate = true;
     renderMap();

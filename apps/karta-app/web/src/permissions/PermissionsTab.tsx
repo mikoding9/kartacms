@@ -6,7 +6,7 @@
  * private, vector, no build running: D-086). Export (D-099) and edit (D-125)
  * are saved per role beside read.
  */
-import { describeRowRule, type RowRule } from "@karta/job-types/row-rule";
+import { attributeKind, describeRowRule, type RowRule } from "@karta/job-types/row-rule";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 import { useSWRConfig } from "swr";
@@ -21,6 +21,8 @@ import {
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, PermissionJson, RoleJson, RowRulesReason } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
+import { fieldViews } from "../fields/layerFields.ts";
+import { fieldOption, fieldOptionWithType } from "../layers/fieldText.ts";
 import { Card, SelectField } from "../layers/shared.tsx";
 import { createTileTokenSource } from "../map/tileToken.ts";
 import {
@@ -312,6 +314,13 @@ function AccessText({ permission }: { permission: PermissionJson | undefined }) 
   );
 }
 
+/** "Label (column)"; a type no rule can compare is named, since it only offers "is empty". */
+function ruleOption(layer: Layer, attribute: { name: string; type: string }): string {
+  return attributeKind(attribute.type) === "other"
+    ? fieldOptionWithType(layer, attribute)
+    : fieldOption(layer, attribute.name);
+}
+
 function AccessEditor({
   layer,
   role,
@@ -444,6 +453,7 @@ function AccessEditor({
             <RuleBuilder
               slug={layer.slug}
               attributes={attributes}
+              optionOf={(attribute) => ruleOption(layer, attribute)}
               value={draft}
               errors={errors}
               disabled={busy || rulesReason !== null}
@@ -492,6 +502,7 @@ function ViewAs({ layer, roles }: { layer: Layer; roles: RoleJson[] }) {
     [roleId, layer.id],
   );
   const role = roles.find((item) => item.id === roleId);
+  const fields = useMemo(() => fieldViews(layer), [layer]);
   return (
     <Card
       title="View as a role"
@@ -519,6 +530,8 @@ function ViewAs({ layer, roles }: { layer: Layer; roles: RoleJson[] }) {
               slug={layer.slug}
               tokenSource={source}
               notVisibleTitle={`${role.name} cannot read this layer`}
+              fields={fields}
+              popupTitle={layer.popupTitle ?? null}
             />
           </Suspense>
         </div>

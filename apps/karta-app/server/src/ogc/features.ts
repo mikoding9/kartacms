@@ -81,27 +81,26 @@ export function withFeatures(
 
 const INTEGER_TYPES = new Set(["smallint", "integer", "bigint"]);
 
-type QueryableSchema = { title: string; type: string; format?: string };
+type QueryableSchema = { type: string; format?: string };
 
 /** The JSON Schema of one queryable attribute, by its kind. */
-function attributeSchema(name: string, pgType: string): QueryableSchema | undefined {
+function attributeSchema(pgType: string): QueryableSchema | undefined {
   switch (attributeKind(pgType)) {
     case "number":
       return {
-        title: name,
         type: INTEGER_TYPES.has(pgType.trim().toLowerCase()) ? "integer" : "number",
       };
     case "text":
-      return { title: name, type: "string" };
+      return { type: "string" };
     case "uuid":
-      return { title: name, type: "string", format: "uuid" };
+      return { type: "string", format: "uuid" };
     case "boolean":
-      return { title: name, type: "boolean" };
+      return { type: "boolean" };
     case "date":
-      return { title: name, type: "string", format: "date" };
+      return { type: "string", format: "date" };
     case "timestamp":
     case "timestamptz":
-      return { title: name, type: "string", format: "date-time" };
+      return { type: "string", format: "date-time" };
     default:
       return undefined;
   }
@@ -128,9 +127,17 @@ export function geometryFormat(geometryType: string | null): string {
 /** The queryables (OGC API - Features Part 3), a JSON Schema 2020-12 document. */
 export function queryables(baseUrl: string, layer: CachedLayer): Record<string, unknown> {
   const properties: Record<string, unknown> = {};
+  const fields = new Map(layer.fields.map((f) => [f.name, f]));
   for (const a of queryableAttributes(layer)) {
-    const schema = attributeSchema(a.name, a.type);
-    if (schema) properties[a.name] = schema;
+    const schema = attributeSchema(a.type);
+    if (!schema) continue;
+    // The field's label and description (D-158); the name stays the key.
+    const field = fields.get(a.name);
+    properties[a.name] = {
+      title: field?.label ?? a.name,
+      ...schema,
+      ...(field?.description ? { description: field.description } : {}),
+    };
   }
   const geometry = layer.geometryColumn ?? "geometry";
   if (!(geometry in properties)) {

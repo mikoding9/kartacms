@@ -35,7 +35,7 @@ const TREES: CatalogueLayerRow = {
   maxZoom: 22,
   updatedAt: "2026-12-01T00:00:00.000Z",
   thumbnailId: THUMB,
-  attributes: [{ name: "species", type: "text" }],
+  attributes: [{ name: "species", type: "text", label: "Species", description: null }],
   hasFeatures: true,
   tileEncoding: null,
   maps: [{ slug: "city", title: "City" }],

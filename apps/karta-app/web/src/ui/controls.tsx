@@ -808,5 +808,8 @@ export function IconButton({
   );
 }
 
-/** Field parts, for a labelled control the wrappers above don't cover. */
-export { Field };
+/**
+ * Field parts, for a labelled control the wrappers above don't cover, and
+ * Collapsible parts, for a section whose trigger is one of a row's icon buttons.
+ */
+export { BaseCollapsible as CollapsibleParts, Field };

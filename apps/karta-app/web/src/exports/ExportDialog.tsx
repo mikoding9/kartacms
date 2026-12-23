@@ -18,7 +18,10 @@ import type {
   Layer,
   LayerAttribute,
 } from "../api/types.ts";
+import { fieldLabel } from "../fields/layerFields.ts";
+import { FieldOption } from "../layers/FieldName.tsx";
 import { FilterControl } from "../layers/FilterControl.tsx";
+import { fieldOption } from "../layers/fieldText.ts";
 import { type ColumnFilter, type Filters, filterInput } from "../layers/items.ts";
 import { SelectField } from "../layers/shared.tsx";
 import { cogDownloadUrl, isUploadedRaster } from "../raster/raster.ts";
@@ -363,7 +366,7 @@ function ExportForm({
                   }
                   label={
                     <>
-                      <span className="font-mono">{name}</span>
+                      <FieldOption layer={layer} name={name} />
                       {isId && (
                         <span className="ml-2 text-xs text-neutral-500">
                           feature id, always kept
@@ -434,17 +437,21 @@ function FilterRows({
                 className="w-40"
                 value={name}
                 onValueChange={(next) => rename(name, next)}
-                options={[attribute, ...unused].map((a) => ({ value: a.name, label: a.name }))}
+                options={[attribute, ...unused].map((a) => ({
+                  value: a.name,
+                  label: fieldOption(layer, a.name),
+                }))}
               />
               <div className="flex-1">
                 <FilterControl
                   attribute={attribute}
+                  label={fieldLabel(layer, name)}
                   filter={filter}
                   onChange={(next) => onChange({ ...filters, [name]: next })}
                 />
               </div>
               <IconButton
-                label={`Remove filter on ${name}`}
+                label={`Remove filter on ${fieldLabel(layer, name)}`}
                 onClick={() => {
                   const next = { ...filters };
                   delete next[name];

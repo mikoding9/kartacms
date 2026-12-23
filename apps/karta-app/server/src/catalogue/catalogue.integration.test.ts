@@ -217,8 +217,8 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       hasFeatures: true,
       tileEncoding: null,
       attributes: [
-        { name: "id", type: "integer" },
-        { name: "name", type: "text" },
+        { name: "id", type: "integer", label: null, description: null },
+        { name: "name", type: "text", label: null, description: null },
       ],
       maps: [{ slug: "town-map", title: "Town map" }],
     });
@@ -230,6 +230,20 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     expect(await catalogue.layerPage("city-parks")).toMatchObject({ title: "City parks" });
     expect(await catalogue.mapPage("town-map")).toMatchObject({ title: "Town map" });
     expect(await catalogue.mapPage("private-plans")).toBeUndefined();
+  });
+
+  it("gives a layer's attributes in display order, with labels and descriptions (D-158)", async () => {
+    await registry.update(parks.id, {
+      fields: [
+        { name: "gone", label: "Gone" },
+        { name: "name", label: "Park", description: "Its name" },
+      ],
+    });
+    expect((await catalogue.layer("city-parks"))?.attributes).toEqual([
+      { name: "name", type: "text", label: "Park", description: "Its name" },
+      { name: "id", type: "integer", label: null, description: null },
+    ]);
+    await registry.update(parks.id, { fields: [] });
   });
 
   it("stores each thumbnail under a new key and serves it only while public", async () => {

@@ -13,6 +13,7 @@ import { lazy, type ReactNode, useEffect, useMemo, useState } from "react";
 import { LuBraces, LuPalette } from "react-icons/lu";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
+import { fieldViews } from "../fields/layerFields.ts";
 import { Alert, Button, ConfirmDialog, Field, Radio, RadioGroup, SEGMENTS } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
@@ -235,6 +236,7 @@ export function StyleEditor({
     else void save();
   }
 
+  const fields = useMemo(() => fieldViews(layer), [layer]);
   const fontList = fonts && fonts.length > 0 ? fonts : BUNDLED_FONTS;
   const willBeJsonOnly = result.source === "json" && (storedIsVisual || draft.model !== null);
 
@@ -270,6 +272,8 @@ export function StyleEditor({
             slug={layer.slug}
             styleId={saved.id}
             previewLayers={preview}
+            fields={fields}
+            popupTitle={layer.popupTitle ?? null}
             onStyleLoad={(assembled) => {
               const list = (assembled.metadata as Record<string, unknown> | undefined)?.[
                 "karta:fonts"

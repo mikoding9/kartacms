@@ -9,6 +9,7 @@ import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { AttributeStats, Layer, SpriteSet } from "../api/types.ts";
 import { SpriteIcon, useSpriteIndex } from "../assets/sprite.tsx";
+import { fieldOption, fieldOptionWithType } from "../layers/fieldText.ts";
 import { SelectField } from "../layers/shared.tsx";
 import {
   Alert,
@@ -378,7 +379,7 @@ function CategorizedEditor({
           placeholder="Choose an attribute"
           options={layer.attributes.map((attribute) => ({
             value: attribute.name,
-            label: `${attribute.name} (${attribute.type})`,
+            label: fieldOptionWithType(layer, attribute),
           }))}
           onChange={(event) => void choose(event.target.value)}
         />
@@ -491,7 +492,7 @@ function GraduatedEditor({
           placeholder="Choose a numeric attribute"
           options={numeric.map((attribute) => ({
             value: attribute.name,
-            label: `${attribute.name} (${attribute.type})`,
+            label: fieldOptionWithType(layer, attribute),
           }))}
           onChange={(event) => void reclassify({ ...current, attribute: event.target.value })}
         />
@@ -605,7 +606,7 @@ function LabelEditor({
             value={label.attribute}
             options={layer.attributes.map((attribute) => ({
               value: attribute.name,
-              label: attribute.name,
+              label: fieldOption(layer, attribute.name),
             }))}
             onChange={(event) => set({ label: { ...label, attribute: event.target.value } })}
           />

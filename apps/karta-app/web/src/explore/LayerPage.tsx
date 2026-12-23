@@ -322,10 +322,19 @@ function Attributes({ attributes }: { attributes: CatalogueLayer["attributes"] }
             <tbody className="divide-y divide-neutral-100">
               {attributes.map((attribute) => (
                 <tr key={attribute.name}>
-                  <td className="px-4 py-2 font-mono text-xs text-neutral-900 [overflow-wrap:anywhere]">
-                    {attribute.name}
+                  {/* The column name stays: filters and the APIs use it (D-158). */}
+                  <td className="px-4 py-2 text-neutral-900 [overflow-wrap:anywhere]">
+                    {attribute.label && <p className="font-medium">{attribute.label}</p>}
+                    <p className={cx("font-mono text-xs", attribute.label && "text-neutral-500")}>
+                      {attribute.name}
+                    </p>
+                    {attribute.description && (
+                      <p className="mt-1 whitespace-pre-line text-neutral-600">
+                        {attribute.description}
+                      </p>
+                    )}
                   </td>
-                  <td className="px-4 py-2 text-neutral-600">{attribute.type}</td>
+                  <td className="px-4 py-2 align-top text-neutral-600">{attribute.type}</td>
                 </tr>
               ))}
             </tbody>

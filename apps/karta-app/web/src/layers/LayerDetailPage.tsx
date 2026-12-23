@@ -1,4 +1,4 @@
-import { type FormEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   LuCheck,
   LuCopy,
@@ -27,6 +27,7 @@ import type {
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { layerExportable } from "../exports/formats.ts";
+import { fieldViews } from "../fields/layerFields.ts";
 import { captureErrorMessage, previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
 import { PermissionsTab } from "../permissions/PermissionsTab.tsx";
 import { useRowRulesConfirm } from "../permissions/RowRulesDialog.tsx";
@@ -38,6 +39,7 @@ import { DataTab } from "./DataTab.tsx";
 import { DeleteUploadOption, useLayerUpload } from "./DeleteUploadOption.tsx";
 import { EditHistory } from "./EditHistory.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
+import { FieldsSection } from "./FieldsSection.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
 import { ProxySection, RemoteSourceSection } from "./RemoteSections.tsx";
 import { columnsSummary, useDroppedColumnsConfirm } from "./refreshColumns.tsx";
@@ -263,6 +265,7 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
   const remote = isRemote(layer);
   const raster = isUploadedRaster(layer);
   const captureRef = useRef<(() => Promise<Blob>) | null>(null);
+  const fields = useMemo(() => fieldViews(layer), [layer]);
   return (
     <div>
       <div
@@ -282,6 +285,8 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
             slug={layer.slug}
             valueEncoding={isDataRaster(layer) ? (layer.build?.encoding ?? undefined) : undefined}
             captureRef={captureRef}
+            fields={fields}
+            popupTitle={layer.popupTitle ?? null}
           />
         </Suspense>
       </div>
@@ -320,6 +325,11 @@ function LayerOverview({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
           <LinksSection layer={layer} />
         </div>
       </div>
+      {isAdmin && hasFeatures(layer) && (
+        <div className="mt-6">
+          <FieldsSection key={`fields-${layer.id}`} layer={layer} />
+        </div>
+      )}
       {isAdmin && isReplaceable(layer) && hasFeatures(layer) && (
         <div className="mt-6">
           <EditHistory key={`edits-${layer.id}`} layer={layer} />

@@ -1,0 +1,223 @@
+import { describe, expect, it } from "vitest";
+import type { FieldFormat } from "../api/types.ts";
+import { type FieldView, formatField, orderFields } from "./format.ts";
+
+const EN = { locale: "en-US", timeZone: "UTC" };
+const number = (format?: FieldFormat): FieldView => ({
+  name: "n",
+  kind: "number",
+  ...(format && { format }),
+});
+const text = (display?: "link" | "image"): FieldView => ({
+  name: "t",
+  kind: "text",
+  ...(display && { display }),
+});
+const date = (
+  kind: "date" | "timestamp" | "timestamptz",
+  style: "short" | "medium" | "long" | "iso",
+): FieldView => ({ name: "d", kind, format: { date: style } });
+/** Intl puts a narrow no-break space before AM and PM. */
+const spaces = (value: string) => value.replace(/\s/g, " ");
+
+describe("formatField without settings", () => {
+  it("shows the value as stored", () => {
+    for (const field of [undefined, number(), text()]) {
+      expect(formatField(1234.5678, field)).toEqual({ text: "1234.5678", isNull: false });
+      expect(formatField("https://example.org", field)).toEqual({
+        text: "https://example.org",
+        isNull: false,
+      });
+      expect(formatField({ a: [1] }, field).text).toBe('{"a":[1]}');
+      expect(formatField(false, field).text).toBe("false");
+      expect(formatField(null, field)).toEqual({ text: "—", isNull: true });
+      expect(formatField(undefined, field)).toEqual({ text: "—", isNull: true });
+    }
+  });
+
+  it("ignores settings that do not suit the kind", () => {
+    const all = { decimals: 1, thousands: true, prefix: "€", date: "long" } as const;
+    expect(formatField("1234.56", { name: "a", kind: "text", format: all }).text).toBe("1234.56");
+    expect(formatField(true, { name: "a", kind: "boolean", format: all }).text).toBe("true");
+    expect(formatField("2026-12-23", { name: "a", kind: "date", format: { decimals: 1 } })).toEqual(
+      { text: "2026-12-23", isNull: false },
+    );
+    expect(
+      formatField("https://example.org", { name: "a", kind: "uuid", display: "link" }).href,
+    ).toBeUndefined();
+  });
+});
+
+describe("formatField for numbers", () => {
+  it("rounds for display and keeps the stored value", () => {
+    expect(formatField(1234.5678, number({ decimals: 2 }), EN)).toEqual({
+      text: "1234.57",
+      isNull: false,
+      full: "1234.5678",
+    });
+    expect(formatField(3, number({ decimals: 2 }), EN)).toEqual({ text: "3.00", isNull: false });
+    expect(formatField(-0.2, number({ decimals: 0 }), EN).text).toBe("0");
+    expect(formatField(1e-7, number({ decimals: 2 }), EN)).toMatchObject({
+      text: "0.00",
+      full: "1e-7",
+    });
+  });
+
+  it("separates thousands in the reader's language, keeping every decimal", () => {
+    expect(formatField(1234567.125, number({ thousands: true }), EN)).toEqual({
+      text: "1,234,567.125",
+      isNull: false,
+    });
+    expect(
+      formatField(1234.5, number({ thousands: true, decimals: 1 }), { locale: "de" }).text,
+    ).toBe("1.234,5");
+    expect(formatField(0.1, number({ thousands: true }), EN).text).toBe("0.1");
+  });
+
+  it("reads numbers written as strings", () => {
+    expect(formatField("1234.50", number({ thousands: true, decimals: 1 }), EN)).toEqual({
+      text: "1,234.5",
+      isNull: false,
+    });
+    // A numeric with more digits than a double, rounded to a few of them.
+    expect(formatField("3.33333333333333333333", number({ decimals: 2 }), EN)).toMatchObject({
+      text: "3.33",
+      full: "3.33333333333333333333",
+    });
+  });
+
+  it("puts prefix and suffix around the value, spaces included", () => {
+    expect(formatField(12.5, number({ prefix: "€ ", suffix: " ha" }), EN).text).toBe("€ 12.5 ha");
+    expect(formatField(null, number({ suffix: " ha" })).text).toBe("—");
+    expect(formatField("", number({ suffix: " ha" })).text).toBe("");
+  });
+
+  it("shows what a double cannot hold, or is no number, as stored", () => {
+    const field = number({ thousands: true, decimals: 2, suffix: " m" });
+    expect(formatField("9007199254740993", field, EN).text).toBe("9007199254740993 m");
+    expect(formatField("12345678901234567890.12", field, EN).text).toBe(
+      "12345678901234567890.12 m",
+    );
+    expect(formatField(1e21, field, EN).text).toBe("1e+21 m");
+    expect(formatField("NaN", field, EN).text).toBe("NaN m");
+    expect(formatField("n/a", field, EN).text).toBe("n/a m");
+    expect(formatField("0.1234567890123456789", number({ thousands: true }), EN).text).toBe(
+      "0.1234567890123456789",
+    );
+  });
+});
+
+describe("formatField for dates", () => {
+  it("never shifts a date by a zone", () => {
+    for (const timeZone of ["Pacific/Honolulu", "Pacific/Kiritimati"]) {
+      const options = { locale: "en-US", timeZone };
+      expect(formatField("2026-12-23", date("date", "long"), options)).toEqual({
+        text: "December 23, 2026",
+        isNull: false,
+        full: "2026-12-23",
+      });
+      expect(formatField("2026-12-23", date("date", "iso"), options).text).toBe("2026-12-23");
+    }
+    expect(formatField("2026-12-23T00:00:00Z", date("date", "short"), EN).text).toBe("12/23/26");
+  });
+
+  it("keeps a timestamp without a zone on its own clock", () => {
+    const options = { locale: "en-US", timeZone: "Asia/Jakarta" };
+    for (const value of ["2026-12-23 10:00:00", "2026-12-23T10:00:00.123"]) {
+      expect(spaces(formatField(value, date("timestamp", "medium"), options).text)).toBe(
+        "Dec 23, 2026, 10:00 AM",
+      );
+      expect(formatField(value, date("timestamp", "iso"), options).text).toBe(
+        "2026-12-23T10:00:00",
+      );
+    }
+  });
+
+  it("converts only a timestamptz to the reader's zone, from either form", () => {
+    const options = { locale: "en-US", timeZone: "Asia/Jakarta" };
+    for (const value of [
+      "2026-12-23 20:00:00+00",
+      "2026-12-23T20:00:00Z",
+      "2026-12-23T15:00:00.5-05:00",
+      "2026-12-24 01:30:00+0530",
+    ]) {
+      expect(spaces(formatField(value, date("timestamptz", "medium"), options).text)).toBe(
+        "Dec 24, 2026, 3:00 AM",
+      );
+      expect(formatField(value, date("timestamptz", "iso"), options).text).toBe(
+        "2026-12-24T03:00:00+07:00",
+      );
+    }
+    expect(
+      formatField("2026-07-01T00:15:00Z", date("timestamptz", "iso"), {
+        timeZone: "America/St_Johns",
+      }).text,
+    ).toBe("2026-06-30T21:45:00-02:30");
+  });
+
+  it("shows what it cannot read as stored", () => {
+    for (const value of ["2026-02-31", "yesterday", "infinity", "0044-03-15 BC", "12026-01-01"]) {
+      expect(formatField(value, date("date", "long"), EN)).toEqual({ text: value, isNull: false });
+    }
+    expect(formatField("2026-12-23 25:00:00", date("timestamp", "long"), EN).text).toBe(
+      "2026-12-23 25:00:00",
+    );
+    // No offset: the moment is unknown.
+    expect(formatField("2026-12-23 10:00:00", date("timestamptz", "long"), EN).text).toBe(
+      "2026-12-23 10:00:00",
+    );
+    expect(formatField(1766484000, date("timestamptz", "long"), EN).text).toBe("1766484000");
+  });
+});
+
+describe("formatField for links and images", () => {
+  it("links http and https addresses, keeping the text", () => {
+    expect(formatField("HTTP://Example.org/a b", text("link"))).toEqual({
+      text: "HTTP://Example.org/a b",
+      isNull: false,
+      href: "http://example.org/a%20b",
+    });
+  });
+
+  it("takes images from https only", () => {
+    expect(formatField("https://example.org/a.png", text("image"))).toEqual({
+      text: "https://example.org/a.png",
+      isNull: false,
+      href: "https://example.org/a.png",
+      image: "https://example.org/a.png",
+    });
+    expect(formatField("http://example.org/a.png", text("image"))).toEqual({
+      text: "http://example.org/a.png",
+      isNull: false,
+    });
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    " javascript:alert(1)",
+    "java\nscript:alert(1)",
+    "JAVASCRIPT://example.org/%0aalert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "data:image/svg+xml,<svg/>",
+    "//example.org/a.png",
+    "/a.png",
+    "https:example.org",
+    "https:\\\\example.org",
+    "https://",
+    "blob:https://example.org/1",
+    "file:///etc/passwd",
+    "example.org",
+    "see https://example.org",
+  ])("leaves %j as text", (value) => {
+    expect(formatField(value, text("link"))).toEqual({ text: value, isNull: false });
+    expect(formatField(value, text("image"))).toEqual({ text: value, isNull: false });
+  });
+});
+
+describe("orderFields", () => {
+  it("puts the configured names first, then the rest, each once", () => {
+    const fields = ["c", "gone", "a", "c"].map((name): FieldView => ({ name, kind: "text" }));
+    expect(orderFields(["a", "b", "c", "d"], fields)).toEqual(["c", "a", "b", "d"]);
+    expect(orderFields(["b", "a"], [])).toEqual(["b", "a"]);
+  });
+});

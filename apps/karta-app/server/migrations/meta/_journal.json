@@ -190,6 +190,13 @@
       "when": 1798007594379,
       "tag": "0026_sprite_sdf",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798033122270,
+      "tag": "0027_layer_fields",
+      "breakpoints": true
     }
   ]
 }

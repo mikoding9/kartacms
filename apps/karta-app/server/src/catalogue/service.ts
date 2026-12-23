@@ -11,6 +11,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { type DescribedAttribute, describedAttributes } from "../registry/fields.js";
 
 export type CatalogueItemType = "map" | "layer";
 export type CatalogueSort = "updated" | "title";
@@ -72,7 +73,8 @@ export interface CatalogueLayerRow {
   maxZoom: number;
   updatedAt: string;
   thumbnailId: string | null;
-  attributes: { name: string; type: string }[];
+  /** In display order, with the labels and descriptions of the field settings (D-158). */
+  attributes: DescribedAttribute[];
   /** The layer has a source table OGC API Features can read (as `isFeatureCollection`). */
   hasFeatures: boolean;
   /** An uploaded raster's tiles: imagery, or values encoded as raster-dem (D-103). */
@@ -254,7 +256,7 @@ export function createCatalogueService(db: Db): CatalogueService {
       const result = await db.execute<Record<string, unknown>>(sql`
         select l.slug, l.title, l.description, l.keywords, l.contact, l.attribution, l.licence,
                l.kind::text as kind, l.geometry_type, l.source_type::text as source_type,
-               l.extent, l.min_zoom, l.max_zoom, l.updated_at, l.thumbnail_id, l.attributes,
+               l.extent, l.min_zoom, l.max_zoom, l.updated_at, l.thumbnail_id, l.attributes, l.fields,
                (l.source_type <> 'remote' and l.kind = 'vector'
                  and l.source_schema is not null and l.source_table is not null
                  and l.geometry_column is not null and l.srid is not null) as has_features,
@@ -295,7 +297,10 @@ export function createCatalogueService(db: Db): CatalogueService {
         maxZoom: Number(r.max_zoom),
         updatedAt: iso(r.updated_at),
         thumbnailId: (r.thumbnail_id as string | null) ?? null,
-        attributes: kind === "vector" ? attributes : [],
+        attributes:
+          kind === "vector"
+            ? describedAttributes(attributes, (r.fields as schema.LayerField[]) ?? [])
+            : [],
         hasFeatures: r.has_features === true,
         tileEncoding:
           kind === "raster" && r.source_type === "upload"

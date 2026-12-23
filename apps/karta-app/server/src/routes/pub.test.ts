@@ -25,7 +25,11 @@ const layer = (slug: string, visibility: "public" | "private"): CachedLayer =>
     maxZoom: 22,
     extent: [10, 50, 11, 51],
     attribution: null,
-  }) as CachedLayer;
+    geometryColumn: "geom",
+    attributes: [],
+    fields: [],
+    popupTitle: null,
+  }) as Partial<CachedLayer> as CachedLayer;
 
 const liberty: Basemap = {
   id: "b-liberty",

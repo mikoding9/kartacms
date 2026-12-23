@@ -109,3 +109,21 @@ describe("FeatureSettingsSection", () => {
     expect(screen.getByText(/no date or timestamp attribute/)).toBeInTheDocument();
   });
 });
+
+describe("FeatureSettingsSection with field settings (D-158)", () => {
+  it("names attributes by label and column", async () => {
+    stubFetch({
+      [`GET ${PATH}/feature-settings`]: { body: settings({ searchCandidates: ["code"] }) },
+    });
+    const fields = [
+      { name: "code", label: "Code" },
+      { name: "observed", label: "Seen on" },
+    ];
+    renderAt("/", <FeatureSettingsSection layer={{ ...layer, fields }} />);
+    expect(await screen.findByRole("checkbox", { name: "Code (code)" })).toBeInTheDocument();
+    expect(await optionLabels(screen.getByRole("combobox", { name: "Time attribute" }))).toEqual([
+      "None",
+      "Seen on (observed)",
+    ]);
+  });
+});

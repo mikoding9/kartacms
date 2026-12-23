@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { MAX_ROWS, popupContent } from "./popup.ts";
 import {
   fetchMapStyle,
   fitTarget,
@@ -17,6 +16,8 @@ const LAYERS = [
     styleLayerIds: ["karta:parks:fill", "karta:parks:line"],
     visible: true,
     opacity: 1,
+    popupTitle: "name",
+    fields: [{ name: "name", kind: "text", label: "Name" }, { name: "x" }, "y"],
   },
   { layerId: "l2", slug: "roads", title: "", styleLayerIds: ["karta:roads:a"], visible: false },
   { slug: 3 },
@@ -37,6 +38,8 @@ describe("readViewerMeta", () => {
         title: "Parks",
         styleLayerIds: ["karta:parks:fill", "karta:parks:line"],
         visible: true,
+        fields: [{ name: "name", kind: "text", label: "Name" }],
+        popupTitle: "name",
       },
       {
         layerId: "l2",
@@ -44,6 +47,8 @@ describe("readViewerMeta", () => {
         title: "roads",
         styleLayerIds: ["karta:roads:a"],
         visible: false,
+        fields: [],
+        popupTitle: null,
       },
     ]);
     expect(layerOfStyleLayer(meta.layers, "karta:parks:line")?.title).toBe("Parks");
@@ -132,36 +137,5 @@ describe("fetchMapStyle", () => {
   it("answers failed for other errors and bad documents", async () => {
     expect((await fetchMapStyle("city", undefined, respond(500))).kind).toBe("failed");
     expect((await fetchMapStyle("city", undefined, respond(200, { nope: 1 }))).kind).toBe("failed");
-  });
-});
-
-describe("popupContent", () => {
-  it("shows names and values as text, never as HTML", () => {
-    const element = popupContent("<b>Parks</b>", {
-      "<img src=x onerror=alert(1)>": "<script>alert(1)</script>",
-      area: 12.5,
-      tags: { a: 1 },
-      empty: null,
-    });
-    expect(element.querySelector("img")).toBeNull();
-    expect(element.querySelector("script")).toBeNull();
-    expect(element.querySelector("b")).toBeNull();
-    expect(element.textContent).toContain("<script>alert(1)</script>");
-    expect(element.textContent).toContain("<b>Parks</b>");
-    expect(element.textContent).toContain('{"a":1}');
-    expect(element.textContent).toContain("—");
-  });
-
-  it(`shows at most ${MAX_ROWS} properties`, () => {
-    const properties = Object.fromEntries(
-      Array.from({ length: 53 }, (_, index) => [`p${index}`, index]),
-    );
-    const element = popupContent("Parks", properties);
-    expect(element.querySelectorAll("dt")).toHaveLength(MAX_ROWS);
-    expect(element.textContent).toContain("3 more attributes not shown");
-  });
-
-  it("says when there are no attributes", () => {
-    expect(popupContent("Parks", {}).textContent).toContain("No attributes");
   });
 });

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Item, ItemPage, ItemRow, Layer } from "../api/types.ts";
@@ -572,5 +572,104 @@ describe("DataTab", () => {
       );
       expect(savedMessage("delete", "live")).toBe("Deleted.");
     });
+  });
+});
+
+describe("field settings on the Data tab (D-158, D-159)", () => {
+  const labelled: Layer = {
+    ...layer,
+    attributes: [
+      { name: "gid", type: "integer" },
+      { name: "name", type: "text" },
+      { name: "area", type: "double precision" },
+      { name: "site", type: "text" },
+      { name: "photo", type: "text" },
+    ],
+    fields: [
+      { name: "area", label: "Area", format: { decimals: 1, suffix: " ha" } },
+      { name: "site", label: "Website", display: "link" },
+      { name: "photo", label: "Photo", display: "image" },
+    ],
+  };
+  const properties = {
+    gid: 1,
+    name: "Place 1",
+    area: 2.3456,
+    site: "https://example.org/a",
+    photo: "https://example.org/a.jpg",
+  };
+  const show = () =>
+    renderTab(() => ({ body: page({ rows: [row(1, { properties })], next: null }) }), {
+      layer: labelled,
+      routes: { [`GET ${ITEMS}/1`]: { body: { item: item(1, { properties }) } } },
+    });
+
+  it("names and orders the columns, with the column in the tooltip", async () => {
+    show();
+    await screen.findByText("Place 1");
+    const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent);
+    expect(headers).toEqual(["Geometry", "gid", "Area", "Website", "Photo", "name"]);
+    expect(screen.getByText("Area")).toHaveAttribute("title", "area · double precision");
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    expect(await screen.findByRole("menuitemcheckbox", { name: "Website" })).toBeInTheDocument();
+  });
+
+  it("formats cells, and opens a link without selecting its row", async () => {
+    show();
+    const cell = await screen.findByText(/^2[.,]3 ha$/);
+    expect(cell).toHaveAttribute("title", "2.3456");
+    const link = screen.getByRole("link", { name: "https://example.org/a" });
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link).toHaveAttribute("target", "_blank");
+    link.addEventListener("click", (event) => event.preventDefault());
+    await userEvent.click(link);
+    expect(screen.queryByRole("region", { name: "Feature 1" })).toBeNull();
+    // An image is only a link in the table: nothing is loaded from its host.
+    expect(screen.getByRole("link", { name: "https://example.org/a.jpg" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /example/ })).toBeNull();
+  });
+
+  it("shows the image in the feature panel, and its address when it fails to load", async () => {
+    show();
+    await userEvent.click(await screen.findByText("Place 1"));
+    const panel = await screen.findByRole("region", { name: "Feature 1" });
+    expect(within(panel).getByText("Website")).toBeInTheDocument();
+    const image = within(panel).getByRole("img", { name: "https://example.org/a.jpg" });
+    expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(image).toHaveAttribute("loading", "lazy");
+    fireEvent.error(image);
+    expect(within(panel).queryByRole("img", { name: /example/ })).toBeNull();
+    expect(within(panel).getByText("https://example.org/a.jpg")).toBeInTheDocument();
+  });
+
+  it("tells two columns with the same label apart in the menus", async () => {
+    const fields = [
+      { name: "site", label: "Address" },
+      { name: "photo", label: "Address" },
+    ];
+    renderTab(() => ({ body: page({ rows: [row(1, { properties })], next: null }) }), {
+      layer: { ...labelled, fields },
+    });
+    await screen.findByText("Place 1");
+    await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+    expect(
+      await screen.findByRole("menuitemcheckbox", { name: "Address (photo)" }),
+    ).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await addFilter("Address (site)");
+    expect(await screen.findByRole("textbox", { name: "Filter Address (site)" })).toBeVisible();
+  });
+
+  it("filters by label and asks by column", async () => {
+    const { itemCalls } = show();
+    await screen.findByText("Place 1");
+    await addFilter("Website");
+    const input = await screen.findByRole("textbox", { name: "Filter Website" });
+    await waitFor(() => expect(input).toHaveFocus());
+    await userEvent.type(input, "org");
+    await waitFor(() =>
+      expect(params(itemCalls().at(-1) as StubRequest).get("contains.site")).toBe("org"),
+    );
+    expect(screen.getByRole("button", { name: "Remove filter on Website" })).toBeInTheDocument();
   });
 });

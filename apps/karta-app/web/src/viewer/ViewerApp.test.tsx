@@ -487,6 +487,64 @@ describe("ViewerApp", () => {
       );
     });
 
+    it("shows a hit as a click does, with the layer's field settings (D-158, D-159)", async () => {
+      const [parks, ...others] = STYLE.metadata["karta:layers"];
+      const configured = {
+        ...parks,
+        popupTitle: "name",
+        fields: [
+          {
+            name: "area_ha",
+            kind: "number",
+            label: "Area",
+            format: { decimals: 1, suffix: " ha" },
+          },
+          { name: "name", kind: "text", label: "Park", popup: false },
+        ],
+      };
+      const body = {
+        ...SEARCHABLE,
+        metadata: { ...SEARCHABLE.metadata, "karta:layers": [configured, ...others] },
+      };
+      const { fetch } = fakeFetch({
+        ...routes(),
+        "GET /pub/maps/city/style.json": { status: 200, body },
+        // GeoJSON carries the null that a tile leaves out.
+        "GET /ogc/collections/parks/items/7": {
+          status: 200,
+          body: {
+            type: "Feature",
+            properties: { id: 7, name: "Mauerpark", area_ha: 8, note: null },
+          },
+        },
+      });
+      render(<ViewerApp location={at("/m/city")} fetch={fetch} />);
+      const map = await createdMap();
+      map.queryRenderedFeatures.mockReturnValue([
+        {
+          layer: { id: "karta:parks:fill" },
+          properties: { id: 7, name: "Mauerpark", area_ha: "8" },
+        },
+      ]);
+      map.fire("click", { point: { x: 1, y: 2 }, lngLat: { lng: 13, lat: 52 } });
+      const clicked = (fake.popups[0] as FakePopupT).content;
+      const number = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1 }).format(8);
+      expect(clicked?.querySelector(".karta-popup-title")?.textContent).toBe("Mauerpark");
+      expect(clicked?.querySelector(".karta-popup-note")?.textContent).toBe("Parks");
+      expect(clicked?.querySelector("dl")?.textContent).toBe(`Area${number} haid7`);
+
+      await userEvent.type(
+        screen.getByRole("combobox", { name: "Search features and places" }),
+        "Mauer",
+      );
+      const list = await screen.findByRole("listbox", { name: "Search results" });
+      const [option] = within(list).getAllByRole("option");
+      expect(option).toHaveTextContent("Parks · Park");
+      fireEvent.mouseDown(option as HTMLElement);
+      await waitFor(() => expect(fake.popups).toHaveLength(2));
+      expect((fake.popups[1] as FakePopupT).content?.innerHTML).toBe(clicked?.innerHTML);
+    });
+
     it("flies to a place picked with the keyboard", async () => {
       const { fetch } = fakeFetch(routes());
       render(<ViewerApp location={at("/m/city", `#key=${KEY}`)} fetch={fetch} />);
