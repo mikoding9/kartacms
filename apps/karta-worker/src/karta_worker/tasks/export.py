@@ -346,7 +346,13 @@ class _Part:
 
 
 class _Export:
-    def __init__(self, payload: ExportJob, deps: ExportDeps, stop: Callable[[], bool]) -> None:
+    def __init__(
+        self,
+        payload: ExportJob,
+        deps: ExportDeps,
+        stop: Callable[[], bool],
+        run_id: str | None = None,
+    ) -> None:
         self.payload = payload
         self.deps = deps
         self.db = deps.db
@@ -354,6 +360,7 @@ class _Export:
         self.export_id = str(payload.export_id)
         self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
         self.hatchet_stop = stop
+        self.run_id = run_id
         self.deadline = time.monotonic() + max(
             30.0, deps.settings.timeout_seconds - CLEANUP_MARGIN_SECONDS
         )
@@ -375,7 +382,7 @@ class _Export:
         return left
 
     def run(self) -> dict[str, Any]:
-        if self.job.start() is None:
+        if self.job.start(self.run_id) is None:
             log.info("job %s is not queued or running; nothing to do", self.job_id)
             return {"status": "skipped"}
         tmp = Path(tempfile.mkdtemp(prefix="karta-export-", dir=self.deps.tmp_root))
@@ -701,11 +708,12 @@ class _Export:
 def run(
     payload: ExportJob,
     *,
+    run_id: str | None = None,
     stop: Callable[[], bool] = lambda: False,
     deps: ExportDeps | None = None,
 ) -> dict[str, Any]:
     """Run one export. Raises :class:`ExportError` after recording a failure."""
-    return _Export(payload, deps or ExportDeps.from_env(), stop).run()
+    return _Export(payload, deps or ExportDeps.from_env(), stop, run_id).run()
 
 
 def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:
@@ -722,7 +730,7 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         ),
     )
     def export(payload: ExportJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, stop=lambda: ctx.is_cancelled)
+        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
 
     return [export]
 

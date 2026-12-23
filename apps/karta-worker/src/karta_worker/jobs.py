@@ -35,11 +35,17 @@ PROGRESS_STEP = 0.05
 # cancel from the admin panel is noticed.
 CANCEL_CHECK_INTERVAL = 5.0
 
+# The run stores its own id when nobody has: whoever enqueued it may have timed out, or
+# lost the write, after Hatchet made the run. Without an id karta-app cannot ask Hatchet
+# about the job, and would take it for lost (D-155). A retry sets the column to null.
+# Only one run owns the row: when a job was taken for lost and retried, both runs may
+# start, and the second to come gets no row.
 START_SQL = """
 UPDATE karta.jobs
 SET status = 'running', attempts = attempts + 1, started_at = now(), progress = 0,
-    error = NULL, updated_at = now()
-WHERE id = %s AND status IN ('queued', 'running')
+    error = NULL, hatchet_run_id = coalesce(hatchet_run_id, %(run_id)s::text), updated_at = now()
+WHERE id = %(job_id)s AND status IN ('queued', 'running')
+  AND (hatchet_run_id IS NULL OR %(run_id)s::text IS NULL OR hatchet_run_id = %(run_id)s::text)
 RETURNING id, type, payload, attempts, upload_id, layer_id
 """
 PROGRESS_SQL = """
@@ -117,14 +123,16 @@ class JobRecord:
         self._last_check = float("-inf")
         self.cancelled = False
 
-    def start(self) -> dict[str, Any] | None:
+    def start(self, run_id: str | None = None) -> dict[str, Any] | None:
         """Mark the job ``running`` and count the attempt.
 
         Returns the row, or ``None`` when the job is not ``queued`` or ``running``
-        (cancelled or finished): then the task must return at once and do nothing.
+        (cancelled or finished) or belongs to another run: then the task must
+        return at once and do nothing. ``run_id`` is the task's own Hatchet run
+        (``ctx.workflow_run_id``), stored only when the row has none.
         """
         with self._connect() as conn:
-            row = conn.execute(START_SQL, (self.job_id,)).fetchone()
+            row = conn.execute(START_SQL, {"run_id": run_id, "job_id": self.job_id}).fetchone()
         if row is None:
             self.cancelled = True
             return None

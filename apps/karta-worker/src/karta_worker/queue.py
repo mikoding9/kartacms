@@ -6,7 +6,7 @@ that completes the job before it (rule 8), and enqueues it here after that
 transaction commits:
 
 - the task is the job type, and its input is the payload exactly as stored;
-- the run id is stored in ``jobs.hatchet_run_id``;
+- the run id is stored in ``jobs.hatchet_run_id``, unless a run already did;
 - if enqueueing fails, the job is marked ``failed`` with
   ``Could not enqueue the job: <reason>`` (only while still ``queued``), so
   it can be retried from the admin panel.
@@ -40,7 +40,11 @@ ENQUEUE_TIMEOUT_SECONDS = 15.0
 RunTask = Callable[[str, Mapping[str, Any]], str]
 """Starts a run of a task by name with an input; returns the run id."""
 
-STORE_RUN_SQL = "UPDATE karta.jobs SET hatchet_run_id = %s, updated_at = now() WHERE id = %s"
+# A run that already started has stored its own id, and keeps the job (jobs.START_SQL).
+STORE_RUN_SQL = """
+UPDATE karta.jobs SET hatchet_run_id = coalesce(hatchet_run_id, %s::text), updated_at = now()
+WHERE id = %s
+"""
 FAIL_SQL = """
 UPDATE karta.jobs SET status = 'failed', error = %s, finished_at = now(), updated_at = now()
 WHERE id = %s AND status = 'queued'
@@ -98,7 +102,7 @@ class JobQueue:
             except Exception:
                 log.exception("could not mark job %s failed", job_id)
             return None
-        # The job may already have moved on; the run id is stored regardless.
+        # The job may already have moved on; the run id is stored if there is none.
         try:
             with self._connect() as conn:
                 conn.execute(STORE_RUN_SQL, (run_id, job_id))

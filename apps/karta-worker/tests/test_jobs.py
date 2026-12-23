@@ -31,7 +31,7 @@ class FakeDb:
     def execute(self, query: str, params: Any = None) -> FakeCursor:
         self.calls.append((query, params))
         if query is jobs.START_SQL:
-            row = {"id": params[0], "attempts": 1} if self.running else None
+            row = {"id": params["job_id"], "attempts": 1} if self.running else None
             return FakeCursor(1 if row else 0, row)
         if query is jobs.CHECK_SQL:
             return FakeCursor(0, {"?": 1} if self.running else None)
@@ -74,6 +74,18 @@ def test_start_is_guarded_and_counts_the_attempt(db: FakeDb, clock: Clock) -> No
     assert "status IN ('queued', 'running')" in jobs.START_SQL
     assert "attempts = attempts + 1" in jobs.START_SQL
     assert "error = NULL" in jobs.START_SQL
+
+
+def test_start_offers_its_run_id_and_never_replaces_one(db: FakeDb, clock: Clock) -> None:
+    # What PostgreSQL makes of it is tested in test_jobs_integration.py.
+    record(db, clock).start("run-1")
+    record(db, clock).start()
+    job_id = str(uuid.UUID(int=1))
+    assert db.statements(jobs.START_SQL) == [
+        {"run_id": "run-1", "job_id": job_id},
+        {"run_id": None, "job_id": job_id},
+    ]
+    assert "hatchet_run_id = coalesce(hatchet_run_id, %(run_id)s::text)" in jobs.START_SQL
 
 
 def test_start_returns_none_when_cancelled(db: FakeDb, clock: Clock) -> None:

@@ -134,7 +134,13 @@ class Source:
 
 
 class _Build:
-    def __init__(self, payload: RasterBuildJob, deps: RasterDeps, stop: Callable[[], bool]) -> None:
+    def __init__(
+        self,
+        payload: RasterBuildJob,
+        deps: RasterDeps,
+        stop: Callable[[], bool],
+        run_id: str | None = None,
+    ) -> None:
         self.payload = payload
         self.deps = deps
         self.db = deps.db
@@ -150,6 +156,7 @@ class _Build:
         self.tiles_key = tiles_key(self.layer_id, self.build_id)
         self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
         self.hatchet_stop = stop
+        self.run_id = run_id
         self.deadline = time.monotonic() + max(30.0, deps.timeout_seconds - CLEANUP_MARGIN_SECONDS)
         self.uploaded: list[str] = []
         self.filename = ""
@@ -208,7 +215,7 @@ class _Build:
     # --- The run ---
 
     def run(self) -> dict[str, Any]:
-        if self.job.start() is None:
+        if self.job.start(self.run_id) is None:
             log.info("job %s is not queued or running; nothing to do", self.job_id)
             return {"status": "skipped"}
         tmp = Path(tempfile.mkdtemp(prefix="karta-raster-", dir=self.deps.tmp_root))
@@ -840,11 +847,12 @@ class _Build:
 def run(
     payload: RasterBuildJob,
     *,
+    run_id: str | None = None,
     stop: Callable[[], bool] = lambda: False,
     deps: RasterDeps | None = None,
 ) -> dict[str, Any]:
     """Run one raster build. Raises :class:`RasterError` after recording a failure."""
-    return _Build(payload, deps or RasterDeps.from_env(), stop).run()
+    return _Build(payload, deps or RasterDeps.from_env(), stop, run_id).run()
 
 
 def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:
@@ -859,7 +867,7 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         ),
     )
     def raster_build(payload: RasterBuildJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, stop=lambda: ctx.is_cancelled)
+        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
 
     return [raster_build]
 

@@ -189,6 +189,7 @@ def _purge_job(
 def run(
     payload: TileCachePurgeJob,
     *,
+    run_id: str | None = None,
     db: Database | None = None,
     batch_size: int = BATCH_SIZE,
     stop: Callable[[], bool] = lambda: False,
@@ -196,7 +197,7 @@ def run(
     """The ``tile_cache_purge`` task: one layer, with the job row ``karta-app`` recorded."""
     db = db or Database.from_env()
     job = JobRecord(payload.job_id, lambda: db.connect())
-    if job.start() is None:
+    if job.start(run_id) is None:
         log.info("job %s is not queued or running; nothing to do", payload.job_id)
         return {"status": "skipped"}
     scope = str(payload.scope or "stale")
@@ -234,7 +235,7 @@ def run_sweep(
             ),
         )
     job = JobRecord(job_id, lambda: db.connect())
-    if job.start() is None:  # counts the attempt and starts the throttling clocks
+    if job.start(hatchet_run_id) is None:  # counts the attempt and starts the throttling clocks
         return {"status": "skipped"}
     result = _purge_job(
         db,
@@ -265,7 +266,7 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         ),
     )
     def tile_cache_purge(payload: TileCachePurgeJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, stop=lambda: ctx.is_cancelled)
+        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
 
     @hatchet.task(
         name=SWEEP_TASK_NAME,

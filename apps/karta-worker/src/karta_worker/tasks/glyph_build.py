@@ -109,6 +109,7 @@ class GlyphBuild:
         db: Database,
         storage: Storage,
         bundled: frozenset[str] | None,
+        run_id: str | None,
         stop: Callable[[], bool] | None,
         timeout: float,
     ) -> None:
@@ -117,6 +118,7 @@ class GlyphBuild:
         self.db = db
         self.storage = storage
         self.bundled = bundled
+        self.run_id = run_id
         self.stop = stop or (lambda: False)
         self.job = JobRecord(payload.job_id, lambda: db.connect())
         self.deadline = time.monotonic() + timeout
@@ -126,7 +128,7 @@ class GlyphBuild:
         return self.stop() or not self.job.heartbeat()
 
     def run(self) -> dict[str, Any]:
-        if self.job.start() is None:
+        if self.job.start(self.run_id) is None:
             log.info("job %s is not queued or running; nothing to do", self.job_id)
             return {"status": "skipped"}
         try:
@@ -268,6 +270,7 @@ def run(
     db: Database | None = None,
     storage: Storage | None = None,
     bundled: frozenset[str] | None = None,
+    run_id: str | None = None,
     stop: Callable[[], bool] | None = None,
     timeout: float = TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
@@ -276,6 +279,7 @@ def run(
         db=db or Database.from_env(),
         storage=storage or Storage.from_env(),
         bundled=bundled,  # None: the names in deploy/fonts/fonts.json
+        run_id=run_id,
         stop=stop,
         timeout=timeout,
     ).run()
@@ -289,6 +293,6 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         retries=0,  # a retry is a new run started from the API (contract)
     )
     def glyph_build(payload: GlyphBuildJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, stop=lambda: ctx.is_cancelled)
+        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
 
     return [glyph_build]

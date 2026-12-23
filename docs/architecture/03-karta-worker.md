@@ -42,7 +42,7 @@ The worker connects to PostgreSQL as the `karta_worker` role (D-047, D-049). Tha
 - `karta_worker/db.py` opens every connection, as `KARTA_WORKER_DATABASE_URL` (or `KARTA_DATABASE_URL` when that is not set). It adds `-c statement_timeout=…` to the connection options from `KARTA_DB_STATEMENT_TIMEOUT` (default `30s`).
 - Loading data gets a longer limit, `KARTA_DB_LOAD_STATEMENT_TIMEOUT` (default `1h`). `ogr2ogr` gets it through `PGOPTIONS`, and its password through `PGPASSWORD`, never on the command line.
 - `karta_worker/jobs.py` writes the job record with the guarded updates of the M2 contract:
-  - start: `running` and one more attempt, only from `queued` or `running`. No row means the job was cancelled or finished, and the task returns at once.
+  - start: `running` and one more attempt, only from `queued` or `running`. No row means the job was cancelled or finished, and the task returns at once. It also stores its own Hatchet run id when the row has none, so karta-app can ask Hatchet about the job (D-155).
   - progress: at most every 2 s or 5 %; the row is also checked every 5 s, so a cancel is noticed while a tool runs.
   - complete: in the caller's transaction, after the catalog writes. If the job is no longer `running`, the whole transaction rolls back.
   - fail: a short message for people, without credentials, at most 500 characters.
@@ -70,7 +70,7 @@ The worker writes the catalog rows for what it produces, in the same transaction
 | Export | GDAL `ogr2ogr` | PostGIS layer | Download file in storage | `karta-app` |
 | Tile-cache purge | | Tile cache table | Deletes tiles of old layer revisions and tiles past their layer's maximum age | `karta-app` after a revision bump, and a Hatchet schedule |
 | Drop uploaded table | | Layer being deleted | Drops its table in `karta_data` (the worker owns it) | `karta-app`, when a layer made from an upload is deleted |
-| Cleanup | | PostgreSQL and storage, to find old files | Deletes superseded builds and files with no build row after the grace period, and expired exports (D-081) | Hatchet schedule (`KARTA_CLEANUP_CRON`) |
+| Cleanup | | PostgreSQL and storage, to find old files | Deletes superseded builds and files with no build row after the grace period, expired exports, and icon, sprite and font files nothing points at (D-081, D-157) | Hatchet schedule (`KARTA_CLEANUP_CRON`) |
 | Sprite build | spreet | Uploaded SVG icons | Sprite sheets in storage | `karta-app` |
 | Glyph build | build_pbf_glyphs | Uploaded font | Glyph files in storage | `karta-app` |
 
@@ -115,6 +115,7 @@ Notes:
 - How the cleanup is built (Milestone 7, `tasks/cleanup.py`, D-081):
   - Hatchet task `cleanup` on the cron in `KARTA_CLEANUP_CRON` (default `0 * * * *`, `off` for none, same rules as the sweep's). How `off` takes effect is under **Schedules** below. One run at a time; a run due while one is going is dropped. It inserts its own job row (type `cleanup`, payload `{job_id}`, no layer) and is not retried from the API.
   - First, superseded builds older than `KARTA_BUILD_GRACE_PERIOD` that no layer points at: the file is deleted, then the row, each in a short step. Then orphaned files: objects under `builds/` named `<layer id>/<build id>.pmtiles` (or `.tif`, Milestone 12) with no `builds` row, whose last-modified time is older than the grace period. Keys of any other shape are logged and kept.
+  - Since D-157, files under `sprites/` and `fonts/` that nothing points at: an icon's SVG or a font's source with no row, and the files of a sprite or glyph build that is not the current one. A file goes only when it is older than the grace period, its set or font is gone or has not changed for the grace period (the file's date is when it was built, not when it was replaced), and no `sprite_build` or `glyph_build` of it is queued or running. This is checked per icon, source or build directory, once per listed batch and again right before deleting. Keys of any other shape are logged and kept. The result adds `deleted_asset_files` and `asset_errors` (storage errors, which do not stop the run).
   - Since D-145, the last step deletes audit entries older than `KARTA_AUDIT_RETENTION_DAYS` (default 365, 0 keeps them, at most 36 500) in one statement; a run limited to some items skips it. The result adds `deleted_audit_events`.
   - The job row is checked before each item, so a cancel stops the run. Result `{deleted_builds, deleted_orphans, bytes}`, bytes being the sizes of the deleted files.
   - `KARTA_BUILD_GRACE_PERIOD` takes `<n>s`, `<n>m`, `<n>h`, `<n>d` or plain seconds (default `24h`). The worker refuses to start when it is shorter than `KARTA_CATALOG_TTL_SECONDS` (default 60) or `KARTA_SIGNED_URL_TTL_SECONDS` (default 300, 60 to 3600); Compose passes both to the worker.
@@ -211,7 +212,7 @@ flowchart TB
   ```
 
 - The fixtures in `tests/fixtures` are a few KB each; `tests/fixtures/make_fixtures.sh` rebuilds them.
-- The build tests (`test_build_integration.py`) use the same flags and need tippecanoe; they make their own schema and table, grant them to `karta_worker` as a database owner would, and drop them again. The cleanup tests (`test_cleanup_integration.py`) need only PostgreSQL and storage (`KARTA_TEST_ADMIN_DATABASE_URL`, `KARTA_TEST_STORAGE=true`), so they also run on the host, with `.env` and `.env.dev` sourced.
+- The build tests (`test_build_integration.py`) use the same flags and need tippecanoe; they make their own schema and table, grant them to `karta_worker` as a database owner would, and drop them again. The cleanup tests (`test_cleanup_integration.py`, `test_cleanup_assets_integration.py`) need only PostgreSQL and storage (`KARTA_TEST_ADMIN_DATABASE_URL`, `KARTA_TEST_STORAGE=true`), so they also run on the host, with `.env` and `.env.dev` sourced.
 - The sprite and glyph integration tests (`test_assets_integration.py`) use the same flag and need spreet and build_pbf_glyphs. Their fixtures are two small SVG icons and three tiny TrueType fonts written by `tests/fixtures/make_test_fonts.py`: "Karta Test Regular", one named "Noto Sans Regular" for the clash, and a corrupt one.
 
 ## Schedules (D-112)
