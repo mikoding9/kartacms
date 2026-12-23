@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Route } from "wouter";
@@ -143,5 +143,55 @@ describe("Raster style editor", () => {
     renderAt(`/layers/${layer.id}/styles`, <LayerDetailPage id={layer.id} tab="styles" />);
     expect(await screen.findByRole("slider", { name: "Opacity" })).toBeDisabled();
     expect(screen.getByText("Set by an expression; edit it as JSON.")).toBeInTheDocument();
+  });
+
+  it("titles the legend of a colour relief, and says when there is none", async () => {
+    const relief: StyleSpec = {
+      layers: [
+        {
+          id: "relief",
+          type: "color-relief",
+          paint: {
+            "color-relief-color": [
+              "interpolate",
+              ["linear"],
+              ["elevation"],
+              0,
+              "#0000ff",
+              100,
+              "#ff0000",
+            ],
+          },
+        },
+      ],
+    };
+    const { calls } = stubFetch({
+      [`GET /api/layers/${layer.id}`]: { body: { layer } },
+      [`GET ${STYLES}`]: { body: { styles: [{ ...STYLE, spec: relief }] } },
+      [`PATCH ${STYLES}/s-raster`]: ({ body }) => ({
+        body: { style: { ...STYLE, spec: (body as { spec: StyleSpec }).spec } },
+      }),
+    });
+    const { unmount } = renderAt(
+      `/layers/${layer.id}/styles`,
+      <LayerDetailPage id={layer.id} tab="styles" />,
+    );
+    const section = within(await screen.findByRole("region", { name: "Legend" }));
+    await userEvent.type(section.getByLabelText("Title"), "Height in m");
+    await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({
+        spec: { ...relief, metadata: { "karta:legend": { title: "Height in m" } } },
+      }),
+    );
+    unmount();
+
+    stubFetch({
+      [`GET /api/layers/${layer.id}`]: { body: { layer } },
+      [`GET ${STYLES}`]: { body: { styles: [STYLE] } },
+    });
+    renderAt(`/layers/${layer.id}/styles`, <LayerDetailPage id={layer.id} tab="styles" />);
+    expect(await screen.findByText("Nothing in this style needs a legend.")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 });

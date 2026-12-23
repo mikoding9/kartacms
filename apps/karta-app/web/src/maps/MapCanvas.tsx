@@ -100,6 +100,8 @@ export function MapCanvas({
   title,
   layers,
   controllerRef,
+  onMapReady,
+  onStartingStyle,
 }: {
   styleUrl: string;
   /** For the region's name. */
@@ -107,7 +109,13 @@ export function MapCanvas({
   /** The draft's layers, bottom first. */
   layers: OverlayLayerInput[];
   controllerRef?: RefObject<MapCanvasController | null>;
+  /** Gets the map after its style loads, and null when it is removed. */
+  onMapReady?: ((map: MapLibreMap | null) => void) | undefined;
+  /** The style layers the server draws a layer with, once fetched for one without a style. */
+  onStartingStyle?: ((slug: string, layers: StyleLayer[]) => void) | undefined;
 }) {
+  const latest = useRef({ onMapReady, onStartingStyle });
+  latest.current = { onMapReady, onStartingStyle };
   const { token, error: tokenError } = useTileToken();
   const [started, setStarted] = useState(false);
   useEffect(() => {
@@ -196,6 +204,7 @@ export function MapCanvas({
       setSources((current) => ({ ...current, ...found }));
       setStyleGeneration((value) => value + 1);
       setStatus({ kind: "ready" });
+      latest.current.onMapReady?.(map);
     });
 
     const retryStyle = async () => {
@@ -289,6 +298,7 @@ export function MapCanvas({
       loadRef.current = null;
       mapRef.current = null;
       if (controllerRef) controllerRef.current = null;
+      latest.current.onMapReady?.(null);
       map.remove();
     };
   }, [started, controllerRef]);
@@ -322,6 +332,7 @@ export function MapCanvas({
         .catch((): LayerDoc => "failed")
         .then((doc) => {
           setDocs((current) => ({ ...current, [slug]: doc }));
+          if (doc !== "failed") latest.current.onStartingStyle?.(slug, doc.layers);
           if (doc !== "failed" && doc.source) {
             const source = doc.source;
             setSources((current) =>

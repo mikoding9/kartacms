@@ -310,7 +310,9 @@ describe("Styles tab", () => {
     const textarea = screen.getByLabelText("Style JSON") as HTMLTextAreaElement;
     const shown = JSON.parse(textarea.value) as StyleSpec;
     expect(shown.metadata?.[EDITOR_KEY]).toMatchObject({ color: "#ff0000" });
-    expect(screen.getByText(/Editing the JSON makes this style JSON-only/)).toBeInTheDocument();
+    expect(screen.getByText(/Editing the JSON makes this style JSON-only/)).toHaveTextContent(
+      "Changing only the legend does not.",
+    );
     // Not edited yet: nothing to save.
     expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
 
@@ -461,5 +463,124 @@ describe("Styles tab", () => {
     expect(current()).toBe(`/layers/${layer.id}/styles/s-visual`);
     await userEvent.click(screen.getByRole("button", { name: "Leave" }));
     await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/styles/s-expr`));
+  });
+
+  describe("Legend", () => {
+    const KEY = "karta:legend";
+    const classified = {
+      ...visualModel,
+      kind: "categorized" as const,
+      categorized: {
+        attribute: "pop",
+        categories: [
+          { value: 1, color: "#ff0000" },
+          { value: 2, color: "#00ff00" },
+        ],
+        otherColor: "#999999",
+      },
+    };
+    const CLASSIFIED = {
+      ...VISUAL,
+      spec: modelToSpec(classified, "polygon", {
+        mine: 1,
+        [KEY]: { title: "Old", labels: { "value:1": "First", "value:9": "Gone" } },
+      }),
+    };
+    const open = async () => {
+      const stub = renderStyles(`/layers/${layer.id}/styles/s-visual`, {
+        [`GET ${STYLES}`]: { body: { styles: [STARTING, EXPRESSION, CLASSIFIED] } },
+        [`PATCH ${STYLES}/s-visual`]: ({ body }) => ({
+          body: { style: { ...CLASSIFIED, ...(body as object) } },
+        }),
+      });
+      await screen.findByRole("switch", { name: "Show in the legend" });
+      return stub;
+    };
+    const section = () => within(screen.getByRole("region", { name: "Legend" }));
+    const preview = () => within(screen.getByRole("region", { name: "Legend preview" }));
+    const json = () => screen.getByLabelText("Style JSON") as HTMLTextAreaElement;
+    const setJson = async (spec: StyleSpec | string) => {
+      await userEvent.clear(json());
+      await userEvent.click(json());
+      await userEvent.paste(typeof spec === "string" ? spec : JSON.stringify(spec));
+    };
+    const save = async (calls: { method: string; body?: unknown }[]) => {
+      await userEvent.click(screen.getByRole("button", { name: "Save style" }));
+      await waitFor(() => expect(calls.some((call) => call.method === "PATCH")).toBe(true));
+      const sent = calls.find((call) => call.method === "PATCH");
+      return (sent?.body as { spec: StyleSpec } | undefined)?.spec;
+    };
+
+    it("labels rows with spaces typed as they come, and saves them trimmed with the model", async () => {
+      const { calls } = await open();
+      expect(section().getByLabelText("Title")).toHaveValue("Old");
+      expect(section().getByLabelText("Label for 1")).toHaveValue("First");
+      const second = section().getByLabelText("Label for 2");
+      expect(second).toHaveAttribute("placeholder", "2");
+      await userEvent.type(second, " Main road ");
+      expect(second).toHaveValue(" Main road ");
+      await userEvent.tab();
+      expect(second).toHaveValue("Main road");
+      expect(preview().getByText("Main road")).toBeInTheDocument();
+      await userEvent.clear(section().getByLabelText("Title"));
+      const spec = await save(calls);
+      expect(spec?.metadata).toEqual({
+        mine: 1,
+        [EDITOR_KEY]: classified,
+        [KEY]: { labels: { "value:1": "First", "value:2": "Main road" } },
+      });
+      expect(spec?.layers).toEqual(CLASSIFIED.spec.layers);
+    });
+
+    it("discards an unsaved legend", async () => {
+      await open();
+      await userEvent.click(section().getByRole("switch"));
+      expect(screen.queryByRole("region", { name: "Legend preview" })).not.toBeInTheDocument();
+      expect(screen.getByText("Unsaved changes.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+      expect(section().getByLabelText("Title")).toHaveValue("Old");
+      expect(screen.queryByText("Unsaved changes.")).not.toBeInTheDocument();
+    });
+
+    it("stays the same across modes, and hand edits of it keep the style visual", async () => {
+      const { calls } = await open();
+      await userEvent.clear(section().getByLabelText("Title"));
+      await userEvent.type(section().getByLabelText("Title"), "Roads");
+      await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
+      expect(JSON.parse(json().value).metadata[KEY].title).toBe("Roads");
+      // The section writes into the text.
+      await userEvent.type(section().getByLabelText("Title"), " A");
+      expect(JSON.parse(json().value).metadata[KEY].title).toBe("Roads A");
+      // The text shows in the section, and is still the visual style.
+      const shown = JSON.parse(json().value) as StyleSpec;
+      await setJson({ ...shown, metadata: { ...shown.metadata, [KEY]: { title: "By hand" } } });
+      expect(section().getByLabelText("Title")).toHaveValue("By hand");
+      expect(screen.getByText("Unsaved changes.")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("radio", { name: "Visual" }));
+      expect(section().getByLabelText("Title")).toHaveValue("By hand");
+      const spec = await save(calls);
+      expect(spec?.metadata).toEqual({
+        mine: 1,
+        [EDITOR_KEY]: classified,
+        [KEY]: { title: "By hand" },
+      });
+    });
+
+    it("is off while the JSON does not parse, and shows the last legend", async () => {
+      await open();
+      await userEvent.click(screen.getByRole("radio", { name: "JSON" }));
+      await setJson("{{");
+      expect(section().getByLabelText("Title")).toBeDisabled();
+      expect(section().getByLabelText("Title")).toHaveValue("Old");
+      expect(section().getByText("Fix the JSON to change the legend.")).toBeInTheDocument();
+      expect(preview().getByText("First")).toBeInTheDocument();
+    });
+
+    it("is read-only for non-admins", async () => {
+      user.isAdmin = false;
+      await open();
+      expect(section().getByLabelText("Title")).toBeDisabled();
+      expect(section().getByRole("switch")).toHaveAttribute("aria-disabled", "true");
+    });
   });
 });

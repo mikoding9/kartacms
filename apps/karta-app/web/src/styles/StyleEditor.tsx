@@ -7,17 +7,27 @@
  *   the model (or the style has no model at all);
  * - JSON edits win otherwise, and saving them drops `karta:editor` (D-062): the
  *   style becomes JSON-only. When the stored style was visual, a dialog says so
- *   before saving.
+ *   before saving. JSON that differs from the model's only in its legend (D-161)
+ *   is not such an edit: the style stays visual.
+ *
+ * The metadata beside the model, the legend settings among it, is part of the
+ * draft: in the JSON's text while that is edited, else in `metadata`.
  */
-import { lazy, type ReactNode, useEffect, useMemo, useState } from "react";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LuBraces, LuPalette } from "react-icons/lu";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
 import { fieldViews } from "../fields/layerFields.ts";
+import { readLegendSettings } from "../legend/derive.ts";
+import type { LegendSettings } from "../legend/types.ts";
+import { useMapImages } from "../map/useMapImages.ts";
 import { Alert, Button, ConfirmDialog, Field, Radio, RadioGroup, SEGMENTS } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { EditorFrame } from "./EditorFrame.tsx";
+import { LegendSection } from "./LegendSection.tsx";
+import { LEGEND_KEY, legendMetadata, withLegend } from "./legendSettings.ts";
 import {
   BUNDLED_FONTS,
   defaultModel,
@@ -44,6 +54,10 @@ interface Draft {
   model: EditorModel | null;
   /** The model was read from the layers of a style without `karta:editor`. */
   inferred: boolean;
+  /** The stored layers an inferred model was read from, kept until the model changes. */
+  storedLayers: StyleLayer[] | null;
+  /** The style's metadata apart from the model, for the visual editor. */
+  metadata: StyleSpec["metadata"];
   jsonText: string;
   /** The JSON as last written from the model or the stored style; edits are changes from it. */
   jsonBaseline: string;
@@ -51,7 +65,7 @@ interface Draft {
   edited: boolean;
 }
 
-/** The stored style's metadata, apart from the editor model. */
+/** A style's metadata, apart from the editor model. */
 const otherMetadata = (spec: StyleSpec) => withoutModel(spec).metadata;
 
 export function initialDraft(
@@ -67,10 +81,29 @@ export function initialDraft(
     mode: mode ?? (model ? "visual" : "json"),
     model,
     inferred: state.kind === "model" && state.inferred,
+    storedLayers: state.kind === "model" && state.inferred ? style.spec.layers : null,
+    metadata: otherMetadata(style.spec),
     jsonText: text,
     jsonBaseline: text,
     edited: false,
   };
+}
+
+/** The spec a model saves as; an inferred model nobody changed leaves the layers as stored. */
+function visualSpec(
+  model: EditorModel,
+  draft: Pick<Draft, "storedLayers">,
+  family: GeometryFamily,
+  metadata: StyleSpec["metadata"],
+): StyleSpec {
+  if (!draft.storedLayers) return modelToSpec(model, family, metadata);
+  return { layers: draft.storedLayers, ...(metadata && { metadata }) };
+}
+
+/** Whether edited JSON says the same as the JSON it started from, the legend aside. */
+function onlyLegendEdited(draft: Draft, edited: StyleSpec): boolean {
+  const baseline = JSON.parse(draft.jsonBaseline) as StyleSpec;
+  return canonicalJson(withLegend(edited, null)) === canonicalJson(withLegend(baseline, null));
 }
 
 /** The spec a draft saves as, which source it comes from, or the JSON's problem. */
@@ -82,13 +115,33 @@ export function draftSpec(
 ): { source: "visual" | "json"; spec: StyleSpec } | { source: "json"; error: string } {
   const jsonEdited = draft.jsonText !== draft.jsonBaseline;
   if (draft.model && !(draft.mode === "json" && jsonEdited)) {
-    return { source: "visual", spec: modelToSpec(draft.model, family, otherMetadata(style.spec)) };
+    return { source: "visual", spec: visualSpec(draft.model, draft, family, draft.metadata) };
   }
   const parsed = parseSpec(draft.jsonText, { sourceLayers });
   if (!parsed.ok) return { source: "json", error: parsed.error };
   // Untouched JSON of a JSON-only style is the stored spec as it is.
-  if (!jsonEdited && !draft.model) return { source: "json", spec: style.spec };
+  if (!jsonEdited) return { source: "json", spec: style.spec };
+  if (draft.model && onlyLegendEdited(draft, parsed.spec)) {
+    return {
+      source: "visual",
+      spec: visualSpec(draft.model, draft, family, otherMetadata(parsed.spec)),
+    };
+  }
   return { source: "json", spec: withoutModel(parsed.spec) };
+}
+
+/** The draft with other legend settings; unchanged while its JSON does not parse. */
+export function withDraftLegend(
+  draft: Draft,
+  settings: LegendSettings | null,
+  sourceLayers?: string[],
+): Draft {
+  if (draft.mode === "visual" && draft.model) {
+    return { ...draft, metadata: legendMetadata(draft.metadata, settings), edited: true };
+  }
+  const parsed = parseSpec(draft.jsonText, { sourceLayers });
+  if (!parsed.ok) return draft;
+  return { ...draft, jsonText: prettyJson(withLegend(parsed.spec, settings)), edited: true };
 }
 
 export function StyleEditor({
@@ -138,6 +191,13 @@ export function StyleEditor({
     if (candidate) setPreview(candidate.layers);
   }, [candidateKey]);
 
+  // The legend reads the draft's metadata at once, or the last that parsed.
+  const lastSpec = useRef(saved.spec);
+  if (candidate) lastSpec.current = candidate;
+  const legendSettings = readLegendSettings(lastSpec.current.metadata?.[LEGEND_KEY]);
+  const [map, setMap] = useState<MapLibreMap | null>(null);
+  const getImage = useMapImages(map);
+
   const storedIsVisual = readModel(saved.spec.metadata) !== null;
   const jsonEdited = draft.jsonText !== draft.jsonBaseline;
   const parsed = useMemo(
@@ -156,7 +216,7 @@ export function StyleEditor({
     if (mode === "json") {
       if (draft.model) {
         // Write the JSON from the model, so it shows what the visual editor makes.
-        const text = prettyJson(modelToSpec(draft.model, family, otherMetadata(saved.spec)));
+        const text = prettyJson(visualSpec(draft.model, draft, family, draft.metadata));
         setDraft((current) => ({ ...current, mode, jsonText: text, jsonBaseline: text }));
       } else {
         setDraft((current) => ({ ...current, mode }));
@@ -171,20 +231,33 @@ export function StyleEditor({
       setSwitchError("Fix the JSON before switching to the visual editor.");
       return;
     }
+    const metadata = otherMetadata(parsed.spec);
+    if (draft.model && onlyLegendEdited(draft, parsed.spec)) {
+      setDraft((current) => ({ ...current, mode, metadata }));
+      return;
+    }
     // Edited JSON: its karta:editor no longer describes the layers.
     const state = visualState(withoutModel(parsed.spec), family, sourceLayers);
     if (state.kind === "model") {
-      const text = prettyJson(modelToSpec(state.model, family, otherMetadata(parsed.spec)));
+      const text = prettyJson(modelToSpec(state.model, family, metadata));
       setDraft((current) => ({
         ...current,
         mode,
         model: state.model,
         inferred: true,
+        storedLayers: null,
+        metadata,
         jsonText: text,
         jsonBaseline: text,
       }));
     } else {
-      setDraft((current) => ({ ...current, mode, model: null, inferred: false }));
+      setDraft((current) => ({
+        ...current,
+        mode,
+        model: null,
+        inferred: false,
+        storedLayers: null,
+      }));
     }
   }
 
@@ -192,8 +265,18 @@ export function StyleEditor({
     const model: EditorModel = sourceLayers
       ? { ...defaultModel(family), sourceLayer: sourceLayers[0] ?? null }
       : defaultModel(family);
-    const text = prettyJson(modelToSpec(model, family, otherMetadata(saved.spec)));
-    update({ model, inferred: false, mode: "visual", jsonText: text, jsonBaseline: text });
+    // The JSON's metadata, edited or not: starting over replaces the layers only.
+    const metadata = otherMetadata(parsed.ok ? parsed.spec : saved.spec);
+    const text = prettyJson(modelToSpec(model, family, metadata));
+    update({
+      model,
+      inferred: false,
+      storedLayers: null,
+      metadata,
+      mode: "visual",
+      jsonText: text,
+      jsonBaseline: text,
+    });
   }
 
   function discard() {
@@ -274,6 +357,7 @@ export function StyleEditor({
             previewLayers={preview}
             fields={fields}
             popupTitle={layer.popupTitle ?? null}
+            onMapReady={setMap}
             onStyleLoad={(assembled) => {
               const list = (assembled.metadata as Record<string, unknown> | undefined)?.[
                 "karta:fonts"
@@ -297,7 +381,7 @@ export function StyleEditor({
         {draft.mode === "visual" ? (
           draft.model ? (
             <>
-              {draft.inferred && !draft.edited && (
+              {draft.inferred && draft.storedLayers && (
                 <Alert tone="info">
                   This style has no visual settings yet; they were read from its layers. Saving from
                   the visual editor rewrites the layers.
@@ -314,7 +398,12 @@ export function StyleEditor({
                   setSaveError(null);
                   setDraft((current) =>
                     current.model
-                      ? { ...current, model: change(current.model), edited: true }
+                      ? {
+                          ...current,
+                          model: change(current.model),
+                          storedLayers: null,
+                          edited: true,
+                        }
                       : current,
                   );
                 }}
@@ -337,6 +426,18 @@ export function StyleEditor({
             onChange={(jsonText) => update({ jsonText })}
           />
         )}
+        <LegendSection
+          layers={preview}
+          settings={legendSettings}
+          fields={fields}
+          getImage={getImage}
+          disabled={!isAdmin || candidate === null}
+          note={isAdmin && candidate === null ? "Fix the JSON to change the legend." : undefined}
+          onChange={(settings) => {
+            setSaveError(null);
+            setDraft((current) => withDraftLegend(current, settings, sourceLayers));
+          }}
+        />
       </EditorFrame>
 
       <ConfirmDialog
@@ -457,7 +558,8 @@ export function JsonEditor({
       {visual && !disabled && (
         <Alert tone="info">
           Editing the JSON makes this style JSON-only when you save: the visual settings in{" "}
-          <span className="font-mono text-xs">metadata["{EDITOR_KEY}"]</span> are removed.
+          <span className="font-mono text-xs">metadata["{EDITOR_KEY}"]</span> are removed. Changing
+          only the legend does not.
         </Alert>
       )}
       <Field.Root invalid={Boolean(error)} className="space-y-2">

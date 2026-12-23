@@ -45,15 +45,18 @@ export interface Overlay {
   missing: string[];
 }
 
-/** The style layers of a map layer: the chosen style, else the default, else the first, else the fallback. */
-export function chooseStyleLayers(input: OverlayLayerInput): StyleLayer[] | null {
-  const styles = input.styles ?? [];
-  const chosen =
-    (input.styleId ? styles.find((style) => style.id === input.styleId) : undefined) ??
+/** The style a map layer is drawn with: the chosen one, else the default, else the first. */
+export function chooseStyle(styles: readonly Style[], styleId: string | null): Style | undefined {
+  return (
+    (styleId ? styles.find((style) => style.id === styleId) : undefined) ??
     styles.find((style) => style.isDefault) ??
-    styles[0];
-  if (chosen) return chosen.spec.layers;
-  return input.fallback ?? null;
+    styles[0]
+  );
+}
+
+/** The style layers of a map layer: of the style it is drawn with, else the fallback. */
+export function chooseStyleLayers(input: OverlayLayerInput): StyleLayer[] | null {
+  return chooseStyle(input.styles ?? [], input.styleId)?.spec.layers ?? input.fallback ?? null;
 }
 
 /** Style layers namespaced into the map: `karta:<slug>:<id>`, reading the layer's source. */
