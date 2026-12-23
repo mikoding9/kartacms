@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-23
+
+A fix found deploying the demo on Cloudflare R2.
+
 ### Fixed
 
 - **Uploads to Cloudflare R2** (D-154): completing a GeoJSON or JSON upload no longer fails with "Storage has 0 bytes". karta-app asks storage for uncompressed responses, so R2 no longer gzips them and drops their size. The production smoke test accepts R2's answers to its anonymous storage checks.
@@ -124,7 +128,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/mikoding9/kartacms/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/mikoding9/kartacms/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mikoding9/kartacms/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mikoding9/kartacms/releases/tag/v0.1.0
