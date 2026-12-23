@@ -18,7 +18,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Deploy bundle** (D-147): each release attaches `kartacms-deploy-X.Y.Z.tar.gz`, which runs that version from the published images with Docker alone: the Compose presets, the files they mount, the backup and setup scripts, and an `.env.example` set to the version.
 
+- **Recolourable icons** (D-149): sprite sets are built as signed distance fields by default, so a style can colour their icons (`icon-color`; "Icon colour" in the visual editor). Turn it off per set for logos and other icons with several colours. The Icons page links to the public-domain Temaki icons and states the upload limit, and previews are drawn from the uploaded SVG (`GET /api/sprite-sets/{id}/icons/{iconId}/svg`, signed-in users only).
+
 ### Changed
+
+- **Sprite sets built before D-149** become recolourable at their next build. `PATCH /api/sprite-sets/{id}` also takes `sdf`, and its OpenAPI operation is `updateSpriteSet`, not `renameSpriteSet`.
 
 - **The Compose presets moved to `deploy/` and pull the published images** (D-147). Set `COMPOSE_FILE=deploy/compose.dev.yaml` (or `deploy/compose.yaml`, …) in `.env`. `karta-app` and `karta-worker` come from GHCR at `KARTA_VERSION` (`latest` when unset); to run your own code, build them with `docker compose -f deploy/compose.build.yaml build` and set `KARTA_APP_IMAGE=kartacms/karta-app:local` and `KARTA_WORKER_IMAGE=kartacms/karta-worker:local`. New presets: `deploy/compose.storage.yaml` and `deploy/compose.app.yaml`, the latter replacing the block in `compose.worker.yaml:deploy/compose/app.yaml`.
 
