@@ -4583,7 +4583,7 @@
           "Exports"
         ],
         "summary": "Export a layer",
-        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filters and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise their role needs the export permission.\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
+        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise their role needs the export permission.\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
         "parameters": [
           {
             "name": "id",
@@ -4676,46 +4676,20 @@
                       }
                     ]
                   },
-                  "filters": {
-                    "maxItems": 50,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "attribute": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 63
+                  "filter": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
                         },
-                        "op": {
-                          "type": "string",
-                          "enum": [
-                            "eq",
-                            "contains"
-                          ]
-                        },
-                        "value": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "maxLength": 1000
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
-                            }
-                          ]
-                        }
+                        "additionalProperties": {},
+                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                       },
-                      "required": [
-                        "attribute",
-                        "op",
-                        "value"
-                      ],
-                      "additionalProperties": false
-                    }
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -4741,13 +4715,11 @@
                         52.4
                       ]
                     },
-                    "filters": [
-                      {
-                        "attribute": "owner_type",
-                        "op": "eq",
-                        "value": "municipal"
-                      }
-                    ]
+                    "filter": {
+                      "attr": "owner_type",
+                      "op": "eq",
+                      "value": "municipal"
+                    }
                   }
                 },
                 "Everything, as GeoJSON": {
@@ -4779,7 +4751,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_filters`: A filter or the area does not fit the layer; `errors` says why.\n\n`invalid_crs`: `crs` is not `EPSG:<code>`, or not a system PostGIS knows.\n\n`invalid_attributes`: An attribute is not registered on the layer; `attributes` lists them.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_filters`: The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.\n\n`invalid_crs`: `crs` is not `EPSG:<code>`, or not a system PostGIS knows.\n\n`invalid_attributes`: An attribute is not registered on the layer; `attributes` lists them.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4843,7 +4815,7 @@
           "Exports"
         ],
         "summary": "Estimate an export's size",
-        "description": "The planner's estimate of the rows an export with these filters would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -4946,46 +4918,20 @@
                       }
                     ]
                   },
-                  "filters": {
-                    "maxItems": 50,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "attribute": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 63
+                  "filter": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
                         },
-                        "op": {
-                          "type": "string",
-                          "enum": [
-                            "eq",
-                            "contains"
-                          ]
-                        },
-                        "value": {
-                          "anyOf": [
-                            {
-                              "type": "string",
-                              "maxLength": 1000
-                            },
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "boolean"
-                            }
-                          ]
-                        }
+                        "additionalProperties": {},
+                        "description": "A row rule (D-084): tests on the layer's attributes or geometry, combined with `all`, `any` and `not`. Its JSON Schema is `row_rule.schema.json` in packages/schemas/rules."
                       },
-                      "required": [
-                        "attribute",
-                        "op",
-                        "value"
-                      ],
-                      "additionalProperties": false
-                    }
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -5044,7 +4990,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_filters`: A filter or the area does not fit the layer; `errors` says why.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`invalid_filters`: The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5390,7 +5336,7 @@
           "Items"
         ],
         "summary": "List a layer's rows",
-        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, and `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153); any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5423,12 +5369,44 @@
             }
           },
           {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "An attribute to sort by, `-` before it for descending, for example `-population` (D-164): one of `sorting.columns`. Nulls come last. Sorted pages go forward only.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "bbox",
             "in": "query",
             "required": false,
             "description": "`west,south,east,north` in longitude and latitude: only rows whose geometry meets the box (D-153).",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "description": "Only rows that match: CQL2 as text or JSON, or a row rule (D-084) as JSON, as `filter-lang` says (D-163). Coordinates are longitude and latitude.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter-lang",
+            "in": "query",
+            "required": false,
+            "description": "The language of `filter`; `cql2-text` by default.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cql2-text",
+                "cql2-json",
+                "rule"
+              ]
             }
           }
         ],
@@ -5516,7 +5494,7 @@
                       ]
                     },
                     "prev": {
-                      "description": "The cursor of the previous page.",
+                      "description": "The cursor of the previous page; null when sorted.",
                       "type": [
                         "string",
                         "null"
@@ -5534,6 +5512,38 @@
                         }
                       ],
                       "description": "PostgreSQL's estimate of the table's rows, unfiltered; null if never analysed, and always null for a caller under a row rule, who must not learn how many rows the whole table has (D-113)."
+                    },
+                    "sorting": {
+                      "type": "object",
+                      "properties": {
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "What can be sorted now."
+                        },
+                        "limited": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "no_feature_id",
+                                "too_large"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why columns that have an order are missing: the layer has no feature id, or they have no index and the table is too large. Null when only types without an order are missing."
+                        }
+                      },
+                      "required": [
+                        "columns",
+                        "limited"
+                      ],
+                      "description": "Which columns `sort` takes (D-164)."
                     },
                     "featureId": {
                       "description": "The feature id column.",
@@ -5553,6 +5563,7 @@
                     "next",
                     "prev",
                     "estimatedCount",
+                    "sorting",
                     "featureId",
                     "elapsedMs"
                   ]
@@ -5561,7 +5572,7 @@
             }
           },
           "400": {
-            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown or repeated parameter, an unknown attribute, or a value that does not fit its type.\n\n`invalid_cursor`: The cursor is not valid for this layer.\n\n`offset_too_large`: Paging went too deep in a layer without a feature id; narrow it with filters.",
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown or repeated parameter, an unknown attribute, a value that does not fit its type, or a filter that does not parse or fit the layer.\n\n`invalid_cursor`: The cursor is not valid for this layer, or belongs to another `sort`.\n\n`sort_not_available`: The attribute cannot be sorted now (`sorting` says which can): its type has no order, the layer has no feature id, or it has no index and the table is too large; or the page ends at a value over 1,000 characters.\n\n`offset_too_large`: Paging went too deep in a layer without a feature id; narrow it with filters.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6243,7 +6254,7 @@
           "Items"
         ],
         "summary": "Count a layer's rows",
-        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, and `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153); any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -6253,6 +6264,38 @@
             "description": "The layer's id.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": false,
+            "description": "`west,south,east,north` in longitude and latitude: only rows whose geometry meets the box (D-153).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "description": "Only rows that match: CQL2 as text or JSON, or a row rule (D-084) as JSON, as `filter-lang` says (D-163). Coordinates are longitude and latitude.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filter-lang",
+            "in": "query",
+            "required": false,
+            "description": "The language of `filter`; `cql2-text` by default.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cql2-text",
+                "cql2-json",
+                "rule"
+              ]
             }
           }
         ],
@@ -6284,7 +6327,7 @@
             }
           },
           "400": {
-            "description": "`invalid_query`: An unknown or repeated parameter, an unknown attribute, or a value that does not fit its type.",
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong. An unknown or repeated parameter, an unknown attribute, a value that does not fit its type, or a filter that does not parse or fit the layer.",
             "content": {
               "application/json": {
                 "schema": {

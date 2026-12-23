@@ -1,7 +1,9 @@
 /**
  * The row-rule compiler (D-084, rule 3): a valid rule becomes one SQL
  * condition on the alias `t`, to be ANDed into a query over the layer's
- * source table. The tile engine uses it now; the data service will too.
+ * source table. A request's filter goes through the same walker, which its
+ * compiler (src/filters/compile.ts, D-162) gives the conditions only a request
+ * may use; `compileRowRule` refuses those.
  *
  * Nothing from the rule or the catalog is written into the SQL as text:
  * attribute and geometry column names go through `sql.identifier`, every
@@ -45,7 +47,6 @@ const CAST: Record<Exclude<AttributeKind, "other">, { one: SQL; many: SQL }> = {
   uuid: { one: sql.raw("::uuid"), many: sql.raw("::uuid[]") },
 };
 
-/** Compiles a rule that `validateRowRule` accepted for this layer. */
 const INTEGER_TYPES = new Set(["smallint", "integer", "bigint"]);
 const INTEGER_TEXT = /^[+-]?\d{1,18}$/;
 const BIGINT = { one: sql.raw("::bigint"), many: sql.raw("::bigint[]") };
@@ -56,7 +57,39 @@ function isInteger(value: unknown): boolean {
   return typeof value === "string" && INTEGER_TEXT.test(value);
 }
 
+const REAL = { one: sql.raw("::real"), many: sql.raw("::real[]") };
+/** The largest real, and the smallest above zero, as doubles. */
+const REAL_MAX = 3.4028234663852886e38;
+const REAL_MIN = 1.401298464324817e-45;
+
+/** Whether PostgreSQL can cast a number to real: out of its range is an error, not infinity or 0. */
+function fitsReal(value: unknown): boolean {
+  const size = Math.abs(Number(value));
+  return size === 0 || (size >= REAL_MIN && size <= REAL_MAX);
+}
+
+/** What a condition outside the row-rule language is built from. */
+export interface ConditionParts {
+  /** The column as SQL, quoted, and its kind; throws for an unknown attribute. */
+  column(attr: string): { ref: SQL; kind: AttributeKind };
+  /** `attr operator value`, the value bound and cast by the attribute's kind. */
+  compare(attr: string, operator: string, value: string | number | boolean): SQL;
+}
+
+/** Compiles a rule that `validateRowRule` accepted for this layer. */
 export function compileRowRule(rule: RowRule, layer: RuleLayer): SQL {
+  return compileConditions(rule, layer);
+}
+
+/**
+ * The walker. `extra` compiles the conditions the row-rule language does not
+ * have, and returns undefined for the others; without it they throw.
+ */
+export function compileConditions(
+  rule: RowRule,
+  layer: RuleLayer,
+  extra?: (node: RowRule, parts: ConditionParts) => SQL | undefined,
+): SQL {
   const kinds = new Map(layer.attributes.map((a) => [a.name, attributeKind(a.type)]));
   const integerColumns = new Set(
     layer.attributes
@@ -64,12 +97,29 @@ export function compileRowRule(rule: RowRule, layer: RuleLayer): SQL {
       .map((a) => a.name),
   );
 
+  const realColumns = new Set(
+    layer.attributes.filter((a) => a.type.trim().toLowerCase() === "real").map((a) => a.name),
+  );
+
   /**
    * Whole numbers against an integer column are cast to bigint, so the
-   * column's own btree index can be used; numeric would prevent that.
+   * column's own btree index can be used; numeric would prevent that. Against
+   * a real column the cast is to real: its 0.1 is not the numeric 0.1.
    */
-  const numberCast = (attr: string, values: readonly unknown[]) =>
-    integerColumns.has(attr) && values.every(isInteger) ? BIGINT : CAST.number;
+  const numberCast = (attr: string, values: readonly unknown[]) => {
+    if (integerColumns.has(attr) && values.every(isInteger)) return BIGINT;
+    return realColumns.has(attr) && values.every(fitsReal) ? REAL : CAST.number;
+  };
+
+  /**
+   * The values of a list to compare. A real column never holds a number
+   * outside real's range, so those are left out, unless there are no others:
+   * an empty list would answer false, not unknown, for a null.
+   */
+  const listed = (attr: string, values: readonly (string | number | boolean)[]) => {
+    const fitting = realColumns.has(attr) ? values.filter(fitsReal) : values;
+    return fitting.length > 0 ? fitting : values;
+  };
 
   const column = (attr: string): { ref: SQL; kind: AttributeKind } => {
     const kind = kinds.get(attr);
@@ -83,10 +133,20 @@ export function compileRowRule(rule: RowRule, layer: RuleLayer): SQL {
     return CAST[kind];
   };
 
+  const compare: ConditionParts["compare"] = (attr, op, value) => {
+    const operator = Object.hasOwn(COMPARE, op) ? COMPARE[op] : undefined;
+    if (!operator) throw new RowRuleCompileError("Unknown operator.");
+    const { ref, kind } = column(attr);
+    const casts = kind === "number" ? numberCast(attr, [value]) : cast(kind, op);
+    return sql`(${ref} ${operator} ${value}${casts.one})`;
+  };
+
   const walk = (node: RowRule): SQL => {
     if ("all" in node) return sql`(${sql.join(node.all.map(walk), sql` and `)})`;
     if ("any" in node) return sql`(${sql.join(node.any.map(walk), sql` or `)})`;
     if ("not" in node) return sql`(not ${walk(node.not)})`;
+    const own = extra?.(node, { column, compare });
+    if (own) return own;
     switch (node.op) {
       case "intersects": {
         const { geometryColumn, srid } = layer;
@@ -109,19 +169,15 @@ export function compileRowRule(rule: RowRule, layer: RuleLayer): SQL {
       case "not_in": {
         const { ref, kind } = column(node.attr);
         // One array parameter, not one per value.
-        const casts = kind === "number" ? numberCast(node.attr, node.values) : cast(kind, node.op);
-        const values = sql`${sql.param([...node.values])}${casts.many}`;
+        const list = listed(node.attr, node.values);
+        const casts = kind === "number" ? numberCast(node.attr, list) : cast(kind, node.op);
+        const values = sql`${sql.param([...list])}${casts.many}`;
         return node.op === "in"
           ? sql`(${ref} = any(${values}))`
           : sql`(${ref} is not null and not (${ref} = any(${values})))`;
       }
-      default: {
-        const operator = Object.hasOwn(COMPARE, node.op) ? COMPARE[node.op] : undefined;
-        if (!operator) throw new RowRuleCompileError("Unknown operator.");
-        const { ref, kind } = column(node.attr);
-        const casts = kind === "number" ? numberCast(node.attr, [node.value]) : cast(kind, node.op);
-        return sql`(${ref} ${operator} ${node.value}${casts.one})`;
-      }
+      default:
+        return compare(node.attr, node.op, node.value);
     }
   };
 

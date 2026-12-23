@@ -5,11 +5,14 @@
  */
 import type { RowRule } from "@karta/job-types/row-rule";
 import { attributeKind } from "@karta/job-types/row-rule";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { Db } from "../db/client.js";
+import { filterQueryError } from "../filters/errors.js";
+import { pgError } from "../registry/layers.js";
 import { isGeographic, type ParsedCrs, resolveCrs } from "./crs.js";
-import { type Cursor, encodeCursor } from "./cursor.js";
+import { type Cursor, encodeCursor, MAX_KEY_LENGTH } from "./cursor.js";
+import { ParamError } from "./params.js";
 import {
   countSql,
   type FeatureQuery,
@@ -20,7 +23,16 @@ import {
   itemsSql,
   matchSql,
   type PageRow,
+  tableSql,
 } from "./query.js";
+import {
+  assertSortable,
+  indexedColumnsSql,
+  type Sorting,
+  sortFactsCache,
+  sortingOf,
+  sortText,
+} from "./sort.js";
 
 export interface FeaturesPage {
   /** JSON text: the array of GeoJSON Features. */
@@ -57,7 +69,10 @@ export interface DataService {
     id: string,
     crs: ParsedCrs,
   ): Promise<string | undefined>;
+  /** With `sort`, refused as `sort_not_available` unless `sorting` lists the column. */
   items(q: FeatureQuery): Promise<ItemsPage>;
+  /** Which columns `items` can sort by now (D-164); remembered for a minute. */
+  sorting(layer: CachedLayer): Promise<Sorting>;
   /** PostgreSQL's estimate; null when the table was never analysed. */
   estimateCount(layer: CachedLayer): Promise<number | null>;
   /**
@@ -83,8 +98,15 @@ export interface DataService {
 export interface DataServiceOptions {
   /** Lifetime of a cached temporal extent. Default 5 minutes. */
   temporalTtlMs?: number;
+  /** KARTA_SORT_MAX_ROWS (D-164): the largest table sorted without an index; 0 for none. */
+  sortMaxRows?: number;
+  /** Lifetime of what is remembered about a table's indexes and size. Default 1 minute. */
+  sortTtlMs?: number;
   now?: () => number;
 }
+
+/** SQLSTATEs of text a type cannot read: out of range, or not of its form. */
+const BAD_VALUE = new Set(["22003", "22007", "22008", "22P02"]);
 
 /** The SQL of a qualified name, `schema.table`, quoted for to_regclass; built in SQL from bound values. */
 function regclass(layer: CachedLayer) {
@@ -97,6 +119,40 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
   const temporalTtlMs = options.temporalTtlMs ?? 5 * 60_000;
   const now = options.now ?? Date.now;
   const temporal = new Map<string, { value: [string, string] | null; expires: number }>();
+
+  const sortMaxRows = options.sortMaxRows ?? 500_000;
+
+  async function plannedRows(statement: SQL): Promise<number | null> {
+    const result = await db.execute<{ "QUERY PLAN": unknown }>(
+      sql`explain (format json) ${statement}`,
+    );
+    const raw = result.rows[0]?.["QUERY PLAN"];
+    const plan = (typeof raw === "string" ? JSON.parse(raw) : raw) as
+      | { Plan?: { "Plan Rows"?: number } }[]
+      | undefined;
+    const rows = plan?.[0]?.Plan?.["Plan Rows"];
+    return typeof rows === "number" && Number.isFinite(rows) ? Math.round(rows) : null;
+  }
+
+  const sortFacts = sortFactsCache(
+    async (layer) => {
+      const [indexes, rows] = await Promise.all([
+        db.execute<{ name: string }>(indexedColumnsSql(regclass(layer))),
+        // Not reltuples: it is -1 for a table that was never analysed.
+        sortMaxRows > 0 ? plannedRows(tableSql(layer)) : null,
+      ]);
+      return {
+        indexed: new Set(indexes.rows.map((r) => r.name)),
+        small: rows !== null && rows <= sortMaxRows,
+      };
+    },
+    options.sortTtlMs ?? 60_000,
+    now,
+  );
+
+  async function sorting(layer: CachedLayer): Promise<Sorting> {
+    return sortingOf(layer, featureIdInfo(layer) !== undefined, await sortFacts(layer));
+  }
 
   /** The query with its CRSs' axis order made exact. */
   async function resolved(q: FeatureQuery): Promise<FeatureQuery> {
@@ -118,8 +174,18 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
     const set = (name: "next" | "prev", cursor: Cursor) => {
       out[name] = encodeCursor(cursor);
     };
-    if (featureIdInfo(q.layer)) {
-      const backwards = q.cursor !== undefined && "k" in q.cursor && q.cursor.d === "prev";
+    if (q.sort) {
+      if (!row.has_more || row.last_key === null) return out;
+      const value = row.last_value ?? null;
+      if ((value === null && !row.last_is_null) || row.last_key.length > MAX_KEY_LENGTH) {
+        throw new ParamError(
+          `“${q.sort.attr}” cannot be sorted: it has values over ${MAX_KEY_LENGTH} characters.`,
+          "sort_not_available",
+        );
+      }
+      set("next", { s: sortText(q.sort), v: value, k: row.last_key });
+    } else if (featureIdInfo(q.layer)) {
+      const backwards = q.cursor !== undefined && "d" in q.cursor && q.cursor.d === "prev";
       const { first_key: first, last_key: last } = row;
       if (backwards) {
         if (row.has_more && first !== null) set("prev", { k: first, d: "prev" });
@@ -142,7 +208,9 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
     },
     async features(input) {
       const q = await resolved(input);
-      const row = await page(featuresSql(q));
+      const row = await page(featuresSql(q)).catch((e: unknown) => {
+        throw filterQueryError(e, q);
+      });
       return { featuresJson: row.features, numberReturned: row.n, ...cursors(q, row) };
     },
 
@@ -153,8 +221,18 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
       return result.rows[0]?.feature;
     },
 
+    sorting,
+
     async items(q) {
-      const row = await page(itemsSql(q));
+      if (q.sort) assertSortable(q.layer, q.sort, await sorting(q.layer));
+      const statement = itemsSql(q);
+      const row = await page(statement).catch((e: unknown) => {
+        // A sort cursor's value that its column's type cannot read: only a tampered cursor has one.
+        if (q.sort && q.cursor && BAD_VALUE.has(pgError(e)?.code ?? "")) {
+          throw new ParamError("The cursor does not fit this layer.", "invalid_cursor");
+        }
+        throw filterQueryError(e, q);
+      });
       return { rows: JSON.parse(row.features) as ItemRow[], ...cursors(q, row) };
     },
 
@@ -168,19 +246,13 @@ export function createDataService(db: Db, options: DataServiceOptions = {}): Dat
     },
 
     async estimateRows(q) {
-      const result = await db.execute<{ "QUERY PLAN": unknown }>(
-        sql`explain (format json) ${matchSql(q)}`,
-      );
-      const raw = result.rows[0]?.["QUERY PLAN"];
-      const plan = (typeof raw === "string" ? JSON.parse(raw) : raw) as
-        | { Plan?: { "Plan Rows"?: number } }[]
-        | undefined;
-      const rows = plan?.[0]?.Plan?.["Plan Rows"];
-      return typeof rows === "number" && Number.isFinite(rows) ? Math.round(rows) : null;
+      return plannedRows(matchSql(q));
     },
 
     async count(q) {
-      const result = await db.execute<{ count: string }>(countSql(q));
+      const result = await db.execute<{ count: string }>(countSql(q)).catch((e: unknown) => {
+        throw filterQueryError(e, q);
+      });
       return Number(result.rows[0]?.count ?? 0);
     },
 

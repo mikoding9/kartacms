@@ -18,45 +18,49 @@ const LAYER = {
   geometryColumn: "geom",
 };
 
-describe("export filters as a row rule (D-098)", () => {
-  it("is null without area or filters", () => {
+describe("export filters as a row rule (D-098, D-163)", () => {
+  const AREA = { bbox: [10, 50, 11, 51] as [number, number, number, number] };
+  const NAMED: RowRule = { attr: "name", op: "contains", value: "50%_off" };
+  const box = bboxRule(AREA.bbox);
+
+  it("is null without area or filter", () => {
     expect(exportFilterRule(LAYER, {})).toBeNull();
-    expect(exportFilterRule(LAYER, { filters: [] })).toBeNull();
+    expect(exportFilterRule(LAYER, { filter: null })).toBeNull();
   });
 
-  it("turns the bbox into a closed polygon and the filters into eq and contains, with all", () => {
-    const rule = exportFilterRule(LAYER, {
-      area: { bbox: [10, 50, 11, 51] },
-      filters: [
-        { attribute: "name", op: "contains", value: "50%_off" },
-        { attribute: "pop", op: "eq", value: "42" },
-        { attribute: "open", op: "eq", value: "true" },
-        { attribute: "day", op: "eq", value: " 2024-01-15 " },
-      ],
+  it("turns the bbox into a closed polygon, beside the rule's own conditions", () => {
+    expect(box).toEqual({
+      op: "intersects",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [10, 50],
+            [11, 50],
+            [11, 51],
+            [10, 51],
+            [10, 50],
+          ],
+        ],
+      },
     });
-    expect(rule).toEqual({
-      all: [
-        {
-          op: "intersects",
-          geometry: {
-            type: "Polygon",
-            coordinates: [
-              [
-                [10, 50],
-                [11, 50],
-                [11, 51],
-                [10, 51],
-                [10, 50],
-              ],
-            ],
-          },
-        },
-        { attr: "name", op: "contains", value: "50%_off" },
-        { attr: "pop", op: "eq", value: 42 },
-        { attr: "open", op: "eq", value: true },
-        { attr: "day", op: "eq", value: "2024-01-15" },
-      ],
+    expect(exportFilterRule(LAYER, { area: AREA })).toEqual(box);
+    expect(exportFilterRule(LAYER, { filter: NAMED })).toEqual(NAMED);
+    expect(exportFilterRule(LAYER, { area: AREA, filter: NAMED })).toEqual({ all: [box, NAMED] });
+    const open: RowRule = { attr: "open", op: "eq", value: true };
+    expect(exportFilterRule(LAYER, { area: AREA, filter: { all: [NAMED, open] } })).toEqual({
+      all: [box, NAMED, open],
     });
+    // "Match any" stays one condition: the area always holds.
+    expect(exportFilterRule(LAYER, { area: AREA, filter: { any: [NAMED, open] } })).toEqual({
+      all: [box, { any: [NAMED, open] }],
+    });
+  });
+
+  it("refuses a rule that only the area takes over the limits, saying so", () => {
+    const filter = { all: Array.from({ length: 50 }, () => NAMED) };
+    expect(exportFilterRule(LAYER, { filter })).toEqual(filter);
+    expect(() => exportFilterRule(LAYER, { area: AREA, filter })).toThrow(/and the area together/);
   });
 
   it("splits a box across the antimeridian into two", () => {
@@ -78,15 +82,19 @@ describe("export filters as a row rule (D-098)", () => {
     expect(refused({ area: { bbox: [10, 51, 11, 50] } })).toBe("bbox");
     expect(refused({ area: { bbox: [10, 50, 200, 51] } })).toBe("bbox");
     expect(refused({ area: { bbox: [10, -91, 11, 50] } })).toBe("bbox");
-    expect(refused({ filters: [{ attribute: "nope", op: "eq", value: "x" }] })).toBe("all[0].attr");
-    expect(refused({ filters: [{ attribute: "geom", op: "eq", value: "x" }] })).toBe("all[0].attr");
-    expect(refused({ filters: [{ attribute: "pop", op: "eq", value: "many" }] })).toBe(
-      "all[0].value",
-    );
-    expect(refused({ filters: [{ attribute: "pop", op: "contains", value: "1" }] })).toBe(
-      "all[0].op",
-    );
-    expect(refused({ filters: [{ attribute: "tags", op: "eq", value: "a" }] })).toBe("all[0].op");
+    expect(refused({ filter: { attr: "nope", op: "eq", value: "x" } })).toBe("attr");
+    expect(refused({ filter: { attr: "geom", op: "is_null" } })).toBe("attr");
+    expect(refused({ filter: { attr: "pop", op: "eq", value: "many" } })).toBe("value");
+    expect(refused({ filter: { attr: "tags", op: "eq", value: "a" } })).toBe("op");
+    // A path is the caller's, also with an area.
+    expect(
+      refused({
+        area: AREA,
+        filter: { any: [NAMED, { attr: "pop", op: "contains", value: "1" }] },
+      }),
+    ).toBe("any[1].op");
+    // What only a request filter may use is no rule.
+    expect(refused({ filter: { attr: "name", op: "like", pattern: "a%" } })).not.toBe("accepted");
   });
 });
 

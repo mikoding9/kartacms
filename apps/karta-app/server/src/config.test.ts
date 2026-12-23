@@ -228,6 +228,16 @@ describe("loadConfig", () => {
     );
   });
 
+  it("bounds the table sorted without an index (D-164); 0 allows indexed columns only", () => {
+    expect(loadConfig(base).sortMaxRows).toBe(500_000);
+    expect(loadConfig({ ...base, KARTA_SORT_MAX_ROWS: "0" }).sortMaxRows).toBe(0);
+    for (const bad of ["-1", "1.5", "many"]) {
+      expect(() => loadConfig({ ...base, KARTA_SORT_MAX_ROWS: bad }), bad).toThrow(
+        /KARTA_SORT_MAX_ROWS/,
+      );
+    }
+  });
+
   it("turns email on with both mail settings, off with neither (D-120)", () => {
     expect(loadConfig(base).mail).toBeUndefined();
     // Compose passes unset values as empty strings.

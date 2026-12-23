@@ -207,11 +207,26 @@ describe("conformance", () => {
       "http://www.opengis.net/spec/ogcapi-features-2/1.0/conf/crs",
       "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/queryables",
       "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/queryables-query-parameters",
+      "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/filter",
+      "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/features-filter",
       "http://www.opengis.net/spec/ogcapi-tiles-1/1.0/conf/core",
     ]) {
       expect(CONFORMS_TO).toContain(c);
     }
     expect(CONFORMS_TO.some((c) => c.includes("features-1/1.0/conf/html"))).toBe(false);
+  });
+
+  it("declares only the CQL2 classes it serves (D-162)", () => {
+    expect(
+      CONFORMS_TO.filter((c) => c.includes("/cql2/")).map((c) => c.split("/conf/")[1]),
+    ).toEqual([
+      "cql2-text",
+      "cql2-json",
+      "basic-cql2",
+      "advanced-comparison-operators",
+      "basic-spatial-functions",
+      "basic-spatial-functions-plus",
+    ]);
   });
 });
 
@@ -348,6 +363,53 @@ describe("items", () => {
     // An attribute named like a reserved parameter is never a filter.
     expect((await get("/collections/roads/items?limit=5")).status).toBe(200);
     expect(calls.at(-1)?.filters).toEqual([]);
+  });
+
+  it("takes filter, filter-lang and filter-crs, and keeps them in next (D-162)", async () => {
+    const { get, calls } = setup();
+    const items = (q: Record<string, string>) =>
+      get(`/collections/roads/items?${new URLSearchParams(q)}`);
+    const filter = "width > 2 AND S_INTERSECTS(geom, POINT(-5 110))";
+    const res = await items({ filter, "filter-crs": EPSG(4326), name: "A" });
+    expect(res.status).toBe(200);
+    expect(calls.at(-1)?.filters).toEqual([
+      {
+        all: [
+          { op: "compare", attr: "width", operator: "gt", value: "2" },
+          {
+            op: "meets",
+            geometry: { type: "Point", coordinates: [-5, 110] },
+            crs: { srid: 4326, latLon: true },
+          },
+        ],
+      },
+      { attr: "name", op: "eq", value: "A" },
+    ]);
+    const next = new URL(rel((await json(res)).links, "next")[0]?.href ?? "");
+    expect(next.searchParams.get("filter")).toBe(filter);
+    expect(next.searchParams.get("filter-crs")).toBe(EPSG(4326));
+
+    const cql2 = { op: "isNull", args: [{ property: "name" }] };
+    const asJson = await items({ filter: JSON.stringify(cql2), "filter-lang": "cql2-json" });
+    expect(asJson.status).toBe(200);
+    expect(calls.at(-1)?.filters).toEqual([{ attr: "name", op: "is_null" }]);
+
+    // On their own they filter nothing, but are still checked.
+    expect((await items({ "filter-lang": "cql2-text", "filter-crs": CRS84 })).status).toBe(200);
+    expect(calls.at(-1)?.filters).toEqual([]);
+    for (const q of [
+      { "filter-lang": "rule" },
+      { "filter-lang": "ecql" },
+      { "filter-crs": EPSG(27700) },
+      { filter: "" },
+      { filter: "tags = 'a'" },
+      { filter: "S_INTERSECTS(geom, POINT(110 -5))", "filter-crs": EPSG(4326) },
+    ]) {
+      const bad = await items(q as Record<string, string>);
+      expect(bad.status, JSON.stringify(q)).toBe(400);
+      expect((await json(bad)).code).toBe("InvalidParameterValue");
+    }
+    expect((await get("/collections/roads/items?filter=TRUE&filter=TRUE")).status).toBe(400);
   });
 
   it("accepts crs and bbox-crs from the collection's list, and refuses others", async () => {

@@ -1,7 +1,7 @@
 /**
  * Exports (D-097 to D-100): one layer written to one download file by the
  * worker. This service checks who may export (`canExport`), turns the
- * request's area and filters into a row rule (D-098), records the export
+ * request's area and filter into a row rule (D-098), records the export
  * row and its job in one transaction, and enqueues the job after the commit
  * (D-061). Downloads go through a signed URL that names the file, after the
  * rights are checked again (D-100).
@@ -15,6 +15,7 @@ import { and, count, desc, eq, getTableColumns, gt, inArray, or, type SQL, sql }
 import type { CurrentUser } from "../auth/guard.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
 import { CRS84, parseCrs } from "../data/crs.js";
+import { ParamError } from "../data/params.js";
 import type { FeatureQuery } from "../data/query.js";
 import type { DataService } from "../data/service.js";
 import type { Db } from "../db/client.js";
@@ -447,6 +448,8 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
             { estimated, limit },
           );
         }
+        // The area, or a shape in the filter, is outside what the layer's system covers.
+        if (e instanceof ParamError) throw new ApiError(400, "invalid_filters", e.message);
         throw e;
       }
     },

@@ -133,7 +133,7 @@ async function main(): Promise<void> {
   const glyphs = loadBundledGlyphs(config.glyphsDir, log);
   const pubBaseUrl = `${config.publicAppUrl}/pub`;
   // One read-only data service behind OGC API Features and the item API (D-087).
-  const data = createDataService(db);
+  const data = createDataService(db, { sortMaxRows: config.sortMaxRows });
   // Outbound requests to URLs an admin typed go through the guard (rule 13).
   const outbound = (accept: string, maxBytes: number) =>
     createSafeFetcher({

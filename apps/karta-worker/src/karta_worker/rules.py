@@ -384,6 +384,18 @@ _INTEGER_TEXT = re.compile(r"^[+-]?\d{1,18}$")
 _MAX_SAFE_INTEGER = 2**53 - 1
 
 
+_REAL = ("real", "real[]")
+# The largest real, and the smallest above zero (REAL_MAX and REAL_MIN in compile.ts).
+_REAL_MAX = 3.4028234663852886e38
+_REAL_MIN = 1.401298464324817e-45
+
+
+def _fits_real(value: Any) -> bool:
+    """Whether PostgreSQL can cast a number to real, as ``fitsReal`` in compile.ts."""
+    size = abs(value)
+    return size == 0 or _REAL_MIN <= size <= _REAL_MAX
+
+
 def _is_integer(value: Any) -> bool:
     """A whole number that fits a bigint, as ``isInteger`` in compile.ts (Number.isSafeInteger)."""
     if isinstance(value, bool):
@@ -432,6 +444,12 @@ def compile_rule(
         if str(a.get("type") or "").strip().lower() in _INTEGER_TYPES
     }
 
+    real_columns = {
+        str(a["name"])
+        for a in layer.attributes
+        if str(a.get("type") or "").strip().lower() == "real"
+    }
+
     def column(attr: str) -> sql.Composable:
         return sql.SQL("t.{}").format(sql.Identifier(attr))
 
@@ -439,7 +457,11 @@ def compile_rule(
         # Whole numbers against an integer column are cast to bigint, so the
         # column's own btree index can be used; numeric would prevent that.
         whole = attr in integer_columns and all(_is_integer(v) for v in values)
-        return (_BIGINT if whole else _CAST["number"]), whole
+        if whole:
+            return _BIGINT, True
+        # Against a real column the cast is to real: its 0.1 is not the numeric 0.1.
+        real = attr in real_columns and all(_fits_real(v) for v in values)
+        return (_REAL if real else _CAST["number"]), False
 
     def walk(node: dict[str, Any]) -> sql.Composable:
         if "all" in node:
@@ -476,6 +498,10 @@ def compile_rule(
             )
         if op in ("in", "not_in"):
             values = list(node["values"])
+            if attr in real_columns:
+                # A real column never holds the others; an empty list would
+                # answer false, not unknown, for a null.
+                values = [v for v in values if _fits_real(v)] or values
             if kind == "number":
                 (_, many), whole = number_casts(attr, values)
                 values = [_number(v, whole) for v in values]

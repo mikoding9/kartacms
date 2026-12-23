@@ -3,14 +3,17 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
-import { CRS84, parseCrs } from "../data/crs.js";
+import { CRS84, type ParsedCrs, parseCrs } from "../data/crs.js";
 import { decodeCursor } from "../data/cursor.js";
 import { parseIfMatch } from "../data/edit-input.js";
 import { containsRule, equalityRule, ParamError } from "../data/params.js";
 import { type FeatureQuery, featureIdOf } from "../data/query.js";
 import type { DataService } from "../data/service.js";
+import { parseSort } from "../data/sort.js";
 import { type FeatureEditService, itemNotFound } from "../data/write.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
+import { parseFilter } from "../filters/parse.js";
+import type { FilterLang, FilterNode } from "../filters/types.js";
 import { isFeatureCollection } from "../ogc/features.js";
 import { Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
@@ -24,7 +27,7 @@ export const EDITS_MAX_LIMIT = 100;
 
 export interface ItemRoutesDeps {
   /** Without it, no layer has items: 404 (fail closed). */
-  data?: Pick<DataService, "items" | "count" | "estimateCount"> | undefined;
+  data?: Pick<DataService, "items" | "count" | "estimateCount" | "sorting"> | undefined;
   /** The catalog, for the layer and who reads it, as on the tile path (D-087). */
   catalog?: { current(): Promise<CatalogSnapshot> } | undefined;
   /** Feature editing and the edit log (D-125, D-128); without it, nothing can be edited. */
@@ -84,11 +87,6 @@ class QueryError extends Error {
 const notFound = (c: Context, id: string) =>
   c.json({ error: "layer_not_found", message: `No layer with id ${id}.` }, 404);
 
-/**
- * The filters of the item API: `eq.<attr>=` and `contains.<attr>=` (D-090),
- * `bbox` (D-153, read by `query`), plus `limit` and `cursor` where `paging` is
- * set. Anything else is refused.
- */
 /** `west,south,east,north` in longitude and latitude (D-153). */
 export function parseBbox(text: string): [number, number, number, number] {
   const parts = text.split(",");
@@ -101,24 +99,44 @@ export function parseBbox(text: string): [number, number, number, number] {
   return box as [number, number, number, number];
 }
 
-function parseFilters(layer: CachedLayer, search: URLSearchParams, paging: boolean): RowRule[] {
-  const filters: RowRule[] = [];
+/** Read by `query`, on both routes. */
+const COMMON_PARAMETERS = new Set(["bbox", "filter", "filter-lang"]);
+/** Read by `query`, on the list only. */
+const PAGE_PARAMETERS = new Set(["limit", "cursor", "sort"]);
+const FILTER_LANGS = ["cql2-text", "cql2-json", "rule"] as const satisfies FilterLang[];
+
+function parseFilterLang(text: string | null): FilterLang {
+  if (text === null) return "cql2-text";
+  const lang = FILTER_LANGS.find((l) => l === text);
+  if (!lang) throw new QueryError(`filter-lang must be one of ${FILTER_LANGS.join(", ")}.`);
+  return lang;
+}
+
+/**
+ * The filters of the item API: `eq.<attr>=` and `contains.<attr>=` (D-090) and
+ * `filter` (D-163), always in CRS84. `bbox` is `query`'s (D-153), and so are
+ * `limit`, `cursor` and `sort` where `paging` is set. Anything else is refused.
+ */
+function parseFilters(
+  layer: CachedLayer,
+  search: URLSearchParams,
+  paging: boolean,
+  crs: ParsedCrs,
+): FilterNode[] {
+  const filters: FilterNode[] = [];
   for (const name of new Set(search.keys())) {
-    const values = search.getAll(name);
-    if (values.length > 1) throw new QueryError(`The parameter ${name} is given more than once.`);
-    const value = values[0] ?? "";
-    if (paging && (name === "limit" || name === "cursor")) continue;
-    if (name === "bbox") continue;
-    try {
-      if (name.startsWith("eq.")) filters.push(equalityRule(layer, name.slice(3), value));
-      else if (name.startsWith("contains.")) {
-        filters.push(containsRule(layer, name.slice(9), value));
-      } else throw new QueryError(`Unknown parameter ${name}.`);
-    } catch (e) {
-      if (e instanceof ParamError) throw new QueryError(e.message);
-      throw e;
+    if (search.getAll(name).length > 1) {
+      throw new QueryError(`The parameter ${name} is given more than once.`);
     }
+    const value = search.get(name) ?? "";
+    if (COMMON_PARAMETERS.has(name) || (paging && PAGE_PARAMETERS.has(name))) continue;
+    if (name.startsWith("eq.")) filters.push(equalityRule(layer, name.slice(3), value));
+    else if (name.startsWith("contains.")) filters.push(containsRule(layer, name.slice(9), value));
+    else throw new QueryError(`Unknown parameter ${name}.`);
   }
+  const lang = parseFilterLang(search.get("filter-lang"));
+  const filter = search.get("filter");
+  if (filter !== null) filters.push(parseFilter(layer, filter, { lang, crs }));
   return filters;
 }
 
@@ -188,7 +206,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     paging: boolean,
   ): FeatureQuery {
     if (!crs) throw new Error("CRS84 does not parse.");
-    const filters = parseFilters(layer, search, paging);
+    const filters = parseFilters(layer, search, paging, crs);
     const q: FeatureQuery = {
       layer,
       rowFilter,
@@ -198,6 +216,8 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     };
     const bboxText = search.get("bbox");
     if (bboxText !== null) q.bbox = { box: parseBbox(bboxText), crs };
+    const sortText = search.get("sort");
+    if (paging && sortText !== null) q.sort = parseSort(layer, sortText);
     const cursorText = search.get("cursor");
     if (paging && cursorText !== null) {
       const cursor = decodeCursor(cursorText);
@@ -225,8 +245,9 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
       const q = query(read.layer, read.rowFilter, new URL(c.req.url).searchParams, true);
       const started = performance.now();
       // The table's own statistics count every row: not for a caller under a row rule (D-113).
-      const [page, estimatedCount] = await Promise.all([
+      const [page, sorting, estimatedCount] = await Promise.all([
         data.items(q),
+        data.sorting(read.layer),
         read.rowFilter === null ? data.estimateCount(read.layer) : null,
       ]);
       return c.json({
@@ -234,6 +255,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
         next: page.next ?? null,
         prev: page.prev ?? null,
         estimatedCount,
+        sorting,
         featureId: featureIdOf(read.layer) ?? null,
         elapsedMs: Math.round(performance.now() - started),
       });
@@ -331,6 +353,23 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
  * handler reads the query itself (`parseFilters`, `parseLimit`), because the
  * filters' names (`eq.<attr>`, `contains.<attr>`) depend on the layer.
  */
+const FilterQuery = {
+  bbox: z.string().optional().meta({
+    description:
+      "`west,south,east,north` in longitude and latitude: only rows whose geometry meets the box (D-153).",
+  }),
+  filter: z.string().optional().meta({
+    description:
+      "Only rows that match: CQL2 as text or JSON, or a row rule (D-084) as JSON, as `filter-lang` says (D-163). Coordinates are longitude and latitude.",
+  }),
+  "filter-lang": z
+    .enum(FILTER_LANGS)
+    .optional()
+    .meta({ description: "The language of `filter`; `cql2-text` by default." }),
+};
+
+const CountQuery = z.object(FilterQuery);
+
 const ItemsQuery = z.object({
   limit: z.coerce
     .number()
@@ -342,20 +381,21 @@ const ItemsQuery = z.object({
       description: `Rows per page, 1 to ${ITEMS_MAX_LIMIT}; ${ITEMS_DEFAULT_LIMIT} by default.`,
     }),
   cursor: z.string().optional().meta({ description: "`next` or `prev` of an earlier page." }),
-  bbox: z.string().optional().meta({
+  sort: z.string().optional().meta({
     description:
-      "`west,south,east,north` in longitude and latitude: only rows whose geometry meets the box (D-153).",
+      "An attribute to sort by, `-` before it for descending, for example `-population` (D-164): one of `sorting.columns`. Nulls come last. Sorted pages go forward only.",
   }),
+  ...FilterQuery,
 });
 
 const FILTERS =
-  "Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, and `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153); any other parameter is refused.";
+  "Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.";
 
 const queryErrors = [
   {
     status: 400,
     code: "invalid_query",
-    when: "An unknown or repeated parameter, an unknown attribute, or a value that does not fit its type.",
+    when: "An unknown or repeated parameter, an unknown attribute, a value that does not fit its type, or a filter that does not parse or fit the layer.",
   },
 ] as const;
 const notReadable = {
@@ -497,11 +537,23 @@ export const itemDocs: RouteDoc[] = [
             }),
           ),
           next: z.string().nullable().meta({ description: "The cursor of the next page." }),
-          prev: z.string().nullable().meta({ description: "The cursor of the previous page." }),
+          prev: z
+            .string()
+            .nullable()
+            .meta({ description: "The cursor of the previous page; null when sorted." }),
           estimatedCount: z.number().int().nullable().meta({
             description:
               "PostgreSQL's estimate of the table's rows, unfiltered; null if never analysed, and always null for a caller under a row rule, who must not learn how many rows the whole table has (D-113).",
           }),
+          sorting: z
+            .strictObject({
+              columns: z.array(z.string()).meta({ description: "What can be sorted now." }),
+              limited: z.enum(["no_feature_id", "too_large"]).nullable().meta({
+                description:
+                  "Why columns that have an order are missing: the layer has no feature id, or they have no index and the table is too large. Null when only types without an order are missing.",
+              }),
+            })
+            .meta({ description: "Which columns `sort` takes (D-164)." }),
           featureId: z.string().nullable().meta({ description: "The feature id column." }),
           elapsedMs: z.number().int(),
         }),
@@ -509,7 +561,16 @@ export const itemDocs: RouteDoc[] = [
     },
     errors: [
       ...queryErrors,
-      { status: 400, code: "invalid_cursor", when: "The cursor is not valid for this layer." },
+      {
+        status: 400,
+        code: "invalid_cursor",
+        when: "The cursor is not valid for this layer, or belongs to another `sort`.",
+      },
+      {
+        status: 400,
+        code: "sort_not_available",
+        when: "The attribute cannot be sorted now (`sorting` says which can): its type has no order, the layer has no feature id, or it has no index and the table is too large; or the page ends at a value over 1,000 characters.",
+      },
       {
         status: 400,
         code: "offset_too_large",
@@ -528,6 +589,7 @@ export const itemDocs: RouteDoc[] = [
     auth: "user",
     internal: true,
     params: { id: "The layer's id." },
+    query: CountQuery,
     responses: {
       200: {
         description: "The count.",

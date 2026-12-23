@@ -4,15 +4,35 @@
  * standard or the collection's queryables do not define is refused, as are
  * repeated parameters.
  */
-import type { RowRule } from "@karta/job-types/row-rule";
 import type { CachedLayer } from "../catalog/cache.js";
 import { CRS84, type ParsedCrs, parseCrs } from "../data/crs.js";
 import { type Cursor, decodeCursor } from "../data/cursor.js";
-import { datetimeRule, equalityRule, ParamError, queryableAttributes } from "../data/params.js";
+import {
+  boxOf,
+  datetimeRule,
+  equalityRule,
+  ParamError,
+  queryableAttributes,
+} from "../data/params.js";
+import { parseFilter } from "../filters/parse.js";
+import type { FilterNode } from "../filters/types.js";
 
 /** Parameters every features request may carry: format, credentials, the map (D-071). */
 const COMMON = ["f", "token", "api_key", "map"];
-const ITEMS = [...COMMON, "limit", "bbox", "bbox-crs", "datetime", "crs", "cursor"];
+const ITEMS = [
+  ...COMMON,
+  "limit",
+  "bbox",
+  "bbox-crs",
+  "filter",
+  "filter-lang",
+  "filter-crs",
+  "datetime",
+  "crs",
+  "cursor",
+];
+/** The values of `filter-lang`, the default first (D-162). */
+export const FILTER_LANGS = ["cql2-text", "cql2-json"] as const;
 const ITEM = [...COMMON, "crs"];
 
 export const DEFAULT_LIMIT = 10;
@@ -22,7 +42,7 @@ export const DEFAULT_MAX_LIMIT = 10_000;
 export class InvalidParameter extends Error {}
 
 export interface ItemsRequest {
-  filters: RowRule[];
+  filters: FilterNode[];
   bbox?: { box: [number, number, number, number]; crs: ParsedCrs };
   limit: number;
   cursor?: Cursor;
@@ -87,33 +107,12 @@ function outputCrs(search: URLSearchParams, crsList: readonly string[]) {
 
 const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
-/** 4 or 6 numbers; the heights of 6 are dropped (2D only). */
 function parseBbox(text: string, crs: ParsedCrs): [number, number, number, number] {
   const parts = text.split(",").map((s) => s.trim());
-  if ((parts.length !== 4 && parts.length !== 6) || !parts.every((p) => NUMBER.test(p))) {
+  if (!parts.every((p) => NUMBER.test(p))) {
     throw new InvalidParameter("bbox must be 4 or 6 comma-separated numbers.");
   }
-  const n = parts.map(Number);
-  const box = (n.length === 6 ? [n[0], n[1], n[3], n[4]] : n) as [number, number, number, number];
-  const [a, b, c, d] = box;
-  // Geographic boxes may cross the antimeridian (west > east) but not the
-  // poles; the latitude is the first axis when latLon. A box reaching past a
-  // pole is clamped to it, as clients often build boxes from rough extents.
-  const geographic = crs.latLon || crs.srid === 4326;
-  if (geographic) {
-    const [si, ni] = crs.latLon ? [0, 2] : [1, 3];
-    if ((box[si] as number) > (box[ni] as number)) {
-      throw new InvalidParameter("bbox: the south edge must be at most the north edge.");
-    }
-    box[si] = Math.max(box[si] as number, -90);
-    box[ni] = Math.min(box[ni] as number, 90);
-    if ((box[si] as number) > (box[ni] as number)) {
-      throw new InvalidParameter("bbox: the box lies beyond a pole.");
-    }
-  } else if (a > c || b > d) {
-    throw new InvalidParameter("bbox: each lower corner value must be at most the upper one.");
-  }
-  return box;
+  return param(() => boxOf(parts.map(Number), crs, "bbox"));
 }
 
 function parseLimit(text: string | undefined, max: number): number {
@@ -133,6 +132,22 @@ function param<T>(f: () => T): T {
     if (e instanceof ParamError) throw new InvalidParameter(e.message);
     throw e;
   }
+}
+
+/** `filter`, in `filter-lang` and `filter-crs`; those two are checked on their own too. */
+function filterOf(
+  layer: CachedLayer,
+  search: URLSearchParams,
+  crsList: readonly string[],
+): FilterNode | undefined {
+  const langText = single(search, "filter-lang") ?? FILTER_LANGS[0];
+  const lang = FILTER_LANGS.find((l) => l === langText);
+  if (!lang) {
+    throw new InvalidParameter(`Unsupported filter-lang; use ${FILTER_LANGS.join(" or ")}.`);
+  }
+  const { crs } = listedCrs(single(search, "filter-crs") ?? CRS84, "filter-crs", crsList);
+  const text = single(search, "filter");
+  return text === undefined ? undefined : param(() => parseFilter(layer, text, { lang, crs }));
 }
 
 /** The items request, or InvalidParameter. */
@@ -164,12 +179,14 @@ export function itemsRequest(
       throw new InvalidParameter("cursor is not valid; take it from a next or prev link.");
   }
 
-  const filters: RowRule[] = [];
+  const filters: FilterNode[] = [];
   const datetime = single(search, "datetime");
   if (datetime !== undefined) {
     const rule = param(() => datetimeRule(layer, datetime));
     if (rule) filters.push(rule);
   }
+  const filter = filterOf(layer, search, options.crsList);
+  if (filter) filters.push(filter);
   for (const name of attributes) {
     const value = single(search, name);
     if (value !== undefined) filters.push(param(() => equalityRule(layer, name, value)));

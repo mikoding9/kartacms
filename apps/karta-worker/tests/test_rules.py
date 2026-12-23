@@ -224,6 +224,7 @@ assert _TYPES <= {
     "bigint",
     "numeric",
     "double precision",
+    "real",
     "text",
     "boolean",
     "date",

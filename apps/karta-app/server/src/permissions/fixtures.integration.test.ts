@@ -33,6 +33,7 @@ const TYPES: Record<string, SQL> = {
   integer: sql.raw("integer"),
   bigint: sql.raw("bigint"),
   numeric: sql.raw("numeric"),
+  real: sql.raw("real"),
   "double precision": sql.raw("double precision"),
   text: sql.raw("text"),
   boolean: sql.raw("boolean"),

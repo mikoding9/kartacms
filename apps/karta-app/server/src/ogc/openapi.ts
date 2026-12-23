@@ -11,13 +11,14 @@
  *
  * OGC API - Features (D-088): items, one item and queryables per collection,
  * with the Part 1 parameters, `crs` and `bbox-crs` (Part 2) and `cursor`.
- * Attribute filters (Part 3, `?name=value`) depend on the collection, so they
- * are listed by each collection's queryables, not here.
+ * `filter`, `filter-lang` and `filter-crs` are Part 3's (D-162). Attribute
+ * filters (Part 3, `?name=value`) depend on the collection, so they are listed
+ * by each collection's queryables, not here.
  */
 
 import { APP_NAME } from "../brand.js";
 import { VERSION } from "../version.js";
-import { DEFAULT_LIMIT, DEFAULT_MAX_LIMIT } from "./items-query.js";
+import { DEFAULT_LIMIT, DEFAULT_MAX_LIMIT, FILTER_LANGS } from "./items-query.js";
 
 const MVT = "application/vnd.mapbox-vector-tile";
 const GEOJSON = "application/geo+json";
@@ -400,7 +401,7 @@ export function openApiDocument(
           tags: ["Features"],
           summary: "Features of a collection",
           description:
-            "A page of features as GeoJSON. Follow the `next` link for the following page. Attributes listed by the collection's queryables can be used as equality filters, `?name=value`. Any other parameter is refused.",
+            "A page of features as GeoJSON. Follow the `next` link for the following page. Attributes listed by the collection's queryables can be used as equality filters, `?name=value`, and in `filter`, a CQL2 expression. All filters must hold. Any other parameter is refused.",
           operationId: "getFeatures",
           security: optionalAuth,
           parameters: [
@@ -409,6 +410,9 @@ export function openApiDocument(
             ref("parameters", "bbox"),
             ref("parameters", "bbox-crs"),
             ref("parameters", "datetime"),
+            ref("parameters", "filter"),
+            ref("parameters", "filter-lang"),
+            ref("parameters", "filter-crs"),
             ref("parameters", "crs"),
             ref("parameters", "cursor"),
             ref("parameters", "f-features"),
@@ -469,7 +473,7 @@ export function openApiDocument(
           tags: ["Features"],
           summary: "Queryables of a collection",
           description:
-            "The attributes that can be used as equality filters on the items, as a JSON Schema.",
+            "The attributes that can be used as equality filters on the items and in `filter`, as a JSON Schema.",
           operationId: "getQueryables",
           security: optionalAuth,
           parameters: [
@@ -660,6 +664,35 @@ export function openApiDocument(
           description:
             "An instant or an interval (RFC 3339, `..` for open ends) on the collection's time attribute. Without one, every feature matches.",
           schema: { type: "string" },
+        },
+        filter: {
+          name: "filter",
+          in: "query",
+          required: false,
+          style: "form",
+          explode: false,
+          description:
+            "Only features for which this CQL2 expression is true, e.g. `population > 1000 AND name LIKE 'A%'` or `S_INTERSECTS(geom, BBOX(5, 50, 8, 53))`. Supported: comparisons of an attribute with a constant, AND, OR, NOT, IS NULL, LIKE, BETWEEN, IN and S_INTERSECTS. The names are the collection's queryables.",
+          schema: { type: "string" },
+        },
+        "filter-lang": {
+          name: "filter-lang",
+          in: "query",
+          required: false,
+          style: "form",
+          explode: false,
+          description: "The encoding of `filter`.",
+          schema: { type: "string", enum: [...FILTER_LANGS], default: FILTER_LANGS[0] },
+        },
+        "filter-crs": {
+          name: "filter-crs",
+          in: "query",
+          required: false,
+          style: "form",
+          explode: false,
+          description:
+            "The CRS of the geometries in `filter`, one of the collection's `crs`; CRS84 by default.",
+          schema: { type: "string", format: "uri" },
         },
         crs: {
           name: "crs",

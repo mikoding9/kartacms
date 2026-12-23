@@ -85,6 +85,13 @@ describe("openApiDocument", () => {
     expect(names("/collections/{collectionId}/items/{featureId}")).toEqual(
       expect.arrayContaining(["featureId", "crs"]),
     );
+    // Part 3 (D-162): the languages served, and the default.
+    expect(names("/collections/{collectionId}/items")).toEqual(
+      expect.arrayContaining(["filter", "filter-lang", "filter-crs"]),
+    );
+    expect(params["filter-lang"]).toMatchObject({
+      schema: { enum: ["cql2-text", "cql2-json"], default: "cql2-text" },
+    });
     // /req/core/fc-bbox-definition, as the conformance suite checks it.
     expect(params.bbox).toMatchObject({
       in: "query",
