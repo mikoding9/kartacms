@@ -197,6 +197,7 @@ Reason: one TypeScript declaration of the schema gives typed queries and generat
 - Never start both profiles together.
 
 Reason: Compose profiles can only add services; they cannot remove ports or mounts. Localhost-only ports are harmless in production on one machine, so each dependency needs only one definition. The pre-release check runs the built images, which are what gets released. Two workers with different code must never pull from the same queue.
+*Superseded by [D-144](#d-144): Compose building blocks and presets instead of profiles. Each part still has one definition, the dev servers still run on the host, and the dev worker still never runs beside another worker on the same Hatchet.*
 
 <a id="d-041"></a>
 **D-041. The admin SPA uses React, Tailwind CSS, Base UI, react-icons, Zustand, SWR, wouter and MapLibre GL JS.**
@@ -1251,3 +1252,30 @@ Reason: inline notices pushed the page around and lingered after they mattered; 
 
 Reason: jobs past the 50th were unreachable, and the other lists returned everything, unsorted except by date, each table built by hand with its own markup.
 
+## Decisions from the deployment pass
+
+<a id="d-144"></a>
+**D-144. Compose is building blocks combined into presets, so each part (PostgreSQL, storage, Hatchet, worker, app, Caddy) can run on its own machine or come from a provider. Supersedes [D-040](#d-040).**
+- **Blocks** in `deploy/compose/`, one per part: `postgres.yaml`, `storage.yaml` (RustFS and the bucket setup), `hatchet.yaml` (Hatchet Lite), `worker.yaml`, `app.yaml`, `caddy.yaml`, `dev.yaml` (the dev worker with its source mounted, Mailpit, sample data). A block declares no `depends_on` on another block, because Compose rejects a project in which a service waits for one that is missing. Paths in a block start from the repository root.
+- **Every connection comes from the environment**, defaulting to the bundled service: the database URLs, `HATCHET_DATABASE_URL` (Hatchet Lite's own), `KARTA_STORAGE_ENDPOINT`, `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_TLS_STRATEGY` and `HATCHET_CLIENT_SERVER_URL`. karta-app reads that last one too, so one setting points both at Hatchet's REST API.
+- **Presets** at the root include blocks and declare the start-up order between the services they hold:
+
+  | File | Holds | For |
+  |---|---|---|
+  | `compose.yaml` | everything and Caddy | one machine ("singlepack"); a plain `docker compose up` |
+  | `compose.dev.yaml` | PostgreSQL, storage, Hatchet and the dev block | development; the app's dev servers run on the host |
+  | `compose.utils.yaml` | PostgreSQL and storage | backing services, when no provider gives them |
+  | `compose.hatchet.yaml` | Hatchet Lite | |
+  | `compose.worker.yaml` | the worker | a worker machine |
+  | `compose.full.yaml` | app, worker and Caddy | Karta against services run elsewhere |
+
+- **Combining:** `COMPOSE_FILE` in `.env` lists the files, separated by `:` (e.g. `compose.full.yaml:compose.hatchet.yaml`), so a plain `docker compose` command acts on the combination. The first file is a preset at the root; a block may follow it (`compose.worker.yaml:deploy/compose/app.yaml` is Karta without Caddy). Compose profiles are gone.
+- **Waiting at start:** karta-app and the worker wait up to two minutes for PostgreSQL (and the worker for Hatchet), logging what they wait for, so a combination with no declared order, or a managed database briefly away, needs no restart. A refused password or a missing database still stops them at once.
+- **Caddy** always serves the app. It serves the storage site, proxied to RustFS, only when `KARTA_CADDY_STORAGE=on` (`compose.yaml` sets it); `KARTA_CADDY_STORAGE_UPSTREAM` names RustFS elsewhere. With a provider's S3 the public storage URL is the provider's.
+- **Bringing your own:** `scripts/db-setup.sh` runs the bundled database's setup (`deploy/postgres/setup.sql`: roles, the `karta` and `hatchet` databases, PostGIS, schemas, default privileges) against any PostgreSQL through an admin URL; the bundled image runs the same file. The single-URL setup (D-050) still works. `scripts/storage-setup.sh` creates a bucket and its CORS rules on any S3 endpoint, as `rustfs-init` does.
+- **`.env` is what the containers see.** The host's dev server, tests and `db:migrate` read `.env`, then `.env.dev`, which holds the addresses as the host sees them (`127.0.0.1`). `.env.dev.example` is its template.
+- **Backup and restore** work on the bundled PostgreSQL and RustFS; with a provider's, they stop and point to the provider's backups.
+- The bundled PostgreSQL may be reached from another machine through `KARTA_BIND_ADDRESS`, on a private network only: it has no TLS.
+- **Never run the dev worker beside another worker on the same Hatchet**: two workers with different code would pull from one queue.
+
+Reason: most operators already have managed PostgreSQL and S3, and some want Hatchet Cloud or workers on more machines. With every address hardcoded to a bundled service and profiles that can only add services, none of that worked without editing the file.
