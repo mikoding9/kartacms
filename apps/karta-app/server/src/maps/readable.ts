@@ -2,12 +2,22 @@ import type { CurrentUser } from "../auth/guard.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
 import { layerAccess } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
+import type { MapActor } from "./service.js";
 
 /** Of the given layers, those none of the user's teams reads. */
 export type UnreadableLayers = (
   user: CurrentUser,
   layerIds: readonly string[],
 ) => Promise<string[]>;
+
+/** The person as the map services take them: the owner rules (D-085), and their API key (D-172). */
+export const mapActor = (user: CurrentUser, unreadable: UnreadableLayers): MapActor => ({
+  id: user.id,
+  isAdmin: user.isAdmin,
+  teamIds: user.teams.map((t) => t.id),
+  unreadable: (ids) => unreadable(user, ids),
+  key: user.key,
+});
 
 /**
  * What a non-admin may put in their own map (D-085): the layers their

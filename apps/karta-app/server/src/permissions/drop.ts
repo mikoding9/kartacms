@@ -8,6 +8,7 @@ import { notifyCatalog } from "../catalog/notify.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
+import { type MaybeKeyed, refuseKey } from "../keys/use.js";
 
 /** What a request says about the layer's row rules (D-086). */
 export interface RowRuleDrop {
@@ -15,6 +16,13 @@ export interface RowRuleDrop {
   dropRowRules?: boolean | undefined;
   /** Of the teams with a rule, those that get whole-layer read instead. */
   wholeLayerRead?: readonly string[] | undefined;
+}
+
+/** An API key never asks to drop row rules, nor to give a team the whole layer (D-172). */
+export function refuseDropByKey(actor: MaybeKeyed | null, drop: RowRuleDrop): void {
+  if (drop.dropRowRules || (drop.wholeLayerRead?.length ?? 0) > 0) {
+    refuseKey(actor, "An API key can't remove row rules or give a team the whole layer.");
+  }
 }
 
 /**

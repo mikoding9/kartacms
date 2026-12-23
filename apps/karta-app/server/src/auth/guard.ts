@@ -1,9 +1,12 @@
 import { and, eq } from "drizzle-orm";
+import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AuditNote } from "../audit/trail.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { errorJson } from "../errors.js";
+import type { ApiKeyService, ResolvedApiKey } from "../keys/service.js";
+import { bearerKey, keyNotAllowed, type RequestKey } from "../keys/use.js";
 import { manageRequired } from "../permissions/manage.js";
 import type { Auth } from "./auth.js";
 import { requirementFor } from "./requirements.js";
@@ -20,6 +23,8 @@ export interface CurrentUser {
   isAdmin: boolean;
   /** Which layers and maps they work with (D-165), by name. */
   teams: UserTeam[];
+  /** The API key they act through (D-172); undefined for a session. */
+  key?: RequestKey | undefined;
 }
 
 /** Turns request headers into the signed-in user, or null. */
@@ -29,7 +34,16 @@ export type ResolveUser = (headers: Headers) => Promise<CurrentUser | null>;
  * `audit`: what a handler says about its change for the audit log, or false to
  * leave it out (D-145; see audit/trail.ts).
  */
-export type AuthEnv = { Variables: { user: CurrentUser; audit?: AuditNote | false } };
+export type AuthEnv = {
+  Variables: {
+    user: CurrentUser;
+    audit?: AuditNote | false;
+    /** The personal API key of the request (D-172), also in `user.key`. */
+    key?: RequestKey | undefined;
+    /** A map key, which only the tile-token exchange takes. */
+    mapKey?: ResolvedApiKey | undefined;
+  };
+};
 
 /**
  * Resolves the session cookie (better-auth) and the user's role and teams. A disabled
@@ -59,9 +73,95 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** What someone may do with one layer, as the guard asks it (D-171). */
 export type LayerRight = "manages" | "reads" | "none";
 
-/** Requires a signed-in, active user; answers 401 otherwise. */
+/** The person a usable personal key acts for, with the key; undefined for any other key. */
+function personOf(key: ResolvedApiKey | undefined): CurrentUser | undefined {
+  if (key?.kind !== "personal" || !key.user?.active) return undefined;
+  const { active: _, ...user } = key.user;
+  const { id, name, prefix, access, expiresAt } = key;
+  return { ...user, key: { id, name, prefix, access, expiresAt } };
+}
+
+/**
+ * Who a request is from, as they are now: by its API key alone when it carries
+ * one, else by the session. For what outlives the first check, such as a stream.
+ */
+export function personResolver(
+  resolveUser: ResolveUser,
+  keys: Pick<ApiKeyService, "resolve">,
+): ResolveUser {
+  return async (headers) => {
+    const presented = bearerKey(headers);
+    if (presented === undefined) return resolveUser(headers);
+    return personOf(await keys.resolve(presented)) ?? null;
+  };
+}
+
+/** `?api_key=` is for /ogc: on /api it is refused, valid or not, since addresses end up in logs (D-172). */
+export const refuseKeyInUrl = createMiddleware<AuthEnv>(async (c, next) => {
+  if (c.req.query("api_key") !== undefined) {
+    return c.json(
+      errorJson(
+        "api_key_in_url",
+        "Send the API key as `Authorization: Bearer karta_…`, never in the address: addresses end up in logs.",
+      ),
+      400,
+    );
+  }
+  await next();
+});
+
+/**
+ * Requests with `Authorization: Bearer karta_…` (D-172). The key alone says who
+ * asks: from here on no cookie is read. It is looked up for each request, so
+ * revoking it, or a change to its user, counts at once. The table of
+ * requirements.ts says which routes take it, admins' keys included; a route
+ * that isn't there takes none, those without a session too (sign-in,
+ * invitations). `onFailed` counts a bad key, and may answer instead of the 401.
+ */
+export const keyGate = (
+  keys: Pick<ApiKeyService, "resolve">,
+  onFailed: (c: Context<AuthEnv>) => Response | undefined = () => undefined,
+) =>
+  createMiddleware<AuthEnv>(async (c, next) => {
+    const presented = bearerKey(c.req.raw.headers);
+    if (presented === undefined) return next();
+    const found = await keys.resolve(presented);
+    const user = personOf(found);
+    const mapKey = found?.kind === "map" && found.mapId ? found : undefined;
+    if (!user && !mapKey) {
+      const limited = onFailed(c);
+      if (limited) return limited;
+      c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
+      // One message for unknown, revoked, expired and disabled.
+      return c.json(errorJson("invalid_api_key", "The API key is not valid."), 401);
+    }
+    const rule = requirementFor(c.req.method, c.req.path)?.key;
+    const exchange = c.req.method === "POST" && c.req.path === "/api/tile-tokens";
+    if (!rule || (mapKey && !exchange)) {
+      const { code, message } = keyNotAllowed(
+        mapKey
+          ? "A map key only reads its map: on /api it can only be exchanged for a tile token."
+          : undefined,
+      );
+      return c.json(errorJson(code, message), 403);
+    }
+    if (rule === "write" && user?.key?.access === "read") {
+      return c.json(
+        errorJson("key_read_only", "This API key only reads. Make one that also writes."),
+        403,
+      );
+    }
+    if (user) {
+      c.set("user", user);
+      c.set("key", user.key);
+    } else c.set("mapKey", mapKey);
+    await next();
+  });
+
+/** Requires a signed-in, active user, or a key's (`keyGate`); answers 401 otherwise. */
 export const requireUser = (resolveUser: ResolveUser) =>
   createMiddleware<AuthEnv>(async (c, next) => {
+    if (c.var.key) return next();
     const user = await resolveUser(c.req.raw.headers);
     if (!user) return c.json(errorJson("unauthenticated", "Sign in first: no valid session."), 401);
     c.set("user", user);
@@ -82,7 +182,8 @@ export const guardApi = (
   layerRight: (user: CurrentUser, layerId: string) => Promise<LayerRight> = async () => "none",
 ) =>
   createMiddleware<AuthEnv>(async (c, next) => {
-    if (!SAFE_METHODS.has(c.req.method)) {
+    // No browser sends a key by itself, so an Origin means nothing beside one (D-172).
+    if (!SAFE_METHODS.has(c.req.method) && !c.var.key) {
       const origin = c.req.header("origin");
       if (origin !== undefined && origin !== publicAppUrl) {
         return c.json(

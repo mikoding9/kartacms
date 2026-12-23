@@ -12,7 +12,7 @@ import { assertUploadTeam, uploadRights } from "../uploads/access.js";
 import type { DbOrTx, JobRow } from "./service.js";
 
 /** Who asks. `system`: the app itself, after its own checks; never from a request. */
-export type JobUser = Pick<CurrentUser, "id" | "isAdmin"> | "system";
+export type JobUser = Pick<CurrentUser, "id" | "isAdmin" | "key"> | "system";
 
 /** The jobs the person sees; undefined for all of them. */
 export function visibleJobs(user: JobUser): SQL | undefined {

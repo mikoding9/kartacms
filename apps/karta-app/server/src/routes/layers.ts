@@ -1094,6 +1094,8 @@ export const layerDocs: RouteDoc[] = [
       "- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.",
     ].join("\n"),
     auth: "manage",
+    keyRefused:
+      "With an API key: `visibility`, `dropRowRules` or `wholeLayerRead` in the body, whatever else it holds, or a change that would remove a row rule.",
     params: LAYER_ID,
     body: UpdateBody,
     responses: { 200: { description: "The changed layer.", schema: LayerBody } },
@@ -1160,6 +1162,7 @@ export const layerDocs: RouteDoc[] = [
     description:
       "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).",
     auth: "manage",
+    keyRefused: "With an admin's API key, when a team has a row rule on the layer.",
     params: LAYER_ID,
     query: DeleteQuery,
     responses: {
@@ -1233,6 +1236,7 @@ export const layerDocs: RouteDoc[] = [
     description: `Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside ${APP_NAME}. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.`,
     bodyOptional: true,
     auth: "manage",
+    keyRefused: "With an admin's API key, when the refresh would remove a row rule.",
     params: LAYER_ID,
     body: RefreshBody,
     responses: {
@@ -1312,6 +1316,8 @@ export const layerDocs: RouteDoc[] = [
       "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.",
     bodyOptional: true,
     auth: "manage",
+    keyRefused:
+      "With an API key: `dropRowRules` or `wholeLayerRead`, or, an admin's, when a team has a row rule on the layer.",
     params: LAYER_ID,
     body: PublishBody,
     responses: { 202: { description: "The build job.", schema: JobAccepted } },

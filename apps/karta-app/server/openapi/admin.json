@@ -3,7 +3,7 @@
   "info": {
     "title": "Karta admin API",
     "version": "0.3.1",
-    "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Routes marked **Internal** serve the admin panel and may change without notice.\n\nThe API is not stable before version 1.0.0.",
+    "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and counts as a failed sign-in for its address: `429 rate_limited` after too many. `?api_key=` is refused here with `400 api_key_in_url`.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Routes marked **Internal** serve the admin panel and may change without notice.\n\nThe API is not stable before version 1.0.0.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -100,7 +100,7 @@
           "API keys"
         ],
         "summary": "List API keys",
-        "description": "An admin sees every key and can filter them. Any other user sees only their own personal keys.",
+        "description": "An admin sees every key and can filter them. Any other user sees only their own personal keys.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "kind",
@@ -179,6 +179,16 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "`key_not_allowed`: Sent with an API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -193,7 +203,7 @@
           "API keys"
         ],
         "summary": "Make a personal API key",
-        "description": "A personal key acts as its user, with that user's role and teams. Exchange it for tile tokens with `POST /api/tile-tokens`.",
+        "description": "A personal key acts as its user, with that user's role and teams as they are at each request. Send it as `Authorization: Bearer karta_…` on /api, /ogc and /pub. On /api, `access` decides what it does, and each operation here says which key it takes (D-172).\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -216,6 +226,14 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "access": {
+                    "description": "What the key may do on /api (D-172), fixed for its life. `read`, the default: read what its user reads. `write`: also change it; such a key must expire within a year.",
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "write"
+                    ]
                   }
                 },
                 "required": [
@@ -224,10 +242,17 @@
                 "additionalProperties": false
               },
               "examples": {
-                "Expires in a year": {
+                "Reads, for a year": {
                   "value": {
                     "name": "QGIS on my laptop",
                     "expiresAt": "2027-12-31T00:00:00Z"
+                  }
+                },
+                "Reads and writes": {
+                  "value": {
+                    "name": "Nightly load",
+                    "access": "write",
+                    "expiresAt": "2027-03-31T00:00:00Z"
                   }
                 }
               }
@@ -279,7 +304,17 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`expiry_required`: `access` is `write`, without `expiresAt`.\n\n`expiry_too_late`: `access` is `write`, and `expiresAt` is more than a year (366 days) ahead.",
             "content": {
               "application/json": {
                 "schema": {
@@ -303,7 +338,7 @@
           "API keys"
         ],
         "summary": "Revoke an API key",
-        "description": "The key stops working at once. Tile tokens already issued for it stay valid until they expire (minutes).",
+        "description": "The key stops working at once. Tile tokens and signed storage URLs already given for it stay valid until they expire: minutes, or up to an hour for the URLs a file is uploaded to.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -345,7 +380,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -379,7 +414,7 @@
           "Audit log"
         ],
         "summary": "List audit events",
-        "description": "Who changed what through the admin API, and sign-ins (D-145). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.\n\nAdmins only.",
+        "description": "Who changed what through the admin API, and sign-ins (D-145). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "action",
@@ -505,7 +540,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -828,7 +863,7 @@
           "Authentication"
         ],
         "summary": "Sign out",
-        "description": "Ends the session and clears the cookie. Send an empty JSON object as the body.",
+        "description": "Ends the session and clears the cookie. Send an empty JSON object as the body.\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -874,6 +909,7 @@
           "Basemaps"
         ],
         "summary": "List basemaps",
+        "description": "**API key:** any personal key.",
         "responses": {
           "200": {
             "description": "The basemaps: the default first, then by name.",
@@ -897,7 +933,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -910,6 +946,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -919,7 +958,7 @@
           "Basemaps"
         ],
         "summary": "Add a basemap",
-        "description": "The URL is checked first, as `POST /basemaps/check` does. The first basemap becomes the default.\n\nAdmins only.",
+        "description": "The URL is checked first, as `POST /basemaps/check` does. The first basemap becomes the default.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1005,7 +1044,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1049,7 +1088,7 @@
           "Basemaps"
         ],
         "summary": "Change a basemap",
-        "description": "A new type or URL is checked first. Maps using the basemap pick up the change; a changed style document at the same URL is picked up within the style cache's lifetime.\n\nAdmins only.",
+        "description": "A new type or URL is checked first. Maps using the basemap pick up the change; a changed style document at the same URL is picked up within the style cache's lifetime.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -1141,7 +1180,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1193,7 +1232,7 @@
           "Basemaps"
         ],
         "summary": "Delete a basemap",
-        "description": "Maps that chose it fall back to the default.\n\nAdmins only.",
+        "description": "Maps that chose it fall back to the default.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -1220,7 +1259,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1264,7 +1303,7 @@
           "Basemaps"
         ],
         "summary": "Make a basemap the default",
-        "description": "The previous default stops being one. Maps that chose no basemap use the new one.\n\nAdmins only.",
+        "description": "The previous default stops being one. Maps that chose no basemap use the new one.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -1306,7 +1345,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1340,7 +1379,7 @@
           "Basemaps"
         ],
         "summary": "Check a basemap URL",
-        "description": "Fetches the style, or tile 0/0/0 of the template, as saving would, and reports the style's name and attribution. The request goes through the outbound guard: private addresses are refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "Fetches the style, or tile 0/0/0 of the template, as saving would, and reports the style's name and attribution. The request goes through the outbound guard: private addresses are refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "requestBody": {
           "required": true,
@@ -1419,7 +1458,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1453,7 +1492,7 @@
           "Jobs"
         ],
         "summary": "Stream job changes",
-        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`. It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team or session counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`. It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -1468,7 +1507,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1481,6 +1520,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -1492,7 +1534,7 @@
           "Exports"
         ],
         "summary": "List exports",
-        "description": "One page of the caller's exports that have not expired, newest first by default (D-143). An admin with `all=true` sees everyone's. Empty parameters count as absent.",
+        "description": "One page of the caller's exports that have not expired, newest first by default (D-143). An admin with `all=true` sees everyone's. Empty parameters count as absent.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "all",
@@ -1620,7 +1662,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1633,6 +1675,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -1644,6 +1689,7 @@
           "Exports"
         ],
         "summary": "Get an export",
+        "description": "**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -1675,7 +1721,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1698,6 +1744,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -1707,7 +1756,7 @@
           "Exports"
         ],
         "summary": "Delete an export",
-        "description": "Ends downloads at once: the export expires now, and cleanup deletes the file. An unfinished one is cancelled.",
+        "description": "Ends downloads at once: the export expires now, and cleanup deletes the file. An unfinished one is cancelled.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -1724,7 +1773,7 @@
             "description": "Deleted."
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1734,7 +1783,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1757,6 +1806,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -1768,6 +1820,7 @@
           "Exports"
         ],
         "summary": "Cancel an export",
+        "description": "**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -1799,7 +1852,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1809,7 +1862,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1842,6 +1895,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -1853,7 +1909,7 @@
           "Exports"
         ],
         "summary": "Download an export",
-        "description": "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). What it was made under must also still be within the caller's rights: they now export the whole layer, or their row rules still include every rule the export was made with; an admin always may (D-113, D-166).",
+        "description": "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). What it was made under must also still be within the caller's rights: they now export the whole layer, or their row rules still include every rule the export was made with; an admin always may (D-113, D-166).\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -1878,7 +1934,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1931,6 +1987,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -1942,6 +2001,7 @@
           "Sprites and fonts"
         ],
         "summary": "List fonts",
+        "description": "**API key:** any personal key.",
         "responses": {
           "200": {
             "description": "The bundled fonts, then the uploaded ones, oldest first.",
@@ -1965,7 +2025,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1978,6 +2038,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -1987,7 +2050,7 @@
           "Sprites and fonts"
         ],
         "summary": "Upload a font",
-        "description": "Stores a TrueType or OpenType file and starts a `glyph_build` job, which reads the font's name and builds its glyphs. The font is usable once its status is `ready`.\n\nAdmins only.",
+        "description": "Stores a TrueType or OpenType file and starts a `glyph_build` job, which reads the font's name and builds its glyphs. The font is usable once its status is `ready`.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "description": "Exactly one `file` field: a .ttf or .otf file of at most 20 MB.",
@@ -2044,7 +2107,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2088,7 +2151,7 @@
           "Sprites and fonts"
         ],
         "summary": "Delete an uploaded font",
-        "description": "Bundled fonts cannot be deleted. Styles that name the font fall back to the next font of their stack.\n\nAdmins only.",
+        "description": "Bundled fonts cannot be deleted. Styles that name the font fall back to the next font of their stack.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -2115,7 +2178,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2367,7 +2430,7 @@
           "Jobs"
         ],
         "summary": "List jobs",
-        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\nPublishers and admins only.",
+        "description": "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).\n\nPublishers and admins only.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "status",
@@ -2508,7 +2571,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2531,6 +2594,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -2542,7 +2608,7 @@
           "Jobs"
         ],
         "summary": "Get a job",
-        "description": "Publishers and admins only.",
+        "description": "Publishers and admins only.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -2574,7 +2640,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2607,6 +2673,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -2618,7 +2687,7 @@
           "Jobs"
         ],
         "summary": "Cancel a job",
-        "description": "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back. A publisher cancels their own jobs and those of layers they manage.\n\nPublishers and admins only.",
+        "description": "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back. A publisher cancels their own jobs and those of layers they manage.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -2650,7 +2719,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2660,7 +2729,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2693,6 +2762,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -2704,7 +2776,7 @@
           "Jobs"
         ],
         "summary": "Retry a job",
-        "description": "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).\n\nPublishers and admins only.",
+        "description": "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -2736,7 +2808,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2746,7 +2818,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`manage_required`: The caller can no longer do what the job does: they don't manage its layer (404 `layer_not_found` when they can't read it either). For an upload, `not_in_team`.\n\n`admin_required`: The job is of a kind only admins retry.\n\n`not_in_team`: The caller left the team that gets the new layers.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`manage_required`: The caller can no longer do what the job does: they don't manage its layer (404 `layer_not_found` when they can't read it either). For an upload, `not_in_team`.\n\n`admin_required`: The job is of a kind only admins retry.\n\n`not_in_team`: The caller left the team that gets the new layers.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2779,6 +2851,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -2790,7 +2865,7 @@
           "Layers"
         ],
         "summary": "List layers",
-        "description": "An admin sees every layer; any other user only the layers their teams can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.",
+        "description": "An admin sees every layer; any other user only the layers their teams can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "kind",
@@ -2923,7 +2998,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2936,6 +3011,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -2945,7 +3023,7 @@
           "Layers"
         ],
         "summary": "Register a PostGIS table",
-        "description": "Makes a layer from a table or view Karta can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.\n\nAdmins only.",
+        "description": "Makes a layer from a table or view Karta can read. The table is never changed (rule 1). The layer starts live and private, with a starting style.\n\nAdmins only.\n\n**API key:** a key with write access.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3030,7 +3108,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3040,7 +3118,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3083,6 +3161,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -3094,7 +3175,7 @@
           "Layers"
         ],
         "summary": "Get a layer",
-        "description": "A user who is not an admin gets 404 for a layer their teams cannot read (D-085).",
+        "description": "A user who is not an admin gets 404 for a layer their teams cannot read (D-085).\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -3126,7 +3207,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3149,6 +3230,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -3158,7 +3242,7 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -3431,7 +3515,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3441,7 +3525,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`make_public_required`: A publisher changes `visibility`, and none of their teams that manage the layer may make its layers public (D-170).\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`key_not_allowed`: With an API key: `visibility`, `dropRowRules` or `wholeLayerRead` in the body, whatever else it holds, or a change that would remove a row rule.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`make_public_required`: A publisher changes `visibility`, and none of their teams that manage the layer may make its layers public (D-170).\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3474,6 +3558,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -3483,7 +3570,7 @@
           "Layers"
         ],
         "summary": "Delete a layer",
-        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -3539,7 +3626,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3549,7 +3636,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`key_not_allowed`: With an admin's API key, when a team has a row rule on the layer.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3582,6 +3669,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -3593,7 +3683,7 @@
           "Styles"
         ],
         "summary": "Get an attribute's statistics",
-        "description": "For the visual style editor: counts, the 50 most common values and, for numbers, the range and class breaks. Computed from the whole table, without row rules, under the statement timeout.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "For the visual style editor: counts, the 50 most common values and, for numbers, the range and class breaks. Computed from the whole table, without row rules, under the statement timeout.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -3739,7 +3829,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3782,6 +3872,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -3793,7 +3886,7 @@
           "Layers"
         ],
         "summary": "List a layer's builds",
-        "description": "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "The 20 newest builds, the current one, and the build job to show: one queued or running, else the newest if it failed or was cancelled after the newest build.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -3975,7 +4068,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4008,6 +4101,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -4019,7 +4115,7 @@
           "Layers"
         ],
         "summary": "Get tile cache statistics",
-        "description": "Counted from the cache when asked (D-075).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Counted from the cache when asked (D-075).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -4109,7 +4205,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4142,6 +4238,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -4151,7 +4250,7 @@
           "Layers"
         ],
         "summary": "Empty the tile cache",
-        "description": "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Queues a purge of every cached tile of the layer, or returns the purge already queued. It only frees space: tiles are drawn again on request (D-076).\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -4183,7 +4282,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4193,7 +4292,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4226,6 +4325,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -4237,7 +4339,7 @@
           "Exports"
         ],
         "summary": "Download a raster as a Cloud-Optimized GeoTIFF",
-        "description": "An uploaded raster's current build, named `<slug>.tif` (D-105). For anyone who may export the layer.",
+        "description": "An uploaded raster's current build, named `<slug>.tif` (D-105). For anyone who may export the layer.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -4262,7 +4364,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4295,6 +4397,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -4306,7 +4411,7 @@
           "Items"
         ],
         "summary": "List a layer's edits",
-        "description": "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "The edit log (D-128): every saved feature edit, newest first, with the feature before and after as GeoJSON in WGS84.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -4539,7 +4644,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4572,6 +4677,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -4583,7 +4691,7 @@
           "Exports"
         ],
         "summary": "Export a layer",
-        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
+        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -4761,7 +4869,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4771,7 +4879,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`export_not_allowed`: The caller reads the layer, but no team of theirs may export it (D-099).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`export_not_allowed`: The caller reads the layer, but no team of theirs may export it (D-099).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4804,6 +4912,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -4815,7 +4926,7 @@
           "Exports"
         ],
         "summary": "Estimate an export's size",
-        "description": "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5000,7 +5111,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5053,6 +5164,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -5064,7 +5178,7 @@
           "Layers"
         ],
         "summary": "Get feature id, time and search settings",
-        "description": "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "The settings, with the columns that may be chosen for each (D-088, D-089, D-134).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5142,7 +5256,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5175,6 +5289,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -5186,7 +5303,7 @@
           "Layers"
         ],
         "summary": "List the files of a layer's data",
-        "description": "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "The files the layer's data came from, newest first, up to 50: one entry per succeeded `vector_ingest` or `raster_build` of the layer (D-116). A layer registered from a table has none. An earlier file can be uploaded again to replace the data with it.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -5292,7 +5409,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5325,6 +5442,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -5336,7 +5456,7 @@
           "Items"
         ],
         "summary": "List a layer's rows",
-        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5587,7 +5707,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5610,6 +5730,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -5619,7 +5742,7 @@
           "Items"
         ],
         "summary": "Add a feature",
-        "description": "Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the Editor role or above and a team with `write` (admins always); the new feature must be inside the rows those teams allow. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the Editor role or above and a team with `write` (admins always); the new feature must be inside the rows those teams allow. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5760,7 +5883,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5770,7 +5893,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`out_of_scope`: The new values are outside the rows the caller may edit.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`out_of_scope`: The new values are outside the rows the caller may edit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5803,6 +5926,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -5814,7 +5940,7 @@
           "Items"
         ],
         "summary": "Get one feature",
-        "description": "One feature with its full geometry in WGS84 and its etag, under the caller's row rule.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "One feature with its full geometry in WGS84 and its etag, under the caller's row rule.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5903,7 +6029,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5926,6 +6052,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -5935,7 +6064,7 @@
           "Items"
         ],
         "summary": "Change a feature",
-        "description": "Changes the attributes sent, the geometry if sent, or both (D-125). Send the feature's etag in `If-Match`: the change is made only if the feature is unchanged since. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "Changes the attributes sent, the geometry if sent, or both (D-125). Send the feature's etag in `If-Match`: the change is made only if the feature is unchanged since. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -6074,7 +6203,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6084,7 +6213,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but it is outside the rows their teams with `write` allow (D-166).\n\n`out_of_scope`: The new values are outside the rows the caller may edit.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but it is outside the rows their teams with `write` allow (D-166).\n\n`out_of_scope`: The new values are outside the rows the caller may edit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6137,6 +6266,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -6146,7 +6278,7 @@
           "Items"
         ],
         "summary": "Delete a feature",
-        "description": "Deletes the feature if it is unchanged since the etag in `If-Match` (D-125). Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "Deletes the feature if it is unchanged since the etag in `If-Match` (D-125). Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** a key with write access.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -6200,7 +6332,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6210,7 +6342,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but it is outside the rows their teams with `write` allow (D-166).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but it is outside the rows their teams with `write` allow (D-166).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6263,6 +6395,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -6274,7 +6409,7 @@
           "Items"
         ],
         "summary": "Count a layer's rows",
-        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -6357,7 +6492,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6380,6 +6515,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -6391,7 +6529,7 @@
           "Maps"
         ],
         "summary": "List the maps a layer is in",
-        "description": "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "For the layer's delete dialog: the maps the layer will be removed from. Maps the caller can't read are only counted.\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -6468,7 +6606,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6501,6 +6639,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -6512,7 +6653,7 @@
           "Layers"
         ],
         "summary": "List a layer's permissions",
-        "description": "The teams that may read the layer, by team name, and whether a row rule can be added now.\n\nAdmins only.",
+        "description": "The teams that may read the layer, by team name, and whether a row rule can be added now.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -6587,7 +6728,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6621,7 +6762,7 @@
           "Layers"
         ],
         "summary": "Let a team read a layer",
-        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.",
+        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only, and `manage` for its publishers managing the layer (D-169), on any layer but only without a row rule: a new rule takes `manage` away. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -6733,7 +6874,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6775,7 +6916,7 @@
           "Layers"
         ],
         "summary": "Stop a team reading a layer",
-        "description": "Removes the team's read permission and, with it, its export, write and manage permissions.\n\nAdmins only.",
+        "description": "Removes the team's read permission and, with it, its export, write and manage permissions.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -6811,7 +6952,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6845,7 +6986,7 @@
           "Layers"
         ],
         "summary": "Publish a layer",
-        "description": "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Queues a build of the layer into a PMTiles file, or returns the build already queued. The layer becomes `published` when the build succeeds (D-078). Row rules go now, as for cached mode (D-086). The body may be empty.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -6914,7 +7055,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6924,7 +7065,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`key_not_allowed`: With an API key: `dropRowRules` or `wholeLayerRead`, or, an admin's, when a team has a row rule on the layer.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6957,6 +7098,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -6968,7 +7112,7 @@
           "Layers"
         ],
         "summary": "Refresh a layer",
-        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside Karta. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Bumps the revision, so clients and caches fetch its tiles again (D-051). Use it after changing the data outside Karta. A cached layer's old tiles are purged by a job. A vector layer also reads its table's columns, geometry type, SRID and extent again, so a column added later reaches tiles and features (D-132). The body may be empty.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -7133,7 +7277,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7143,7 +7287,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`key_not_allowed`: With an admin's API key, when the refresh would remove a row rule.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.\n\n`row_rule_admin_only`: The change would remove a team's row rule, and the user is not an admin: refused whatever the request allows (D-169).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7176,6 +7320,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -7187,7 +7334,7 @@
           "Remote sources"
         ],
         "summary": "Change a remote layer's source",
-        "description": "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.\n\nAdmins only.",
+        "description": "Changes the given fields, then tests the source as when adding. `secret: null` removes the secret. Switching the proxy off removes the rules and the secret; `removed` names what went. The protocol cannot change, nor the kind of tiles. No revision bump: nothing of a remote layer is cached.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -7488,7 +7635,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7532,7 +7679,7 @@
           "Layers"
         ],
         "summary": "Reprocess an uploaded raster",
-        "description": "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Queues a build of the raster from its upload with new settings, checked against its inspection (D-103). The new build replaces the current one when it succeeds.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -7654,7 +7801,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7664,7 +7811,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7697,6 +7844,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -7708,7 +7858,7 @@
           "Styles"
         ],
         "summary": "List a layer's styles",
-        "description": "The default style first, then by name.",
+        "description": "The default style first, then by name.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -7743,7 +7893,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7766,6 +7916,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -7775,7 +7928,7 @@
           "Styles"
         ],
         "summary": "Add a style",
-        "description": "With `spec`, that style; with `copyFrom`, a copy of another style of the layer; with neither, the layer's starting style. Never bumps the layer revision (D-051).\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "With `spec`, that style; with `copyFrom`, a copy of another style of the layer; with neither, the layer's starting style. Never bumps the layer revision (D-051).\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -7843,7 +7996,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7853,7 +8006,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7906,6 +8059,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -7917,6 +8073,7 @@
           "Styles"
         ],
         "summary": "Get a style",
+        "description": "**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -7957,7 +8114,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7980,6 +8137,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -7989,7 +8149,7 @@
           "Styles"
         ],
         "summary": "Change a style",
-        "description": "Renames the style or replaces its spec. Maps that use it change with it.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Renames the style or replaces its spec. Maps that use it change with it.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -8059,7 +8219,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8069,7 +8229,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8122,6 +8282,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -8131,7 +8294,7 @@
           "Styles"
         ],
         "summary": "Delete a style",
-        "description": "Maps that used it fall back to the layer's default style.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Maps that used it fall back to the layer's default style.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -8157,7 +8320,7 @@
             "description": "Deleted."
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8167,7 +8330,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8200,6 +8363,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -8211,7 +8377,7 @@
           "Styles"
         ],
         "summary": "Make a style the default",
-        "description": "Maps that did not choose a style use the default.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "Maps that did not choose a style use the default.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -8252,7 +8418,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8262,7 +8428,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8285,6 +8451,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -8296,7 +8465,7 @@
           "Layers"
         ],
         "summary": "Set a layer's thumbnail",
-        "description": "The picture the catalogue shows for the layer, captured from its preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "The picture the catalogue shows for the layer, captured from its preview in the browser. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -8362,7 +8531,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`manage_required`: The user reads the layer, but is not a publisher in a team that manages it, nor an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8406,7 +8575,7 @@
           "Exports"
         ],
         "summary": "Download an uploaded layer's original file",
-        "description": "The file as it was uploaded (D-101). It may hold more than the layer: a publisher gets it only when it is one of their teams' files and they manage every layer made from it; 403 `manage_required` otherwise.\n\nFor admins, and publishers in a team that manages the layer (D-169).",
+        "description": "The file as it was uploaded (D-101). It may hold more than the layer: a publisher gets it only when it is one of their teams' files and they manage every layer made from it; 403 `manage_required` otherwise.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -8431,7 +8600,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8464,6 +8633,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -8475,7 +8647,7 @@
           "Remote sources"
         ],
         "summary": "Add a remote layer",
-        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.\n\nAdmins only.",
+        "description": "Tests the source, then makes a private layer from it, with a starting style (D-091).\n\n- With `proxy: true`, tiles go through Karta, which adds the header and query rules and the secret (D-092). The test must pass.\n- With the proxy off, browsers read the source directly; a failed test is only a warning.\n- The secret is stored encrypted and never returned (D-093). Use it in rule values as `{secret}`.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8801,7 +8973,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8835,7 +9007,7 @@
           "Maps"
         ],
         "summary": "List maps",
-        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.",
+        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.\n\n**API key:** any personal key.",
         "responses": {
           "200": {
             "description": "The maps, most recently changed first, without their layers.",
@@ -9049,7 +9221,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9062,6 +9234,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -9071,7 +9246,7 @@
           "Maps"
         ],
         "summary": "Make a map",
-        "description": "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their teams read.",
+        "description": "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their teams read.\n\n**API key:** a key with write access.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9143,7 +9318,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9153,7 +9328,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9186,6 +9361,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -9197,7 +9375,7 @@
           "Maps"
         ],
         "summary": "Get a map",
-        "description": "A non-admin reads their own maps, public ones and those shared with a team of theirs.",
+        "description": "A non-admin reads their own maps, public ones and those shared with a team of theirs.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -9229,7 +9407,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9252,6 +9430,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -9261,7 +9442,7 @@
           "Maps"
         ],
         "summary": "Save a whole map",
-        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).",
+        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -9471,7 +9652,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9481,7 +9662,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`key_not_allowed`: With an API key: `visibility` that isn't the map's own, `grantLayers`, a layer added to a map that has a map key, or an added layer that others would read through the map, public or shared. A key's save opens nothing: what a public map opens stays as it was, less the layers taken off.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9534,6 +9715,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -9543,7 +9727,7 @@
           "Maps"
         ],
         "summary": "Change a map's title, description, slug or keywords",
-        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.",
+        "description": "A new title, description or slug bumps the revision, so an editor open on the map must reload before saving; keywords alone do not (D-122). A new slug changes the map's /pub style URL.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -9628,7 +9812,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9638,7 +9822,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9681,6 +9865,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -9690,7 +9877,7 @@
           "Maps"
         ],
         "summary": "Delete a map",
-        "description": "A non-admin may delete only their own maps, and only without an active map key or an admin's share; a public one too, whatever its layers (D-170). The map's API keys are deleted with it.",
+        "description": "A non-admin may delete only their own maps, and only without an active map key or an admin's share; a public one too, whatever its layers (D-170). The map's API keys are deleted with it.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -9707,7 +9894,7 @@
             "description": "Deleted."
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9717,7 +9904,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9740,6 +9927,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -9751,7 +9941,7 @@
           "Maps"
         ],
         "summary": "Duplicate a map",
-        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.",
+        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -9811,7 +10001,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9821,7 +10011,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9864,6 +10054,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -9875,7 +10068,7 @@
           "API keys"
         ],
         "summary": "Make a map API key",
-        "description": "A map key reads one map and its layers, for embedding the map in a site. It is not tied to a user.\n\nAdmins only.",
+        "description": "A map key reads one map and its layers, for embedding the map in a site. It is not tied to a user.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -9964,7 +10157,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9998,7 +10191,7 @@
           "Maps"
         ],
         "summary": "List the teams a map can be shared with",
-        "description": "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). `granted` lists those an admin's share lets it read whole through the map (D-168); `unreadable` the others. An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.",
+        "description": "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). `granted` lists those an admin's share lets it read whole through the map (D-168); `unreadable` the others. An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -10123,7 +10316,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10157,7 +10350,7 @@
           "Maps"
         ],
         "summary": "Share a map with a team",
-        "description": "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is recorded for those layers, and one the team is given a permission on later leaves it, also when that permission goes (D-168). It is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
+        "description": "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is recorded for those layers, and one the team is given a permission on later leaves it, also when that permission goes (D-168). It is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -10234,7 +10427,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10276,7 +10469,7 @@
           "Maps"
         ],
         "summary": "Stop sharing a map with a team",
-        "description": "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the team doesn't have changes nothing.",
+        "description": "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the team doesn't have changes nothing.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -10327,7 +10520,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10361,7 +10554,7 @@
           "Maps"
         ],
         "summary": "Set a map's thumbnail",
-        "description": "The picture the catalogue and link previews show for the map, captured by the editor when the map is saved. Whoever may edit the map may set it. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "The picture the catalogue and link previews show for the map, captured by the editor when the map is saved. Whoever may edit the map may set it. Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -10427,7 +10620,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin and a map that is public, not their own, or has an active map key (D-113).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: A non-admin and a map that is public, not their own, or has an active map key (D-113).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10469,7 +10662,7 @@
           "Maps"
         ],
         "summary": "A map's thumbnail",
-        "description": "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -10509,7 +10702,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10532,6 +10725,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -10543,7 +10739,7 @@
           "Maps"
         ],
         "summary": "Share or unshare a map",
-        "description": "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it.",
+        "description": "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -10618,7 +10814,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10662,6 +10858,7 @@
           "Account"
         ],
         "summary": "The signed-in user",
+        "description": "**API key:** any personal key.",
         "responses": {
           "200": {
             "description": "The user.",
@@ -10682,7 +10879,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10695,6 +10892,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -10704,7 +10904,7 @@
           "Account"
         ],
         "summary": "Rename yourself",
-        "description": "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`.",
+        "description": "Changes the signed-in user's name; nothing else can be changed here. The password changes through `POST /api/auth/change-password`.\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10766,7 +10966,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10906,7 +11106,7 @@
           "Remote sources"
         ],
         "summary": "Test a remote source",
-        "description": "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "Sends a test request to the source, through the proxy's checks (D-094), and says what a layer made from it would be. Stores nothing. With `layerId` and no `secret`, the layer's stored secret is used.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "requestBody": {
           "required": true,
@@ -11404,7 +11604,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11448,7 +11648,7 @@
           "Settings"
         ],
         "summary": "The public catalogue's setting",
-        "description": "Whether public maps and layers are listed at /explore, with its title and intro, and how many would be listed (D-122).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "Whether public maps and layers are listed at /explore, with its title and intro, and how many would be listed (D-122).\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -11524,7 +11724,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11546,7 +11746,7 @@
           "Settings"
         ],
         "summary": "Change the public catalogue's setting",
-        "description": "Changes the given fields only. Off, the catalogue's pages and API answer 404 and the sitemap is empty; on, search engines are invited to /explore and public maps (D-124). Other replicas see a change within about 10 seconds.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.",
+        "description": "Changes the given fields only. Off, the catalogue's pages and API answer 404 and the sitemap is empty; on, search engines are invited to /explore and public maps (D-124). Other replicas see a change within about 10 seconds.\n\n**Internal:** used by the admin panel; may change without notice.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "x-internal-use": true,
         "requestBody": {
           "required": true,
@@ -11681,7 +11881,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11705,7 +11905,7 @@
           "Layers"
         ],
         "summary": "List PostGIS tables to register",
-        "description": "Tables, views and materialized views with a geometry column that Karta's database role can read: what the database owner has granted. Karta's own schemas are left out.\n\nAdmins only.",
+        "description": "Tables, views and materialized views with a geometry column that Karta's database role can read: what the database owner has granted. Karta's own schemas are left out.\n\nAdmins only.\n\n**API key:** any personal key.",
         "responses": {
           "200": {
             "description": "The tables, by schema and name.",
@@ -11812,7 +12012,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11835,6 +12035,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -11846,6 +12049,7 @@
           "Sprites and fonts"
         ],
         "summary": "List sprite sets",
+        "description": "**API key:** any personal key.",
         "responses": {
           "200": {
             "description": "The sprite sets by name, with their icons.",
@@ -11869,7 +12073,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11882,6 +12086,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -11891,7 +12098,7 @@
           "Sprites and fonts"
         ],
         "summary": "Make a sprite set",
-        "description": "An empty set; its slug comes from the name. Add icons to build it.\n\nAdmins only.",
+        "description": "An empty set; its slug comes from the name. Add icons to build it.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11958,7 +12165,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11992,7 +12199,7 @@
           "Sprites and fonts"
         ],
         "summary": "Change a sprite set",
-        "description": "Its name, or whether its icons are recolourable. The slug stays, so styles keep working. Changing `sdf` starts a `sprite_build` job when the set has icons.\n\nAdmins only.",
+        "description": "Its name, or whether its icons are recolourable. The slug stays, so styles keep working. Changing `sdf` starts a `sprite_build` job when the set has icons.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -12066,7 +12273,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12108,7 +12315,7 @@
           "Sprites and fonts"
         ],
         "summary": "Delete a sprite set",
-        "description": "Deletes the set and its icons. Styles that name them lose those icons.\n\nAdmins only.",
+        "description": "Deletes the set and its icons. Styles that name them lose those icons.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -12135,7 +12342,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12179,7 +12386,7 @@
           "Sprites and fonts"
         ],
         "summary": "Add icons to a sprite set",
-        "description": "Each SVG is checked (well-formed, no scripts, no external references) and stored; then a `sprite_build` job rebuilds the set's sheets. Icon names come from the file names, or from `name` for a single file. Nothing is stored unless every file passes.\n\nAdmins only.",
+        "description": "Each SVG is checked (well-formed, no scripts, no external references) and stored; then a `sprite_build` job rebuilds the set's sheets. Icon names come from the file names, or from `name` for a single file. Nothing is stored unless every file passes.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -12250,7 +12457,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12314,7 +12521,7 @@
           "Sprites and fonts"
         ],
         "summary": "Rename an icon",
-        "description": "Starts a `sprite_build` job. Styles that use the old name lose the icon.\n\nAdmins only.",
+        "description": "Starts a `sprite_build` job. Styles that use the old name lose the icon.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -12400,7 +12607,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12442,7 +12649,7 @@
           "Sprites and fonts"
         ],
         "summary": "Delete an icon",
-        "description": "Starts a `sprite_build` job that rebuilds the sheets without it.\n\nAdmins only.",
+        "description": "Starts a `sprite_build` job that rebuilds the sheets without it.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -12493,7 +12700,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12527,7 +12734,7 @@
           "Sprites and fonts"
         ],
         "summary": "Get an icon's SVG",
-        "description": "The file as uploaded, for previews. Maps use the built sheets under `/pub`, never this.",
+        "description": "The file as uploaded, for previews. Maps use the built sheets under `/pub`, never this.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -12561,7 +12768,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12584,6 +12791,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -12595,7 +12805,7 @@
           "Account"
         ],
         "summary": "Dashboard figures",
-        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, and for admins the users, storage and jobs.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, and for admins the users, storage and jobs.\n\n**Internal:** used by the admin panel; may change without notice.\n\n**API key:** any personal key.",
         "x-internal-use": true,
         "responses": {
           "200": {
@@ -12609,7 +12819,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12622,6 +12832,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -12633,7 +12846,7 @@
           "Teams"
         ],
         "summary": "List teams",
-        "description": "Admins only.",
+        "description": "Admins only.\n\n**API key:** none; sign in.",
         "responses": {
           "200": {
             "description": "Every team, by name.",
@@ -12667,7 +12880,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12689,7 +12902,7 @@
           "Teams"
         ],
         "summary": "Make a team",
-        "description": "A new team has no members, and reads no layers until it is given permissions on them.\n\nAdmins only.",
+        "description": "A new team has no members, and reads no layers until it is given permissions on them.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -12774,7 +12987,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12808,7 +13021,7 @@
           "Teams"
         ],
         "summary": "Read a team",
-        "description": "The team with its members and the maps shared with it.\n\nAdmins only.",
+        "description": "The team with its members and the maps shared with it.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -12850,7 +13063,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -12882,7 +13095,7 @@
           "Teams"
         ],
         "summary": "Change a team",
-        "description": "Changes the name, the description, or whether its publishers may make the layers it manages public (D-170). A `null` or empty description clears it.\n\nAdmins only.",
+        "description": "Changes the name, the description, or whether its publishers may make the layers it manages public (D-170). A `null` or empty description clears it.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -12967,7 +13180,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13009,7 +13222,7 @@
           "Teams"
         ],
         "summary": "Delete a team",
-        "description": "Also while it has members. Its layer permissions and map shares go with it; no person, layer or map does.\n\nAdmins only.",
+        "description": "Also while it has members. Its layer permissions and map shares go with it; no person, layer or map does.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -13036,7 +13249,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13070,7 +13283,7 @@
           "Teams"
         ],
         "summary": "Add someone to a team",
-        "description": "They then have what the team allows, on top of what their other teams do (D-166). Nothing changes when they are in it already. Applies at once to sessions, and to tile tokens when they are next renewed.\n\nAdmins only.",
+        "description": "They then have what the team allows, on top of what their other teams do (D-166). Nothing changes when they are in it already. Applies at once to sessions, and to tile tokens when they are next renewed.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -13121,7 +13334,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13163,7 +13376,7 @@
           "Teams"
         ],
         "summary": "Take someone out of a team",
-        "description": "Nothing changes when they are not in it.\n\nAdmins only.",
+        "description": "Nothing changes when they are not in it.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -13199,7 +13412,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13233,7 +13446,7 @@
           "Teams"
         ],
         "summary": "List a team's layer permissions",
-        "description": "The layers the team reads, with their row rules. Permissions are set per layer, on the layer's routes.\n\nAdmins only.",
+        "description": "The layers the team reads, with their row rules. Permissions are set per layer, on the layer's routes.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -13368,7 +13581,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13402,7 +13615,7 @@
           "Tile tokens"
         ],
         "summary": "Get a tile token",
-        "description": "Exchanges a session or an API key for a short-lived tile token, for /ogc and /pub (D-044). Send it as `Authorization: Bearer <token>`, or as `?token=` where headers cannot be set. Tokens are checked by signature and expiry only, so a change of rights reaches them only when they expire: get a new one before `expiresAt`.\n\n- **API key:** send `Authorization: Bearer karta_…`; no session is needed, and the key decides even if a session cookie comes too (D-072). A map key gives a token for its map and the map's layers; a personal key one with its user's rights. The token never outlives the key.\n- **Session:** without a key, the signed-in user's session; the token carries their teams.\n- `layers` limits the token to those layers; absent, it reads what the teams or key may.\n- `asTeam` (admins' sessions only): the token reads one layer as someone in only that team would, row rules included (\"View as\", D-084).\n\nThe body may be empty. The answer is never cached.",
+        "description": "Exchanges a session or an API key for a short-lived tile token, for /ogc and /pub (D-044). Send it as `Authorization: Bearer <token>`, or as `?token=` where headers cannot be set. Tokens are checked by signature and expiry only, so a change of rights reaches them only when they expire: get a new one before `expiresAt`.\n\n- **API key:** send `Authorization: Bearer karta_…`; no session is needed, and the key decides even if a session cookie comes too (D-072). A map key gives a token for its map and the map's layers; a personal key one with its user's rights. The token never outlives the key.\n- **Session:** without a key, the signed-in user's session; the token carries their teams.\n- `layers` limits the token to those layers; absent, it reads what the teams or key may.\n- `asTeam` (admins' sessions only): the token reads one layer as someone in only that team would, row rules included (\"View as\", D-084).\n\nThe body may be empty. The answer is never cached.\n\n**API key:** any personal key.",
         "requestBody": {
           "required": false,
           "content": {
@@ -13493,7 +13706,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session. No API key was sent either.\n\n`invalid_key`: The API key is unknown, revoked or expired, or its user is gone or disabled. Comes with `WWW-Authenticate`.",
+            "description": "`unauthenticated`: No valid session. No API key was sent either.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone. Comes with `WWW-Authenticate`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13540,7 +13753,7 @@
           "Uploads"
         ],
         "summary": "List uploads",
-        "description": "One page, newest first by default (D-143). Empty parameters count as absent. A publisher sees their teams' uploads.\n\nPublishers and admins only.",
+        "description": "One page, newest first by default (D-143). Empty parameters count as absent. A publisher sees their teams' uploads.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "status",
@@ -13644,7 +13857,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13667,6 +13880,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -13676,7 +13892,7 @@
           "Uploads"
         ],
         "summary": "Start an upload",
-        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\nPublishers and admins only.",
+        "description": "Records a pending upload and says how to send the file straight to storage (D-060). Then complete it with `POST /api/uploads/{id}/complete`.\n\n- `single`: PUT the whole file to `url` with the given headers.\n- `multipart`: get part URLs from `POST /api/uploads/{id}/parts`, PUT each part, and keep each answer's ETag.\n\nUpload URLs last 60 minutes.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13815,7 +14031,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13825,7 +14041,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: A non-admin names a team they aren't in.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_in_team`: A non-admin names a team they aren't in.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13868,6 +14084,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -13879,7 +14098,7 @@
           "Uploads"
         ],
         "summary": "Get an upload",
-        "description": "The upload, its jobs (newest first) and the layers made from it. A publisher opens their teams' uploads, with the jobs and layers of it they may see.\n\nPublishers and admins only.",
+        "description": "The upload, its jobs (newest first) and the layers made from it. A publisher opens their teams' uploads, with the jobs and layers of it they may see.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
         "parameters": [
           {
             "name": "id",
@@ -13925,7 +14144,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13958,6 +14177,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       },
@@ -13967,7 +14189,7 @@
           "Uploads"
         ],
         "summary": "Delete an upload",
-        "description": "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.\n\nPublishers and admins only.",
+        "description": "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -13984,7 +14206,7 @@
             "description": "Deleted."
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13994,7 +14216,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14027,6 +14249,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -14038,7 +14263,7 @@
           "Uploads"
         ],
         "summary": "Abort an upload",
-        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.\n\nPublishers and admins only.",
+        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -14070,7 +14295,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14080,7 +14305,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14113,6 +14338,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -14124,7 +14352,7 @@
           "Uploads"
         ],
         "summary": "Complete an upload",
-        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nOnly who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.\n\nA CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.\n\nPublishers and admins only.",
+        "description": "Checks the file in storage, marks the upload `uploaded` and queues its job: `vector_ingest`, or `raster_build` for a raster (by extension, or a zip with `kind: raster`, D-106). The worker makes the layers. The body may be empty for a single PUT; a multipart upload lists every part's ETag.\n\nWith `replaceLayerId`, the job replaces that layer's data instead (re-ingest, D-116). The job has the layer's id; the layer keeps serving its current data until the job succeeds. A replace is checked before the file in storage is touched, and again when the job is recorded. A published vector layer is rebuilt afterwards (D-118).\n\nOnly who started the upload completes it, or an admin. A publisher must still be in its team, and to replace must manage the layer (D-169). Their replace never removes a row rule: a file without the column of one fails the job.\n\nA CSV's coordinates are longitude and latitude unless `sourceSrid` names their coordinate system (D-119). It is checked before the file in storage is touched.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -14262,7 +14490,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14272,7 +14500,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_your_upload`: Someone else of the team started the upload.\n\n`not_in_team`: The caller is no longer in the upload's team.\n\n`manage_required`: A non-admin replaces the data of a layer none of their teams manages, but they can read.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_your_upload`: Someone else of the team started the upload.\n\n`not_in_team`: The caller is no longer in the upload's team.\n\n`manage_required`: A non-admin replaces the data of a layer none of their teams manages, but they can read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14315,6 +14543,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -14326,7 +14557,7 @@
           "Uploads"
         ],
         "summary": "Get URLs for parts",
-        "description": "Pre-signed PUT URLs for parts of a multipart upload, up to 100 per call. Parts are numbered from 1.\n\nPublishers and admins only.",
+        "description": "Pre-signed PUT URLs for parts of a multipart upload, up to 100 per call. Parts are numbered from 1.\n\nPublishers and admins only.\n\n**API key:** a key with write access.",
         "parameters": [
           {
             "name": "id",
@@ -14411,7 +14642,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14421,7 +14652,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_your_upload`: Someone else of the team started the upload.\n\n`not_in_team`: The caller is no longer in the upload's team.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_read_only`: The API key only reads.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`not_your_upload`: Someone else of the team started the upload.\n\n`not_in_team`: The caller is no longer in the upload's team.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14454,6 +14685,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -14465,7 +14699,7 @@
           "Uploads"
         ],
         "summary": "Get upload limits",
-        "description": "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.\n\nPublishers and admins only.",
+        "description": "The size limit, when a file is sent in parts and how large they are, and the accepted extensions.\n\nPublishers and admins only.\n\n**API key:** any personal key.",
         "responses": {
           "200": {
             "description": "The settings.",
@@ -14524,7 +14758,7 @@
             }
           },
           "401": {
-            "description": "`unauthenticated`: No valid session.",
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14547,6 +14781,9 @@
         "security": [
           {
             "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
           }
         ]
       }
@@ -14558,7 +14795,7 @@
           "Users"
         ],
         "summary": "List users",
-        "description": "Admins only.",
+        "description": "Admins only.\n\n**API key:** none; sign in.",
         "responses": {
           "200": {
             "description": "Every user, by name.",
@@ -14592,7 +14829,7 @@
             }
           },
           "403": {
-            "description": "`admin_required`: The user is not an admin.",
+            "description": "`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14614,7 +14851,7 @@
           "Users"
         ],
         "summary": "Add a user",
-        "description": "Adds an active user with no password, and makes an invite link, valid for seven days. With email on (D-120), the link is emailed to the user once it is stored; `delivery` says whether that worked. The link is always returned, so the admin can pass it on. The email is stored in lower case.\n\nAdmins only.",
+        "description": "Adds an active user with no password, and makes an invite link, valid for seven days. With email on (D-120), the link is emailed to the user once it is stored; `delivery` says whether that worked. The link is always returned, so the admin can pass it on. The email is stored in lower case.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -14731,7 +14968,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14775,7 +15012,7 @@
           "Users"
         ],
         "summary": "Change a user",
-        "description": "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.\n\nAdmins only.",
+        "description": "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -14870,7 +15107,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14922,7 +15159,7 @@
           "Users"
         ],
         "summary": "Delete a user",
-        "description": "Deletes the user, their sessions and links. Their maps and API keys stay, with no user.\n\nAdmins only.",
+        "description": "Deletes the user, their sessions and links. Their maps and API keys stay, with no user.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -14949,7 +15186,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14993,7 +15230,7 @@
           "Users"
         ],
         "summary": "Make an invite or reset link",
-        "description": "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working. With email on (D-120), the link is also emailed; `delivery` says whether that worked.\n\nAdmins only.",
+        "description": "An invite link (seven days) for a user without a password, a reset link (one day) for one with a password. The user's earlier unused links stop working. With email on (D-120), the link is also emailed; `delivery` says whether that worked.\n\nAdmins only.\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -15063,7 +15300,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`key_not_allowed`: Sent with an API key.\n\n`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15119,7 +15356,7 @@
               "map",
               "personal"
             ],
-            "description": "map: reads one map and its layers; personal: reads what its user's teams allow."
+            "description": "map: reads one map and its layers; personal: acts as its user, within `access`."
           },
           "map": {
             "anyOf": [
@@ -15186,6 +15423,14 @@
             "type": "string",
             "description": "The start of the key, to recognise it."
           },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "description": "What a personal key may do on /api: read what its user reads, or also change it (D-172). Map keys only read."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -15229,6 +15474,7 @@
           "user",
           "userName",
           "prefix",
+          "access",
           "status",
           "createdAt",
           "expiresAt",
@@ -15398,6 +15644,29 @@
               }
             ]
           },
+          "key": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "prefix": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "prefix"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The API key the change was made with, by its name and prefix then (D-173); kept when the key is gone. Null for a session."
+          },
           "action": {
             "type": "string",
             "description": "`create`, `update`, `delete`, `sign_in`, or the action a route names, such as `refresh`, `publish`, `cancel` or `set_default`."
@@ -15452,6 +15721,7 @@
           "id",
           "at",
           "actor",
+          "key",
           "action",
           "entityType",
           "entityId",
@@ -17924,7 +18194,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "karta_…",
-        "description": "An API key as `Authorization: Bearer karta_…`. Only `POST /api/tile-tokens` takes it, to exchange it for a tile token without a session."
+        "description": "A personal API key as `Authorization: Bearer karta_…` (D-172). It acts as its user, as they are at the moment of the request, within its `access`: a read key reads, a write key also changes. Each operation says which key it takes; one that doesn't list this scheme takes none. The key alone counts: a session cookie sent with it is ignored. A map key only works on `POST /api/tile-tokens`."
       }
     }
   }

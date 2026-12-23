@@ -27,6 +27,10 @@
  *   An admin's share grants the layers the team has no permission on, recorded
  *   layer by layer (D-168), so like a map key it leaves the map to admins; an
  *   owner shares only with teams that read every layer.
+ * - An API key, an admin's too, opens nothing (D-172): not visibility or shares,
+ *   nor by a save. A save with one puts no layer on a map that map keys or a
+ *   public map would open, and adds nothing to what the map opens or its shares
+ *   grant, so that a layer made private later is closed there again.
  * - Map keys and owner edits are ordered by the map row: a save locks it
  *   `FOR UPDATE` and then counts the active keys; creating a map key locks it
  *   `FOR SHARE` in the insert's transaction. So a key is either committed
@@ -43,6 +47,7 @@ import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import { keyNotAllowed, type RequestKey, refuseKey } from "../keys/use.js";
 import { isAdminNow } from "../permissions/manage.js";
 import {
   hiddenOnMapSql,
@@ -188,6 +193,8 @@ export interface MapDocument {
   layers: readonly MapLayerInput[];
   /** An admin confirms that granting shares also grant the added layers (D-168). */
   grantLayers?: boolean | undefined;
+  /** Not stored: a key may only repeat what the map is (D-172); a session's is ignored. */
+  visibility?: unknown;
 }
 
 export interface MapChanges {
@@ -215,6 +222,8 @@ export interface MapActor {
   teamIds: readonly string[];
   /** Of the given layers, those none of the actor's teams can read. */
   unreadable(layerIds: readonly string[]): Promise<string[]>;
+  /** The API key they act through, or undefined, said outright (D-172). */
+  key: RequestKey | undefined;
 }
 
 /** What decides whether a non-admin may change a map. */
@@ -860,7 +869,7 @@ export function createMapService(db: Db): MapService {
    * (D-168). An added layer is granted to a team with no permission on it; one
    * that left the map leaves the grants; the others stay as they were. New
    * grants of layers that aren't public need `confirmed`: 409 share_grants_layers
-   * otherwise.
+   * otherwise. A key grants nothing new (D-172): 403 in place of the 409.
    */
   async function updateGrants(
     tx: Tx,
@@ -868,6 +877,7 @@ export function createMapService(db: Db): MapService {
     layerIds: readonly string[],
     added: readonly string[],
     confirmed: boolean,
+    key: RequestKey | undefined,
   ) {
     const ofMap = and(eq(schema.mapTeams.mapId, mapId), eq(schema.mapTeams.grants, true));
     const shares = await tx
@@ -901,6 +911,11 @@ export function createMapService(db: Db): MapService {
       const teams = names
         .map((t) => ({ ...t, layers: inOrder.filter((l) => !permitted.get(t.id)?.has(l.id)) }))
         .filter((t) => t.layers.length > 0);
+      if (teams.length > 0 && key) {
+        throw keyNotAllowed(
+          "The map is shared with a team that has no permission on a layer you added. Granting it can't be done with an API key: sign in instead.",
+        );
+      }
       if (teams.length > 0) {
         throw new ApiError(
           409,
@@ -912,13 +927,63 @@ export function createMapService(db: Db): MapService {
     }
     for (const { teamId, granted } of current) {
       const keep = new Set(granted);
-      for (const id of added) {
+      for (const id of key ? [] : added) {
         if (permitted.get(teamId)?.has(id) === false) keep.add(id);
       }
       await tx
         .update(schema.mapTeams)
         .set({ grantedLayerIds: layerIds.filter((id) => keep.has(id)) })
         .where(and(eq(schema.mapTeams.mapId, mapId), eq(schema.mapTeams.teamId, teamId)));
+    }
+  }
+
+  /**
+   * With an API key, refuses a save that would open a layer to others (D-172). A
+   * public layer is open already, but a map key would keep reading it once it is
+   * private, so to a map with a key nothing is added.
+   */
+  async function refuseOpeningByKey(
+    tx: Tx,
+    map: MapRow,
+    doc: MapDocument,
+    added: readonly string[],
+    by: MapActor | undefined,
+  ): Promise<void> {
+    if (!by?.key) return;
+    if (doc.visibility !== undefined && doc.visibility !== map.visibility) {
+      throw keyNotAllowed("An API key can't make a map public or private.");
+    }
+    if (doc.grantLayers) throw keyNotAllowed("An API key can't grant a team layers (grantLayers).");
+    if (added.length === 0) return;
+    const counts = await tx.execute<{ keys: number }>(
+      sql`select ${activeKeys(sql`${map.id}::uuid`)} as keys`,
+    );
+    if ((counts.rows[0]?.keys ?? 0) > 0) {
+      throw keyNotAllowed(
+        "This map has a map key, which would read the layers you added. Adding them can't be done with an API key: sign in instead.",
+      );
+    }
+    if (map.visibility !== "public") return;
+    const [closed] = await tx
+      .select({ id: schema.layers.id })
+      .from(schema.layers)
+      .where(
+        and(
+          inArray(
+            schema.layers.id,
+            added.filter((id) => !map.openedLayerIds.includes(id)),
+          ),
+          ne(schema.layers.visibility, "public"),
+        ),
+      )
+      .limit(1);
+    if (closed) {
+      throw new ApiError(
+        403,
+        "key_not_allowed",
+        "The map is public, and a layer you added is not. Opening it can't be done with an API key: sign in instead.",
+        { layerId: closed.id },
+      );
     }
   }
 
@@ -1069,6 +1134,7 @@ export function createMapService(db: Db): MapService {
           // First, so a layer hidden from them answers as a missing one.
           await checkReadable(by, added);
           await checkLayers(tx, doc.layers);
+          await refuseOpeningByKey(tx, current, doc, added, by);
           await tx
             .update(schema.maps)
             .set({
@@ -1087,10 +1153,16 @@ export function createMapService(db: Db): MapService {
           // A public map must not gain a layer its owner could not make public (D-170).
           if (current.visibility === "public") {
             if (by && !by.isAdmin) await checkPublishable(tx, id, by);
-            await openLayers(tx, id, by);
+            if (by?.key) {
+              // What it opens stays, but for the layers taken off (D-172).
+              await tx
+                .update(schema.maps)
+                .set({ openedLayerIds: current.openedLayerIds.filter((l) => layerIds.includes(l)) })
+                .where(eq(schema.maps.id, id));
+            } else await openLayers(tx, id, by);
           }
           // With such a share only admins get here (`checkEditable`).
-          await updateGrants(tx, id, layerIds, added, doc.grantLayers === true);
+          await updateGrants(tx, id, layerIds, added, doc.grantLayers === true, by?.key);
           await notifyCatalog(tx, { entity: "map", id, action: "update" });
           return getIn(tx, id, by);
         });
@@ -1155,6 +1227,7 @@ export function createMapService(db: Db): MapService {
     },
 
     async shareWithTeam(id, teamId, options, teamUnreadable, actor) {
+      refuseKey(actor);
       return transact(db, async (tx) => {
         const { row, by } = await lockFor(tx, id, actor);
         await checkEditable(tx, row, by);
@@ -1275,6 +1348,7 @@ export function createMapService(db: Db): MapService {
     },
 
     async setVisibility(id, visibility, actor) {
+      refuseKey(actor);
       return transact(db, async (tx) => {
         const opens = visibility === "public";
         const { row, by } = await lockFor(tx, id, actor, { layers: opens });

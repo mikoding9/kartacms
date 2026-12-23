@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { apiErrorResponse } from "../errors.js";
-import type { UnreadableLayers } from "../maps/readable.js";
+import { mapActor, type UnreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { PermissionService } from "../permissions/service.js";
@@ -70,14 +70,7 @@ export function statsRoutes(deps: StatsDeps): Hono<AuthEnv> {
 
   routes.get("/stats", async (c) => {
     const user = c.var.user;
-    const actor = user.isAdmin
-      ? undefined
-      : {
-          id: user.id,
-          isAdmin: false,
-          teamIds: user.teams.map((t) => t.id),
-          unreadable: (ids: readonly string[]) => deps.unreadable(user, ids),
-        };
+    const actor = user.isAdmin ? undefined : mapActor(user, deps.unreadable);
     const [layerIds, maps] = await Promise.all([readableLayerIds(user), deps.maps.list(actor)]);
     const [styles, admin] = await Promise.all([
       deps.stats ? deps.stats.styleCount(layerIds) : 0,

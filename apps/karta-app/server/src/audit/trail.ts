@@ -253,6 +253,7 @@ export function auditTrail(audit: AuditService, log: (message: string) => void) 
         route,
         status,
         details: Object.keys(details).length ? details : null,
+        key: c.get("key"),
       });
     } catch (error) {
       log(`audit: could not record ${method} ${c.req.path}: ${(error as Error).message}`);

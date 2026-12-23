@@ -10,6 +10,7 @@
  * The routes that need no session (health, sign-in, invitations, password
  * resets, the tile-token exchange with an API key) are mounted before the guard.
  */
+import type { KeyAccess } from "../keys/use.js";
 import type { Ability } from "./roles.js";
 
 export type Requirement =
@@ -26,16 +27,24 @@ const publisher: Requirement = { need: "ability", ability: "manage_layers" };
 const manage: Requirement = { need: "manage", param: "id" };
 const admin: Requirement = { need: "admin" };
 
-/** In order: the first row that matches decides. Paths are under /api, as Hono writes them. */
-export const REQUIREMENTS: readonly (readonly [Method, string, Requirement])[] = [
+/**
+ * In order: the first row that matches decides. Paths are under /api, as Hono
+ * writes them. The last column says which API key may use the route, admins'
+ * keys included (D-172): `read` any personal key, `write` one that writes.
+ * Without it the route is closed to keys: people, teams, permissions, shares,
+ * visibility, keys, the account, settings, the audit log, and what a leaked key
+ * could use to reach further (remote sources and their secrets, basemaps, icons,
+ * fonts, thumbnails, which the public may see).
+ */
+export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyAccess?])[] = [
   // One's own account and dashboard.
-  ["GET", "/me", user],
+  ["GET", "/me", user, "read"],
   ["PATCH", "/me", user],
-  ["GET", "/stats", user],
+  ["GET", "/stats", user, "read"],
   // The stream sends each person the jobs they may see (D-145, D-169).
-  ["GET", "/events", user],
+  ["GET", "/events", user, "read"],
   // Changes nothing in the catalog (D-044); "View as" is refused to non-admins there.
-  ["POST", "/tile-tokens", user],
+  ["POST", "/tile-tokens", user, "read"],
 
   // API keys: one's own; the service checks whose it is. Map keys are for admins.
   ["GET", "/api-keys", user],
@@ -44,108 +53,108 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement])[] =
   ["POST", "/maps/:id/keys", admin],
 
   // Layers. Reads answer 404 for a layer the person can't read (D-085).
-  ["GET", "/sources/postgis", admin],
-  ["GET", "/layers", user],
-  ["POST", "/layers", admin],
+  ["GET", "/sources/postgis", admin, "read"],
+  ["GET", "/layers", user, "read"],
+  ["POST", "/layers", admin, "write"],
   ["POST", "/layers/remote", admin],
   ["POST", "/remote/probe", admin],
-  ["GET", "/layers/:id", user],
+  ["GET", "/layers/:id", user, "read"],
   // Visibility also needs "Can make public" (D-170), checked by the service.
-  ["PATCH", "/layers/:id", manage],
-  ["DELETE", "/layers/:id", manage],
+  ["PATCH", "/layers/:id", manage, "write"],
+  ["DELETE", "/layers/:id", manage, "write"],
   // Where a remote layer's tiles come from, and its secret (rule 13).
   ["PATCH", "/layers/:id/remote", admin],
-  ["GET", "/layers/:id/feature-settings", manage],
-  ["GET", "/layers/:id/attributes/:name/stats", manage],
-  ["POST", "/layers/:id/refresh", manage],
-  ["POST", "/layers/:id/reprocess", manage],
-  ["POST", "/layers/:id/publish", manage],
-  ["GET", "/layers/:id/builds", manage],
-  ["GET", "/layers/:id/cache", manage],
-  ["DELETE", "/layers/:id/cache", manage],
-  ["GET", "/layers/:id/files", manage],
-  ["GET", "/layers/:id/upload/download", manage],
+  ["GET", "/layers/:id/feature-settings", manage, "read"],
+  ["GET", "/layers/:id/attributes/:name/stats", manage, "read"],
+  ["POST", "/layers/:id/refresh", manage, "write"],
+  ["POST", "/layers/:id/reprocess", manage, "write"],
+  ["POST", "/layers/:id/publish", manage, "write"],
+  ["GET", "/layers/:id/builds", manage, "read"],
+  ["GET", "/layers/:id/cache", manage, "read"],
+  ["DELETE", "/layers/:id/cache", manage, "write"],
+  ["GET", "/layers/:id/files", manage, "read"],
+  ["GET", "/layers/:id/upload/download", manage, "read"],
   // Maps the person can't read are counted, not named.
-  ["GET", "/layers/:id/maps", manage],
+  ["GET", "/layers/:id/maps", manage, "read"],
   ["PUT", "/layers/:id/thumbnail", manage],
   // Who reads a layer is decided by admins (D-169).
   ["GET", "/layers/:id/permissions", admin],
   ["PUT", "/layers/:id/permissions/:teamId", admin],
   ["DELETE", "/layers/:id/permissions/:teamId", admin],
 
-  ["GET", "/layers/:id/styles", user],
-  ["POST", "/layers/:id/styles", manage],
-  ["GET", "/layers/:id/styles/:styleId", user],
-  ["PATCH", "/layers/:id/styles/:styleId", manage],
-  ["DELETE", "/layers/:id/styles/:styleId", manage],
-  ["POST", "/layers/:id/styles/:styleId/default", manage],
+  ["GET", "/layers/:id/styles", user, "read"],
+  ["POST", "/layers/:id/styles", manage, "write"],
+  ["GET", "/layers/:id/styles/:styleId", user, "read"],
+  ["PATCH", "/layers/:id/styles/:styleId", manage, "write"],
+  ["DELETE", "/layers/:id/styles/:styleId", manage, "write"],
+  ["POST", "/layers/:id/styles/:styleId/default", manage, "write"],
 
   // Features: the services apply the read and write permissions, row rules included (D-125).
-  ["GET", "/layers/:id/items", user],
-  ["GET", "/layers/:id/items/count", user],
-  ["GET", "/layers/:id/items/:fid", user],
-  ["POST", "/layers/:id/items", user],
-  ["PATCH", "/layers/:id/items/:fid", user],
-  ["DELETE", "/layers/:id/items/:fid", user],
-  ["GET", "/layers/:id/edits", manage],
+  ["GET", "/layers/:id/items", user, "read"],
+  ["GET", "/layers/:id/items/count", user, "read"],
+  ["GET", "/layers/:id/items/:fid", user, "read"],
+  ["POST", "/layers/:id/items", user, "write"],
+  ["PATCH", "/layers/:id/items/:fid", user, "write"],
+  ["DELETE", "/layers/:id/items/:fid", user, "write"],
+  ["GET", "/layers/:id/edits", manage, "read"],
 
   // Exports (D-099, D-100): the service checks the layer, and whose an export is.
-  ["POST", "/layers/:id/exports", user],
-  ["POST", "/layers/:id/exports/estimate", user],
-  ["GET", "/layers/:id/cog/download", user],
-  ["GET", "/exports", user],
-  ["GET", "/exports/:id", user],
-  ["GET", "/exports/:id/download", user],
-  ["POST", "/exports/:id/cancel", user],
-  ["DELETE", "/exports/:id", user],
+  ["POST", "/layers/:id/exports", user, "write"],
+  ["POST", "/layers/:id/exports/estimate", user, "read"],
+  ["GET", "/layers/:id/cog/download", user, "read"],
+  ["GET", "/exports", user, "read"],
+  ["GET", "/exports/:id", user, "read"],
+  ["GET", "/exports/:id/download", user, "read"],
+  ["POST", "/exports/:id/cancel", user, "write"],
+  ["DELETE", "/exports/:id", user, "write"],
 
   // Maps: the service applies the owner's rules (D-085, D-133, D-170).
-  ["GET", "/maps", user],
-  ["POST", "/maps", user],
-  ["GET", "/maps/:id", user],
-  ["PUT", "/maps/:id", user],
-  ["PATCH", "/maps/:id", user],
-  ["DELETE", "/maps/:id", user],
-  ["POST", "/maps/:id/duplicate", user],
+  ["GET", "/maps", user, "read"],
+  ["POST", "/maps", user, "write"],
+  ["GET", "/maps/:id", user, "read"],
+  ["PUT", "/maps/:id", user, "write"],
+  ["PATCH", "/maps/:id", user, "write"],
+  ["DELETE", "/maps/:id", user, "write"],
+  ["POST", "/maps/:id/duplicate", user, "write"],
   ["GET", "/maps/:id/teams", user],
   ["PUT", "/maps/:id/teams/:teamId", user],
   ["DELETE", "/maps/:id/teams/:teamId", user],
-  ["GET", "/maps/:id/thumbnail", user],
+  ["GET", "/maps/:id/thumbnail", user, "read"],
   ["PUT", "/maps/:id/thumbnail", user],
   // Making it public takes more; an owner may always make theirs private (D-170).
   ["POST", "/maps/:id/visibility", user],
 
   // Uploads and jobs: the services show and change only their teams' uploads,
   // their own jobs and those of layers they manage (D-169).
-  ["GET", "/uploads/settings", publisher],
-  ["GET", "/uploads", publisher],
-  ["POST", "/uploads", publisher],
-  ["GET", "/uploads/:id", publisher],
-  ["DELETE", "/uploads/:id", publisher],
-  ["POST", "/uploads/:id/parts", publisher],
-  ["POST", "/uploads/:id/complete", publisher],
-  ["POST", "/uploads/:id/abort", publisher],
-  ["GET", "/jobs", publisher],
-  ["GET", "/jobs/:id", publisher],
-  ["POST", "/jobs/:id/cancel", publisher],
-  ["POST", "/jobs/:id/retry", publisher],
+  ["GET", "/uploads/settings", publisher, "read"],
+  ["GET", "/uploads", publisher, "read"],
+  ["POST", "/uploads", publisher, "write"],
+  ["GET", "/uploads/:id", publisher, "read"],
+  ["DELETE", "/uploads/:id", publisher, "write"],
+  ["POST", "/uploads/:id/parts", publisher, "write"],
+  ["POST", "/uploads/:id/complete", publisher, "write"],
+  ["POST", "/uploads/:id/abort", publisher, "write"],
+  ["GET", "/jobs", publisher, "read"],
+  ["GET", "/jobs/:id", publisher, "read"],
+  ["POST", "/jobs/:id/cancel", publisher, "write"],
+  ["POST", "/jobs/:id/retry", publisher, "write"],
 
   // What maps and styles are made with: anyone picks, admins change.
-  ["GET", "/basemaps", user],
+  ["GET", "/basemaps", user, "read"],
   ["POST", "/basemaps", admin],
   ["POST", "/basemaps/check", admin],
   ["PATCH", "/basemaps/:id", admin],
   ["DELETE", "/basemaps/:id", admin],
   ["POST", "/basemaps/:id/default", admin],
-  ["GET", "/sprite-sets", user],
+  ["GET", "/sprite-sets", user, "read"],
   ["POST", "/sprite-sets", admin],
   ["PATCH", "/sprite-sets/:id", admin],
   ["DELETE", "/sprite-sets/:id", admin],
   ["POST", "/sprite-sets/:id/icons", admin],
   ["PATCH", "/sprite-sets/:id/icons/:iconId", admin],
   ["DELETE", "/sprite-sets/:id/icons/:iconId", admin],
-  ["GET", "/sprite-sets/:id/icons/:iconId/svg", user],
-  ["GET", "/fonts", user],
+  ["GET", "/sprite-sets/:id/icons/:iconId/svg", user, "read"],
+  ["GET", "/fonts", user, "read"],
   ["POST", "/fonts", admin],
   ["DELETE", "/fonts/:id", admin],
 
@@ -168,9 +177,10 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement])[] =
   ["GET", "/audit", admin],
 ];
 
-const compiled = REQUIREMENTS.map(([method, path, requirement]) => ({
+const compiled = REQUIREMENTS.map(([method, path, requirement, key]) => ({
   method,
   requirement,
+  key,
   names: [...path.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => m[1] as string),
   pattern: new RegExp(`^/api${path.replace(/:[A-Za-z0-9_]+/g, "([^/]+)")}$`),
 }));
@@ -191,7 +201,9 @@ function decoded(value: string): string {
 export function requirementFor(
   method: string,
   path: string,
-): { requirement: Requirement; params: Record<string, string> } | undefined {
+):
+  | { requirement: Requirement; key: KeyAccess | undefined; params: Record<string, string> }
+  | undefined {
   const asked = method === "HEAD" ? "GET" : method;
   for (const row of compiled) {
     if (row.method !== asked) continue;
@@ -200,7 +212,7 @@ export function requirementFor(
     const params = Object.fromEntries(
       row.names.map((name, i) => [name, decoded(match[i + 1] ?? "")]),
     );
-    return { requirement: row.requirement, params };
+    return { requirement: row.requirement, key: row.key, params };
   }
   return undefined;
 }

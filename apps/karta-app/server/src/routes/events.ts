@@ -7,9 +7,9 @@ import type { RouteDoc } from "../openapi/types.js";
 
 export interface EventRouteOptions {
   /**
-   * The person as they are now, from the request's session: asked before job
-   * changes are sent, so a stream never outlives a lost role, team or session
-   * by an event. Null ends the stream. Without it the user the stream was
+   * The person as they are now, from the request's session or API key: asked
+   * before job changes are sent, so a stream never outlives a lost role, team,
+   * session or key by an event. A key's is also asked at each ping. Null ends the stream. Without it the user the stream was
    * opened with is used (tests).
    */
   personNow?: ((headers: Headers) => Promise<CurrentUser | null>) | undefined;
@@ -133,6 +133,8 @@ export function eventRoutes(
             }
           } else if (pingDue) {
             pingDue = false;
+            // A stream of a revoked or expired key ends, also when nothing happens (D-172).
+            if (user.key && !(await visible([]))) break;
             await stream.writeSSE({ event: "ping", data: "{}" });
           }
         }
@@ -157,7 +159,7 @@ export const eventDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "Stream job changes",
     description:
-      "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`. It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team or session counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.",
+      "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`. It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; publishers the jobs they started and those of layers they manage (D-169); other users only the jobs they started. This is checked again before each change is sent, so a lost role, team, session or API key counts at once. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.",
     auth: "user",
     internal: true,
     responses: {

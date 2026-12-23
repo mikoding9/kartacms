@@ -3,7 +3,15 @@ import type { FontService } from "../assets/fonts.js";
 import type { SpriteSetService } from "../assets/sprites.js";
 import type { AuditService } from "../audit/service.js";
 import { auditTrail } from "../audit/trail.js";
-import { type AuthEnv, guardApi, type ResolveUser, requireUser } from "../auth/guard.js";
+import {
+  type AuthEnv,
+  guardApi,
+  keyGate,
+  personResolver,
+  type ResolveUser,
+  refuseKeyInUrl,
+  requireUser,
+} from "../auth/guard.js";
 import type { BasemapService } from "../basemaps/service.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
 import type { CatalogueService } from "../catalogue/service.js";
@@ -47,7 +55,7 @@ import { statsRoutes } from "./stats.js";
 import { styleRoutes } from "./styles.js";
 import { teamRoutes } from "./teams.js";
 import { thumbnailRoutes } from "./thumbnails.js";
-import { keyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
+import { mapKeyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
 import { uploadRoutes } from "./uploads.js";
 import { invitationRoutes, meRoutes, passwordResetRoutes, userRoutes } from "./users.js";
 
@@ -121,12 +129,13 @@ export interface ApiDeps {
   audit?: AuditService | undefined;
 }
 
-/** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
+/** `/api`: the admin API and the tile-token exchange, with a session or an API key (D-053, D-172). */
 export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   const api = new Hono<AuthEnv>();
   // An ApiError from a guard or a group without its own handler is still `{error, message}`.
   api.onError(apiErrorResponse);
 
+  api.use("*", refuseKeyInUrl);
   // Open routes, registered before the guards.
   api.get("/health", async (c) =>
     c.json({
@@ -142,6 +151,15 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   // better-auth's own limiter is off; this one keys on the address rule of D-121.
   const limits = deps.rateLimits;
   const addressOf = deps.clientAddress ?? connectionAddress;
+  // Before everything that has a session, sign-in included (D-172). Bad keys count
+  // as failed sign-ins; a good key is never held up by them.
+  api.use(
+    "*",
+    keyGate(deps.apiKeys, (c) => {
+      const decision = limits?.signIn.hit(addressOf(c));
+      return decision?.ok === false ? rateLimited(c, decision.retryAfterSeconds) : undefined;
+    }),
+  );
   if (limits) {
     api.post("/auth/*", async (c, next) => {
       const limiter = /\/auth\/sign-in(\/|$)/.test(c.req.path) ? limits.signIn : limits.auth;
@@ -151,10 +169,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     });
   }
   api.on(["GET", "POST"], "/auth/*", (c) => deps.authHandler(c.req.raw));
-  // The tile-token exchange with an API key needs no session: with
-  // `Authorization: Bearer karta_…` the key decides; without one, the request
-  // goes on through the guards to the session exchange below (D-072).
-  api.post("/tile-tokens", keyTileTokens(deps.tokens, deps.apiKeys, deps.now));
+  // A map key has no user: its exchange comes before the guards (D-072).
+  api.post("/tile-tokens", mapKeyTileTokens(deps.tokens, deps.now));
   // Invite and reset links: the user has no session yet (D-082).
   api.route("/", invitationRoutes(deps.users));
   // Forgot password (D-120): no session either.
@@ -220,7 +236,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route(
     "/",
     eventRoutes(deps.events, {
-      personNow: deps.resolveUser,
+      personNow: personResolver(deps.resolveUser, deps.apiKeys),
       managedOf: deps.permissions?.managedOf,
     }),
   );

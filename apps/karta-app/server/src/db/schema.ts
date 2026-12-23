@@ -83,6 +83,8 @@ export const uploadStatus = karta.enum("upload_status", [
   "aborted",
 ]);
 export const apiKeyKind = karta.enum("api_key_kind", ["map", "personal"]);
+// What a personal key may do on /api (D-172); a map key only reads.
+export const apiKeyAccess = karta.enum("api_key_access", ["read", "write"]);
 export const fontStatus = karta.enum("font_status", ["pending", "ready", "failed"]);
 export const buildFormat = karta.enum("build_format", ["pmtiles", "cog"]);
 // How a raster build's display tiles hold their pixels (D-103).
@@ -870,6 +872,8 @@ export const apiKeys = karta.table(
     prefix: text("prefix").notNull(),
     // Hex SHA-256 of the whole key.
     keyHash: text("key_hash").notNull(),
+    // Fixed when the key is made.
+    access: apiKeyAccess("access").notNull().default("read"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     ...timestamps,
@@ -880,6 +884,11 @@ export const apiKeys = karta.table(
     index("api_keys_map_id_idx").on(t.mapId),
     index("api_keys_user_id_idx").on(t.userId),
     check("api_keys_kind_map", sql`(${t.kind} = 'map') = (${t.mapId} is not null)`),
+    // At most a year ahead, which the service checks.
+    check(
+      "api_keys_write",
+      sql`${t.access} = 'read' or (${t.kind} = 'personal' and ${t.expiresAt} is not null)`,
+    ),
   ],
 );
 
@@ -898,6 +907,9 @@ export const auditEvents = karta.table(
     actorId: uuid("actor_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
     // The actor's email at the time, kept when the user is deleted.
     actorLabel: text("actor_label"),
+    // The API key it was made with, as it was then (D-173); null for a session.
+    keyName: text("key_name"),
+    keyPrefix: text("key_prefix"),
     // create, update, delete, sign_in, or another verb a route sets.
     action: text("action").notNull(),
     entityType: text("entity_type").notNull(),

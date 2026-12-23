@@ -76,6 +76,7 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
       isAdmin: false,
       teamIds: teams.map((t) => t.id),
       unreadable: async () => [],
+      key: undefined,
     });
     owner = await actor("Olga", [fieldTeam]);
     member = await actor("Mia", [planningTeam]);

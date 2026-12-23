@@ -85,6 +85,10 @@ export const AuditEventSchema = named(
           .meta({ description: "The actor's email at the time of the change." }),
       })
       .nullable(),
+    key: z.strictObject({ name: z.string(), prefix: z.string() }).nullable().meta({
+      description:
+        "The API key the change was made with, by its name and prefix then (D-173); kept when the key is gone. Null for a session.",
+    }),
     action: z.string().meta({
       description:
         "`create`, `update`, `delete`, `sign_in`, or the action a route names, such as `refresh`, `publish`, `cancel` or `set_default`.",

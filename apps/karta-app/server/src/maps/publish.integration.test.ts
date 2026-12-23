@@ -50,6 +50,7 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
     isAdmin: user.isAdmin,
     teamIds: user.teams.map((t) => t.id),
     unreadable: async () => [],
+    key: undefined,
   });
   let count = 0;
   async function layer(visibility: "public" | "private" = "private"): Promise<string> {

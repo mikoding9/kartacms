@@ -14,7 +14,7 @@ import { ApiError } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
 
 /** Who acts. Changes trust only the id; lists also use what the session said. */
-export type UploadUser = Pick<CurrentUser, "id" | "isAdmin">;
+export type UploadUser = Pick<CurrentUser, "id" | "isAdmin" | "key">;
 
 /** What a person may do with uploads now. */
 export interface UploadRights {

@@ -25,7 +25,7 @@ import { JobEventHub } from "../jobs/events.js";
 import { createJobService } from "../jobs/service.js";
 import { createApiKeyService } from "../keys/service.js";
 import { createMapService } from "../maps/service.js";
-import type { RateLimiter } from "../net/rate-limit.js";
+import type { RateLimiter, RateLimits } from "../net/rate-limit.js";
 import { createPermissionService } from "../permissions/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
@@ -45,7 +45,14 @@ import type { TestDatabase } from "./pg.js";
 
 export const TEST_APP_URL = "http://localhost:5173";
 
-export function testApi(db: Db) {
+export interface TestApiOptions {
+  rateLimits?: RateLimits;
+  /** The clock of API keys and tile tokens; the database keeps its own. */
+  now?: () => Date;
+}
+
+export function testApi(db: Db, options: TestApiOptions = {}) {
+  const apiKeys = createApiKeyService(db, options.now);
   const queue = fakeQueue();
   const storage = fakeStorage();
   const events = new JobEventHub();
@@ -95,7 +102,10 @@ export function testApi(db: Db) {
             new Response("png", { headers: { "content-type": "image/png" } }) as never,
         },
       }),
-      apiKeys: createApiKeyService(db),
+      apiKeys,
+      now: options.now,
+      rateLimits: options.rateLimits,
+      clientAddress: (c) => c.req.header("x-test-address") ?? "192.0.2.1",
       users: createUserService(db, {
         publicAppUrl: TEST_APP_URL,
         hashPassword: async () => "hash",
@@ -147,7 +157,7 @@ export function testApi(db: Db) {
       },
     }),
   );
-  return { app, queue, storage, events, jobs, registry, permissions };
+  return { app, queue, storage, events, jobs, registry, permissions, apiKeys, tokens };
 }
 
 /** An upload table with two points and its layer, as `vector_ingest` makes them (D-049, D-127). */

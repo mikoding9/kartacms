@@ -7,6 +7,7 @@ import { ApiError } from "../errors.js";
 import { visibleJobs } from "../jobs/access.js";
 import type { DbOrTx, JobJson, JobService } from "../jobs/service.js";
 import { jobToJson } from "../jobs/service.js";
+import { signedSeconds } from "../keys/use.js";
 import { assertManages, manageRequired } from "../permissions/manage.js";
 import { managesLayerSql, readsLayerSql } from "../permissions/managed.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
@@ -682,7 +683,7 @@ export function createUploadService(
         return { upload, method: "multipart", partSize: plan.partSize, partCount: plan.partCount };
       }
       const url = await storage.presignPut(storageKey, {
-        expiresIn: UPLOAD_URL_LIFETIME,
+        expiresIn: signedSeconds(user, UPLOAD_URL_LIFETIME),
         contentType: plan.contentType,
       });
       return { upload, method: "single", url, headers: { "Content-Type": plan.contentType } };
@@ -714,7 +715,7 @@ export function createUploadService(
         [...new Set(partNumbers)].map(async (partNumber) => ({
           partNumber,
           url: await storage.presignUploadPart(upload.storageKey, multipartId, partNumber, {
-            expiresIn: UPLOAD_URL_LIFETIME,
+            expiresIn: signedSeconds(user, UPLOAD_URL_LIFETIME),
           }),
         })),
       );
@@ -858,8 +859,8 @@ export function createUploadService(
                     ? { source_table: replace.sourceTable }
                     : {}),
                   ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
-                  // Only an admin removes a row rule (D-169).
-                  ...(replace && !isAdmin ? { keep_row_rules: true } : {}),
+                  // Only an admin removes a row rule (D-169), and not with a key (D-172).
+                  ...(replace && (!isAdmin || user.key) ? { keep_row_rules: true } : {}),
                   ...(sourceSrid !== undefined ? { source_srid: sourceSrid } : {}),
                 },
                 uploadId: id,

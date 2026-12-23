@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import { Keywords } from "../catalogue/keywords.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
-import type { UnreadableLayers } from "../maps/readable.js";
+import { mapActor, type UnreadableLayers } from "../maps/readable.js";
 import {
   canEditMap,
   canEditMapWithoutClosed,
@@ -68,6 +68,7 @@ export const ReplaceBody = z
     basemapId: id.nullable(),
     noBasemap: z.boolean(),
     // Ignored: visibility is set on its own, POST /maps/:id/visibility (D-071).
+    // With an API key, one that isn't the map's own is refused (D-172).
     visibility: z.unknown().optional(),
     view: MapView.nullable(),
     layers: z.array(MapLayer).max(MAX_MAP_LAYERS),
@@ -154,12 +155,7 @@ export function mapRoutes(
   routes.use("/maps/*", limit);
 
   /** An admin, or someone under the owner rules (D-085): the service looks again when it writes. */
-  const actorOf = (user: CurrentUser): MapActor => ({
-    id: user.id,
-    isAdmin: user.isAdmin,
-    teamIds: user.teams.map((t) => t.id),
-    unreadable: (ids) => unreadable(user, ids),
-  });
+  const actorOf = (user: CurrentUser): MapActor => mapActor(user, unreadable);
 
   routes.get("/maps", async (c) => {
     const user = c.var.user;
@@ -183,9 +179,13 @@ export function mapRoutes(
   routes.put("/maps/:id", async (c) => {
     const body = ReplaceBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const { visibility: _, description = null, ...doc } = body.data;
+    const { visibility, description = null, ...doc } = body.data;
     const user = c.var.user;
-    const map = await maps.replace(c.req.param("id"), { ...doc, description }, actorOf(user));
+    const map = await maps.replace(
+      c.req.param("id"),
+      { ...doc, description, ...(user.key ? { visibility } : {}) },
+      actorOf(user),
+    );
     return c.json({ map: forCaller(map, user) });
   });
 
@@ -505,6 +505,8 @@ export const mapDocs: RouteDoc[] = [
       "When an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).",
     ].join("\n"),
     auth: "user",
+    keyRefused:
+      "With an API key: `visibility` that isn't the map's own, `grantLayers`, a layer added to a map that has a map key, or an added layer that others would read through the map, public or shared. A key's save opens nothing: what a public map opens stays as it was, less the layers taken off.",
     params: { id: "The map's id." },
     body: ReplaceBody,
     responses: { 200: { description: "The saved map.", schema: OneMap } },
