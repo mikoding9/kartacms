@@ -5252,7 +5252,7 @@
           "Items"
         ],
         "summary": "List a layer's rows",
-        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "A page of the layer's rows for the data table (D-090), through the same data service as OGC API Features (D-087). The caller's row rule applies. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, and `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153); any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5280,6 +5280,15 @@
             "in": "query",
             "required": false,
             "description": "`next` or `prev` of an earlier page.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": false,
+            "description": "`west,south,east,north` in longitude and latitude: only rows whose geometry meets the box (D-153).",
             "schema": {
               "type": "string"
             }
@@ -6096,7 +6105,7 @@
           "Items"
         ],
         "summary": "Count a layer's rows",
-        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once; any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "The exact count under the caller's row rule and the filters. Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, and `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153); any other parameter is refused.\n\n**Internal:** used by the admin panel; may change without notice.",
         "x-internal-use": true,
         "parameters": [
           {

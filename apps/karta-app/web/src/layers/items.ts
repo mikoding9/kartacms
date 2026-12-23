@@ -65,16 +65,31 @@ export function filterParams(filters: Filters): URLSearchParams {
   return params;
 }
 
-export function itemsUrl(layerId: string, filters: Filters, cursor: string | null): string {
+/** A view box for the item API: [west, south, east, north], rounded so a tiny pan reuses the URL. */
+export type ViewBox = [number, number, number, number];
+
+export function bboxParam(box: ViewBox): string {
+  return box.map((value) => Number(value.toFixed(5))).join(",");
+}
+
+export function itemsUrl(
+  layerId: string,
+  filters: Filters,
+  cursor: string | null,
+  bbox: ViewBox | null = null,
+): string {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (cursor) params.set("cursor", cursor);
   for (const [key, value] of filterParams(filters)) params.append(key, value);
+  if (bbox) params.set("bbox", bboxParam(bbox));
   return `/api/layers/${encodeURIComponent(layerId)}/items?${params}`;
 }
 
-export function countUrl(layerId: string, filters: Filters): string {
-  const params = filterParams(filters).toString();
-  return `/api/layers/${encodeURIComponent(layerId)}/items/count${params ? `?${params}` : ""}`;
+export function countUrl(layerId: string, filters: Filters, bbox: ViewBox | null = null): string {
+  const params = filterParams(filters);
+  if (bbox) params.set("bbox", bboxParam(bbox));
+  const query = params.toString();
+  return `/api/layers/${encodeURIComponent(layerId)}/items/count${query ? `?${query}` : ""}`;
 }
 
 export function filterLabel(name: string, filter: ColumnFilter): string {
@@ -92,8 +107,17 @@ const JSON_LIMIT = 60;
  */
 export function formatCell(value: unknown): { text: string; full?: string; isNull?: true } {
   if (value === null || value === undefined) return { text: "null", isNull: true };
+  if (typeof value === "number") return formatNumber(value);
   if (typeof value === "object") return cut(JSON.stringify(value), JSON_LIMIT);
   return cut(String(value), TEXT_LIMIT);
+}
+
+/** Up to six decimals (D-153): 0.992156862745098 shows as 0.992157, with the full value kept. */
+export function formatNumber(value: number): { text: string; full?: string } {
+  const full = String(value);
+  if (!Number.isFinite(value) || Number.isInteger(value)) return { text: full };
+  const text = String(Number(value.toFixed(6)));
+  return text === full || text === "0" || text === "-0" ? { text: full } : { text, full };
 }
 
 function cut(text: string, limit: number): { text: string; full?: string } {

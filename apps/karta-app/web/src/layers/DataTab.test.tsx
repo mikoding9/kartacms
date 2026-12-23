@@ -10,10 +10,19 @@ vi.mock("../map/EditableMap.tsx", () => ({
   EditableMap: ({
     slug,
     highlight,
+    hover,
     tilesVersion,
     session,
+    onFeatureClick,
+    onViewChange,
   }: {
     slug: string;
+    hover?: number[] | null;
+    onFeatureClick?: (feature: {
+      id: number | undefined;
+      properties: Record<string, unknown>;
+    }) => void;
+    onViewChange?: (bbox: number[]) => void;
     highlight?: { bbox: number[] | null; geometry: { type: string } | null } | null;
     tilesVersion?: number;
     session: {
@@ -31,6 +40,13 @@ vi.mock("../map/EditableMap.tsx", () => ({
           : "no highlight"}
       </div>
       <div data-testid="tiles">tiles {tilesVersion}</div>
+      <div data-testid="hover">{hover ? `hover ${hover.join(",")}` : "no hover"}</div>
+      <button type="button" onClick={() => onFeatureClick?.({ id: 7, properties: {} })}>
+        Fake map click
+      </button>
+      <button type="button" onClick={() => onViewChange?.([13.123456789, 52, 13.5, 52.5])}>
+        Fake map move
+      </button>
       {session && (
         <div data-testid="session">
           session {session.key} {session.draw ? "draw" : "reshape"}
@@ -86,6 +102,7 @@ const params = (request: StubRequest) => new URL(request.url, "http://localhost"
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 function renderTab(
@@ -102,6 +119,16 @@ function renderTab(
   return { ...stub, itemCalls };
 }
 
+async function addFilter(name: string) {
+  await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name }));
+}
+
+async function editRow(gid: number) {
+  await userEvent.click(screen.getByText(`Place ${gid}`));
+  await userEvent.click(await screen.findByRole("button", { name: `Edit feature ${gid}` }));
+}
+
 describe("DataTab", () => {
   it("shows the rows with the feature id first, values and the features URL", async () => {
     const long = "x".repeat(200);
@@ -113,14 +140,14 @@ describe("DataTab", () => {
         ],
       }),
     }));
-    const table = await screen.findByRole("table");
+    const table = await screen.findByRole("grid", { name: "Rows" });
     const headers = within(table)
       .getAllByRole("columnheader")
       .map((cell) => cell.textContent);
     expect(headers).toEqual(["Geometry", "gid", "name", "open", "tags"]);
     expect(params(itemCalls()[0] as StubRequest).get("limit")).toBe("50");
 
-    const first = within(table).getAllByRole("row")[2] as HTMLElement;
+    const first = within(table).getAllByRole("row")[1] as HTMLElement;
     expect(within(first).getByText("null")).toHaveClass("text-neutral-400");
     expect(within(first).getByText('{"list":[1,2,3]}')).toBeInTheDocument();
     const cut = within(table).getByTitle(long);
@@ -133,38 +160,42 @@ describe("DataTab", () => {
     );
     expect(screen.getByText(/For QGIS and other OGC API Features clients/)).toBeInTheDocument();
     expect(screen.queryByText("Showing only the rows your role can read.")).toBeNull();
+    // Long decimals are shortened, with the full value on hover (D-153).
     // No filter offered on JSON.
-    expect(screen.queryByLabelText("Filter tags")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
+    expect(await screen.findByRole("menuitem", { name: "name" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "tags" })).toBeNull();
   });
 
-  it("pages with the cursors", async () => {
+  it("loads more rows with the cursor, and says when all are loaded", async () => {
     const { itemCalls } = renderTab((request) => {
       const cursor = params(request).get("cursor");
-      if (cursor === "c-next") {
+      if (cursor === "c-next")
         return { body: page({ rows: [row(3)], next: null, prev: "c-prev" }) };
-      }
       return { body: page() };
     });
     await screen.findByText("Place 1");
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    expect(screen.getByText(/Page 1/)).toBeInTheDocument();
+    expect(screen.getByText(/^2 rows loaded/)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await userEvent.click(screen.getByRole("button", { name: "Load more rows" }));
     expect(await screen.findByText("Place 3")).toBeInTheDocument();
-    expect(screen.getByText(/Page 2/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-
-    await userEvent.click(screen.getByRole("button", { name: "Previous" }));
-    await waitFor(() =>
-      expect(params(itemCalls().at(-1) as StubRequest).get("cursor")).toBe("c-prev"),
-    );
+    // The earlier rows stay: the table grows.
+    expect(screen.getByText("Place 1")).toBeInTheDocument();
+    expect(screen.getByText(/^3 rows loaded/)).toBeInTheDocument();
+    expect(screen.getByText("All 3 rows loaded")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more rows" })).toBeNull();
+    expect(params(itemCalls().at(-1) as StubRequest).get("cursor")).toBe("c-next");
   });
 
   it("filters after typing settles, shows chips and removes them", async () => {
     const { itemCalls } = renderTab(() => ({ body: page() }));
     await screen.findByText("Place 1");
 
-    await userEvent.type(screen.getByLabelText("Filter name"), "Pla");
+    await addFilter("name");
+    // The new chip's control takes the focus.
+    expect(screen.getByLabelText("Filter name")).toHaveFocus();
+    await userEvent.keyboard("Pla");
+    await addFilter("open");
     await chooseOption(screen.getByLabelText("Filter open"), "false");
     await waitFor(() => {
       const last = params(itemCalls().at(-1) as StubRequest);
@@ -174,8 +205,7 @@ describe("DataTab", () => {
     // One request for the settled filters, not one per key.
     expect(itemCalls().filter((call) => params(call).has("contains.name"))).toHaveLength(1);
     const chips = screen.getByRole("list", { name: "Filters" });
-    expect(within(chips).getByText("name contains “Pla”")).toBeInTheDocument();
-    expect(within(chips).getByText("open = false")).toBeInTheDocument();
+    expect(within(chips).getAllByRole("listitem")).toHaveLength(2);
     // The estimate is for the whole table, so it is hidden while filtering.
     expect(screen.queryByText("About 1,234 rows")).toBeNull();
 
@@ -190,7 +220,7 @@ describe("DataTab", () => {
       expect(last.has("eq.name")).toBe(false);
       expect(last.get("eq.open")).toBe("false");
     });
-    expect(screen.getByLabelText("Filter name")).toHaveValue("");
+    expect(screen.queryByLabelText("Filter name")).toBeNull();
   });
 
   it("shows the server's 400 message inline", async () => {
@@ -203,6 +233,7 @@ describe("DataTab", () => {
         : { body: page() },
     );
     await screen.findByText("Place 1");
+    await addFilter("gid");
     await userEvent.type(screen.getByLabelText("Filter gid"), "abc");
     expect(await screen.findByRole("alert")).toHaveTextContent("gid must be a number.");
   });
@@ -214,8 +245,9 @@ describe("DataTab", () => {
       },
     });
     await screen.findByText("Place 1");
+    await addFilter("name");
     await userEvent.type(screen.getByLabelText("Filter name"), "P");
-    await screen.findByText("name contains “P”");
+    await waitFor(() => expect(screen.queryByText("About 1,234 rows")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Count rows" }));
     expect(await screen.findByText("42 rows")).toBeInTheDocument();
     expect(screen.getByText("· 15 ms")).toBeInTheDocument();
@@ -232,8 +264,9 @@ describe("DataTab", () => {
       },
     });
     await screen.findByText("Place 1");
+    await addFilter("name");
     await userEvent.type(screen.getByLabelText("Filter name"), "Pla");
-    await screen.findByText("name contains “Pla”");
+    await waitFor(() => expect(screen.queryByText("About 1,234 rows")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Export these rows" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByLabelText("Filter name")).toHaveValue("Pla");
@@ -253,7 +286,7 @@ describe("DataTab", () => {
     expect(screen.queryByRole("button", { name: "Export these rows" })).not.toBeInTheDocument();
   });
 
-  it("highlights a row and zooms the preview to it, then draws its geometry", async () => {
+  it("highlights a selected row and zooms the map to it, then draws its geometry", async () => {
     renderTab(() => ({ body: page() }), {
       routes: {
         [`GET ${ITEMS}/2`]: { body: { item: item(2) } },
@@ -263,19 +296,89 @@ describe("DataTab", () => {
     await screen.findByText("Place 1");
     expect(await screen.findByTestId("layer-map")).toHaveTextContent("no highlight");
 
-    await userEvent.click(screen.getByRole("button", { name: "Zoom to row 2" }));
+    await userEvent.click(screen.getByText("Place 2"));
     expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 2,2,2,2");
     expect(await screen.findByText(/highlight 2,2,2,2 geometry Point/)).toBeInTheDocument();
     const rows = screen.getAllByRole("row");
     expect(rows.find((item) => item.getAttribute("aria-selected") === "true")).toHaveTextContent(
       "Place 2",
     );
+    // The panel under the map shows the feature in full.
+    const panel = screen.getByRole("region", { name: "Feature 2" });
+    expect(within(panel).getByText("Point")).toBeInTheDocument();
+    expect(within(panel).getByText('{"a":1}')).toBeInTheDocument();
 
     // The box stays when the geometry cannot be loaded.
     await userEvent.click(screen.getByText("Place 1"));
     expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 1,1,1,1");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.getByTestId("layer-map")).not.toHaveTextContent("geometry");
+
+    await userEvent.click(screen.getByRole("button", { name: "Close feature" }));
+    expect(screen.getByTestId("layer-map")).toHaveTextContent("no highlight");
+    expect(screen.queryByRole("region", { name: "Feature 1" })).toBeNull();
+  });
+
+  it("outlines a hovered row lightly", async () => {
+    renderTab(() => ({ body: page() }));
+    await userEvent.hover(await screen.findByText("Place 2"));
+    expect(screen.getByTestId("hover")).toHaveTextContent("hover 2,2,2,2");
+    await userEvent.unhover(screen.getByText("Place 2"));
+    expect(screen.getByTestId("hover")).toHaveTextContent("no hover");
+  });
+
+  it("moves the selection with the keyboard, and Esc clears it", async () => {
+    renderTab(() => ({ body: page({ rows: [row(1), row(2), row(3)], next: null }) }));
+    await screen.findByText("Place 1");
+    screen.getByRole("grid", { name: "Rows" }).focus();
+    const selectedRow = () =>
+      screen.getAllByRole("row").find((item) => item.getAttribute("aria-selected") === "true");
+    await userEvent.keyboard("{ArrowDown}");
+    expect(selectedRow()).toHaveTextContent("Place 1");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
+    expect(selectedRow()).toHaveTextContent("Place 3");
+    await userEvent.keyboard("{Home}");
+    expect(selectedRow()).toHaveTextContent("Place 1");
+    expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 1,1,1,1");
+    await userEvent.keyboard("{Escape}");
+    expect(selectedRow()).toBeUndefined();
+  });
+
+  it("selects the feature clicked on the map, without moving the camera, and fetches it when not loaded", async () => {
+    renderTab(() => ({ body: page() }), {
+      routes: { [`GET ${ITEMS}/7`]: { body: { item: item(7) } } },
+    });
+    await screen.findByText("Place 1");
+    await userEvent.click(screen.getByRole("button", { name: "Fake map click" }));
+    const panel = await screen.findByRole("region", { name: "Feature 7" });
+    expect(await within(panel).findByText("Place 7")).toBeInTheDocument();
+    expect(within(panel).getByText("Point")).toBeInTheDocument();
+    expect(screen.getByTestId("layer-map")).toHaveTextContent("highlight 7,7,7,7 geometry Point");
+  });
+
+  it("keeps only the rows in the map view on request, also when counting", async () => {
+    const { itemCalls, calls } = renderTab(() => ({ body: page() }), {
+      routes: { [`GET ${ITEMS}/count`]: { body: { count: 2, elapsedMs: 3 } } },
+    });
+    await screen.findByText("Place 1");
+    await userEvent.click(screen.getByRole("button", { name: "Fake map move" }));
+    expect(params(itemCalls().at(-1) as StubRequest).has("bbox")).toBe(false);
+
+    await userEvent.click(screen.getByRole("switch", { name: "Only rows in the map view" }));
+    await waitFor(() =>
+      expect(params(itemCalls().at(-1) as StubRequest).get("bbox")).toBe("13.12346,52,13.5,52.5"),
+    );
+    expect(screen.queryByText("About 1,234 rows")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Count rows" }));
+    await screen.findByText("2 rows");
+    const count = calls.find((call) => call.path === `${ITEMS}/count`) as StubRequest;
+    expect(params(count).get("bbox")).toBe("13.12346,52,13.5,52.5");
+
+    // Without the map there is no view to keep to.
+    await userEvent.click(screen.getByRole("button", { name: "Show map" }));
+    expect(screen.queryByTestId("layer-map")).toBeNull();
+    expect(screen.getByRole("switch", { name: "Only rows in the map view" })).not.toBeChecked();
+    expect(await screen.findByText("About 1,234 rows")).toBeInTheDocument();
   });
 
   it("notes a row rule for non-admins", async () => {
@@ -319,7 +422,7 @@ describe("DataTab", () => {
         isAdmin: false,
       });
       await screen.findByText("Place 1");
-      expect(screen.queryByRole("button", { name: "Edit row 1" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Edit feature/ })).toBeNull();
       expect(screen.queryByRole("button", { name: "Add feature" })).toBeNull();
     });
 
@@ -331,7 +434,7 @@ describe("DataTab", () => {
       expect(
         screen.getByText("The layer's data is being replaced. Editing is back once that finishes."),
       ).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Edit row 1" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Edit feature/ })).toBeNull();
     });
 
     it("does not tell a non-admin about a replace", async () => {
@@ -362,7 +465,7 @@ describe("DataTab", () => {
         },
       });
       await screen.findByText("Place 1");
-      await userEvent.click(screen.getByRole("button", { name: "Edit row 2" }));
+      await editRow(2);
       const form = await screen.findByRole("form", { name: "Feature 2" });
       expect(screen.getByTestId("session")).toHaveTextContent("session item:2:etag-2:");
       expect(screen.getByTestId("session")).toHaveTextContent("reshape");
@@ -421,7 +524,7 @@ describe("DataTab", () => {
         routes: { [`GET ${ITEMS}/1`]: { body: { item: item(1) } } },
       });
       await screen.findByText("Place 1");
-      await userEvent.click(screen.getByRole("button", { name: "Edit row 1" }));
+      await editRow(1);
       await screen.findByRole("form", { name: "Feature 1" });
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
       expect(screen.queryByRole("form")).toBeNull();
@@ -448,7 +551,7 @@ describe("DataTab", () => {
         },
       });
       await screen.findByText("Place 1");
-      await userEvent.click(screen.getByRole("button", { name: "Edit row 1" }));
+      await editRow(1);
       await screen.findByRole("form", { name: "Feature 1" });
       await userEvent.type(screen.getByLabelText("name text"), "!");
       await userEvent.click(screen.getByRole("button", { name: "Save" }));

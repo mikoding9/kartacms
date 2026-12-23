@@ -441,6 +441,22 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       expect(typeof count.elapsedMs).toBe("number");
     });
 
+    it("keeps the rows in a bbox, also when counting (D-153)", async () => {
+      const box = "bbox=13.4025,52,13.4055,53";
+      const page = await json(await api("GET", `/layers/${ids.places}/items?${box}`));
+      expect(page.rows.map((r: { id: number }) => r.id)).toEqual([3, 4, 5]);
+      const both = await json(
+        await api("GET", `/layers/${ids.places}/items?${box}&eq.region=East`),
+      );
+      expect(both.rows.map((r: { id: number }) => r.id)).toEqual([5]);
+      expect(
+        await json(await api("GET", `/layers/${ids.places}/items/count?${box}`)),
+      ).toMatchObject({ count: 3 });
+      const bad = await api("GET", `/layers/${ids.places}/items?bbox=1,2,3`);
+      expect(bad.status).toBe(400);
+      expect((await json(bad)).error).toBe("invalid_query");
+    });
+
     it("applies the viewer's row rule", async () => {
       const res = await api("GET", `/layers/${ids.places}/items`, undefined, "viewer");
       expect(res.status).toBe(200);

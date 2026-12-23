@@ -128,6 +128,7 @@ Milestone 4 adds maps: the Maps home screen, the map editor, and a Settings sect
   - Leaving with unsaved changes asks first, as in the style editor.
 - **Assets › Basemaps** (`/assets/basemaps`): the basemaps, with the default marked and how many maps chose each.
 - **Editing** (Milestone 20, D-125 to D-129): on an upload layer's Data tab, people who can edit open a row's form (attributes by type, an Empty choice for null, Delete) or Add feature, and the map beside it gets terra-draw tools: select and reshape, and draw a point, line or polygon by the layer's geometry type. Save sends attributes and geometry together; a conflict offers "Load their version". Selecting a row draws its real geometry. The Permissions tab has "Can edit" per role; Overview shows admins the Edit history.
+- **Layer › Data** (D-153): the rows (left) and the map (right) side by side, with a handle between them and a button to hide the map. The rows load as the table scrolls; filters are chips; "Only rows in the map view" sends the map's box. Selecting a row (click, ↑/↓) outlines and zooms to it; hovering one outlines it lightly; clicking a feature on the map selects its row. The selected feature shows under the map with its attributes, size, Zoom to, Copy as GeoJSON and Edit.
 - **Explore** (D-150): `/explore` follows the panel's theme choice (a menu in its top bar), opens on the *Ad Parnassum* painting with the counts, search and keywords, lists results as a grid or a list, and a layer's page has "Use this layer" (links, QGIS, MapLibre) and breadcrumbs back to the last search.
 - **Settings › Catalogue** (Milestone 19, admins): turn the public catalogue at `/explore` on or off, its title and intro, and how many public maps and layers it would list (D-122). Keywords are edited with a layer's or map's title; a layer also has a contact. The map editor captures a thumbnail on Save, and Layer detail can use its preview as the thumbnail (D-123).
   - Admins add and edit basemaps. Check fetches the URL through the server and fills an empty name and attribution from it. Saving runs the same check.
@@ -251,7 +252,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 - **Server mode**: Jobs, Files › Uploads, Files › Exports and Layers ask the API for one page (`limit`, `offset`, `sort`, `q`, filters; D-143). **Client mode**: Users, Roles, API keys, Basemaps and Fonts sort and page in the browser.
 - **Columns hidden by default** (`defaultHidden`) until the user shows them, e.g. the audit log's Route.
 - **Selection and bulk actions** (D-145): see below.
-- **Not on it**: icon sprite sets (cards), and the small tables inside cards (Data tab, builds, edit history, permissions).
+- **Not on it**: icon sprite sets (cards), the small tables inside cards (builds, edit history, permissions), and the Data tab, which has its own TanStack table for cursor paging (`FeatureTable`, D-153).
 
 ### Feedback, loading and decoration (D-142)
 

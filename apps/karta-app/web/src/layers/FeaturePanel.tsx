@@ -1,0 +1,153 @@
+/**
+ * Layer detail › Data: the selected feature, under the map (D-153). Every
+ * attribute in full, the geometry's type and size, and its actions: zoom to it,
+ * copy it as GeoJSON, and Edit (the feature form, which also deletes). The
+ * attributes show from the row at once; the geometry comes with the item.
+ */
+import { LuCopy, LuPencil, LuX, LuZoomIn } from "react-icons/lu";
+import type { Geometry, ItemRow, LayerAttribute } from "../api/types.ts";
+import { formatMeasure, measure } from "../map/measure.ts";
+import { IconButton, Spinner } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
+import { GeometryIcon } from "./FeatureTable.tsx";
+import { formatCell } from "./items.ts";
+import { cx } from "./shared.tsx";
+
+export interface PanelFeature {
+  id: string | number | null;
+  properties: Record<string, unknown> | null;
+  geometryType: string | null;
+  /** The real geometry, once the item has loaded; null while it loads or for a row without id. */
+  geometry: Geometry | null;
+  loading: boolean;
+  error: string | null;
+}
+
+export function featureOf(
+  row: ItemRow | null,
+): Omit<PanelFeature, "geometry" | "loading" | "error"> {
+  return {
+    id: row?.id ?? null,
+    properties: row?.properties ?? null,
+    geometryType: row?.geometryType ?? null,
+  };
+}
+
+export function FeaturePanel({
+  feature,
+  attributes,
+  featureId,
+  canEdit,
+  onEdit,
+  onZoom,
+  onClose,
+  className,
+}: {
+  feature: PanelFeature;
+  /** In table order. */
+  attributes: LayerAttribute[];
+  featureId: string | null;
+  canEdit: boolean;
+  onEdit: () => void;
+  onZoom: (() => void) | null;
+  onClose: () => void;
+  className?: string;
+}) {
+  const geometryType = feature.geometry?.type ?? feature.geometryType;
+  const size = formatMeasure(measure(feature.geometry));
+  const title = feature.id !== null ? `Feature ${feature.id}` : "Selected row";
+
+  const copy = async () => {
+    if (!feature.geometry) return;
+    const properties = { ...(feature.properties ?? {}) };
+    const geojson = {
+      type: "Feature",
+      ...(feature.id !== null ? { id: feature.id } : {}),
+      properties,
+      geometry: feature.geometry,
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(geojson, null, 2));
+      toast.success("Copied the feature as GeoJSON.");
+    } catch {
+      toast.error("The browser did not allow copying.");
+    }
+  };
+
+  return (
+    <section
+      aria-label={title}
+      className={cx(
+        "flex min-h-0 flex-col rounded-lg border border-neutral-200 bg-surface",
+        className,
+      )}
+    >
+      <header className="flex items-start gap-2 border-b border-neutral-200 px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-sm font-semibold text-neutral-900">{title}</h3>
+          <p className="flex items-center gap-1.5 text-xs text-neutral-600">
+            <GeometryIcon type={geometryType} />
+            <span>{geometryType ?? "No geometry"}</span>
+            {size && <span className="text-neutral-500">· {size}</span>}
+            {feature.loading && <Spinner className="size-3" label="Loading geometry" />}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          {onZoom && (
+            <IconButton label="Zoom to feature" onClick={onZoom}>
+              <LuZoomIn className="size-4" aria-hidden />
+            </IconButton>
+          )}
+          <IconButton
+            label="Copy as GeoJSON"
+            disabled={!feature.geometry}
+            onClick={() => void copy()}
+          >
+            <LuCopy className="size-4" aria-hidden />
+          </IconButton>
+          {canEdit && feature.id !== null && (
+            <IconButton label={`Edit feature ${feature.id}`} onClick={onEdit}>
+              <LuPencil className="size-4" aria-hidden />
+            </IconButton>
+          )}
+          <IconButton label="Close feature" onClick={onClose}>
+            <LuX className="size-4" aria-hidden />
+          </IconButton>
+        </div>
+      </header>
+      {feature.error && <p className="px-3 pt-2 text-xs text-red-700">{feature.error}</p>}
+      {feature.properties ? (
+        <dl className="grid min-h-0 grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 overflow-y-auto px-3 py-2 text-sm">
+          {attributes.map((attribute) => {
+            const cell = formatCell(feature.properties?.[attribute.name]);
+            return (
+              <div key={attribute.name} className="contents">
+                <dt
+                  className={cx(
+                    "truncate py-1 font-mono text-xs leading-5",
+                    attribute.name === featureId ? "text-primary-700" : "text-neutral-500",
+                  )}
+                  title={attribute.type}
+                >
+                  {attribute.name}
+                </dt>
+                <dd
+                  className={cx(
+                    "py-1 break-all whitespace-pre-wrap",
+                    cell.isNull ? "text-neutral-400 italic" : "text-neutral-900",
+                  )}
+                >
+                  {cell.full ?? cell.text}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : feature.error ? null : (
+        <div className="flex justify-center py-6">
+          <Spinner label="Loading feature" />
+        </div>
+      )}
+    </section>
+  );
+}
