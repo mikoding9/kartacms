@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { LuDownload } from "react-icons/lu";
 import type { Layer } from "../api/types.ts";
-import type { Filters } from "../layers/items.ts";
+import type { Filters } from "../layers/filters.ts";
 import { Button } from "../ui/index.tsx";
 import { ExportDialog } from "./ExportDialog.tsx";
 

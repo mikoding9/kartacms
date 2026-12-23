@@ -1,80 +1,124 @@
 /**
- * One column's filter on the Data tab and in the Export dialog (D-090, D-097):
- * equality, or for text contains or equals.
+ * One filter chip's operator and value (D-163), on the Data tab and in the Export
+ * dialog: the operators and the inputs follow the attribute's type.
  */
-import type { LayerAttribute } from "../api/types.ts";
+import type { AttributeKind } from "@karta/job-types/row-rule";
 import { Input, Select } from "../ui/index.tsx";
-import { type ColumnFilter, type FilterInput, filterInput } from "./items.ts";
+import {
+  type Chip,
+  type ChipOp,
+  chipOpLabel,
+  chipOps,
+  chipTakesList,
+  chipTakesNoValue,
+} from "./filters.ts";
 
-const PLACEHOLDER: Record<FilterInput, string> = {
-  text: "",
-  number: "=",
-  boolean: "",
-  date: "",
-  timestamp: "e.g. 2026-01-31T12:00:00Z",
-  uuid: "=",
-};
+const SIZE = "h-7! py-0.5! text-xs!";
 
 export function FilterControl({
-  attribute,
-  label: name = attribute.name,
-  filter,
+  chip,
+  kind,
+  label,
+  describedBy,
+  invalid,
   onChange,
-  compact = false,
 }: {
-  attribute: LayerAttribute;
-  /** Names the attribute; its column by default. */
-  label?: string;
-  filter: ColumnFilter | undefined;
-  onChange: (filter: ColumnFilter) => void;
-  /** Smaller, for a chip in the Data tab's filter bar (D-153). */
-  compact?: boolean;
+  chip: Chip;
+  kind: AttributeKind;
+  /** Names the chip, e.g. "Filter Area". */
+  label: string;
+  /** The id of the chip's help and error. */
+  describedBy: string | undefined;
+  invalid: boolean;
+  onChange: (chip: Chip) => void;
 }) {
-  const size = compact ? "h-7! py-0.5! text-xs!" : "";
-  const input = filterInput(attribute);
-  if (!input) return null;
-  const label = `Filter ${name}`;
-  const op = filter?.op ?? (input === "text" ? "contains" : "eq");
-  const value = filter?.value ?? "";
+  const ops = chipOps(kind);
+  // A column that changed type may no longer offer the chip's operator: still show it.
+  const offered = ops.includes(chip.op) ? ops : [chip.op, ...ops];
+  const value = { kind, describedBy, invalid, list: chipTakesList(chip.op) };
+  return (
+    <>
+      <Select<ChipOp>
+        aria-label={`${label}: match`}
+        value={chip.op}
+        onValueChange={(op) => onChange({ ...chip, op })}
+        options={offered.map((op) => ({ value: op, label: chipOpLabel(op, kind) }))}
+        className={`w-auto! min-w-0 ${SIZE}`}
+      />
+      {!chipTakesNoValue(chip.op) && (
+        <ValueInput
+          {...value}
+          label={label}
+          value={chip.value}
+          onChange={(next) => onChange({ ...chip, value: next })}
+        />
+      )}
+      {chip.op === "between" && (
+        <>
+          <span className="text-xs text-primary-900" aria-hidden>
+            and
+          </span>
+          <ValueInput
+            {...value}
+            label={`${label}: to`}
+            value={chip.to ?? ""}
+            onChange={(to) => onChange({ ...chip, to })}
+          />
+        </>
+      )}
+    </>
+  );
+}
 
-  if (input === "boolean") {
+function ValueInput({
+  kind,
+  list,
+  label,
+  value,
+  describedBy,
+  invalid,
+  onChange,
+}: {
+  kind: AttributeKind;
+  list: boolean;
+  label: string;
+  value: string;
+  describedBy: string | undefined;
+  invalid: boolean;
+  onChange: (value: string) => void;
+}) {
+  if (kind === "boolean") {
     return (
       <Select
         aria-label={label}
+        aria-describedby={describedBy}
+        invalid={invalid}
         value={value}
-        onValueChange={(next) => onChange({ op: "eq", value: next })}
+        placeholder="Choose"
+        onValueChange={onChange}
         options={[
-          { value: "", label: "Any" },
           { value: "true", label: "true" },
           { value: "false", label: "false" },
         ]}
-        className={`min-w-24 ${size}`}
+        className={`w-auto! min-w-24 ${SIZE}`}
       />
     );
   }
+  const time = kind === "timestamp" || kind === "timestamptz";
+  // Numbers stay text, not a NumberField: a filter's value is kept as typed.
+  const type = list ? "text" : kind === "date" ? "date" : time ? "datetime-local" : "text";
   return (
-    <div className="flex gap-1">
-      {input === "text" && (
-        <Select
-          aria-label={`${label}: match`}
-          value={op}
-          onValueChange={(next) => onChange({ op: next === "eq" ? "eq" : "contains", value })}
-          options={[
-            { value: "contains", label: "contains" },
-            { value: "eq", label: "equals" },
-          ]}
-          className={`w-auto min-w-0 ${size}`}
-        />
-      )}
-      <Input
-        aria-label={label}
-        type={input === "date" ? "date" : "text"}
-        inputMode={input === "number" ? "decimal" : undefined}
-        placeholder={PLACEHOLDER[input]}
-        value={value}
-        onChange={(event) => onChange({ op, value: event.target.value })}
-        className={compact ? `w-36! min-w-0 ${size}` : "min-w-24"}
-      />
-    </div>
+    <Input
+      aria-label={label}
+      aria-describedby={describedBy}
+      aria-invalid={invalid || undefined}
+      type={type}
+      step={time && !list ? 1 : undefined}
+      inputMode={kind === "number" && !list ? "decimal" : undefined}
+      placeholder={list ? "a, b, c" : undefined}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className={`${time ? "w-48!" : "w-36!"} max-w-full min-w-0 ${SIZE}`}
+    />
   );
 }

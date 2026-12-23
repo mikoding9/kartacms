@@ -141,6 +141,7 @@ describe("LayerDetailPage", () => {
           prev: null,
           estimatedCount: 1,
           featureId: "id",
+          sorting: { columns: ["id"], limited: null },
           elapsedMs: 3,
         },
       },

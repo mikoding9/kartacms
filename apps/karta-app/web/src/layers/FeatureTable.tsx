@@ -3,10 +3,12 @@
  * cursor and the Data tab loads more as the table scrolls, so the table only
  * lays the rows out: column widths (dragged, double-click resets, kept per layer),
  * hidden columns (the shared Columns menu), density, a sticky header and a
- * sticky feature id. Columns are not sortable (D-090).
+ * sticky feature id. A header asks for the rows sorted by its column where the
+ * server says they can be, and else says why not (D-164).
  *
- * The table is one keyboard stop (a grid): ↑/↓ move the selection, Home/End jump,
- * E edits the selected row and Esc clears it. The Data tab owns the selection.
+ * The rows are one keyboard stop (a grid): ↑/↓ move the selection, Home/End jump,
+ * E edits the selected row and Esc clears it. The headers are another: ←/→ move
+ * between them, Enter sorts. The Data tab owns the selection and the sorting.
  */
 import { attributeKind } from "@karta/job-types/row-rule";
 import {
@@ -19,9 +21,12 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { IconType } from "react-icons";
 import {
+  LuArrowDown,
+  LuArrowUp,
+  LuArrowUpDown,
   LuBraces,
   LuCalendar,
   LuCircleDot,
@@ -33,10 +38,12 @@ import {
   LuToggleLeft,
   LuType,
 } from "react-icons/lu";
-import type { ItemRow, LayerAttribute } from "../api/types.ts";
+import type { ItemRow, ItemSorting, LayerAttribute } from "../api/types.ts";
 import type { FieldView } from "../fields/format.ts";
+import { Tooltip } from "../ui/index.tsx";
 import type { Density } from "./dataPrefs.ts";
 import { showValue } from "./fieldText.ts";
+import { type Sort, sortProblem } from "./items.ts";
 import { cx } from "./shared.tsx";
 
 const features = tableFeatures({
@@ -102,6 +109,9 @@ export function FeatureTable({
   widths,
   onWidths,
   density,
+  sorting,
+  sort,
+  onSort,
   selectedKey,
   onSelect,
   onHover,
@@ -120,6 +130,10 @@ export function FeatureTable({
   widths: ColumnSizingState;
   onWidths: (widths: ColumnSizingState) => void;
   density: Density;
+  /** What can be sorted by, from the page; undefined until one has loaded. */
+  sorting: ItemSorting | undefined;
+  sort: Sort | null;
+  onSort: (name: string) => void;
   selectedKey: string | null;
   onSelect: (row: FeatureRow) => void;
   onHover: (row: FeatureRow | null) => void;
@@ -149,29 +163,16 @@ export function FeatureTable({
       ...attributes.map<Column>((attribute) => {
         const isId = attribute.name === featureId;
         const field = byName.get(attribute.name);
-        const Icon = isId ? LuKeyRound : typeIcon(attribute);
         return {
           id: attribute.name,
           accessorFn: (feature: FeatureRow) => feature.row.properties[attribute.name],
           size: isId ? ID_WIDTH : DEFAULT_WIDTH,
           minSize: 56,
           enableHiding: !isId,
-          meta: { numeric: isNumeric(attribute), attribute },
-          header: () => (
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <Icon
-                className={cx("size-3 shrink-0", isId ? "text-primary-600" : "text-neutral-400")}
-                aria-label={isId ? "Feature id" : undefined}
-                aria-hidden={isId ? undefined : true}
-              />
-              <span
-                className={cx("truncate normal-case", !field?.label && "font-mono")}
-                title={`${attribute.name} · ${attribute.type}`}
-              >
-                {field?.label ?? attribute.name}
-              </span>
-            </span>
-          ),
+          // Drawn by HeaderButton, not here: a new header function would remount it on
+          // each sort and lose the focus.
+          header: attribute.name,
+          meta: { numeric: isNumeric(attribute), attribute, label: field?.label },
           cell: ({ getValue }) => <CellValue value={getValue()} field={field} />,
         };
       }),
@@ -204,6 +205,24 @@ export function FeatureTable({
     element?.scrollIntoView?.({ block: "nearest" });
   }, [selectedKey]);
 
+  // Another order starts at its first row.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the sorting changes.
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [sort?.attr, sort?.desc]);
+
+  // The headers are one tab stop: the last one focused, or the first.
+  const [headerStop, setHeaderStop] = useState<string | null>(null);
+  const onHeaderKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-header]")];
+    const target = buttons[buttons.indexOf(event.target as HTMLElement) + step];
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     const keys: Record<string, () => void> = {
       ArrowDown: () => onMove(1),
@@ -222,6 +241,8 @@ export function FeatureTable({
 
   const pad = density === "compact" ? "py-1" : "py-2";
   const visible = table.getVisibleLeafColumns();
+  const headerIds = visible.map((column) => column.id).filter((id) => id !== GEOMETRY_COLUMN);
+  const tabStop = headerStop && headerIds.includes(headerStop) ? headerStop : headerIds[0];
   // The geometry and the feature id stay put while the table scrolls sideways.
   const stickyLeft = (id: string): number | undefined =>
     id === GEOMETRY_COLUMN ? 0 : id === featureId ? GEOMETRY_WIDTH : undefined;
@@ -242,22 +263,49 @@ export function FeatureTable({
       >
         <thead className="sticky top-0 z-[2] text-xs font-medium tracking-wide text-neutral-600 uppercase">
           {table.getHeaderGroups().map((group) => (
-            <tr key={group.id}>
+            <tr key={group.id} onKeyDown={onHeaderKeyDown}>
               {group.headers.map((header) => {
                 const left = stickyLeft(header.column.id);
+                const meta = header.column.columnDef.meta as ColumnMeta | undefined;
+                const sorted = sort?.attr === header.column.id ? sort : null;
+                // The sorted column stays clickable, so its sorting can be taken away.
+                const sortable =
+                  sorted !== null || sorting?.columns.includes(header.column.id) === true;
                 return (
                   <th
                     key={header.id}
                     scope="col"
+                    aria-sort={
+                      sorted
+                        ? sorted.desc
+                          ? "descending"
+                          : "ascending"
+                        : sortable
+                          ? "none"
+                          : undefined
+                    }
                     style={{ width: header.getSize(), left }}
                     className={cx(
                       "relative border-b border-neutral-200 bg-neutral-50 px-3 py-2 whitespace-nowrap",
                       left !== undefined && "sticky z-[1]",
-                      (header.column.columnDef.meta as ColumnMeta | undefined)?.numeric &&
-                        "text-right",
+                      meta?.numeric && "text-right",
                     )}
                   >
-                    {flexRender(header.column.columnDef.header, header.getContext())}
+                    {meta ? (
+                      <HeaderButton
+                        attribute={meta.attribute}
+                        label={meta.label}
+                        isId={meta.attribute.name === featureId}
+                        sorted={sorted}
+                        problem={sortable ? null : sortProblem(meta.attribute, sorting)}
+                        disabled={!sortable}
+                        tabIndex={header.column.id === tabStop ? 0 : -1}
+                        onFocus={() => setHeaderStop(header.column.id)}
+                        onSort={() => onSort(header.column.id)}
+                      />
+                    ) : (
+                      flexRender(header.column.columnDef.header, header.getContext())
+                    )}
                     {header.column.getCanResize() && (
                       <div
                         aria-hidden
@@ -333,6 +381,82 @@ export function FeatureTable({
 interface ColumnMeta {
   numeric: boolean;
   attribute: LayerAttribute;
+  label: string | undefined;
+}
+
+/**
+ * A column's name, which sorts by it. One that cannot be sorted is a disabled
+ * button that can still take the focus, so its tooltip can say why.
+ */
+function HeaderButton({
+  attribute,
+  label,
+  isId,
+  sorted,
+  problem,
+  disabled,
+  tabIndex,
+  onFocus,
+  onSort,
+}: {
+  attribute: LayerAttribute;
+  label: string | undefined;
+  isId: boolean;
+  sorted: Sort | null;
+  problem: string | null;
+  disabled: boolean;
+  tabIndex: number;
+  onFocus: () => void;
+  onSort: () => void;
+}) {
+  const Icon = isId ? LuKeyRound : typeIcon(attribute);
+  const Arrow = sorted ? (sorted.desc ? LuArrowDown : LuArrowUp) : LuArrowUpDown;
+  return (
+    <Tooltip
+      label={
+        <>
+          <span className="block">{`${attribute.name} · ${attribute.type}`}</span>
+          {problem && <span className="block font-normal">{problem}</span>}
+        </>
+      }
+    >
+      <button
+        type="button"
+        data-header
+        tabIndex={tabIndex}
+        aria-disabled={disabled || undefined}
+        aria-description={problem ?? undefined}
+        onFocus={onFocus}
+        onClick={() => {
+          if (!disabled) onSort();
+        }}
+        className={cx(
+          "group/head inline-flex max-w-full min-w-0 items-center gap-1.5 rounded align-bottom focus-visible:outline-2 focus-visible:outline-primary-600",
+          disabled ? "cursor-default" : "cursor-pointer hover:text-neutral-900",
+        )}
+      >
+        <Icon
+          className={cx("size-3 shrink-0", isId ? "text-primary-600" : "text-neutral-400")}
+          aria-label={isId ? "Feature id" : undefined}
+          aria-hidden={isId ? undefined : true}
+        />
+        <span className={cx("truncate normal-case", !label && "font-mono")}>
+          {label ?? attribute.name}
+        </span>
+        {!disabled && (
+          <Arrow
+            className={cx(
+              "size-3 shrink-0",
+              sorted
+                ? "text-primary-600"
+                : "opacity-30 group-hover/head:opacity-100 group-focus-visible/head:opacity-100",
+            )}
+            aria-hidden
+          />
+        )}
+      </button>
+    </Tooltip>
+  );
 }
 
 function CellValue({ value, field }: { value: unknown; field: FieldView | undefined }) {

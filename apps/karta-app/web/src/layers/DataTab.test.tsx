@@ -86,6 +86,7 @@ const page = (overrides: Partial<ItemPage> = {}): ItemPage => ({
   prev: null,
   estimatedCount: 1234,
   featureId: "gid",
+  sorting: { columns: ["gid", "name", "open"], limited: null },
   elapsedMs: 12,
   ...overrides,
 });
@@ -99,6 +100,14 @@ const item = (gid: number, overrides: Partial<Item> = {}): Item => ({
 });
 
 const params = (request: StubRequest) => new URL(request.url, "http://localhost").searchParams;
+
+/** The rule a request filters by; null without one. */
+const ruleOf = (request: StubRequest | undefined) => {
+  const query = params(request as StubRequest);
+  const filter = query.get("filter");
+  expect(query.get("filter-lang")).toBe(filter === null ? null : "rule");
+  return filter === null ? null : JSON.parse(filter);
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -161,10 +170,12 @@ describe("DataTab", () => {
     expect(screen.getByText(/For QGIS and other OGC API Features clients/)).toBeInTheDocument();
     expect(screen.queryByText("Showing only the rows your role can read.")).toBeNull();
     // Long decimals are shortened, with the full value on hover (D-153).
-    // No filter offered on JSON.
-    await userEvent.click(screen.getByRole("button", { name: "Add filter" }));
-    expect(await screen.findByRole("menuitem", { name: "name" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "tags" })).toBeNull();
+    // JSON can only be tested for being empty.
+    await addFilter("tags");
+    expect(screen.getByLabelText("Filter tags: match")).toHaveFocus();
+    await userEvent.click(screen.getByLabelText("Filter tags: match"));
+    const options = within(await screen.findByRole("listbox")).getAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["is empty", "is not empty"]);
   });
 
   it("loads more rows with the cursor, and says when all are loaded", async () => {
@@ -199,47 +210,103 @@ describe("DataTab", () => {
     await userEvent.setup({ delay: null }).keyboard("Pla");
     await addFilter("open");
     await chooseOption(screen.getByLabelText("Filter open"), "false");
-    await waitFor(() => {
-      const last = params(itemCalls().at(-1) as StubRequest);
-      expect(last.get("contains.name")).toBe("Pla");
-      expect(last.get("eq.open")).toBe("false");
-    });
+    const open = { attr: "open", op: "eq", value: false };
+    await waitFor(() =>
+      expect(ruleOf(itemCalls().at(-1))).toEqual({
+        all: [{ attr: "name", op: "contains", value: "Pla" }, open],
+      }),
+    );
     // Requests wait for the typing to settle: none for "P" or "Pl". (The two filters
     // may still settle apart on a slow machine, so this counts values, not requests.)
-    const names = itemCalls().flatMap((call) => params(call).getAll("contains.name"));
-    expect(new Set(names)).toEqual(new Set(["Pla"]));
+    const names = itemCalls().flatMap(
+      (call) =>
+        params(call)
+          .get("filter")
+          ?.match(/"contains","value":"[^"]*"/g) ?? [],
+    );
+    expect(new Set(names)).toEqual(new Set(['"contains","value":"Pla"']));
     const chips = screen.getByRole("list", { name: "Filters" });
     expect(within(chips).getAllByRole("listitem")).toHaveLength(2);
     // The estimate is for the whole table, so it is hidden while filtering.
     expect(screen.queryByText("About 1,234 rows")).toBeNull();
 
-    await chooseOption(screen.getByLabelText("Filter name: match"), "equals");
+    await chooseOption(screen.getByLabelText("Filter name: match"), "is");
     await waitFor(() =>
-      expect(params(itemCalls().at(-1) as StubRequest).get("eq.name")).toBe("Pla"),
+      expect(ruleOf(itemCalls().at(-1))).toEqual({
+        all: [{ attr: "name", op: "eq", value: "Pla" }, open],
+      }),
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Remove filter on name" }));
-    await waitFor(() => {
-      const last = params(itemCalls().at(-1) as StubRequest);
-      expect(last.has("eq.name")).toBe(false);
-      expect(last.get("eq.open")).toBe("false");
-    });
+    // A removed chip applies at once.
+    expect(ruleOf(itemCalls().at(-1))).toEqual(open);
     expect(screen.queryByLabelText("Filter name")).toBeNull();
+  });
+
+  it("matches all or any of the filters, with several on one column (D-163)", async () => {
+    const { itemCalls } = renderTab(() => ({ body: page() }));
+    await screen.findByText("Place 1");
+    await addFilter("gid");
+    expect(screen.queryByLabelText("How filters combine")).toBeNull();
+    await userEvent.type(screen.getByLabelText("Filter gid"), "1");
+    await addFilter("gid");
+    const second = screen.getByLabelText("Filter gid (2)");
+    expect(second).toHaveFocus();
+    await chooseOption(screen.getByLabelText("Filter gid (2): match"), "is between");
+    await userEvent.type(second, "5");
+    await userEvent.type(screen.getByLabelText("Filter gid (2): to"), "9");
+    await chooseOption(screen.getByLabelText("How filters combine"), "Match any");
+    await waitFor(() =>
+      expect(ruleOf(itemCalls().at(-1))).toEqual({
+        any: [
+          { attr: "gid", op: "eq", value: 1 },
+          {
+            all: [
+              { attr: "gid", op: "ge", value: 5 },
+              { attr: "gid", op: "le", value: 9 },
+            ],
+          },
+        ],
+      }),
+    );
+  });
+
+  it("says why a value does not fit, and that commas separate values", async () => {
+    const { itemCalls } = renderTab(() => ({ body: page() }));
+    await screen.findByText("Place 1");
+    await addFilter("gid");
+    const input = screen.getByLabelText("Filter gid");
+    await userEvent.type(input, "abc");
+    expect(screen.getByRole("alert")).toHaveTextContent("Value must be a number.");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAccessibleDescription("Value must be a number.");
+    await userEvent.clear(input);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await chooseOption(screen.getByLabelText("Filter gid: match"), "is one of");
+    await userEvent.type(screen.getByLabelText("Filter gid"), "1, 2");
+    expect(screen.getByLabelText("Filter gid")).toHaveAccessibleDescription(
+      /Commas separate values/,
+    );
+    await waitFor(() =>
+      expect(ruleOf(itemCalls().at(-1))).toEqual({ attr: "gid", op: "in", values: [1, 2] }),
+    );
+    // The wrong value was never asked for.
+    expect(itemCalls().some((call) => call.url.includes("abc"))).toBe(false);
   });
 
   it("shows the server's 400 message inline", async () => {
     renderTab((request) =>
-      params(request).has("eq.gid")
+      params(request).has("filter")
         ? {
             status: 400,
-            body: { error: "invalid_query", message: "gid must be a number." },
+            body: { error: "invalid_query", message: "gid is not known." },
           }
         : { body: page() },
     );
     await screen.findByText("Place 1");
     await addFilter("gid");
-    await userEvent.type(screen.getByLabelText("Filter gid"), "abc");
-    expect(await screen.findByRole("alert")).toHaveTextContent("gid must be a number.");
+    await userEvent.type(screen.getByLabelText("Filter gid"), "5");
+    expect(await screen.findByRole("alert")).toHaveTextContent("gid is not known.");
   });
 
   it("counts the rows with the current filters on request", async () => {
@@ -256,7 +323,7 @@ describe("DataTab", () => {
     expect(await screen.findByText("42 rows")).toBeInTheDocument();
     expect(screen.getByText("· 15 ms")).toBeInTheDocument();
     const count = calls.find((call) => call.path === `${ITEMS}/count`) as StubRequest;
-    expect(params(count).get("contains.name")).toBe("P");
+    expect(ruleOf(count)).toEqual({ attr: "name", op: "contains", value: "P" });
   });
 
   it("exports the rows with the current filters (D-097)", async () => {
@@ -276,7 +343,7 @@ describe("DataTab", () => {
     expect(dialog.getByLabelText("Filter name")).toHaveValue("Pla");
     await waitFor(() =>
       expect(calls.find((call) => call.path.endsWith("/exports/estimate"))?.body).toMatchObject({
-        filters: [{ attribute: "name", op: "contains", value: "Pla" }],
+        filter: { attr: "name", op: "contains", value: "Pla" },
       }),
     );
   });
@@ -378,11 +445,126 @@ describe("DataTab", () => {
     const count = calls.find((call) => call.path === `${ITEMS}/count`) as StubRequest;
     expect(params(count).get("bbox")).toBe("13.12346,52,13.5,52.5");
 
+    // The box is not exported, and the button does not say it is (D-153).
+    expect(screen.getByRole("button", { name: "Export all rows" })).toBeInTheDocument();
+    await addFilter("name");
+    await userEvent.type(screen.getByLabelText("Filter name"), "P");
+    expect(await screen.findByRole("button", { name: "Export filtered rows" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove filter on name" }));
+
     // Without the map there is no view to keep to.
     await userEvent.click(screen.getByRole("button", { name: "Show map" }));
     expect(screen.queryByTestId("layer-map")).toBeNull();
     expect(screen.getByRole("switch", { name: "Only rows in the map view" })).not.toBeChecked();
     expect(await screen.findByText("About 1,234 rows")).toBeInTheDocument();
+  });
+
+  describe("sorting (D-164)", () => {
+    const header = (name: string | RegExp) => screen.getByRole("columnheader", { name });
+    const sortBy = (name: string) =>
+      userEvent.click(within(header(name)).getByRole("button", { name }));
+    const lastSort = (calls: StubRequest[]) => params(calls.at(-1) as StubRequest).get("sort");
+
+    it("sorts ascending, descending, then not, from the first page, keeping the selection", async () => {
+      const { itemCalls } = renderTab(
+        (request) => ({
+          body: params(request).has("cursor")
+            ? page({ rows: [row(3)], next: null })
+            : page({
+                rows: params(request).get("sort") === "-name" ? [row(2), row(1)] : [row(1), row(2)],
+              }),
+        }),
+        { routes: { [`GET ${ITEMS}/2`]: { body: { item: item(2) } } } },
+      );
+      await userEvent.click(await screen.findByText("Place 2"));
+      await userEvent.click(screen.getByRole("button", { name: "Load more rows" }));
+      await screen.findByText("Place 3");
+      expect(header("name")).toHaveAttribute("aria-sort", "none");
+      expect(header("tags")).not.toHaveAttribute("aria-sort");
+
+      await sortBy("name");
+      expect(header("name")).toHaveAttribute("aria-sort", "ascending");
+      expect(within(header("name")).getByRole("button")).toHaveFocus();
+      await waitFor(() => expect(lastSort(itemCalls())).toBe("name"));
+      expect(params(itemCalls().at(-1) as StubRequest).has("cursor")).toBe(false);
+      await waitFor(() => expect(screen.queryByText("Place 3")).toBeNull());
+
+      await sortBy("name");
+      expect(header("name")).toHaveAttribute("aria-sort", "descending");
+      await waitFor(() => expect(lastSort(itemCalls())).toBe("-name"));
+      await waitFor(() => expect(screen.getAllByRole("row")[1]).toHaveTextContent("Place 2"));
+      expect(screen.getAllByRole("row")[1]).toHaveAttribute("aria-selected", "true");
+      // The next page keeps the order.
+      await userEvent.click(screen.getByRole("button", { name: "Load more rows" }));
+      await waitFor(() =>
+        expect(params(itemCalls().at(-1) as StubRequest).get("cursor")).toBe("c-next"),
+      );
+      expect(lastSort(itemCalls())).toBe("-name");
+
+      await sortBy("name");
+      expect(header("name")).toHaveAttribute("aria-sort", "none");
+    });
+
+    it("says why a column cannot be sorted, and asks for nothing", async () => {
+      const { itemCalls } = renderTab(() => ({
+        body: page({ sorting: { columns: ["gid"], limited: "too_large" } }),
+      }));
+      await screen.findByText("Place 1");
+      const before = itemCalls().length;
+      const button = within(header("name")).getByRole("button");
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      await userEvent.click(button);
+      expect(itemCalls()).toHaveLength(before);
+      await userEvent.hover(button);
+      expect(
+        await screen.findByText(/the table is large and this column has no index/),
+      ).toBeInTheDocument();
+    });
+
+    it("moves between the headers with the arrow keys, as one tab stop", async () => {
+      renderTab(() => ({ body: page() }));
+      await screen.findByText("Place 1");
+      screen.getByRole("grid", { name: "Rows" }).focus();
+      await userEvent.tab();
+      expect(within(header(/gid$/)).getByRole("button")).toHaveFocus();
+      await userEvent.keyboard("{ArrowRight}{Enter}");
+      expect(header("name")).toHaveAttribute("aria-sort", "ascending");
+      await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+      expect(within(header("tags")).getByRole("button")).toHaveFocus();
+      await userEvent.tab();
+      expect(within(header("tags")).getByRole("button")).not.toHaveFocus();
+      expect(within(header("name")).getByRole("button")).not.toHaveFocus();
+    });
+
+    it("shows why a sort failed, and removes it on request", async () => {
+      const { itemCalls } = renderTab((request) =>
+        params(request).has("sort")
+          ? {
+              status: 400,
+              body: { error: "sort_not_available", message: "The table is too large to sort." },
+            }
+          : { body: page() },
+      );
+      await screen.findByText("Place 1");
+      await sortBy("name");
+      expect(await screen.findByRole("alert")).toHaveTextContent("The table is too large to sort.");
+      expect(screen.getByText("Place 1")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Remove sorting" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(header("name")).toHaveAttribute("aria-sort", "none");
+      expect(lastSort(itemCalls().slice(0, 1))).toBeNull();
+    });
+
+    it("stops sorting by a column that is hidden", async () => {
+      const { itemCalls } = renderTab(() => ({ body: page() }));
+      await screen.findByText("Place 1");
+      await sortBy("name");
+      await waitFor(() => expect(lastSort(itemCalls())).toBe("name"));
+      await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+      await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: "name" }));
+      await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "name" }));
+      await waitFor(() => expect(header("name")).toHaveAttribute("aria-sort", "none"));
+    });
   });
 
   it("notes a row rule for non-admins", async () => {
@@ -609,7 +791,8 @@ describe("field settings on the Data tab (D-158, D-159)", () => {
     await screen.findByText("Place 1");
     const headers = screen.getAllByRole("columnheader").map((cell) => cell.textContent);
     expect(headers).toEqual(["Geometry", "gid", "Area", "Website", "Photo", "name"]);
-    expect(screen.getByText("Area")).toHaveAttribute("title", "area · double precision");
+    await userEvent.hover(screen.getByRole("button", { name: "Area" }));
+    expect(await screen.findByText("area · double precision")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Columns" }));
     expect(await screen.findByRole("menuitemcheckbox", { name: "Website" })).toBeInTheDocument();
   });
@@ -668,7 +851,7 @@ describe("field settings on the Data tab (D-158, D-159)", () => {
     await waitFor(() => expect(input).toHaveFocus());
     await userEvent.type(input, "org");
     await waitFor(() =>
-      expect(params(itemCalls().at(-1) as StubRequest).get("contains.site")).toBe("org"),
+      expect(ruleOf(itemCalls().at(-1))).toEqual({ attr: "site", op: "contains", value: "org" }),
     );
     expect(screen.getByRole("button", { name: "Remove filter on Website" })).toBeInTheDocument();
   });

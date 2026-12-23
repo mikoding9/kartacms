@@ -428,14 +428,22 @@ export interface ItemDeleteResult {
 /** GET /api/layers/:id/items */
 export interface ItemPage {
   rows: ItemRow[];
-  /** Opaque cursors; absent or null at either end. */
+  /** Opaque cursors; absent or null at either end. `prev` is null when sorted. */
   next?: string | null;
   prev?: string | null;
   /** PostgreSQL's estimate of the table's rows; null when never analysed. */
   estimatedCount: number | null;
   /** The column rows are identified by; null when there is none. */
   featureId: string | null;
+  sorting: ItemSorting;
   elapsedMs: number;
+}
+
+/** What the rows can be sorted by now (D-164). */
+export interface ItemSorting {
+  columns: string[];
+  /** Why columns with an order are missing; null when only types without one are. */
+  limited: "no_feature_id" | "too_large" | null;
 }
 
 /** GET /api/layers/:id/items/count */
@@ -1028,13 +1036,6 @@ export interface LayerPermissions {
 /** Export file formats (D-097). */
 export type ExportFormat = "gpkg" | "geojson" | "csv" | "shapefile" | "flatgeobuf" | "kml";
 
-/** One of the Data tab's filters, as an export sends it. */
-export interface ExportFilter {
-  attribute: string;
-  op: "eq" | "contains";
-  value: string;
-}
-
 /** POST /api/layers/:id/exports (and /estimate). Absent fields: the whole layer, every attribute. */
 export interface ExportRequest {
   format: ExportFormat;
@@ -1042,7 +1043,8 @@ export interface ExportRequest {
   crs?: string;
   /** [west, south, east, north] in WGS84. */
   area?: { bbox: [number, number, number, number] };
-  filters?: ExportFilter[];
+  /** The filters as one rule (D-163). */
+  filter?: RowRule | null;
   attributes?: string[];
 }
 

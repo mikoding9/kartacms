@@ -48,6 +48,7 @@ async function renderSection(
         prev: null,
         estimatedCount: null,
         featureId: null,
+        sorting: { columns: [], limited: "no_feature_id" },
         elapsedMs: 1,
       },
     },
