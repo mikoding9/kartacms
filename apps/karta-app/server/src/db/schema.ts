@@ -66,8 +66,7 @@ export interface DemEncoding {
   scale: number;
   offset: number;
 }
-// export arrives with exports; write is reserved for after version 1 (D-051, D-083).
-// export needs read and uses the read row rule (D-099).
+// export and write need read and use the read row rule (D-083, D-099, D-125).
 export const permissionAction = karta.enum("permission_action", ["read", "export", "write"]);
 export const exportFormat = karta.enum("export_format", [
   "gpkg",
