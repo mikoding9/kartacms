@@ -159,6 +159,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Popups in the shared viewer and the panel use them, for clicks and search hits alike, in the reader's language and time zone. So do the Data tab, the feature panel and form, the attribute pickers, the catalogue's layer page and the OGC queryables.
 - It changes presentation only: a field hidden from popups is still in tiles, the API and exports.
 
+**Milestone 26: legend** (D-160, D-161)
+- Layers show a legend read from the style that is drawn: single colours, categories, classes, gradients, colour relief and icons, with the field's label and number format. It is in the shared viewer's layer list, the map editor, the style editor and the catalogue's layer page.
+- Download PNG draws the legend of the visible layers, unless the reader leaves it out.
+- A style can hide its legend, or give it a title and row labels ("1" reads "Primary road").
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -207,6 +212,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Admin panel
 
+- A colour rule the legend cannot read shows as one neutral swatch, and pictures (raster images, remote WMS and raster layers) have no legend. A category that the style's own filter leaves out still has a row. A legend is the same on every map that uses the style. [D-160, D-161]
 - A row rule's description in words uses column names, not labels, and a field's description in a popup shows only on hover. [D-158]
 - The browser's Back button doesn't trigger the unsaved-changes warning (wouter has no navigation blocker); in-app links and tab close do. [`web/ui/useUnsavedChangesGuard.tsx:6-8`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]

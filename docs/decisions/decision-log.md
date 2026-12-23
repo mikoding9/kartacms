@@ -1453,7 +1453,7 @@ Reason: attribute values are user data shown on public pages. An image address d
 
 <a id="d-160"></a>
 **D-160. The legend is worked out in the browser from the style layers that are drawn, never kept beside them. Extends [D-062](#d-062) and [D-073](#d-073).**
-- **One pure function** (`web/src/legend/`) reads a layer's MapLibre style layers, so visual and JSON styles, saved or being edited, get their legend the same way, and it cannot disagree with the map.
+- **One pure function** (`web/src/legend/`) reads a layer's MapLibre style layers, so visual and JSON styles, saved or being edited, get their legend the same way, and it follows every change to the map. It does not read filters: a category that a style layer's own filter leaves out still has a row.
 - **What it reads:** a constant colour is one swatch; `match` a row per category and one for the rest; `step` a row per class with its range, also when written as an `interpolate` with near-vertical edges, as colour relief needs ([D-104](#d-104)); any other `interpolate` over a value a gradient with its ends; an icon its picture. A visual style's no-data colour is a row.
 - **Never a guess:** a colour it cannot read becomes one neutral swatch. Text, backgrounds and picture rasters have no legend.
 - **Layers that belong together share a row:** a polygon and its outline, a line and its casing, and the shapes of a mixed-geometry layer coloured by the same rule.

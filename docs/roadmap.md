@@ -275,6 +275,14 @@ A reader understands a map without knowing the table behind it (D-158, D-159).
 2. One popup for the viewer and the panel, for clicks and search hits.
 3. The labels on the Data tab, in the feature panel and form, pickers, the catalogue and the OGC queryables.
 
+## Milestone 26: legend
+
+A reader sees what the colours mean (D-160, D-161).
+
+1. The legend worked out from the style layers that are drawn, for visual and JSON styles alike.
+2. A title, row labels, or no legend, per style.
+3. In the shared viewer, the map and style editors, the catalogue's layer page and the downloaded picture.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

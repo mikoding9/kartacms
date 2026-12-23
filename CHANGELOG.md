@@ -8,6 +8,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
+- **Legend** (D-160, D-161): each layer's legend, read from the style that is drawn, in the shared viewer, the map and style editors, the catalogue's layer page and the downloaded PNG. A style can hide it or give it a title and row labels, in `metadata["karta:legend"]`. `karta:layers` gains `legend`, and `/pub/layers/{slug}/style.json` now has `karta:layers` too, with one entry.
 - **Field settings and readable popups** (D-158, D-159): labels, descriptions, order, number and date formats, links and images per field, and a popup title, with a live preview on Layer detail. The shared viewer's popups, the panel, the catalogue and the OGC queryables use them. `PATCH /api/layers/{id}` takes `fields` and `popupTitle`; a map's style carries them in `karta:layers`. Hiding a field from popups does not remove it from tiles, the API or exports.
 - **Delete uploaded files** (D-156): `DELETE /api/uploads/{id}`, on Files › Uploads and on an upload's page, for files no layer or running job uses. Deleting a layer can delete its file too (`?deleteUpload=<upload id>`); by default the file stays.
 
