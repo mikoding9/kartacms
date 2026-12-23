@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Fixed
+
+- **Uploads to Cloudflare R2** (D-154): completing a GeoJSON or JSON upload no longer fails with "Storage has 0 bytes". karta-app asks storage for uncompressed responses, so R2 no longer gzips them and drops their size. The production smoke test accepts R2's answers to its anonymous storage checks.
+
 ## [0.3.0] - 2026-12-23
 
 The third batch: the admin panel and running kartaCMS. A new brand and a warm dark theme, Base UI controls, sortable and paged tables, a dashboard with a command palette, an audit log and live job updates; reworked sign-in, Explore, Maps, Styles and Data pages; recolourable icons; and Compose presets with a deploy bundle that runs a release from the published images. The API gains endpoints and fields; the list endpoints now page (50 rows by default, with `total`) and refuse unknown parameters, and one operation was renamed. Upgrading a 0.2.0 install takes care: the Compose files and `.env` changed, and the new PostgreSQL image can't open a 0.2.0 database (see Changed).

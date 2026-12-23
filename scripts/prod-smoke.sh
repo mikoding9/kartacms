@@ -630,20 +630,23 @@ else
 fi
 
 # --- 6. Storage through Caddy ------------------------------------------------------
+# /health is RustFS's; other stores (R2, D-154) have none, and the listing check
+# below already shows the storage URL reaches an S3 service.
 code="$(req GET "$storage/health")"
 if [[ "$code" == 200 ]]; then
   ok "storage: $storage/health 200"
 else
-  fail "storage: $storage/health ($(why "$code"))"
+  info "storage: $storage/health answered $code: not RustFS, or not behind Caddy"
 fi
 
-# An anonymous bucket listing must be refused by RustFS itself (S3 XML error), which
-# shows the storage hostname reaches RustFS, not the app, and the bucket is private.
+# An anonymous bucket listing must be refused by the store itself (S3 XML error), which
+# shows the storage hostname reaches it, not the app, and the bucket is private.
+# RustFS says 403 AccessDenied; R2 refuses any unsigned request, 400 InvalidArgument.
 code="$(req GET "$storage/$bucket/")"
 ctype="$(header content-type)"
 s3_code="$(grep -oE '<Code>[^<]*</Code>' "$body" | head -n 1 | sed -E 's#</?Code>##g' || true)"
-if [[ "$code" == 403 && "$s3_code" == AccessDenied ]]; then
-  ok "storage: anonymous listing of bucket '$bucket' is 403 AccessDenied (S3 XML)"
+if [[ ("$code" == 403 && "$s3_code" == AccessDenied) || ("$code" == 400 && "$s3_code" == InvalidArgument) ]]; then
+  ok "storage: anonymous listing of bucket '$bucket' is $code $s3_code (S3 XML)"
 else
   fail "storage: anonymous listing of bucket '$bucket' (HTTP $code, ${ctype:-no content type}, S3 code ${s3_code:-none})"
 fi

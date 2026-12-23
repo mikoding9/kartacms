@@ -63,6 +63,20 @@ function bucketUrl(base: string, bucket: string): string {
   return `${base.replace(/\/+$/, "")}/${encodeURIComponent(bucket)}`;
 }
 
+/**
+ * Every request asks for the stored bytes as they are (D-154). Node's fetch sends
+ * `Accept-Encoding: gzip, deflate, br` by default, and R2 then answers a HEAD or GET
+ * of a compressible type (JSON, GeoJSON) gzipped, without Content-Length and with a
+ * weak ETag: the upload size check read 0 bytes.
+ */
+function identityEncoding(fetchImpl: typeof fetch): typeof fetch {
+  return (input, init = {}) => {
+    const headers = new Headers(init.headers);
+    if (!headers.has("accept-encoding")) headers.set("accept-encoding", "identity");
+    return fetchImpl(input, { ...init, headers });
+  };
+}
+
 export function createStorage(
   settings: StorageSettings,
   publicStorageUrl: string,
@@ -83,7 +97,7 @@ export function createStorage(
   const client = new S3mini({
     ...credentials,
     endpoint: bucketUrl(settings.endpoint, settings.bucket),
-    ...(options.fetch ? { fetch: options.fetch } : {}),
+    fetch: identityEncoding(options.fetch ?? ((input, init) => globalThis.fetch(input, init))),
     ...(options.requestTimeoutMs ? { requestAbortTimeout: options.requestTimeoutMs } : {}),
   });
   // Pre-signed URLs are for browsers and other clients. The host is part of
