@@ -12,6 +12,7 @@ import useSWR, { useSWRConfig } from "swr";
 import {
   EMPTY_KEY_FORM,
   expiryText,
+  type KeyFormErrors,
   KeyFormFields,
   type KeyFormState,
   KeyStatusBadge,
@@ -499,7 +500,7 @@ function KeysSection({
   const listUrl = mapKeysUrl(map.id);
   const { data, error, isLoading, mutate } = useSWR<{ keys: ApiKey[] }, ApiError>(listUrl);
   const [form, setForm] = useState<KeyFormState | null>(null);
-  const [errors, setErrors] = useState<{ name?: string; date?: string }>({});
+  const [errors, setErrors] = useState<KeyFormErrors>({});
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [toRevoke, setToRevoke] = useState<ApiKey | null>(null);

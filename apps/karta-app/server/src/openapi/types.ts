@@ -74,8 +74,8 @@ export interface RouteDoc {
   bodyOptional?: boolean | undefined;
   /** The handler reads the query leniently and never answers `invalid_query`. */
   lenientQuery?: boolean | undefined;
-  /** Credentials accepted besides those of `auth`, e.g. an API key as bearer. */
-  alsoAccepts?: "apiKeyBearer"[] | undefined;
+  /** What an API key is refused on a route it may use (D-172): when `key_not_allowed` is the answer. */
+  keyRefused?: string | undefined;
   /** For a non-JSON body (an upload part, an image): its media type and description. */
   rawBody?: { contentType: string; description: string } | undefined;
   /** Examples of the body, checked against `body` by the tests. Name → value. */

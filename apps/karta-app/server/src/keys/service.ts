@@ -5,7 +5,9 @@
  * The whole key is returned once, at creation; only its hash is stored.
  */
 import { and, desc, eq, gt, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
-import { can, type UserRole } from "../auth/roles.js";
+import type { CurrentUser } from "../auth/guard.js";
+import { can } from "../auth/roles.js";
+import { teamsOfUser } from "../auth/teams.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import { pgError } from "../db/errors.js";
@@ -13,6 +15,7 @@ import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { generateKey, type KeyStatus, keyStatus, parseKey } from "./key.js";
+import type { KeyAccess } from "./use.js";
 
 export type ApiKeyKind = "map" | "personal";
 
@@ -25,6 +28,7 @@ export interface ApiKeyJson {
   /** The user's name, for the list; null once the user is deleted. */
   userName: string | null;
   prefix: string;
+  access: KeyAccess;
   status: KeyStatus;
   createdAt: Date;
   expiresAt: Date | null;
@@ -36,6 +40,14 @@ export interface NewApiKey {
   expiresAt?: Date | null | undefined;
 }
 
+export interface NewPersonalKey extends NewApiKey {
+  /** `read` by default; a `write` key needs an expiry within MAX_WRITE_KEY_DAYS (D-172). */
+  access?: KeyAccess | undefined;
+}
+
+/** The longest life of a key that writes: a year, leap years included (D-172). */
+export const MAX_WRITE_KEY_DAYS = 366;
+
 export interface ApiKeyFilter {
   kind?: ApiKeyKind | undefined;
   mapId?: string | undefined;
@@ -44,20 +56,17 @@ export interface ApiKeyFilter {
   ownerId?: string | undefined;
 }
 
-/** What the token exchange needs about a presented key that is usable. */
+/** A presented key that is known, not revoked and not expired. */
 export interface ResolvedApiKey {
   id: string;
+  name: string;
+  prefix: string;
+  access: KeyAccess;
   kind: ApiKeyKind;
   mapId: string | null;
   expiresAt: Date | null;
-  /** The key's user, for a personal key's claims; null once deleted. */
-  user: {
-    id: string;
-    role: UserRole;
-    isAdmin: boolean;
-    teamIds: string[];
-    active: boolean;
-  } | null;
+  /** The key's user as they are now, whom a personal key acts for; null once deleted. */
+  user: (Omit<CurrentUser, "key"> & { active: boolean }) | null;
 }
 
 export interface ApiKeyService {
@@ -67,13 +76,17 @@ export interface ApiKeyService {
     input: NewApiKey,
     issuerId: string | null,
   ): Promise<{ key: ApiKeyJson; secret: string }>;
-  createPersonalKey(input: NewApiKey, userId: string): Promise<{ key: ApiKeyJson; secret: string }>;
+  /** 422 expiry_required or expiry_too_late for a key that writes (D-172). */
+  createPersonalKey(
+    input: NewPersonalKey,
+    userId: string,
+  ): Promise<{ key: ApiKeyJson; secret: string }>;
   /** With `ownerId`, only that user's personal key; any other is 404 (D-085). */
   revoke(id: string, ownerId?: string): Promise<ApiKeyJson>;
   /**
    * The key behind a presented string, if it is well formed, known, not
-   * revoked and not expired: for the token exchange, which may look it up
-   * (D-044 item 4). Undefined otherwise.
+   * revoked and not expired: for /api, which may look it up on each request
+   * (D-044 item 4, D-172). Undefined otherwise.
    */
   resolve(presented: string): Promise<ResolvedApiKey | undefined>;
 }
@@ -100,6 +113,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
         userName: schema.users.name,
         userEmail: schema.users.email,
         prefix: schema.apiKeys.prefix,
+        access: schema.apiKeys.access,
         createdAt: schema.apiKeys.createdAt,
         expiresAt: schema.apiKeys.expiresAt,
         revokedAt: schema.apiKeys.revokedAt,
@@ -124,6 +138,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
           : null,
       userName: r.userName,
       prefix: r.prefix,
+      access: r.access,
       status: keyStatus(r, at),
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
@@ -225,10 +240,24 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
       });
     },
 
-    createPersonalKey(input, userId) {
+    async createPersonalKey(input, userId) {
+      const access = input.access ?? "read";
+      if (access === "write") {
+        if (!input.expiresAt) {
+          throw new ApiError(422, "expiry_required", "A key that writes needs an expiry date.");
+        }
+        if (input.expiresAt.getTime() > now().getTime() + MAX_WRITE_KEY_DAYS * 86_400_000) {
+          throw new ApiError(
+            422,
+            "expiry_too_late",
+            "A key that writes must expire at most a year from now.",
+          );
+        }
+      }
       return insert({
         name: input.name,
         kind: "personal",
+        access,
         mapId: null,
         userId,
         expiresAt: input.expiresAt ?? null,
@@ -263,17 +292,19 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
       const [row] = await db
         .select({
           id: schema.apiKeys.id,
+          name: schema.apiKeys.name,
+          prefix: schema.apiKeys.prefix,
+          access: schema.apiKeys.access,
           kind: schema.apiKeys.kind,
           mapId: schema.apiKeys.mapId,
           expiresAt: schema.apiKeys.expiresAt,
           revokedAt: schema.apiKeys.revokedAt,
           userId: schema.users.id,
+          userName: schema.users.name,
+          email: schema.users.email,
           role: schema.users.role,
           status: schema.users.status,
-          teamIds: sql<string[]>`array(
-            select m.team_id::text from ${schema.teamMembers} m
-            where m.user_id = ${schema.users.id} order by m.team_id
-          )`,
+          teams: teamsOfUser,
         })
         .from(schema.apiKeys)
         .leftJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
@@ -281,16 +312,21 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
       if (!row || keyStatus(row, now()) !== "active") return undefined;
       return {
         id: row.id,
+        name: row.name,
+        prefix: row.prefix,
+        access: row.access,
         kind: row.kind,
         mapId: row.mapId,
         expiresAt: row.expiresAt,
         user:
-          row.userId && row.role
+          row.userId && row.role && row.userName !== null && row.email !== null
             ? {
                 id: row.userId,
+                email: row.email,
+                name: row.userName,
                 role: row.role,
                 isAdmin: can({ role: row.role }, "administer"),
-                teamIds: row.teamIds,
+                teams: row.teams,
                 active: row.status === "active",
               }
             : null,

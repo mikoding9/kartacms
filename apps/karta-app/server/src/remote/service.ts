@@ -51,7 +51,7 @@ export interface RemoteJsonAdmin {
   secretUpdatedAt: Date | null;
 }
 
-/** What anyone else sees. */
+/** What anyone else sees, and an admin's API key (D-172). */
 export interface RemoteJsonPublic {
   protocol: RemoteProtocol;
   proxy: boolean;

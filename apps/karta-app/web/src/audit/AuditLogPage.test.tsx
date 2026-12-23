@@ -10,6 +10,7 @@ function event(overrides: Partial<AuditEvent>): AuditEvent {
     id: "a1",
     at: "2026-12-22T10:00:00Z",
     actor: { id: "u1", label: "ada@example.org" },
+    key: null,
     action: "update",
     entityType: "layer",
     entityId: "l1",
@@ -83,6 +84,18 @@ describe("AuditLogPage (D-145)", () => {
     await userEvent.setup().click(button);
     const popup = await screen.findByRole("dialog", { name: "Request details" });
     expect(popup).toHaveTextContent('"name": "Editors"');
+  });
+
+  it("names the key a change was made with (D-173)", async () => {
+    const events = [
+      event({ id: "k1", key: { name: "Nightly load", prefix: "abcdefgh23" } }),
+      event({ id: "k2", title: "Lakes" }),
+    ];
+    stubFetch({ "GET /api/audit": { body: { events, total: 2 } } });
+    renderAt("/access/audit", <AuditLogPage />);
+    const [cell] = await screen.findAllByRole("cell", { name: /ada@example\.org/ });
+    expect(cell).toHaveTextContent("ada@example.orgwith key “Nightly load” karta_abcdefgh23_…");
+    expect(screen.getAllByText(/with key/)).toHaveLength(1);
   });
 
   it("says what single sign-on changed, and who was in a deleted team (D-168)", async () => {

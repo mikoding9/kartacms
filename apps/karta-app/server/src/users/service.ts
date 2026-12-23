@@ -9,6 +9,8 @@
  * - An admin cannot disable, delete or change the role of themselves.
  * - Every change notifies the catalog (entity `user`): personal keys carry
  *   their user's role, teams and active flag (D-085, D-166).
+ * - A password set through a link signs the user out everywhere and revokes
+ *   their keys that write (D-172).
  * - With a mailer (D-120), a new link is also emailed, after the transaction
  *   commits. A failed send never fails the request or undoes the link: the
  *   admin gets the link and the delivery's outcome.
@@ -470,6 +472,21 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
         }
         // A new password signs the user out everywhere.
         await tx.delete(schema.sessions).where(eq(schema.sessions.userId, link.userId));
+        // And stops the keys that write: whoever had the account may have made one (D-172).
+        const keys = await tx
+          .update(schema.apiKeys)
+          .set({ revokedAt: sql`now()`, updatedAt: new Date() })
+          .where(
+            and(
+              eq(schema.apiKeys.userId, link.userId),
+              eq(schema.apiKeys.access, "write"),
+              isNull(schema.apiKeys.revokedAt),
+            ),
+          )
+          .returning({ id: schema.apiKeys.id });
+        for (const { id } of keys) {
+          await notifyCatalog(tx, { entity: "api_key", id, action: "update" });
+        }
       });
     },
   };

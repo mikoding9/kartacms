@@ -4,6 +4,8 @@
  * `components` are hoisted into components.schemas and referenced.
  */
 import { z } from "zod";
+import { requirementFor } from "../auth/requirements.js";
+import type { KeyAccess } from "../keys/use.js";
 import { components, ErrorBody, SECURITY_SCHEMES } from "./schemas.js";
 import type { DocGroup, ErrorDoc, ResponseDoc, RouteAuth, RouteDoc } from "./types.js";
 
@@ -99,6 +101,27 @@ const AUTH_SECURITY: Record<RouteAuth, Json[]> = {
   tile: [{}, { tileToken: [] }, { tileTokenQuery: [] }, { apiKeyQuery: [] }],
 };
 
+/**
+ * Which API key an /api route takes (D-172), from the guard's own table; null
+ * for none. Undefined where a session means nothing: public routes, /pub.
+ */
+function keyOf(route: RouteDoc): KeyAccess | null | undefined {
+  if (route.auth === "public" || route.auth === "tile") return undefined;
+  const path = `/api${route.path.replace(/:([A-Za-z0-9_]+)/g, "x")}`;
+  return requirementFor(route.method.toUpperCase(), path)?.key ?? null;
+}
+
+const KEY_NOTES = {
+  read: "**API key:** any personal key.",
+  write: "**API key:** a key with write access.",
+  none: "**API key:** none; sign in.",
+} as const;
+
+const securityOf = (route: RouteDoc): Json[] => [
+  ...AUTH_SECURITY[route.auth],
+  ...(keyOf(route) ? [{ apiKeyBearer: [] }] : []),
+];
+
 /** The errors every route of this auth can answer, besides its own. */
 function commonErrors(route: RouteDoc): ErrorDoc[] {
   const errors: ErrorDoc[] = [];
@@ -119,6 +142,24 @@ function commonErrors(route: RouteDoc): ErrorDoc[] {
         when: "A change sent from another origin.",
       });
     }
+  }
+  const key = keyOf(route);
+  if (key) {
+    errors.push({
+      status: 401,
+      code: "invalid_api_key",
+      when: "The API key is unknown, revoked or expired, or its user is disabled or gone.",
+    });
+  }
+  if (key === "write") {
+    errors.push({ status: 403, code: "key_read_only", when: "The API key only reads." });
+  }
+  if (key === null || route.keyRefused) {
+    errors.push({
+      status: 403,
+      code: "key_not_allowed",
+      when: route.keyRefused ?? "Sent with an API key.",
+    });
   }
   if (route.auth === "admin") {
     errors.push({ status: 403, code: "admin_required", when: "The user is not an admin." });
@@ -208,6 +249,8 @@ function operation(route: RouteDoc, writer: SchemaWriter): Json {
   if (route.auth === "publisher") notes.push("Publishers and admins only.");
   if (route.auth === "manage")
     notes.push("For admins, and publishers in a team that manages the layer (D-169).");
+  const key = keyOf(route);
+  if (key !== undefined) notes.push(KEY_NOTES[key ?? "none"]);
   if (notes.length > 0) op.description = notes.join("\n\n");
   if (route.internal) op["x-internal-use"] = true;
   if (parameters.length > 0) op.parameters = parameters;
@@ -254,10 +297,7 @@ function operation(route: RouteDoc, writer: SchemaWriter): Json {
     };
   }
   op.responses = responses;
-  op.security = [
-    ...AUTH_SECURITY[route.auth],
-    ...(route.alsoAccepts ?? []).map((scheme) => ({ [scheme]: [] })),
-  ];
+  op.security = securityOf(route);
   return op;
 }
 
@@ -271,10 +311,7 @@ export function buildDocument(group: DocGroup, options: DocumentOptions): Json {
     (paths[path] as Json)[route.method] = operation(route, writer);
   }
   const usedSchemes = new Set(
-    group.routes.flatMap((r) => [
-      ...AUTH_SECURITY[r.auth].flatMap((s) => Object.keys(s)),
-      ...(r.alsoAccepts ?? []),
-    ]),
+    group.routes.flatMap((r) => securityOf(r).flatMap((s) => Object.keys(s))),
   );
   return {
     openapi: "3.1.0",

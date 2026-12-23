@@ -225,6 +225,13 @@
       "when": 1798047678366,
       "tag": "0031_opened_layers",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798049419414,
+      "tag": "0032_api_key_access",
+      "breakpoints": true
     }
   ]
 }

@@ -43,7 +43,7 @@ Every request to the routes below passes through one **auth and permissions midd
   - signed URLs;
   - anonymous access for public layers and maps.
 - **Admin sessions never go on the tile path.** The admin SPA and the shared map viewer exchange a session or key for a tile token under `/api`, and refresh it before it expires.
-- **API keys** are accepted on `/ogc` and `/pub`, and on `/api` only by the tile-token exchange (D-072).
+- **API keys** are accepted on `/ogc` and `/pub`. Personal keys also work on `/api`, where the guard allows it (D-172); map keys there only get a tile token (D-072).
 
 The middleware identifies the caller, their role and their teams. A role is a set of abilities (`src/auth/roles.ts`), and every check asks for an ability, never for a role's name (D-165). Permission rules are compiled into SQL filters further down.
 
@@ -302,9 +302,15 @@ Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Map keys need an ad
 - **Kinds**:
   - A map key reads one map's layers, through the map or directly. Deleting the map deletes its keys.
   - A personal key reads as its user while they are active: everything for an admin, otherwise the union of what their teams allow (D-166).
+- **Access** of a personal key, chosen when it is made and never changed (D-172): `read`, the default, or `write`. A map key is always `read`.
+- **On `/api`** (D-172), a personal key is sent as `Authorization: Bearer` and is looked up in the database on each request, with its user, role and teams, so a change to any of them counts at once.
+  - The request acts as the key's user, and no cookie is read. `c.var.key` holds the key, and services get it with the actor.
+  - `src/auth/requirements.ts` says for each route which key it takes: read, write or none. A route that doesn't say takes none, from an admin's key too.
+  - Services refuse with `key_not_allowed` a change that would open data on the side: `visibility`, `grantLayers`, removing a row rule, or a private layer added to a public map.
+  - Errors: `invalid_api_key` (401, also for a revoked or expired key and a disabled user), `api_key_in_url` (400), `key_not_allowed` and `key_read_only` (403), `rate_limited` (429; failed keys have their own limit per address, the size of the one on sign-in).
 - **Status** is computed at request time: `revoked`, else `expired` from `expires_at` on, else `active`.
 - `GET /api/api-keys?kind=&mapId=&status=` lists keys, newest first.
-- `POST /api/maps/:id/keys` and `POST /api/api-keys` with `{ name, expiresAt? }` create a map key, or a personal key for the signed-in user. They answer `201 { key, secret }`. The name is 1 to 100 characters. The expiry is optional, in the future, and at most 5 years ahead.
+- `POST /api/maps/:id/keys` with `{ name, expiresAt? }` creates a map key, and `POST /api/api-keys` with `{ name, expiresAt?, access? }` a personal key for the signed-in user. They answer `201 { key, secret }`. The name is 1 to 100 characters. The expiry is optional, in the future, and at most 5 years ahead; a `write` key must have one, at most 366 days ahead (`expiry_required`, `expiry_too_late`, 422).
 - `POST /api/api-keys/:id/revoke` revokes a key. Revoking twice keeps the first time. There is no delete: revoked keys stay listed.
 - Errors: `invalid_body` (400), `map_not_found` and `api_key_not_found` (404).
 - Every write sends NOTIFY `api_key`. A revoked key stops working within seconds, and within the catalog TTL at worst. A tile token already issued lives out its few minutes.
@@ -317,7 +323,7 @@ Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Map keys need an ad
 - A map key gets a map token: `{ sub: "key:<id>", teams: [], admin: false, map: <map id> }`.
 - A personal key gets its user's own claims, read from the database. A key whose user is gone or disabled is refused.
 - The token never outlives the key: its expiry is the earlier of the two.
-- A bad, unknown, revoked or expired key gets `401 { error: "invalid_key" }`.
+- A bad, unknown, revoked or expired key gets `401 { error: "invalid_api_key" }`.
 
 ## Basemaps (D-046, D-070)
 
@@ -466,6 +472,7 @@ better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside
   - Teams: every mapped group counts. The person is added to and removed from only the teams the map names; other memberships stay. A team that doesn't exist, or one over the limit of 20, is logged and skipped.
   - Password sign-ins touch neither.
 - A disabled user is refused before anything else. Signing out ends Karta's session, not the provider's.
+- Someone removed only at the provider keeps their open session and their API keys (D-172). Disable them in Karta too.
 
 ## Diagram: components
 

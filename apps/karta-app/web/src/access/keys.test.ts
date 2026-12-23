@@ -35,6 +35,30 @@ describe("expiresAtFor", () => {
   });
 });
 
+describe("a key that writes (D-172)", () => {
+  it("must expire, at most a year ahead", () => {
+    expect(expiresAtFor("never", "", NOW, true).ok).toBe(false);
+    expect(expiresAtFor("date", "2027-12-21", NOW, true).ok).toBe(true);
+    expect(expiresAtFor("date", "2027-12-22", NOW, true)).toEqual({
+      ok: false,
+      error: "Choose a date at most a year ahead.",
+    });
+  });
+
+  it("stays within the server's 366 days across a leap day", () => {
+    const now = new Date(2027, 11, 21, 10, 0, 0);
+    const limit = now.getTime() + 366 * 86_400_000;
+    for (const [choice, date] of [
+      ["1y", ""],
+      ["date", "2028-12-20"],
+    ] as const) {
+      const result = expiresAtFor(choice, date, now, true);
+      expect(result.ok && Date.parse(result.value ?? "") < limit).toBe(true);
+    }
+    expect(expiresAtFor("date", "2028-12-21", now, true).ok).toBe(false);
+  });
+});
+
 describe("keyFormBody", () => {
   it("trims the name and checks it", () => {
     expect(keyFormBody({ name: "  QGIS ", expiry: "never", date: "" }, NOW)).toEqual({
@@ -43,7 +67,7 @@ describe("keyFormBody", () => {
     });
     expect(keyFormBody({ name: " ", expiry: "date", date: "" }, NOW)).toEqual({
       ok: false,
-      errors: { name: "Give the key a name.", date: "Choose a date." },
+      errors: { name: "Give the key a name.", expiry: "Choose a date." },
     });
     expect(keyFormBody({ name: "x".repeat(101), expiry: "never", date: "" }, NOW).ok).toBe(false);
   });

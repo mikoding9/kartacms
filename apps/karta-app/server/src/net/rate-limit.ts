@@ -94,6 +94,8 @@ export function rateLimit(limiter: RateLimiter, keyOf: (c: Context) => string): 
 export interface RateLimits {
   /** `POST /api/auth/sign-in/*`, per client address. */
   signIn: RateLimiter;
+  /** Bad API keys on /api, per client address (D-172): their own, so they never use up sign-in. */
+  badKeys: RateLimiter;
   /** Every other `POST /api/auth/*`, per client address. */
   auth: RateLimiter;
   /** `POST /api/password-resets`, per client address: over it, 429. */
@@ -109,6 +111,7 @@ const HOUR = 60 * MINUTE;
 export function createRateLimits(now?: () => number): RateLimits {
   return {
     signIn: fixedWindowLimiter({ limit: 10, windowMs: MINUTE, now }),
+    badKeys: fixedWindowLimiter({ limit: 10, windowMs: MINUTE, now }),
     auth: fixedWindowLimiter({ limit: 60, windowMs: MINUTE, now }),
     resetsByAddress: fixedWindowLimiter({ limit: 10, windowMs: HOUR, now }),
     resetsByEmail: fixedWindowLimiter({ limit: 3, windowMs: HOUR, now }),

@@ -65,7 +65,7 @@ export const SECURITY_SCHEMES = {
     scheme: "bearer",
     bearerFormat: "karta_…",
     description:
-      "An API key as `Authorization: Bearer karta_…`. Only `POST /api/tile-tokens` takes it, to exchange it for a tile token without a session.",
+      "A personal API key as `Authorization: Bearer karta_…` (D-172). It acts as its user, as they are at the moment of the request, within its `access`: a read key reads, a write key also changes. Each operation says which key it takes; one that doesn't list this scheme takes none. The key alone counts: a session cookie sent with it is ignored. A map key only works on `POST /api/tile-tokens`.",
   },
   apiKeyQuery: {
     type: "apiKey",

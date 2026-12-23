@@ -14,7 +14,8 @@ import {
   type JobService,
   jobToJson,
 } from "../jobs/service.js";
-import { dropRowRules, type RowRuleDrop } from "../permissions/drop.js";
+import { refuseKey } from "../keys/use.js";
+import { dropRowRules, type RowRuleDrop, refuseDropByKey } from "../permissions/drop.js";
 import {
   lockForChange,
   type Management,
@@ -22,6 +23,7 @@ import {
   makePublicRequired,
   refuseRuleRemoval,
   rowRuleAdminOnly,
+  rowRuleNotByKey,
 } from "../permissions/manage.js";
 import {
   type ColumnAttribute,
@@ -401,7 +403,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 async function describeAgain(
   tx: DbOrTx,
-  { layer, isAdmin }: Management,
+  { layer, isAdmin, key }: Management,
   options: RefreshOptions,
 ): Promise<{ change: RefreshedColumns; values: Partial<typeof schema.layers.$inferInsert> }> {
   let described: {
@@ -465,6 +467,7 @@ async function describeAgain(
   const misfit = checkFit(layer, rules, attributes);
   // Before the answer that names the teams (D-169).
   if (misfit.permissions.length > 0 && !isAdmin) throw rowRuleAdminOnly();
+  if (misfit.permissions.length > 0 && key) throw rowRuleNotByKey();
   if (hasMisfit(misfit) && !options.allowDroppedColumns) {
     throw new ApiError(409, "columns_no_longer_fit", misfitMessage(misfit), {
       missing: misfit.missing,
@@ -676,6 +679,11 @@ export function createLayerRegistry(
     get,
 
     async update(id, changes, actor) {
+      // Refused as a whole, also when it would change nothing (D-172).
+      if (changes.visibility !== undefined) {
+        refuseKey(actor, "An API key can't make a layer public or private.");
+      }
+      refuseDropByKey(actor, changes);
       const { layer, purge } = await transact(db, async (tx) => {
         // Locked first, so a row rule added meanwhile is either seen here or
         // refused for the new mode or visibility (D-086), and everything below
@@ -812,15 +820,17 @@ export function createLayerRegistry(
         // layer's upload and its table.
         const management = await lockForChange(tx, actor, id);
         const { layer } = management;
-        if (actor && !management.isAdmin) {
-          if (layer.sourceType !== "upload") {
-            throw new RegistryError(
-              409,
-              "not_uploaded",
-              "This layer wasn't made from an upload: only an admin can delete it.",
-            );
-          }
-          await refuseRuleRemoval(tx, management);
+        const restricted = actor !== null && !management.isAdmin;
+        if (restricted && layer.sourceType !== "upload") {
+          throw new RegistryError(
+            409,
+            "not_uploaded",
+            "This layer wasn't made from an upload: only an admin can delete it.",
+          );
+        }
+        // Its row rules go with it: whoever may not remove one may not delete it.
+        await refuseRuleRemoval(tx, management);
+        if (restricted) {
           // The layer's lock keeps new uses out: a map's row for it needs a share of it.
           const [used] = await tx
             .select({ maps: sql<number>`count(*)::int` })
@@ -962,6 +972,7 @@ export function createLayerRegistry(
     },
 
     async publish(id, publishOptions, actor) {
+      refuseDropByKey(actor, publishOptions);
       const { job, created } = await transact(db, async (tx) => {
         // The lock also serialises publishes of the layer, so two at once record one job.
         const management = await lockForChange(tx, actor, id);

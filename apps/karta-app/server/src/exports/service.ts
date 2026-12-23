@@ -23,6 +23,7 @@ import { pgError } from "../db/errors.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { JobService, JobStatus } from "../jobs/service.js";
+import { signedSeconds } from "../keys/use.js";
 import { managesWholeUploadSql } from "../permissions/managed.js";
 import type { PermissionService } from "../permissions/service.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
@@ -111,7 +112,7 @@ export interface ExportEstimate {
   extraCrs: string[];
 }
 
-type User = Pick<CurrentUser, "id" | "isAdmin" | "teams">;
+type User = Pick<CurrentUser, "id" | "isAdmin" | "teams" | "key">;
 
 export interface ExportService {
   estimate(
@@ -627,7 +628,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       if (!access.ok) throw notAllowed();
       if (!stillAllowed(user, row.accessRule, access.rule)) throw rightsChanged();
       return deps.storage.presignGet(row.storageKey, {
-        expiresIn: deps.settings.signedUrlTtlSeconds,
+        expiresIn: signedSeconds(user, deps.settings.signedUrlTtlSeconds),
         filename: row.filename,
       });
     },
@@ -647,7 +648,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       // The file is the whole raster, so nothing less than the whole layer will do.
       if (!access.ok || access.rule !== null) throw notAllowed();
       return deps.storage.presignGet(build.storageKey, {
-        expiresIn: deps.settings.signedUrlTtlSeconds,
+        expiresIn: signedSeconds(user, deps.settings.signedUrlTtlSeconds),
         filename: `${layer.slug}.tif`,
       });
     },
@@ -691,7 +692,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         );
       }
       return deps.storage.presignGet(found.storageKey, {
-        expiresIn: deps.settings.signedUrlTtlSeconds,
+        expiresIn: signedSeconds(user, deps.settings.signedUrlTtlSeconds),
         filename: found.filename,
       });
     },

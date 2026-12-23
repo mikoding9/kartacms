@@ -63,6 +63,7 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     isAdmin: false,
     teamIds: [],
     unreadable: async () => [],
+    key: undefined,
   });
   const failure = (p: Promise<unknown>) =>
     p.then(

@@ -4,16 +4,21 @@
  * fails. Each call gets its own layer, map, upload and so on, so that a change
  * by one person is never seen by the next. What an answer below 400 says is
  * checked too: nothing in one to the outsider is of the things made for others.
+ * Then all of it again with a read key and a write key of each person (D-172):
+ * what a key gets follows from this table and the guard's, so a new route is
+ * covered by itself.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
+import type { KeyAccess } from "../keys/use.js";
 import { API_GROUP } from "../openapi/groups.js";
 import type { RouteDoc } from "../openapi/types.js";
 import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testing/api.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
+import { requirementFor } from "./requirements.js";
 
 /**
  * - `viewer`, `editor`: read the layer and see the map through the team Readers.
@@ -240,6 +245,19 @@ const STATUS: Record<string, number> = {
   upload_not_multipart: 409,
 };
 
+/** What an API key adds: the answers before the person's own. */
+const KEY_STATUS: Record<string, number> = { key_not_allowed: 403, key_read_only: 403 };
+
+const ACCESS = ["read", "write"] as const satisfies readonly KeyAccess[];
+
+/** What someone gets with a key, given what they get with a session. */
+function withKey(route: RouteDoc, access: KeyAccess, session: string): string {
+  const path = `/api${route.path.replace(/:([A-Za-z0-9_]+)/g, "x")}`;
+  const rule = requirementFor(route.method.toUpperCase(), path)?.key;
+  if (!rule) return "key_not_allowed";
+  return rule === "write" && access === "read" ? "key_read_only" : session;
+}
+
 /**
  * The lists a person who isn't an admin gets, with ways of asking, and what of
  * the things made for others an admin finds there: `all` is a query that asks
@@ -331,6 +349,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
   /** Owns the maps, exports and keys, and started the uploads: nobody who asks. */
   let owner: string;
   const people = {} as Record<Person, string>;
+  const secrets = {} as Record<KeyAccess, Record<Person, string>>;
 
   const sql = async (text: string, params?: unknown[]) =>
     (await testDb.query("superuser", text, params)).rows;
@@ -366,6 +385,16 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     people.admin = (await addPerson(testDb, "Ada", "admin")).id;
     db = createDb(testDb.urlFor("karta_app"), "10s");
     api = testApi(db);
+    for (const access of ACCESS) {
+      secrets[access] = {} as Record<Person, string>;
+      for (const person of PEOPLE) {
+        const { secret } = await api.apiKeys.createPersonalKey(
+          { name: access, access, expiresAt: new Date(Date.now() + 86_400_000) },
+          people[person],
+        );
+        secrets[access][person] = secret;
+      }
+    }
     const elsewhere = await addUploadLayer(testDb);
     await givePermission(testDb, others.id, elsewhere.id, ["read", "manage"]);
     await sql("update karta.teams set can_make_public = true where id = any($1)", [
@@ -695,7 +724,13 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     return { status: res.status, text: await res.text() };
   }
 
-  async function call(route: RouteDoc, person: Person | null, own = false): Promise<string> {
+  /** With `access`, through the person's key of that kind, and no session. */
+  async function call(
+    route: RouteDoc,
+    person: Person | null,
+    own = false,
+    access?: KeyAccess,
+  ): Promise<string> {
     const p = await params(route, person, own);
     if (route.operationId === "registerLayer") {
       p.table = `t_${randomUUID().slice(0, 8)}`;
@@ -704,8 +739,12 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
          grant select on city.${p.table} to karta_app`,
       );
     }
-    const headers = new Headers({ origin: TEST_APP_URL });
-    if (person) headers.set("x-test-user", people[person]);
+    const headers = new Headers();
+    if (person && access) headers.set("authorization", `Bearer ${secrets[access][person]}`);
+    else {
+      headers.set("origin", TEST_APP_URL);
+      if (person) headers.set("x-test-user", people[person]);
+    }
     if (route.operationId === "updateLayerItem" || route.operationId === "deleteLayerItem") {
       const res = await api.app.request(`/api/layers/${p.id}/items/${p.fid}`, {
         headers: { "x-test-user": people.admin },
@@ -743,7 +782,8 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
     }
     if (res.status < 400) return "2xx";
     const code = (JSON.parse(text) as { error: string }).error;
-    if (person) expect(res.status, `${route.operationId} ${person}: ${code}`).toBe(STATUS[code]);
+    const status = STATUS[code] ?? KEY_STATUS[code];
+    if (person) expect(res.status, `${route.operationId} ${person}: ${code}`).toBe(status);
     return person ? code : String(res.status);
   }
 
@@ -779,6 +819,43 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       expect(got.join(" ")).toBe(row);
     });
   }
+
+  describe.each(ACCESS)("with a %s key (D-172)", (access) => {
+    for (const route of API_GROUP.routes) {
+      it(`${route.method.toUpperCase()} ${route.path}`, async () => {
+        if (PUBLIC[route.operationId] !== undefined) {
+          const res = await api.app.request(`/api${route.path.replace(":token", "nope")}`, {
+            method: route.method.toUpperCase(),
+            headers: {
+              authorization: `Bearer ${secrets[access].admin}`,
+              "content-type": "application/json",
+            },
+            ...(route.method === "get"
+              ? {}
+              : { body: JSON.stringify(PUBLIC_BODIES[route.operationId] ?? {}) }),
+          });
+          const open = ["/health", "/openapi.json"].includes(route.path);
+          expect(res.status).toBe(open ? 200 : 403);
+          if (!open) expect(await res.json()).toMatchObject({ error: "key_not_allowed" });
+          return;
+        }
+        const got: string[] = [];
+        for (const person of PEOPLE) got.push(await call(route, person, false, access));
+        const session = EXPECTED[route.operationId]?.split(" ") ?? [];
+        expect(got).toEqual(session.map((s) => withKey(route, access, s)));
+      });
+    }
+
+    for (const [operationId, row] of Object.entries(OWN)) {
+      it(`${operationId}, of their own`, async () => {
+        const route = API_GROUP.routes.find((r) => r.operationId === operationId);
+        if (!route) throw new Error(`no route ${operationId}`);
+        const got: string[] = [];
+        for (const person of PEOPLE) got.push(await call(route, person, true, access));
+        expect(got).toEqual(row.split(" ").map((s) => withKey(route, access, s)));
+      });
+    }
+  });
 
   it("lets a publisher make their own map public only with the team's switch", async () => {
     await sql("update karta.teams set can_make_public = false where id = $1", [planners.id]);

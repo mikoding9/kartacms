@@ -185,6 +185,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - The panel shows each person what they can do: Add layer is only the upload for publishers, and a layer names the teams that manage it.
 - What every `/api` route needs is in one table, checked before the route runs and again when the layer is locked. A test calls every route as each kind of user.
 
+**Milestone 29: API keys that write** (D-172, D-173)
+- A personal key reads, or reads and writes, on `/api` with its user's rights: layers, styles, maps, features, uploads, exports and jobs. A write key must expire within a year.
+- No key, an admin's included, manages people, teams, permissions, map shares, visibility, keys, the account or settings, or opens data through another change.
+- The audit log names the key. `docs/automation.md` shows how to load and replace a layer's data with `curl`.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -232,7 +237,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - A tile token keeps the teams it was made with until it expires, about 5 minutes, so leaving a team reaches map tiles that late; the panel and `/api` follow at once. [D-166]
 - An export can be downloaded while its owner may still export the whole layer, or by every row rule it was made with; losing or changing one of them blocks it, even if the new rule happens to allow the same rows. [D-113, D-166]
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
-- API keys work on the tile path and the tile-token exchange only, not on the rest of `/api`; a personal key cannot request an export. [`server/routes/api.ts:96`]
+- A key's access level can't be changed; make a new key. Keys don't record when they were last used. [D-172]
 - Uploaded fonts cannot be used with a vector basemap, which brings its own glyphs. [D-028; roadmap "After version 1"]
 - Published files are served through the tile route; styles don't read the PMTiles file directly. [D-079]
 - Client SDKs are not part of version 1. [D-110]
@@ -272,7 +277,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Security hardening
 
 - No Content Security Policy on the app site; MapLibre needs workers and `blob:` URLs, which a policy must allow. [`deploy/caddy/Caddyfile:36`; `docs/architecture/05-deployment.md:45`; `SECURITY.md`]
-- Single sign-on (D-137, D-167): one provider; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends (disable them in Karta to end it at once). Users who also have a password can still use it.
+- Single sign-on (D-137, D-167): one provider; roles and teams from the provider are re-read only at sign-in; a team the map names must be made in Karta first, or it is skipped with a line in the log; signing out of Karta does not sign out of the provider; a user removed from the provider keeps an open Karta session until it ends, and their API keys (disable them in Karta to stop both at once). Users who also have a password can still use it.
 - Rate limits (D-121) cover sign-in, the auth endpoints and forgot password only, and they are per replica: with several replicas a client gets each limit at each one. Everything else relies on what sits in front of kartaCMS. Behind a proxy `KARTA_TRUST_PROXY` must be on, and it must be off when `karta-app` is exposed directly.
 - Email is sent inline without a retry: when the mail server is down, the admin copies the link, and a forgot-password request is lost (the user asks again). Only invite and reset emails exist. [D-120]
 - A tile token passed as `?token=` appears in access logs and caches; it lasts about 5 minutes, and `Authorization: Bearer` is better where the client allows it. [D-044]

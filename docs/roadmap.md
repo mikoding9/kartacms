@@ -312,9 +312,14 @@ Publishers upload data into a team and manage its layers, without being admins (
 5. Admin panel: uploads with a team, "Can manage" and "Can make public", and only the actions each person can do.
 6. The prod smoke, as a publisher, uploads a layer, makes it and a map of it public, and deletes them.
 
-## Milestone 29: API keys that write (next)
+## Milestone 29: API keys that write
 
-A personal key can be made to do more than read, so scripts can publish and edit what its owner may. It goes through the same checks as the panel.
+Scripts load and change data with a personal key instead of a password (D-172, D-173).
+
+1. An access level per personal key, read or read and write. A write key expires within a year.
+2. Keys go through the same table and checks as the panel. No key manages people, teams, permissions, sharing or what is public.
+3. The audit log names the key.
+4. [`automation.md`](automation.md), a worked example that the prod smoke runs.
 
 ## Then
 

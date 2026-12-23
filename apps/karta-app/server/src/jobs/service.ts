@@ -446,8 +446,11 @@ export function createJobService(
             startedAt: null,
             finishedAt: null,
             hatchetRunId: null,
-            // An admin's replace may have allowed what a publisher's never does (D-169).
-            ...(!isAdmin && current.type === "vector_ingest" && typeof layerId === "string"
+            // An admin's replace may have allowed what a publisher's (D-169) or a
+            // key's (D-172) never does.
+            ...((!isAdmin || (user !== "system" && user.key)) &&
+            current.type === "vector_ingest" &&
+            typeof layerId === "string"
               ? { payload: { ...(current.payload as object), keep_row_rules: true } }
               : {}),
           })

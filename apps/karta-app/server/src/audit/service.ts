@@ -15,6 +15,14 @@ export interface AuditEntry {
   route: string;
   status: number;
   details: Record<string, unknown> | null;
+  /** The API key it was made with (D-173). */
+  key?: AuditKey | undefined;
+}
+
+/** An API key as it was when it was used: kept after the key is gone (D-173). */
+export interface AuditKey {
+  name: string;
+  prefix: string;
 }
 
 /** An audit event as the API returns it. */
@@ -22,6 +30,8 @@ export interface AuditEventJson {
   id: string;
   at: string;
   actor: { id: string | null; label: string | null } | null;
+  /** Null when it was made with a session. */
+  key: AuditKey | null;
   action: string;
   entityType: string;
   entityId: string | null;
@@ -87,6 +97,7 @@ const toJson = (row: Row): AuditEventJson => ({
   id: row.id,
   at: row.at.toISOString(),
   actor: row.actorId || row.actorLabel ? { id: row.actorId, label: row.actorLabel } : null,
+  key: row.keyPrefix !== null ? { name: row.keyName ?? "", prefix: row.keyPrefix } : null,
   action: row.action,
   entityType: row.entityType,
   entityId: row.entityId,
@@ -112,6 +123,8 @@ export function createAuditService(db: Db): AuditService {
         route: entry.route,
         status: entry.status,
         details: entry.details,
+        keyName: entry.key?.name ?? null,
+        keyPrefix: entry.key?.prefix ?? null,
       });
     },
 

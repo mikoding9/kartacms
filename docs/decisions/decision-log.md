@@ -502,6 +502,9 @@ Reason: the map has to travel with the request for permission to follow it, and 
 
 <a id="d-072"></a>
 **D-072. API keys live in kartaCMS's own table, as map keys and personal keys. Supersedes the "better-auth's API-key plugin if it fits" note in `06-data-model.md`.**
+
+*Partly superseded by [D-172](#d-172): personal keys also work on `/api`, to read or to read and write.*
+
 - A **map key** reads one map's layers, through the map or directly. A **personal key** reads what its owner's role can read, for QGIS and scripts; until role permissions arrive, only admins make them, for themselves.
 - Keys are read-only. On `/api` a key is accepted only by the tile-token exchange.
 - A key looks like `karta_<prefix>_<secret>`. Only the SHA-256 of the whole key is stored, with the prefix for lists and logs. The secret is shown once.
@@ -1064,6 +1067,9 @@ Reason: a catalogue nobody can find through a search engine does half its job, a
 
 <a id="d-125"></a>
 **D-125. Users with the `write` permission edit the features of upload layers: attributes, geometry, add and delete. Partly supersedes [D-051](#d-051) and [D-087](#d-087); completes [D-083](#d-083).**
+
+*Partly superseded by [D-172](#d-172): a personal key with write access edits features too.*
+
 - **Which layers:** vector layers whose table Karta owns in the data schema (from an upload, [D-048](#d-048)) and that have a feature id. Live, cached and published layers alike. Registered PostGIS tables stay read-only: writing to a user's table would need the database owner's grant (rule 1), and that is a later milestone. Refused with `409 replace_active` while a replace of the layer is queued or running, since the replace would discard the edit.
 - **Who:** admins always. A role gets `write` per layer, beside `read` and `export`; like export ([D-099](#d-099)), it needs `read` and uses the read permission's row rule. A role can then change only rows its rule lets it read, and an insert or update whose new values leave the rule is refused with `403 out_of_scope`, checked in the same transaction (like `WITH CHECK`). The seeded Viewer role has no write. An API key never writes.
 - **API:** `GET`, `PATCH` and `DELETE /api/layers/:id/items/:fid` and `POST /api/layers/:id/items`, on the item API ([D-090](#d-090)). Geometry is GeoJSON in WGS84; the server transforms it to the column's SRID, makes it multi when the column is, and refuses a wrong geometry family, a wrong dimension or an invalid geometry (`400 invalid_geometry` with PostGIS's reason). Values are checked against the column types by PostgreSQL itself (`400 invalid_value`, naming the attribute). The feature id column is never written; a new row gets it from the table's default. One statement per change, identifiers quoted, values bound. OGC API Features stays read-only (no OGC Transactions).
@@ -1310,6 +1316,9 @@ Reason: most operators already have managed PostgreSQL and S3, and some want Hat
 
 <a id="d-145"></a>
 **D-145. The admin panel gains a command palette, page headers with breadcrumbs, a dashboard home with a guided tour, bulk actions in tables, an audit log and live job notifications.**
+
+*Refined by [D-173](#d-173): an audit entry also names the API key.*
+
 - **Command palette**: Ctrl+K or ⌘K (also `/` outside a field) opens it anywhere in the shell. It lists the pages the user may open, actions (new layer, upload, invite, theme, the tour, sign out) and live results: layers and jobs through the D-143 `q`, maps and users matched in the browser. The last 5 picks are kept per browser. Base UI Dialog and Autocomplete.
 - **Page header**: `PageHeader` takes breadcrumbs (on nested pages only; a sidebar section is not a page), status badges beside the title, and a "⋯ More actions" menu, where destructive page actions go (Delete layer).
 - **Dashboard** at `/`; the maps list moves to `/maps`. Stat tiles from `GET /api/stats` (admin-only figures are null for others), cards for failed and running jobs, recent uploads, recently edited layers and maps, and a getting-started checklist for admins (upload, layer, style, map, share), ticked from real data and dismissible per user.
@@ -1595,3 +1604,22 @@ Reason: publishing to the world is a bigger step than publishing to colleagues, 
 - A test walks every route of the OpenAPI document as each kind of user against a written table of expected answers. A route without a row fails the test.
 
 Reason: with four roles, lists of exceptions kept beside the routes would soon disagree with them.
+
+<a id="d-172"></a>
+**D-172. A personal API key works on `/api`, to read, or to read and write, within its user's rights. Partly supersedes [D-072](#d-072) and [D-125](#d-125).**
+- **An access level, chosen when the key is made and fixed after.** `read`, the default and what every earlier key is, reads tiles and features as before, and layers, maps, features, styles, uploads, exports and jobs on `/api`. `write` also changes them. A write key must expire, at most one year after it is made.
+- **Never with a key, an admin's included:** people, teams, permissions, map shares, making things public or private, API keys, the account and passwords, settings and the audit log. A key that leaks then can't make access that outlives it, or open data to others. The same holds where another change would do it on the side: with a key, a save can't put a layer on a public map that the map doesn't already open, unless the layer is public; can't confirm a share's new layers (`grantLayers`); and no change can drop a row rule or grant whole-layer read.
+- **Only `Authorization: Bearer`.** `?api_key=` is refused on `/api`, because addresses end up in logs. A request with a key uses the key alone, whatever cookies it carries. Map keys still work on `/api` only for the token exchange.
+- **One guard:** the table of [D-171](#d-171) also says, for each route, whether a key may use it: `read`, `write` or not at all. A route that doesn't say is closed to keys.
+- **Looked up in the database for each request**, so revoking the key, disabling its user, or changing their role or teams counts at once. This is on `/api` only; the tile path is unchanged ([D-044](#d-044)).
+- **A password set through an invite or reset link revokes the person's write keys**, as it ends their sessions: whoever had the account may have made one. Read keys stay. Someone removed only at the identity provider keeps their keys: disable them in Karta too.
+- **A refresh or a replace with a write key may add columns**, which everyone who reads the layer then sees, as when a person does it.
+- **Failed keys** have a limit of their own per address, the same size as the one on sign-in ([D-121](#d-121)), so a script with a bad key can't use up anyone's password attempts.
+
+Reason: loading data on a schedule is the most common thing people automate, and it should not need a person's password.
+
+<a id="d-173"></a>
+**D-173. The audit log names the key a change was made with. Refines [D-145](#d-145).**
+- An entry holds the key's name and prefix as they were, beside the person, and keeps them when the key is deleted.
+
+Reason: "who" is not enough when a person and three scripts share one account.

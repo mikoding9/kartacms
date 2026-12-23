@@ -3,8 +3,6 @@ import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
-import { KEY_MARKER } from "../keys/key.js";
-import type { ApiKeyService } from "../keys/service.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { IssueOptions, TileTokenClaims, TileTokenService } from "../tiles/types.js";
@@ -58,61 +56,39 @@ async function issueResponse(
   return c.json({ token: issued.token, expiresAt: issued.expiresAt.toISOString(), expiresIn });
 }
 
-/** The API key in `Authorization: Bearer karta_…`, if that is what the header holds. */
-export function bearerKey(request: Request): string | undefined {
-  const authorization = request.headers.get("authorization");
-  const match = authorization ? /^bearer +(\S+) *$/i.exec(authorization.trim()) : null;
-  const value = match?.[1];
-  return value?.startsWith(KEY_MARKER) ? value : undefined;
-}
+const asTeamWithKey = {
+  error: "invalid_body",
+  message: "asTeam is for an admin's session, not an API key.",
+} as const;
 
 /**
- * The key side of `POST /api/tile-tokens` (D-044 item 4, D-072), registered
- * before the session guard: with `Authorization: Bearer karta_…` the key
- * decides, even if a session cookie came too; without one the request goes
- * on to the session exchange. A map key gets a map token; a personal key the
- * claims of its user. A token never outlives its key.
+ * `POST /api/tile-tokens` with a map key (D-044 item 4, D-072), which has no
+ * user, so it comes before the session guard and after `keyGate`, which has
+ * checked the key. Anything else goes on to the exchange below. A token never
+ * outlives its key.
  */
-export function keyTileTokens(
-  tokens: TileTokenService,
-  keys: Pick<ApiKeyService, "resolve">,
-  now: () => Date = () => new Date(),
-) {
-  return createMiddleware(async (c, next) => {
-    const presented = bearerKey(c.req.raw);
-    if (presented === undefined) return next();
-    const refuse = () => {
-      c.header("WWW-Authenticate", `Bearer error="invalid_token"`);
-      return c.json({ error: "invalid_key", message: "The API key is not valid." }, 401);
-    };
-    const key = await keys.resolve(presented);
-    if (!key) return refuse();
+export function mapKeyTileTokens(tokens: TileTokenService, now: () => Date = () => new Date()) {
+  return createMiddleware<AuthEnv>(async (c, next) => {
+    const key = c.var.mapKey;
+    if (!key?.mapId) return next();
     const body = await parseBody(c);
     if (!body.ok) return body.response;
-    if (body.asTeam !== undefined) {
-      return c.json(
-        { error: "invalid_body", message: "asTeam is for an admin's session, not an API key." },
-        400,
-      );
-    }
-    const limit = body.layers === undefined ? {} : { layers: body.layers };
-    let claims: TileTokenClaims;
-    if (key.kind === "map" && key.mapId) {
-      claims = { sub: `key:${key.id}`, teams: [], admin: false, map: key.mapId, ...limit };
-    } else if (key.kind === "personal" && key.user?.active) {
-      claims = { sub: key.user.id, teams: key.user.teamIds, admin: key.user.isAdmin, ...limit };
-    } else {
-      // A personal key whose user is gone or disabled reads nothing.
-      return refuse();
-    }
+    if (body.asTeam !== undefined) return c.json(asTeamWithKey, 400);
+    const claims: TileTokenClaims = {
+      sub: `key:${key.id}`,
+      teams: [],
+      admin: false,
+      map: key.mapId,
+      ...(body.layers === undefined ? {} : { layers: body.layers }),
+    };
     return issueResponse(c, tokens, claims, now(), { notAfter: key.expiresAt });
   });
 }
 
 /**
- * The session side of the tile-token exchange (D-044), under /api after the
- * session guard: a session becomes a short-lived tile token, so sessions never
- * reach the tile path. This is where the database lookup happens (the session guard).
+ * The tile-token exchange (D-044) for a session or a personal key, under /api
+ * after the guard: it becomes a short-lived tile token, so sessions never
+ * reach the tile path. This is where the database lookup happens (the guard).
  */
 export function tileTokenRoutes(
   tokens: TileTokenService,
@@ -125,7 +101,9 @@ export function tileTokenRoutes(
     const body = await parseBody(c);
     if (!body.ok) return body.response;
     const user = c.var.user;
+    const key = c.var.key;
     if (body.asTeam !== undefined) {
+      if (key) return c.json(asTeamWithKey, 400);
       // "View as <team>" (D-084): the team's read of one layer, rules included.
       if (!user.isAdmin) {
         return c.json(
@@ -156,7 +134,7 @@ export function tileTokenRoutes(
       admin: user.isAdmin,
     };
     if (body.layers !== undefined) claims.layers = body.layers;
-    return issueResponse(c, tokens, claims, now());
+    return issueResponse(c, tokens, claims, now(), key ? { notAfter: key.expiresAt } : undefined);
   });
 
   return routes;
@@ -183,7 +161,6 @@ export const tileTokenDocs: RouteDoc[] = [
       "The body may be empty. The answer is never cached.",
     ].join("\n"),
     bodyOptional: true,
-    alsoAccepts: ["apiKeyBearer"],
     auth: "user",
     body: ExchangeBody,
     bodyExamples: {
@@ -217,8 +194,8 @@ export const tileTokenDocs: RouteDoc[] = [
       },
       {
         status: 401,
-        code: "invalid_key",
-        when: "The API key is unknown, revoked or expired, or its user is gone or disabled. Comes with `WWW-Authenticate`.",
+        code: "invalid_api_key",
+        when: "Comes with `WWW-Authenticate`.",
       },
       {
         status: 403,

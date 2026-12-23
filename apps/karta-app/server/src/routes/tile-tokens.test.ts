@@ -114,43 +114,56 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
   const disabledKey = generateKey();
   const editorKey = generateKey();
   const user = (over: Partial<NonNullable<ResolvedApiKey["user"]>> = {}) => ({
-    id: "admin-1",
-    role: "admin" as const,
-    isAdmin: true,
-    teamIds: [],
+    ...ADMIN,
     active: true,
     ...over,
   });
+  const made = { name: "Key", prefix: "abcdefghij", access: "read" as const };
   const resolved = new Map<string, ResolvedApiKey>([
-    [mapKey.key, { id: "k-map", kind: "map", mapId: "map-1", expiresAt: null, user: user() }],
-    [personalKey.key, { id: "k-me", kind: "personal", mapId: null, expiresAt: null, user: user() }],
+    [
+      mapKey.key,
+      { id: "k-map", ...made, kind: "map", mapId: "map-1", expiresAt: null, user: user() },
+    ],
+    [
+      personalKey.key,
+      { id: "k-me", ...made, kind: "personal", mapId: null, expiresAt: null, user: user() },
+    ],
     [
       shortKey.key,
       {
         id: "k-short",
+        ...made,
         kind: "map",
         mapId: "map-1",
         expiresAt: new Date(T0.getTime() + 60_000),
         user: null,
       },
     ],
-    [orphanKey.key, { id: "k-o", kind: "personal", mapId: null, expiresAt: null, user: null }],
+    [
+      orphanKey.key,
+      { id: "k-o", ...made, kind: "personal", mapId: null, expiresAt: null, user: null },
+    ],
     [
       disabledKey.key,
-      { id: "k-d", kind: "personal", mapId: null, expiresAt: null, user: user({ active: false }) },
+      {
+        id: "k-d",
+        ...made,
+        kind: "personal",
+        mapId: null,
+        expiresAt: null,
+        user: user({ active: false }),
+      },
     ],
     [
       editorKey.key,
       {
         id: "k-e",
+        ...made,
         kind: "personal",
         mapId: null,
         expiresAt: null,
         user: {
-          id: "user-1",
-          role: "editor",
-          isAdmin: false,
-          teamIds: ["team-a", "team-b"],
+          ...editor,
           active: true,
         },
       },
@@ -246,7 +259,7 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
     expect((await claimsOf(res))?.expiresAt.toISOString()).toBe("2026-12-21T12:01:00.000Z");
   });
 
-  it("refuses a bad, unknown, orphaned or disabled user's key with 401 invalid_key", async () => {
+  it("refuses a bad, unknown, orphaned or disabled user's key with 401 invalid_api_key", async () => {
     for (const value of [
       "karta_nope",
       generateKey().key,
@@ -258,7 +271,7 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
       expect(res.status).toBe(401);
       expect(res.headers.get("www-authenticate")).toBe('Bearer error="invalid_token"');
       const body = (await res.json()) as { error: string; message: string };
-      expect(body.error).toBe("invalid_key");
+      expect(body.error).toBe("invalid_api_key");
       expect(body.message).not.toContain(value);
     }
   });
@@ -290,10 +303,21 @@ describe("POST /api/tile-tokens with an API key (D-072)", () => {
     expect(res.status).toBe(400);
   });
 
-  it("accepts keys only on the exchange: other /api routes still need a session", async () => {
-    const res = await app.request("/api/maps", {
-      headers: { Authorization: `Bearer ${personalKey.key}` },
-    });
-    expect(res.status).toBe(401);
+  it("accepts a map key only on the exchange, whatever cookie comes with it", async () => {
+    for (const [path, method] of [
+      ["/api/maps", "GET"],
+      ["/api/me", "GET"],
+      ["/api/tile-tokens", "GET"],
+      ["/api/auth/get-session", "GET"],
+    ] as const) {
+      sessionsResolved = 0;
+      const res = await app.request(path, {
+        method,
+        headers: { Authorization: `Bearer ${mapKey.key}`, cookie: "session=admin" },
+      });
+      expect(res.status, path).toBe(403);
+      expect(await res.json()).toMatchObject({ error: "key_not_allowed" });
+      expect(sessionsResolved).toBe(0);
+    }
   });
 });

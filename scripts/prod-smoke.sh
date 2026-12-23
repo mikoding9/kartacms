@@ -55,6 +55,8 @@
 #                         that in a second team they read what either team allows,
 #                         that switching to cached is refused until the rules are
 #                         dropped, and that a disabled user is signed out (M8).
+#                         The user then runs the commands of docs/automation.md with
+#                         an API key (M29); needs jq.
 #   SMOKE_REMOTE_HOST     The host name or address under which kartaCMS reaches this
 #                         machine (127.0.0.1 for the dev servers, host.docker.internal
 #                         for the prod image). When set, a stub tile server is started
@@ -2146,6 +2148,105 @@ publisher_check() {
   fi
 }
 
+# automation_check TEAM_NAME SUFFIX: the commands of docs/automation.md, as they are on
+# the page (M29): the user of KARTA_EMAIL and KARTA_PASSWORD, a publisher in the team,
+# makes a write key, uploads a file with it and replaces the layer's data. Then what
+# the key can't do, the audit log, and that a revoked key is refused.
+automation_check() {
+  local team="$1" suffix="$2" code own key_id refused
+  local script="$tmp/automation.sh" key_file="$tmp/automation-key"
+  if ! command -v jq >/dev/null; then
+    fail "automation: jq is needed to run the commands of docs/automation.md"
+    return
+  fi
+  if ! python3 -I "$(dirname "${BASH_SOURCE[0]}")/smoke/automation-example.py" >"$script"; then
+    fail "automation: no commands in docs/automation.md"
+    return
+  fi
+  # For the checks below; the key is never printed.
+  : >"$key_file"
+  chmod 600 "$key_file"
+  # shellcheck disable=SC2016 # expanded by the script
+  printf '%s\n' 'printf "header = \"Authorization: Bearer %s\"\n" "$KARTA_KEY" >"$KEY_FILE"' \
+    'printf "%s" "$layer" >"$LAYER_FILE"' >>"$script"
+  python3 -I - "$tmp/automation-1.geojson" "$tmp/automation-2.geojson" <<'PY'
+import json, sys
+for path, count, extra in ((sys.argv[1], 2, {}), (sys.argv[2], 3, {"checked": "yes"})):
+    features = [{"type": "Feature", "properties": {"n": i, **extra},
+                 "geometry": {"type": "Point", "coordinates": [106.8 + i * 0.01, -6.2]}}
+                for i in range(count)]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"type": "FeatureCollection", "features": features}, f)
+PY
+  : >"$tmp/automation-layer"
+  code=0
+  # With a time limit, since the page's wait has none, and in a process group of
+  # their own, so that nothing they started outlives it.
+  KARTA_URL="$app" KARTA_TEAM="$team" KEY_FILE="$key_file" LAYER_FILE="$tmp/automation-layer" \
+    KARTA_FILE="$tmp/automation-1.geojson" KARTA_NEW_FILE="$tmp/automation-2.geojson" \
+    python3 -I -c 'import os, signal, subprocess, sys
+run = subprocess.Popen(["bash", sys.argv[1]], start_new_session=True)
+try:
+    code = run.wait(int(sys.argv[2]))
+except subprocess.TimeoutExpired:
+    code = "timed out"
+finally:
+    try:
+        os.killpg(run.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # all of them have ended
+sys.exit(code)' "$script" "$((job_timeout * 2))" \
+    >"$tmp/automation-out" 2>"$tmp/automation-err" || code=$?
+  own="$(cat "$tmp/automation-layer")"
+  [[ -n "$own" ]] || own="$(sed -n 's/^layer: //p' "$tmp/automation-out")"
+  [[ -n "$own" ]] && upload_layers+=("$own")
+  if [[ "$code" == 0 && -n "$own" ]]; then
+    ok "automation: the commands of docs/automation.md ran: key, upload, job, replace"
+  else
+    fail "automation: the commands of docs/automation.md (exit $code, $(head -c 300 "$tmp/automation-err" | tr '\n' ' '))"
+    return
+  fi
+
+  code="$(req GET "$app/api/layers/$own/items/count" -K "$key_file")"
+  if [[ "$code" == 200 && "$(json 'd["count"]' || true)" == 3 ]]; then
+    ok "automation: the layer has the new file's 3 features, read with the key"
+  else
+    fail "automation: the replaced layer ($(why "$code"))"
+  fi
+  code="$(req PATCH "$app/api/layers/$own" -K "$key_file" -H 'Content-Type: application/json' \
+    -d '{"title":"Smoke key","visibility":"public"}')"
+  refused="$(json 'd["error"]' || true)"
+  if [[ "$code" == 403 && "$refused" == key_not_allowed ]]; then
+    ok "automation: the key can't make the layer public (403)"
+  else
+    fail "automation: make the layer public with the key ($(why "$code"), expected 403 key_not_allowed)"
+  fi
+  code="$(req GET "$app/api/audit?entity_type=upload&limit=50" -b "$jar")"
+  if [[ "$code" == 200 && "$(json 'any((e["key"] or {}).get("name") == "Nightly load" for e in d["events"])' || true)" == true ]]; then
+    ok "automation: the audit log names the key"
+  else
+    fail "automation: the audit log (HTTP $code) has no entry made with the key"
+  fi
+
+  code="$(req GET "$app/api/api-keys?kind=personal&status=active" -b "$jar")"
+  key_id="$(json 'next(k["id"] for k in d["keys"] if k["user"] and k["user"]["name"] == "Smoke User" and k["name"] == "Nightly load")' || true)"
+  code="$(req POST "$app/api/api-keys/${key_id:-none}/revoke" -b "$jar" -H "Origin: $app")"
+  refused="$(req GET "$app/api/me" -K "$key_file")"
+  if [[ "$code" == 200 && "$refused" == 401 ]]; then
+    ok "automation: the revoked key is refused at once (401)"
+  else
+    fail "automation: revoke the key (HTTP $code), /api/me with it afterwards HTTP $refused"
+  fi
+  rm -f "$key_file"
+
+  code="$(req DELETE "$app/api/layers/$own" -b "$jar" -H "Origin: $app")"
+  if [[ "$code" == 204 ]]; then
+    upload_layers=("${upload_layers[@]/$own/}")
+  else
+    fail "automation: delete the layer ($(why "$code"))"
+  fi
+}
+
 # roles_check LAYER_ID SLUG: users, teams, permissions and row rules (M8, M28a). The
 # uploaded features carry n = 0..199; the row rule n < 10 keeps 10 of them.
 # --- Exports (M11) ----------------------------------------------------------------------
@@ -2316,7 +2417,6 @@ roles_check() {
   code="$(req POST "$app/api/auth/sign-in/email" -c "$ujar" -b "$ujar" -H "Origin: $app" \
     -H 'Content-Type: application/json' --data-binary @- \
     <<<"{\"email\":\"smoke-$suffix@example.test\",\"password\":\"$password\"}")"
-  unset password
   if [[ "$code" == 200 ]]; then
     ok "users: the invited user signs in"
   else
@@ -2545,6 +2645,9 @@ roles_check() {
 
   # The team reads the whole layer now, and doesn't manage it.
   publisher_check "$ujar" "$user_id" "$team_id" "$layer" "$suffix"
+  KARTA_EMAIL="smoke-$suffix@example.test" KARTA_PASSWORD="$password" automation_check \
+    "smoke-team-$suffix" "$suffix"
+  unset password
 
   code="$(req PATCH "$app/api/users/$user_id" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"status":"disabled"}')"

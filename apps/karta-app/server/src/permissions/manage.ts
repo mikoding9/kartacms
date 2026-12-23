@@ -11,10 +11,11 @@ import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../ca
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx } from "../jobs/service.js";
+import { keyNotAllowed, type RequestKey } from "../keys/use.js";
 import { teamsAccess } from "../tiles/access.js";
 
-/** Who changes a layer. Only the id is trusted: the rest is read again. */
-export type Manager = Pick<CurrentUser, "id">;
+/** Who changes a layer, and with which key. Only these are trusted: the rest is read again. */
+export type Manager = Pick<CurrentUser, "id" | "key">;
 
 /** A team through which someone manages a layer. */
 export interface ManagingTeam {
@@ -30,6 +31,8 @@ export interface Management {
   isAdmin: boolean;
   /** The person's own teams that manage the layer, by name; empty for an admin. */
   teams: ManagingTeam[];
+  /** The API key they act through (D-172), which narrows what `isAdmin` allows. */
+  key?: RequestKey | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,6 +48,12 @@ export const rowRuleAdminOnly = () =>
     403,
     "row_rule_admin_only",
     "A team has a row rule on this layer, and this would remove it. Only an admin can do that.",
+  );
+
+/** Said to an admin's key, for whom a session would do (D-172). */
+export const rowRuleNotByKey = () =>
+  keyNotAllowed(
+    "A team has a row rule on this layer, and this would remove it. That can't be done with an API key: sign in instead.",
   );
 
 export const makePublicRequired = () =>
@@ -121,7 +130,8 @@ export async function assertManages(
   if (!layer) throw layerNotFound(layerId);
   const person = await lockedPerson(tx, user.id);
   if (!person) throw layerNotFound(layerId);
-  if (can(person, "administer")) return { layer, isAdmin: true, teams: [] };
+  const { key } = user;
+  if (can(person, "administer")) return { layer, isAdmin: true, teams: [], key };
 
   const mine = await tx
     .select({
@@ -152,7 +162,7 @@ export async function assertManages(
     throw reads ? manageRequired() : layerNotFound(layerId);
   }
   const teams = mine.filter((t) => managing.has(t.id)).sort((a, b) => a.name.localeCompare(b.name));
-  return { layer, isAdmin: false, teams };
+  return { layer, isAdmin: false, teams, key };
 }
 
 /**
@@ -200,20 +210,20 @@ async function layerPermissions(
 }
 
 /**
- * Refuses a change by someone who isn't an admin when any team has a row rule
- * on the layer (rule 12, D-169). For changes that would remove or bypass one,
+ * Refuses a change by someone who isn't an admin, or by any API key (D-172),
+ * when a team has a row rule on the layer (rule 12, D-169). For changes that would remove or bypass one,
  * whatever the request says; the answer names no team. Call it after
  * `assertManages`, whose lock keeps new rules out.
  */
 export async function refuseRuleRemoval(
   tx: DbOrTx,
-  { layer, isAdmin }: Pick<Management, "layer" | "isAdmin">,
+  { layer, isAdmin, key }: Pick<Management, "layer" | "isAdmin" | "key">,
 ): Promise<void> {
-  if (isAdmin) return;
+  if (isAdmin && !key) return;
   const [rule] = await tx
     .select({ found: sql`1` })
     .from(schema.permissions)
     .where(and(eq(schema.permissions.layerId, layer.id), isNotNull(schema.permissions.rowFilter)))
     .limit(1);
-  if (rule) throw rowRuleAdminOnly();
+  if (rule) throw isAdmin ? rowRuleNotByKey() : rowRuleAdminOnly();
 }

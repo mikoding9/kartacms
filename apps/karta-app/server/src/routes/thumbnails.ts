@@ -8,7 +8,7 @@ import {
   type ThumbnailService,
 } from "../catalogue/thumbnails.js";
 import { ApiError, apiErrorResponse, errorJson } from "../errors.js";
-import type { UnreadableLayers } from "../maps/readable.js";
+import { mapActor, type UnreadableLayers } from "../maps/readable.js";
 import type { MapActor } from "../maps/service.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 
@@ -36,12 +36,7 @@ export function thumbnailRoutes(
     return thumbnails;
   };
   /** As the map routes: an admin, or someone under the owner rules (D-085). */
-  const actorOf = (user: CurrentUser): MapActor => ({
-    id: user.id,
-    isAdmin: user.isAdmin,
-    teamIds: user.teams.map((t) => t.id),
-    unreadable: (ids) => unreadable(user, ids),
-  });
+  const actorOf = (user: CurrentUser): MapActor => mapActor(user, unreadable);
 
   routes.put("/layers/:id/thumbnail", limit, async (c) => {
     const bytes = new Uint8Array(await c.req.arrayBuffer());
