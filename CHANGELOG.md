@@ -39,6 +39,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **New brand** (D-139): a tiled lowercase k in earth colours replaces the blue and orange K. Moss is the primary colour, headings are in Plus Jakarta Sans, links in running text are underlined, and the dark theme has a warm palette. Map drawing tools stay blue and the feature highlight orange.
 
+### Fixed
+
+- Typing on the sign-in, invitation and reset pages no longer redraws the painting beside the form at every key.
+- The production smoke test expects recolourable sprites (D-149), whose icons carry a margin, at twice the 1x size in `sprite@2x.json`.
+
 ## [0.2.0] - 2026-12-22
 
 The second batch: what people missed in daily use after 0.1.0. Replace a layer's data, CSV and KML uploads, email, a public catalogue, feature editing, backup and restore, column refresh, maps shared with roles, viewer search and measure, and single sign-on. The API only gains endpoints and fields. A 0.1.0 database can't be upgraded (see Changed).

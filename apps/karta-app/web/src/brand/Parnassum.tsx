@@ -9,7 +9,7 @@
  * Motion: the dabs fade in outwards from the light, then the outline draws
  * itself, then only the light moves. None of it with prefers-reduced-motion.
  */
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, memo, type ReactNode } from "react";
 
 /** Brand hues, light to dark: Wheat, Ochre, Sage, Clay, Moss, Soil. */
 const HUES = ["#E8C98A", "#D9A441", "#7C8A4E", "#8C4A26", "#3F4A2A", "#4A2E1F"];
@@ -101,7 +101,11 @@ export function paint(seed: number, format: ParnassumFormat = "tall") {
   return { width: W, height: H, dabs, light, peak };
 }
 
-export function Parnassum({
+/**
+ * Memoised: its props are plain values, and the page around it re-renders on
+ * every keystroke in the sign-in form, which would otherwise paint it again.
+ */
+export const Parnassum = memo(function Parnassum({
   seed = todaysSeed(),
   format = "tall",
   testId,
@@ -156,4 +160,4 @@ export function Parnassum({
       />
     </svg>
   );
-}
+});

@@ -19,5 +19,8 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
     setupFiles: ["./src/test/setup.ts"],
+    // CI runs these beside the server's tests on a few shared cores, where a test
+    // that types into a form and renders the page can pass 5 s without being wrong.
+    testTimeout: 15_000,
   },
 });

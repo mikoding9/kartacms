@@ -1671,18 +1671,23 @@ assets_check() {
     fail "sprites: the set has no spriteUrl after its build"
     return
   fi
+  # A new set is recolourable by default (D-149): its icons are signed distance
+  # fields, with a margin around each, so the 1x width is not the SVG's 16.
+  local width1x
   code="$(req GET "$url.json")"
-  if [[ "$code" == 200 && "$(json '"pin" in d and d["pin"]["pixelRatio"] == 1' || true)" == true \
+  if [[ "$code" == 200 && "$(json '"pin" in d and d["pin"]["pixelRatio"] == 1 and d["pin"].get("sdf") is True' || true)" == true \
     && "$(header cache-control)" == *immutable* ]]; then
-    ok "sprites: sprite.json lists the icon, cached as immutable"
+    ok "sprites: sprite.json lists the icon as recolourable, cached as immutable"
+    width1x="$(json 'd["pin"]["width"]' || true)"
   else
     fail "sprites: sprite.json (HTTP $code, Cache-Control $(header cache-control))"
   fi
   code="$(req GET "$url@2x.json")"
-  if [[ "$code" == 200 && "$(json 'd["pin"]["pixelRatio"] == 2 and d["pin"]["width"] == 32' || true)" == true ]]; then
+  if [[ "$code" == 200 && -n "${width1x:-}" \
+    && "$(json 'd["pin"]["pixelRatio"] == 2 and d["pin"].get("sdf") is True and d["pin"]["width"] == 2 * int(a[0])' "$width1x" || true)" == true ]]; then
     ok "sprites: sprite@2x.json has the icon at twice the size"
   else
-    fail "sprites: sprite@2x.json (HTTP $code)"
+    fail "sprites: sprite@2x.json (HTTP $code, $(json 'd.get("pin")' || echo 'no pin'), 1x width ${width1x:-unknown})"
   fi
   code="$(req GET "$url@2x.png")"
   if [[ "$code" == 200 && "$(header content-type)" == image/png* ]]; then

@@ -194,7 +194,9 @@ describe("DataTab", () => {
     await addFilter("name");
     // The new chip's control takes the focus.
     expect(screen.getByLabelText("Filter name")).toHaveFocus();
-    await userEvent.keyboard("Pla");
+    // All three keys in one go, so no settle timer can fire between them, however
+    // slow the machine: the count below is about the debounce, not the typing speed.
+    await userEvent.setup({ delay: null }).keyboard("Pla");
     await addFilter("open");
     await chooseOption(screen.getByLabelText("Filter open"), "false");
     await waitFor(() => {
@@ -202,8 +204,10 @@ describe("DataTab", () => {
       expect(last.get("contains.name")).toBe("Pla");
       expect(last.get("eq.open")).toBe("false");
     });
-    // One request for the settled filters, not one per key.
-    expect(itemCalls().filter((call) => params(call).has("contains.name"))).toHaveLength(1);
+    // Requests wait for the typing to settle: none for "P" or "Pl". (The two filters
+    // may still settle apart on a slow machine, so this counts values, not requests.)
+    const names = itemCalls().flatMap((call) => params(call).getAll("contains.name"));
+    expect(new Set(names)).toEqual(new Set(["Pla"]));
     const chips = screen.getByRole("list", { name: "Filters" });
     expect(within(chips).getAllByRole("listitem")).toHaveLength(2);
     // The estimate is for the whole table, so it is hidden while filtering.
