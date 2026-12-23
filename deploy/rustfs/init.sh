@@ -1,5 +1,6 @@
 #!/bin/sh
-# One-shot, run by the rustfs-init service with the AWS CLI image.
+# One-shot, run with the AWS CLI image by the rustfs-init service, and by
+# scripts/storage-setup.sh against any S3 endpoint.
 # Creates the bucket if it is missing and sets its CORS rules. This is
 # deployment-side setup: kartaCMS itself never manages bucket settings (rule 5).
 set -eu
@@ -10,7 +11,9 @@ s3() { aws --endpoint-url "$S3_ENDPOINT" s3api "$@"; }
 if s3 head-bucket --bucket "$KARTA_STORAGE_BUCKET" 2>/dev/null; then
   echo "Bucket $KARTA_STORAGE_BUCKET exists."
 else
-  s3 create-bucket --bucket "$KARTA_STORAGE_BUCKET"
+  # scripts/storage-setup.sh names the region for AWS outside us-east-1.
+  s3 create-bucket --bucket "$KARTA_STORAGE_BUCKET" \
+    ${S3_LOCATION_CONSTRAINT:+--create-bucket-configuration "LocationConstraint=$S3_LOCATION_CONSTRAINT"}
   echo "Created bucket $KARTA_STORAGE_BUCKET."
 fi
 

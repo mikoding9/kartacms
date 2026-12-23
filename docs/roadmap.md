@@ -4,7 +4,7 @@
 
 Prove introspection, the tile path, auth and the development setup before adding breadth.
 
-1. Monorepo scaffold, CI, and the Compose file with its `dev` and `prod` profiles (D-040). Images run on arm64 (Apple Silicon) and amd64.
+1. Monorepo scaffold, CI, and the Compose file with its `dev` and `prod` profiles (D-040, since replaced by presets, D-144). Images run on arm64 (Apple Silicon) and amd64.
 2. Database roles and the `karta` schema through Drizzle migrations (D-039, D-047). `karta-app` checks for PostGIS at start.
 3. Login with better-auth, and the first admin created from env variables (D-045).
 4. `karta-app` registers one existing PostGIS table as a layer (private, live, with its starting style).
@@ -203,6 +203,16 @@ People with the `write` permission fix and maintain the data of upload layers in
 4. Data tab: a feature form, an edit mode on the map with terra-draw, and real geometry for the selected row.
 5. Permissions: "Can edit" per role; Edit history on Layer detail.
 6. The prod smoke test edits an attribute and reads it back from the feature and the tile.
+
+## Milestone 23: deployment presets
+
+An operator chooses what runs where: everything on one machine, or Karta against managed PostgreSQL, S3 or Hatchet, or workers on more machines (D-144).
+
+1. Compose building blocks in `deploy/compose/` and presets at the root, combined with `COMPOSE_FILE`; no profiles.
+2. Every connection from the environment; karta-app and the worker wait for their services at start.
+3. Caddy serves the storage site only for the bundled RustFS.
+4. `scripts/db-setup.sh` and `scripts/storage-setup.sh` for services someone else runs; `.env` for containers, `.env.dev` for the host.
+5. CI checks every preset and runs a split stack: backing services in one Compose project, Karta in another.
 
 ## Milestone 22d: single sign-on with OpenID Connect
 

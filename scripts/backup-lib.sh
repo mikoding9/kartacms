@@ -13,10 +13,14 @@ say() { echo "==> $*"; }
 # load_env FILE: exports the settings in FILE (a .env) into this shell.
 load_env() {
   [[ -f "$1" ]] || die "no $1 here; run from the repository's directory with its .env"
+  # As in Compose, COMPOSE_FILE and COMPOSE_PROJECT_NAME set in the shell win over the file.
+  local shell_file="${COMPOSE_FILE-}" shell_project="${COMPOSE_PROJECT_NAME-}"
   set -a
   # shellcheck disable=SC1090
   . "$1"
   set +a
+  [[ -z "$shell_file" ]] || export COMPOSE_FILE="$shell_file"
+  [[ -z "$shell_project" ]] || export COMPOSE_PROJECT_NAME="$shell_project"
   : "${KARTA_STORAGE_BUCKET:?KARTA_STORAGE_BUCKET is not set in $1}"
   : "${KARTA_STORAGE_ACCESS_KEY:?KARTA_STORAGE_ACCESS_KEY is not set in $1}"
   : "${KARTA_STORAGE_SECRET_KEY:?KARTA_STORAGE_SECRET_KEY is not set in $1}"
@@ -24,9 +28,23 @@ load_env() {
   [[ "$data_schema" =~ ^[a-z_][a-z0-9_]*$ ]] || die "KARTA_DATA_SCHEMA must be a plain lower-case name"
 }
 
-# running SERVICE: true when the Compose service has a running container (any profile).
+# bundled SERVICE: true when the Compose files in use (COMPOSE_FILE, D-144) hold SERVICE.
+bundled() {
+  local services
+  # Captured first: grep -q stopping early would fail the pipeline under pipefail.
+  services="$(docker compose config --services 2>/dev/null)" || return 1
+  grep -qx "$1" <<<"$services"
+}
+
+# need_bundled_postgres: stops unless this Compose setup runs PostgreSQL itself.
+need_bundled_postgres() {
+  bundled postgres ||
+    die "PostgreSQL is not part of this Compose setup (COMPOSE_FILE); back up and restore a PostgreSQL someone else runs with their tools (docs/operations.md)"
+}
+
+# running SERVICE: true when the Compose service has a running container.
 running() {
-  [[ -n "$(docker compose --profile prod --profile dev ps --status running -q "$1" 2>/dev/null)" ]]
+  [[ -n "$(docker compose ps --status running -q "$1" 2>/dev/null)" ]]
 }
 
 # psql_super ARGS...: psql as the PostgreSQL superuser inside the postgres container.
@@ -43,15 +61,17 @@ compose_network() {
 }
 
 # The storage endpoint as rclone sees it from the Compose network: the bundled RustFS
-# by its service name when it runs and .env points at it on this machine, otherwise
-# KARTA_STORAGE_ENDPOINT. KARTA_BACKUP_STORAGE_ENDPOINT overrides both.
+# by its service name when it runs and KARTA_STORAGE_ENDPOINT is unset or points at it,
+# otherwise KARTA_STORAGE_ENDPOINT (a provider's S3). KARTA_BACKUP_STORAGE_ENDPOINT
+# overrides both.
 storage_endpoint() {
   if [[ -n "${KARTA_BACKUP_STORAGE_ENDPOINT:-}" ]]; then
     echo "$KARTA_BACKUP_STORAGE_ENDPOINT"
-  elif running rustfs && [[ "${KARTA_STORAGE_ENDPOINT:-}" =~ ^https?://(127\.0\.0\.1|localhost|rustfs)(:[0-9]+)?/?$ ]]; then
+  elif running rustfs && [[ -z "${KARTA_STORAGE_ENDPOINT:-}" || "${KARTA_STORAGE_ENDPOINT:-}" =~ ^https?://(127\.0\.0\.1|localhost|rustfs)(:[0-9]+)?/?$ ]]; then
     echo "http://rustfs:9000"
   else
-    [[ -n "${KARTA_STORAGE_ENDPOINT:-}" ]] || die "KARTA_STORAGE_ENDPOINT is not set"
+    [[ -n "${KARTA_STORAGE_ENDPOINT:-}" ]] ||
+      die "the bundled RustFS is not running and KARTA_STORAGE_ENDPOINT is not set"
     echo "$KARTA_STORAGE_ENDPOINT"
   fi
 }

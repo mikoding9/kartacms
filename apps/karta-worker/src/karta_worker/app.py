@@ -8,6 +8,7 @@ from hatchet_sdk import Hatchet
 
 from karta_worker import grants, raster, tools
 from karta_worker.schedule import reconcile_schedules
+from karta_worker.startup import ServiceUnavailable, wait_for_services
 from karta_worker.tasks import (
     cleanup,
     drop_uploaded_table,
@@ -44,6 +45,12 @@ def main(argv: list[str] | None = None) -> None:
             "HATCHET_CLIENT_TOKEN is not set. Run deploy/hatchet/create-token.sh, "
             "then `docker compose up -d`."
         )
+
+    # Any Compose combination may start the worker before its services (D-144).
+    try:
+        wait_for_services()
+    except ServiceUnavailable as e:
+        sys.exit(f"karta-worker cannot start: {e}")
 
     # Tables loaded before D-127 get the editing grants too; never fatal.
     grants.sweep_at_start()

@@ -1,0 +1,36 @@
+# Block: Hatchet Lite, which runs the worker's jobs (D-144). It keeps its data
+# in the hatchet database: the bundled PostgreSQL's by default, or
+# HATCHET_DATABASE_URL. With Hatchet Cloud, leave this block out.
+# Paths start from the repository root: include this file from a preset there.
+
+services:
+  hatchet-lite:
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.0@sha256:2ce45e1676e5ebc14cebd8408fff86f3a3933d316a93e9c30f53f6026586c335
+    environment:
+      DATABASE_URL: ${HATCHET_DATABASE_URL:-postgresql://hatchet:${HATCHET_DB_PASSWORD}@postgres:5432/hatchet?sslmode=disable}
+      SERVER_MSGQUEUE_KIND: postgres
+      SERVER_URL: http://localhost:${KARTA_HATCHET_PORT:-8888}
+      SERVER_AUTH_COOKIE_DOMAIN: localhost
+      SERVER_AUTH_COOKIE_INSECURE: "t"
+      SERVER_GRPC_BIND_ADDRESS: 0.0.0.0
+      SERVER_GRPC_PORT: "7077"
+      SERVER_GRPC_INSECURE: "t"
+      # The address baked into tokens. Containers on this project's network use
+      # it; anything else sets HATCHET_CLIENT_HOST_PORT.
+      SERVER_GRPC_BROADCAST_ADDRESS: hatchet-lite:7077
+      SERVER_INTERNAL_CLIENT_INTERNAL_GRPC_BROADCAST_ADDRESS: localhost:7077
+      ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD}
+    volumes:
+      - hatchet-config:/config
+    ports:
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_HATCHET_PORT:-8888}:8888
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_HATCHET_GRPC_PORT:-7077}:7077
+    # A database on this machine, outside Compose, as host.docker.internal.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    # Restarts until its database answers.
+    restart: unless-stopped
+
+volumes:
+  hatchet-config:

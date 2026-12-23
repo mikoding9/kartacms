@@ -1,0 +1,91 @@
+# Block: karta-app, the built image: API, admin SPA and tiles in one process
+# (D-144). Every connection comes from the environment and defaults to the
+# bundled service. It waits up to two minutes at start for PostgreSQL, then
+# applies migrations and the seed under an advisory lock (D-047).
+# Paths start from the repository root: include this file from a preset there.
+
+services:
+  karta-app:
+    build:
+      context: .
+      dockerfile: apps/karta-app/Dockerfile
+    image: ${KARTA_APP_IMAGE:-kartacms/karta-app:latest}
+    environment:
+      KARTA_SERVER_ROLE: ${KARTA_SERVER_ROLE:-all}
+      KARTA_DATABASE_URL: ${KARTA_DATABASE_URL:-postgresql://karta_app:${KARTA_APP_DB_PASSWORD}@postgres:5432/karta}
+      KARTA_MIGRATION_DATABASE_URL: ${KARTA_MIGRATION_DATABASE_URL:-${KARTA_DATABASE_URL:-postgresql://karta_owner:${KARTA_OWNER_DB_PASSWORD}@postgres:5432/karta}}
+      KARTA_LISTEN_DATABASE_URL: ${KARTA_LISTEN_DATABASE_URL:-${KARTA_DATABASE_URL:-postgresql://karta_app:${KARTA_APP_DB_PASSWORD}@postgres:5432/karta}}
+      KARTA_DB_STATEMENT_TIMEOUT: ${KARTA_DB_STATEMENT_TIMEOUT:-30s}
+      KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
+      KARTA_MIGRATE_ON_START: ${KARTA_MIGRATE_ON_START:-true}
+      KARTA_CATALOG_TTL_SECONDS: ${KARTA_CATALOG_TTL_SECONDS:-60}
+      KARTA_OUTBOUND_ALLOW_PRIVATE: ${KARTA_OUTBOUND_ALLOW_PRIVATE:-false}
+      KARTA_GEOCODER_URL: ${KARTA_GEOCODER_URL:-}
+      KARTA_OIDC_ISSUER: ${KARTA_OIDC_ISSUER:-}
+      KARTA_OIDC_CLIENT_ID: ${KARTA_OIDC_CLIENT_ID:-}
+      KARTA_OIDC_CLIENT_SECRET: ${KARTA_OIDC_CLIENT_SECRET:-}
+      KARTA_OIDC_NAME: ${KARTA_OIDC_NAME:-}
+      KARTA_OIDC_SCOPES: ${KARTA_OIDC_SCOPES:-}
+      KARTA_OIDC_TRUST_EMAIL: ${KARTA_OIDC_TRUST_EMAIL:-false}
+      KARTA_OIDC_CREATE_USERS: ${KARTA_OIDC_CREATE_USERS:-false}
+      KARTA_OIDC_DEFAULT_ROLE: ${KARTA_OIDC_DEFAULT_ROLE:-}
+      KARTA_OIDC_ROLE_CLAIM: ${KARTA_OIDC_ROLE_CLAIM:-}
+      KARTA_OIDC_ROLE_MAP: ${KARTA_OIDC_ROLE_MAP:-}
+      KARTA_STORAGE_ENDPOINT: ${KARTA_STORAGE_ENDPOINT:-http://rustfs:9000}
+      KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
+      KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}
+      KARTA_STORAGE_REGION: ${KARTA_STORAGE_REGION:-us-east-1}
+      KARTA_STORAGE_ACCESS_KEY: ${KARTA_STORAGE_ACCESS_KEY}
+      KARTA_STORAGE_SECRET_KEY: ${KARTA_STORAGE_SECRET_KEY}
+      KARTA_PUBLIC_APP_URL: ${KARTA_PUBLIC_APP_URL:?set KARTA_PUBLIC_APP_URL}
+      KARTA_PUBLIC_STORAGE_URL: ${KARTA_PUBLIC_STORAGE_URL:?set KARTA_PUBLIC_STORAGE_URL}
+      KARTA_AUTH_SECRET: ${KARTA_AUTH_SECRET}
+      KARTA_TILE_TOKEN_SECRET: ${KARTA_TILE_TOKEN_SECRET}
+      KARTA_TILE_TOKEN_TTL_SECONDS: ${KARTA_TILE_TOKEN_TTL_SECONDS:-300}
+      KARTA_SIGNED_URL_TTL_SECONDS: ${KARTA_SIGNED_URL_TTL_SECONDS:-300}
+      KARTA_PMTILES_CACHE_BYTES: ${KARTA_PMTILES_CACHE_BYTES:-67108864}
+      KARTA_FEATURES_MAX_LIMIT: ${KARTA_FEATURES_MAX_LIMIT:-10000}
+      KARTA_EXPORT_TTL_HOURS: ${KARTA_EXPORT_TTL_HOURS:-168}
+      KARTA_EXPORT_MAX_FEATURES: ${KARTA_EXPORT_MAX_FEATURES:-1000000}
+      KARTA_EXPORT_MAX_BYTES: ${KARTA_EXPORT_MAX_BYTES:-2147483648}
+      HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
+      HATCHET_CLIENT_HOST_PORT: ${HATCHET_CLIENT_HOST_PORT:-hatchet-lite:7077}
+      HATCHET_CLIENT_TLS_STRATEGY: ${HATCHET_CLIENT_TLS_STRATEGY:-none}
+      # Cancelling a run uses Hatchet's REST API. Hatchet Lite's token names
+      # localhost, which is not Hatchet inside a container.
+      HATCHET_CLIENT_SERVER_URL: ${HATCHET_CLIENT_SERVER_URL:-http://hatchet-lite:8888}
+      # Optional: config rejects an empty value, so a name without a value
+      # passes the variable only when it is set (in .env or the shell).
+      KARTA_TILE_TOKEN_PREVIOUS_SECRET:
+      KARTA_FEATURES_EXTRA_CRS:
+      # Remote layers and the proxy (D-092 to D-094). The secrets key encrypts
+      # proxy secrets; the allowlist lets the proxy reach named internal hosts.
+      KARTA_SECRETS_KEY:
+      KARTA_SECRETS_PREVIOUS_KEY:
+      KARTA_PROXY_ALLOW_PRIVATE:
+      KARTA_PROXY_TIMEOUT_MS:
+      KARTA_PROXY_MAX_BYTES:
+      KARTA_PROXY_MAX_IN_FLIGHT:
+      KARTA_PROXY_QUEUE:
+      KARTA_PROXY_QUEUE_TIMEOUT_MS:
+      KARTA_ADMIN_EMAIL:
+      KARTA_ADMIN_PASSWORD:
+      KARTA_UPLOAD_MAX_BYTES:
+      # Email (D-120): both set, or both empty (email off). Empty counts as unset.
+      KARTA_SMTP_URL: ${KARTA_SMTP_URL:-}
+      KARTA_MAIL_FROM: ${KARTA_MAIL_FROM:-}
+      # A proxy is in front (Caddy, or your own), so the client address is the
+      # last X-Forwarded-For entry (D-121). Set it to false only if clients
+      # reach karta-app directly.
+      KARTA_TRUST_PROXY: ${KARTA_TRUST_PROXY:-true}
+    # For a proxy of your own instead of Caddy. Bound to 127.0.0.1 by default.
+    ports:
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_APP_PORT:-3000}:3000
+    # Services on this machine, outside Compose, as host.docker.internal.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    # Health: the image's role-aware HEALTHCHECK (/api/health, or /pub/health
+    # when KARTA_SERVER_ROLE=tiles).
+    # init: signals reach node, and nothing is left as a zombie.
+    init: true
+    restart: unless-stopped

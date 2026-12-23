@@ -1,0 +1,54 @@
+# Block: development (D-144). The karta-app dev servers run on the host
+# (`pnpm dev`); this block adds the worker with its source mounted, which
+# reloads on change, Mailpit, which catches the dev server's email (D-120),
+# and the Natural Earth sample tables.
+# Never run the dev worker beside another worker on the same Hatchet: two
+# workers with different code would pull from one queue.
+# Paths start from the repository root: include this file from a preset there.
+
+services:
+  karta-worker-dev:
+    # The worker block's settings, so the two cannot drift.
+    extends:
+      file: deploy/compose/worker.yaml
+      service: karta-worker
+    build:
+      context: .
+      dockerfile: apps/karta-worker/Dockerfile
+      target: dev
+    image: kartacms/karta-worker:dev
+    volumes:
+      - ./apps/karta-worker/src:/app/apps/karta-worker/src:ro
+      - ./packages/schemas/python/src:/app/packages/schemas/python/src:ro
+      - ./packages/schemas/styles:/app/packages/schemas/styles:ro
+      # The shared row-rule fixtures, for the worker's rule tests (D-098).
+      - ./packages/schemas/rules:/app/packages/schemas/rules:ro
+      # For `docker compose exec karta-worker-dev pytest ...` (GDAL tests).
+      - ./apps/karta-worker/tests:/app/apps/karta-worker/tests:ro
+
+  # Catches the email the host dev server sends. Point KARTA_SMTP_URL at
+  # smtp://localhost:1025 and read the mail at http://localhost:8025. It keeps
+  # messages in memory only.
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_MAILPIT_SMTP_PORT:-1025}:1025
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_MAILPIT_UI_PORT:-8025}:8025
+    restart: unless-stopped
+
+  # Loads Natural Earth sample tables into the `sample` schema, then exits.
+  sample-data:
+    image: kartacms/karta-worker:dev
+    depends_on:
+      # It uses the image karta-worker-dev builds.
+      karta-worker-dev:
+        condition: service_started
+    entrypoint: ["/bin/bash", "/load.sh"]
+    user: karta
+    environment:
+      PGHOST: postgres
+      PGDATABASE: karta
+      PGUSER: postgres
+      PGPASSWORD: ${KARTA_POSTGRES_SUPERUSER_PASSWORD}
+    volumes:
+      - ./deploy/sample-data/load.sh:/load.sh:ro

@@ -1,326 +1,56 @@
-# kartaCMS: one Compose file, two profiles (D-040).
+# kartaCMS on one machine ("singlepack", D-144): PostgreSQL + PostGIS, RustFS,
+# Hatchet Lite, karta-app, karta-worker, and Caddy, which alone publishes
+# ports beyond 127.0.0.1 (80 and 443) and serves both public URLs.
 #
-#   No profile (always start): postgres, rustfs, hatchet-lite, rustfs-init.
-#   dev:  karta-worker-dev (source mounted, reloads), sample-data and mailpit
-#         (catches the email the host dev server sends, D-120).
-#         The karta-app dev servers run on the host (`pnpm dev`).
-#   prod: karta-app and karta-worker (built images) and Caddy, which alone
-#         publishes ports (80 and 443) and serves both public URLs.
-#
-# Choose the profile with COMPOSE_PROFILES in .env. Never run dev and prod
-# together: two workers would pull from the same queue with different code.
-# Published ports bind to KARTA_BIND_ADDRESS (127.0.0.1 by default); Caddy's
-# bind to KARTA_PUBLIC_BIND_ADDRESS (0.0.0.0 by default).
+# The parts are blocks in deploy/compose/; the other compose.*.yaml files are
+# presets for other shapes (development, Karta against managed PostgreSQL and
+# S3, worker machines). Combine them with COMPOSE_FILE in .env. See
+# docs/architecture/05-deployment.md.
 
 name: kartacms
 
-x-karta-worker: &karta-worker
-  depends_on:
-    postgres:
-      condition: service_healthy
-    rustfs-init:
-      condition: service_completed_successfully
-    hatchet-lite:
-      condition: service_started
-  environment: &karta-worker-env
-    KARTA_LOG_LEVEL: ${KARTA_LOG_LEVEL:-INFO}
-    KARTA_WORKER_DATABASE_URL: postgresql://karta_worker:${KARTA_WORKER_DB_PASSWORD}@postgres:5432/karta
-    KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
-    KARTA_DB_STATEMENT_TIMEOUT: ${KARTA_DB_STATEMENT_TIMEOUT:-30s}
-    # Loading data (ogr2ogr, ANALYZE) and the whole ingest run may take longer.
-    KARTA_DB_LOAD_STATEMENT_TIMEOUT: ${KARTA_DB_LOAD_STATEMENT_TIMEOUT:-1h}
-    KARTA_INGEST_TIMEOUT_SECONDS: ${KARTA_INGEST_TIMEOUT_SECONDS:-7200}
-    # The tile-cache sweep's Hatchet cron (D-076); "off" registers none.
-    KARTA_TILE_CACHE_SWEEP_CRON: ${KARTA_TILE_CACHE_SWEEP_CRON:-*/15 * * * *}
-    # Published builds (D-078, D-081): the time limit of one build, how long a
-    # replaced build's file is kept, and when the cleanup runs ("off" for never).
-    KARTA_BUILD_TIMEOUT_SECONDS: ${KARTA_BUILD_TIMEOUT_SECONDS:-7200}
-    # Exports (D-100): the time limit and how many run at once.
-    KARTA_EXPORT_TIMEOUT_SECONDS: ${KARTA_EXPORT_TIMEOUT_SECONDS:-3600}
-    KARTA_EXPORT_CONCURRENCY: ${KARTA_EXPORT_CONCURRENCY:-2}
-    KARTA_EXPORT_MAX_FEATURES: ${KARTA_EXPORT_MAX_FEATURES:-1000000}
-    KARTA_EXPORT_MAX_BYTES: ${KARTA_EXPORT_MAX_BYTES:-2147483648}
-    # Raster processing (D-106).
-    KARTA_RASTER_MAX_PIXELS: ${KARTA_RASTER_MAX_PIXELS:-2500000000}
-    KARTA_RASTER_MAX_ZOOM: ${KARTA_RASTER_MAX_ZOOM:-22}
-    KARTA_BUILD_GRACE_PERIOD: ${KARTA_BUILD_GRACE_PERIOD:-24h}
-    KARTA_CLEANUP_CRON: ${KARTA_CLEANUP_CRON:-0 * * * *}
-    # karta-app's settings, for the worker's start-up check: the grace period
-    # must outlive the catalog cache and every signed URL.
-    KARTA_CATALOG_TTL_SECONDS: ${KARTA_CATALOG_TTL_SECONDS:-60}
-    KARTA_SIGNED_URL_TTL_SECONDS: ${KARTA_SIGNED_URL_TTL_SECONDS:-300}
-    KARTA_STORAGE_ENDPOINT: http://rustfs:9000
-    KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
-    KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}
-    KARTA_STORAGE_REGION: ${KARTA_STORAGE_REGION}
-    KARTA_STORAGE_ACCESS_KEY: ${KARTA_STORAGE_ACCESS_KEY}
-    KARTA_STORAGE_SECRET_KEY: ${KARTA_STORAGE_SECRET_KEY}
-    KARTA_PUBLIC_STORAGE_URL: ${KARTA_PUBLIC_STORAGE_URL}
-    HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
-    HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
-    HATCHET_CLIENT_TLS_STRATEGY: none
-    # Hatchet's REST API, for the schedule reconcile at start (D-112); the token names localhost.
-    HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
-  restart: on-failure:5
+include:
+  - path: deploy/compose/postgres.yaml
+    project_directory: .
+  - path: deploy/compose/storage.yaml
+    project_directory: .
+  - path: deploy/compose/hatchet.yaml
+    project_directory: .
+  - path: deploy/compose/worker.yaml
+    project_directory: .
+  - path: deploy/compose/app.yaml
+    project_directory: .
+  - path: deploy/compose/caddy.yaml
+    project_directory: .
 
+# Start-up order inside this preset.
 services:
-  postgres:
-    build: deploy/postgres
-    image: ${KARTA_POSTGRES_IMAGE:-kartacms/postgres-postgis:18-3.7}
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${KARTA_POSTGRES_SUPERUSER_PASSWORD}
-      KARTA_OWNER_DB_PASSWORD: ${KARTA_OWNER_DB_PASSWORD}
-      KARTA_APP_DB_PASSWORD: ${KARTA_APP_DB_PASSWORD}
-      KARTA_WORKER_DB_PASSWORD: ${KARTA_WORKER_DB_PASSWORD}
-      HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD}
-      KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
-    volumes:
-      - postgres-data:/var/lib/postgresql
-      - ./deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro
-    ports:
-      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_POSTGRES_PORT:-5432}:5432
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d karta"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    restart: unless-stopped
-
-  rustfs:
-    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
-    environment:
-      RUSTFS_ACCESS_KEY: ${KARTA_STORAGE_ACCESS_KEY}
-      RUSTFS_SECRET_KEY: ${KARTA_STORAGE_SECRET_KEY}
-      RUSTFS_VOLUMES: /data
-      RUSTFS_ADDRESS: ":9000"
-      RUSTFS_CONSOLE_ENABLE: "true"
-      RUSTFS_CONSOLE_ADDRESS: ":9001"
-      RUSTFS_REGION: ${KARTA_STORAGE_REGION}
-    volumes:
-      - rustfs-data:/data
-    ports:
-      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_RUSTFS_PORT:-9000}:9000
-      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_RUSTFS_CONSOLE_PORT:-9001}:9001
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:9000/health"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    restart: unless-stopped
-
-  # Creates the bucket and sets its CORS rules, then exits.
-  rustfs-init:
-    image: amazon/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835
-    depends_on:
-      rustfs:
-        condition: service_healthy
-    entrypoint: ["/bin/sh", "/init.sh"]
-    environment:
-      S3_ENDPOINT: http://rustfs:9000
-      AWS_ACCESS_KEY_ID: ${KARTA_STORAGE_ACCESS_KEY}
-      AWS_SECRET_ACCESS_KEY: ${KARTA_STORAGE_SECRET_KEY}
-      AWS_DEFAULT_REGION: ${KARTA_STORAGE_REGION}
-      KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
-      KARTA_STORAGE_CORS_ORIGINS: ${KARTA_STORAGE_CORS_ORIGINS}
-    volumes:
-      - ./deploy/rustfs/init.sh:/init.sh:ro
-
   hatchet-lite:
-    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.126.0@sha256:2ce45e1676e5ebc14cebd8408fff86f3a3933d316a93e9c30f53f6026586c335
     depends_on:
       postgres:
         condition: service_healthy
-    environment:
-      DATABASE_URL: postgresql://hatchet:${HATCHET_DB_PASSWORD}@postgres:5432/hatchet?sslmode=disable
-      SERVER_MSGQUEUE_KIND: postgres
-      SERVER_URL: http://localhost:${KARTA_HATCHET_PORT:-8888}
-      SERVER_AUTH_COOKIE_DOMAIN: localhost
-      SERVER_AUTH_COOKIE_INSECURE: "t"
-      SERVER_GRPC_BIND_ADDRESS: 0.0.0.0
-      SERVER_GRPC_PORT: "7077"
-      SERVER_GRPC_INSECURE: "t"
-      # Address baked into tokens; the worker uses it, and karta-app on the
-      # host overrides it with HATCHET_CLIENT_HOST_PORT=localhost:7077.
-      SERVER_GRPC_BROADCAST_ADDRESS: hatchet-lite:7077
-      SERVER_INTERNAL_CLIENT_INTERNAL_GRPC_BROADCAST_ADDRESS: localhost:7077
-      ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL}
-      ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD}
-    volumes:
-      - hatchet-config:/config
-    ports:
-      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_HATCHET_PORT:-8888}:8888
-      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_HATCHET_GRPC_PORT:-7077}:7077
-    restart: unless-stopped
-
-  karta-worker-dev:
-    <<: *karta-worker
-    profiles: [dev]
-    build:
-      context: .
-      dockerfile: apps/karta-worker/Dockerfile
-      target: dev
-    image: kartacms/karta-worker:dev
-    volumes:
-      - ./apps/karta-worker/src:/app/apps/karta-worker/src:ro
-      - ./packages/schemas/python/src:/app/packages/schemas/python/src:ro
-      - ./packages/schemas/styles:/app/packages/schemas/styles:ro
-      # The shared row-rule fixtures, for the worker's rule tests (D-098).
-      - ./packages/schemas/rules:/app/packages/schemas/rules:ro
-      # For `docker compose exec karta-worker-dev pytest ...` (GDAL tests).
-      - ./apps/karta-worker/tests:/app/apps/karta-worker/tests:ro
-
   karta-worker:
-    <<: *karta-worker
-    profiles: [prod]
-    build:
-      context: .
-      dockerfile: apps/karta-worker/Dockerfile
-      target: prod
-    image: ${KARTA_WORKER_IMAGE:-kartacms/karta-worker:latest}
-
-  karta-app:
-    profiles: [prod]
-    build:
-      context: .
-      dockerfile: apps/karta-app/Dockerfile
-    image: ${KARTA_APP_IMAGE:-kartacms/karta-app:latest}
     depends_on:
       postgres:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
-      # Jobs are enqueued on Hatchet (D-061); the tiles role does not need it.
       hatchet-lite:
         condition: service_started
-    # Runs migrations and the seed at start, under an advisory lock (D-047).
-    environment:
-      KARTA_SERVER_ROLE: ${KARTA_SERVER_ROLE:-all}
-      KARTA_DATABASE_URL: postgresql://karta_app:${KARTA_APP_DB_PASSWORD}@postgres:5432/karta
-      KARTA_MIGRATION_DATABASE_URL: postgresql://karta_owner:${KARTA_OWNER_DB_PASSWORD}@postgres:5432/karta
-      KARTA_LISTEN_DATABASE_URL: postgresql://karta_app:${KARTA_APP_DB_PASSWORD}@postgres:5432/karta
-      KARTA_DB_STATEMENT_TIMEOUT: ${KARTA_DB_STATEMENT_TIMEOUT:-30s}
-      KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
-      KARTA_MIGRATE_ON_START: ${KARTA_MIGRATE_ON_START:-true}
-      KARTA_CATALOG_TTL_SECONDS: ${KARTA_CATALOG_TTL_SECONDS:-60}
-      KARTA_OUTBOUND_ALLOW_PRIVATE: ${KARTA_OUTBOUND_ALLOW_PRIVATE:-false}
-      KARTA_GEOCODER_URL: ${KARTA_GEOCODER_URL:-}
-      KARTA_OIDC_ISSUER: ${KARTA_OIDC_ISSUER:-}
-      KARTA_OIDC_CLIENT_ID: ${KARTA_OIDC_CLIENT_ID:-}
-      KARTA_OIDC_CLIENT_SECRET: ${KARTA_OIDC_CLIENT_SECRET:-}
-      KARTA_OIDC_NAME: ${KARTA_OIDC_NAME:-}
-      KARTA_OIDC_SCOPES: ${KARTA_OIDC_SCOPES:-}
-      KARTA_OIDC_TRUST_EMAIL: ${KARTA_OIDC_TRUST_EMAIL:-false}
-      KARTA_OIDC_CREATE_USERS: ${KARTA_OIDC_CREATE_USERS:-false}
-      KARTA_OIDC_DEFAULT_ROLE: ${KARTA_OIDC_DEFAULT_ROLE:-}
-      KARTA_OIDC_ROLE_CLAIM: ${KARTA_OIDC_ROLE_CLAIM:-}
-      KARTA_OIDC_ROLE_MAP: ${KARTA_OIDC_ROLE_MAP:-}
-      KARTA_STORAGE_ENDPOINT: http://rustfs:9000
-      KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
-      KARTA_STORAGE_PREFIX: ${KARTA_STORAGE_PREFIX}
-      KARTA_STORAGE_REGION: ${KARTA_STORAGE_REGION:-us-east-1}
-      KARTA_STORAGE_ACCESS_KEY: ${KARTA_STORAGE_ACCESS_KEY}
-      KARTA_STORAGE_SECRET_KEY: ${KARTA_STORAGE_SECRET_KEY}
-      KARTA_PUBLIC_APP_URL: ${KARTA_PUBLIC_APP_URL:?set KARTA_PUBLIC_APP_URL}
-      KARTA_PUBLIC_STORAGE_URL: ${KARTA_PUBLIC_STORAGE_URL:?set KARTA_PUBLIC_STORAGE_URL}
-      KARTA_AUTH_SECRET: ${KARTA_AUTH_SECRET}
-      KARTA_TILE_TOKEN_SECRET: ${KARTA_TILE_TOKEN_SECRET}
-      KARTA_TILE_TOKEN_TTL_SECONDS: ${KARTA_TILE_TOKEN_TTL_SECONDS:-300}
-      KARTA_SIGNED_URL_TTL_SECONDS: ${KARTA_SIGNED_URL_TTL_SECONDS:-300}
-      KARTA_PMTILES_CACHE_BYTES: ${KARTA_PMTILES_CACHE_BYTES:-67108864}
-      KARTA_FEATURES_MAX_LIMIT: ${KARTA_FEATURES_MAX_LIMIT:-10000}
-      KARTA_EXPORT_TTL_HOURS: ${KARTA_EXPORT_TTL_HOURS:-168}
-      KARTA_EXPORT_MAX_FEATURES: ${KARTA_EXPORT_MAX_FEATURES:-1000000}
-      KARTA_EXPORT_MAX_BYTES: ${KARTA_EXPORT_MAX_BYTES:-2147483648}
-      HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
-      HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
-      HATCHET_CLIENT_TLS_STRATEGY: none
-      # Cancelling a run uses Hatchet's REST API; the token names localhost.
-      HATCHET_CLIENT_API_URL: http://hatchet-lite:8888
-      # Optional: config rejects an empty value, so a name without a value
-      # passes the variable only when it is set (in .env or the shell).
-      KARTA_TILE_TOKEN_PREVIOUS_SECRET:
-      KARTA_FEATURES_EXTRA_CRS:
-      # Remote layers and the proxy (D-092 to D-094). The secrets key encrypts
-      # proxy secrets; the allowlist lets the proxy reach named internal hosts.
-      KARTA_SECRETS_KEY:
-      KARTA_SECRETS_PREVIOUS_KEY:
-      KARTA_PROXY_ALLOW_PRIVATE:
-      KARTA_PROXY_TIMEOUT_MS:
-      KARTA_PROXY_MAX_BYTES:
-      KARTA_PROXY_MAX_IN_FLIGHT:
-      KARTA_PROXY_QUEUE:
-      KARTA_PROXY_QUEUE_TIMEOUT_MS:
-      KARTA_ADMIN_EMAIL:
-      KARTA_ADMIN_PASSWORD:
-      KARTA_UPLOAD_MAX_BYTES:
-      # Email (D-120): both set, or both empty (email off). Empty counts as unset.
-      KARTA_SMTP_URL: ${KARTA_SMTP_URL:-}
-      KARTA_MAIL_FROM: ${KARTA_MAIL_FROM:-}
-      # Caddy is in front, so the client address is the last X-Forwarded-For
-      # entry (D-121). Set it to false only if clients reach karta-app directly.
-      KARTA_TRUST_PROXY: ${KARTA_TRUST_PROXY:-true}
-    # Health: the image's role-aware HEALTHCHECK (/api/health, or /pub/health
-    # when KARTA_SERVER_ROLE=tiles); Caddy waits for it.
-    # init: signals reach node, and nothing is left as a zombie.
-    init: true
-    restart: unless-stopped
-
+  karta-app:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+      hatchet-lite:
+        condition: service_started
   caddy:
-    profiles: [prod]
-    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     depends_on:
       karta-app:
         condition: service_healthy
       rustfs:
         condition: service_healthy
     environment:
-      KARTA_PUBLIC_APP_URL: ${KARTA_PUBLIC_APP_URL:?set KARTA_PUBLIC_APP_URL}
-      KARTA_PUBLIC_STORAGE_URL: ${KARTA_PUBLIC_STORAGE_URL:?set KARTA_PUBLIC_STORAGE_URL}
-      KARTA_ACME_EMAIL: ${KARTA_ACME_EMAIL:-}
-    volumes:
-      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    ports:
-      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:80:80
-      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:443:443
-      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:443:443/udp
-    restart: unless-stopped
-
-  # Development only: catches the email the host dev server sends (D-120).
-  # Point KARTA_SMTP_URL at smtp://localhost:1025 and read the mail at
-  # http://localhost:8025. It keeps messages in memory only.
-  mailpit:
-    profiles: [dev]
-    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
-    ports:
-      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_MAILPIT_SMTP_PORT:-1025}:1025
-      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_MAILPIT_UI_PORT:-8025}:8025
-    restart: unless-stopped
-
-  # Development only: loads Natural Earth sample tables into the `sample` schema.
-  sample-data:
-    profiles: [dev]
-    image: kartacms/karta-worker:dev
-    depends_on:
-      postgres:
-        condition: service_healthy
-      karta-worker-dev:
-        condition: service_started
-    entrypoint: ["/bin/bash", "/load.sh"]
-    user: karta
-    environment:
-      PGHOST: postgres
-      PGDATABASE: karta
-      PGUSER: postgres
-      PGPASSWORD: ${KARTA_POSTGRES_SUPERUSER_PASSWORD}
-    volumes:
-      - ./deploy/sample-data/load.sh:/load.sh:ro
-
-volumes:
-  postgres-data:
-  rustfs-data:
-  hatchet-config:
-  caddy-data:
-  caddy-config:
+      # The bundled RustFS is the public storage, behind this Caddy.
+      KARTA_CADDY_STORAGE: ${KARTA_CADDY_STORAGE:-on}

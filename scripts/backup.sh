@@ -38,6 +38,7 @@ done
 
 command -v docker >/dev/null || die "docker is required"
 load_env .env
+need_bundled_postgres
 running postgres || die "the postgres service is not running: docker compose up -d postgres"
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"

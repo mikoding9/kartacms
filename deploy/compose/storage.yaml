@@ -1,0 +1,47 @@
+# Block: RustFS, the bundled S3-compatible store, and rustfs-init, which
+# creates the bucket and sets its CORS rules, then exits (D-144). With a
+# provider's S3, leave this block out and set KARTA_STORAGE_ENDPOINT;
+# scripts/storage-setup.sh does rustfs-init's work against any endpoint.
+# Paths start from the repository root: include this file from a preset there.
+
+services:
+  rustfs:
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    environment:
+      RUSTFS_ACCESS_KEY: ${KARTA_STORAGE_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${KARTA_STORAGE_SECRET_KEY}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_REGION: ${KARTA_STORAGE_REGION}
+    volumes:
+      - rustfs-data:/data
+    ports:
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_RUSTFS_PORT:-9000}:9000
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_RUSTFS_CONSOLE_PORT:-9001}:9001
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  rustfs-init:
+    image: amazon/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/init.sh"]
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      AWS_ACCESS_KEY_ID: ${KARTA_STORAGE_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${KARTA_STORAGE_SECRET_KEY}
+      AWS_DEFAULT_REGION: ${KARTA_STORAGE_REGION}
+      KARTA_STORAGE_BUCKET: ${KARTA_STORAGE_BUCKET}
+      KARTA_STORAGE_CORS_ORIGINS: ${KARTA_STORAGE_CORS_ORIGINS}
+    volumes:
+      - ./deploy/rustfs/init.sh:/init.sh:ro
+
+volumes:
+  rustfs-data:

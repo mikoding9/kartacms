@@ -1,4 +1,4 @@
-# kartaCMS reverse proxy for the Compose `prod` profile (D-040).
+# kartaCMS reverse proxy: the Compose caddy block (D-144).
 #
 # The two site addresses ARE the public URLs from the environment. Each must be
 # scheme://host[:port] only, with no path and no trailing slash (Caddy reads a
@@ -42,14 +42,7 @@
 	reverse_proxy karta-app:3000
 }
 
-# Object storage (RustFS): pre-signed downloads and multipart uploads.
-# - The Host header is passed through unchanged (Caddy's default for an HTTP
-#   upstream): pre-signed URLs include the public host in their signature.
-# - No `encode`: compressing would break range GETs and object ETags.
-# - No request body limit and no buffering (Caddy's defaults), so large
-#   multipart parts stream straight through.
-{$KARTA_PUBLIC_STORAGE_URL} {
-	reverse_proxy rustfs:9000 {
-		flush_interval -1
-	}
-}
+# Object storage, only for the bundled RustFS: KARTA_CADDY_STORAGE=on imports
+# storage-on.caddy. With a provider's S3, the public storage URL is the
+# provider's, and Caddy must not serve it or ask for its certificate.
+import storage-{$KARTA_CADDY_STORAGE:off}.caddy

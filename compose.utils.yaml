@@ -1,0 +1,11 @@
+# kartaCMS's backing services (D-144): PostgreSQL + PostGIS and RustFS, for
+# when no provider gives them. Ports bind to KARTA_BIND_ADDRESS (127.0.0.1 by
+# default); to serve other machines, use a private-network address.
+
+name: kartacms
+
+include:
+  - path: deploy/compose/postgres.yaml
+    project_directory: .
+  - path: deploy/compose/storage.yaml
+    project_directory: .
