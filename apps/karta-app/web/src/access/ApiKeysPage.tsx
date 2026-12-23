@@ -268,7 +268,7 @@ export function ApiKeysPage() {
         title="API keys"
         description={
           canAdminister
-            ? "Keys let other clients read maps and layers without signing in. Map keys come from a map's Share dialog; personal keys act as their user, for QGIS and scripts."
+            ? "Keys let other clients work without signing in. Map keys read one map and come from its Share dialog; personal keys act as their user, for QGIS and scripts."
             : "Personal keys let QGIS and scripts work as you, without signing in."
         }
         actions={
