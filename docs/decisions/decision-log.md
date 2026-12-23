@@ -1325,3 +1325,14 @@ Reason: most people who run Karta want the published images and a few files, not
 - **Page title:** "Sign in · Karta" (and the invitation's or reset's heading).
 
 Reason: the sign-in page is the first thing people see, and it was a bare card; visitors who came for the public data had no way to find it from there.
+
+## Decisions from the styles page pass
+
+<a id="d-151"></a>
+**D-151. The Styles page shows a layer's styles as tabs, over the controls and the preview at half the width each.**
+- **Tabs, not a side list:** a layer usually has one to three styles, and the list took 16rem from the form and the map. Each tab is a link, so a style keeps its own URL. They are chips, to tell them from the underlined page tabs above, and the row scrolls sideways.
+- **One toolbar:** Visual or JSON, Discard and Save, with Rename, Duplicate, Make default and Delete in a ⋯ menu. A disabled item says why on a second line.
+- **Preview:** side by side from the `lg` width, sized to the window, and in view while the form scrolls. Raster and vector styles share the frame.
+- Tabs for the form's own sections (Colour by, Appearance, Labels) were rejected: a third level of tabs, hiding settings that are adjusted together.
+
+Reason: the form and the map, which are what the page is for, were squeezed into about 460 px each on a laptop.

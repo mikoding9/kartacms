@@ -90,8 +90,8 @@ Milestone 2 adds uploads, and the Jobs and Uploads screens (since D-141, **Jobs*
 Milestone 3 adds the Styles tab to the layer detail, and the Assets section (Icons and Fonts) to the sidebar, between Layers and Activity.
 
 - **Layer detail tabs**: Overview (`/layers/:id`) and Styles (`/layers/:id/styles/:styleId?`). Raster layers have no Styles tab.
-- **Styles**: the layer's styles, the default first and marked. Admins create, duplicate, rename, delete and make a style the default. The default cannot be deleted. Others see the styles read-only.
-- **Style editor**: a Visual and a JSON mode, Save and Discard, and a live preview beside the form.
+- **Styles** (D-151): the layer's styles as a row of tabs, each with its own URL, the default first and marked with a star. Admins create, duplicate, rename, delete and make a style the default. The default cannot be deleted. Others see the styles read-only.
+- **Style editor**: a toolbar (Visual or JSON, Discard, Save, and a ⋯ menu with Rename, Duplicate, Make default and Delete) over the form and a live preview, half the width each. The preview stays in view while the form scrolls; on narrow windows it is above the form. Vector and raster styles share this frame (`src/styles/EditorFrame.tsx`).
   - The preview loads the assembled style with `?style=<id>` and replaces the layer's own layers (`karta:<slug>:*`) with the unsaved ones, at the same position. Nothing is sent to the server until Save.
   - Leaving with unsaved changes asks first: in-app links show a dialog, and closing the tab shows the browser's question. The browser's back button is not caught.
 - **Visual mode**: one colour, categories by attribute value, or classes on a numeric attribute (equal interval or quantile, 2 to 10 classes, a colour ramp), plus labels and, for points, an icon.

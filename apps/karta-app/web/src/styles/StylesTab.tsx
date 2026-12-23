@@ -1,25 +1,26 @@
 /**
- * Layer detail › Styles: the layer's styles with the default marked, the
- * actions on them (admins), and the editor of the chosen style (D-062).
+ * Layer detail › Styles: the layer's styles as a row of tabs with the default
+ * marked, and the editor of the open one, whose ⋯ menu holds the actions on it
+ * (admins; D-062, D-151).
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LuCopy, LuPencil, LuPlus, LuStar, LuTrash2 } from "react-icons/lu";
 import useSWR from "swr";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style } from "../api/types.ts";
-import { Card, cx, useStoreLayer } from "../layers/shared.tsx";
+import { cx, useStoreLayer } from "../layers/shared.tsx";
 import { dataRange } from "../raster/raster.ts";
 import {
+  ActionsMenu,
   Alert,
-  Badge,
   Button,
   ConfirmDialog,
   EmptyState,
   FormDialog,
+  type PageMenuItem,
   Spinner,
   TextField,
-  Tooltip,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { geometryFamily } from "./model.ts";
@@ -149,138 +150,107 @@ export function StylesTab({
 
   const lockedReason = dirty ? "Save or discard the changes to this style first." : undefined;
 
-  return (
-    <div className="grid gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <Card
-        title="Styles"
-        className="self-start"
-        actions={
-          isAdmin ? (
-            <Button
-              onClick={() => setNameAction({ kind: "create" })}
-              disabled={dirty}
-              title={lockedReason}
-              aria-label="New style"
-            >
-              <LuPlus className="size-4" aria-hidden />
-              New
-            </Button>
-          ) : undefined
-        }
-      >
-        <ul aria-label="Styles of this layer" className="-mx-2 space-y-0.5">
-          {styles.map((style) => {
-            const current = style.id === selected?.id;
-            return (
-              <li key={style.id}>
-                <Link
-                  href={`${base}/${style.id}`}
-                  aria-current={current ? "page" : undefined}
-                  className={cx(
-                    "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm",
-                    "focus-visible:outline-2 focus-visible:outline-primary-600",
-                    current
-                      ? "bg-primary-50 font-medium text-primary-800"
-                      : "text-neutral-800 hover:bg-neutral-100",
-                  )}
-                >
-                  <span className="truncate">{style.name}</span>
-                  {style.isDefault && <Badge tone="green">Default</Badge>}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
+  const menu =
+    isAdmin && selected ? (
+      <ActionsMenu label="Style actions" items={styleActions(selected)} />
+    ) : undefined;
 
-      <div className="min-w-0 space-y-4">
-        {!selected ? (
-          <EmptyState
-            title="Style not found"
-            action={
-              <Link href={base} className="text-sm text-link hover:underline">
-                Show the default style
-              </Link>
-            }
+  function styleActions(style: Style): PageMenuItem[] {
+    return [
+      {
+        label: "Rename",
+        icon: <LuPencil className="size-4" aria-hidden />,
+        onSelect: () => setNameAction({ kind: "rename", style }),
+      },
+      {
+        label: "Duplicate",
+        icon: <LuCopy className="size-4" aria-hidden />,
+        onSelect: () => setNameAction({ kind: "duplicate", style }),
+        disabled: dirty,
+        hint: lockedReason,
+      },
+      ...(style.isDefault
+        ? []
+        : [
+            {
+              label: "Make default",
+              icon: <LuStar className="size-4" aria-hidden />,
+              onSelect: () => void makeDefault(style),
+              disabled: busy,
+            },
+          ]),
+      {
+        label: "Delete",
+        icon: <LuTrash2 className="size-4" aria-hidden />,
+        onSelect: () => setToDelete(style),
+        danger: true,
+        disabled: style.isDefault || dirty,
+        hint: style.isDefault ? "Make another style the default first." : lockedReason,
+      },
+    ];
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <StyleTabs styles={styles} selectedId={selected?.id} base={base} />
+        {isAdmin && (
+          <Button
+            className="shrink-0"
+            onClick={() => setNameAction({ kind: "create" })}
+            disabled={dirty}
+            title={lockedReason}
+            aria-label="New style"
           >
-            It may have been deleted, or the link is wrong.
-          </EmptyState>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <h2 className="truncate text-base font-semibold text-neutral-900">
-                  {selected.name}
-                </h2>
-                {selected.isDefault && <Badge tone="green">Default</Badge>}
-              </div>
-              {isAdmin && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button onClick={() => setNameAction({ kind: "rename", style: selected })}>
-                    <LuPencil className="size-4" aria-hidden />
-                    Rename
-                  </Button>
-                  <Button
-                    onClick={() => setNameAction({ kind: "duplicate", style: selected })}
-                    disabled={dirty}
-                    title={lockedReason ?? "A copy of the saved style"}
-                  >
-                    <LuCopy className="size-4" aria-hidden />
-                    Duplicate
-                  </Button>
-                  {!selected.isDefault && (
-                    <Button onClick={() => void makeDefault(selected)} busy={busy}>
-                      {!busy && <LuStar className="size-4" aria-hidden />}
-                      Make default
-                    </Button>
-                  )}
-                  <Tooltip
-                    label={
-                      selected.isDefault
-                        ? "The default style cannot be deleted. Make another style the default first."
-                        : (lockedReason ?? "Delete")
-                    }
-                  >
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        setToDelete(selected);
-                      }}
-                      disabled={selected.isDefault || dirty}
-                      focusableWhenDisabled
-                      aria-label={`Delete style ${selected.name}`}
-                    >
-                      <LuTrash2 className="size-4" aria-hidden />
-                    </Button>
-                  </Tooltip>
-                </div>
-              )}
-            </div>
-            {layer.kind === "raster" ? (
-              <RasterStyleEditor
-                key={selected.id}
-                layer={layer}
-                style={selected}
-                isAdmin={isAdmin}
-                onSaved={(style) => void storeStyle(style)}
-                onDirtyChange={onDirtyChange}
-                dem={dataRange(layer) ?? undefined}
-              />
-            ) : (
-              <StyleEditor
-                key={selected.id}
-                layer={layer}
-                style={selected}
-                family={geometryFamily(layer.geometryType)}
-                isAdmin={isAdmin}
-                sourceLayers={remoteSourceLayers(layer)}
-                onSaved={(style) => void storeStyle(style)}
-                onDirtyChange={onDirtyChange}
-              />
-            )}
-          </>
+            <LuPlus className="size-4" aria-hidden />
+            New
+          </Button>
         )}
       </div>
+
+      {!selected ? (
+        <EmptyState
+          title="Style not found"
+          action={
+            <Link href={base} className="text-sm text-link hover:underline">
+              Show the default style
+            </Link>
+          }
+        >
+          It may have been deleted, or the link is wrong.
+        </EmptyState>
+      ) : (
+        <section aria-labelledby="open-style">
+          {/* The tab shows the name; the heading is for screen readers. */}
+          <h2 id="open-style" className="sr-only">
+            {selected.name}
+          </h2>
+          {layer.kind === "raster" ? (
+            <RasterStyleEditor
+              key={selected.id}
+              layer={layer}
+              style={selected}
+              isAdmin={isAdmin}
+              menu={menu}
+              onSaved={(style) => void storeStyle(style)}
+              onDirtyChange={onDirtyChange}
+              dem={dataRange(layer) ?? undefined}
+            />
+          ) : (
+            <StyleEditor
+              key={selected.id}
+              layer={layer}
+              style={selected}
+              family={geometryFamily(layer.geometryType)}
+              isAdmin={isAdmin}
+              menu={menu}
+              sourceLayers={remoteSourceLayers(layer)}
+              onSaved={(style) => void storeStyle(style)}
+              onDirtyChange={onDirtyChange}
+            />
+          )}
+        </section>
+      )}
 
       {nameAction && (
         <StyleNameDialog
@@ -325,6 +295,71 @@ export function StylesTab({
         )}
       </ConfirmDialog>
     </div>
+  );
+}
+
+/**
+ * The layer's styles as a row of tabs, each a link with its own URL. They are
+ * chips, unlike the underlined page tabs above, and the row scrolls sideways.
+ */
+function StyleTabs({
+  styles,
+  selectedId,
+  base,
+}: {
+  styles: Style[];
+  selectedId: string | undefined;
+  base: string;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when another style is opened
+  useEffect(() => {
+    const row = list.current;
+    const tab = row?.querySelector<HTMLElement>("[aria-current]")?.parentElement;
+    if (!row || !tab) return;
+    // Only the row scrolls, never the page.
+    const left = tab.offsetLeft - row.offsetLeft;
+    if (left < row.scrollLeft) row.scrollLeft = left;
+    else if (left + tab.offsetWidth > row.scrollLeft + row.clientWidth) {
+      row.scrollLeft = left + tab.offsetWidth - row.clientWidth;
+    }
+  }, [selectedId]);
+  return (
+    <nav aria-label="Styles" className="min-w-0">
+      <ul
+        ref={list}
+        aria-label="Styles of this layer"
+        className="flex gap-1.5 overflow-x-auto p-0.5 [scrollbar-width:thin]"
+      >
+        {styles.map((style) => {
+          const current = style.id === selectedId;
+          return (
+            <li key={style.id} className="shrink-0">
+              <Link
+                href={`${base}/${style.id}`}
+                title={style.name}
+                aria-current={current ? "page" : undefined}
+                className={cx(
+                  "flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium",
+                  "focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-primary-600",
+                  current
+                    ? "border-primary-600 bg-primary-50 text-primary-800"
+                    : "border-neutral-200 bg-surface text-neutral-700 hover:bg-neutral-100 hover:text-neutral-900",
+                )}
+              >
+                <span className="max-w-48 truncate">{style.name}</span>
+                {style.isDefault && (
+                  <>
+                    <LuStar className="size-3.5 shrink-0 fill-current" aria-hidden />
+                    <span className="sr-only"> (default)</span>
+                  </>
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 

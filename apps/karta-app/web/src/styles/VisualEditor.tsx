@@ -113,7 +113,7 @@ export function VisualEditor({
             value={model.kind}
             disabled={disabled}
             onValueChange={(kind) => set({ kind })}
-            className="grid gap-2 sm:grid-cols-3"
+            className="grid gap-2 @md:grid-cols-3"
           >
             <Radio
               variant="card"
@@ -262,7 +262,7 @@ function Appearance({
   const hasPoints = family === "point" || family === "geometry";
   const iconOnly = family === "point" && usesIcon(model);
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid gap-4 @sm:grid-cols-2">
       {model.kind === "simple" && !iconOnly && (
         <ColorField
           label={COLOR_LABEL[family]}
@@ -398,7 +398,7 @@ function CategorizedEditor({
               No values: every feature gets the other colour.
             </p>
           ) : (
-            <ul aria-label="Categories" className="grid gap-3 sm:grid-cols-2">
+            <ul aria-label="Categories" className="grid gap-3 @sm:grid-cols-2">
               {settings.categories.map((category, index) => (
                 <li key={String(category.value)}>
                   <ColorField
@@ -483,7 +483,7 @@ function GraduatedEditor({
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @sm:grid-cols-2">
         <SelectField
           disabled={disabled}
           label="Attribute"
@@ -598,7 +598,7 @@ function LabelEditor({
         <p className="text-xs text-neutral-500">The layer has no attributes to label with.</p>
       )}
       {label && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 @sm:grid-cols-2">
           <SelectField
             disabled={disabled}
             label="Label attribute"
@@ -687,7 +687,7 @@ function IconEditor({
           {isLoading && <Spinner className="size-4 text-neutral-500" label="Loading icons" />}
           {error && <Alert>{error.message}</Alert>}
           {data && (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 @sm:grid-cols-2">
               <SelectField
                 disabled={disabled}
                 label="Sprite set"

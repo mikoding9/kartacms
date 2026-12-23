@@ -293,6 +293,8 @@ export interface PageMenuItem {
   danger?: boolean | undefined;
   disabled?: boolean | undefined;
   icon?: ReactNode;
+  /** A second line, e.g. why the action is disabled. */
+  hint?: string | undefined;
 }
 
 /**
@@ -331,7 +333,7 @@ export function PageHeader({
         {(actions || hasMenu) && (
           <div className="flex flex-wrap items-center gap-2">
             {actions}
-            {hasMenu && <PageMenu items={menu} />}
+            {hasMenu && <ActionsMenu items={menu} />}
           </div>
         )}
       </div>
@@ -383,8 +385,15 @@ const PAGE_MENU_ITEM =
   "flex cursor-default items-center gap-2 px-3 py-1.5 text-sm outline-none select-none " +
   "data-highlighted:bg-neutral-100 data-disabled:text-neutral-400";
 
-/** The "⋯" menu of a page header (Base UI Menu). */
-function PageMenu({ items }: { items: PageMenuItem[] }) {
+/** The "⋯" menu of a page header, or of one item on a page (Base UI Menu). */
+export function ActionsMenu({
+  items,
+  label = "More actions",
+}: {
+  items: PageMenuItem[];
+  /** Names the button for screen readers. */
+  label?: string;
+}) {
   const plain = items.filter((item) => !item.danger);
   const danger = items.filter((item) => item.danger);
   const render = (item: PageMenuItem) => (
@@ -395,13 +404,20 @@ function PageMenu({ items }: { items: PageMenuItem[] }) {
       className={cx(PAGE_MENU_ITEM, item.danger ? "text-danger" : "text-neutral-900")}
     >
       {item.icon}
-      {item.label}
+      {item.hint ? (
+        <span>
+          {item.label}
+          <span className="block max-w-56 text-xs text-neutral-500">{item.hint}</span>
+        </span>
+      ) : (
+        item.label
+      )}
     </Menu.Item>
   );
   return (
     <Menu.Root>
       <Menu.Trigger
-        aria-label="More actions"
+        aria-label={label}
         className={cx(
           "inline-flex size-9 items-center justify-center rounded-md border border-neutral-300 bg-surface text-neutral-700",
           "hover:bg-neutral-50 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",

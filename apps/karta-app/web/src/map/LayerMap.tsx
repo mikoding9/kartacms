@@ -589,48 +589,51 @@ export function LayerMap({
         <div ref={containerRef} className="h-full w-full" />
       </div>
 
-      <div className="absolute top-2 left-2 z-10 flex items-center gap-2">
-        {showPicker && (
-          <div className="flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-xs text-neutral-700 shadow">
-            <span aria-hidden>Basemap</span>
-            <Select
-              aria-label="Basemap"
-              className="w-48 py-0.5 text-xs"
-              disabled={editing}
-              value={choice ?? ""}
-              onValueChange={(next) => setChoice(next === "" ? null : next)}
-              options={[
-                {
-                  value: "",
-                  label: defaultBasemap ? `${defaultBasemap.name} (default)` : "Default basemap",
-                },
-                ...(basemaps ?? [])
-                  .filter((basemap) => basemap.id !== defaultBasemap?.id)
-                  .map((basemap) => ({ value: basemap.id, label: basemap.name })),
-                { value: "none", label: "No basemap" },
-              ]}
-            />
-          </div>
-        )}
-        <Button
-          className="bg-surface/90 px-2 py-1 text-xs shadow"
-          disabled={status.kind !== "ready"}
-          onClick={() => controllerRef.current?.fit()}
-        >
-          <LuMaximize aria-hidden className="size-3.5" />
-          Fit to layer
-        </Button>
-      </div>
+      {/* Leaves the zoom buttons' column free, and wraps on a narrow map. */}
+      <div className="absolute top-2 left-2 z-10 flex max-w-[calc(100%-4rem)] flex-col items-start gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {showPicker && (
+            <div className="flex items-center gap-1 rounded-md bg-surface/90 px-2 py-1 text-xs text-neutral-700 shadow">
+              <span aria-hidden>Basemap</span>
+              <Select
+                aria-label="Basemap"
+                className="w-48 py-0.5 text-xs"
+                disabled={editing}
+                value={choice ?? ""}
+                onValueChange={(next) => setChoice(next === "" ? null : next)}
+                options={[
+                  {
+                    value: "",
+                    label: defaultBasemap ? `${defaultBasemap.name} (default)` : "Default basemap",
+                  },
+                  ...(basemaps ?? [])
+                    .filter((basemap) => basemap.id !== defaultBasemap?.id)
+                    .map((basemap) => ({ value: basemap.id, label: basemap.name })),
+                  { value: "none", label: "No basemap" },
+                ]}
+              />
+            </div>
+          )}
+          <Button
+            className="bg-surface/90 px-2 py-1 text-xs shadow"
+            disabled={status.kind !== "ready"}
+            onClick={() => controllerRef.current?.fit()}
+          >
+            <LuMaximize aria-hidden className="size-3.5" />
+            Fit to layer
+          </Button>
+        </div>
 
-      {valueEncoding && readout && status.kind === "ready" && (
-        <p
-          role="status"
-          aria-label="Value under the cursor"
-          className="absolute top-12 left-2 z-10 rounded-md bg-surface/90 px-2 py-1 font-mono text-xs text-neutral-900 shadow"
-        >
-          {readout}
-        </p>
-      )}
+        {valueEncoding && readout && status.kind === "ready" && (
+          <p
+            role="status"
+            aria-label="Value under the cursor"
+            className="rounded-md bg-surface/90 px-2 py-1 font-mono text-xs text-neutral-900 shadow"
+          >
+            {readout}
+          </p>
+        )}
+      </div>
 
       {basemapUnavailable && status.kind === "ready" && (
         <p

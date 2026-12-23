@@ -9,22 +9,14 @@
  *   style becomes JSON-only. When the stored style was visual, a dialog says so
  *   before saving.
  */
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, type ReactNode, useEffect, useMemo, useState } from "react";
 import { LuBraces, LuPalette } from "react-icons/lu";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
-import {
-  Alert,
-  Button,
-  ConfirmDialog,
-  Field,
-  Radio,
-  RadioGroup,
-  SEGMENTS,
-  Spinner,
-} from "../ui/index.tsx";
+import { Alert, Button, ConfirmDialog, Field, Radio, RadioGroup, SEGMENTS } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { EditorFrame } from "./EditorFrame.tsx";
 import {
   BUNDLED_FONTS,
   defaultModel,
@@ -106,11 +98,14 @@ export function StyleEditor({
   onSaved,
   onDirtyChange,
   sourceLayers,
+  menu,
 }: {
   layer: Layer;
   style: Style;
   family: GeometryFamily;
   isAdmin: boolean;
+  /** The style's "⋯" menu, shown in the toolbar. */
+  menu?: ReactNode;
   /** A remote vector layer's source layers (D-095); undefined for other layers. */
   sourceLayers?: string[] | undefined;
   onSaved: (style: Style) => void;
@@ -244,43 +239,57 @@ export function StyleEditor({
   const willBeJsonOnly = result.source === "json" && (storedIsVisual || draft.model !== null);
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <div className="order-2 min-w-0 space-y-4 xl:order-1">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <>
+      <EditorFrame
+        modeSwitch={
           <ModeSwitch
             current={draft.mode}
             onSelect={switchTo}
             visualIcon={<LuPalette className="size-4" aria-hidden />}
           />
-          {isAdmin && (
-            <div className="flex items-center gap-2">
-              <Button onClick={discard} disabled={!draft.edited || saving}>
-                Discard
-              </Button>
-              <Button
-                variant="primary"
-                onClick={requestSave}
-                busy={saving}
-                disabled={!dirty || candidate === null}
-              >
-                Save style
-              </Button>
-            </div>
-          )}
-        </div>
-
+        }
+        status={
+          dirty
+            ? `Unsaved changes${willBeJsonOnly ? " — saving from JSON makes this style JSON-only" : ""}.`
+            : undefined
+        }
+        save={
+          isAdmin
+            ? {
+                onDiscard: discard,
+                canDiscard: draft.edited,
+                onSave: requestSave,
+                canSave: dirty && candidate !== null,
+                saving,
+              }
+            : undefined
+        }
+        menu={menu}
+        map={
+          <LayerMap
+            slug={layer.slug}
+            styleId={saved.id}
+            previewLayers={preview}
+            onStyleLoad={(assembled) => {
+              const list = (assembled.metadata as Record<string, unknown> | undefined)?.[
+                "karta:fonts"
+              ];
+              if (!Array.isArray(list)) return;
+              const next = list.filter((item): item is string => typeof item === "string");
+              setFonts((current) =>
+                current && current.join("\n") === next.join("\n") ? current : next,
+              );
+            }}
+          />
+        }
+        mapNote="The preview shows unsaved changes; other clients see the saved style."
+      >
         {switchError && <Alert>{switchError}</Alert>}
         {saveError && (
           <Alert title={saveError.title}>
             <p className="font-mono text-xs whitespace-pre-wrap">{saveError.message}</p>
           </Alert>
         )}
-        {dirty && (
-          <p role="status" className="text-xs text-amber-800">
-            Unsaved changes{willBeJsonOnly ? " — saving from JSON makes this style JSON-only" : ""}.
-          </p>
-        )}
-
         {draft.mode === "visual" ? (
           draft.model ? (
             <>
@@ -324,38 +333,7 @@ export function StyleEditor({
             onChange={(jsonText) => update({ jsonText })}
           />
         )}
-      </div>
-
-      <div className="order-1 xl:order-2">
-        <div className="h-80 overflow-hidden rounded-lg border border-neutral-200 bg-surface xl:sticky xl:top-0 xl:h-[32rem]">
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center">
-                <Spinner label="Loading map" />
-              </div>
-            }
-          >
-            <LayerMap
-              slug={layer.slug}
-              styleId={saved.id}
-              previewLayers={preview}
-              onStyleLoad={(assembled) => {
-                const list = (assembled.metadata as Record<string, unknown> | undefined)?.[
-                  "karta:fonts"
-                ];
-                if (!Array.isArray(list)) return;
-                const next = list.filter((item): item is string => typeof item === "string");
-                setFonts((current) =>
-                  current && current.join("\n") === next.join("\n") ? current : next,
-                );
-              }}
-            />
-          </Suspense>
-        </div>
-        <p className="mt-2 text-xs text-neutral-500">
-          The preview shows unsaved changes; other clients see the saved style.
-        </p>
-      </div>
+      </EditorFrame>
 
       <ConfirmDialog
         open={confirmJsonOnly}
@@ -372,7 +350,7 @@ export function StyleEditor({
         </p>
       </ConfirmDialog>
       {leaveDialog}
-    </div>
+    </>
   );
 }
 
