@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test of a running production stack (Compose, compose.yaml): karta-app
+# Smoke test of a running production stack (Compose, deploy/compose.yaml): karta-app
 # behind Caddy, and RustFS behind Caddy. Checks the SPA, the three route groups,
 # session auth, tile delivery and storage through the public URLs.
 #

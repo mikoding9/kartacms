@@ -9,6 +9,7 @@ Usage: python3 -I scripts/ci-env.py [KEY=VALUE ...] [--export KEY ...]
 - KEY=VALUE arguments override or add settings in .env.
 - --export KEY appends KEY=value to $GITHUB_ENV for later steps.
 - Generated values are masked in the GitHub Actions log.
+- In a deploy bundle, which has no .env.dev.example, only .env is written.
 """
 
 import os
@@ -32,7 +33,12 @@ def main(argv: list[str]) -> None:
         else:
             sys.exit(f"ci-env: unexpected argument {arg!r}")
     lines = open(".env.example", encoding="utf-8").read().splitlines()
-    dev_lines = open(".env.dev.example", encoding="utf-8").read().splitlines()
+    # A deploy bundle (D-147) has no .env.dev.example; then only .env is written.
+    dev_lines = (
+        open(".env.dev.example", encoding="utf-8").read().splitlines()
+        if os.path.exists(".env.dev.example")
+        else None
+    )
     replaced: dict[str, str] = {}
     for line in lines:
         m = ASSIGNMENT.match(line)
@@ -57,7 +63,10 @@ def main(argv: list[str]) -> None:
             seen.add(m[1])
         out.append(fill(line))
     out += [f"{k}={v}" for k, v in overrides.items() if k not in seen]
-    for name, body in ((".env", out), (".env.dev", [fill(line) for line in dev_lines])):
+    files = [(".env", out)]
+    if dev_lines is not None:
+        files.append((".env.dev", [fill(line) for line in dev_lines]))
+    for name, body in files:
         text = "\n".join(body) + "\n"
         if "change-me" in text:
             sys.exit(f"ci-env: a placeholder was left in {name}")
@@ -71,7 +80,8 @@ def main(argv: list[str]) -> None:
             for key in exports:
                 f.write(f"{key}={env[key]}\n")
     names = ", ".join(overrides) or "none"
-    print(f".env and .env.dev written: {len(replaced)} secrets generated, overrides: {names}")
+    written = " and ".join(name for name, _ in files)
+    print(f"{written} written: {len(replaced)} secrets generated, overrides: {names}")
 
 
 if __name__ == "__main__":

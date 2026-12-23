@@ -4,5 +4,5 @@
 name: kartacms
 
 include:
-  - path: deploy/compose/hatchet.yaml
-    project_directory: .
+  - path: compose/hatchet.yaml
+    project_directory: ..

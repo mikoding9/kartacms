@@ -2,7 +2,8 @@
 # creates the bucket and sets its CORS rules, then exits (D-144). With a
 # provider's S3, leave this block out and set KARTA_STORAGE_ENDPOINT;
 # scripts/storage-setup.sh does rustfs-init's work against any endpoint.
-# Paths start from the repository root: include this file from a preset there.
+# Paths start from the repository root: presets in deploy/ include it with
+# project_directory: ..
 
 services:
   rustfs:

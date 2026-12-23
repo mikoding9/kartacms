@@ -2,15 +2,13 @@
 # the environment and defaults to the bundled service. The worker waits up to
 # two minutes at start for PostgreSQL and Hatchet. Run more of them with
 # `docker compose up -d --scale karta-worker=N`, here or on other machines.
-# Paths start from the repository root: include this file from a preset there.
+# Paths start from the repository root: presets in deploy/ include it with
+# project_directory: ..
 
 services:
   karta-worker:
-    build:
-      context: .
-      dockerfile: apps/karta-worker/Dockerfile
-      target: prod
-    image: ${KARTA_WORKER_IMAGE:-kartacms/karta-worker:latest}
+    # The published image (D-147); deploy/compose.build.yaml builds it from source.
+    image: ${KARTA_WORKER_IMAGE:-ghcr.io/mikoding9/kartacms/karta-worker:${KARTA_VERSION:-latest}}
     environment:
       KARTA_LOG_LEVEL: ${KARTA_LOG_LEVEL:-INFO}
       KARTA_WORKER_DATABASE_URL: ${KARTA_WORKER_DATABASE_URL:-${KARTA_DATABASE_URL:-postgresql://karta_worker:${KARTA_WORKER_DB_PASSWORD}@postgres:5432/karta}}

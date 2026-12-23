@@ -3,7 +3,8 @@
 # addresses are the two public URLs (deploy/caddy/Caddyfile). It serves the
 # storage site only with KARTA_CADDY_STORAGE=on, for the bundled RustFS;
 # KARTA_CADDY_STORAGE_UPSTREAM names RustFS when it runs elsewhere.
-# Paths start from the repository root: include this file from a preset there.
+# Paths start from the repository root: presets in deploy/ include it with
+# project_directory: ..
 
 services:
   caddy:

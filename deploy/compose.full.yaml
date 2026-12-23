@@ -1,17 +1,17 @@
 # Karta itself (D-144): karta-app, karta-worker and Caddy, against PostgreSQL,
 # S3 and Hatchet run elsewhere (a provider, or compose.utils.yaml and
 # compose.hatchet.yaml, here or on other machines). Point .env at them.
-# Without Caddy (a proxy of your own): COMPOSE_FILE=compose.worker.yaml:deploy/compose/app.yaml
+# Without Caddy (a proxy of your own): see compose.app.yaml.
 
 name: kartacms
 
 include:
-  - path: deploy/compose/worker.yaml
-    project_directory: .
-  - path: deploy/compose/app.yaml
-    project_directory: .
-  - path: deploy/compose/caddy.yaml
-    project_directory: .
+  - path: compose/worker.yaml
+    project_directory: ..
+  - path: compose/app.yaml
+    project_directory: ..
+  - path: compose/caddy.yaml
+    project_directory: ..
 
 # Start-up order inside this preset.
 services:
