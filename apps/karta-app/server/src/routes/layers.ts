@@ -326,7 +326,7 @@ export function layerPresenter(
         // The extent covers every row: not for a caller under a row rule (D-113).
         ...(mine?.read === "rows" ? { extent: null } : {}),
         ...(uploads && !(l.uploadId && uploads.has(l.uploadId)) ? { uploadId: null } : {}),
-        ...(row ? { remote: remoteJson(row, user.isAdmin) } : {}),
+        ...(row ? { remote: remoteJson(row, user.isAdmin && !user.key) } : {}),
         ...(l.kind === "raster" && l.sourceType === "upload"
           ? { build: rasters.get(l.id) ?? null }
           : {}),
@@ -715,7 +715,7 @@ const RemoteRuleJson = z.strictObject({
 /** A remote layer's source as admins see it (`RemoteJsonAdmin`): never the secret (D-093). */
 export const RemoteSourceSchema = named(
   "RemoteSource",
-  "Where a remote layer's tiles come from (D-091), as admins see it. The secret is never returned: only whether one is set.",
+  "Where a remote layer's tiles come from (D-091), as admins see it with a session. The secret is never returned: only whether one is set.",
   z.strictObject({
     protocol: z.enum(REMOTE_PROTOCOLS as [string, ...string[]]),
     url: z.string().meta({ description: "The address as given." }),
@@ -732,7 +732,7 @@ export const RemoteSourceSchema = named(
 /** What a non-admin sees of a remote layer's source (`RemoteJsonPublic`). */
 const RemoteSourceSummarySchema = named(
   "RemoteSourceSummary",
-  "What a user who is not an admin sees of a remote layer's source.",
+  "What a user who is not an admin, or any API key (D-172), sees of a remote layer's source.",
   z.strictObject({
     protocol: z.enum(REMOTE_PROTOCOLS as [string, ...string[]]),
     proxy: z.boolean(),

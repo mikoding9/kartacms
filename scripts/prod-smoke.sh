@@ -2180,14 +2180,22 @@ for path, count, extra in ((sys.argv[1], 2, {}), (sys.argv[2], 3, {"checked": "y
 PY
   : >"$tmp/automation-layer"
   code=0
-  # With a time limit: the page's wait has none.
+  # With a time limit, since the page's wait has none, and in a process group of
+  # their own, so that nothing they started outlives it.
   KARTA_URL="$app" KARTA_TEAM="$team" KEY_FILE="$key_file" LAYER_FILE="$tmp/automation-layer" \
     KARTA_FILE="$tmp/automation-1.geojson" KARTA_NEW_FILE="$tmp/automation-2.geojson" \
-    python3 -I -c 'import subprocess, sys
+    python3 -I -c 'import os, signal, subprocess, sys
+run = subprocess.Popen(["bash", sys.argv[1]], start_new_session=True)
 try:
-    sys.exit(subprocess.run(["bash", sys.argv[1]], timeout=int(sys.argv[2])).returncode)
+    code = run.wait(int(sys.argv[2]))
 except subprocess.TimeoutExpired:
-    sys.exit("timed out")' "$script" "$((job_timeout * 2))" \
+    code = "timed out"
+finally:
+    try:
+        os.killpg(run.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # all of them have ended
+sys.exit(code)' "$script" "$((job_timeout * 2))" \
     >"$tmp/automation-out" 2>"$tmp/automation-err" || code=$?
   own="$(cat "$tmp/automation-layer")"
   [[ -n "$own" ]] || own="$(sed -n 's/^layer: //p' "$tmp/automation-out")"

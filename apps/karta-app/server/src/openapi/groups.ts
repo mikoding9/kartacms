@@ -87,7 +87,7 @@ export const API_GROUP: DocGroup = {
     "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.",
     "",
     "- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.",
-    "- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and counts as a failed sign-in for its address: `429 rate_limited` after too many. `?api_key=` is refused here with `400 api_key_in_url`.",
+    "- **Or send an API key**, from a script: `Authorization: Bearer karta_…` (D-172). Each operation says which key it takes: any personal key, one with write access, or none. A key never opens data to others, manages people, teams, permissions or keys, or reads the audit log. A bad key is `401 invalid_api_key`, and too many from one address are `429 rate_limited`. `?api_key=` is refused here with `400 api_key_in_url`.",
     "- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.",
     "- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.",
     "- Routes marked **Internal** serve the admin panel and may change without notice.",

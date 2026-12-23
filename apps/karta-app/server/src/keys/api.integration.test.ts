@@ -15,6 +15,7 @@ import { Hono } from "hono";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import type { UserRole } from "../auth/roles.js";
+import { CATALOG_CHANNEL } from "../catalog/notify.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createRateLimits } from "../net/rate-limit.js";
@@ -125,6 +126,44 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       }
     });
 
+    it("is refused when the key comes in any other way, and never falls back to the session", async () => {
+      const basic = (text: string) => `Basic ${Buffer.from(text).toString("base64")}`;
+      for (const authorization of [
+        adminKey,
+        `Token ${adminKey}`,
+        `Basic ${adminKey}`,
+        basic(`${adminKey}:`),
+        basic(`user:${adminKey}`),
+        `Bearer "${adminKey}"`,
+        `Bearer ${adminKey}, Bearer ${adminKey}`,
+        `Basic eDp5, Bearer ${adminKey}`,
+        `Bearer x, Bearer ${adminKey}`,
+        `Bearer Bearer ${adminKey}`,
+        `Bearer:${adminKey}`,
+      ]) {
+        const from = { session: admin, headers: { authorization } };
+        expect(await answer("GET", "/me", undefined, from), authorization).toBe("invalid_api_key");
+      }
+      // Anything else in the header is not ours to judge.
+      for (const authorization of ["Basic eDp5", "Bearer something"]) {
+        const from = { session: admin, headers: { authorization } };
+        expect(await answer("GET", "/me", undefined, from), authorization).toBe(200);
+      }
+      const spaced = { headers: { authorization: `bearer  ${adminKey} ` } };
+      expect(await answer("GET", "/me", undefined, spaced)).toBe(200);
+    });
+
+    it("is named in GET /me, without its id", async () => {
+      const { json } = await send("GET", "/me", undefined, { key: adminKey });
+      expect(json.user.key).toEqual({
+        name: "Robot",
+        prefix: expect.any(String),
+        access: "write",
+        expiresAt: expect.any(String),
+      });
+      expect((await send("GET", "/me", undefined, { session: admin })).json.user.key).toBeNull();
+    });
+
     it("needs no Origin, and minds none", async () => {
       const map = (from: Sent) => answer("POST", "/maps", { title: "By key" }, from);
       const elsewhere = { origin: "https://elsewhere.example" };
@@ -215,7 +254,7 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       expect(await rename()).toBe("layer_not_found");
     });
 
-    it("limits bad keys with sign-ins, per address, and never a good one", async () => {
+    it("limits bad keys per address, apart from sign-ins, and never a good one", async () => {
       const limited = testApi(db, { rateLimits: createRateLimits() }).app as Hono;
       const from = (address: string, key: string) =>
         send("GET", "/me", undefined, {
@@ -232,14 +271,95 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       expect(Number(over.headers.get("retry-after"))).toBeGreaterThan(0);
       expect((await from("198.51.100.1", publisherKey)).status).toBe(200);
       expect((await from("198.51.100.2", "karta_wrong")).status).toBe(401);
-      const signIn = await send(
-        "POST",
-        "/auth/sign-in/email",
-        {},
-        { app: limited, headers: { "x-test-address": "198.51.100.1" } },
-      );
-      expect(signIn.status).toBe(429);
+      const signIn = () =>
+        send(
+          "POST",
+          "/auth/sign-in/email",
+          {},
+          { app: limited, headers: { "x-test-address": "198.51.100.1" } },
+        );
+      for (let i = 0; i < 10; i++) expect((await signIn()).status).toBe(200);
+      expect((await signIn()).status).toBe(429);
     });
+  });
+
+  it("a password reset revokes the person's write keys, and tells the catalog", async () => {
+    const person = await newPerson("publisher", [team]);
+    const [read, write, others] = [
+      await newKey(person, "read"),
+      await newKey(person),
+      await newKey(publisher),
+    ];
+    const me = (key: string) => answer("GET", "/me", undefined, { key });
+    const link = await send("POST", `/users/${person.id}/link`, undefined, { session: admin });
+    const token = (link.json.link.url as string).split("/").at(-1);
+    expect(await me(write)).toBe(200);
+
+    const told: string[] = [];
+    const listener = await db.$client.connect();
+    try {
+      listener.on("notification", (n) => told.push(n.payload ?? ""));
+      await listener.query(`listen ${CATALOG_CHANNEL}`);
+      const path = `/invitations/${token}`;
+      expect(await answer("POST", path, { password: "short" }, {})).toBe("invalid_body");
+      expect(await me(write)).toBe(200);
+      expect(await answer("POST", path, { password: "a long enough password" }, {})).toBe(204);
+      expect(await me(write)).toBe("invalid_api_key");
+      expect([await me(read), await me(others)]).toEqual([200, 200]);
+      const [{ id }] = await sql(
+        "select id from karta.api_keys where user_id = $1 and access = 'write'",
+        [person.id],
+      );
+      await vi.waitFor(() => expect(told.some((t) => t.includes(id))).toBe(true));
+    } finally {
+      listener.release(true);
+    }
+  });
+
+  it("an admin's key sees no more of a remote source than others do", async () => {
+    const source = {
+      title: "Aerial",
+      protocol: "xyz",
+      url: "https://tiles.example/hidden/{z}/{x}/{y}.png",
+    };
+    const made = await send("POST", "/layers/remote", source, { session: admin });
+    expect(made.status).toBe(201);
+    const { id } = made.json.layer;
+    // Proxied with rules, as it is made where the source can be reached.
+    await sql(
+      `update karta.remote_sources set proxy = true, header_rules = $2, query_rules = $2
+       where layer_id = $1`,
+      [id, JSON.stringify([{ name: "X-Hidden", value: "hidden" }])],
+    );
+    const styles = await send("GET", `/layers/${id}/styles`, undefined, { session: admin });
+    const styleId = styles.json.styles[0].id;
+    const map = await send(
+      "POST",
+      "/maps",
+      { title: "With it", layerIds: [id] },
+      { session: admin },
+    );
+    const answers: [string, string, unknown][] = [
+      ["GET", "/layers", undefined],
+      ["GET", `/layers/${id}`, undefined],
+      ["PATCH", `/layers/${id}`, { title: "Aerial 2" }],
+      ["GET", `/layers/${id}/styles`, undefined],
+      ["GET", `/layers/${id}/styles/${styleId}`, undefined],
+      ["POST", `/layers/${id}/styles/${styleId}/default`, undefined],
+      ["GET", `/layers/${id}/maps`, undefined],
+      ["GET", "/maps", undefined],
+      ["GET", `/maps/${map.json.map.id}`, undefined],
+      ["GET", "/jobs", undefined],
+    ];
+    for (const [method, path, body] of answers) {
+      const { status, json } = await send(method, path, body, { key: adminKey });
+      expect(status, `${method} ${path}`).toBe(200);
+      expect(JSON.stringify(json).toLowerCase(), `${method} ${path}`).not.toContain("hidden");
+    }
+    const byKey = await send("GET", `/layers/${id}`, undefined, { key: adminKey });
+    expect(byKey.json.layer.remote).toEqual({ protocol: "xyz", proxy: true });
+    const bySession = await send("GET", `/layers/${id}`, undefined, { session: admin });
+    expect(bySession.json.layer.remote).toMatchObject({ url: source.url });
   });
 
   // --- Making keys. ---
@@ -635,7 +755,8 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
 
   // --- docs/automation.md. ---
 
-  it("runs the commands of docs/automation.md as they are on the page", async () => {
+  /** Runs them; `jobAnswer`, when given, answers the script's job lookups. */
+  async function runPage(jobAnswer?: () => Response) {
     const run = promisify(execFile);
     const root = fileURLToPath(new URL("../../../../..", import.meta.url));
     const { stdout: script } = await run("python3", [
@@ -660,6 +781,7 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       return c.body(null);
     });
     const jobs: Record<string, unknown>[] = [];
+    app.get("/api/jobs/*", async (_, next) => (jobAnswer ? jobAnswer() : next()));
     app.all("/api/*", async (c) => {
       const headers = new Headers(c.req.raw.headers);
       const session = /session=([\w-]+)/.exec(headers.get("cookie") ?? "")?.[1];
@@ -698,7 +820,7 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
       await writeFile(join(dir, "run.sh"), script);
       await writeFile(join(dir, "parks.geojson"), '{"old":1}');
       await writeFile(join(dir, "today.geojson"), '{"new":12}');
-      const { stdout } = await run("bash", [join(dir, "run.sh")], {
+      const ran = await run("bash", [join(dir, "run.sh")], {
         cwd: dir,
         timeout: 20_000,
         env: {
@@ -711,29 +833,58 @@ describe.skipIf(!adminUrl)("API keys on /api (integration)", () => {
           KARTA_FILE: "parks.geojson",
           KARTA_NEW_FILE: "today.geojson",
         },
-      });
-      const layer = /^layer: (\S+)$/m.exec(stdout)?.[1];
-      expect(layer).toBeTruthy();
-      expect(stdout).toContain(`replaced: ${layer}`);
-      expect(stdout).not.toContain("karta_");
-      expect(stored).toEqual(['{"old":1}', '{"new":12}']);
-      expect(jobs).toEqual([
-        { job_id: expect.any(String), upload_id: expect.any(String), team_id: team.id },
-        {
-          job_id: expect.any(String),
-          upload_id: expect.any(String),
-          layer_id: layer,
-          keep_row_rules: true,
-        },
-      ]);
-      const [key] = await sql("select name, access from karta.api_keys where user_id = $1", [
-        robot.id,
-      ]);
-      expect(key).toEqual({ name: "Nightly load", access: "write" });
+      }).then(
+        ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
+        (e: { code: number | null; stdout: string; stderr: string }) => e,
+      );
+      return { ...ran, stored, jobs, robot };
     } finally {
       presign.mockRestore();
       await rm(dir, { recursive: true });
       await new Promise((resolve) => server.close(resolve));
     }
+  }
+
+  it("runs the commands of docs/automation.md as they are on the page", async () => {
+    const { code, stdout, stderr, stored, jobs, robot } = await runPage();
+    expect(code, stderr).toBe(0);
+    const layer = /^layer: (\S+)$/m.exec(stdout)?.[1];
+    expect(layer).toBeTruthy();
+    expect(stdout).toContain(`replaced: ${layer}`);
+    expect(stdout).not.toContain("karta_");
+    expect(stored).toEqual(['{"old":1}', '{"new":12}']);
+    expect(jobs).toEqual([
+      { job_id: expect.any(String), upload_id: expect.any(String), team_id: team.id },
+      {
+        job_id: expect.any(String),
+        upload_id: expect.any(String),
+        layer_id: layer,
+        keep_row_rules: true,
+      },
+    ]);
+    const [key] = await sql("select name, access from karta.api_keys where user_id = $1", [
+      robot.id,
+    ]);
+    expect(key).toEqual({ name: "Nightly load", access: "write" });
   }, 30_000);
+
+  it.each([
+    [
+      "a revoked key",
+      () => Response.json({ error: "invalid_api_key" }, { status: 401 }),
+      "invalid_api_key",
+    ],
+    ["a server error", () => new Response("down", { status: 502 }), "down"],
+    ["an answer that isn't JSON", () => new Response("<html>"), "parse error"],
+  ])(
+    "the page's wait ends with a message on %s",
+    async (_, jobAnswer, message) => {
+      const { code, stdout, stderr } = await runPage(jobAnswer);
+      // A script still polling would be killed, with no code.
+      expect(code).toBeGreaterThan(0);
+      expect(stderr).toContain(message);
+      expect(stdout).not.toContain("layer:");
+    },
+    30_000,
+  );
 });

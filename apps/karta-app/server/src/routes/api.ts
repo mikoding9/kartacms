@@ -151,12 +151,12 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   // better-auth's own limiter is off; this one keys on the address rule of D-121.
   const limits = deps.rateLimits;
   const addressOf = deps.clientAddress ?? connectionAddress;
-  // Before everything that has a session, sign-in included (D-172). Bad keys count
-  // as failed sign-ins; a good key is never held up by them.
+  // Before everything that has a session, sign-in included (D-172). Bad keys have
+  // a limit of their own; a good key is never held up by them.
   api.use(
     "*",
     keyGate(deps.apiKeys, (c) => {
-      const decision = limits?.signIn.hit(addressOf(c));
+      const decision = limits?.badKeys.hit(addressOf(c));
       return decision?.ok === false ? rateLimited(c, decision.retryAfterSeconds) : undefined;
     }),
   );

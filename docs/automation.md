@@ -10,7 +10,9 @@ You need `curl` and `jq`. The commands are for bash and run as they stand, in on
 - A **read** key reads what they can read. A **write** key also changes it: layers, features, styles, maps, uploads and exports. It must expire within a year.
 - No key manages people, teams, permissions, keys or settings, makes anything public or private, or shares a map. Those need a person who is signed in.
 - Send it as `Authorization: Bearer karta_…`. In an address (`?api_key=`), `/api` refuses it.
-- A revoked key stops at once. The audit log says which key made each change.
+- A revoked key stops at once. Tile tokens (minutes) and signed file addresses (up to an hour) it was already given work until they expire.
+- Setting a new password through a reset link also revokes the person's write keys. Someone removed only at your identity provider keeps theirs: disable them in Karta too.
+- The audit log says which key made each change.
 
 Give a script its own user, a publisher in the one team it works for. Then a leaked key reaches only what that team does.
 
@@ -53,12 +55,12 @@ The key is shown this once. Keep it where your script reads its secrets.
 
 ## 2. Upload a file into a team
 
-From here on the key is enough. `api` sends a request with it:
+From here on the key is enough. `api` sends a request with it, and keeps it out of the list of running processes:
 
 ```bash
 api() {
-  curl -sS --fail-with-body -H "Authorization: Bearer $KARTA_KEY" \
-    -H 'Content-Type: application/json' "$@"
+  curl -sS --fail-with-body -H 'Content-Type: application/json' \
+    -K <(printf 'header = "Authorization: Bearer %s"\n' "$KARTA_KEY") "$@"
 }
 
 team=$(api "$KARTA_URL/api/me" | jq -r '.user.teams[] | select(.name == env.KARTA_TEAM) | .id')
@@ -70,13 +72,15 @@ An upload has three steps: say what is coming, send the file to the address in t
 # upload FILE OPTIONS: prints the id of the job.
 upload() {
   local answer id
-  answer=$(jq -n --arg name "$(basename "$1")" --arg size "$(wc -c <"$1")" --arg team "$team" \
-    '{filename: $name, size: ($size | tonumber), contentType: "application/geo+json", teamId: $team}' |
-    api -d @- "$KARTA_URL/api/uploads")
+  answer=$(jq -n --arg name "$(basename "$1")" --argjson size "$(($(wc -c <"$1")))" --arg team "$team" \
+    '{filename: $name, size: $size, contentType: "application/geo+json", teamId: $team}' |
+    api -d @- "$KARTA_URL/api/uploads") || { echo "upload refused: $answer" >&2; return 1; }
   id=$(jq -r .upload.id <<<"$answer")
   curl -sS --fail-with-body -o /dev/null -T "$1" -H 'Content-Type: application/geo+json' \
-    "$(jq -r .url <<<"$answer")"
-  api -d "$2" "$KARTA_URL/api/uploads/$id/complete" | jq -r .job.id
+    "$(jq -r .url <<<"$answer")" || return 1
+  answer=$(api -d "$2" "$KARTA_URL/api/uploads/$id/complete") ||
+    { echo "upload refused: $answer" >&2; return 1; }
+  jq -r .job.id <<<"$answer"
 }
 
 job=$(upload "$KARTA_FILE" '{}')
@@ -89,10 +93,11 @@ A file over 64 MB is sent in parts instead: `method` in the first answer is then
 ```bash
 # wait_for JOB: waits until it ends, and prints it.
 wait_for() {
-  local answer
+  local answer status
   while true; do
-    answer=$(api "$KARTA_URL/api/jobs/$1")
-    case $(jq -r .job.status <<<"$answer") in
+    answer=$(api "$KARTA_URL/api/jobs/$1") || { echo "can't read job $1: $answer" >&2; return 1; }
+    status=$(jq -r .job.status <<<"$answer") || return 1
+    case $status in
       succeeded) echo "$answer"; return ;;
       failed | cancelled) jq -r '.job.error // .job.status' <<<"$answer" >&2; return 1 ;;
     esac

@@ -85,8 +85,14 @@ export function userRoutes(users: UserService): Hono<AuthEnv> {
 }
 
 /** The signed-in user as `/api/me` shows them (D-165): the panel asks for abilities. */
-function meJson({ isAdmin: _, ...user }: CurrentUser) {
-  return { ...user, abilities: abilitiesOf(user.role) };
+function meJson({ isAdmin: _, key, ...user }: CurrentUser) {
+  return {
+    ...user,
+    abilities: abilitiesOf(user.role),
+    key: key
+      ? { name: key.name, prefix: key.prefix, access: key.access, expiresAt: key.expiresAt }
+      : null,
+  };
 }
 
 /** The signed-in user's own account (D-082). The password changes through better-auth. */
@@ -231,6 +237,15 @@ export const MeSchema = named(
         "What the role lets the user do. administer: everything; edit_features: edit features where a team has `write`; manage_layers: upload and manage layers where a team may.",
     }),
     teams: TeamsField,
+    key: z
+      .strictObject({
+        name: z.string(),
+        prefix: z.string(),
+        access: z.enum(["read", "write"]),
+        expiresAt: Timestamp.nullable(),
+      })
+      .nullable()
+      .meta({ description: "The API key the request was made with (D-172); null for a session." }),
   }),
 );
 

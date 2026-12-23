@@ -1612,7 +1612,9 @@ Reason: with four roles, lists of exceptions kept beside the routes would soon d
 - **Only `Authorization: Bearer`.** `?api_key=` is refused on `/api`, because addresses end up in logs. A request with a key uses the key alone, whatever cookies it carries. Map keys still work on `/api` only for the token exchange.
 - **One guard:** the table of [D-171](#d-171) also says, for each route, whether a key may use it: `read`, `write` or not at all. A route that doesn't say is closed to keys.
 - **Looked up in the database for each request**, so revoking the key, disabling its user, or changing their role or teams counts at once. This is on `/api` only; the tile path is unchanged ([D-044](#d-044)).
-- **Failed keys** count toward the sign-in limit per address ([D-121](#d-121)).
+- **A password set through an invite or reset link revokes the person's write keys**, as it ends their sessions: whoever had the account may have made one. Read keys stay. Someone removed only at the identity provider keeps their keys: disable them in Karta too.
+- **A refresh or a replace with a write key may add columns**, which everyone who reads the layer then sees, as when a person does it.
+- **Failed keys** have a limit of their own per address, the same size as the one on sign-in ([D-121](#d-121)), so a script with a bad key can't use up anyone's password attempts.
 
 Reason: loading data on a schedule is the most common thing people automate, and it should not need a person's password.
 

@@ -307,7 +307,7 @@ Routes under `/api` (`src/routes/api-keys.ts`, `src/keys/`). Map keys need an ad
   - The request acts as the key's user, and no cookie is read. `c.var.key` holds the key, and services get it with the actor.
   - `src/auth/requirements.ts` says for each route which key it takes: read, write or none. A route that doesn't say takes none, from an admin's key too.
   - Services refuse with `key_not_allowed` a change that would open data on the side: `visibility`, `grantLayers`, removing a row rule, or a private layer added to a public map.
-  - Errors: `invalid_api_key` (401, also for a revoked or expired key and a disabled user), `api_key_in_url` (400), `key_not_allowed` and `key_read_only` (403), `rate_limited` (429; failed keys count with failed sign-ins, per address).
+  - Errors: `invalid_api_key` (401, also for a revoked or expired key and a disabled user), `api_key_in_url` (400), `key_not_allowed` and `key_read_only` (403), `rate_limited` (429; failed keys have their own limit per address, the size of the one on sign-in).
 - **Status** is computed at request time: `revoked`, else `expired` from `expires_at` on, else `active`.
 - `GET /api/api-keys?kind=&mapId=&status=` lists keys, newest first.
 - `POST /api/maps/:id/keys` with `{ name, expiresAt? }` creates a map key, and `POST /api/api-keys` with `{ name, expiresAt?, access? }` a personal key for the signed-in user. They answer `201 { key, secret }`. The name is 1 to 100 characters. The expiry is optional, in the future, and at most 5 years ahead; a `write` key must have one, at most 366 days ahead (`expiry_required`, `expiry_too_late`, 422).
@@ -472,6 +472,7 @@ better-auth with its Drizzle adapter (D-045). It is self-hosted, with no outside
   - Teams: every mapped group counts. The person is added to and removed from only the teams the map names; other memberships stay. A team that doesn't exist, or one over the limit of 20, is logged and skipped.
   - Password sign-ins touch neither.
 - A disabled user is refused before anything else. Signing out ends Karta's session, not the provider's.
+- Someone removed only at the provider keeps their open session and their API keys (D-172). Disable them in Karta too.
 
 ## Diagram: components
 
