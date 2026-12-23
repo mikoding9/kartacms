@@ -8,6 +8,7 @@
  * `source-layer`, and raster layers have none (D-095). Our layers are drawn
  * above the basemap, in the order given.
  */
+import { joinFilters } from "@karta/job-types/map-filter";
 import type {
   LayerSpecification,
   SourceSpecification,
@@ -274,7 +275,7 @@ export function ourLayerId(slug: string, localId: string): string {
 
 function buildOurs(layers: StyledLayer[]): Ours {
   const ours: Ours = { sources: {}, layers: [] };
-  for (const { layer, spec, tilesUrl, source, visible = true, opacity = 1 } of layers) {
+  for (const { layer, spec, tilesUrl, source, visible = true, opacity = 1, filter } of layers) {
     const sourceId = `${KARTA_PREFIX}${layer.slug}`;
     ours.sources[sourceId] = source ?? vectorSource(layer, tilesUrl);
     const raster = layer.kind === "raster";
@@ -301,6 +302,10 @@ function buildOurs(layers: StyledLayer[]): Ours {
           : raster
             ? { ...rest, id, source: sourceId }
             : { ...rest, id, source: sourceId, "source-layer": sourceLayer };
+      // A background has no features to filter (D-175).
+      if (filter && rest.type !== "background") {
+        assembled = { ...assembled, filter: joinFilters(assembled.filter, filter) };
+      }
       // A hidden map layer stays in the style, switched off (D-068).
       if (!visible) {
         const layout = isPlainObject(assembled.layout) ? assembled.layout : {};

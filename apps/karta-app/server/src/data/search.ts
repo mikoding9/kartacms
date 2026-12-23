@@ -3,7 +3,7 @@
  * searchable, read through a map under the caller's access. Each layer is one
  * item query (D-087) with one more filter, `any` of `contains` (the row-rule
  * operator, case-insensitive), so the caller's row rule is compiled in as for
- * any other read.
+ * any other read. The map's display filter (D-175) is one more.
  */
 import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
 import type { CachedLayer, CachedMap, CatalogSnapshot } from "../catalog/cache.js";
@@ -105,22 +105,33 @@ export async function searchMap(
   snapshot: CatalogSnapshot,
   q: string,
 ): Promise<SearchHit[]> {
-  const layers: { layer: CachedLayer; rowFilter: RowRule | null; attributes: string[] }[] = [];
+  const layers: {
+    layer: CachedLayer;
+    rowFilter: RowRule | null;
+    shown: RowRule | undefined;
+    attributes: string[];
+  }[] = [];
   for (const ml of map.layers) {
     const layer = snapshot.layersById.get(ml.layerId);
-    if (!layer || !isSearchable(layer)) continue;
+    // A filter that no longer works shows nothing of the layer, so nothing is found.
+    if (!layer || !isSearchable(layer) || ml.filter === "invalid") continue;
     const access = layerAccess(who, layer, map, snapshot);
     if (!access.read) continue;
-    layers.push({ layer, rowFilter: access.rowFilter, attributes: searchableAttributes(layer) });
+    layers.push({
+      layer,
+      rowFilter: access.rowFilter,
+      shown: ml.filter?.rule,
+      attributes: searchableAttributes(layer),
+    });
     if (layers.length === MAX_SEARCH_LAYERS) break;
   }
   const needle = q.toLowerCase();
   const pages = await Promise.all(
-    layers.map(async ({ layer, rowFilter, attributes }) => {
+    layers.map(async ({ layer, rowFilter, shown, attributes }) => {
       const page = await data.items({
         layer,
         rowFilter,
-        filters: [searchRule(attributes as [string, ...string[]], q)],
+        filters: [searchRule(attributes as [string, ...string[]], q), ...(shown ? [shown] : [])],
         limit: SEARCH_RESULTS_PER_LAYER,
         crs: CRS84,
       });

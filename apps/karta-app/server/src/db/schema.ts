@@ -8,6 +8,7 @@
  * sequence (see migrations/README.md).
  */
 
+import type { RowRule } from "@karta/job-types/row-rule";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -373,6 +374,14 @@ export const basemaps = karta.table(
 
 // --- Maps (D-026, D-067, D-068) -------------------------------------------------
 
+/** A group of a map's layers (D-174). Which layers are in it is on `map_layers`. */
+export interface MapGroup {
+  id: string;
+  title: string;
+  /** Starts folded in the viewer. */
+  folded: boolean;
+}
+
 /** The saved initial view of a map; absent means "fit to the layers" (D-068). */
 export interface MapView {
   center: [number, number];
@@ -399,6 +408,8 @@ export const maps = karta.table(
     // public (D-170); empty while the map is private.
     openedLayerIds: uuid("opened_layer_ids").array().notNull().default(sql`'{}'::uuid[]`),
     view: jsonb("view").$type<MapView>(),
+    // The groups its layers stand in (D-174), in no particular order.
+    groups: jsonb("groups").$type<MapGroup[]>().notNull().default(sql`'[]'::jsonb`),
     // Catalogue metadata and thumbnail, as on layers (D-122, D-123).
     keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),
     thumbnailId: uuid("thumbnail_id"),
@@ -466,6 +477,10 @@ export const mapLayers = karta.table(
     position: integer("position").notNull(),
     visible: boolean("visible").notNull().default(true),
     opacity: doublePrecision("opacity").notNull().default(1),
+    // One of the map's `groups` (D-174); null: none.
+    groupId: uuid("group_id"),
+    // The rows the map shows, a row rule (D-175): for display, not for access.
+    filter: jsonb("filter").$type<RowRule>(),
   },
   (t) => [
     primaryKey({ columns: [t.mapId, t.layerId] }),

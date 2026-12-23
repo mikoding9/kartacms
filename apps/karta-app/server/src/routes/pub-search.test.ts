@@ -134,7 +134,76 @@ function app(
 
 const user = async () => (await tokens.issue({ sub: "u1", teams: ["t1"], admin: false })).token;
 
+describe("a closed layer in a map's style (D-170, D-174, D-175)", () => {
+  it("leaves no trace of its group or its filter", async () => {
+    const [first, second] = map().layers;
+    if (!first || !second) throw new Error("The map has no layers.");
+    const { routes } = app({
+      maps: [
+        map({
+          openedLayerIds: new Set(),
+          groups: [
+            { id: "g-secret", title: "Hush", folded: false },
+            { id: "g-parks", title: "Green", folded: true },
+          ],
+          layers: [
+            { ...first, groupId: "g-parks" },
+            {
+              ...second,
+              groupId: "g-secret",
+              filter: {
+                rule: { attr: "name", op: "eq", value: "whisper" },
+                expression: ["==", ["get", "name"], "whisper"],
+              },
+            },
+          ],
+        }),
+      ],
+    });
+    const anonymous = await (await routes.request("/maps/city/style.json")).text();
+    expect(JSON.parse(anonymous).metadata["karta:groups"]).toEqual([
+      { id: "g-parks", title: "Green", folded: true },
+    ]);
+    for (const word of ["Hush", "g-secret", "whisper"]) expect(anonymous).not.toContain(word);
+    const token = (await tokens.issue({ sub: "a", teams: [], admin: true })).token;
+    const admin = await (await routes.request(`/maps/city/style.json?token=${token}`)).text();
+    for (const word of ["Hush", "g-secret", "whisper"]) expect(admin).toContain(word);
+  });
+});
+
 describe("GET /pub/maps/:slug/search (D-134)", () => {
+  it("finds only what the map shows of a layer (D-175)", async () => {
+    const shown = { attr: "n", op: "gt", value: 2 } as const;
+    const filtered = map();
+    const [first, second] = filtered.layers;
+    if (!first || !second) throw new Error("The map has no layers.");
+    const { routes, queries } = app({
+      maps: [
+        map({
+          layers: [
+            { ...first, filter: { rule: shown, expression: ["literal", true] } },
+            // Its filter names an attribute that is gone: the map shows nothing of it.
+            { ...second, filter: "invalid" },
+          ],
+        }),
+      ],
+    });
+    expect((await routes.request("/maps/city/search?q=north")).status).toBe(200);
+    expect(queries.map((q) => q.layer.slug)).toEqual(["parks"]);
+    expect(queries[0]?.filters).toHaveLength(2);
+    expect(queries[0]?.filters?.[1]).toEqual(shown);
+    const style = (await (await routes.request("/maps/city/style.json")).json()) as {
+      metadata: Record<string, unknown>;
+    };
+    expect(style.metadata).toMatchObject({
+      "karta:search": { features: true },
+      "karta:layers": [
+        { slug: "parks", searchable: true, filtered: true },
+        { slug: "secret", searchable: false, filtered: true },
+      ],
+    });
+  });
+
   it("searches a public map's searchable layers, private ones through it (D-071)", async () => {
     const { routes, queries } = app();
     const res = await routes.request("/maps/city/search?q=%20north%20");
