@@ -164,6 +164,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Download PNG draws the legend of the visible layers, unless the reader leaves it out.
 - A style can hide its legend, or give it a title and row labels ("1" reads "Primary road").
 
+**Milestone 27: filtering and sorting** (D-162 to D-164)
+- OGC API Features takes CQL2 filters (`filter`, `filter-lang`, `filter-crs`) as text or JSON: comparisons, `AND`, `OR`, `NOT`, `IS NULL`, `LIKE`, `BETWEEN`, `IN` and `S_INTERSECTS`, always within the caller's row rule.
+- The Data tab's filter chips have operators per type, "Match all" or "Match any", and the table, its count and its export use the same rule.
+- Its columns can be sorted, when the column has an index or the table is not too large.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -194,7 +199,9 @@ Each item says what is missing and where to look. None is a known security hole;
 - The OGC API Tiles test suite has not been run against an imagery raster; the conformance fixture has no raster. [`scripts/ogc-conformance.sh`, `scripts/ogc-conformance-fixture.sql`]
 - The OGC Features test suite (ETS 1.9) runs no datetime tests, because it reads `extent.temporal` in an old draft shape; datetime was checked by hand. Part 3 (Queryables) is not covered by the suite. [`scripts/ogc-conformance.sh:54-56`]
 - The Features suite's `verifyBboxCrsParameter` fails for `bbox-crs` EPSG:4326: the suite sends that box longitude first, while kartaCMS follows the standard's latitude-first order. The conformance script allows exactly this failure. [`scripts/ogc-conformance.sh`; ets-ogcapi-features10 issue 249]
-- CQL2 filtering (Features Part 3 Filter) is not supported; only equality on queryables. [D-088]
+- CQL2 filters cover comparisons with a constant, `LIKE`, `BETWEEN`, `IN`, `IS NULL` and `S_INTERSECTS`: no functions (`CASEI` included), arithmetic, comparisons of two attributes, or temporal and array functions. There is no sorting on `/ogc`, because OGC's sorting part is a draft. [D-162, D-164]
+- A filter travels in the URL, so a very long list or polygon meets the HTTP server's header limit (about 16 KB) before the filter's own limits. [D-162]
+- A box or shape much larger than a projected layer's area of use is cut to that area plus 20 degrees, so data stored further outside it is missed. A row rule's area is not cut: keep it near the data. [`server/src/data`, D-162]
 - `epsgUri` advertises every SRID as an EPSG code, so a layer in a custom SRID is announced wrongly. [`server/data/crs.ts:16-18`]
 - Layers without a feature id page by offset (capped at 100,000), in the table's physical order, which is not guaranteed stable on large tables. [`server/data/query.ts:42-43`]
 - A remote PMTiles file changed upstream is re-read only after an edit or within 10 minutes; there is no ETag check on range reads. [`server/remote/pmtiles-source.ts:39`]
@@ -213,6 +220,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Admin panel
 
 - A colour rule the legend cannot read shows as one neutral swatch, and pictures (raster images, remote WMS and raster layers) have no legend. A category that the style's own filter leaves out still has a row. A legend is the same on every map that uses the style. [D-160, D-161]
+- Sorting an indexed column with few distinct values (true or false, say) still reads every row that shares the value: 0.1 to 0.2 s on a million rows, bounded by `statement_timeout`. Text in a filter chip is trimmed, and "is one of" cannot hold a value with a comma. [D-163, D-164]
 - A row rule's description in words uses column names, not labels, and a field's description in a popup shows only on hover. [D-158]
 - The browser's Back button doesn't trigger the unsaved-changes warning (wouter has no navigation blocker); in-app links and tab close do. [`web/ui/useUnsavedChangesGuard.tsx:6-8`]
 - Remote vector starting styles with several source layers are JSON-only in the style editor. [`web/styles/model.ts:554-568`]
@@ -256,4 +264,4 @@ Each item says what is missing and where to look. None is a known security hole;
 
 - Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": writing to registered user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is in (D-137); more providers and a settings UI for them are not.
 - The [roadmap](roadmap.md)'s "After version 1" and "Far future, not planned" sections.
-- Deferred in the decision log: CQL2 filtering ([D-088](decisions/decision-log.md#d-088)), client SDKs ([D-110](decisions/decision-log.md#d-110)).
+- Deferred in the decision log: client SDKs ([D-110](decisions/decision-log.md#d-110)).

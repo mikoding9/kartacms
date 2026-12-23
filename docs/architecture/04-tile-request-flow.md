@@ -58,7 +58,7 @@ OGC API – Tiles 1.0 (Core, tileset, tilesets-list, geodata-tilesets, MVT, Open
 
 ## Features on `/ogc` (D-087 to D-089)
 
-OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Queryables and Queryables as Query Parameters) sits beside the tiles, over the read-only data service (`src/data/`). The admin panel's data table reads the same service through `/api/layers/:id/items`, with equality and contains filters and, for "Only rows in the map view", the same `bbox` filter (D-153).
+OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Queryables, Queryables as Query Parameters and Filter, with CQL2) sits beside the tiles, over the read-only data service (`src/data/`). The admin panel's data table reads the same service through `/api/layers/:id/items`, with the same filters, a rule in the row-rule language, and sorting (D-163, D-164).
 
 | Path | What |
 |---|---|
@@ -68,7 +68,8 @@ OGC API Features (Part 1 Core, GeoJSON and OpenAPI 3.0; Part 2 CRS; Part 3 Query
 
 - **Which layers**: vector layers from a table or an upload, in every mode. Features always come from the source table, so a cached or published layer's features can be newer than its tiles.
 - **Access**: the same credentials, `?map=` and `layerAccess` as tiles, so the same 404s. A row rule is compiled into the query with the same compiler.
-- **Parameters**: `limit` (default 10, at most `KARTA_FEATURES_MAX_LIMIT`, 10,000 by default; a larger value is cut), `bbox` with `bbox-crs`, `datetime` on the layer's time attribute (without one it matches everything), `crs`, `?<attribute>=<value>` equality filters on the queryables, and `cursor` from the `next` and `prev` links. Anything else is refused with 400.
+- **Parameters**: `limit` (default 10, at most `KARTA_FEATURES_MAX_LIMIT`, 10,000 by default; a larger value is cut), `bbox` with `bbox-crs`, `datetime` on the layer's time attribute (without one it matches everything), `crs`, `?<attribute>=<value>` equality filters on the queryables, `filter` with `filter-lang` and `filter-crs`, and `cursor` from the `next` and `prev` links. Anything else is refused with 400.
+- **CQL2 filters** (D-162, `src/filters/`): `cql2-text` is parsed to the JSON form, the JSON form is checked against the queryables and becomes a filter tree, and the row-rule compiler makes the SQL. The filter is ANDed with the row rule as a condition of its own. For example `?filter=population > 50000 AND name LIKE 'San%'`.
 - **Coordinate systems**: CRS84 by default, EPSG:4326 in latitude/longitude order, EPSG:3857, the storage CRS, and any listed in `KARTA_FEATURES_EXTRA_CRS`. The response says which in `Content-Crs`.
 - **Ids and paging** (D-089): the feature id is the layer's single-column primary key, or a unique column an admin picks. Pages follow the id (keyset), so deep pages stay fast. A layer without an id pages by offset up to 100,000, and `/items/{featureId}` answers 404.
 - **The query** is one SQL statement per page: the bbox filter in the table's own SRID, the attribute, time and row filters, and the page's GeoJSON built in PostgreSQL. Coordinates are rounded to 7 decimals in degrees and 3 in metres. `numberMatched` is left out.

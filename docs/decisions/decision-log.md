@@ -1488,6 +1488,7 @@ Reason: "1" means nothing to a reader and "Primary road" does, but the name belo
 - **One path:** the text is parsed to the JSON form, the JSON form is checked against the layer and becomes a filter tree, and the row-rule compiler makes the SQL. The tree is the row-rule language plus what only a request may use (`like`, ordered text, any geometry, constants). Stored row rules gain nothing.
 - **Never wider:** the filter is a condition of its own, ANDed with the caller's row rule. Unknown values follow SQL's three-valued logic, as CQL2 asks.
 - **Limits:** 50 conditions, 1,000 vertices, 200 values in a list, as for row rules, and 32 levels. Only the collection's queryables can be named; anything else is 400, never a database error.
+- **Shapes larger than the layer's projection:** a box or geometry sent to a layer in a projected system is first cut to that system's area of use plus 20 degrees. Projected whole, a world box collapses to a sliver and matches nothing. The same goes for `bbox`.
 
 Reason: QGIS and other clients push their filters to the server only when it speaks CQL2; without it they download the layer. A second SQL generator would be a second place for an injection.
 
@@ -1503,9 +1504,9 @@ Reason: the table, its count and its export must agree on which rows they mean, 
 <a id="d-164"></a>
 **D-164. The Data tab's columns can be sorted when it is cheap. Partly supersedes [D-090](#d-090) and [D-153](#d-153); extends [D-089](#d-089).**
 - **`sort=<attribute>` or `sort=-<attribute>`** on the item API only. `/ogc` has no sorting: OGC's sorting part is still a draft.
-- **Allowed** when the layer has a feature id and the column either leads a usable index (valid, not partial, a B-tree in the column's own order) or the table is estimated at no more than `KARTA_SORT_MAX_ROWS` rows (500,000 by default; 0 allows indexed columns only). Otherwise 400 `sort_not_available`. JSON, arrays and other types without an order cannot be sorted. `statement_timeout` still applies.
+- **Allowed** when the layer has a feature id and the column either leads a usable index (valid, not partial, a B-tree in the column's own order) or the table is estimated at no more than `KARTA_SORT_MAX_ROWS` rows (500,000 by default; 0 allows indexed columns only). Otherwise 400 `sort_not_available`. JSON, arrays and other types without an order cannot be sorted. `statement_timeout` still applies, and matters for an indexed column with few distinct values, where a page reads every row that shares the value.
 - **Order:** the value, then the feature id in the same direction; nulls last both ways.
 - **Paging** is keyset on (value, id), forward only: `prev` is null. Rows with a value and rows without are read by two parts of one statement, because one condition covering both cannot use the index (592 ms instead of 0.1 ms on a million rows). A cursor belongs to its sort; a value over 1,000 characters cannot be a cursor, and gets 400 `sort_not_available`.
-- **The page says which columns can be sorted,** and why the others cannot, so the header can too.
+- **The page says which columns can be sorted,** and why the others cannot, so the header can too. That tells a caller under a row rule whether the table is over the limit, and nothing more precise ([D-113](#d-113)).
 
 Reason: people expect to click a header. Reading a whole table to find its first 50 rows took about 10 ms at 100,000 rows and 100 ms at a million narrow ones in memory; wide rows on a cold disk are far slower, so the limit is below that.
