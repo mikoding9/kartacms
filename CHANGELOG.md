@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+Readable maps and real teams. Popups with named fields, legends, better filters and sorting; four fixed roles with teams that say who works with which layers; publishers who load and publish their team's data without an admin; and API keys for scripts.
+
 ### Upgrading from 0.3.0
 
 **Back up the database first** ([`docs/operations.md`](docs/operations.md#back-up)): migrations `0028` to `0032` turn roles into teams and add publishing and key access when `karta-app` starts, and can't be undone.
@@ -51,6 +55,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Fixed
 
+- **Uploads to Cloudflare R2** (D-154): completing a GeoJSON or JSON upload no longer fails with "Storage has 0 bytes". karta-app asks storage for uncompressed responses, so R2 no longer gzips them and drops their size. The production smoke test accepts R2's answers to its anonymous storage checks.
 - A `bbox` much larger than a projected layer's area, such as the whole world on a UTM layer, returned no features or an error; it now returns them.
 - A decimal compared with a `real` column, in a filter or a row rule, now matches the value as it is shown.
 - **Jobs no longer wait for ever** (D-155): a job whose Hatchet run was lost, for example after restoring a backup, fails with a message instead of staying queued or running. karta-app checks every 10 minutes; a slow job that is still running is left alone.
@@ -59,14 +64,6 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - Aborting an upload at the moment it completes no longer deletes the completed file.
 - A retried job can no longer run twice at once after its first run was lost track of, which could drop the table a vector upload had just loaded (D-155).
 - Deleting a layer while its data is being replaced no longer drops the wrong table.
-
-## [0.3.1] - 2026-12-23
-
-A fix found deploying the demo on Cloudflare R2.
-
-### Fixed
-
-- **Uploads to Cloudflare R2** (D-154): completing a GeoJSON or JSON upload no longer fails with "Storage has 0 bytes". karta-app asks storage for uncompressed responses, so R2 no longer gzips them and drops their size. The production smoke test accepts R2's answers to its anonymous storage checks.
 
 ## [0.3.0] - 2026-12-23
 
@@ -182,8 +179,8 @@ The first release. It covers the version 1 scope: publishing spatial data. [`doc
   - an unreadable layer looks the same as a missing one when a map is saved.
 - Vulnerabilities are reported privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.3.1...HEAD
-[0.3.1]: https://github.com/mikoding9/kartacms/compare/v0.3.0...v0.3.1
+[Unreleased]: https://github.com/mikoding9/kartacms/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mikoding9/kartacms/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mikoding9/kartacms/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/mikoding9/kartacms/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mikoding9/kartacms/releases/tag/v0.1.0
