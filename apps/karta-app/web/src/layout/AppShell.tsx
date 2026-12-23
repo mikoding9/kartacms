@@ -11,7 +11,6 @@ import {
   LuFolder,
   LuGlobe,
   LuHistory,
-  LuHouse,
   LuKeyRound,
   LuLayers,
   LuListChecks,
@@ -62,14 +61,13 @@ const under = (prefix: string) => (path: string) =>
 
 /**
  * Sidebar items in the order of docs/architecture/07-admin-panel.md (D-141, D-145); only
- * screens that exist. Non-admins get Dashboard, Maps, Layers, Files, Access › API keys,
+ * screens that exist. The logo is the way to the dashboard (no nav item). Non-admins get Maps, Layers, Files, Access › API keys,
  * Settings › Account and the API reference (D-085, D-100). A section with no item
  * left for the user is not shown.
  */
 const NAV: NavSection[] = [
   {
     items: [
-      { label: "Dashboard", href: "/", icon: LuHouse, isActive: (path) => path === "/" },
       { label: "Maps", href: "/maps", icon: LuMap, isActive: under("/maps") },
       { label: "Layers", href: "/layers", icon: LuLayers, isActive: under("/layers") },
       // /files opens Uploads for admins, Exports for everyone else.
@@ -190,13 +188,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <IconButton label="Open menu" onClick={() => setDrawerOpen(true)}>
             <LuMenu className="size-5" aria-hidden />
           </IconButton>
-          <Link
-            href="/"
-            aria-label={`${APP_NAME} home`}
-            className="rounded-md focus-visible:outline-2 focus-visible:outline-primary-600"
-          >
+          <HomeLink side="bottom">
             <Logo className="h-7 w-auto" />
-          </Link>
+          </HomeLink>
           <div className="ml-auto flex items-center gap-1">
             <PaletteTrigger collapsed />
             <NotificationBell collapsed />
@@ -287,13 +281,9 @@ function SidebarContent({
           collapsed ? "flex-col items-center" : "items-center justify-between",
         )}
       >
-        <Link
-          href="/"
-          aria-label={`${APP_NAME} home`}
-          className="rounded-md px-1 focus-visible:outline-2 focus-visible:outline-primary-600"
-        >
+        <HomeLink side="right" className="px-1">
           {collapsed ? <LogoMark label="" className="size-8" /> : <Logo className="h-8 w-auto" />}
-        </Link>
+        </HomeLink>
         {onToggle && <NotificationBell collapsed={collapsed} />}
         {onToggle && (
           <IconButton
@@ -455,6 +445,38 @@ function IconButton({
       >
         {children}
       </BaseButton>
+    </Tooltip>
+  );
+}
+
+/**
+ * The logo, which is the way to the dashboard: there is no Dashboard nav item
+ * (D-146). Named "Dashboard", with a tooltip, and the current page on `/`.
+ */
+function HomeLink({
+  side,
+  className,
+  children,
+}: {
+  side: "right" | "bottom";
+  className?: string;
+  children: ReactNode;
+}) {
+  const [location] = useLocation();
+  return (
+    <Tooltip label={`Dashboard (${APP_NAME} home)`} side={side}>
+      <Link
+        href="/"
+        aria-label="Dashboard"
+        aria-current={location === "/" ? "page" : undefined}
+        data-tour="home"
+        className={cx(
+          "rounded-md focus-visible:outline-2 focus-visible:outline-primary-600",
+          className,
+        )}
+      >
+        {children}
+      </Link>
     </Tooltip>
   );
 }

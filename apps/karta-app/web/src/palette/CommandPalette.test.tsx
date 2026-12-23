@@ -33,6 +33,14 @@ function renderPalette(user: CurrentUser = ADMIN, path = "/layers") {
 const pressCtrlK = (target: Element | Window = window) =>
   fireEvent.keyDown(target, { key: "k", ctrlKey: true });
 
+/** Waits until the dialog is open and its search box has focus, which Base UI gives it a frame later. */
+async function waitForPalette() {
+  await screen.findByRole("dialog");
+  const input = screen.getByRole("combobox", { name: /Search pages/ });
+  await waitFor(() => expect(input).toHaveFocus());
+  return input;
+}
+
 const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent);
 
 describe("CommandPalette", () => {
@@ -70,7 +78,7 @@ describe("CommandPalette", () => {
     });
     renderPalette();
     pressCtrlK();
-    await screen.findByRole("dialog");
+    await waitForPalette();
     await userEvent.keyboard("basem");
     await waitFor(() => expect(optionNames()).toContain("Assets › Basemaps"));
     expect(optionNames()).not.toContain("Layers");
@@ -100,7 +108,7 @@ describe("CommandPalette", () => {
     });
     const { current } = renderPalette();
     pressCtrlK();
-    await screen.findByRole("dialog");
+    await waitForPalette();
     await userEvent.keyboard("jobs");
     await waitFor(() => expect(optionNames()[0]).toBe("Jobs"));
     await userEvent.keyboard("{Enter}");
@@ -120,11 +128,13 @@ describe("CommandPalette", () => {
     });
     const { current } = renderPalette();
     pressCtrlK();
-    await screen.findByRole("dialog");
+    await waitForPalette();
     await userEvent.keyboard("rivers");
     const option = await screen.findByRole("option", { name: /Rivers/ });
-    const search = calls.find((call) => call.path === "/api/layers");
-    expect(new URL(search?.url ?? "", "http://localhost").searchParams.get("q")).toBe("rivers");
+    const queries = calls
+      .filter((call) => call.path === "/api/layers")
+      .map((call) => new URL(call.url, "http://localhost").searchParams.get("q"));
+    expect(queries).toContain("rivers");
     await userEvent.click(option);
     await waitFor(() => expect(current()).toBe("/layers/l9"));
   });
@@ -138,7 +148,7 @@ describe("CommandPalette", () => {
     });
     renderPalette();
     pressCtrlK();
-    await screen.findByRole("dialog");
+    await waitForPalette();
     await userEvent.keyboard("dark theme");
     await waitFor(() => expect(optionNames()[0]).toBe("Switch to dark theme"));
     await userEvent.keyboard("{Enter}");

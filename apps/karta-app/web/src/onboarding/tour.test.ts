@@ -39,6 +39,7 @@ describe("guided tour (D-145)", () => {
   it("drives over the steps on screen only, in order", async () => {
     target("nav-/layers");
     target("nav-/maps");
+    target("home");
     target("nav-/jobs", false);
     target("checklist");
     expect(await startTour("u1")).toBe(true);
@@ -47,7 +48,12 @@ describe("guided tour (D-145)", () => {
       element: HTMLElement;
       popover: { title: string };
     }[];
-    expect(steps.map((s) => s.popover.title)).toEqual(["Maps", "Layers", "Getting started"]);
+    expect(steps.map((s) => s.popover.title)).toEqual([
+      "Your dashboard",
+      "Maps",
+      "Layers",
+      "Getting started",
+    ]);
     expect(driverMock.config?.popoverClass).toBe("karta-tour");
   });
 

@@ -19,9 +19,10 @@ export interface TourStep {
 /** The steps in order; those whose element is missing or hidden are skipped. */
 export const TOUR_STEPS: TourStep[] = [
   {
-    target: "nav-/",
+    target: "home",
     title: "Your dashboard",
-    description: "What needs attention, what is running and what changed recently.",
+    description:
+      "What needs attention, what is running and what changed recently. Click the logo to come back here.",
   },
   {
     target: "nav-/maps",

@@ -53,7 +53,6 @@ describe("AppShell", () => {
         .getAllByRole("link")
         .map((link) => link.textContent),
     ).toEqual([
-      "Dashboard",
       "Maps",
       "Layers",
       "Files",
@@ -82,18 +81,24 @@ describe("AppShell", () => {
     expect(files).toHaveAttribute("aria-current", "page");
   });
 
-  it("marks Dashboard active at / and Maps at /maps (D-145)", async () => {
+  it("leads to the dashboard through the logo, current at / (D-146)", async () => {
     stubFetch({ "GET /api/me": { status: 200, body: { user: ADMIN } } });
     renderAt("/", app, { toaster: false });
     let nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Dashboard" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(within(nav).queryByRole("link", { name: "Dashboard" })).toBeNull();
+    const home = screen.getAllByRole("link", { name: "Dashboard" });
+    expect(home.length).toBeGreaterThan(0);
+    for (const link of home) {
+      expect(link).toHaveAttribute("href", "/");
+      expect(link).toHaveAttribute("aria-current", "page");
+    }
     cleanup();
     renderAt("/maps", app, { toaster: false });
     nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Maps" })).toHaveAttribute("aria-current", "page");
+    for (const link of screen.getAllByRole("link", { name: "Dashboard" })) {
+      expect(link).not.toHaveAttribute("aria-current");
+    }
   });
 
   it("puts Basemaps under Assets, for admins only", async () => {
@@ -115,7 +120,7 @@ describe("AppShell", () => {
       within(nav)
         .getAllByRole("link")
         .map((link) => link.textContent),
-    ).toEqual(["Dashboard", "Maps", "Layers", "Files", "API keys", "Account", "API reference"]);
+    ).toEqual(["Maps", "Layers", "Files", "API keys", "Account", "API reference"]);
     expect(within(nav).getByRole("list", { name: "Access" })).toBeInTheDocument();
   });
 
