@@ -140,6 +140,10 @@ export function createSpriteSetService(
   const iconNameTaken = (name: string) =>
     new ApiError(409, "icon_name_taken", `The set already has an icon named "${name}".`);
 
+  /**
+   * The set. Its own `id` goes into storage keys and job payloads, never the
+   * caller's: the URL may spell it in capitals, and both are compared as text.
+   */
   async function getSet(id: string): Promise<SetRow> {
     if (!UUID.test(id)) throw setNotFound(id);
     const [row] = await db.select().from(schema.spriteSets).where(eq(schema.spriteSets.id, id));
@@ -236,9 +240,10 @@ export function createSpriteSetService(
       return one(row.id);
     },
 
-    async update(id, changes, userId) {
+    async update(givenId, changes, userId) {
       const name = changes.name === undefined ? undefined : cleanSetName(changes.name);
-      const before = await getSet(id);
+      const before = await getSet(givenId);
+      const id = before.id;
       let build: JobRow | undefined;
       try {
         build = await db.transaction(async (tx) => {
@@ -275,8 +280,9 @@ export function createSpriteSetService(
       return one(id);
     },
 
-    async remove(id) {
-      const set = await getSet(id);
+    async remove(givenId) {
+      const set = await getSet(givenId);
+      const id = set.id;
       if (set.slug === DEFAULT_SPRITE_SET_SLUG) {
         throw new ApiError(
           409,
@@ -291,8 +297,8 @@ export function createSpriteSetService(
       });
     },
 
-    async addIcons(setId, files, name, userId) {
-      await getSet(setId);
+    async addIcons(givenSetId, files, name, userId) {
+      const { id: setId } = await getSet(givenSetId);
       if (files.length === 0) {
         throw new ApiError(400, "invalid_body", 'Send one or more SVG files in "file" fields.');
       }
@@ -392,9 +398,9 @@ export function createSpriteSetService(
       return file;
     },
 
-    async renameIcon(setId, iconId, rawName, userId) {
+    async renameIcon(givenSetId, iconId, rawName, userId) {
       const name = checkIconName(rawName.trim());
-      await getSet(setId);
+      const { id: setId } = await getSet(givenSetId);
       if (!UUID.test(iconId)) throw iconNotFound(iconId);
       let result: { icon: IconRow; job: JobRow };
       try {
@@ -414,8 +420,8 @@ export function createSpriteSetService(
       return { icon: iconToJson(result.icon), job: jobToJson(job) };
     },
 
-    async removeIcon(setId, iconId, userId) {
-      await getSet(setId);
+    async removeIcon(givenSetId, iconId, userId) {
+      const { id: setId } = await getSet(givenSetId);
       if (!UUID.test(iconId)) throw iconNotFound(iconId);
       const recorded = await db.transaction(async (tx) => {
         const [icon] = await tx

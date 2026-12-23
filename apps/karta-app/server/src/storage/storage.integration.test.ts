@@ -305,6 +305,36 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
     await storage.abortMultipartUpload(k, uploadId);
   });
 
+  it("an abandoned multipart upload can no longer be completed, with its real part (D-155)", async () => {
+    const k = key("abandoned.bin");
+    const uploadId = await storage.createMultipartUpload(k);
+    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300 });
+    const sent = await fetch(url, { method: "PUT", body: pattern(MiB, 7) });
+    const etag = sent.headers.get("etag") ?? "";
+    expect(etag).not.toBe("");
+    // What the pass does: abort, then delete the object, which is not there.
+    await storage.abortMultipartUpload(k, uploadId);
+    await storage.delete(k);
+    await expect(
+      storage.completeMultipartUpload(k, uploadId, [{ partNumber: 1, etag }]),
+    ).rejects.toThrow();
+    expect(await storage.head(k)).toBeNull();
+  });
+
+  it("aborting a completed multipart upload is harmless; deleting then removes the object", async () => {
+    const k = key("completed-then-aborted.bin");
+    const uploadId = await storage.createMultipartUpload(k);
+    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300 });
+    const sent = await fetch(url, { method: "PUT", body: pattern(MiB, 8) });
+    await storage.completeMultipartUpload(k, uploadId, [
+      { partNumber: 1, etag: sent.headers.get("etag") ?? "" },
+    ]);
+    await storage.abortMultipartUpload(k, uploadId);
+    expect(await storage.head(k)).not.toBeNull();
+    await storage.delete(k);
+    expect(await storage.head(k)).toBeNull();
+  });
+
   it("allows the CORS preflight a browser upload sends", async () => {
     const url = await storage.presignPut(key("cors.bin"), {
       expiresIn: 300,

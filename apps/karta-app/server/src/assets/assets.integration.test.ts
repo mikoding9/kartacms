@@ -293,6 +293,34 @@ describe.skipIf(!adminUrl)("sprite sets, icons and fonts (integration)", () => {
     expect(listed?.job?.id).toBe(removed.job.id); // the latest build
   });
 
+  it("uses the set's own id in keys and payloads when the URL has it in capitals", async () => {
+    const set = await sprites.create("Capitals");
+    const capitals = set.id.toUpperCase();
+    expect(capitals).not.toBe(set.id);
+    const added = await sprites.addIcons(
+      capitals,
+      [{ filename: "tree.svg", bytes: svg() }],
+      undefined,
+      null,
+    );
+    const iconId = added.icons[0]?.id ?? "";
+    const { rows } = await testDb.query(
+      "karta_app",
+      "select storage_key from karta.icons where id = $1",
+      [iconId],
+    );
+    expect(rows).toEqual([{ storage_key: iconKey(set.id, iconId) }]);
+    expect(await storage.head(iconKey(set.id, iconId))).not.toBeNull();
+
+    await sprites.renameIcon(capitals, iconId, "oak", null);
+    await sprites.update(capitals, { sdf: false }, null);
+    await sprites.removeIcon(capitals, iconId, null);
+    expect(queue.enqueued).toHaveLength(4);
+    expect(queue.enqueued.map((e) => e.input.sprite_set_id)).toEqual(Array(4).fill(set.id));
+    await sprites.remove(capitals);
+    expect(await failure(sprites.remove(set.id))).toBe("404 sprite_set_not_found");
+  });
+
   it("puts built sets in the catalog snapshot when the worker's NOTIFY arrives", async () => {
     const set = await sprites.create("Built");
     // What sprite_build does in its completing transaction.

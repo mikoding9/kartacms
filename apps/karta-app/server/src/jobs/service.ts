@@ -11,12 +11,24 @@ import type {
   VectorIngestJob,
   VectorTileBuildJob,
 } from "@karta/job-types";
-import { and, count, desc, eq, inArray, notInArray, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
-import type { JobQueue } from "./queue.js";
+import type { JobQueue, RunState } from "./queue.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
 export interface JobPayloads {
@@ -142,6 +154,38 @@ export interface JobService {
   retry(id: string): Promise<JobRow>;
   /** queued/running → cancelled, then asks the queue to cancel the run (best effort). */
   cancel(id: string): Promise<JobRow>;
+  /**
+   * Fails the jobs whose run is lost (D-155): queued or running, unchanged for
+   * `olderThanMs`, and with a run the queue no longer knows or says has ended;
+   * or queued without a run. A running job without one is left alone: the
+   * worker has it, and there is nothing to ask about. Stops when the queue cannot be asked. Resolves to
+   * how many it failed.
+   */
+  failLost(options: { olderThanMs: number; signal?: AbortSignal | undefined }): Promise<number>;
+}
+
+/** Why a job of this type is never retried, whatever its status; null when it can be. */
+function neverRetried(job: Pick<JobRow, "type" | "payload">): string | null {
+  const payload = job.payload as { layer_id?: unknown } | null;
+  // A sweep run has no layer: the next scheduled sweep does its work (D-076).
+  if (job.type === "tile_cache_purge" && !payload?.layer_id) {
+    return "The next sweep runs on schedule.";
+  }
+  // Cleanup runs only on the worker's schedule (D-081).
+  if (job.type === "cleanup") return "The next cleanup runs on schedule.";
+  // An export carries the rules resolved when it was made (D-099): a new
+  // export checks the requester's rights again.
+  if (job.type === "export") return "Start a new export instead.";
+  return null;
+}
+
+/** The error of a job whose run is lost (D-155): what happened, then what to do. */
+export function lostJobMessage(job: Pick<JobRow, "type" | "payload" | "hatchetRunId">): string {
+  const instead = neverRetried(job);
+  // Without a run id nobody knows: Hatchet may have made the run and its answer got lost.
+  return job.hatchetRunId === null
+    ? `The job's start could not be confirmed. ${instead ?? "Retry it."}`
+    : `The run was lost before it finished. ${instead ?? "Retry the job."}`;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -205,13 +249,62 @@ export function createJobService(
         .returning();
       return failed ?? get(job.id);
     }
-    // The worker may already have moved the job on; the run id is stored regardless.
+    // The worker may already have moved the job on. Only one run owns the row (D-155):
+    // a run that claimed it first keeps it, and the worker refuses this one.
     const [stored] = await db
       .update(schema.jobs)
-      .set({ hatchetRunId: runId })
+      .set({ hatchetRunId: sql`coalesce(${schema.jobs.hatchetRunId}, ${runId}::text)` })
       .where(eq(schema.jobs.id, job.id))
       .returning();
     return stored ?? get(job.id);
+  }
+
+  /** Fails one lost job and what it was working on, unless the row changed since it was read. */
+  async function failLostJob(
+    job: Pick<JobRow, "id" | "type" | "status" | "payload" | "hatchetRunId"> & {
+      unchangedSince: string;
+    },
+  ): Promise<boolean> {
+    const error = lostJobMessage(job);
+    const failed = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(schema.jobs)
+        .set({ status: "failed", error, finishedAt: new Date() })
+        .where(
+          and(
+            eq(schema.jobs.id, job.id),
+            eq(schema.jobs.status, job.status),
+            sql`${schema.jobs.updatedAt} = ${job.unchangedSince}::timestamptz`,
+            sql`${schema.jobs.hatchetRunId} is not distinct from ${job.hatchetRunId}::text`,
+          ),
+        )
+        .returning({ uploadId: schema.jobs.uploadId });
+      if (!row) return false;
+      // As the worker's own failure path does. A reprocess never claims its
+      // upload, which is `done` and stays so.
+      if ((job.type === "vector_ingest" || job.type === "raster_build") && row.uploadId) {
+        await tx
+          .update(schema.uploads)
+          .set({ status: "failed", error })
+          .where(
+            and(
+              eq(schema.uploads.id, row.uploadId),
+              inArray(schema.uploads.status, ["uploaded", "processing"]),
+            ),
+          );
+      }
+      const fontId = (job.payload as { font_id?: unknown } | null)?.font_id;
+      if (job.type === "glyph_build" && typeof fontId === "string") {
+        // A font that is already ready keeps its earlier build.
+        await tx
+          .update(schema.fonts)
+          .set({ status: "failed", error })
+          .where(and(eq(schema.fonts.id, fontId), ne(schema.fonts.status, "ready")));
+      }
+      return true;
+    });
+    if (failed) log(`Job ${job.id} (${job.type}) marked failed: ${error}`);
+    return failed;
   }
 
   return {
@@ -269,22 +362,8 @@ export function createJobService(
 
     async retry(id) {
       const current = await get(id);
-      // A sweep run has no layer: the next scheduled sweep does its work (D-076).
-      if (
-        current.type === "tile_cache_purge" &&
-        !(current.payload as { layer_id?: unknown } | null)?.layer_id
-      ) {
-        throw new ApiError(409, "job_not_retryable", "The next sweep runs on schedule.");
-      }
-      // Cleanup runs only on the worker's schedule (D-081).
-      if (current.type === "cleanup") {
-        throw new ApiError(409, "job_not_retryable", "The next cleanup runs on schedule.");
-      }
-      // An export carries the rules resolved when it was made (D-099): a new
-      // export checks the requester's rights again.
-      if (current.type === "export") {
-        throw new ApiError(409, "job_not_retryable", "Start a new export instead.");
-      }
+      const never = neverRetried(current);
+      if (never) throw new ApiError(409, "job_not_retryable", never);
       const reset = await db.transaction(async (tx) => {
         // A replace or reprocess of a layer (D-116) runs one at a time: the
         // layer is locked as the upload completion locks it, then checked.
@@ -315,6 +394,19 @@ export function createJobService(
               "replace_active",
               "Data for this layer is already being replaced or built. Wait until it ends.",
             );
+          }
+        }
+        // The file must still be there (D-156). The key-share lock makes a
+        // delete of the upload wait, and then see this job queued.
+        const uploadId = (current.payload as { upload_id?: unknown } | null)?.upload_id;
+        if (typeof uploadId === "string") {
+          const [upload] = await tx
+            .select({ id: schema.uploads.id })
+            .from(schema.uploads)
+            .where(eq(schema.uploads.id, uploadId))
+            .for("key share");
+          if (!upload) {
+            throw new ApiError(409, "job_not_retryable", "The uploaded file was deleted.");
           }
         }
         // Guarded: two retries at once start one run, not two.
@@ -394,6 +486,54 @@ export function createJobService(
         });
       }
       return job;
+    },
+
+    async failLost({ olderThanMs, signal }) {
+      // Read before the queue is asked: a job that moves on after this no longer
+      // matches the update. The time is kept as text, with PostgreSQL's
+      // microseconds; a JS Date would lose them and never match.
+      const quiet = await db
+        .select({
+          id: schema.jobs.id,
+          type: schema.jobs.type,
+          status: schema.jobs.status,
+          payload: schema.jobs.payload,
+          hatchetRunId: schema.jobs.hatchetRunId,
+          unchangedSince: sql<string>`${schema.jobs.updatedAt}::text`,
+        })
+        .from(schema.jobs)
+        .where(
+          and(
+            or(
+              eq(schema.jobs.status, "queued"),
+              and(eq(schema.jobs.status, "running"), isNotNull(schema.jobs.hatchetRunId)),
+            ),
+            sql`${schema.jobs.updatedAt} < now() - make_interval(secs => ${olderThanMs / 1000}::float8)`,
+          ),
+        )
+        // Jobs with a run first: nothing changes when the queue cannot be asked.
+        .orderBy(sql`${schema.jobs.hatchetRunId} is null`, schema.jobs.updatedAt);
+
+      let count = 0;
+      for (const job of quiet) {
+        if (signal?.aborted) break;
+        if (job.hatchetRunId !== null) {
+          let state: RunState;
+          try {
+            state = await queue.runState(job.hatchetRunId);
+          } catch (e) {
+            log(`Could not ask Hatchet about quiet jobs; left as they are: ${shortReason(e)}`);
+            break;
+          }
+          if (state === "active") continue;
+        }
+        try {
+          if (await failLostJob(job)) count++;
+        } catch (e) {
+          log(`Could not mark lost job ${job.id} failed: ${shortReason(e)}`);
+        }
+      }
+      return count;
     },
   };
 }

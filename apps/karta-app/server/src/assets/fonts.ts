@@ -170,7 +170,7 @@ export function createFontService(
         const [font] = await tx.delete(schema.fonts).where(eq(schema.fonts.id, id)).returning();
         if (!font) throw notFound(id);
         // A ready font leaves the catalog snapshot; files are left for cleanup.
-        await notifyCatalog(tx, { entity: "font", id, action: "delete" });
+        await notifyCatalog(tx, { entity: "font", id: font.id, action: "delete" });
       });
     },
   };

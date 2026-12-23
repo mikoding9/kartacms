@@ -212,8 +212,16 @@ export interface LayerRegistry {
   get(id: string): Promise<Layer>;
   /** userId: who asked, recorded on a tile-cache purge the change starts. */
   update(id: string, changes: LayerUpdate, userId?: string | null): Promise<Layer>;
-  /** userId: who asked, recorded on the drop job of an upload layer. */
-  remove(id: string, userId?: string | null): Promise<void>;
+  /**
+   * userId: who asked, recorded on the drop job of an upload layer. With
+   * `uploadId`, only while the layer's data still came from that upload: 409
+   * upload_changed otherwise (D-156).
+   */
+  remove(
+    id: string,
+    userId?: string | null,
+    options?: { uploadId?: string | undefined },
+  ): Promise<void>;
   /**
    * The refresh action (D-051). A vector layer read from a table also captures
    * its columns, geometry type, SRID and extent again (D-132): refused when a
@@ -317,6 +325,14 @@ export function layerFiles(
   if (current) current.current = true;
   return files;
 }
+
+/** The layer no longer has the upload the caller named (D-156). */
+export const uploadChanged = () =>
+  new ApiError(
+    409,
+    "upload_changed",
+    "The layer's data has been replaced since. Reload and try again.",
+  );
 
 /** Makes a URL-safe slug: lower case ASCII letters, digits and dashes. */
 export function slugify(text: string, fallback = "layer"): string {
@@ -760,47 +776,48 @@ export function createLayerRegistry(
       return layer;
     },
 
-    async remove(id, userId = null) {
-      const layer = await get(id);
-      // The layer's builds outlive it (their layer_id becomes null), superseded
-      // now: cleanup removes the files only after the grace period from this
-      // moment, when no replica or signed URL can still reach them (D-081).
-      const deleteLayer = async (tx: Parameters<Parameters<Db["transaction"]>[0]>[0]) => {
+    async remove(id, userId = null, { uploadId } = {}) {
+      await get(id);
+      const job = await db.transaction(async (tx) => {
+        // Locked and read again: a replace finishing now (D-116) swaps the
+        // layer's upload and its table.
+        const [layer] = await tx
+          .select()
+          .from(schema.layers)
+          .where(eq(schema.layers.id, id))
+          .for("update");
+        if (!layer) throw new RegistryError(404, "layer_not_found", `No layer with id ${id}.`);
+        if (uploadId !== undefined && layer.uploadId !== uploadId) throw uploadChanged();
+        // The layer's builds outlive it (their layer_id becomes null), superseded
+        // now: cleanup removes the files only after the grace period from this
+        // moment, when no replica or signed URL can still reach them (D-081).
         await tx
           .update(schema.builds)
           .set({ supersededAt: sql`now()` })
           .where(and(eq(schema.builds.layerId, id), isNull(schema.builds.supersededAt)));
         await tx.delete(schema.layers).where(eq(schema.layers.id, id));
-      };
-      // Only a table in the data schema is ever dropped; anything else keeps its table.
-      const ownsTable =
-        layer.sourceType === "upload" &&
-        layer.sourceSchema === options.dataSchema &&
-        layer.sourceTable !== null;
-      if (!ownsTable || layer.sourceTable === null) {
-        // Removes kartaCMS's records only; the source table is never touched (rule 1).
-        await db.transaction(async (tx) => {
-          await deleteLayer(tx);
-          await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
-        });
-        return;
-      }
-      // An upload layer owns its table in the data schema. The row and its styles
-      // go now; the worker drops the table (D-049). Recording the job in the same
-      // transaction means the table is never orphaned without a job saying so.
-      const table = layer.sourceTable;
-      const job = await db.transaction(async (tx) => {
-        await deleteLayer(tx);
         await notifyCatalog(tx, { entity: "layer", id, action: "delete" });
+        // Only a table in the data schema is ever dropped. For anything else only
+        // kartaCMS's records go; the source table is never touched (rule 1).
+        if (
+          layer.sourceType !== "upload" ||
+          layer.sourceSchema !== options.dataSchema ||
+          layer.sourceTable === null
+        ) {
+          return undefined;
+        }
+        // An upload layer owns its table in the data schema; the worker drops it
+        // (D-049). Recording the job in the same transaction means the table is
+        // never orphaned without a job saying so.
         return options.jobs.record(tx, {
           type: "drop_uploaded_table",
-          payload: { table },
+          payload: { table: layer.sourceTable },
           uploadId: layer.uploadId,
           createdBy: userId,
         });
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
-      await options.jobs.enqueue(job);
+      if (job) await options.jobs.enqueue(job);
     },
 
     async refresh(id, userId = null, refreshOptions = {}) {

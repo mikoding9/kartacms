@@ -27,6 +27,7 @@ import { noJobQueue } from "./jobs/queue.js";
 import { createJobService } from "./jobs/service.js";
 import { createApiKeyService } from "./keys/service.js";
 import { createMailer } from "./mail/mailer.js";
+import { advisoryLock, startMaintenance } from "./maintenance.js";
 import { createMapService } from "./maps/service.js";
 import { clientAddress } from "./net/client-address.js";
 import { createRateLimits, fixedWindowLimiter } from "./net/rate-limit.js";
@@ -47,6 +48,11 @@ import { createPmtilesReader, rasterTiles } from "./tiles/pmtiles.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
 import { createUserService } from "./users/service.js";
+
+/** How long a queued or running job may stay unchanged before its run is checked (D-155). */
+const LOST_JOB_AFTER_MS = 15 * 60_000;
+/** How long after its last change a pending upload is aborted (D-155). */
+const ABANDONED_UPLOAD_AFTER_MS = 24 * 60 * 60_000;
 
 const log = (message: string) => console.log(`[karta-app] ${message}`);
 
@@ -122,6 +128,7 @@ async function main(): Promise<void> {
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
+  const uploads = createUploadService(db, storage, jobs, { maxBytes: config.uploadMaxBytes, log });
   // Bundled fonts (D-064): read once; a missing dir only means no bundled fonts.
   const glyphs = loadBundledGlyphs(config.glyphsDir, log);
   const pubBaseUrl = `${config.publicAppUrl}/pub`;
@@ -168,7 +175,7 @@ async function main(): Promise<void> {
       resolveUser: sessionResolver(auth, db),
       publicAppUrl: config.publicAppUrl,
       registry: createLayerRegistry(db, { dataSchema: config.dataSchema, jobs }),
-      uploads: createUploadService(db, storage, jobs, { maxBytes: config.uploadMaxBytes, log }),
+      uploads,
       jobs,
       events: jobEvents,
       tokens,
@@ -285,14 +292,32 @@ async function main(): Promise<void> {
     log(`Serving role "${config.serverRole}" on http://${info.address}:${info.port}`);
   });
 
+  // Lost jobs and abandoned uploads (D-155), by one replica at a time.
+  const maintenance =
+    config.serverRole === "tiles"
+      ? undefined
+      : startMaintenance({
+          // The lock belongs to a session, so it needs the direct connection, as LISTEN does.
+          lock: advisoryLock(config.listenDatabaseUrl),
+          tasks: {
+            "lost jobs": (signal) => jobs.failLost({ olderThanMs: LOST_JOB_AFTER_MS, signal }),
+            "abandoned uploads": (signal) =>
+              uploads.abortAbandoned({ olderThanMs: ABANDONED_UPLOAD_AFTER_MS, signal }),
+            "late files": (signal) => uploads.deleteLateFiles({ signal }),
+          },
+          log,
+        });
+
   const shutdown = () => {
     log("Shutting down.");
     proxyFetcher.close();
+    const maintenanceStopped = maintenance?.stop();
     server.close(
       () =>
-        void Promise.all([catalog.stop(), jobEvents.stop(), db.$client.end()]).then(() =>
-          process.exit(0),
-        ),
+        void Promise.all([catalog.stop(), jobEvents.stop(), maintenanceStopped])
+          // A pass under way still uses the pool.
+          .then(() => db.$client.end())
+          .then(() => process.exit(0)),
     );
   };
   process.once("SIGINT", shutdown);
