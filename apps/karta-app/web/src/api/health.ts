@@ -25,3 +25,9 @@ export function useSso(): { name: string } | null | undefined {
   if (!data) return undefined;
   return data.sso ?? null;
 }
+
+/** The public catalogue, for the sign-in page's link (D-148); null when off or unknown. */
+export function usePublicCatalogue(): { title: string | null } | null {
+  const { data } = useHealth();
+  return data?.catalogue ?? null;
+}

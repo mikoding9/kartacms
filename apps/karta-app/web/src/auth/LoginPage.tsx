@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Redirect, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import { useEmailEnabled, useSso } from "../api/health.ts";
-import { Logo } from "../brand/Logo.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
+import { AuthLayout } from "./AuthLayout.tsx";
 import { safeNextPath, useSession } from "./session.ts";
 
 /** A human message for a failed sign-in. */
@@ -92,86 +92,75 @@ export function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-neutral-50 p-6">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex justify-center">
-          <Logo className="h-11 w-auto" />
-        </div>
-        <div className="rounded-lg border border-neutral-200 bg-surface p-6 shadow-sm">
-          <h1 className="mb-4 text-base font-semibold text-neutral-900">
-            {forgot && emailEnabled ? "Forgot password" : "Sign in"}
-          </h1>
-          {forgot && emailEnabled ? (
-            <ForgotPasswordForm initialEmail={email} onBack={() => setForgot(false)} />
-          ) : user === undefined && isLoading ? (
-            <div className="flex justify-center py-8">
-              <Spinner label="Loading" />
-            </div>
-          ) : (
-            <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-              {passwordSet && !error && (
-                <Alert tone="success">Your password is set. Sign in with it.</Alert>
-              )}
-              {error && <Alert>{error}</Alert>}
-              {ssoError && !error && <Alert>{ssoErrorMessage(ssoError)}</Alert>}
-              {sso && (
-                <>
-                  <SsoButton name={sso.name} next={next} onError={setError} />
-                  <div className="flex items-center gap-3 text-xs text-neutral-500">
-                    <span className="h-px flex-1 bg-neutral-200" />
-                    or with a password
-                    <span className="h-px flex-1 bg-neutral-200" />
-                  </div>
-                </>
-              )}
-              <TextField
-                label="Email"
-                name="email"
-                type="email"
-                autoComplete="username"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-              <TextField
-                label="Password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                busy={busy}
-                disabled={!email.trim() || !password}
-              >
-                Sign in
-              </Button>
-              {emailEnabled && (
-                <BaseButton
-                  type="button"
-                  className="self-center text-sm text-link hover:underline"
-                  onClick={() => {
-                    setError(null);
-                    setForgot(true);
-                  }}
-                >
-                  Forgot password?
-                </BaseButton>
-              )}
-            </form>
-          )}
-        </div>
+    <AuthLayout
+      title={forgot && emailEnabled ? "Forgot password" : "Sign in"}
+      footer={
         <p className="mt-4 text-center text-xs text-neutral-500">
           {emailEnabled
             ? "Accounts are created by an admin."
             : "Accounts are created by an admin. Forgot your password? Ask an admin for a reset link."}
         </p>
-      </div>
-    </main>
+      }
+    >
+      {forgot && emailEnabled ? (
+        <ForgotPasswordForm initialEmail={email} onBack={() => setForgot(false)} />
+      ) : user === undefined && isLoading ? (
+        <div className="flex justify-center py-8">
+          <Spinner label="Loading" />
+        </div>
+      ) : (
+        <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+          {passwordSet && !error && (
+            <Alert tone="success">Your password is set. Sign in with it.</Alert>
+          )}
+          {error && <Alert>{error}</Alert>}
+          {ssoError && !error && <Alert>{ssoErrorMessage(ssoError)}</Alert>}
+          {sso && (
+            <>
+              <SsoButton name={sso.name} next={next} onError={setError} />
+              <div className="flex items-center gap-3 text-xs text-neutral-500">
+                <span className="h-px flex-1 bg-neutral-200" />
+                or with a password
+                <span className="h-px flex-1 bg-neutral-200" />
+              </div>
+            </>
+          )}
+          <TextField
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+          <TextField
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <Button type="submit" variant="primary" busy={busy} disabled={!email.trim() || !password}>
+            Sign in
+          </Button>
+          {emailEnabled && (
+            <BaseButton
+              type="button"
+              className="self-center text-sm text-link hover:underline"
+              onClick={() => {
+                setError(null);
+                setForgot(true);
+              }}
+            >
+              Forgot password?
+            </BaseButton>
+          )}
+        </form>
+      )}
+    </AuthLayout>
   );
 }
 
