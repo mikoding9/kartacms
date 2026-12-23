@@ -7,6 +7,7 @@
 import { Popover } from "@base-ui/react/popover";
 import useSWR from "swr";
 import { Link } from "wouter";
+import { keyHint } from "../access/keys.tsx";
 import { ROLES } from "../access/roles.tsx";
 import { formatDateTime } from "../activity/shared.tsx";
 import type { ApiError } from "../api/client.ts";
@@ -29,6 +30,8 @@ export interface AuditEvent {
   at: string;
   /** Null for the system; `id` null once the user is deleted, `label` kept. */
   actor: { id: string | null; label: string | null } | null;
+  /** The API key it was made with, as it was then: kept when the key is gone (D-173). */
+  key: { name: string; prefix: string } | null;
   action: string;
   entityType: string;
   entityId: string | null;
@@ -132,7 +135,17 @@ const COLUMNS: TableColumn<AuditEvent>[] = [
     cell: ({ row }) => {
       const actor = row.original.actor;
       if (!actor) return <span className="text-neutral-500">System</span>;
-      return <span>{actor.label ?? "Deleted user"}</span>;
+      const { key } = row.original;
+      return (
+        <span>
+          {actor.label ?? "Deleted user"}
+          {key && (
+            <span className="block text-xs text-neutral-600">
+              with key “{key.name}” <span className="font-mono">{keyHint(key)}</span>
+            </span>
+          )}
+        </span>
+      );
     },
   },
   {

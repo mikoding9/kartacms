@@ -65,6 +65,7 @@ function makeKey(overrides: Partial<ApiKey> = {}): ApiKey {
     map: { id: "m1", slug: "city", title: "City" },
     user: { id: "u1", name: "Ada", email: "ada@example.org" },
     prefix: "abcdefgh23",
+    access: "read",
     status: "active",
     createdAt: "2026-12-01T10:00:00Z",
     expiresAt: null,

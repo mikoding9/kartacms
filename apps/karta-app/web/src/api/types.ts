@@ -952,6 +952,8 @@ export type ApiKeyKind = "map" | "personal";
 export type ApiKeyStatus = "active" | "expired" | "revoked";
 
 /** An API key (D-072). The secret is never listed: it is shown once, when the key is made. */
+export type ApiKeyAccess = "read" | "write";
+
 export interface ApiKey {
   id: string;
   name: string;
@@ -965,6 +967,8 @@ export interface ApiKey {
   /** The part of the key after `karta_`, safe to show and log. */
   prefix: string;
   status: ApiKeyStatus;
+  /** What a personal key may do on /api, fixed when it is made (D-172); map keys only read. */
+  access: ApiKeyAccess;
   createdAt: string;
   expiresAt: string | null;
   revokedAt: string | null;
@@ -976,10 +980,11 @@ export interface CreatedApiKey {
   secret: string;
 }
 
-/** The body of both key-creating requests. */
+/** The body of both key-creating requests; `access` for personal keys only. */
 export interface ApiKeyInput {
   name: string;
   expiresAt?: string | null;
+  access?: ApiKeyAccess;
 }
 
 /** A user, as admins see them (D-082). */

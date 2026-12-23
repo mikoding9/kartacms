@@ -1,7 +1,8 @@
 /**
  * Access › API keys (D-072): every key, map keys and personal keys, newest
  * first, with filters (active keys by default). Everyone makes personal keys
- * for themselves, for QGIS and scripts; a key reads what its user reads (D-085).
+ * for themselves, for QGIS and scripts; a key reads what its user reads (D-085),
+ * and one that writes also changes what they can, until it expires (D-172).
  * Admins see and revoke every key; others only their own personal keys. The
  * secret is shown once, when a key is made; lists show only its prefix.
  */
@@ -10,18 +11,28 @@ import { type FormEvent, useState } from "react";
 import { LuPlus } from "react-icons/lu";
 import useSWR from "swr";
 import { Link } from "wouter";
-import { type ApiError, api } from "../api/client.ts";
-import type { ApiKey, ApiKeyKind, ApiKeyStatus, CreatedApiKey } from "../api/types.ts";
+import { ApiError, api } from "../api/client.ts";
+import type {
+  ApiKey,
+  ApiKeyAccess,
+  ApiKeyKind,
+  ApiKeyStatus,
+  CreatedApiKey,
+} from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatDate, SelectField } from "../layers/shared.tsx";
 import {
   Alert,
+  Badge,
   Button,
   CopyField,
   DataTable,
   EmptyState,
+  Fieldset,
   PageHeader,
+  Radio,
+  RadioGroup,
   type TableColumn,
   useTableView,
 } from "../ui/index.tsx";
@@ -29,6 +40,7 @@ import { toast } from "../ui/toast.tsx";
 import {
   EMPTY_KEY_FORM,
   expiryText,
+  type KeyFormErrors,
   KeyFormFields,
   type KeyFormState,
   KeyStatusBadge,
@@ -43,6 +55,9 @@ import {
 type KindFilter = ApiKeyKind | "";
 type StatusFilter = ApiKeyStatus | "";
 
+/** The refusals about the expiry of a key that writes, said on its field. */
+const EXPIRY_REFUSALS = new Set(["expiry_required", "expiry_too_late"]);
+
 /** GET /api/api-keys with the filters that are set. */
 export function keysUrl(kind: KindFilter, status: StatusFilter): string {
   const params = new URLSearchParams();
@@ -50,6 +65,30 @@ export function keysUrl(kind: KindFilter, status: StatusFilter): string {
   if (status) params.set("status", status);
   const query = params.toString();
   return query ? `/api/api-keys?${query}` : "/api/api-keys";
+}
+
+const ACCESS_LABEL: Record<ApiKeyAccess, string> = { read: "Read", write: "Read and write" };
+
+const DAY_MS = 86_400_000;
+/** A key that writes is marked this long before it expires. */
+const SOON_DAYS = 14;
+/** An expired key that wrote is pointed out for this long, unless revoked. */
+const RECENT_DAYS = 30;
+
+/** Whole days from now until the key expires, negative once it has; null for never. */
+const daysLeft = (key: Pick<ApiKey, "expiresAt">, now = Date.now()) =>
+  key.expiresAt === null ? null : Math.ceil((Date.parse(key.expiresAt) - now) / DAY_MS);
+
+/** "Expires in 3 days" for an active key that writes and ends soon; else null. */
+export function expiresSoon(
+  key: Pick<ApiKey, "access" | "status" | "expiresAt">,
+  now = Date.now(),
+): string | null {
+  const days = daysLeft(key, now);
+  if (key.access !== "write" || key.status !== "active" || days === null || days > SOON_DAYS) {
+    return null;
+  }
+  return days <= 1 ? "Expires within a day" : `Expires in ${days} days`;
 }
 
 const KIND_LABEL: Record<ApiKeyKind, string> = { map: "Map", personal: "Personal" };
@@ -60,6 +99,13 @@ export function ApiKeysPage() {
   const [status, setStatus] = useState<StatusFilter>("active");
   const url = keysUrl(canAdminister ? kind : "personal", status);
   const { data, error, mutate } = useSWR<{ keys: ApiKey[] }, ApiError>(url);
+  // The list shows active keys at first, so a script whose key ran out needs its own notice.
+  const { data: expiredData, mutate: mutateExpired } = useSWR<{ keys: ApiKey[] }, ApiError>(
+    keysUrl("personal", "expired"),
+  );
+  const expired = (expiredData?.keys ?? []).filter(
+    (key) => key.access === "write" && (daysLeft(key) ?? 0) > -RECENT_DAYS,
+  );
   const [creating, setCreating] = useState(false);
   const [toRevoke, setToRevoke] = useState<ApiKey | null>(null);
 
@@ -93,6 +139,17 @@ export function ApiKeysPage() {
         ] satisfies TableColumn<ApiKey>[])
       : []),
     {
+      id: "access",
+      header: "Access",
+      accessorFn: (key) => key.access,
+      enableSorting: true,
+      cell: ({ row }) => (
+        <Badge tone={row.original.access === "write" ? "blue" : "gray"}>
+          {ACCESS_LABEL[row.original.access]}
+        </Badge>
+      ),
+    },
+    {
       id: "key",
       header: "Key",
       meta: { className: "font-mono text-xs text-neutral-700" },
@@ -120,7 +177,15 @@ export function ApiKeysPage() {
       accessorFn: (key) => key.expiresAt ?? "9999",
       enableSorting: true,
       meta: { className: "whitespace-nowrap text-neutral-700" },
-      cell: ({ row }) => expiryText(row.original),
+      cell: ({ row }) => {
+        const soon = expiresSoon(row.original);
+        return (
+          <>
+            {expiryText(row.original)}
+            {soon && <span className="block text-xs font-medium text-amber-800">{soon}</span>}
+          </>
+        );
+      },
     },
     {
       id: "actions",
@@ -191,7 +256,7 @@ export function ApiKeysPage() {
           <EmptyState title="No keys match">
             {canAdminister
               ? "Map keys are made in a map's Share dialog. Personal keys are made here."
-              : "Make a personal key to read your layers from QGIS or a script."}
+              : "Make a personal key to use your layers from QGIS or a script."}
           </EmptyState>
         }
       />
@@ -203,8 +268,8 @@ export function ApiKeysPage() {
         title="API keys"
         description={
           canAdminister
-            ? "Keys let other clients read maps and layers without signing in. Map keys come from a map's Share dialog; personal keys read what their user reads, for QGIS and scripts."
-            : "Personal keys let QGIS and scripts read what you read, without signing in."
+            ? "Keys let other clients read maps and layers without signing in. Map keys come from a map's Share dialog; personal keys act as their user, for QGIS and scripts."
+            : "Personal keys let QGIS and scripts work as you, without signing in."
         }
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
@@ -213,6 +278,24 @@ export function ApiKeysPage() {
           </Button>
         }
       />
+      {expired.length > 0 && status !== "expired" && (
+        <div className="mb-4">
+          <Alert tone="warning">
+            {expired.length === 1
+              ? "A key that writes has"
+              : `${expired.length} keys that write have`}{" "}
+            expired: {expired.map((key) => `“${key.name}”`).join(", ")}. Scripts that use{" "}
+            {expired.length === 1 ? "it" : "them"} no longer work.{" "}
+            <button
+              type="button"
+              className="font-medium underline"
+              onClick={() => setStatus("expired")}
+            >
+              Show expired keys
+            </button>
+          </Alert>
+        </div>
+      )}
       {content}
       <NewPersonalKeyDialog
         open={creating}
@@ -225,7 +308,7 @@ export function ApiKeysPage() {
         onRevoked={async (revoked) => {
           setToRevoke(null);
           toast.success(`“${revoked.name}” was revoked. ${REVOKE_NOTE}`);
-          await mutate();
+          await Promise.all([mutate(), mutateExpired()]);
         }}
       />
     </div>
@@ -257,14 +340,15 @@ function KeyScope({ apiKey }: { apiKey: ApiKey }) {
       {apiKey.userName || apiKey.user.name || apiKey.user.email}
       {apiKey.status === "active" && (
         <span className="block text-xs text-neutral-500">
-          Reads what the owner reads, while the owner is active.
+          {apiKey.access === "write" ? "Acts as the owner" : "Reads what the owner reads"}, while
+          the owner is active.
         </span>
       )}
     </span>
   );
 }
 
-/** New personal key: name and expiry, then the key once with how to use it in QGIS. */
+/** New personal key: name, access and expiry, then the key once with how to use it. */
 function NewPersonalKeyDialog({
   open,
   onOpenChange,
@@ -277,7 +361,10 @@ function NewPersonalKeyDialog({
   origin?: string;
 }) {
   const [form, setForm] = useState<KeyFormState>(EMPTY_KEY_FORM);
-  const [errors, setErrors] = useState<{ name?: string; date?: string }>({});
+  const [access, setAccess] = useState<ApiKeyAccess>("read");
+  const user = useCurrentUser();
+  const writes = access === "write";
+  const [errors, setErrors] = useState<KeyFormErrors>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
@@ -285,6 +372,7 @@ function NewPersonalKeyDialog({
   const close = () => {
     if (busy) return;
     setForm(EMPTY_KEY_FORM);
+    setAccess("read");
     setErrors({});
     setError(null);
     setCreated(null);
@@ -294,7 +382,7 @@ function NewPersonalKeyDialog({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const checked = keyFormBody(form);
+    const checked = keyFormBody(form, new Date(), writes);
     if (!checked.ok) {
       setErrors(checked.errors);
       return;
@@ -305,12 +393,14 @@ function NewPersonalKeyDialog({
     try {
       const result = await api<CreatedApiKey>("/api/api-keys", {
         method: "POST",
-        body: checked.body,
+        body: { ...checked.body, access },
       });
       setCreated(result);
       onCreated();
     } catch (caught) {
-      setError(toMessage(caught));
+      if (caught instanceof ApiError && EXPIRY_REFUSALS.has(caught.code)) {
+        setErrors({ expiry: caught.message });
+      } else setError(toMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -325,18 +415,32 @@ function NewPersonalKeyDialog({
             New personal key
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-neutral-600">
-            A personal key reads what you read, for QGIS and scripts. It is read-only.
+            For QGIS and scripts, which then work as you. No key can manage people, teams,
+            permissions, sharing or what is public.
           </Dialog.Description>
           {created ? (
             <div className="mt-4">
               <SecretOnce secret={created.secret}>
+                <div className="space-y-3 rounded-md bg-neutral-50 p-3">
+                  <CopyField
+                    label="Try it in a terminal"
+                    value={`curl -H "Authorization: Bearer ${created.secret}" ${origin}/api/layers`}
+                  />
+                  <p className="text-sm text-neutral-700">
+                    {/* In a new tab: leaving this page loses the key. */}
+                    <a href="/docs/api" target="_blank" rel="noopener" className="link-inline">
+                      Read what a key can do in the API reference
+                    </a>{" "}
+                    (opens in a new tab).
+                  </p>
+                </div>
                 <div className="space-y-3 rounded-md bg-neutral-50 p-3">
                   <p className="text-sm text-neutral-700">
                     In QGIS, add an OGC API connection to this address and set the HTTP header{" "}
                     <code className="font-mono">Authorization</code> to{" "}
                     <code className="font-mono">Bearer</code> followed by the key. A client that
                     cannot set headers can add <code className="font-mono">?api_key=</code> and the
-                    key to its URLs instead.
+                    key to its <code className="font-mono">/ogc</code> URLs instead.
                   </p>
                   <CopyField label="OGC API address" value={`${origin}/ogc`} />
                   <CopyField
@@ -353,7 +457,40 @@ function NewPersonalKeyDialog({
             </div>
           ) : (
             <form className="mt-4 space-y-4" noValidate onSubmit={submit}>
+              <Fieldset legend="Access">
+                <RadioGroup
+                  aria-label="Access"
+                  value={access}
+                  onValueChange={(next: ApiKeyAccess) => {
+                    setAccess(next);
+                    setErrors({});
+                    if (next === "write" && form.expiry === "never") {
+                      setForm({ ...form, expiry: "90d" });
+                    }
+                  }}
+                  className="grid gap-2 sm:grid-cols-2"
+                >
+                  <Radio
+                    variant="card"
+                    value="read"
+                    label={ACCESS_LABEL.read}
+                    description="Reads what you can read."
+                  />
+                  <Radio
+                    variant="card"
+                    value="write"
+                    label={ACCESS_LABEL.write}
+                    description="Also changes layers, maps, features and uploads, as you can."
+                  />
+                </RadioGroup>
+              </Fieldset>
+              {writes && !can(user, "edit_features") && (
+                <Alert tone="info">
+                  With your role, this key could change only your own maps and exports.
+                </Alert>
+              )}
               <KeyFormFields
+                writes={writes}
                 form={form}
                 onChange={setForm}
                 errors={errors}
