@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import struct
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -385,15 +386,15 @@ _MAX_SAFE_INTEGER = 2**53 - 1
 
 
 _REAL = ("real", "real[]")
-# The largest real, and the smallest above zero (REAL_MAX and REAL_MIN in compile.ts).
-_REAL_MAX = 3.4028234663852886e38
-_REAL_MIN = 1.401298464324817e-45
 
 
 def _fits_real(value: Any) -> bool:
     """Whether PostgreSQL can cast a number to real, as ``fitsReal`` in compile.ts."""
-    size = abs(value)
-    return size == 0 or _REAL_MIN <= size <= _REAL_MAX
+    try:
+        (real,) = struct.unpack("f", struct.pack("f", value))
+    except OverflowError:
+        return False
+    return real != 0 or value == 0
 
 
 def _is_integer(value: Any) -> bool:

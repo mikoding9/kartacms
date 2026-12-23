@@ -91,7 +91,10 @@ describe("compileFilter (D-162)", () => {
       },
       crs: CRS84,
     };
-    expect(compile(line).sql).not.toContain("ST_Segmentize");
+    // Also between degrees and Web Mercator, where only a rectangle keeps its shape.
+    expect(compile(line).sql).toContain("ST_Segmentize");
+    const box: FilterNode = { op: "meets_box", box: [0, 0, 32, 10], crs: CRS84 };
+    expect(compile(box).sql).not.toContain("ST_Segmentize");
     const utm = compile(line, { ...LAYER, srid: 32632 });
     expect(utm.sql).toContain("ST_Segmentize");
     expect(utm.sql).toContain("postgis_srs");

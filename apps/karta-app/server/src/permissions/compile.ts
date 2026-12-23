@@ -58,14 +58,12 @@ function isInteger(value: unknown): boolean {
 }
 
 const REAL = { one: sql.raw("::real"), many: sql.raw("::real[]") };
-/** The largest real, and the smallest above zero, as doubles. */
-const REAL_MAX = 3.4028234663852886e38;
-const REAL_MIN = 1.401298464324817e-45;
 
 /** Whether PostgreSQL can cast a number to real: out of its range is an error, not infinity or 0. */
 function fitsReal(value: unknown): boolean {
-  const size = Math.abs(Number(value));
-  return size === 0 || (size >= REAL_MIN && size <= REAL_MAX);
+  const number = Number(value);
+  const real = Math.fround(number);
+  return Number.isFinite(real) && (real !== 0 || number === 0);
 }
 
 /** What a condition outside the row-rule language is built from. */

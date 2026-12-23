@@ -71,6 +71,10 @@ const SYSTEMS: Record<number, [number, number][]> = {
     [102.1, -79],
     [106.8, -6.2],
     [107.9, -0.1],
+    // The rest of Indonesia, kept in this one zone.
+    [95.3, 5.5],
+    [128.2, -3.7],
+    [140.7, -2.5],
   ],
   4258: [
     [-16, 33.3],
@@ -222,6 +226,22 @@ describe.skipIf(!adminUrl)("literals in degrees on projected layers (integration
     const m = 20037508.342789244;
     const crs = { srid: 3857, latLon: false };
     expect(await ids(query(26918, { bbox: { box: [-m, -m, m, m], crs } }))).toEqual([1, 2, 3, 4]);
+  });
+
+  it("keeps a long slanted Web Mercator edge straight in Web Mercator", async () => {
+    const m = 20037508.342789244;
+    const at = (lon: number, lat: number) => [
+      (lon * m) / 180,
+      (Math.log(Math.tan(((90 + lat) * Math.PI) / 360)) * m) / Math.PI,
+    ];
+    // Above the diagonal from (-80, 30) to (-70, 49.4): at -75 it runs at 40.4, not 39.7.
+    const ring = [at(-80, 30), at(-70, 49.4), at(-80, 49.4), at(-80, 30)];
+    const node: FilterNode = {
+      op: "meets",
+      geometry: { type: "Polygon", coordinates: [ring] },
+      crs: { srid: 3857, latLon: false },
+    };
+    expect(await ids(query(26918, { filters: [node] }))).toEqual([4]);
   });
 
   it("uses the GiST index, and answers a world box fast", async () => {

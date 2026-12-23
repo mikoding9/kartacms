@@ -26,8 +26,15 @@ export type Box = [number, number, number, number];
 const SEGMENTS = 32;
 /** Web Mercator's latitude limit, in degrees. */
 const MERCATOR_LAT = 85.0511287798066;
-/** Degrees added on each side of a CRS's area of use: data just outside it still matches. */
-const AREA_MARGIN = 20;
+/**
+ * Degrees added on each side of a CRS's area of use. A narrow one is widened a
+ * lot: a whole country is often kept in one UTM zone, 6 degrees wide, and the
+ * projection holds that far. A wide one is already near where it folds.
+ */
+const NARROW_MARGIN = 60;
+const WIDE_MARGIN = 20;
+/** An area of use up to this many degrees wide is narrow. */
+const NARROW_WIDTH = 90;
 
 /** Coordinates in degrees; `latLon` marks the EPSG geographic systems. */
 const inDegrees = (crs: ParsedCrs) => crs.srid === 4326 || crs.latLon;
@@ -60,7 +67,7 @@ export function bboxSql(column: GeometryColumn, bbox: { box: Box; crs: ParsedCrs
       [s, n] = [clamp(s, lat), clamp(n, lat)];
     }
     const envelope = sql`ST_MakeEnvelope(${w}::float8, ${s}::float8, ${e}::float8, ${n}::float8, ${crs.srid}::integer)`;
-    return meets(column, literalSql(envelope, [w, s, e, n], crs, column.srid, false));
+    return meets(column, literalSql(envelope, [w, s, e, n], crs, column.srid, { rectangle: true }));
   });
   return parts.length === 1 ? (parts[0] as SQL) : sql`(${sql.join(parts, sql` or `)})`;
 }
@@ -85,7 +92,7 @@ export function geometryMeetsSql(
   const geojson = JSON.stringify(mapPositions(geometry, position));
   const literal = sql`ST_SetSRID(ST_GeomFromGeoJSON(${geojson}::text), ${crs.srid}::integer)`;
   const collection = geometry.type === "GeometryCollection";
-  return meets(column, literalSql(literal, extent, crs, column.srid, collection));
+  return meets(column, literalSql(literal, extent, crs, column.srid, { collection }));
 }
 
 function meets({ geom }: GeometryColumn, literal: SQL): SQL {
@@ -99,19 +106,23 @@ function literalSql(
   [x1, y1, x2, y2]: Box,
   from: ParsedCrs,
   to: number,
-  collection: boolean,
+  { collection = false, rectangle = false }: { collection?: boolean; rectangle?: boolean },
 ): SQL {
   if (from.srid === to) return literal;
   const throughDegrees = inDegrees(from) || from.srid === 3857;
   // A rectangle stays one between degrees and Web Mercator.
-  if (throughDegrees && isWorld(to)) return sql`ST_Transform(${literal}, ${to}::integer)`;
-  if (throughDegrees) {
-    const degrees = from.srid === 4326 ? literal : sql`ST_Transform(${literal}, 4326)`;
-    return projectedSql(degrees, to, collection);
+  if (throughDegrees && isWorld(to) && rectangle) {
+    return sql`ST_Transform(${literal}, ${to}::integer)`;
   }
-  // Elsewhere straight edges curve, so they are densified first.
+  // Other straight edges curve, so they are densified first.
   const side = Math.max(x2 - x1, y2 - y1) / SEGMENTS;
   const outline = side > 0 ? sql`ST_Segmentize(${literal}, ${side}::float8)` : literal;
+  if (throughDegrees && isWorld(to)) return sql`ST_Transform(${outline}, ${to}::integer)`;
+  if (throughDegrees) {
+    const degrees =
+      from.srid === 4326 ? literal : sql`ST_Transform(${rectangle ? literal : outline}, 4326)`;
+    return projectedSql(degrees, to, collection);
+  }
   return sql`ST_Transform(${outline}, ${to}::integer)`;
 }
 
@@ -153,21 +164,28 @@ function projectedSql(literal: SQL, to: number, collection: boolean): SQL {
  * does not know it, and for geographic systems, which hold the whole world.
  */
 function areaSql(srid: number): SQL {
-  const margin = sql`${AREA_MARGIN}::float8`;
   return sql`
     select ST_MakeEnvelope(greatest(w + turn, -180), s, least(e + turn, 180), n, 4326) as geom
     from (
       select case when e - w >= 360 then -180 else w end as w, s,
         case when e - w >= 360 then 180 else e end as e, n
       from (
-        select ST_X(point_sw) - ${margin} as w, greatest(ST_Y(point_sw) - ${margin}, -90) as s,
-          ST_X(point_ne) + ${margin}
-            + case when ST_X(point_sw) > ST_X(point_ne) then 360 else 0 end as e,
-          least(ST_Y(point_ne) + ${margin}, 90) as n
-        from postgis_srs('EPSG', ${String(srid)}::text)
-        where point_sw is not null and point_ne is not null
-          and proj4text not like '+proj=longlat%'
-        limit 1
+        select west - margin as w, greatest(south - margin, -90) as s,
+          east + margin as e, least(north + margin, 90) as n
+        from (
+          select west, south, east, north,
+            case when east - west <= ${NARROW_WIDTH}::float8 then ${NARROW_MARGIN}::float8
+              else ${WIDE_MARGIN}::float8 end as margin
+          from (
+            select ST_X(point_sw) as west, ST_Y(point_sw) as south, ST_Y(point_ne) as north,
+              ST_X(point_ne)
+                + case when ST_X(point_sw) > ST_X(point_ne) then 360 else 0 end as east
+            from postgis_srs('EPSG', ${String(srid)}::text)
+            where point_sw is not null and point_ne is not null
+              and proj4text not like '+proj=longlat%'
+            limit 1
+          ) as known
+        ) as area_of_use
       ) as widened
     ) as bounded, (values (-360::float8), (0), (360)) as turns (turn)
     where w + turn < 180 and e + turn > -180`;

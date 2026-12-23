@@ -1488,7 +1488,7 @@ Reason: "1" means nothing to a reader and "Primary road" does, but the name belo
 - **One path:** the text is parsed to the JSON form, the JSON form is checked against the layer and becomes a filter tree, and the row-rule compiler makes the SQL. The tree is the row-rule language plus what only a request may use (`like`, ordered text, any geometry, constants). Stored row rules gain nothing.
 - **Never wider:** the filter is a condition of its own, ANDed with the caller's row rule. Unknown values follow SQL's three-valued logic, as CQL2 asks.
 - **Limits:** 50 conditions, 1,000 vertices, 200 values in a list, as for row rules, and 32 levels. Only the collection's queryables can be named; anything else is 400, never a database error.
-- **Shapes larger than the layer's projection:** a box or geometry sent to a layer in a projected system is first cut to that system's area of use plus 20 degrees. Projected whole, a world box collapses to a sliver and matches nothing. The same goes for `bbox`.
+- **Shapes larger than the layer's projection:** a box or geometry sent to a layer in a projected system is first cut to that system's area of use plus 60 degrees, or 20 when the area is wider than 90 degrees: a whole country is often kept in one UTM zone. Projected whole, a world box collapses to a sliver and matches nothing. The same goes for `bbox`.
 
 Reason: QGIS and other clients push their filters to the server only when it speaks CQL2; without it they download the layer. A second SQL generator would be a second place for an injection.
 
