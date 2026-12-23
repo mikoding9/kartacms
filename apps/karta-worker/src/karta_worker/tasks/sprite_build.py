@@ -6,7 +6,8 @@ Flow (M3 contract):
 2. Read the set's icons and download each SVG into a temp dir as ``<icon name>.svg``.
    The names were checked by ``karta-app``; they are checked again here, so a
    file is only ever written inside the temp dir.
-3. Run spreet twice, at 1x and ``--retina`` (2x): ``sprite.json``, ``sprite.png``,
+3. Run spreet twice, at 1x and ``--retina`` (2x), with ``--sdf`` when the set's icons
+   are recolourable (D-149): ``sprite.json``, ``sprite.png``,
    ``sprite@2x.json``, ``sprite@2x.png``. A set without icons gets a valid empty
    sprite instead: ``{}`` and a 1x1 transparent PNG (spreet refuses an empty dir).
 4. Upload them under a new key, ``sprites/<set id>/builds/<new uuid>/`` (rule 7).
@@ -62,11 +63,13 @@ class SpriteError(Exception):
     """A failure with a message for people."""
 
 
-def spreet_args(input_dir: Path, output_base: Path, *, retina: bool) -> list[str]:
-    """spreet 0.14: ``spreet [--retina] <dir of SVGs> <output name without extension>``."""
+def spreet_args(input_dir: Path, output_base: Path, *, retina: bool, sdf: bool) -> list[str]:
+    """spreet 0.14: ``spreet [--retina] [--sdf] <dir of SVGs> <output name without extension>``."""
     args = ["spreet"]
     if retina:
         args.append("--retina")
+    if sdf:
+        args.append("--sdf")
     return [*args, "--minify-index-file", str(input_dir), str(output_base)]
 
 
@@ -171,7 +174,7 @@ class SpriteBuild:
         out.mkdir()
         with self.db.connect() as conn:
             found = conn.execute(
-                "SELECT id FROM karta.sprite_sets WHERE id = %s", (self.set_id,)
+                "SELECT sdf FROM karta.sprite_sets WHERE id = %s", (self.set_id,)
             ).fetchone()
             icons = conn.execute(
                 "SELECT name, storage_key FROM karta.icons WHERE sprite_set_id = %s ORDER BY name",
@@ -191,7 +194,7 @@ class SpriteBuild:
 
         if icons:
             for retina, base, ratio in ((False, "sprite", 1), (True, "sprite@2x", 2)):
-                self._spreet(spreet_args(icons_dir, out / base, retina=retina))
+                self._spreet(spreet_args(icons_dir, out / base, retina=retina, sdf=found["sdf"]))
                 check_index(out / f"{base}.json", names, ratio)
             self.job.progress(0.7)
         else:

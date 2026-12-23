@@ -12001,6 +12001,11 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100
+                  },
+                  "sdf": {
+                    "default": true,
+                    "type": "boolean",
+                    "description": "Build the icons recolourable, as signed distance fields: one shape each, coloured by `icon-color`. False keeps the SVGs' own colours."
                   }
                 },
                 "required": [
@@ -12080,12 +12085,12 @@
     },
     "/sprite-sets/{id}": {
       "patch": {
-        "operationId": "renameSpriteSet",
+        "operationId": "updateSpriteSet",
         "tags": [
           "Sprites and fonts"
         ],
-        "summary": "Rename a sprite set",
-        "description": "The slug stays, so styles keep working.\n\nAdmins only.",
+        "summary": "Change a sprite set",
+        "description": "Its name, or whether its icons are recolourable. The slug stays, so styles keep working. Changing `sdf` starts a `sprite_build` job when the set has icons.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -12108,11 +12113,12 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100
+                  },
+                  "sdf": {
+                    "type": "boolean",
+                    "description": "Build the icons recolourable, as signed distance fields: one shape each, coloured by `icon-color`. False keeps the SVGs' own colours."
                   }
                 },
-                "required": [
-                  "name"
-                ],
                 "additionalProperties": false
               }
             }
@@ -16352,6 +16358,10 @@
             "maximum": 9007199254740991,
             "description": "Bumped by each build."
           },
+          "sdf": {
+            "type": "boolean",
+            "description": "Build the icons recolourable, as signed distance fields: one shape each, coloured by `icon-color`. False keeps the SVGs' own colours."
+          },
           "built": {
             "type": "boolean"
           },
@@ -16385,6 +16395,7 @@
           "name",
           "slug",
           "revision",
+          "sdf",
           "built",
           "spriteUrl",
           "icons",

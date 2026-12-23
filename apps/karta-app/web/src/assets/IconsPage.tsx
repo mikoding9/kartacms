@@ -21,6 +21,7 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
   FormDialog,
@@ -31,9 +32,11 @@ import {
   Tooltip,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
-import { SpriteIcon, useSpriteIndex } from "./sprite.tsx";
+import { SdfFilter, SpriteIcon, useSpriteIndex } from "./sprite.tsx";
 
 export const MAX_ICON_BYTES = 256 * 1024;
+/** The server's limit for one upload (MAX_ICONS_PER_REQUEST). */
+export const MAX_ICONS_PER_UPLOAD = 100;
 const LIST = "/api/sprite-sets";
 
 const toMessage = (error: unknown) =>
@@ -43,8 +46,10 @@ export function spriteSetsRefreshInterval(data: { spriteSets: SpriteSet[] } | un
   return data?.spriteSets.some((set) => set.job && isJobActive(set.job)) ? POLL_MS : 0;
 }
 
-/** Files the server would refuse before any is sent: wrong extension or too large. */
+/** Files the server would refuse before any is sent: too many, wrong extension or too large. */
 export function checkIconFiles(files: File[]): string | null {
+  if (files.length > MAX_ICONS_PER_UPLOAD)
+    return `Upload at most ${MAX_ICONS_PER_UPLOAD} icons at a time: you chose ${files.length}.`;
   const notSvg = files.filter((file) => !file.name.toLowerCase().endsWith(".svg"));
   if (notSvg.length > 0)
     return `Only SVG files can be icons: ${notSvg.map((file) => file.name).join(", ")}.`;
@@ -56,11 +61,11 @@ export function checkIconFiles(files: File[]): string | null {
 
 type NameDialog =
   | { kind: "new-set" }
-  | { kind: "rename-set"; set: SpriteSet }
+  | { kind: "edit-set"; set: SpriteSet }
   | { kind: "rename-icon"; set: SpriteSet; icon: Icon };
 
 const dialogKey = (dialog: NameDialog) =>
-  dialog.kind === "new-set" ? "new" : dialog.kind === "rename-set" ? dialog.set.id : dialog.icon.id;
+  dialog.kind === "new-set" ? "new" : dialog.kind === "edit-set" ? dialog.set.id : dialog.icon.id;
 
 type DeleteTarget = { kind: "set"; set: SpriteSet } | { kind: "icon"; set: SpriteSet; icon: Icon };
 
@@ -116,6 +121,8 @@ export function IconsPage() {
           ) : undefined
         }
       />
+      <SdfFilter />
+      {isAdmin && <IconSources />}
       {!isAdmin && (
         <div className="mb-4">
           <Alert tone="info">Only administrators can change icons. You can view everything.</Alert>
@@ -137,7 +144,7 @@ export function IconsPage() {
               set={set}
               isAdmin={isAdmin}
               onChanged={() => mutate()}
-              onRename={() => setDialog({ kind: "rename-set", set })}
+              onEdit={() => setDialog({ kind: "edit-set", set })}
               onDelete={() => {
                 setDeleteError(null);
                 setToDelete({ kind: "set", set });
@@ -195,6 +202,47 @@ export function IconsPage() {
   );
 }
 
+function ExternalLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="font-medium text-primary-700 underline"
+    >
+      {children}
+    </a>
+  );
+}
+
+/** Where to find icons, with the credit, and what one upload may hold (D-149). */
+function IconSources() {
+  return (
+    <div className="mb-4">
+      <Alert tone="info" title="Need icons?">
+        <p>
+          <ExternalLink href="https://rapideditor.github.io/temaki/docs/">Temaki</ExternalLink> has
+          over 500 free map icons.{" "}
+          <ExternalLink href="https://github.com/rapideditor/temaki/archive/refs/heads/main.zip">
+            Download them
+          </ExternalLink>
+          , unzip, and upload the ones you want from the <span className="font-mono">icons</span>{" "}
+          folder: up to {MAX_ICONS_PER_UPLOAD} SVG files at a time, 256 KB each. A few are drawn
+          larger than the rest; set their size in the style.
+        </p>
+        <p className="mt-1 text-xs">
+          Temaki icons by Bryan Housel, Quincy Morgan and contributors, dedicated to the public
+          domain (
+          <ExternalLink href="https://creativecommons.org/publicdomain/zero/1.0/">
+            CC0 1.0
+          </ExternalLink>
+          ).
+        </p>
+      </Alert>
+    </div>
+  );
+}
+
 function BuildStatus({ set }: { set: SpriteSet }) {
   const job = set.job;
   return (
@@ -212,6 +260,7 @@ function BuildStatus({ set }: { set: SpriteSet }) {
         <Badge>Not built</Badge>
       )}
       {set.built && <Badge>rev {set.revision}</Badge>}
+      <Badge>{set.sdf ? "Recolourable" : "Own colours"}</Badge>
     </span>
   );
 }
@@ -220,7 +269,7 @@ function SpriteSetCard({
   set,
   isAdmin,
   onChanged,
-  onRename,
+  onEdit,
   onDelete,
   onRenameIcon,
   onDeleteIcon,
@@ -228,7 +277,7 @@ function SpriteSetCard({
   set: SpriteSet;
   isAdmin: boolean;
   onChanged: () => Promise<unknown>;
-  onRename: () => void;
+  onEdit: () => void;
   onDelete: () => void;
   onRenameIcon: (icon: Icon) => void;
   onDeleteIcon: (icon: Icon) => void;
@@ -293,9 +342,9 @@ function SpriteSetCard({
               {!uploading && <LuUpload className="size-4" aria-hidden />}
               Upload icons
             </Button>
-            <Button onClick={onRename} aria-label={`Rename set ${set.name}`}>
+            <Button onClick={onEdit} aria-label={`Edit set ${set.name}`}>
               <LuPencil className="size-4" aria-hidden />
-              Rename
+              Edit
             </Button>
             {set.slug !== "default" && (
               <Tooltip label="Delete set">
@@ -315,7 +364,8 @@ function SpriteSetCard({
       )}
       {set.icons.length === 0 ? (
         <p className="text-sm text-neutral-500">
-          No icons yet.{isAdmin ? " Upload SVG files of at most 256 KB each." : ""}
+          No icons yet.
+          {isAdmin ? ` Upload up to ${MAX_ICONS_PER_UPLOAD} SVG files at a time, 256 KB each.` : ""}
         </p>
       ) : (
         <ul
@@ -369,18 +419,19 @@ function NameDialogView({
   const initial =
     dialog.kind === "new-set"
       ? ""
-      : dialog.kind === "rename-set"
+      : dialog.kind === "edit-set"
         ? dialog.set.name
         : dialog.icon.name;
   const [name, setName] = useState(initial);
+  const [sdf, setSdf] = useState(dialog.kind === "edit-set" ? dialog.set.sdf : true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
   const title =
     dialog.kind === "new-set"
       ? "New sprite set"
-      : dialog.kind === "rename-set"
-        ? `Rename “${dialog.set.name}”`
+      : dialog.kind === "edit-set"
+        ? `Edit “${dialog.set.name}”`
         : `Rename icon “${dialog.icon.name}”`;
 
   async function submit() {
@@ -393,9 +444,9 @@ function NameDialogView({
     setError(undefined);
     try {
       if (dialog.kind === "new-set") {
-        await api(LIST, { method: "POST", body: { name: trimmed } });
-      } else if (dialog.kind === "rename-set") {
-        await api(`${LIST}/${dialog.set.id}`, { method: "PATCH", body: { name: trimmed } });
+        await api(LIST, { method: "POST", body: { name: trimmed, sdf } });
+      } else if (dialog.kind === "edit-set") {
+        await api(`${LIST}/${dialog.set.id}`, { method: "PATCH", body: { name: trimmed, sdf } });
       } else {
         await api(`${LIST}/${dialog.set.id}/icons/${dialog.icon.id}`, {
           method: "PATCH",
@@ -415,13 +466,15 @@ function NameDialogView({
       onOpenChange={(open) => !open && !busy && onClose()}
       title={title}
       description={
-        dialog.kind === "rename-set"
+        dialog.kind === "edit-set"
           ? `The set keeps its slug, karta-${dialog.set.slug}, so styles using it keep working.`
           : dialog.kind === "rename-icon"
             ? "Styles that use the old name show no icon until they are changed."
             : undefined
       }
-      submitLabel={dialog.kind === "new-set" ? "Create" : "Rename"}
+      submitLabel={
+        dialog.kind === "new-set" ? "Create" : dialog.kind === "edit-set" ? "Save" : "Rename"
+      }
       busy={busy}
       onSubmit={submit}
     >
@@ -432,6 +485,14 @@ function NameDialogView({
         error={error}
         onChange={(event) => setName(event.target.value)}
       />
+      {dialog.kind !== "rename-icon" && (
+        <Checkbox
+          label="Recolourable icons"
+          description="Each icon becomes one shape that styles can colour. Turn off for logos and other icons with several colours."
+          checked={sdf}
+          onCheckedChange={setSdf}
+        />
+      )}
     </FormDialog>
   );
 }

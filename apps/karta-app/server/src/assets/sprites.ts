@@ -29,6 +29,8 @@ export interface SpriteSetJson {
   name: string;
   slug: string;
   revision: number;
+  /** Icons are built recolourable, as signed distance fields (D-149). */
+  sdf: boolean;
   built: boolean;
   /** Public /pub base URL of the current build (no extension), or null. */
   spriteUrl: string | null;
@@ -45,8 +47,14 @@ export interface IconFile {
 
 export interface SpriteSetService {
   list(): Promise<SpriteSetJson[]>;
-  create(name: string): Promise<SpriteSetJson>;
-  rename(id: string, name: string): Promise<SpriteSetJson>;
+  /** `sdf` defaults to true: recolourable icons (D-149). */
+  create(name: string, sdf?: boolean): Promise<SpriteSetJson>;
+  /** Changing `sdf` rebuilds a set that has icons. */
+  update(
+    id: string,
+    changes: { name?: string | undefined; sdf?: boolean | undefined },
+    userId: string | null,
+  ): Promise<SpriteSetJson>;
   remove(id: string): Promise<void>;
   addIcons(
     setId: string,
@@ -161,6 +169,7 @@ export function createSpriteSetService(
         name: s.name,
         slug: s.slug,
         revision: s.revision,
+        sdf: s.sdf,
         built,
         spriteUrl: built ? spriteUrl(pubBaseUrl, s) : null,
         icons: icons.filter((i) => i.spriteSetId === s.id).map(iconToJson),
@@ -198,7 +207,7 @@ export function createSpriteSetService(
       return toJson(await db.select().from(schema.spriteSets).orderBy(asc(schema.spriteSets.name)));
     },
 
-    async create(rawName) {
+    async create(rawName, sdf = true) {
       const name = cleanSetName(rawName);
       const taken = () =>
         new ApiError(409, "sprite_set_name_taken", `A sprite set named "${name}" already exists.`);
@@ -211,7 +220,7 @@ export function createSpriteSetService(
           );
           const [created] = await tx
             .insert(schema.spriteSets)
-            .values({ name, slug: slug.rows[0]?.slug ?? "icons" })
+            .values({ name, slug: slug.rows[0]?.slug ?? "icons", sdf })
             .returning();
           if (created) {
             await notifyCatalog(tx, { entity: "sprite_set", id: created.id, action: "insert" });
@@ -225,17 +234,29 @@ export function createSpriteSetService(
       return one(row.id);
     },
 
-    async rename(id, rawName) {
-      const name = cleanSetName(rawName);
-      await getSet(id);
+    async update(id, changes, userId) {
+      const name = changes.name === undefined ? undefined : cleanSetName(changes.name);
+      const before = await getSet(id);
+      let build: JobRow | undefined;
       try {
-        await db.transaction(async (tx) => {
+        build = await db.transaction(async (tx) => {
           // The slug stays: styles refer to it.
           await tx
             .update(schema.spriteSets)
-            .set({ name, updatedAt: new Date() })
+            .set({
+              ...(name === undefined ? {} : { name }),
+              ...(changes.sdf === undefined ? {} : { sdf: changes.sdf }),
+              updatedAt: new Date(),
+            })
             .where(eq(schema.spriteSets.id, id));
           await notifyCatalog(tx, { entity: "sprite_set", id, action: "update" });
+          if (changes.sdf === undefined || changes.sdf === before.sdf) return undefined;
+          const [icon] = await tx
+            .select({ id: schema.icons.id })
+            .from(schema.icons)
+            .where(eq(schema.icons.spriteSetId, id))
+            .limit(1);
+          return icon ? recordBuild(tx, id, userId) : undefined;
         });
       } catch (e) {
         nameTakenError(
@@ -248,6 +269,7 @@ export function createSpriteSetService(
             ),
         );
       }
+      if (build) await jobs.enqueue(build);
       return one(id);
     },
 

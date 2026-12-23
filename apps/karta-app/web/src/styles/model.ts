@@ -305,7 +305,8 @@ function pointLayer(model: EditorModel, color: unknown, types: string[] | null):
           "icon-size": model.icon.size,
           "icon-allow-overlap": true,
         },
-        paint: { "icon-opacity": model.opacity },
+        // MapLibre ignores the colour of an icon that is not recolourable (D-149).
+        paint: { "icon-color": color, "icon-opacity": model.opacity },
       },
       types,
     );

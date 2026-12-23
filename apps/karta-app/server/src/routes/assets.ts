@@ -12,6 +12,17 @@ import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 
 const NameBody = z.strictObject({ name: z.string().trim().min(1).max(100) });
+const Sdf = z.boolean().meta({
+  description:
+    "Build the icons recolourable, as signed distance fields: one shape each, coloured by `icon-color`. False keeps the SVGs' own colours.",
+});
+const NewSetBody = z.strictObject({
+  name: NameBody.shape.name,
+  sdf: Sdf.default(true),
+});
+const SetChangesBody = z
+  .strictObject({ name: NameBody.shape.name.optional(), sdf: Sdf.optional() })
+  .refine((b) => b.name !== undefined || b.sdf !== undefined, "Give a name, sdf, or both.");
 const IconNameBody = z.strictObject({ name: z.string().trim().min(1).max(64) });
 
 const invalidBody = (error: z.ZodError) => errorJson("invalid_body", z.prettifyError(error));
@@ -58,15 +69,17 @@ export function assetRoutes(sprites: SpriteSetService, fonts: FontService): Hono
   routes.get("/sprite-sets", async (c) => c.json({ spriteSets: await sprites.list() }));
 
   routes.post("/sprite-sets", async (c) => {
-    const body = NameBody.safeParse(await c.req.json().catch(() => undefined));
+    const body = NewSetBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json({ spriteSet: await sprites.create(body.data.name) }, 201);
+    return c.json({ spriteSet: await sprites.create(body.data.name, body.data.sdf) }, 201);
   });
 
   routes.patch("/sprite-sets/:id", async (c) => {
-    const body = NameBody.safeParse(await c.req.json().catch(() => undefined));
+    const body = SetChangesBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    return c.json({ spriteSet: await sprites.rename(c.req.param("id"), body.data.name) });
+    return c.json({
+      spriteSet: await sprites.update(c.req.param("id"), body.data, c.var.user.id),
+    });
   });
 
   routes.delete("/sprite-sets/:id", async (c) => {
@@ -194,6 +207,7 @@ export const SpriteSetSchema = named(
     name: z.string(),
     slug: z.string().meta({ description: "Fixed at creation: styles refer to it." }),
     revision: z.number().int().meta({ description: "Bumped by each build." }),
+    sdf: Sdf,
     built: z.boolean(),
     spriteUrl: z.string().nullable().meta({
       description: "The /pub URL of the current build, without extension; null until built.",
@@ -268,20 +282,21 @@ export const assetDocs: RouteDoc[] = [
     summary: "Make a sprite set",
     description: "An empty set; its slug comes from the name. Add icons to build it.",
     auth: "admin",
-    body: NameBody,
+    body: NewSetBody,
     responses: { 201: { description: "The set.", schema: OneSpriteSet } },
     errors: [setNameTaken],
   },
   {
     method: "patch",
     path: "/sprite-sets/:id",
-    operationId: "renameSpriteSet",
+    operationId: "updateSpriteSet",
     tag: "Sprites and fonts",
-    summary: "Rename a sprite set",
-    description: "The slug stays, so styles keep working.",
+    summary: "Change a sprite set",
+    description:
+      "Its name, or whether its icons are recolourable. The slug stays, so styles keep working. Changing `sdf` starts a `sprite_build` job when the set has icons.",
     auth: "admin",
     params: { id: "The set's id." },
-    body: NameBody,
+    body: SetChangesBody,
     responses: { 200: { description: "The set.", schema: OneSpriteSet } },
     errors: [setNotFound, setNameTaken],
   },

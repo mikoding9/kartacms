@@ -1315,3 +1315,15 @@ Reason: one row fewer, and the sidebar starts with Maps, where the work is; the 
 - **PostgreSQL + PostGIS from `imresamu/postgis`**, the Alpine tag (`18-3.6.1-alpine3.23`), pinned by digest; `deploy/postgres/Dockerfile` and the `postgres-postgis` image are gone. It is multi-arch, built by one of the PostGIS Docker images' maintainers, where `postgis/postgis` is amd64 only. Its Debian tags were last rebuilt on PostgreSQL 18.1, so the Alpine tag, rebuilt on each PostgreSQL release (18.7), was chosen. That is PostGIS 3.6 instead of 3.7; nothing in kartaCMS needs 3.7. Alpine's databases sort text bytewise (musl), so no query may let the collation decide a result: the catalogue's keyword list now shows each keyword's most common spelling, ties broken bytewise, instead of `min()`.
 
 Reason: most people who run Karta want the published images and a few files, not the source tree; a release should be runnable with Docker alone. Publishing our own PostGIS image only repackaged PostgreSQL and PostGIS for arm64, which a maintained image already does.
+
+## Decisions from the icons pass
+
+<a id="d-149"></a>
+**D-149. Sprite sets are recolourable (SDF) by default, and the Icons page points to Temaki. Extends [D-063](#d-063).**
+- **`sprite_sets.sdf`**, true by default, chosen per set when it is made or edited. The worker then runs spreet with `--sdf`: each icon is a signed distance field, one shape that a style colours with `icon-color`. Off, the SVGs keep their own colours, for logos and other icons with several. Per set, not per icon, because spreet builds a sheet one way.
+- Changing it rebuilds a set that has icons. A set built before this keeps its sheet until its next build, so the admin panel reads `sdf` from the built index, not from the set, to decide how to draw an icon and whether to offer a colour.
+- The visual editor writes the main colour as `icon-color` always; MapLibre ignores it for an icon that is not a distance field.
+- **Icons to start from:** the page links to [Temaki](https://github.com/rapideditor/temaki) (CC0 1.0, over 500 map icons), with its authors credited, though CC0 does not ask for it. It is linked, not bundled. Maki, also CC0, was the alternative: it has fewer icons and little infrastructure.
+- The page states the limit of 100 icons per upload and checks it before sending.
+
+Reason: map icons are nearly always one colour, and black icons that can only be recoloured by editing the SVG are of little use; an empty set gave no hint where to get icons.

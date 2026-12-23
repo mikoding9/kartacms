@@ -8,7 +8,7 @@ import { LuRefreshCw } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { AttributeStats, Layer, SpriteSet } from "../api/types.ts";
-import { SpriteIcon, useSpriteIndex } from "../assets/sprite.tsx";
+import { SdfFilter, SpriteIcon, useSpriteIndex } from "../assets/sprite.tsx";
 import { SelectField } from "../layers/shared.tsx";
 import {
   Alert,
@@ -160,7 +160,7 @@ export function VisualEditor({
 
         {(family === "point" || family === "geometry") && (
           <Section title="Icon">
-            <IconEditor model={model} set={set} />
+            <IconEditor family={family} model={model} set={set} />
           </Section>
         )}
 
@@ -649,9 +649,11 @@ function LabelEditor({
 }
 
 function IconEditor({
+  family,
   model,
   set,
 }: {
+  family: GeometryFamily;
   model: EditorModel;
   set: (change: Partial<EditorModel>) => void;
 }) {
@@ -663,6 +665,8 @@ function IconEditor({
   const sets = data?.spriteSets ?? [];
   const chosenSet = icon ? sets.find((spriteSet) => spriteSet.slug === icon.set) : undefined;
   const { data: index } = useSpriteIndex(chosenSet?.spriteUrl ?? null);
+  // As built, which can lag behind the set's setting.
+  const chosen = icon ? index?.[icon.name] : undefined;
 
   if (model.kind !== "simple") {
     return (
@@ -713,6 +717,20 @@ function IconEditor({
               This set has no icons yet. Upload some under Assets › Icons.
             </p>
           )}
+          {chosen?.sdf && family === "point" && (
+            <ColorField
+              label="Icon colour"
+              value={model.color}
+              onChange={(color) => set({ color })}
+            />
+          )}
+          {chosen && !chosen.sdf && (
+            <p className="text-xs text-neutral-500">
+              This set keeps its icons' own colours. An administrator can make it recolourable under
+              Assets › Icons.
+            </p>
+          )}
+          <SdfFilter />
           {chosenSet && chosenSet.icons.length > 0 && (
             <RadioGroup
               aria-label="Icon"

@@ -702,6 +702,8 @@ export interface SpriteSet {
   name: string;
   slug: string;
   revision: number;
+  /** Icons are built recolourable, as signed distance fields (D-149). */
+  sdf: boolean;
   built: boolean;
   /** Public base URL of the current build, without extension; null until built. */
   spriteUrl: string | null;
@@ -717,6 +719,8 @@ export interface SpriteEntry {
   width: number;
   height: number;
   pixelRatio?: number;
+  /** The image is a signed distance field: a style can colour it (D-149). */
+  sdf?: boolean;
 }
 
 /** A font for labels (D-064): bundled ones have no id. */

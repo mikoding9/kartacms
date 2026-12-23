@@ -448,6 +448,9 @@ export const spriteSets = karta.table(
     storagePrefix: text("storage_prefix"),
     // Bumped by each build; part of the public sprite URL.
     revision: integer("revision").notNull().default(0),
+    // Built as signed distance fields: one shape per icon, coloured by the style
+    // (D-149). False keeps the SVGs' own colours. Takes effect at the next build.
+    sdf: boolean("sdf").notNull().default(true),
     ...timestamps,
   },
   (t) => [

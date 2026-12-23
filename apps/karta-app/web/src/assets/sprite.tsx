@@ -2,6 +2,8 @@
  * Icons drawn from a sprite set's built 1x sheet: `<spriteUrl>.json` gives each
  * icon's position and size, `<spriteUrl>.png` is the sheet (D-063). Both are
  * public under /pub, so they are fetched without the session or a token.
+ * A recolourable icon is a signed distance field (D-149): it is drawn in the
+ * text colour, its blurred edge sharpened by the filter in `SdfFilter`.
  */
 import useSWR from "swr";
 import type { SpriteEntry } from "../api/types.ts";
@@ -21,8 +23,37 @@ export function useSpriteIndex(spriteUrl: string | null) {
   });
 }
 
-/** CSS for one icon of the sheet: the sheet as background, moved to the icon. */
+const SDF_FILTER = "karta-sdf-icon";
+
+/**
+ * The filter `SpriteIcon` draws distance fields with; render it once on a page
+ * that shows icons. spreet's fields have their edge at alpha 0.75 and change by
+ * 1/8 per pixel, so a slope of 8 leaves an edge one pixel wide.
+ */
+export function SdfFilter() {
+  return (
+    <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
+      <filter id={SDF_FILTER} colorInterpolationFilters="sRGB">
+        <feComponentTransfer>
+          <feFuncA type="linear" slope="8" intercept="-5.5" />
+        </feComponentTransfer>
+      </filter>
+    </svg>
+  );
+}
+
+/** CSS for one icon of the sheet: the sheet as background (or mask), moved to the icon. */
 export function spriteIconStyle(spriteUrl: string, entry: SpriteEntry): React.CSSProperties {
+  if (entry.sdf) {
+    return {
+      width: entry.width,
+      height: entry.height,
+      backgroundColor: "currentColor",
+      maskImage: `url("${spriteUrl}.png")`,
+      maskPosition: `-${entry.x}px -${entry.y}px`,
+      maskRepeat: "no-repeat",
+    };
+  }
   return {
     width: entry.width,
     height: entry.height,
@@ -63,7 +94,8 @@ export function SpriteIcon({
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center overflow-hidden"
-      style={{ width: box, height: box }}
+      // On the parent: CSS applies an element's filter before its mask.
+      style={{ width: box, height: box, ...(entry.sdf ? { filter: `url(#${SDF_FILTER})` } : {}) }}
     >
       <span
         role="img"
