@@ -661,6 +661,13 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
           "insert into karta.map_layers (map_id, layer_id, position) values ($1, $2, 0)",
           [rows[0].id, id("secret")],
         );
+        // Not opened by it (D-170), then opened.
+        expect((await hono.request(`${path}?map=pub-map`)).status).toBe(404);
+        await testDb.query(
+          "superuser",
+          "update karta.maps set opened_layer_ids = $2 where id = $1",
+          [rows[0].id, [id("secret")]],
+        );
         expect((await hono.request(`${path}?map=pub-map`)).status).toBe(302);
         await testDb.query("superuser", "delete from karta.maps where id = $1", [rows[0].id]);
         expect((await hono.request(`${path}?map=pub-map`)).status).toBe(404);

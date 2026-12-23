@@ -11,13 +11,14 @@
  * to cached or a publish.
  */
 import { type RowRule, validateRowRule } from "@karta/job-types/row-rule";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import type { CurrentUser } from "../auth/guard.js";
 import { can } from "../auth/roles.js";
 import { type CachedLayer, type CatalogSnapshot, permissionsByTeam } from "../catalog/cache.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { EDIT_BLOCK_MESSAGES, structuralEditBlock } from "../data/editable.js";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { canExport } from "../exports/access.js";
@@ -26,7 +27,7 @@ import { type PermissionJson, rowFilterText } from "../teams/service.js";
 import { layerAccess, teamsAccess } from "../tiles/access.js";
 import { liveAttributesFor, ruleFits } from "./fit.js";
 import { type ManagingTeam, managesLayer, managingTeams } from "./manage.js";
-import { managesLayerSql } from "./managed.js";
+import { managesLayerSql, managesWholeUploadSql } from "./managed.js";
 
 /** Why a row rule cannot be added to the layer now; null when it can. */
 export type RowRuleBlock = "not_live" | "public" | "build_active" | "not_vector";
@@ -111,6 +112,17 @@ export interface PermissionService {
     user: Pick<CurrentUser, "role" | "isAdmin" | "teams">,
     uploadIds: readonly string[],
   ): Promise<Set<string>>;
+  /**
+   * Of these layers, those whose original file the user may download (D-101):
+   * it was uploaded, and they manage every layer made from it. Whether the file
+   * is still stored is only known when it is asked for.
+   */
+  downloadableOriginals(
+    user: Pick<CurrentUser, "id" | "isAdmin">,
+    layerIds: readonly string[],
+  ): Promise<Set<string>>;
+  /** The public maps that read the layer whole for everyone, whatever its row rules (D-170). */
+  publicMapsOpening(layerId: string): Promise<{ id: string; slug: string; title: string }[]>;
 }
 
 const EMPTY: Pick<CatalogSnapshot, "permissionsByTeam"> = { permissionsByTeam: new Map() };
@@ -348,7 +360,7 @@ export function createPermissionService(
     },
 
     async put(layerId, teamId, rowFilter, exportAllowed, writeAllowed, manageAllowed) {
-      const id = await db.transaction(async (tx) => {
+      const id = await transact(db, async (tx) => {
         // Locked first: a switch to cached, a publish or a change to public
         // waits for this, or this sees its result (D-086).
         const layer = await lockedLayer(tx, layerId);
@@ -460,7 +472,7 @@ export function createPermissionService(
     },
 
     async remove(layerId, teamId) {
-      await db.transaction(async (tx) => {
+      await transact(db, async (tx) => {
         await lockedLayer(tx, layerId);
         if (!UUID.test(teamId)) throw teamNotFound(teamId);
         const removed = await tx
@@ -537,6 +549,40 @@ export function createPermissionService(
           and(inArray(schema.uploads.id, [...uploadIds]), inArray(schema.uploads.teamId, teamIds)),
         );
       return new Set(rows.map((r) => r.id));
+    },
+
+    async downloadableOriginals(user, layerIds) {
+      if (layerIds.length === 0) return new Set();
+      const l = schema.layers;
+      const rows = await db
+        .select({ id: l.id })
+        .from(l)
+        .innerJoin(schema.uploads, eq(schema.uploads.id, l.uploadId))
+        .where(
+          and(
+            inArray(l.id, [...layerIds]),
+            eq(l.sourceType, "upload"),
+            notInArray(schema.uploads.status, ["pending", "aborted"]),
+            user.isAdmin ? undefined : managesWholeUploadSql(sql`${l}.upload_id`, user.id),
+          ),
+        );
+      return new Set(rows.map((r) => r.id));
+    },
+
+    async publicMapsOpening(layerId) {
+      if (!UUID.test(layerId)) return [];
+      return db
+        .select({ id: schema.maps.id, slug: schema.maps.slug, title: schema.maps.title })
+        .from(schema.maps)
+        .innerJoin(schema.mapLayers, eq(schema.mapLayers.mapId, schema.maps.id))
+        .where(
+          and(
+            eq(schema.mapLayers.layerId, layerId),
+            eq(schema.maps.visibility, "public"),
+            sql`${layerId}::uuid = any(${schema.maps.openedLayerIds})`,
+          ),
+        )
+        .orderBy(asc(schema.maps.title), asc(schema.maps.id));
     },
 
     access,

@@ -393,6 +393,9 @@ export const maps = karta.table(
     noBasemap: boolean("no_basemap").notNull().default(false),
     // Only private until sharing arrives (D-067).
     visibility: visibility("visibility").notNull().default("private"),
+    // The layers a public map reads whole for everyone though they aren't
+    // public (D-170); empty while the map is private.
+    openedLayerIds: uuid("opened_layer_ids").array().notNull().default(sql`'{}'::uuid[]`),
     view: jsonb("view").$type<MapView>(),
     // Catalogue metadata and thumbnail, as on layers (D-122, D-123).
     keywords: text("keywords").array().notNull().default(sql`'{}'::text[]`),

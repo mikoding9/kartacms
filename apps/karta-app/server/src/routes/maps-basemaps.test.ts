@@ -38,8 +38,9 @@ function make(over: { get?: object } = {}) {
     duplicate: record("duplicate", { id: "m2", teams: [] }) as unknown as MapService["duplicate"],
     remove: record("remove", undefined),
     usingLayer: record("usingLayer", {
-      maps: [{ id: "m", slug: "m", title: "M" }],
+      maps: [{ id: "m", slug: "m", title: "M", blocksDelete: false, opensLayer: false }],
       otherMaps: 0,
+      otherOpening: 0,
     }),
     setVisibility: record("setVisibility", {
       id: "m",
@@ -155,7 +156,7 @@ describe("map routes", () => {
     const res = await send("/api/maps/M", jsonBody("PUT", doc()));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      map: { id: "m", teams: [], canEdit: true, canMakePublic: true },
+      map: { id: "m", teams: [], canEdit: true, canEditWithoutClosed: false, canMakePublic: true },
     });
     expect(calls).toEqual([
       {
@@ -176,7 +177,7 @@ describe("map routes", () => {
             ],
           },
           // No actor: an admin edits every map.
-          undefined,
+          expect.objectContaining({ id: ADMIN.id, isAdmin: true }),
         ],
       },
     ]);
@@ -239,11 +240,11 @@ describe("map routes", () => {
     }
   });
 
-  it("sets the visibility, not for a viewer, and refuses anything but public or private", async () => {
+  it("sets the visibility for anyone the service lets, and refuses anything but public or private", async () => {
     const res = await send("/api/maps/M/visibility", jsonBody("POST", { visibility: "public" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      map: { id: "m", teams: [], canEdit: true, canMakePublic: true },
+      map: { id: "m", teams: [], canEdit: true, canEditWithoutClosed: false, canMakePublic: true },
     });
     expect(calls).toEqual([
       {
@@ -260,8 +261,13 @@ describe("map routes", () => {
       "/api/maps/M/visibility",
       jsonBody("POST", { visibility: "private" }, "editor"),
     );
-    expect(editor.status).toBe(403);
-    expect(calls).toHaveLength(1);
+    // An owner may always make their map private, whatever their role is now (D-170).
+    expect(editor.status).toBe(200);
+    expect(calls[1]?.args).toEqual([
+      "M",
+      "private",
+      expect.objectContaining({ id: ADMIN.id, isAdmin: false }),
+    ]);
   });
 
   it("creates, renames, duplicates and deletes", async () => {
@@ -280,12 +286,13 @@ describe("map routes", () => {
     );
     expect((await send("/api/maps/M/duplicate", jsonBody("POST", { title: "" }))).status).toBe(400);
     expect((await send("/api/maps/M", { method: "DELETE" })).status).toBe(204);
+    const admin = expect.objectContaining({ id: ADMIN.id, isAdmin: true });
     expect(calls).toEqual([
-      { name: "create", args: [{ title: "City", layerIds: [L1] }, ADMIN.id, undefined] },
-      { name: "update", args: ["M", { title: "B", slug: "b", description: null }, undefined] },
-      { name: "duplicate", args: ["M", undefined, ADMIN.id, undefined] },
-      { name: "duplicate", args: ["M", "Copy", ADMIN.id, undefined] },
-      { name: "remove", args: ["M", undefined] },
+      { name: "create", args: [{ title: "City", layerIds: [L1] }, ADMIN.id, admin] },
+      { name: "update", args: ["M", { title: "B", slug: "b", description: null }, admin] },
+      { name: "duplicate", args: ["M", undefined, ADMIN.id, admin] },
+      { name: "duplicate", args: ["M", "Copy", ADMIN.id, admin] },
+      { name: "remove", args: ["M", admin] },
     ]);
   });
 
@@ -405,8 +412,9 @@ describe("map routes", () => {
     expect((await send("/api/layers/L/maps", { who: "nobody" })).status).toBe(401);
     const res = await send("/api/layers/L/maps");
     expect(await res.json()).toEqual({
-      maps: [{ id: "m", slug: "m", title: "M" }],
+      maps: [{ id: "m", slug: "m", title: "M", blocksDelete: false, opensLayer: false }],
       otherMaps: 0,
+      otherOpening: 0,
     });
     expect((await send("/api/maps", { who: "nobody" })).status).toBe(401);
   });

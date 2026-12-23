@@ -211,6 +211,8 @@ const noPermissions: PermissionService = {
   managedOf: async () => new Set(),
   managers: async () => new Map(),
   openUploads: async () => new Set(),
+  downloadableOriginals: async () => new Set(),
+  publicMapsOpening: async () => [],
 };
 
 /** The layer, or undefined when there is none; other errors are thrown. */
@@ -265,6 +267,7 @@ export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   canMakePublic: boolean;
   /** The teams with `manage`: all of them for admins, their own for others. */
   managedBy: { id: string; name: string }[];
+  canDownloadOriginal: boolean;
 };
 
 /** Turns layers into what the caller sees of them (D-111). */
@@ -287,7 +290,10 @@ export interface LayerPresenter {
  */
 export function layerPresenter(
   registry: Pick<LayerRegistry, "rasterBuilds" | "editBlocks">,
-  permissions: Pick<PermissionService, "access" | "managers" | "openUploads"> = noPermissions,
+  permissions: Pick<
+    PermissionService,
+    "access" | "managers" | "openUploads" | "downloadableOriginals"
+  > = noPermissions,
   remote?: Pick<RemoteService, "forLayers"> | undefined,
 ): LayerPresenter {
   async function many(layers: Layer[], user: CurrentUser): Promise<LayerView[]> {
@@ -308,6 +314,10 @@ export function layerPresenter(
           user,
           readable.flatMap((l) => (l.uploadId ? [l.uploadId] : [])),
         );
+    const originals = await permissions.downloadableOriginals(
+      user,
+      readable.filter((l) => l.uploadId).map((l) => l.id),
+    );
     return readable.map((l) => {
       const row = rows.get(l.id);
       const mine = access?.get(l.id);
@@ -327,6 +337,7 @@ export function layerPresenter(
         canManage: mine ? mine.manage : user.isAdmin,
         canMakePublic: mine ? mine.makePublic : user.isAdmin,
         managedBy: mine ? mine.managedBy : (managers?.get(l.id) ?? []),
+        canDownloadOriginal: originals.has(l.id),
       };
     });
   }
@@ -641,7 +652,10 @@ export function layerRoutes(
       body.data.write,
       body.data.manage,
     );
-    return c.json({ permission });
+    // Read after the rule is stored: a map made public since had to be an admin's to open it.
+    const publicMaps =
+      permission.rowFilter === null ? [] : await permissions.publicMapsOpening(c.req.param("id"));
+    return c.json({ permission, publicMaps });
   });
 
   routes.delete("/layers/:id/permissions/:teamId", async (c) => {
@@ -863,6 +877,10 @@ export const LayerSchema = named(
     managedBy: z.array(z.strictObject({ id: Uuid, name: z.string() })).meta({
       description:
         "The teams with `manage` on the layer, by name: all of them for admins, only the caller's own for others.",
+    }),
+    canDownloadOriginal: z.boolean().meta({
+      description:
+        "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded.",
     }),
   }),
 );
@@ -1460,7 +1478,15 @@ export const layerDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "The permission.",
-        schema: z.strictObject({ permission: LayerPermissionSchema }),
+        schema: z.strictObject({
+          permission: LayerPermissionSchema,
+          publicMaps: z
+            .array(z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }))
+            .meta({
+              description:
+                "With a row rule: the public maps that still read the layer whole for everyone, because an admin or a managing team opened it there (D-170). Make them private or take the layer off to close them. Empty without a rule.",
+            }),
+        }),
       },
     },
     errors: [

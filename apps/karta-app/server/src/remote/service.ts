@@ -8,9 +8,11 @@
 import { eq, like, or } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import { type Layer, nextFreeSlug, pgError, slugify } from "../registry/layers.js";
+import { type Layer, nextFreeSlug, slugify } from "../registry/layers.js";
 import { rasterStartingStyle, remoteVectorStartingStyle } from "../registry/starting-styles.js";
 import { type SecretBox as SecretBoxImpl, SecretsUnavailable } from "../secrets.js";
 import {
@@ -328,7 +330,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
 
       for (let attempt = 0; ; attempt++) {
         try {
-          const created = await db.transaction(async (tx) => {
+          const created = await transact(db, async (tx) => {
             const taken = await tx
               .select({ slug: schema.layers.slug })
               .from(schema.layers)
@@ -448,7 +450,7 @@ export function createRemoteService(db: Db, options: RemoteServiceOptions): Remo
         );
       }
 
-      const updated = await db.transaction(async (tx) => {
+      const updated = await transact(db, async (tx) => {
         const [remote] = await tx
           .update(schema.remoteSources)
           .set({

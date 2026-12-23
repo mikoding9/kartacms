@@ -8,9 +8,10 @@ import { and, desc, eq, gt, isNotNull, isNull, lte, or, type SQL, sql } from "dr
 import { can, type UserRole } from "../auth/roles.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import { pgError } from "../registry/layers.js";
 import { generateKey, type KeyStatus, keyStatus, parseKey } from "./key.js";
 
 export type ApiKeyKind = "map" | "personal";
@@ -151,8 +152,16 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
     for (let attempt = 0; ; attempt++) {
       const generated = generateKey();
       try {
-        return await db.transaction(async (tx) => {
+        return await transact(db, async (tx) => {
           if (values.mapId) {
+            // The person before the map, as every change of a map locks them.
+            if (values.userId) {
+              await tx
+                .select({ id: schema.users.id })
+                .from(schema.users)
+                .where(eq(schema.users.id, values.userId))
+                .for("share");
+            }
             // Held until the key commits: a save by the map's owner, which locks
             // the row FOR UPDATE and then counts the active keys, waits for it
             // and sees the key (D-113). The foreign key alone would take only
@@ -232,7 +241,7 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
         ownerId === undefined
           ? undefined
           : and(eq(schema.apiKeys.kind, "personal"), eq(schema.apiKeys.userId, ownerId));
-      return db.transaction(async (tx) => {
+      return transact(db, async (tx) => {
         // Revoking twice keeps the first time.
         const [row] = await tx
           .update(schema.apiKeys)

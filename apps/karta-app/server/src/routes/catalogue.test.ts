@@ -263,12 +263,13 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
     },
     async forMap(id, type, bytes, actor) {
       checkThumbnail(type, bytes);
-      if (actor && id !== "mine") throw new ApiError(403, "admin_required", "Not yours.");
+      if (!actor?.isAdmin && id !== "mine") throw new ApiError(403, "admin_required", "Not yours.");
       stored.push({ what: "map", id, type, size: bytes.byteLength });
       return `/pub/thumbnails/new-${stored.length}`;
     },
     async ofMap(id, actor) {
-      if (actor && id === "theirs") throw new ApiError(404, "map_not_found", "No such map.");
+      if (!actor?.isAdmin && id === "theirs")
+        throw new ApiError(404, "map_not_found", "No such map.");
       if (id === "bare") return null;
       return { body: new Blob([PNG]).stream(), type: "image/png", length: PNG.byteLength };
     },

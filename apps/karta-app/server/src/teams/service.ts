@@ -8,10 +8,11 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { MAX_TEAMS_PER_USER, type UserRole } from "../auth/roles.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { liveAttributesFor, ruleFits } from "../permissions/fit.js";
-import { pgError } from "../registry/layers.js";
 import { lockUser } from "../users/lock.js";
 import { addTo, removeFrom, teamIdsOf, tooManyTeams, UUID } from "./members.js";
 
@@ -263,7 +264,7 @@ export function createTeamService(db: Db): TeamService {
 
     async create({ name, description, canMakePublic = false }) {
       try {
-        return await db.transaction(async (tx) => {
+        return await transact(db, async (tx) => {
           await ensureNameFree(tx, name);
           const [row] = await tx
             .insert(schema.teams)
@@ -280,7 +281,7 @@ export function createTeamService(db: Db): TeamService {
     async update(id, { name, description, canMakePublic }) {
       if (!UUID.test(id)) throw notFound(id);
       try {
-        return await db.transaction(async (tx) => {
+        return await transact(db, async (tx) => {
           const [current] = await tx
             .select({ name: schema.teams.name })
             .from(schema.teams)
@@ -309,7 +310,7 @@ export function createTeamService(db: Db): TeamService {
 
     async remove(id) {
       if (!UUID.test(id)) throw notFound(id);
-      return db.transaction(async (tx) => {
+      return transact(db, async (tx) => {
         // Locked, so nobody joins between the list of members and the delete.
         await tx
           .select({ id: schema.teams.id })
@@ -334,7 +335,7 @@ export function createTeamService(db: Db): TeamService {
     },
 
     addMember(id, userId, actorId) {
-      return db.transaction(async (tx) => {
+      return transact(db, async (tx) => {
         const found = await teamAndUser(tx, id, userId);
         const current = await teamIdsOf(tx, userId);
         if (current.has(id.toLowerCase())) return { ...found, changed: false };
@@ -346,7 +347,7 @@ export function createTeamService(db: Db): TeamService {
     },
 
     removeMember(id, userId) {
-      return db.transaction(async (tx) => {
+      return transact(db, async (tx) => {
         const found = await teamAndUser(tx, id, userId);
         const current = await teamIdsOf(tx, userId);
         if (!current.has(id.toLowerCase())) return { ...found, changed: false };

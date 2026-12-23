@@ -126,7 +126,9 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
     // A public map holding the private places layer.
     const map = await testDb.query(
       "superuser",
-      "insert into karta.maps (slug, title, visibility) values ('city-map', 'City', 'public') returning id",
+      `insert into karta.maps (slug, title, visibility, opened_layer_ids)
+       values ('city-map', 'City', 'public', $1) returning id`,
+      [[ids.places]],
     );
     await testDb.query(
       "superuser",

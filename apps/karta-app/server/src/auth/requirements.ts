@@ -112,7 +112,8 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement])[] =
   ["DELETE", "/maps/:id/teams/:teamId", user],
   ["GET", "/maps/:id/thumbnail", user],
   ["PUT", "/maps/:id/thumbnail", user],
-  ["POST", "/maps/:id/visibility", publisher],
+  // Making it public takes more; an owner may always make theirs private (D-170).
+  ["POST", "/maps/:id/visibility", user],
 
   // Uploads and jobs: the services show and change only their teams' uploads,
   // their own jobs and those of layers they manage (D-169).

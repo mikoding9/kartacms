@@ -1,9 +1,10 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { DatabaseError } from "pg";
 import { APP_NAME } from "../brand.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import { type EditBlock, structuralEditBlock } from "../data/editable.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import {
@@ -376,14 +377,6 @@ export function nextFreeSlug(base: string, taken: Iterable<string>): string {
   }
 }
 
-/** The driver's error, through drizzle's wrapper (it keeps it as `cause`). */
-export function pgError(e: unknown): DatabaseError | undefined {
-  for (let cur: unknown = e; cur; cur = cur instanceof Error ? cur.cause : undefined) {
-    if (cur instanceof DatabaseError) return cur;
-  }
-  return undefined;
-}
-
 /** SQLSTATE of the errors karta.register_layer raises; DETAIL holds the code. */
 const REGISTRY_SQLSTATE = "KA001";
 const REGISTRY_STATUS: Record<string, RegistryStatus> = {
@@ -683,7 +676,7 @@ export function createLayerRegistry(
     get,
 
     async update(id, changes, actor) {
-      const { layer, purge } = await db.transaction(async (tx) => {
+      const { layer, purge } = await transact(db, async (tx) => {
         // Locked first, so a row rule added meanwhile is either seen here or
         // refused for the new mode or visibility (D-086), and everything below
         // judges the layer as it is now.
@@ -814,7 +807,7 @@ export function createLayerRegistry(
     },
 
     async remove(id, actor, { uploadId } = {}) {
-      const job = await db.transaction(async (tx) => {
+      const job = await transact(db, async (tx) => {
         // Locked and read again: a replace finishing now (D-116) swaps the
         // layer's upload and its table.
         const management = await lockForChange(tx, actor, id);
@@ -885,7 +878,7 @@ export function createLayerRegistry(
 
     async refresh(id, actor, refreshOptions = {}) {
       // The refresh action (D-051): a new revision, so every cache key changes.
-      const { layer, purge, columns } = await db.transaction(async (tx) => {
+      const { layer, purge, columns } = await transact(db, async (tx) => {
         const management = await lockForChange(tx, actor, id);
         if (management.layer.sourceType === "remote") {
           throw new RegistryError(
@@ -959,7 +952,7 @@ export function createLayerRegistry(
     },
 
     async emptyCache(id, actor) {
-      const { job, created } = await db.transaction(async (tx) => {
+      const { job, created } = await transact(db, async (tx) => {
         const { layer } = await lockForChange(tx, actor, id);
         // A raster's tiles are in its build, never in the tile cache (D-105).
         if (isUploadedRaster(layer)) throw rasterAlwaysPublished();
@@ -969,7 +962,7 @@ export function createLayerRegistry(
     },
 
     async publish(id, publishOptions, actor) {
-      const { job, created } = await db.transaction(async (tx) => {
+      const { job, created } = await transact(db, async (tx) => {
         // The lock also serialises publishes of the layer, so two at once record one job.
         const management = await lockForChange(tx, actor, id);
         const { layer } = management;
@@ -1093,7 +1086,7 @@ export function createLayerRegistry(
     },
 
     async reprocess(id, settings, actor) {
-      const job = await db.transaction(async (tx) => {
+      const job = await transact(db, async (tx) => {
         // The lock also serialises reprocesses of the layer, so two at once record one job.
         const { layer } = await lockForChange(tx, actor, id);
         if (!isUploadedRaster(layer)) {

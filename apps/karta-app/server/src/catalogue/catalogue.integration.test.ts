@@ -80,8 +80,8 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       dataSchema: "karta_data",
     });
     await testDb.query("superuser", USER_TABLES);
-    ownerId = (await addPerson(testDb, "Ada", "admin")).id;
-    otherId = (await addPerson(testDb, "Bob", "admin")).id;
+    ownerId = (await addPerson(testDb, "Ada", "editor")).id;
+    otherId = (await addPerson(testDb, "Bob", "editor")).id;
     db = createDb(testDb.urlFor("karta_app"), "5s");
     registry = createLayerRegistry(db, {
       dataSchema: "karta_data",

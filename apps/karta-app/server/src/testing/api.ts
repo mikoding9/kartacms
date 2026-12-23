@@ -1,6 +1,7 @@
 /**
  * For integration tests: the whole `/api` over PostgreSQL, with the services
- * main.ts gives it, and in-memory storage and queue. The person is named by
+ * main.ts gives it, and in-memory storage and queue; and `/pub` for its
+ * catalogue and search. The person is named by
  * their id in `x-test-user`, and read from the database for each request, as
  * the session resolver does: a role or a team changed in a test counts at once.
  */
@@ -24,11 +25,13 @@ import { JobEventHub } from "../jobs/events.js";
 import { createJobService } from "../jobs/service.js";
 import { createApiKeyService } from "../keys/service.js";
 import { createMapService } from "../maps/service.js";
+import type { RateLimiter } from "../net/rate-limit.js";
 import { createPermissionService } from "../permissions/service.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
 import { createRemoteService } from "../remote/service.js";
 import { apiRoutes } from "../routes/api.js";
+import { pubRoutes } from "../routes/pub.js";
 import { createSecretBox } from "../secrets.js";
 import { createStatsService } from "../stats/service.js";
 import { createStyleService } from "../styles/service.js";
@@ -36,6 +39,7 @@ import { createTeamService } from "../teams/service.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createUploadService } from "../uploads/service.js";
 import { createUserService } from "../users/service.js";
+import { noBundledGlyphs, unusedService } from "./catalog.js";
 import { fakeQueue, fakeStorage } from "./fakes.js";
 import type { TestDatabase } from "./pg.js";
 
@@ -50,7 +54,11 @@ export function testApi(db: Db) {
   const data = createDataService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
   const registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
-  const catalog = { current: () => loadCatalog(db) };
+  // Read fresh for each request: no NOTIFY needed.
+  const catalog = { listening: true, current: () => loadCatalog(db) };
+  const tokens = createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 });
+  const settings = createSettingsService(db, { ttlMs: 0 });
+  const catalogue = createCatalogueService(db);
   const offline = async () => {
     throw new Error("no network in tests");
   };
@@ -74,7 +82,7 @@ export function testApi(db: Db) {
       uploads: createUploadService(db, storage, jobs, { maxBytes: 1024 ** 3, log: () => {} }),
       jobs,
       events,
-      tokens: createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 }),
+      tokens,
       styles: createStyleService(db, { pubBaseUrl }),
       spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
       fonts: createFontService(db, storage, jobs, { bundledFonts: () => ["Noto Sans Regular"] }),
@@ -111,12 +119,32 @@ export function testApi(db: Db) {
         secrets: createSecretBox({}),
         log: () => {},
       }),
-      settings: createSettingsService(db, { ttlMs: 0 }),
-      catalogue: createCatalogueService(db),
+      settings,
+      catalogue,
       thumbnails: createThumbnailService(db, storage, maps),
       audit: createAuditService(db),
       stats: createStatsService(db),
       log: () => {},
+    }),
+  );
+  const unlimited = { hit: () => ({ ok: true }) } as unknown as RateLimiter;
+  app.route(
+    "/pub",
+    pubRoutes({
+      catalog,
+      tokens,
+      basemapStyles: unusedService(),
+      ogcBaseUrl: `${TEST_APP_URL}/ogc`,
+      pubBaseUrl,
+      glyphs: noBundledGlyphs,
+      storage,
+      catalogue,
+      settings,
+      search: {
+        data,
+        limits: { features: unlimited, places: unlimited },
+        clientAddress: () => "192.0.2.1",
+      },
     }),
   );
   return { app, queue, storage, events, jobs, registry, permissions };

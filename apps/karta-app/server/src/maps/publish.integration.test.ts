@@ -4,12 +4,24 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
+import { loadCatalog } from "../catalog/cache.js";
+import { createCatalogueService } from "../catalogue/service.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
+import { createApiKeyService } from "../keys/service.js";
+import { createPermissionService } from "../permissions/service.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
-import { createMapService, type MapActor, type MapJson, type MapService } from "./service.js";
+import { isPublicMapRead, isPublicRead, layerAccess } from "../tiles/access.js";
+import {
+  canEditMap,
+  canEditMapWithoutClosed,
+  createMapService,
+  type MapActor,
+  type MapJson,
+  type MapService,
+} from "./service.js";
 
 async function failure(p: Promise<unknown>): Promise<string> {
   try {
@@ -43,8 +55,10 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
   async function layer(visibility: "public" | "private" = "private"): Promise<string> {
     const name = `layer_${++count}`;
     const { rows } = await sql(
-      `insert into karta.layers (slug, title, kind, source_type, visibility, mode)
-       values ($1, $1, 'raster', 'upload', $2, 'live') returning id`,
+      `insert into karta.layers (slug, title, kind, source_type, source_schema, source_table,
+         geometry_column, srid, visibility, mode)
+       values ($1, $1, 'vector', 'upload', 'karta_data', $1, 'geom', 4326, $2, 'live')
+       returning id`,
       [name, visibility],
     );
     return rows[0].id;
@@ -154,12 +168,11 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
     // An admin may, and then the owner can't touch it.
     await publish(map, boss);
     expect((await maps.get(map.id, actor(pat))).publishable).toBe(false);
-    expect(await failure(maps.setVisibility(map.id, "private", actor(pat)))).toBe(
-      "403 row_rule_admin_only",
-    );
     expect(await failure(maps.update(map.id, { title: "x" }, actor(pat)))).toBe(
       "403 row_rule_admin_only",
     );
+    // But for closing it.
+    expect(await failure(maps.setVisibility(map.id, "private", actor(pat)))).toBe("no error");
   });
 
   it("keeps a public map from gaining a layer they could not make public", async () => {
@@ -182,8 +195,8 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
     await publish(map);
     const attempts = async () => [
       await failure(maps.update(map.id, { title: "x" }, actor(pat))),
-      await failure(maps.setVisibility(map.id, "private", actor(pat))),
-      await failure(maps.remove(map.id, actor(pat))),
+      await failure(maps.setVisibility(map.id, "public", actor(pat))),
+      await failure(maps.shareWithTeam(map.id, town.id, {}, async () => [], actor(pat))),
       await failure(maps.checkEditable(map.id, actor(pat))),
       (await maps.list(actor(pat))).find((m) => m.id === map.id)?.publishable,
     ];
@@ -199,6 +212,334 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
       pat.id,
     ]);
     expect(await attempts()).toEqual(refused);
+  });
+
+  it("lets the owner close or delete it whatever became of its layers, their role or teams", async () => {
+    const gone = async () => {
+      const id = await managed();
+      const map = await mapOf(pat, id);
+      await publish(map);
+      await sql("delete from karta.permissions where layer_id = $1", [id]);
+      await allow(quiet, id, ["read"], RULE);
+      return map;
+    };
+    const [closed, deleted, keyed, shared] = [
+      await gone(),
+      await gone(),
+      await gone(),
+      await gone(),
+    ];
+    await sql("update karta.users set role = 'viewer' where id = $1", [pat.id]);
+    await sql("delete from karta.team_members where user_id = $1 and team_id = $2", [
+      pat.id,
+      town.id,
+    ]);
+    expect((await maps.setVisibility(closed.id, "private", actor(pat))).visibility).toBe("private");
+    await maps.remove(deleted.id, actor(pat));
+    expect(await failure(maps.get(deleted.id))).toBe("404 map_not_found");
+    // Not while an admin's key or share holds it, nor someone else's.
+    await createApiKeyService(db).createMapKey(keyed.id, { name: "Key" }, boss.id);
+    await sql(
+      "insert into karta.map_teams (map_id, team_id, grants, granted_layer_ids) values ($1, $2, true, '{}')",
+      [shared.id, quiet.id],
+    );
+    for (const map of [keyed, shared]) {
+      for (const who of [pat, other]) {
+        expect(await failure(maps.setVisibility(map.id, "private", actor(who)))).toBe(
+          "403 admin_required",
+        );
+        expect(await failure(maps.remove(map.id, actor(who)))).toBe("403 admin_required");
+      }
+    }
+  });
+
+  describe("the layers a public map opens", () => {
+    const anyone = { kind: "anonymous" } as const;
+    /** What anyone reads through the map, and whether shared caches may keep it. */
+    async function through(mapId: string, layerId: string) {
+      const snapshot = await loadCatalog(db);
+      const map = snapshot.mapsById.get(mapId);
+      const found = snapshot.layersById.get(layerId);
+      if (!map || !found) throw new Error("not in the catalog");
+      const { read } = layerAccess(anyone, found, map, snapshot);
+      expect(isPublicRead(found, map)).toBe(read);
+      return { read, style: isPublicMapRead(map, snapshot.layersById) };
+    }
+    const setLayer = (id: string, visibility: string) =>
+      sql("update karta.layers set visibility = $2 where id = $1", [id, visibility]);
+    const opened = async (mapId: string): Promise<string[]> =>
+      (await sql("select opened_layer_ids from karta.maps where id = $1", [mapId])).rows[0]
+        .opened_layer_ids;
+
+    it("are a publisher's own: another team's layer closes when that team makes it private", async () => {
+      const [mine, theirs] = [await managed(), await layer("public")];
+      const map = await mapOf(pat, mine, theirs);
+      expect(await opened(map.id)).toEqual([]);
+      await publish(map);
+      expect(await opened(map.id)).toEqual([mine]);
+      const picture = "aaaaaaaa-0000-4000-8000-0000000000f1";
+      await sql(
+        "update karta.maps set thumbnail_id = $2, thumbnail_type = 'image/png' where id = $1",
+        [map.id, picture],
+      );
+      const catalogue = createCatalogueService(db);
+      expect(await through(map.id, theirs)).toEqual({ read: true, style: true });
+      expect(await catalogue.thumbnailType(picture)).toBe("image/png");
+
+      await setLayer(theirs, "private");
+      expect(await through(map.id, theirs)).toEqual({ read: false, style: false });
+      expect((await through(map.id, mine)).read).toBe(true);
+      // Its picture may show the layer.
+      expect(await catalogue.thumbnailType(picture)).toBeUndefined();
+      expect((await catalogue.mapPage(map.slug))?.thumbnailId).toBeNull();
+      const item = (await catalogue.search({ type: "map", limit: 48 })).items.find(
+        (i) => i.slug === map.slug,
+      );
+      expect(item).toMatchObject({ thumbnailUrl: null });
+
+      // An admin's save opens them all.
+      await save(map, [mine, theirs], boss);
+      expect(await opened(map.id)).toEqual([mine, theirs]);
+      expect(await through(map.id, theirs)).toEqual({ read: true, style: true });
+      expect(await catalogue.thumbnailType(picture)).toBe("image/png");
+      await maps.setVisibility(map.id, "private", actor(boss));
+      expect(await opened(map.id)).toEqual([]);
+      expect((await through(map.id, mine)).read).toBe(false);
+    });
+
+    it("hide the rest: its name and picture from readers, its name from an owner who lost it", async () => {
+      const [mine, theirs] = [await managed(), await layer("public")];
+      const map = await mapOf(pat, theirs, mine);
+      await publish(map);
+      await sql(
+        "update karta.maps set thumbnail_id = $2, thumbnail_type = 'image/png' where id = $1",
+        [map.id, "aaaaaaaa-0000-4000-8000-0000000000f3"],
+      );
+      const { title } = (await maps.get(map.id)).layers[0]?.layer ?? {};
+      const summary = async (who: CurrentUser) =>
+        (await maps.list(actor(who))).find((m) => m.id === map.id);
+      const seen = async (who: CurrentUser) => {
+        const got = await maps.get(map.id, actor(who));
+        return got.layers.map((l) => [l.layerId, l.closed, l.layer.title === null]);
+      };
+      expect(await seen(eddy)).toEqual([
+        [theirs, false, false],
+        [mine, false, false],
+      ]);
+      expect(await maps.thumbnailOf(map.id, actor(eddy))).not.toBeNull();
+
+      await setLayer(theirs, "private");
+      // Someone else: nothing of it.
+      expect(await seen(eddy)).toEqual([[mine, false, false]]);
+      expect(JSON.stringify(await maps.get(map.id, actor(eddy)))).not.toContain(theirs);
+      expect(await maps.thumbnailOf(map.id, actor(eddy))).toBeNull();
+      expect(await summary(eddy)).toMatchObject({ thumbnailUrl: null, panelThumbnailUrl: null });
+      // The owner: that it is there, not what it is.
+      const own = await maps.get(map.id, actor(pat));
+      expect(own.layers[0]).toMatchObject({
+        layerId: theirs,
+        closed: true,
+        styleName: null,
+        layer: { id: theirs, slug: null, title: null, geometryType: null, kind: null },
+      });
+      expect(JSON.stringify(own)).not.toContain(title);
+      expect(await maps.thumbnailOf(map.id, actor(pat))).not.toBeNull();
+      const choices = await maps.teamChoices(map.id, async (_, ids) => [...ids], actor(pat));
+      expect(choices[0]?.unreadable.map((l) => l.title === null)).toEqual([true, false]);
+      // An admin sees it all.
+      expect(await seen(boss)).toEqual([
+        [theirs, true, false],
+        [mine, false, false],
+      ]);
+
+      // Whoever may read the layer itself sees it, but not the picture.
+      await allow(town, theirs, ["read"]);
+      expect(await seen(eddy)).toEqual([
+        [theirs, true, false],
+        [mine, false, false],
+      ]);
+      expect(await maps.thumbnailOf(map.id, actor(eddy))).toBeNull();
+      expect((await maps.get(map.id, actor(pat))).layers[0]).toMatchObject({
+        closed: true,
+        layer: { title },
+      });
+    });
+
+    it("let the owner take off one that closed, and nothing more than before", async () => {
+      const [mine, theirs] = [await managed(), await layer("public")];
+      const map = await mapOf(pat, mine, theirs);
+      await publish(map);
+      const states = async () => {
+        const m = await maps.get(map.id, actor(pat));
+        const state = {
+          ...m,
+          ownerId: pat.id,
+          adminShared: m.teams.some((team) => team.grants),
+        };
+        return [canEditMap(state, pat), canEditMapWithoutClosed(state, pat)];
+      };
+      expect(await states()).toEqual([true, false]);
+      await setLayer(theirs, "private");
+      // A row rule on the closed layer doesn't matter: the map doesn't bypass it.
+      await allow(quiet, theirs, ["read"], RULE);
+      expect(await states()).toEqual([false, true]);
+      // It may not stay, and nothing else changes while it does.
+      expect(await failure(save(map, [mine, theirs]))).toBe("403 make_public_required");
+      expect(await failure(maps.update(map.id, { title: "x" }, actor(pat)))).toBe(
+        "403 make_public_required",
+      );
+      expect((await save(map, [mine])).layers.map((l) => l.layerId)).toEqual([mine]);
+      expect(await opened(map.id)).toEqual([mine]);
+      expect(await states()).toEqual([true, false]);
+    });
+
+    it("keep refusing a save when more than a closed layer is in the way", async () => {
+      const setup = async () => {
+        const [mine, theirs] = [await managed(), await layer("public")];
+        const map = await mapOf(pat, mine, theirs);
+        await publish(map);
+        await setLayer(theirs, "private");
+        return { map, mine, theirs };
+      };
+      // A row rule on a layer that stays, or that the map opens and would lose.
+      const ruled = await setup();
+      await allow(quiet, ruled.mine, ["read"], RULE);
+      expect(await failure(save(ruled.map, [ruled.mine]))).toBe("403 row_rule_admin_only");
+      expect(await failure(save(ruled.map, []))).toBe("403 row_rule_admin_only");
+      // A layer an admin opened.
+      const byAdmin = await setup();
+      await publish(byAdmin.map, boss);
+      expect(await failure(save(byAdmin.map, [byAdmin.mine]))).toBe("403 make_public_required");
+      // A map key, an admin's share, the team's switch.
+      const keyed = await setup();
+      await createApiKeyService(db).createMapKey(keyed.map.id, { name: "Key" }, boss.id);
+      expect(await failure(save(keyed.map, [keyed.mine]))).toBe("403 admin_required");
+      const shared = await setup();
+      await sql(
+        "insert into karta.map_teams (map_id, team_id, grants, granted_layer_ids) values ($1, $2, true, '{}')",
+        [shared.map.id, quiet.id],
+      );
+      expect(await failure(save(shared.map, [shared.mine]))).toBe("403 admin_required");
+      const switched = await setup();
+      await sql("update karta.teams set can_make_public = false");
+      expect(await failure(save(switched.map, [switched.mine]))).toBe("403 make_public_required");
+      // Someone else's.
+      expect(await failure(save(switched.map, [switched.mine], other))).toBe("403 admin_required");
+    });
+
+    it("follow each save, and stay as they were when only the title changes", async () => {
+      const [mine, more, theirs] = [await managed(), await managed(), await layer("public")];
+      const map = await mapOf(pat, mine);
+      await publish(map);
+      await save(map, [theirs, more]);
+      expect(await opened(map.id)).toEqual([more]);
+      await maps.update(map.id, { title: "New" }, actor(boss));
+      expect(await opened(map.id)).toEqual([more]);
+      // An admin's own switch opens public layers too: they stay if they turn private.
+      await publish(map, boss);
+      expect(await opened(map.id)).toEqual([theirs, more]);
+      await setLayer(theirs, "private");
+      expect((await through(map.id, theirs)).read).toBe(true);
+    });
+
+    it("are named when a row rule is given on one of them, and in the layer's maps", async () => {
+      const [mine, theirs] = [await managed(), await managed()];
+      await setLayer(theirs, "public");
+      const map = await mapOf(pat, mine, theirs);
+      const permissions = createPermissionService(db);
+      const opens = async (id: string, who = pat) => {
+        const using = await maps.usingLayer(id, actor(who));
+        return [using.maps.map((m) => m.opensLayer), using.otherOpening];
+      };
+      expect(await permissions.publicMapsOpening(mine)).toEqual([]);
+      expect(await opens(mine)).toEqual([[false], 0]);
+      await publish(map);
+      expect(await permissions.publicMapsOpening(mine)).toEqual([
+        { id: map.id, slug: map.slug, title: "Map" },
+      ]);
+      expect(await permissions.publicMapsOpening(theirs)).toEqual([]);
+      expect(await opens(mine)).toEqual([[true], 0]);
+      expect(await opens(theirs)).toEqual([[false], 0]);
+    });
+  });
+
+  it("says nothing of a layer they can't read, whatever style is sent with it", async () => {
+    const missing = "aaaaaaaa-0000-4000-8000-0000000000f2";
+    const hidden = await layer();
+    const blind: MapActor = { ...actor(pat), unreadable: async (ids) => [...ids] };
+    const map = await mapOf(pat);
+    const answer = async (layerId: string) => {
+      const layers = [{ layerId, styleId: missing, visible: true, opacity: 1 }];
+      const errors = await Promise.all([
+        maps.replace(map.id, { ...map, layers }, blind).catch((e) => e),
+        maps.create({ title: "x", layerIds: [layerId] }, pat.id, blind).catch((e) => e),
+      ]);
+      return errors.map((e) => `${e.status} ${e.code} ${e.message}`.replaceAll(layerId, "ID"));
+    };
+    const expected = Array(2).fill("422 layer_not_found No layer with id ID.");
+    expect(await answer(hidden)).toEqual(expected);
+    expect(await answer(missing)).toEqual(expected);
+  });
+
+  it("locks the person before the map, so changing a person never deadlocks with it", async () => {
+    const map = await mapOf(pat, await managed());
+    const keys = createApiKeyService(db);
+    const share = (who: CurrentUser) =>
+      maps.shareWithTeam(map.id, town.id, { userId: who.id }, async () => [], actor(who));
+    const changes: [CurrentUser, () => Promise<unknown>][] = [
+      [boss, () => maps.update(map.id, { title: "x" }, actor(boss))],
+      [boss, () => maps.setVisibility(map.id, "private", actor(boss))],
+      [boss, () => maps.unshareTeam(map.id, quiet.id, actor(boss))],
+      [boss, () => maps.setThumbnail(map.id, { id: map.id, type: "image/png" }, actor(boss))],
+      [pat, () => share(pat)],
+      [boss, () => share(boss)],
+      [boss, () => keys.createMapKey(map.id, { name: "Key" }, boss.id)],
+    ];
+    for (const [who, change] of changes) {
+      const client = await db.$client.connect();
+      let changing: Promise<string>;
+      try {
+        await client.query("begin");
+        await client.query("select 1 from karta.users where id = $1 for update", [who.id]);
+        changing = failure(change());
+        await new Promise((r) => setTimeout(r, 150));
+        // As deleting the person does with the maps they own; refused if the change holds it.
+        await client.query("select 1 from karta.maps where id = $1 for update nowait", [map.id]);
+        await client.query("commit");
+      } finally {
+        client.release();
+      }
+      expect(await changing).toBe("no error");
+    }
+  });
+
+  it("answers a change that PostgreSQL ended to break a deadlock", async () => {
+    const id = await managed();
+    const map = await mapOf(pat, id);
+    const client = await db.$client.connect();
+    let publishing: Promise<string>;
+    try {
+      await client.query("begin");
+      await client.query("select 1 from karta.layers where id = $1 for update", [id]);
+      let runs = 0;
+      const counting = createMapService({
+        ...db,
+        transaction: (work: Parameters<Db["transaction"]>[0]) => {
+          runs++;
+          return db.transaction(work);
+        },
+      } as unknown as Db);
+      // It holds the map and waits for the layer: first, so it is the one that is ended.
+      publishing = failure(counting.setVisibility(map.id, "public", actor(pat)));
+      await new Promise((r) => setTimeout(r, 300));
+      await client.query("select 1 from karta.maps where id = $1 for update", [map.id]);
+      await client.query("commit");
+      expect(await publishing).toBe("no error");
+      expect(runs).toBe(2);
+    } finally {
+      client.release();
+    }
+    expect((await maps.get(map.id)).visibility).toBe("public");
   });
 
   it("is for the owner: not a colleague, an editor, nor someone who was an admin", async () => {
@@ -258,6 +599,12 @@ describe.skipIf(!adminUrl)("publishers' public maps (integration, D-170)", () =>
     const seen = await maps.usingLayer(id, actor(pat));
     expect(seen.maps.map((m) => m.id).sort()).toEqual([mine.id, open.id].sort());
     expect(seen.otherMaps).toBe(1);
+    // Someone else's map stops them from deleting the layer; an admin is never stopped.
+    const blocking = (list: typeof seen.maps) =>
+      list.filter((m) => m.blocksDelete).map((m) => m.id);
+    expect(blocking(seen.maps)).toEqual([open.id]);
+    expect(blocking((await maps.usingLayer(id, actor(boss))).maps)).toEqual([]);
+    expect(seen.maps.filter((m) => m.opensLayer).map((m) => m.id)).toEqual([open.id]);
     expect(JSON.stringify(seen)).not.toContain(hidden.id);
     expect((await maps.usingLayer(id)).otherMaps).toBe(0);
     expect(await failure(maps.usingLayer(id, actor(eddy)))).toBe("404 layer_not_found");

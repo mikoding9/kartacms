@@ -25,6 +25,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
@@ -288,7 +289,7 @@ export function createJobService(
     },
   ): Promise<boolean> {
     const error = lostJobMessage(job);
-    const failed = await db.transaction(async (tx) => {
+    const failed = await transact(db, async (tx) => {
       const [row] = await tx
         .update(schema.jobs)
         .set({ status: "failed", error, finishedAt: new Date() })
@@ -388,7 +389,7 @@ export function createJobService(
       const current = await get(id, user);
       const never = neverRetried(current);
       if (never) throw new ApiError(409, "job_not_retryable", never);
-      const reset = await db.transaction(async (tx) => {
+      const reset = await transact(db, async (tx) => {
         const { isAdmin } = await assertMayRetry(tx, user, current);
         // A replace or reprocess of a layer (D-116) runs one at a time: the
         // layer is locked as the upload completion locks it, then checked.
@@ -480,7 +481,7 @@ export function createJobService(
 
     async cancel(id, user) {
       const seen = await get(id, user);
-      const job = await db.transaction(async (tx) => {
+      const job = await transact(db, async (tx) => {
         await assertMayCancel(tx, user, seen);
         const [cancelled] = await tx
           .update(schema.jobs)

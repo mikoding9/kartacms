@@ -72,6 +72,7 @@ function make() {
         ...unusedService<PermissionService>(),
         managers: async () => new Map(),
         openUploads: async () => new Set(),
+        downloadableOriginals: async () => new Set(),
         access: async (_user, layers) =>
           new Map(
             layers

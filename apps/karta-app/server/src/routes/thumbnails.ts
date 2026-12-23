@@ -35,16 +35,13 @@ export function thumbnailRoutes(
     if (!thumbnails) throw new ApiError(503, "unavailable", "Thumbnails are not stored here.");
     return thumbnails;
   };
-  /** Admins as before; a non-admin with the owner rules (D-085), as the map routes. */
-  const actorOf = (user: CurrentUser): MapActor | undefined =>
-    user.isAdmin
-      ? undefined
-      : {
-          id: user.id,
-          isAdmin: false,
-          teamIds: user.teams.map((t) => t.id),
-          unreadable: (ids) => unreadable(user, ids),
-        };
+  /** As the map routes: an admin, or someone under the owner rules (D-085). */
+  const actorOf = (user: CurrentUser): MapActor => ({
+    id: user.id,
+    isAdmin: user.isAdmin,
+    teamIds: user.teams.map((t) => t.id),
+    unreadable: (ids) => unreadable(user, ids),
+  });
 
   routes.put("/layers/:id/thumbnail", limit, async (c) => {
     const bytes = new Uint8Array(await c.req.arrayBuffer());

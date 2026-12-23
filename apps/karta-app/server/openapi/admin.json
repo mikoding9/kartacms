@@ -6426,12 +6426,22 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "blocksDelete": {
+                            "type": "boolean",
+                            "description": "The map is someone else's, so the caller can't delete the layer while it is on it (D-169). Always false for an admin; every map in `otherMaps` does too for a publisher."
+                          },
+                          "opensLayer": {
+                            "type": "boolean",
+                            "description": "The map is public and opens the layer to everyone, so it keeps showing it once the layer is private (D-170)."
                           }
                         },
                         "required": [
                           "id",
                           "slug",
-                          "title"
+                          "title",
+                          "blocksDelete",
+                          "opensLayer"
                         ]
                       }
                     },
@@ -6440,11 +6450,18 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991,
                       "description": "How many more maps it is in that the caller can't read."
+                    },
+                    "otherOpening": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "How many of `otherMaps` open the layer as `opensLayer` says."
                     }
                   },
                   "required": [
                     "maps",
-                    "otherMaps"
+                    "otherMaps",
+                    "otherOpening"
                   ]
                 }
               }
@@ -6661,10 +6678,35 @@
                   "properties": {
                     "permission": {
                       "$ref": "#/components/schemas/LayerPermission"
+                    },
+                    "publicMaps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "slug",
+                          "title"
+                        ]
+                      },
+                      "description": "With a row rule: the public maps that still read the layer whole for everyone, because an admin or a managing team opened it there (D-170). Make them private or take the layer off to close them. Empty without a rule."
                     }
                   },
                   "required": [
-                    "permission"
+                    "permission",
+                    "publicMaps"
                   ]
                 }
               }
@@ -8949,11 +8991,15 @@
                           },
                           "canEdit": {
                             "type": "boolean",
-                            "description": "Whether the caller may change or delete the map: an admin, or the owner while it has no active map key (D-113) and no share an admin made (D-133), and it is private or `canMakePublic` is true."
+                            "description": "Whether the caller may change the map: an admin, or the owner while it has no active map key (D-113) and no share an admin made (D-133), and it is private or `canMakePublic` is true. An owner may make their map private or delete it whenever no such key or share holds it, also when this is false (D-170)."
+                          },
+                          "canEditWithoutClosed": {
+                            "type": "boolean",
+                            "description": "`canEdit` is false, but only because of layers with `closed`: the owner may save the map (`PUT`) without them (D-170)."
                           },
                           "canMakePublic": {
                             "type": "boolean",
-                            "description": "Whether the caller may make the map public, or private again (D-170): an admin, or its owner while it has no active map key and no admin's share, if they are a publisher and every layer on it is public, or managed by a team of theirs with `canMakePublic` and free of row rules."
+                            "description": "Whether the caller may make the map public (D-170): an admin, or its owner while it has no active map key and no admin's share, if they are a publisher and every layer on it is public, or managed by a team of theirs with `canMakePublic` and free of row rules."
                           },
                           "layerCount": {
                             "type": "integer",
@@ -8987,6 +9033,7 @@
                           "createdAt",
                           "updatedAt",
                           "canEdit",
+                          "canEditWithoutClosed",
                           "canMakePublic",
                           "layerCount",
                           "basemapName"
@@ -9214,7 +9261,7 @@
           "Maps"
         ],
         "summary": "Save a whole map",
-        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be one they could make public (D-170).\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).",
+        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own maps with no active map key, and add only layers their teams read. While the map is public, every layer on it, added ones too, must be public or one they could make public (D-170). A layer the public map doesn't open (`closed`) must be taken off. Saving a public map opens its layers again, as `POST /maps/{id}/visibility` does.\n\nWhen an admin adds layers to a map an admin shared with teams, those with no permission on an added layer that isn't public would read it whole through the map. The save is then refused with `share_grants_layers`, naming the `teams` and their `layers`, unless `grantLayers` is true (D-168).",
         "parameters": [
           {
             "name": "id",
@@ -9643,7 +9690,7 @@
           "Maps"
         ],
         "summary": "Delete a map",
-        "description": "A non-admin may delete only their own maps with no active map key, a public one only if they could make it public (D-170). The map's API keys are deleted with it.",
+        "description": "A non-admin may delete only their own maps, and only without an active map key or an admin's share; a public one too, whatever its layers (D-170). The map's API keys are deleted with it.",
         "parameters": [
           {
             "name": "id",
@@ -9670,7 +9717,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9704,7 +9751,7 @@
           "Maps"
         ],
         "summary": "Duplicate a map",
-        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A non-admin can copy only a map whose layers their teams read.",
+        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A layer hidden from the caller is left out. A non-admin can copy only a map whose other layers their teams read.",
         "parameters": [
           {
             "name": "id",
@@ -10011,7 +10058,11 @@
                                   "format": "uuid"
                                 },
                                 "title": {
-                                  "type": "string"
+                                  "description": "Null when the map's owner can't read the layer any more.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -10030,7 +10081,11 @@
                                   "format": "uuid"
                                 },
                                 "title": {
-                                  "type": "string"
+                                  "description": "Null when the map's owner can't read the layer any more.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -10488,7 +10543,7 @@
           "Maps"
         ],
         "summary": "Share or unshare a map",
-        "description": "A public map can be read by anyone, with every layer in it, private ones included, through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may do it with their own map, both ways, when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't (D-170). They then edit the public map while that stays true.\n\nPublishers and admins only.",
+        "description": "Anyone can read a public map. Made public by an admin, it opens every layer on it, private ones included, to requests through the map (D-071). Visibility is not part of the editor's draft: it does not bump the revision. A publisher may make their own map public when every layer on it is public, or managed by a team of theirs that may make layers public, and no team has a row rule on one that isn't. It then opens only the layers that weren't public: another team's public layer is read through it only while it stays public (D-170). They edit the public map while all that stays true. An owner may always make their map private, unless it has an active map key or an admin shared it.",
         "parameters": [
           {
             "name": "id",
@@ -10563,7 +10618,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`ability_required`: The user's role does not let them publish: only publishers and admins can.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: A non-admin changes a map that is not their own, has an active map key (D-113), or was shared by an admin (D-133).\n\n`make_public_required`: The map is or would be public, and a layer on it is neither public nor managed by a team of the caller's that may make layers public (D-170).\n\n`row_rule_admin_only`: The map is or would be public, and that bypasses a row rule on one of its layers: only an admin can do it (D-170).",
             "content": {
               "application/json": {
                 "schema": {
@@ -16405,6 +16460,10 @@
               ]
             },
             "description": "The teams with `manage` on the layer, by name: all of them for admins, only the caller's own for others."
+          },
+          "canDownloadOriginal": {
+            "type": "boolean",
+            "description": "The caller may download the uploaded file (`GET /layers/{id}/upload/download`, D-101): an admin, or a publisher in the upload's team who manages every layer made from it. False for a layer that wasn't uploaded."
           }
         },
         "required": [
@@ -16451,7 +16510,8 @@
           "editBlock",
           "canManage",
           "canMakePublic",
-          "managedBy"
+          "managedBy",
+          "canDownloadOriginal"
         ],
         "description": "A layer, as the caller sees it: with how much of it they read and whether they may export and edit it. Every response holding a layer holds this object."
       },
@@ -16795,11 +16855,15 @@
           },
           "canEdit": {
             "type": "boolean",
-            "description": "Whether the caller may change or delete the map: an admin, or the owner while it has no active map key (D-113) and no share an admin made (D-133), and it is private or `canMakePublic` is true."
+            "description": "Whether the caller may change the map: an admin, or the owner while it has no active map key (D-113) and no share an admin made (D-133), and it is private or `canMakePublic` is true. An owner may make their map private or delete it whenever no such key or share holds it, also when this is false (D-170)."
+          },
+          "canEditWithoutClosed": {
+            "type": "boolean",
+            "description": "`canEdit` is false, but only because of layers with `closed`: the owner may save the map (`PUT`) without them (D-170)."
           },
           "canMakePublic": {
             "type": "boolean",
-            "description": "Whether the caller may make the map public, or private again (D-170): an admin, or its owner while it has no active map key and no admin's share, if they are a publisher and every layer on it is public, or managed by a team of theirs with `canMakePublic` and free of row rules."
+            "description": "Whether the caller may make the map public (D-170): an admin, or its owner while it has no active map key and no admin's share, if they are a publisher and every layer on it is public, or managed by a team of theirs with `canMakePublic` and free of row rules."
           },
           "layers": {
             "type": "array",
@@ -16827,6 +16891,7 @@
           "createdAt",
           "updatedAt",
           "canEdit",
+          "canEditWithoutClosed",
           "canMakePublic",
           "layers"
         ],
@@ -16859,6 +16924,10 @@
             "minimum": 0,
             "maximum": 1
           },
+          "closed": {
+            "type": "boolean",
+            "description": "The map is public but doesn't open this layer, which isn't public (D-170): only those who may read the layer themselves see it on the map."
+          },
           "layer": {
             "type": "object",
             "properties": {
@@ -16867,10 +16936,17 @@
                 "format": "uuid"
               },
               "slug": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "title": {
-                "type": "string"
+                "description": "Null, with `slug`, `geometryType`, `kind` and `styleName`, for the map's owner when they can't read the layer any more. For anyone else such a layer is left out of the map.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "geometryType": {
                 "type": [
@@ -16879,10 +16955,17 @@
                 ]
               },
               "kind": {
-                "type": "string",
-                "enum": [
-                  "vector",
-                  "raster"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "vector",
+                      "raster"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "visibility": {
@@ -16891,7 +16974,7 @@
                   "public",
                   "private"
                 ],
-                "description": "A private layer in a public map becomes readable through the map."
+                "description": "A private layer is readable through a public map that an admin, or a publisher who may make the layer public, made public or saved (D-170)."
               }
             },
             "required": [
@@ -16916,6 +16999,7 @@
           "styleId",
           "visible",
           "opacity",
+          "closed",
           "layer",
           "styleName"
         ],

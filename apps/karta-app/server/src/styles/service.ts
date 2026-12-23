@@ -7,10 +7,12 @@
 import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { lockForChange, type Manager } from "../permissions/manage.js";
-import { type Layer, pgError } from "../registry/layers.js";
+import type { Layer } from "../registry/layers.js";
 import { startingStyleFor } from "../registry/starting-styles.js";
 import { RemoteOptions } from "../remote/options.js";
 import { glyphsUrl, spriteId, spriteUrl } from "./assets.js";
@@ -271,7 +273,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       }
       const layer = await getLayer(layerId);
       const spec = input.spec !== undefined ? await checkSpec(layer, input.spec) : undefined;
-      return db.transaction(async (tx) => {
+      return transact(db, async (tx) => {
         const locked = await lockLayer(tx, layerId, actor);
         await ensureNameFree(tx, layerId, name);
         const source =
@@ -302,7 +304,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
       const name = changes.name !== undefined ? cleanName(changes.name) : undefined;
       const layer = await getLayer(layerId);
       const spec = changes.spec !== undefined ? await checkSpec(layer, changes.spec) : undefined;
-      return db.transaction(async (tx) => {
+      return transact(db, async (tx) => {
         const locked = await lockLayer(tx, layerId, actor);
         await getStyle(tx, layerId, styleId);
         if (name !== undefined) await ensureNameFree(tx, layerId, name, styleId);
@@ -323,7 +325,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     },
 
     async remove(layerId, styleId, actor) {
-      await db.transaction(async (tx) => {
+      await transact(db, async (tx) => {
         const layer = await lockLayer(tx, layerId, actor);
         await getStyle(tx, layerId, styleId);
         if (layer.defaultStyleId === styleId) {
@@ -339,7 +341,7 @@ export function createStyleService(db: Db, options: { pubBaseUrl: string }): Sty
     },
 
     async setDefault(layerId, styleId, actor) {
-      return db.transaction(async (tx) => {
+      return transact(db, async (tx) => {
         await lockLayer(tx, layerId, actor);
         await getStyle(tx, layerId, styleId);
         const [layer] = await tx

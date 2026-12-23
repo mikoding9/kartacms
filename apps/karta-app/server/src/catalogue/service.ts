@@ -136,6 +136,15 @@ const LISTED_LAYER = sql`l.visibility = 'public' and (
   or (b.format = 'cog' and b.tiles_key is not null)
 )`;
 
+/**
+ * A public map's thumbnail, unless the map holds a layer that is neither public
+ * nor opened by it (D-170): the picture may show it. `m` is the map.
+ */
+const MAP_THUMBNAIL = sql`case when not exists (
+  select 1 from ${schema.mapLayers} tml join ${schema.layers} tl on tl.id = tml.layer_id
+  where tml.map_id = m.id and tl.visibility <> 'public' and tl.id <> all(m.opened_layer_ids)
+) then m.thumbnail_id end`;
+
 const ORDER: Record<CatalogueSort, SQL> = {
   updated: sql.raw("updated_at desc, type, slug"),
   title: sql.raw("lower(title), title, type, slug"),
@@ -172,7 +181,7 @@ export function createCatalogueService(db: Db): CatalogueService {
       }>(sql`
         with items as (
           select 'map'::text as type, m.slug, m.title, m.description, m.keywords,
-                 m.updated_at, m.thumbnail_id,
+                 m.updated_at, ${MAP_THUMBNAIL} as thumbnail_id,
                  null::text as kind, null::text as geometry_type, null::text as source_type
           from ${schema.maps} m
           where m.visibility = 'public'
@@ -314,7 +323,7 @@ export function createCatalogueService(db: Db): CatalogueService {
 
     async mapPage(slug) {
       const result = await db.execute<CataloguePage & Record<string, unknown>>(sql`
-        select m.title, m.description, m.thumbnail_id as "thumbnailId"
+        select m.title, m.description, ${MAP_THUMBNAIL} as "thumbnailId"
         from ${schema.maps} m
         where m.slug = ${slug} and m.visibility = 'public'
       `);
@@ -339,6 +348,7 @@ export function createCatalogueService(db: Db): CatalogueService {
         union all
         select m.thumbnail_type from ${schema.maps} m
         where m.thumbnail_id = ${id}::uuid and m.visibility = 'public'
+          and ${MAP_THUMBNAIL} is not null
         limit 1
       `);
       return result.rows[0]?.type ?? undefined;

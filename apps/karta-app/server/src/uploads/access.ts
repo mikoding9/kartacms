@@ -94,7 +94,8 @@ export async function assertUploadTeam(
   if (teamId === null) {
     throw new ApiError(422, "team_required", "Choose the team that gets the new layers.");
   }
-  if (!rights.teamIds.has(teamId)) throw notInTeam();
+  // The database gives ids in lower case; a request may not.
+  if (!rights.teamIds.has(teamId.toLowerCase())) throw notInTeam();
 }
 
 /**

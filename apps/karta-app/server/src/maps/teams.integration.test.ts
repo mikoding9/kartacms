@@ -167,7 +167,8 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
     // Now Planning can't read every layer: the owner can't share with it again.
     const error = await refused(maps.shareWithTeam(map.id, planning, {}, teamUnreadable, owner));
     expect(error).toMatchObject({ status: 409, code: "team_cannot_read" });
-    expect(error.details).toEqual({ layers: [{ id: pipes.id, title: pipes.title }] });
+    // The owner's team can't read it either: they aren't told its title (D-170).
+    expect(error.details).toEqual({ layers: [{ id: pipes.id, title: null }] });
   });
 
   it("asks an admin before a share grants layers, then grants them whole and locks the owner out", async () => {
@@ -181,9 +182,11 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
       list.filter((r) => r.id === field || r.id === planning);
     const choices = ours(await maps.teamChoices(map.id, teamUnreadable, owner));
     const pipesRef = { id: pipes.id, title: pipes.title };
+    // No title for the owner, whose team can't read it either (D-170).
+    const unnamed = { id: pipes.id, title: null };
     expect(choices).toEqual([
-      { id: field, name: "Field", shared: null, unreadable: [pipesRef], granted: [] },
-      { id: planning, name: "Planning", shared: null, unreadable: [pipesRef], granted: [] },
+      { id: field, name: "Field", shared: null, unreadable: [unnamed], granted: [] },
+      { id: planning, name: "Planning", shared: null, unreadable: [unnamed], granted: [] },
     ]);
     expect(await refused(maps.teamChoices(map.id, teamUnreadable, member))).toMatchObject({
       status: 404,

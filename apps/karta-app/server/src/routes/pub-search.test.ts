@@ -60,6 +60,7 @@ const map = (over: Partial<CachedMap> = {}): CachedMap => ({
   visibility: "public",
   view: null,
   ownerId: null,
+  openedLayerIds: new Set([parks.id, secret.id, plain.id]),
   teams: new Map(),
   layers: [parks, secret, plain].map((l) => ({
     layerId: l.id,

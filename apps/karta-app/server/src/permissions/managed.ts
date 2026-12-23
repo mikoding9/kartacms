@@ -62,25 +62,80 @@ export const readsLayerSql = (
     join ${schema.teamMembers} rtm on rtm.team_id = rp.team_id and rtm.user_id = ${userId}::uuid
     where rp.layer_id = ${outer(layerId)} and rp.action = 'read'))`;
 
+/**
+ * Whether the layer reads through the map by the caller's own rights only: it
+ * isn't public, and the map isn't a public one that opens it (D-170). For a
+ * query that selects from both tables.
+ */
+export const notOpenedSql: SQL<boolean> = sql<boolean>`(${schema.layers}.visibility <> 'public'
+  and not (${schema.maps}.visibility = 'public'
+    and ${schema.layers}.id = any(${schema.maps}.opened_layer_ids)))`;
+
+/**
+ * Whether the person reads nothing of the layer, not even through the map:
+ * `notOpenedSql`, no permission of a team of theirs, nor a share that grants it
+ * (D-168). They are then told nothing about it either.
+ */
+export const hiddenOnMapSql = (userId: string): SQL<boolean> => sql<boolean>`(${notOpenedSql}
+  and not ${readsLayerSql(sql`${schema.layers}.id`, userId)}
+  and not exists (select 1 from ${schema.mapTeams} hmt
+    join ${schema.teamMembers} htm on htm.team_id = hmt.team_id and htm.user_id = ${userId}::uuid
+    where hmt.map_id = ${schema.maps}.id and hmt.grants
+      and ${schema.layers}.id = any(hmt.granted_layer_ids)))`;
+
+/**
+ * Whether the map's picture is kept from the person, who neither owns the map
+ * nor is an admin: it may show a layer that a public map doesn't open to
+ * everyone (D-170), or on a private one a layer hidden from them. For a query
+ * that selects from the maps.
+ */
+export const mapPictureHiddenSql = (userId: string): SQL<boolean> => sql<boolean>`(
+  ${schema.maps}.owner_id is distinct from ${userId}::uuid
+  and exists (select 1 from ${schema.mapLayers} hml
+    join ${schema.layers} on ${schema.layers}.id = hml.layer_id
+    where hml.map_id = ${schema.maps}.id and ${notOpenedSql}
+      and (${schema.maps}.visibility = 'public' or ${hiddenOnMapSql(userId)})))`;
+
+/**
+ * Which layers of a public map count: all of them, or, with `opened`, only
+ * those it opens, so that a closed one may be taken off (D-170).
+ */
+export interface MapLayerScope {
+  opened?: boolean;
+}
+
+const inScope = (mapId: SQL | PgColumn, layerId: SQL, { opened = false }: MapLayerScope): SQL =>
+  opened
+    ? sql`and ${layerId} = any((select om.opened_layer_ids from ${schema.maps} om
+        where om.id = ${outer(mapId)})::uuid[])`
+    : sql``;
+
 /** Whether a layer that isn't public on the map has a row rule: a public map would bypass it. */
-export const mapHasRowRuleSql = (mapId: SQL | PgColumn): SQL<boolean> => sql<boolean>`exists (
+export const mapHasRowRuleSql = (
+  mapId: SQL | PgColumn,
+  scope: MapLayerScope = {},
+): SQL<boolean> => sql<boolean>`exists (
   select 1 from ${schema.mapLayers} rml
   join ${schema.layers} rll on rll.id = rml.layer_id and rll.visibility <> 'public'
   join ${schema.permissions} rmp on rmp.layer_id = rll.id and rmp.row_filter is not null
-  where rml.map_id = ${outer(mapId)})`;
+  where rml.map_id = ${outer(mapId)} ${inScope(mapId, sql`rll.id`, scope)})`;
 
 /**
  * Whether the person is a publisher in a team that may make things public, and
  * every layer on the map is public already or managed by such a team of theirs.
  */
-export const mapManagedSql = (mapId: SQL | PgColumn, userId: string): SQL<boolean> => sql<boolean>`(
+export const mapManagedSql = (
+  mapId: SQL | PgColumn,
+  userId: string,
+  scope: MapLayerScope = {},
+): SQL<boolean> => sql<boolean>`(
   ${isPublisher(userId)}
   and exists (select 1 from ${schema.teamMembers} stm
     join ${schema.teams} st on st.id = stm.team_id and st.can_make_public
     where stm.user_id = ${userId}::uuid)
   and not exists (select 1 from ${schema.mapLayers} pml
     join ${schema.layers} pl on pl.id = pml.layer_id
-    where pml.map_id = ${outer(mapId)} and pl.visibility <> 'public'
+    where pml.map_id = ${outer(mapId)} and pl.visibility <> 'public' ${inScope(mapId, sql`pl.id`, scope)}
       and not ${throughTeam(sql`pl.id`, userId, true)}))`;
 
 /**
@@ -89,8 +144,12 @@ export const mapManagedSql = (mapId: SQL | PgColumn, userId: string): SQL<boolea
  * it would open has a row rule, anyone's. Whose map it is, and its keys and
  * shares, are for the caller of this.
  */
-export const mapPublishableSql = (mapId: SQL | PgColumn, userId: string): SQL<boolean> =>
-  sql<boolean>`(${mapManagedSql(mapId, userId)} and not ${mapHasRowRuleSql(mapId)})`;
+export const mapPublishableSql = (
+  mapId: SQL | PgColumn,
+  userId: string,
+  scope: MapLayerScope = {},
+): SQL<boolean> =>
+  sql<boolean>`(${mapManagedSql(mapId, userId, scope)} and not ${mapHasRowRuleSql(mapId, scope)})`;
 
 /** The codes of manage.ts for a layer, said of a map. */
 export const mapNotManaged = () =>

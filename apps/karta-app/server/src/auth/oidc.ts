@@ -19,6 +19,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { OidcSettings } from "../config.js";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { addTo, removeFrom, teamIdsOf } from "../teams/members.js";
 import { lockUser } from "../users/lock.js";
@@ -299,8 +300,10 @@ export function oidcHooks(
         log("single sign-on: the claims are not about the person signing in; refused.");
         return false;
       }
-      const change: SignOnChange = { action: "update" };
-      const allowed = await db.transaction(async (tx) => {
+      let change: SignOnChange = { action: "update" };
+      const allowed = await transact(db, async (tx) => {
+        // Run again after a deadlock: what the undone run noted is not a change.
+        change = { action: "update" };
         const locked = await lockUser(tx, userId);
         if (!locked) return false;
         const { target: user, otherAdmins } = locked;

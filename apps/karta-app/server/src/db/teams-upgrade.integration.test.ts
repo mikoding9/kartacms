@@ -46,7 +46,7 @@ async function migrateTo(testDb: TestDatabase, count: number): Promise<void> {
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ROLE = { admin: 1, boss: 2, viewer: 3, editor: 4, west: 5, stray: 6, empty: 7, misfit: 8 };
 const LAYER = { parks: 11, roads: 12, wells: 13, cached: 14, open: 15 };
-const MAP = { granted: 21, owned: 22, closed: 23 };
+const MAP = { granted: 21, owned: 22, closed: 23, shown: 24 };
 const USERS: Record<string, { n: number; role: keyof typeof ROLE; status?: string }> = {
   ada: { n: 31, role: "admin" },
   bo: { n: 32, role: "boss" },
@@ -101,6 +101,7 @@ const MAP_LAYERS: Record<keyof typeof MAP, (keyof typeof LAYER)[]> = {
   granted: ["parks", "roads", "wells"],
   owned: ["parks", "cached"],
   closed: ["wells"],
+  shown: ["wells", "open", "parks"],
 };
 
 async function fill(testDb: TestDatabase): Promise<void> {
@@ -166,6 +167,7 @@ async function fill(testDb: TestDatabase): Promise<void> {
       [id(MAP[map]), id(ROLE[role]), grants, id(31)],
     );
   }
+  await q("update karta.maps set visibility = 'public' where id = $1", [id(MAP.shown)]);
 }
 
 type Answer = "none" | "whole" | object;
@@ -197,18 +199,25 @@ function reachBefore(name: string): Reach {
     for (const map of Object.keys(MAP) as (keyof typeof MAP)[]) {
       const held = (MAP_LAYERS[map] as string[]).includes(layer);
       const share = SHARES.find(([m, r]) => m === map && r === role);
-      reach[`read ${layer} via ${map}`] =
-        !isAdmin && !open && held && share?.[2] && !permission(layer, "read") ? "whole" : read;
+      const everyone = map === "shown" && held;
+      reach[`read ${layer} via ${map}`] = everyone
+        ? "whole"
+        : !isAdmin && !open && held && share?.[2] && !permission(layer, "read")
+          ? "whole"
+          : read;
     }
   }
   for (const map of Object.keys(MAP)) {
     const shared = SHARES.some(([m, r]) => m === map && r === role);
     const owner = map === "closed" ? 33 : 31;
-    reach[`open ${map}`] = isAdmin || shared || owner === n;
+    reach[`open ${map}`] = isAdmin || shared || owner === n || map === "shown";
   }
-  // A disabled user's key reads public layers only; their session is refused.
+  // A disabled user's key reads public layers and maps only; their session is refused.
   if (status === "disabled") {
     for (const key of Object.keys(reach)) {
+      if (key === "open shown" || MAP_LAYERS.shown.some((l) => key === `read ${l} via shown`)) {
+        continue;
+      }
       if (key.startsWith("read") && !key.startsWith("read open")) reach[key] = "none";
       if (key.startsWith("open")) reach[key] = false;
     }
@@ -349,6 +358,17 @@ describe.skipIf(!adminUrl).each([
     }));
     expect(shares).toHaveLength(expected.length);
     expect(shares).toEqual(expect.arrayContaining(expected));
+  });
+
+  it("lets each public map keep opening every layer on it (D-170)", async () => {
+    const maps = await rows("select slug, opened_layer_ids from karta.maps order by slug");
+    const none = Object.keys(MAP).filter((name) => name !== "shown");
+    expect(maps).toEqual(
+      [
+        ...none.map((slug) => ({ slug, opened_layer_ids: [] as string[] })),
+        { slug: "shown", opened_layer_ids: MAP_LAYERS.shown.map((l) => id(LAYER[l])) },
+      ].sort((a, b) => (a.slug < b.slug ? -1 : 1)),
+    );
   });
 
   it("renames teams whose names differ only by case, the oldest first", async () => {

@@ -111,6 +111,8 @@ export interface CachedMap {
   basemapId: string | null;
   noBasemap: boolean;
   visibility: "public" | "private";
+  /** The layers a public map reads whole for everyone though they aren't public (D-170). */
+  openedLayerIds: ReadonlySet<string>;
   /** Null: fit to the layers. */
   view: schema.MapView | null;
   /** The user who made it; null once that user is deleted (D-085). */
@@ -414,6 +416,7 @@ export async function loadCatalog(
       basemapId: schema.maps.basemapId,
       noBasemap: schema.maps.noBasemap,
       visibility: schema.maps.visibility,
+      openedLayerIds: schema.maps.openedLayerIds,
       view: schema.maps.view,
       ownerId: schema.maps.ownerId,
     })
@@ -450,6 +453,7 @@ export async function loadCatalog(
   }
   const maps: CachedMap[] = mapRows.map((m) => ({
     ...m,
+    openedLayerIds: new Set(m.openedLayerIds),
     layers: layersOfMap.get(m.id) ?? [],
     teams: teamsOfMap.get(m.id) ?? new Map(),
   }));

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, count, desc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { visibleJobs } from "../jobs/access.js";
@@ -812,75 +813,73 @@ export function createUploadService(
       }
 
       // Mark it uploaded and record the ingest in one transaction; enqueue after commit (D-061).
-      const recorded = await db
-        .transaction(async (tx) => {
-          // Checked again under the layer's lock: the person still manages it
-          // (D-169), and one replace per layer at a time (D-116).
-          let isAdmin = false;
-          if (replace) {
-            isAdmin = (await assertReplaces(tx, user, replace.layerId)).isAdmin;
-            await checkReplace(tx, replace.layerId, kind, { lock: true });
-          }
-          // Held before the upload's row is locked.
-          const rights = await uploadRights(tx, user);
-          const [done] = await tx
+      const recorded = await transact(db, async (tx) => {
+        // Checked again under the layer's lock: the person still manages it
+        // (D-169), and one replace per layer at a time (D-116).
+        let isAdmin = false;
+        if (replace) {
+          isAdmin = (await assertReplaces(tx, user, replace.layerId)).isAdmin;
+          await checkReplace(tx, replace.layerId, kind, { lock: true });
+        }
+        // Held before the upload's row is locked.
+        const rights = await uploadRights(tx, user);
+        const [done] = await tx
+          .update(schema.uploads)
+          .set({ status: "uploaded", multipartUploadId: null, error: null })
+          .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
+          .returning();
+        if (!done) return undefined;
+        // Still in the team that gets the new layers.
+        assertUpload(rights, done, "send");
+        const layerId = replace?.layerId.toLowerCase();
+        // A replace gives no team anything: the layer has its permissions.
+        const team = !layerId && done.teamId ? { team_id: done.teamId } : {};
+        // A raster is inspected and processed by one job; the worker creates
+        // the layer, published, when it completes (D-103, D-105), or swaps
+        // the replaced layer's build (D-116).
+        const job =
+          kind === "raster"
+            ? await jobs.record(tx, {
+                type: "raster_build",
+                payload: layerId
+                  ? { upload_id: id, layer_id: layerId }
+                  : { upload_id: id, ...team },
+                uploadId: id,
+                layerId: layerId ?? null,
+                createdBy: user.id,
+              })
+            : await jobs.record(tx, {
+                type: "vector_ingest",
+                payload: {
+                  upload_id: id,
+                  // Optional fields only when given: no nulls, no false (D-117).
+                  ...(layerId ? { layer_id: layerId } : team),
+                  ...(replace?.sourceTable !== undefined
+                    ? { source_table: replace.sourceTable }
+                    : {}),
+                  ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
+                  // Only an admin removes a row rule (D-169).
+                  ...(replace && !isAdmin ? { keep_row_rules: true } : {}),
+                  ...(sourceSrid !== undefined ? { source_srid: sourceSrid } : {}),
+                },
+                uploadId: id,
+                layerId: layerId ?? null,
+                createdBy: user.id,
+              });
+        return { done, job };
+      }).catch(async (e: unknown) => {
+        // Refused (say, under the layer's lock): the stored file is whole and
+        // the multipart upload is gone, so the upload stays pending as a
+        // single object and can be completed again.
+        if (upload.multipartUploadId) {
+          await db
             .update(schema.uploads)
-            .set({ status: "uploaded", multipartUploadId: null, error: null })
+            .set({ multipartUploadId: null })
             .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
-            .returning();
-          if (!done) return undefined;
-          // Still in the team that gets the new layers.
-          assertUpload(rights, done, "send");
-          const layerId = replace?.layerId.toLowerCase();
-          // A replace gives no team anything: the layer has its permissions.
-          const team = !layerId && done.teamId ? { team_id: done.teamId } : {};
-          // A raster is inspected and processed by one job; the worker creates
-          // the layer, published, when it completes (D-103, D-105), or swaps
-          // the replaced layer's build (D-116).
-          const job =
-            kind === "raster"
-              ? await jobs.record(tx, {
-                  type: "raster_build",
-                  payload: layerId
-                    ? { upload_id: id, layer_id: layerId }
-                    : { upload_id: id, ...team },
-                  uploadId: id,
-                  layerId: layerId ?? null,
-                  createdBy: user.id,
-                })
-              : await jobs.record(tx, {
-                  type: "vector_ingest",
-                  payload: {
-                    upload_id: id,
-                    // Optional fields only when given: no nulls, no false (D-117).
-                    ...(layerId ? { layer_id: layerId } : team),
-                    ...(replace?.sourceTable !== undefined
-                      ? { source_table: replace.sourceTable }
-                      : {}),
-                    ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
-                    // Only an admin removes a row rule (D-169).
-                    ...(replace && !isAdmin ? { keep_row_rules: true } : {}),
-                    ...(sourceSrid !== undefined ? { source_srid: sourceSrid } : {}),
-                  },
-                  uploadId: id,
-                  layerId: layerId ?? null,
-                  createdBy: user.id,
-                });
-          return { done, job };
-        })
-        .catch(async (e: unknown) => {
-          // Refused (say, under the layer's lock): the stored file is whole and
-          // the multipart upload is gone, so the upload stays pending as a
-          // single object and can be completed again.
-          if (upload.multipartUploadId) {
-            await db
-              .update(schema.uploads)
-              .set({ multipartUploadId: null })
-              .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
-              .catch(() => {});
-          }
-          throw e;
-        });
+            .catch(() => {});
+        }
+        throw e;
+      });
       if (!recorded) {
         // Aborted or deleted meanwhile, perhaps before storage completed the
         // file. If another completion won instead, the file is in use.

@@ -159,6 +159,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         styleId: null,
         visible: true,
         opacity: 1,
+        closed: false,
         layer: {
           id: parks.id,
           slug: "parks",
@@ -372,8 +373,11 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
     });
     expect((await basemaps.list()).find((b) => b.id === extraBasemap.id)?.usedBy).toBe(1);
     expect(await maps.usingLayer(trees.id)).toEqual({
-      maps: [{ id: map.id, slug: map.slug, title: "Cascade" }],
+      maps: [
+        { id: map.id, slug: map.slug, title: "Cascade", blocksDelete: false, opensLayer: false },
+      ],
       otherMaps: 0,
+      otherOpening: 0,
     });
     expect(await failure(maps.usingLayer("00000000-0000-4000-8000-000000000000"))).toBe(
       "404 layer_not_found",

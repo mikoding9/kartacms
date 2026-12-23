@@ -11,9 +11,9 @@
 import { asc, count, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
+import { pgError } from "../db/errors.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import { pgError } from "../registry/layers.js";
 import {
   type BasemapCheckResult,
   type BasemapFetchers,

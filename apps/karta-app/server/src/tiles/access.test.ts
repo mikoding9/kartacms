@@ -33,6 +33,7 @@ const mapOf = (id: string, visibility: "public" | "private", layers: CachedLayer
   visibility,
   view: null,
   ownerId: null,
+  openedLayerIds: new Set(visibility === "public" ? layers.map((l) => l.id) : []),
   teams: new Map(),
   layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
 });
@@ -91,7 +92,26 @@ describe("canReadLayer", () => {
     expect(read(anonymous, PRIVATE, CITY)).toBe(false);
   });
 
-  it("lets anyone read a private layer through a public map that holds it (D-071)", () => {
+  it("reads a layer the public map holds but doesn't open by the caller's own rights (D-170)", () => {
+    const closed = { ...OPEN, openedLayerIds: new Set<string>() };
+    expect(read(anonymous, PRIVATE, closed)).toBe(false);
+    expect(read(token({}), PRIVATE, closed)).toBe(false);
+    expect(read(mapKey(OTHER_MAP.id), PRIVATE, closed)).toBe(false);
+    // The map's own key and token, and an admin, are as before.
+    expect(read(mapKey(OPEN.id), PRIVATE, closed)).toBe(true);
+    expect(read(mapToken(OPEN.id), PRIVATE, closed)).toBe(true);
+    expect(read(token({ admin: true }), PRIVATE, closed)).toBe(true);
+    expect(isPublicRead(PRIVATE, closed)).toBe(false);
+    expect(tileCacheControl(PRIVATE, closed)).toBe("private, no-cache");
+    // Nor while it is private, whatever the list says.
+    const turned: CachedMap = { ...OPEN, visibility: "private" };
+    expect(read(anonymous, PRIVATE, turned)).toBe(false);
+    // Nor for a layer that left the map.
+    const left: CachedMap = { ...OPEN, layers: [] };
+    expect(read(anonymous, PRIVATE, left)).toBe(false);
+  });
+
+  it("lets anyone read a private layer through a public map that opens it (D-071)", () => {
     expect(read(anonymous, PRIVATE, OPEN)).toBe(true);
     expect(read(token({}), PRIVATE, OPEN)).toBe(true);
     expect(read(mapKey(OTHER_MAP.id), PRIVATE, OPEN)).toBe(true);

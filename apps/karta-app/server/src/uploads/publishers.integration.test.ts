@@ -11,6 +11,7 @@ import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
 import { createExportService, type ExportService } from "../exports/service.js";
 import { createJobService, type JobService } from "../jobs/service.js";
+import { createPermissionService } from "../permissions/service.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
@@ -137,6 +138,14 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
   });
 
   describe("starting and completing", () => {
+    it("takes the team's id in upper case too", async () => {
+      const { upload } = await uploads.create({ ...FILE, teamId: town.id.toUpperCase() }, pat);
+      expect(upload.team).toEqual({ id: town.id, name: "Town" });
+      expect(await failure(uploads.create({ ...FILE, teamId: parks.id.toUpperCase() }, pat))).toBe(
+        "403 not_in_team",
+      );
+    });
+
     it("needs one of the publisher's own teams, and hands it to the worker", async () => {
       expect(await failure(uploads.create(FILE, pat))).toBe("422 team_required");
       expect(await failure(uploads.create({ ...FILE, teamId: null }, pat))).toBe(
@@ -325,12 +334,18 @@ describe.skipIf(!adminUrl)("publishers' uploads and jobs (integration, D-169)", 
       const id = await finished(olga, town.id);
       const mine = await managed(id);
       await expect(exports.originalUploadUrl(pat, mine)).resolves.toContain("");
+      // What the layer's `canDownloadOriginal` says.
+      const offered = async (user: CurrentUser, layerId: string) =>
+        (await createPermissionService(db).downloadableOriginals(user, [layerId])).has(layerId);
+      expect(await offered(pat, mine)).toBe(true);
       const second = await layer(id);
       expect(await failure(exports.originalUploadUrl(pat, mine))).toBe("403 manage_required");
+      expect([await offered(pat, mine), await offered(boss, mine)]).toEqual([false, true]);
       await expect(exports.originalUploadUrl(boss, mine)).resolves.toContain("");
       await sql("delete from karta.layers where id = $1", [second]);
       const foreign = await managed(await finished(olga, parks.id));
       expect(await failure(exports.originalUploadUrl(pat, foreign))).toBe("403 manage_required");
+      expect(await offered(pat, foreign)).toBe(false);
     });
   });
 

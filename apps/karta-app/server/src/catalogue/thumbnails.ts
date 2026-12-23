@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
+import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { MapActor, MapService } from "../maps/service.js";
@@ -126,9 +127,9 @@ export function createThumbnailService(
   return {
     async forLayer(layerId, contentType, bytes, actor) {
       const { type } = checkThumbnail(contentType, bytes);
-      await db.transaction((tx) => lockForChange(tx, actor, layerId));
+      await transact(db, (tx) => lockForChange(tx, actor, layerId));
       const id = await storeThumbnail(storage, bytes, type);
-      await db.transaction(async (tx) => {
+      await transact(db, async (tx) => {
         await lockForChange(tx, actor, layerId);
         await tx
           .update(schema.layers)

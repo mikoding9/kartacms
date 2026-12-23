@@ -31,6 +31,7 @@ import type { Basemap, BasemapStyleCache, BaseStyle, StyledLayer } from "../styl
 import {
   canReadLayer,
   canReadMap,
+  isPublicMapRead,
   isPublicRead,
   layerAccess,
   mapFromQuery,
@@ -409,8 +410,8 @@ export function pubRoutes(deps: PubDeps): Hono {
         "karta:layers": layers.map((l) => layerEntry(l, featureSearch && isSearchable(l.layer))),
       },
     });
-    // A public map's style is the same for everyone who may read it (D-071).
-    if (map.visibility === "public") c.header("Cache-Control", "public, no-cache");
+    // Then the same for everyone who may read it (D-071, D-170).
+    if (isPublicMapRead(map, snapshot.layersById)) c.header("Cache-Control", "public, no-cache");
     else {
       c.header("Cache-Control", "private, no-cache");
       c.header("Vary", "Authorization");
