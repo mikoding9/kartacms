@@ -34,7 +34,7 @@ A **preset** at the repository root includes blocks and declares the start-up or
 - **Start-up order:** blocks never wait on each other (Compose refuses a project where a service waits for one that isn't in it). `karta-app` and the worker wait up to two minutes at start for PostgreSQL, and the worker for Hatchet, so any combination comes up without a restart. A refused password or a missing database stops them at once.
 - **Never run the dev worker beside another worker on the same Hatchet**: two workers would pull from one queue with different code.
 - Ports other than Caddy's bind to `KARTA_BIND_ADDRESS`, `127.0.0.1` by default; Docker's published ports bypass host firewalls. To serve another machine, use a private-network address: PostgreSQL, Hatchet Lite and RustFS speak no TLS there.
-- `karta-app`, the worker and Caddy reach services on their own machine, outside Compose, as `host.docker.internal`.
+- `karta-app`, the worker, Caddy and Hatchet Lite reach services on their own machine, outside Compose, as `host.docker.internal`.
 - The PostgreSQL image is built in `deploy/postgres` from the official multi-arch `postgres` image plus the PostGIS package from the PostgreSQL apt repository, because `postgis/postgis` publishes amd64 images only. On first start it runs `deploy/postgres/setup.sql` (see [Database roles](#database-roles)).
 - Hatchet Lite generates its own keys on first start. The worker's API token is created once with `deploy/hatchet/create-token.sh`, which writes it to `.env`.
 - In development, `sample-data` loads Natural Earth tables into a `sample` schema and grants kartaCMS's roles read access, as a database owner would.

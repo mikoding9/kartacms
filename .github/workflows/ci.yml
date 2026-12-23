@@ -73,7 +73,7 @@ jobs:
             -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
             -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
-            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" karta-postgres
+            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" -v "$PWD/deploy/postgres/setup.sql:/karta/setup.sql:ro" karta-postgres
           for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d karta && break; sleep 1; done
       - name: Migrate the database the init script prepared
         run: pnpm --filter @karta/server db:migrate
@@ -164,7 +164,7 @@ jobs:
             -e POSTGRES_PASSWORD="$KARTA_POSTGRES_SUPERUSER_PASSWORD" \
             -e KARTA_OWNER_DB_PASSWORD -e KARTA_APP_DB_PASSWORD \
             -e KARTA_WORKER_DB_PASSWORD -e HATCHET_DB_PASSWORD \
-            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" karta-postgres
+            -v "$PWD/deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro" -v "$PWD/deploy/postgres/setup.sql:/karta/setup.sql:ro" karta-postgres
           for _ in $(seq 1 60); do docker exec pg pg_isready -h 127.0.0.1 -U postgres -d karta && break; sleep 1; done
       - run: pnpm --filter @karta/server db:migrate
       - name: User tables to publish (created by the database owner)

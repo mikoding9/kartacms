@@ -26,6 +26,9 @@ services:
     ports:
       - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_HATCHET_PORT:-8888}:8888
       - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_HATCHET_GRPC_PORT:-7077}:7077
+    # A database on this machine, outside Compose, as host.docker.internal.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     # Restarts until its database answers.
     restart: unless-stopped
 
