@@ -1,0 +1,131 @@
+# Automation with an API key
+
+A script works with kartaCMS through the same API as the admin panel, `/api`. It signs its requests with an API key instead of a session. This page uploads a file into a team, waits for the layer, and then replaces the layer's data, as a nightly job would. The full reference is at `/docs/api` on your server; each operation there says which key it takes.
+
+You need `curl` and `jq`. The commands are for bash and run as they stand, in one script or one after the other.
+
+## What a key can do
+
+- A key acts as the person who made it, with their role and teams as they are at each request.
+- A **read** key reads what they can read. A **write** key also changes it: layers, features, styles, maps, uploads and exports. It must expire within a year.
+- No key manages people, teams, permissions, keys or settings, makes anything public or private, or shares a map. Those need a person who is signed in.
+- Send it as `Authorization: Bearer karta_…`. In an address (`?api_key=`), `/api` refuses it.
+- A revoked key stops at once. The audit log says which key made each change.
+
+Give a script its own user, a publisher in the one team it works for. Then a leaked key reaches only what that team does.
+
+## Settings
+
+Set these first, with your own values:
+
+```sh
+export KARTA_URL=https://maps.example.org
+export KARTA_EMAIL=robot@example.org
+export KARTA_PASSWORD='…'
+export KARTA_TEAM='Field team'
+export KARTA_FILE=parks.geojson
+export KARTA_NEW_FILE=parks-today.geojson
+```
+
+## 1. Make a write key
+
+The easy way is the panel: **API keys**, then a new key with write access. With curl, sign in once and make it:
+
+```bash
+set -euo pipefail
+cookies=$(mktemp)
+
+jq -n '{email: env.KARTA_EMAIL, password: env.KARTA_PASSWORD}' |
+  curl -sS --fail-with-body -o /dev/null -c "$cookies" \
+    -H "Origin: $KARTA_URL" -H 'Content-Type: application/json' -d @- \
+    "$KARTA_URL/api/auth/sign-in/email"
+
+KARTA_KEY=$(
+  jq -n '{name: "Nightly load", access: "write", expiresAt: (now + 90 * 86400 | floor | todate)}' |
+    curl -sS --fail-with-body -b "$cookies" \
+      -H "Origin: $KARTA_URL" -H 'Content-Type: application/json' -d @- \
+      "$KARTA_URL/api/api-keys" | jq -r .secret
+)
+rm "$cookies"
+```
+
+The key is shown this once. Keep it where your script reads its secrets.
+
+## 2. Upload a file into a team
+
+From here on the key is enough. `api` sends a request with it:
+
+```bash
+api() {
+  curl -sS --fail-with-body -H "Authorization: Bearer $KARTA_KEY" \
+    -H 'Content-Type: application/json' "$@"
+}
+
+team=$(api "$KARTA_URL/api/me" | jq -r '.user.teams[] | select(.name == env.KARTA_TEAM) | .id')
+```
+
+An upload has three steps: say what is coming, send the file to the address in the answer, and say that it is there. The last answer names the job that loads it:
+
+```bash
+# upload FILE OPTIONS: prints the id of the job.
+upload() {
+  local answer id
+  answer=$(jq -n --arg name "$(basename "$1")" --arg size "$(wc -c <"$1")" --arg team "$team" \
+    '{filename: $name, size: ($size | tonumber), contentType: "application/geo+json", teamId: $team}' |
+    api -d @- "$KARTA_URL/api/uploads")
+  id=$(jq -r .upload.id <<<"$answer")
+  curl -sS --fail-with-body -o /dev/null -T "$1" -H 'Content-Type: application/geo+json' \
+    "$(jq -r .url <<<"$answer")"
+  api -d "$2" "$KARTA_URL/api/uploads/$id/complete" | jq -r .job.id
+}
+
+job=$(upload "$KARTA_FILE" '{}')
+```
+
+A file over 64 MB is sent in parts instead: `method` in the first answer is then `multipart`, and the reference describes `POST /api/uploads/{id}/parts`.
+
+## 3. Watch the job
+
+```bash
+# wait_for JOB: waits until it ends, and prints it.
+wait_for() {
+  local answer
+  while true; do
+    answer=$(api "$KARTA_URL/api/jobs/$1")
+    case $(jq -r .job.status <<<"$answer") in
+      succeeded) echo "$answer"; return ;;
+      failed | cancelled) jq -r '.job.error // .job.status' <<<"$answer" >&2; return 1 ;;
+    esac
+    sleep 2
+  done
+}
+
+layer=$(wait_for "$job" | jq -r '.job.result.layer_ids[0]')
+echo "layer: $layer"
+```
+
+The layer is private, and the team manages it.
+
+## 4. Replace its data
+
+The same upload, with the layer it is for. The layer keeps its id, styles, permissions and maps, and serves the old data until the new is loaded:
+
+```bash
+job=$(upload "$KARTA_NEW_FILE" "$(jq -n --arg id "$layer" '{replaceLayerId: $id}')")
+wait_for "$job" >/dev/null
+echo "replaced: $layer"
+```
+
+If the new file lacks a column that a team's row rule uses, the job fails and the layer keeps its data: a key never removes a row rule.
+
+## When something is refused
+
+Answers are JSON with a stable `error` code.
+
+| Status | `error` | Meaning |
+| --- | --- | --- |
+| 401 | `invalid_api_key` | The key is unknown, revoked or expired, or its user is disabled. |
+| 403 | `key_read_only` | A read key was used to change something. |
+| 403 | `key_not_allowed` | No key may do this: sign in. |
+| 400 | `api_key_in_url` | The key was in the address. |
+| 429 | `rate_limited` | Too many bad keys from this address. Wait for `Retry-After`. |

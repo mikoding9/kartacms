@@ -8,7 +8,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Upgrading from 0.3.0
 
-**Back up the database first** ([`docs/operations.md`](docs/operations.md#back-up)): migrations `0028` to `0031` turn roles into teams and add publishing when `karta-app` starts, and can't be undone.
+**Back up the database first** ([`docs/operations.md`](docs/operations.md#back-up)): migrations `0028` to `0032` turn roles into teams and add publishing and key access when `karta-app` starts, and can't be undone.
 
 - People with an admin role get the Admin role. Every other role becomes a team with the same permissions, row rules, map shares and people; those people become Editors if the role could edit a layer, else Viewers.
 - With single sign-on, change `.env` before the start: `KARTA_OIDC_ROLE_MAP` must name only `admin`, `publisher`, `editor` or `viewer`, and `KARTA_OIDC_DEFAULT_ROLE` only `publisher`, `editor` or `viewer`, or `karta-app` does not start. To put people in teams, use the new `KARTA_OIDC_TEAM_MAP`.
@@ -17,10 +17,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - Maps an admin shared keep giving the same layers. An export or write permission without a read, which never did anything, is removed.
 - Public maps keep showing every layer on them.
 - Nobody becomes a Publisher by the upgrade. Give people that role, and give their teams "Can manage" on the layers they should look after. Files uploaded before the upgrade belong to no team, so only admins see them.
+- API keys you already have can only read, but now on `/api` as well as on `/ogc` and `/pub`: whatever their user can read there. Revoke those you no longer need.
 - Scripts that use `/api/roles` must use `/api/teams` (see Changed).
 
 ### Added
 
+- **API keys that write** (D-172): a personal key now works on `/api` too, as `Authorization: Bearer`, with its user's rights. It is made to read, or to read and write layers, styles, maps, features, uploads, exports and jobs; a write key must expire within a year. No key, an admin's included, manages people, teams, permissions, sharing, visibility, keys or settings. [`docs/automation.md`](docs/automation.md) loads and replaces a layer's data with `curl`.
+- **The audit log names the API key** a change was made with (D-173): `key` in `GET /api/audit`.
 - **Publishing without an admin** (D-169): people with the Publisher role upload files into one of their teams and manage the layers that come of it: details, fields, styles, data, serving mode, builds, and deleting them. Admins can give a team "Can manage" on any layer. A publisher sees their teams' uploads, their own jobs and those of layers they manage. Only an admin removes a row rule or gives a team access to a layer.
 - **"Can make public" per team** (D-170), off by default: its publishers can make the layers it manages public, and their own maps of them. Such a map opens only those layers: another team's public layer leaves it when that team makes it private. An owner can always make their map private or delete it, unless a map key or an admin's share holds it.
 - **In the API**: `POST /api/uploads` takes `teamId`, and uploads have `team`. Teams have `canMakePublic`, and layer permissions `manage`. Layers have `canManage`, `canMakePublic` and `managedBy`; maps have `canMakePublic` and `canEditWithoutClosed`, and their layers `closed`; a layer's `title`, `slug` and `kind` on a map are null for an owner who can't read it any more. Layers have `canDownloadOriginal`. `GET /api/layers/{id}/maps` adds `otherMaps`, how many maps the caller can't read, with `blocksDelete` and `opensLayer` on each map and `otherOpening`. Storing a row rule answers `publicMaps`, the public maps that still show the layer whole.
@@ -39,6 +42,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **`/api/roles` is replaced by `/api/teams`** (D-165), and `/api/maps/{id}/roles` by `/api/maps/{id}/teams`. `/api/layers/{id}/permissions/{teamId}` takes a team. Users have `role` (one of the four) and `teams`, and `POST` and `PATCH /api/users` take `role` and `teamIds`; `/api/me` adds `abilities`. `POST /api/tile-tokens` takes `asTeam` instead of `asRole`.
 - **What each `/api` route needs is in one table** (D-171). A refused non-admin now gets 403 `ability_required` (their role) or `manage_required` (their teams), and 404 `layer_not_found` for a layer they can't read, where many routes answered 403 `admin_required`. That code stays for what only admins may do, and for a map someone may read but not change.
 - **An admin's share of a map grants named layers** (D-168): a team that loses its permission on a layer loses it on the map too. Adding a layer to a map shared this way answers 409 `share_grants_layers` until the save says `grantLayers: true`; `GET /api/maps/{id}/teams` lists what each share grants in `granted`.
+- `POST /api/tile-tokens` answers a bad key with `invalid_api_key`, not `invalid_key`, and `/api` refuses `?api_key=` (D-172).
 - Editing features needs the Editor role or above and a team that may edit the layer (D-165).
 - A team can be deleted while it has members; its permissions and map shares go with it (D-165).
 - `KARTA_OIDC_ROLE_MAP` and `KARTA_OIDC_DEFAULT_ROLE` name the four roles, regardless of case; another name stops the start instead of refusing people at sign-in (D-167).
