@@ -1,8 +1,10 @@
 import { LuPlus } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
+import { NoTeamNote } from "../access/NoTeamNote.tsx";
 import { type ApiError, api } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { isUploadedRaster, KIND_LABEL, rasterKind } from "../raster/raster.ts";
@@ -210,7 +212,7 @@ function LayersBulkActions({ selected, clear }: { selected: Layer[]; clear: () =
  * sorted and paged on the server (D-143).
  */
 export function LayersPage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const [, navigate] = useLocation();
   const table = useTableView({ sort: "title", filters: ["kind", "source", "mode", "visibility"] });
   const { data, error } = useSWR<{ layers: Layer[]; total?: number }, ApiError>(
@@ -218,7 +220,7 @@ export function LayersPage() {
     { keepPreviousData: true },
   );
 
-  const addButton = isAdmin ? (
+  const addButton = canAdminister ? (
     <Button variant="primary" onClick={() => navigate("/layers/new")}>
       <LuPlus className="size-4" aria-hidden />
       Add layer
@@ -232,6 +234,7 @@ export function LayersPage() {
         description={`Spatial data registered in ${APP_NAME}, served as tiles and features.`}
         actions={addButton}
       />
+      <NoTeamNote />
       {error && !data ? (
         <Alert title="The layers could not be loaded">{error.message}</Alert>
       ) : (
@@ -246,15 +249,15 @@ export function LayersPage() {
           getRowId={(layer) => layer.id}
           rowLabel={(layer) => layer.title}
           filters={FILTERS}
-          selectable={isAdmin}
+          selectable={canAdminister}
           bulkActions={(selected, clear) => <LayersBulkActions selected={selected} clear={clear} />}
           searchPlaceholder="Search title, table or keyword"
           skeletonColumns={5}
           empty={
             <EmptyState title="No layers yet" action={addButton}>
-              {isAdmin
+              {canAdminister
                 ? "Add a layer from a PostGIS table or an uploaded file to publish it as tiles and features."
-                : "No layers are shared with your role yet. Ask an admin."}
+                : "There are no layers you can read yet. Ask an admin."}
             </EmptyState>
           }
         />

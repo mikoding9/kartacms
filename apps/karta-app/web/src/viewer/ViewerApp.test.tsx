@@ -252,7 +252,7 @@ describe("ViewerApp", () => {
     expect(map.options.transformRequest("https://tiles.example.com/ogc/x")).toBeUndefined();
   });
 
-  it("opens a private map shared with the signed-in user's role with a session token (D-133)", async () => {
+  it("opens a private map shared with the signed-in user's team with a session token (D-133)", async () => {
     const { fetch, calls } = fakeFetch({
       "POST /api/tile-tokens": tokenRoute(),
       "GET /pub/maps/city/style.json": (call) =>

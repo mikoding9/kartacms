@@ -4,7 +4,8 @@
  * last few places opened from the palette, remembered in this browser.
  */
 
-export type PaletteGroup = "Recent" | "Pages" | "Actions" | "Layers" | "Maps" | "Users" | "Jobs";
+export type PaletteGroup =
+  "Recent" | "Pages" | "Actions" | "Layers" | "Maps" | "Users" | "Teams" | "Jobs";
 
 /** One row of the palette: a place to go (`href`) or something to do (`run`). */
 export interface PaletteItem {
@@ -72,11 +73,11 @@ export const PAGES: PaletteItem[] = [
     adminOnly: true,
   },
   {
-    id: "page:/access/roles",
+    id: "page:/access/teams",
     group: "Pages",
-    label: "People › Roles",
-    href: "/access/roles",
-    keywords: "permissions",
+    label: "People › Teams",
+    href: "/access/teams",
+    keywords: "groups permissions roles",
     adminOnly: true,
   },
   {

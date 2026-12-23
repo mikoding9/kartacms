@@ -1,10 +1,11 @@
 /**
  * API keys (D-072): map keys share one map, personal keys read as their
- * user, with that user's role (D-085). Every write sends the catalog NOTIFY (entity `api_key`) in its
+ * user, with that user's teams (D-085, D-166). Every write sends the catalog NOTIFY (entity `api_key`) in its
  * transaction, so the tile path's key cache follows within seconds (D-044).
  * The whole key is returned once, at creation; only its hash is stored.
  */
 import { and, desc, eq, gt, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { can, type UserRole } from "../auth/roles.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -49,7 +50,13 @@ export interface ResolvedApiKey {
   mapId: string | null;
   expiresAt: Date | null;
   /** The key's user, for a personal key's claims; null once deleted. */
-  user: { id: string; roleId: string; isAdmin: boolean; active: boolean } | null;
+  user: {
+    id: string;
+    role: UserRole;
+    isAdmin: boolean;
+    teamIds: string[];
+    active: boolean;
+  } | null;
 }
 
 export interface ApiKeyService {
@@ -252,13 +259,15 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
           expiresAt: schema.apiKeys.expiresAt,
           revokedAt: schema.apiKeys.revokedAt,
           userId: schema.users.id,
-          roleId: schema.users.roleId,
+          role: schema.users.role,
           status: schema.users.status,
-          isAdmin: schema.roles.isAdmin,
+          teamIds: sql<string[]>`array(
+            select m.team_id::text from ${schema.teamMembers} m
+            where m.user_id = ${schema.users.id} order by m.team_id
+          )`,
         })
         .from(schema.apiKeys)
         .leftJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
-        .leftJoin(schema.roles, eq(schema.roles.id, schema.users.roleId))
         .where(eq(schema.apiKeys.keyHash, parsed.hash));
       if (!row || keyStatus(row, now()) !== "active") return undefined;
       return {
@@ -267,11 +276,12 @@ export function createApiKeyService(db: Db, now: () => Date = () => new Date()):
         mapId: row.mapId,
         expiresAt: row.expiresAt,
         user:
-          row.userId && row.roleId
+          row.userId && row.role
             ? {
                 id: row.userId,
-                roleId: row.roleId,
-                isAdmin: row.isAdmin === true,
+                role: row.role,
+                isAdmin: can({ role: row.role }, "administer"),
+                teamIds: row.teamIds,
                 active: row.status === "active",
               }
             : null,

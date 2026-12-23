@@ -33,7 +33,7 @@ const mapOf = (id: string, visibility: "public" | "private", layers: CachedLayer
   visibility,
   view: null,
   ownerId: null,
-  roles: new Map(),
+  teams: new Map(),
   layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
 });
 
@@ -41,15 +41,15 @@ const CITY = mapOf("map-city", "private", [PUBLIC, PRIVATE]);
 const OPEN = mapOf("map-open", "public", [PRIVATE]);
 const OTHER_MAP = mapOf("map-other", "private", [ELSEWHERE]);
 const MAPS = new Map([CITY, OPEN, OTHER_MAP].map((m) => [m.id, m]));
-const CAT: AccessCatalog = { mapsById: MAPS, permissionsByRole: new Map() };
-const NO_MAPS: AccessCatalog = { mapsById: new Map(), permissionsByRole: new Map() };
+const CAT: AccessCatalog = { mapsById: MAPS, permissionsByTeam: new Map() };
+const NO_MAPS: AccessCatalog = { mapsById: new Map(), permissionsByTeam: new Map() };
 const read = (who: TileCaller, l: CachedLayer, via?: CachedMap, cat: AccessCatalog = CAT) =>
   canReadLayer(who, l, via, cat);
 
 const anonymous: TileCaller = { kind: "anonymous" };
 const token = (claims: Partial<TileTokenClaims>): TileCaller => ({
   kind: "token",
-  claims: { sub: "u", role: "r", admin: false, ...claims },
+  claims: { sub: "u", teams: ["t"], admin: false, ...claims },
   expiresAt: new Date(Date.now() + 60_000),
 });
 const key = (over: Partial<CachedApiKey>): TileCaller => ({
@@ -59,7 +59,8 @@ const key = (over: Partial<CachedApiKey>): TileCaller => ({
     kind: "personal",
     mapId: null,
     userId: "u1",
-    userRoleId: "role-admin",
+    userRole: "admin",
+    userTeamIds: [],
     userIsAdmin: true,
     userActive: true,
     expiresAt: null,
@@ -68,7 +69,7 @@ const key = (over: Partial<CachedApiKey>): TileCaller => ({
   },
 });
 const mapToken = (map: string, layers?: string[]) =>
-  token({ sub: "key:k1", role: "", map, ...(layers ? { layers } : {}) });
+  token({ sub: "key:k1", teams: [], map, ...(layers ? { layers } : {}) });
 const mapKey = (mapId: string) => key({ kind: "map", mapId });
 
 describe("canReadLayer", () => {
@@ -106,7 +107,7 @@ describe("canReadLayer", () => {
     expect(read(token({ admin: true, layers: [] }), PRIVATE)).toBe(false);
   });
 
-  it("refuses a private layer to a non-admin token whose role has no permission", () => {
+  it("refuses a private layer to a non-admin token whose teams have no permission", () => {
     expect(read(token({}), PRIVATE)).toBe(false);
     expect(read(token({ layers: [PRIVATE.id] }), PRIVATE)).toBe(false);
     expect(read(token({}), PRIVATE, CITY)).toBe(false);
@@ -166,7 +167,7 @@ describe("layerAccess (D-083 to D-086)", () => {
   const BROKEN = withMode("bbbbbbbb-0000-4000-8000-000000000005", "live", "private");
   const OPEN_LIVE = withMode("bbbbbbbb-0000-4000-8000-000000000006", "live", "public");
   const UNGRANTED = withMode("bbbbbbbb-0000-4000-8000-000000000007", "live", "private");
-  const VIEWER = "role-viewer";
+  const READERS = "team-readers";
   const perms = new Map<string, CachedPermission>([
     [LIVE.id, { id: "p1", rowFilter: RULE, export: false, write: false }],
     // Rules left on layers that are not live (they cannot be, but if they were).
@@ -178,16 +179,16 @@ describe("layerAccess (D-083 to D-086)", () => {
   ]);
   const owned = { ...mapOf("map-own", "private", [LIVE, UNGRANTED]), ownerId: "u1" };
   const shared = mapOf("map-shared", "public", [LIVE]);
-  const ROLES: AccessCatalog = {
+  const CATALOG: AccessCatalog = {
     mapsById: new Map([owned, shared].map((m) => [m.id, m])),
-    permissionsByRole: new Map([[VIEWER, perms]]),
+    permissionsByTeam: new Map([[READERS, perms]]),
   };
   const viewerToken = (over: Partial<TileTokenClaims> = {}) =>
-    token({ sub: "u1", role: VIEWER, ...over });
+    token({ sub: "u1", teams: [READERS], ...over });
   const viewerKey = (over: Partial<CachedApiKey> = {}) =>
-    key({ userIsAdmin: false, userRoleId: VIEWER, ...over });
+    key({ userIsAdmin: false, userRole: "viewer", userTeamIds: [READERS], ...over });
   const access = (who: TileCaller, l: CachedLayer, via?: CachedMap) =>
-    layerAccess(who, l, via, ROLES);
+    layerAccess(who, l, via, CATALOG);
 
   it("reads a public layer whole, whatever the caller's rule", () => {
     expect(access(viewerToken(), OPEN_LIVE)).toEqual({ read: true, rowFilter: null });
@@ -199,22 +200,22 @@ describe("layerAccess (D-083 to D-086)", () => {
     expect(access(anonymous, LIVE, shared)).toEqual({ read: true, rowFilter: null });
   });
 
-  it("gives a role token its rule on a live layer", () => {
+  it("gives a team's token its rule on a live layer", () => {
     expect(access(viewerToken(), LIVE)).toEqual({ read: true, rowFilter: RULE });
   });
 
-  it("gives a role token the whole layer for a permission without a rule", () => {
+  it("gives a team's token the whole layer for a permission without a rule", () => {
     expect(access(viewerToken(), WHOLE_LAYER)).toEqual({ read: true, rowFilter: null });
   });
 
-  it("denies without a permission, outside the token's limit, or for another role", () => {
+  it("denies without a permission, outside the token's limit, or for another team", () => {
     expect(access(viewerToken(), UNGRANTED)).toEqual({ read: false });
     expect(access(viewerToken({ layers: [OTHER] }), LIVE)).toEqual({ read: false });
     expect(access(viewerToken({ layers: [LIVE.id] }), LIVE)).toEqual({
       read: true,
       rowFilter: RULE,
     });
-    expect(access(token({ role: "role-other" }), LIVE)).toEqual({ read: false });
+    expect(access(token({ teams: ["team-other"] }), LIVE)).toEqual({ read: false });
   });
 
   it("fails closed for a rule on a layer that is not live (D-043)", () => {
@@ -228,30 +229,30 @@ describe("layerAccess (D-083 to D-086)", () => {
     expect(access(viewerKey(), BROKEN)).toEqual({ read: false });
   });
 
-  it("reads an owner's private map through the role, not whole", () => {
+  it("reads an owner's private map through their teams, not whole", () => {
     expect(canReadMap(viewerToken(), owned)).toBe(true);
     expect(access(viewerToken(), LIVE, owned)).toEqual({ read: true, rowFilter: RULE });
     expect(access(viewerToken(), UNGRANTED, owned)).toEqual({ read: false });
   });
 
-  describe("through a map shared with the role (D-133)", () => {
-    const team = (grants: boolean) => ({
+  describe("through a map shared with the team (D-133)", () => {
+    const team = (granted: CachedLayer[]): CachedMap => ({
       ...mapOf("map-team", "private", [LIVE, UNGRANTED, BROKEN, CACHED]),
       ownerId: "u-other",
-      roles: new Map([[VIEWER, grants]]),
+      teams: new Map([[READERS, new Set(granted.map((l) => l.id))]]),
     });
-    const ADMIN_SHARE = team(true);
-    const OWNER_SHARE = team(false);
+    const ADMIN_SHARE = team([UNGRANTED, BROKEN, CACHED]);
+    const OWNER_SHARE = team([]);
 
-    it("lets members of the role open the map, by token or personal key, and no one else", () => {
+    it("lets members of the team open the map, by token or personal key, and no one else", () => {
       expect(canReadMap(viewerToken(), ADMIN_SHARE)).toBe(true);
       expect(canReadMap(viewerKey(), OWNER_SHARE)).toBe(true);
-      expect(canReadMap(token({ role: "role-other" }), ADMIN_SHARE)).toBe(false);
+      expect(canReadMap(token({ teams: ["team-other"] }), ADMIN_SHARE)).toBe(false);
       expect(canReadMap(viewerKey({ userActive: false }), ADMIN_SHARE)).toBe(false);
       expect(canReadMap(anonymous, ADMIN_SHARE)).toBe(false);
     });
 
-    it("keeps the role's own rule: a signed-in role, not anonymous", () => {
+    it("keeps the team's own rule: someone signed in, not anonymous", () => {
       for (const map of [ADMIN_SHARE, OWNER_SHARE]) {
         expect(access(viewerToken(), LIVE, map)).toEqual({ read: true, rowFilter: RULE });
         expect(access(viewerKey(), LIVE, map)).toEqual({ read: true, rowFilter: RULE });
@@ -265,11 +266,17 @@ describe("layerAccess (D-083 to D-086)", () => {
       });
       expect(access(viewerKey(), UNGRANTED, ADMIN_SHARE)).toEqual({ read: true, rowFilter: null });
       expect(access(viewerToken(), UNGRANTED, OWNER_SHARE)).toEqual({ read: false });
-      // Not through the map, and not for another role.
+      // Not through the map, and not for another team.
       expect(access(viewerToken(), UNGRANTED)).toEqual({ read: false });
-      expect(access(token({ role: "role-other" }), UNGRANTED, ADMIN_SHARE)).toEqual({
+      expect(access(token({ teams: ["team-other"] }), UNGRANTED, ADMIN_SHARE)).toEqual({
         read: false,
       });
+    });
+
+    it("grants only the layers the share was made for (D-168)", () => {
+      // The team lost its permission on this one after the share: nothing opens.
+      expect(access(viewerToken(), UNGRANTED, team([BROKEN]))).toEqual({ read: false });
+      expect(access(viewerKey(), UNGRANTED, team([BROKEN]))).toEqual({ read: false });
     });
 
     it("still fails closed for a rule that doesn't fit or a layer that isn't live (D-086)", () => {
@@ -295,27 +302,27 @@ describe("layerAccess (D-083 to D-086)", () => {
     expect(access(token({ admin: true, layers: [OTHER] }), LIVE)).toEqual({ read: false });
   });
 
-  it("gives a map token or map key its own map whole, not the role's rule", () => {
+  it("gives a map token or map key its own map whole, not a team's rule", () => {
     const own = { ...mapOf("map-key", "private", [LIVE]), ownerId: null };
-    const cat: AccessCatalog = { ...ROLES, mapsById: new Map([[own.id, own]]) };
-    const t = token({ sub: "key:k1", role: VIEWER, map: own.id });
+    const cat: AccessCatalog = { ...CATALOG, mapsById: new Map([[own.id, own]]) };
+    const t = token({ sub: "key:k1", teams: [READERS], map: own.id });
     expect(layerAccess(t, LIVE, undefined, cat)).toEqual({ read: true, rowFilter: null });
     expect(layerAccess(t, LIVE, own, cat)).toEqual({ read: true, rowFilter: null });
     expect(layerAccess(mapKey(own.id), LIVE, undefined, cat)).toEqual({
       read: true,
       rowFilter: null,
     });
-    // A map token never falls back to the role.
+    // A map token never falls back to teams.
     expect(layerAccess(t, WHOLE_LAYER, undefined, cat)).toEqual({ read: false });
   });
 
-  it("reads a personal key as its user's role while the user is active", () => {
+  it("reads a personal key as its user's teams while the user is active", () => {
     expect(access(viewerKey(), LIVE)).toEqual({ read: true, rowFilter: RULE });
     expect(access(viewerKey(), WHOLE_LAYER)).toEqual({ read: true, rowFilter: null });
     expect(access(viewerKey(), UNGRANTED)).toEqual({ read: false });
     expect(access(viewerKey({ userActive: false }), LIVE)).toEqual({ read: false });
-    expect(access(viewerKey({ userId: null, userRoleId: null }), LIVE)).toEqual({ read: false });
-    expect(access(viewerKey({ userRoleId: null }), LIVE)).toEqual({ read: false });
+    expect(access(viewerKey({ userId: null, userTeamIds: [] }), LIVE)).toEqual({ read: false });
+    expect(access(viewerKey({ userTeamIds: [] }), LIVE)).toEqual({ read: false });
     // An admin's key reads whole.
     expect(access(key({}), LIVE)).toEqual({ read: true, rowFilter: null });
   });

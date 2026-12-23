@@ -6,6 +6,7 @@ import { createJobService } from "../jobs/service.js";
 import { createMapService, type MapActor, type MapService } from "../maps/service.js";
 import { createLayerRegistry, type Layer, type LayerRegistry } from "../registry/layers.js";
 import { fakeQueue } from "../testing/fakes.js";
+import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { type CatalogueService, createCatalogueService } from "./service.js";
 import { createSettingsService } from "./settings.js";
@@ -60,7 +61,7 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
   const actor = (id: string): MapActor => ({
     id,
     isAdmin: false,
-    roleId: null,
+    teamIds: [],
     unreadable: async () => [],
   });
   const failure = (p: Promise<unknown>) =>
@@ -79,13 +80,8 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       dataSchema: "karta_data",
     });
     await testDb.query("superuser", USER_TABLES);
-    const users = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id)
-       select n, n || '@example.test', id from karta.roles, (values ('ada'), ('bob')) v(n)
-       where is_admin order by n returning id`,
-    );
-    [ownerId, otherId] = users.rows.map((r) => r.id);
+    ownerId = (await addPerson(testDb, "Ada", "admin")).id;
+    otherId = (await addPerson(testDb, "Bob", "admin")).id;
     db = createDb(testDb.urlFor("karta_app"), "5s");
     registry = createLayerRegistry(db, {
       dataSchema: "karta_data",

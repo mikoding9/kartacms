@@ -373,14 +373,10 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     );
     const { rows } = await testDb.query(
       "superuser",
-      `insert into karta.users (name, email, role_id)
-       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
-       returning id, role_id`,
+      `insert into karta.users (name, email, role)
+       values ('Ada', 'ada@example.test', 'admin') returning id`,
     );
-    const api = asUser(
-      testUser({ id: rows[0].id, roleId: rows[0].role_id }),
-      layerRoutes(registry),
-    );
+    const api = asUser(testUser({ id: rows[0].id }), layerRoutes(registry));
 
     const sources = await api("/sources/postgis");
     expect(sources.status).toBe(200);

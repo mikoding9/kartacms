@@ -3,15 +3,15 @@ import type { CatalogSnapshot } from "../catalog/cache.js";
 import { layerAccess } from "../tiles/access.js";
 import type { TileCaller } from "../tiles/types.js";
 
-/** Of the given layers, those the user's role cannot read. */
+/** Of the given layers, those none of the user's teams reads. */
 export type UnreadableLayers = (
   user: CurrentUser,
   layerIds: readonly string[],
 ) => Promise<string[]>;
 
 /**
- * What a non-admin may put in their own map (D-085): the layers their role
- * reads, judged as the tile path judges a token for that role. A layer the
+ * What a non-admin may put in their own map (D-085): the layers their
+ * teams read, judged as the tile path judges their token. A layer the
  * catalog does not hold yet counts as unreadable. Without a catalog, none is
  * readable (fail closed).
  */
@@ -24,7 +24,7 @@ export function unreadableLayers(
     const snapshot = await catalog.current();
     const caller: TileCaller = {
       kind: "token",
-      claims: { sub: user.id, role: user.roleId, admin: user.isAdmin },
+      claims: { sub: user.id, teams: user.teams.map((t) => t.id), admin: user.isAdmin },
       expiresAt: new Date(now().getTime() + 60_000),
     };
     return layerIds.filter((id) => {
@@ -35,20 +35,20 @@ export function unreadableLayers(
 }
 
 /**
- * Of the given layers, those a role cannot read, judged as the tile path
- * judges a token for that role (D-133): the check for an owner's share.
+ * Of the given layers, those a team cannot read, judged as the tile path
+ * judges a token for that team alone (D-133): the check for an owner's share.
  * Without a catalog, none is readable (fail closed).
  */
-export function roleUnreadableLayers(
+export function teamUnreadableLayers(
   catalog: { current(): Promise<CatalogSnapshot> } | undefined,
   now: () => Date = () => new Date(),
-): (roleId: string, layerIds: readonly string[]) => Promise<string[]> {
-  return async (roleId, layerIds) => {
+): (teamId: string, layerIds: readonly string[]) => Promise<string[]> {
+  return async (teamId, layerIds) => {
     if (!catalog) return [...layerIds];
     const snapshot = await catalog.current();
     const caller: TileCaller = {
       kind: "token",
-      claims: { sub: "", role: roleId, admin: false },
+      claims: { sub: "", teams: [teamId], admin: false },
       expiresAt: new Date(now().getTime() + 60_000),
     };
     return layerIds.filter((id) => {

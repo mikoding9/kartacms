@@ -55,7 +55,7 @@ const mapOf = (
   visibility,
   view: null,
   ownerId: null,
-  roles: new Map(),
+  teams: new Map(),
   layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
 });
 
@@ -77,7 +77,8 @@ const cached = (over: Partial<CachedApiKey>): CachedApiKey => ({
   kind: "personal",
   mapId: null,
   userId: "u1",
-  userRoleId: "role-admin",
+  userRole: "admin",
+  userTeamIds: [],
   userIsAdmin: true,
   userActive: true,
   expiresAt: null,
@@ -141,7 +142,7 @@ const tile = (slug: string, query = "") =>
   `/ogc/collections/${slug}/tiles/WebMercatorQuad/3/2/4${query}`;
 const bearer = (value: string) => ({ Authorization: `Bearer ${value}` });
 const mapToken = async (mapId: string) =>
-  (await tokens.issue({ sub: "key:k", role: "", admin: false, map: mapId })).token;
+  (await tokens.issue({ sub: "key:k", teams: [], admin: false, map: mapId })).token;
 
 describe("?map= on the tile path (D-071)", () => {
   it("reads a private layer anonymously through a public map, and only with ?map=", async () => {

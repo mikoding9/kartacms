@@ -169,16 +169,16 @@ export const buildsKey = (layerId: string) => `/api/layers/${layerId}/builds`;
 const isBuilding = (data: LayerBuilds | undefined) =>
   data?.activeJob != null && isJobActive(data.activeJob);
 
-export function PublishingTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+export function PublishingTab({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
   const { mutate } = useSWRConfig();
   // The cache statistics and builds are for admins only; others see the mode and maximum age.
   const stats = usePolledSWR<{ cache: LayerCacheStats }>(
-    isAdmin ? cacheKey(layer.id) : null,
+    canAdminister ? cacheKey(layer.id) : null,
     (data) => (data?.cache.lastPurge && isJobActive(data.cache.lastPurge) ? POLL_MS : 0),
   );
   const publishable = isPublishable(layer);
   const builds = usePolledSWR<LayerBuilds>(
-    isAdmin && publishable ? buildsKey(layer.id) : null,
+    canAdminister && publishable ? buildsKey(layer.id) : null,
     (data) => (isBuilding(data) ? POLL_MS : 0),
   );
   // The chosen mode, shared with the publish section: choosing Published shows it.
@@ -197,15 +197,16 @@ export function PublishingTab({ layer, isAdmin }: { layer: Layer; isAdmin: boole
     lastRunning.current = runningJobId;
   }, [runningJobId, layer.id, mutate]);
 
-  const showCache = isAdmin && (layer.mode === "cached" || (stats.data?.cache.tiles ?? 0) > 0);
+  const showCache =
+    canAdminister && (layer.mode === "cached" || (stats.data?.cache.tiles ?? 0) > 0);
   const showPublish =
-    isAdmin &&
+    canAdminister &&
     publishable &&
     (mode === "published" || layer.mode === "published" || isBuilding(builds.data));
-  const showHistory = isAdmin && (builds.data?.builds.length ?? 0) > 0;
+  const showHistory = canAdminister && (builds.data?.builds.length ?? 0) > 0;
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <ModeSection layer={layer} isAdmin={isAdmin} mode={mode} setMode={setMode} />
+      <ModeSection layer={layer} canAdminister={canAdminister} mode={mode} setMode={setMode} />
       {showPublish && (
         <PublishSection
           layer={layer}
@@ -236,12 +237,12 @@ const MODE_HELP: Record<LayerMode, string> = {
 
 function ModeSection({
   layer,
-  isAdmin,
+  canAdminister,
   mode,
   setMode,
 }: {
   layer: Layer;
-  isAdmin: boolean;
+  canAdminister: boolean;
   mode: LayerMode;
   setMode: (mode: LayerMode) => void;
 }) {
@@ -354,7 +355,7 @@ function ModeSection({
           aria-label="Mode"
           aria-busy={busy || undefined}
           value={mode}
-          disabled={!isAdmin || busy}
+          disabled={!canAdminister || busy}
           onValueChange={(next: LayerMode) => edit(() => setMode(next))}
           className="space-y-2"
         >
@@ -373,21 +374,21 @@ function ModeSection({
           <MaxAgeField
             age={age}
             error={ageError}
-            disabled={!isAdmin || busy}
+            disabled={!canAdminister || busy}
             onChange={(next) => edit(() => setAge(next))}
           />
         )}
-        {isAdmin && leavingCache && mode === "live" && (
+        {canAdminister && leavingCache && mode === "live" && (
           <Alert tone="info">
             When you save, the layer is served live and its cached tiles are removed.
           </Alert>
         )}
-        {isAdmin && choosingPublished && (
+        {canAdminister && choosingPublished && (
           <Alert tone="info">
             Publish the layer to switch it. It is served as now until the build is done.
           </Alert>
         )}
-        {isAdmin && (
+        {canAdminister && (
           <div className="flex justify-end">
             <Button type="submit" variant="primary" busy={busy} disabled={!dirty}>
               Save

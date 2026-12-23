@@ -10,9 +10,9 @@ An open-source geospatial CMS for **publishing spatial data**. Register PostGIS 
 - **Layers, served three ways.** *Live* vector tiles from PostGIS, *cached* tiles that rebuild when the data changes, or *published* PMTiles files served from object storage. Remote layers (XYZ, WMS, vector tiles and TileJSON, PMTiles) can be added as they are or through a guarded proxy.
 - **Styling in the browser.** MapLibre styles with an editor, icon sets and fonts, colour relief and hillshade for data rasters.
 - **Maps.** Layers in order over a basemap, with a shareable viewer, public or private.
-- **Feature editing** for uploaded data: change attributes, add, delete and draw features on the map, with per-role write permission, conflict checks and an edit history.
+- **Feature editing** for uploaded data: change attributes, add, delete and draw features on the map, with write permission per team, conflict checks and an edit history.
 - **A public catalogue** at `/explore`, when an admin turns it on: search public maps and layers by title, description and keywords, with thumbnails, a preview page per layer, and tags for search engines and link previews.
-- **Access control.** Users and roles, layer permissions, and row rules that become SQL filters. API keys for scripts and sites, exchanged for short-lived tile tokens.
+- **Access control.** Four fixed roles (Admin, Publisher, Editor, Viewer) and any number of teams, layer permissions per team, and row rules that become SQL filters. API keys for scripts and sites, exchanged for short-lived tile tokens.
 - **Standard delivery.** OGC API – Tiles and Features (checked against the official OGC test suites), TileJSON, MapLibre styles, sprites and glyphs.
 - **Exports** to GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf and KML, with filters; rasters as COG.
 - **An API reference** in the panel at `/docs/api`, generated from the code.

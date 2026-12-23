@@ -11,9 +11,9 @@ vi.mock("../auth/RequireSession.tsx", () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: true,
+    role: "admin",
+    abilities: ["administer", "manage_layers", "edit_features"],
+    teams: [],
   }),
 }));
 

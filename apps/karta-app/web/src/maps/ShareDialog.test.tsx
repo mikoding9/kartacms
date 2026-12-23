@@ -74,12 +74,12 @@ function Harness({
   initial,
   draftSlug,
   onMapChange,
-  isAdmin = true,
+  canAdminister = true,
 }: {
   initial: KartaMap;
   draftSlug?: string;
   onMapChange?: (map: KartaMap) => void;
-  isAdmin?: boolean;
+  canAdminister?: boolean;
 }) {
   const [map, setMap] = useState(initial);
   const [open, setOpen] = useState(true);
@@ -90,7 +90,7 @@ function Harness({
       map={map}
       draftSlug={draftSlug ?? map.slug}
       origin={ORIGIN}
-      isAdmin={isAdmin}
+      canAdminister={canAdminister}
       onMapChange={(next) => {
         setMap(next);
         onMapChange?.(next);
@@ -105,7 +105,7 @@ function renderDialog(
     initial?: KartaMap;
     draftSlug?: string;
     onMapChange?: (map: KartaMap) => void;
-    isAdmin?: boolean;
+    canAdminister?: boolean;
   } = {},
 ) {
   const stub = stubFetch({
@@ -119,7 +119,7 @@ function renderDialog(
       initial={props.initial ?? makeMap()}
       {...(props.draftSlug !== undefined ? { draftSlug: props.draftSlug } : {})}
       {...(props.onMapChange ? { onMapChange: props.onMapChange } : {})}
-      {...(props.isAdmin !== undefined ? { isAdmin: props.isAdmin } : {})}
+      {...(props.canAdminister !== undefined ? { canAdminister: props.canAdminister } : {})}
     />,
   );
   return { ...stub, ...result };
@@ -127,8 +127,8 @@ function renderDialog(
 
 const dialog = () => screen.getByRole("dialog", { name: "Share “City”" });
 
-const ROLE_CHOICES = {
-  roles: [
+const TEAM_CHOICES = {
+  teams: [
     { id: "r-field", name: "Field", shared: null, unreadable: [] },
     {
       id: "r-planning",
@@ -139,32 +139,32 @@ const ROLE_CHOICES = {
   ],
 };
 
-describe("ShareDialog › Roles (D-133)", () => {
-  it("shares with a role that reads every layer at once", async () => {
+describe("ShareDialog › Teams (D-133)", () => {
+  it("shares with a team that reads every layer at once", async () => {
     const onMapChange = vi.fn();
-    const shared = makeMap({ roles: [{ id: "r-field", name: "Field", grants: true }] });
+    const shared = makeMap({ teams: [{ id: "r-field", name: "Field", grants: true }] });
     const { calls } = renderDialog(
       {
-        "GET /api/maps/m1/roles": { body: ROLE_CHOICES },
-        "PUT /api/maps/m1/roles/r-field": { body: { map: shared } },
+        "GET /api/maps/m1/teams": { body: TEAM_CHOICES },
+        "PUT /api/maps/m1/teams/r-field": { body: { map: shared } },
       },
       { onMapChange },
     );
-    const roles = within(dialog()).getByRole("region", { name: "Roles" });
-    const field = await within(roles).findByRole("checkbox", { name: "Field" });
+    const teams = within(dialog()).getByRole("region", { name: "Teams" });
+    const field = await within(teams).findByRole("checkbox", { name: "Field" });
     expect(field).toHaveAccessibleDescription("Reads every layer on this map.");
     await userEvent.click(field);
     await waitFor(() => expect(onMapChange).toHaveBeenCalledWith(shared));
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({});
   });
 
-  it("asks an admin before a share grants layers the role can't read", async () => {
+  it("asks an admin before a share grants layers the team can't read", async () => {
     const { calls } = renderDialog({
-      "GET /api/maps/m1/roles": { body: ROLE_CHOICES },
-      "PUT /api/maps/m1/roles/r-planning": { body: { map: makeMap() } },
+      "GET /api/maps/m1/teams": { body: TEAM_CHOICES },
+      "PUT /api/maps/m1/teams/r-planning": { body: { map: makeMap() } },
     });
-    const roles = within(dialog()).getByRole("region", { name: "Roles" });
-    const planning = await within(roles).findByRole("checkbox", { name: "Planning" });
+    const teams = within(dialog()).getByRole("region", { name: "Teams" });
+    const planning = await within(teams).findByRole("checkbox", { name: "Planning" });
     expect(planning).toHaveAccessibleDescription("Can't read “Roads” on its own.");
     await userEvent.click(planning);
     const confirm = await screen.findByRole("alertdialog", { name: "Share with Planning?" });
@@ -180,30 +180,30 @@ describe("ShareDialog › Roles (D-133)", () => {
     );
   });
 
-  it("lets an owner share only with roles that read every layer, and shows only roles and the link", async () => {
+  it("lets an owner share only with teams that read every layer, and shows only teams and the link", async () => {
     const { calls } = renderDialog(
       {
-        "GET /api/maps/m1/roles": {
+        "GET /api/maps/m1/teams": {
           body: {
-            roles: [{ ...ROLE_CHOICES.roles[0], shared: { grants: false } }, ROLE_CHOICES.roles[1]],
+            teams: [{ ...TEAM_CHOICES.teams[0], shared: { grants: false } }, TEAM_CHOICES.teams[1]],
           },
         },
-        "DELETE /api/maps/m1/roles/r-field": { body: { map: makeMap() } },
+        "DELETE /api/maps/m1/teams/r-field": { body: { map: makeMap() } },
       },
-      { isAdmin: false },
+      { canAdminister: false },
     );
-    const roles = within(dialog()).getByRole("region", { name: "Roles" });
-    const planning = await within(roles).findByRole("checkbox", { name: "Planning" });
+    const teams = within(dialog()).getByRole("region", { name: "Teams" });
+    const planning = await within(teams).findByRole("checkbox", { name: "Planning" });
     // Base UI's checkbox is a span: disabled shows as aria-disabled.
     expect(planning).toHaveAttribute("aria-disabled", "true");
     expect(planning).toHaveAccessibleDescription(
-      "Can't read “Roads”. Only an admin can share the map with this role.",
+      "Can't read “Roads”. Only an admin can share the map with this team.",
     );
     expect(within(dialog()).queryByRole("region", { name: "Visibility" })).not.toBeInTheDocument();
     expect(
       within(dialog()).queryByRole("region", { name: "Keys for this map" }),
     ).not.toBeInTheDocument();
-    const field = within(roles).getByRole("checkbox", { name: "Field" });
+    const field = within(teams).getByRole("checkbox", { name: "Field" });
     expect(field).toBeChecked();
     await userEvent.click(field);
     await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
@@ -249,8 +249,8 @@ describe("ShareDialog", () => {
           permissions: [
             {
               id: "p1",
-              roleId: "r-viewer",
-              roleName: "Viewer",
+              teamId: "r-viewer",
+              teamName: "Viewer",
               layerId: "l-roads",
               layerSlug: "roads",
               layerTitle: "Roads",

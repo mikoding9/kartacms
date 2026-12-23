@@ -15,6 +15,7 @@ import {
 } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { Icon, Job, SpriteSet } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../layers/shared.tsx";
 import {
@@ -70,7 +71,7 @@ const dialogKey = (dialog: NameDialog) =>
 type DeleteTarget = { kind: "set"; set: SpriteSet } | { kind: "icon"; set: SpriteSet; icon: Icon };
 
 export function IconsPage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, isLoading, mutate } = usePolledSWR<{ spriteSets: SpriteSet[] }>(
     LIST,
     spriteSetsRefreshInterval,
@@ -113,7 +114,7 @@ export function IconsPage() {
           </>
         }
         actions={
-          isAdmin ? (
+          canAdminister ? (
             <Button variant="primary" onClick={() => setDialog({ kind: "new-set" })}>
               <LuPlus className="size-4" aria-hidden />
               New sprite set
@@ -121,8 +122,8 @@ export function IconsPage() {
           ) : undefined
         }
       />
-      {isAdmin && <IconSources />}
-      {!isAdmin && (
+      {canAdminister && <IconSources />}
+      {!canAdminister && (
         <div className="mb-4">
           <Alert tone="info">Only administrators can change icons. You can view everything.</Alert>
         </div>
@@ -141,7 +142,7 @@ export function IconsPage() {
             <SpriteSetCard
               key={set.id}
               set={set}
-              isAdmin={isAdmin}
+              canAdminister={canAdminister}
               onChanged={() => mutate()}
               onEdit={() => setDialog({ kind: "edit-set", set })}
               onDelete={() => {
@@ -266,7 +267,7 @@ function BuildStatus({ set }: { set: SpriteSet }) {
 
 function SpriteSetCard({
   set,
-  isAdmin,
+  canAdminister,
   onChanged,
   onEdit,
   onDelete,
@@ -274,7 +275,7 @@ function SpriteSetCard({
   onDeleteIcon,
 }: {
   set: SpriteSet;
-  isAdmin: boolean;
+  canAdminister: boolean;
   onChanged: () => Promise<unknown>;
   onEdit: () => void;
   onDelete: () => void;
@@ -326,7 +327,7 @@ function SpriteSetCard({
         </span>
       }
       actions={
-        isAdmin ? (
+        canAdminister ? (
           <>
             <input
               ref={input}
@@ -364,7 +365,9 @@ function SpriteSetCard({
       {set.icons.length === 0 ? (
         <p className="text-sm text-neutral-500">
           No icons yet.
-          {isAdmin ? ` Upload up to ${MAX_ICONS_PER_UPLOAD} SVG files at a time, 256 KB each.` : ""}
+          {canAdminister
+            ? ` Upload up to ${MAX_ICONS_PER_UPLOAD} SVG files at a time, 256 KB each.`
+            : ""}
         </p>
       ) : (
         <ul
@@ -380,7 +383,7 @@ function SpriteSetCard({
               <span className="min-w-0 flex-1 truncate font-mono text-xs" title={icon.name}>
                 {icon.name}
               </span>
-              {isAdmin && (
+              {canAdminister && (
                 <span className="flex shrink-0">
                   <IconButton
                     label={`Rename icon ${icon.name}`}

@@ -3,7 +3,8 @@ import { SWRConfig } from "swr";
 import { Route, Switch } from "wouter";
 import { AdminOnly } from "./access/AdminOnly.tsx";
 import { ApiKeysPage } from "./access/ApiKeysPage.tsx";
-import { RolePage, RolesPage } from "./access/RolesPage.tsx";
+import { TeamPage } from "./access/TeamPage.tsx";
+import { TeamsPage } from "./access/TeamsPage.tsx";
 import { UsersPage } from "./access/UsersPage.tsx";
 import { AccountPage } from "./account/AccountPage.tsx";
 import { JobDetailPage } from "./activity/JobDetailPage.tsx";
@@ -133,15 +134,15 @@ export function App() {
                     <UsersPage />
                   </AdminOnly>
                 </Route>
-                <Route path="/access/roles">
+                <Route path="/access/teams">
                   <AdminOnly>
-                    <RolesPage />
+                    <TeamsPage />
                   </AdminOnly>
                 </Route>
-                <Route path="/access/roles/:id">
+                <Route path="/access/teams/:id">
                   {(params) => (
                     <AdminOnly>
-                      <RolePage id={params.id} />
+                      <TeamPage id={params.id} />
                     </AdminOnly>
                   )}
                 </Route>

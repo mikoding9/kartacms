@@ -4,13 +4,27 @@ import type { RowRule } from "@karta/job-types/row-rule";
 
 export type { RasterSettings };
 
+/** What a person may do: one of four fixed roles (D-165). */
+export type UserRole = "admin" | "publisher" | "editor" | "viewer";
+
+/** What a role allows (D-165). Ask with `can()` (auth/can.ts), never by the role's name. */
+export type Ability = "administer" | "edit_features" | "manage_layers";
+
+/** A team by name: which layers and maps its members work with (D-165). */
+export interface TeamRef {
+  id: string;
+  name: string;
+}
+
+/** GET /api/me */
 export interface CurrentUser {
   id: string;
   email: string;
   name: string;
-  roleId: string;
-  roleName: string;
-  isAdmin: boolean;
+  role: UserRole;
+  abilities: Ability[];
+  /** By name; empty for someone in no team. */
+  teams: TeamRef[];
 }
 
 export interface LayerAttribute {
@@ -83,13 +97,13 @@ export interface Layer {
   /** The upload the layer's data was loaded from; null for registered tables. */
   uploadId: string | null;
   /**
-   * For non-admins, how their role reads the layer: whole, or only rows matching a
-   * row rule (D-083). Null or absent for admins, who read everything.
+   * For non-admins, how their teams read the layer: whole, or only rows matching a
+   * row rule (D-083, D-166). Null or absent for admins, who read everything.
    */
   access?: "whole" | "rows" | null;
   /**
    * Whether the caller may export the layer (D-099). Absent from older servers:
-   * the panel then works it out from the role and the layer (exports/formats.ts).
+   * the panel then works it out from the user and the layer (exports/formats.ts).
    */
   canExport?: boolean;
   /** The admin's choice of feature id for OGC API Features; null: the primary key (D-089). */
@@ -101,8 +115,8 @@ export interface Layer {
   /** The column features are identified by, or null when none is usable. */
   effectiveFeatureId?: string | null;
   /**
-   * Whether the caller may edit the layer's features now (D-125): an admin or a role
-   * with `write`, and `editBlock` is null. Absent from older servers: no editing.
+   * Whether the caller may edit the layer's features now (D-125): an admin, or an Editor or
+   * Publisher in a team with `write`, and `editBlock` is null. Absent from older servers: no editing.
    */
   canEdit?: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
@@ -388,6 +402,8 @@ export interface ItemRow {
   bbox: [number, number, number, number] | null;
   /** A hash of the whole row, for `If-Match` (D-125). Absent from older servers. */
   etag?: string;
+  /** Whether the caller may edit this row (D-166): they may read rows they can't edit. */
+  editable: boolean;
 }
 
 export type Position = number[];
@@ -411,6 +427,8 @@ export interface Item {
   geometry: Geometry | null;
   /** A hash of the whole row; send it as `If-Match` to change or delete the feature. */
   etag: string;
+  /** Whether the caller may edit this feature (D-166). */
+  editable: boolean;
 }
 
 /** POST /api/layers/:id/items and PATCH /api/layers/:id/items/:fid. */
@@ -455,11 +473,11 @@ export interface ItemCount {
 /**
  * Sent with a change that removes row rules (D-086): switching to cached, publishing,
  * or making the layer public. Without `dropRowRules`, such a change answers 409
- * `row_rules_present` with the affected `roles`.
+ * `row_rules_present` with the affected `teams`.
  */
 export interface RowRuleDrop {
   dropRowRules?: boolean;
-  /** Role ids that get whole-layer read instead of losing access (not for public). */
+  /** Team ids that get whole-layer read instead of losing access (not for public). */
   wholeLayerRead?: string[];
 }
 
@@ -663,7 +681,7 @@ export interface ReingestResult {
   columns_removed?: string[];
   features_before?: number | null;
   features_after?: number | null;
-  removed_permissions?: { id: string; role_id: string; action: string }[];
+  removed_permissions?: { id: string; team_id: string; action: string }[];
   reset?: ("feature_id_column" | "time_attribute")[];
   style_warnings?: { style_id: string; style_name: string; columns: string[] }[];
   rebuild_job_id?: string | null;
@@ -822,10 +840,10 @@ export interface KartaMap {
   /** Whether the caller may edit the map (D-085): admins always, others their own maps. */
   canEdit?: boolean;
   /**
-   * The roles it is shared with (D-133): all of them for admins and the owner,
+   * The teams it is shared with (D-133): all of them for admins and the owner,
    * only the caller's own for another reader. Absent from older servers: [].
    */
-  roles?: MapRoleRef[];
+  teams?: MapTeamRef[];
   /** Catalogue keywords (D-122). Absent from older servers: read as []. */
   keywords?: string[];
   /** "/pub/thumbnails/<id>", only while the map is public; else null (D-123). */
@@ -837,21 +855,21 @@ export interface KartaMap {
   updatedAt: string;
 }
 
-/** A role a map is shared with (D-133). */
-export interface MapRoleRef {
+/** A team a map is shared with (D-133). */
+export interface MapTeamRef {
   id: string;
   name: string;
-  /** An admin shared it: the role reads the map's layers it has no permission on, through the map. */
+  /** An admin shared it: the team reads the map's layers it has no permission on, through the map. */
   grants: boolean;
 }
 
-/** GET /api/maps/:id/roles: a role the map may be shared with (D-133). */
-export interface MapRoleChoice {
+/** GET /api/maps/:id/teams: a team the map may be shared with (D-133). */
+export interface MapTeamChoice {
   id: string;
   name: string;
   /** Null: not shared; else whether the share grants (an admin made it). */
   shared: { grants: boolean } | null;
-  /** The map's layers the role can't read on its own. */
+  /** The map's layers the team can't read on its own. */
   unreadable: { id: string; title: string }[];
 }
 
@@ -919,9 +937,8 @@ export interface UserJson {
   id: string;
   name: string;
   email: string;
-  roleId: string;
-  roleName: string;
-  isAdmin: boolean;
+  role: UserRole;
+  teams: TeamRef[];
   status: "active" | "disabled";
   /** The user has set a password. */
   hasPassword: boolean;
@@ -976,35 +993,60 @@ export interface InvitationInfo {
   expiresAt: string;
 }
 
-/** A role (D-083). The admin flag is fixed when the role is created. */
-export interface RoleJson {
+/** A team, as admins see it (D-165): GET /api/teams. */
+export interface TeamJson {
   id: string;
   name: string;
-  isAdmin: boolean;
-  userCount: number;
-  permissionCount: number;
+  description: string | null;
+  memberCount: number;
+  /** Layers it has a permission on. */
+  layerCount: number;
+  /** Maps shared with it. */
+  mapCount: number;
   createdAt: string;
 }
 
-/** A role's read permission on a layer: whole, or rows matching a rule (D-083, D-084). */
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  status: UserJson["status"];
+}
+
+/** A map shared with a team; `grants`: an admin shared it (D-133). */
+export interface TeamMap {
+  id: string;
+  slug: string;
+  title: string;
+  grants: boolean;
+}
+
+/** GET /api/teams/:id */
+export interface TeamDetail extends TeamJson {
+  members: TeamMember[];
+  maps: TeamMap[];
+}
+
+/** A team's read permission on a layer: whole, or rows matching a rule (D-083, D-084). */
 export interface PermissionJson {
   id: string;
-  roleId: string;
-  roleName: string;
+  teamId: string;
+  teamName: string;
   layerId: string;
   layerSlug: string;
   layerTitle: string;
   action: "read";
-  /** The role may also export the layer (D-099); it needs read, and uses the read row rule. */
+  /** The team may also export the layer (D-099); it needs read, and uses this row rule. */
   export?: boolean;
-  /** The role may also edit the layer's features (D-125); it needs read, and uses the read row rule. */
+  /** The team may also edit the layer's features (D-125); it needs read, and uses this row rule. */
   write?: boolean;
   rowFilter: RowRule | null;
   /** The rule in words (describeRowRule); null without a rule. */
   rowFilterText: string | null;
   /**
    * False when the rule uses a column the layer's table no longer has (D-132):
-   * the role is denied the layer until the rule changes or a refresh removes it.
+   * the team is denied the layer until the rule changes or a refresh removes it.
    */
   ruleFits?: boolean;
   createdAt: string;
@@ -1018,7 +1060,7 @@ export interface RefreshedColumns {
   retyped: string[];
   geometryTypeChanged: boolean;
   sridChanged: boolean;
-  removedPermissions: { id: string; roleId: string; roleName: string; action: string }[];
+  removedPermissions: { id: string; teamId: string; teamName: string; action: string }[];
   /** `feature_id_column`, `time_attribute`: settings reset to none. */
   reset: string[];
   styleWarnings: { styleId: string; styleName: string; columns: string[] }[];

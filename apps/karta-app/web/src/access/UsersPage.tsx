@@ -1,8 +1,9 @@
 /**
- * People › Users (/access/users, admins: D-082, D-141). Admins add users with a name,
- * email and role. kartaCMS answers with an invite link, and emails it when the
- * server has email set up (D-120); otherwise the admin hands it over. They change roles, disable and enable users, make new invite or
- * reset links, and delete users. The server guards the last admin and the
+ * People › Users (/access/users, admins: D-082, D-141, D-165). Admins add users with
+ * a name, email, role and teams. kartaCMS answers with an invite link, and emails
+ * it when the server has email set up (D-120); otherwise the admin hands it over.
+ * They change roles and teams, disable and enable users, make new invite or reset
+ * links, and delete users. The server guards the last admin and the
  * admin's own account; its 409s are shown as they are.
  */
 
@@ -12,7 +13,14 @@ import { LuPlus } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { useLocation, useSearch } from "wouter";
 import { formatDateTime } from "../activity/shared.tsx";
-import { accessMessage, ROLES_KEY, USERS_KEY, useRoles, useUsers } from "../api/access.ts";
+import {
+  accessMessage,
+  MAX_TEAMS_PER_USER,
+  TEAMS_KEY,
+  USERS_KEY,
+  useTeams,
+  useUsers,
+} from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
 import { useEmailEnabled } from "../api/health.ts";
 import type {
@@ -20,12 +28,13 @@ import type {
   CreatedUser,
   InviteLink,
   MailDelivery,
-  RoleJson,
+  TeamJson,
   UserJson,
+  UserRole,
 } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { SESSION_KEY } from "../auth/session.ts";
 import { APP_NAME } from "../brand/name.ts";
-import { SelectField } from "../layers/shared.tsx";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
@@ -36,6 +45,7 @@ import {
   DataTable,
   EmptyState,
   FormDialog,
+  MultiSelectField,
   PageHeader,
   type TableColumn,
   type TableFilter,
@@ -44,14 +54,15 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { PeopleTabs } from "./PeopleTabs.tsx";
+import { lacksTeam, NO_TEAM_WARNING, ROLE_ORDER, ROLES, RoleBadge, RolePicker } from "./roles.tsx";
 
-/** How soon a role change or a disabled user reaches map tiles (D-083, D-044). */
+/** How soon a change of role or team, or a disabled user reaches map tiles (D-083, D-044). */
 export const TOKEN_NOTE =
-  "Role changes apply in the panel at once, and reach map tiles within about 5 minutes.";
+  "Changes to roles and teams apply in the panel at once, and reach map tiles within about 5 minutes.";
 
 type Action =
   | { kind: "add" }
-  | { kind: "role"; user: UserJson }
+  | { kind: "access"; user: UserJson }
   | { kind: "disable"; user: UserJson }
   | { kind: "delete"; user: UserJson }
   | { kind: "link"; user: UserJson; link: InviteLink; delivery: MailDelivery };
@@ -64,9 +75,9 @@ export function UsersPage() {
   const me = useCurrentUser();
   const { mutate } = useSWRConfig();
   const users = useUsers();
-  const table = useTableView({ sort: "name", filters: ["role", "status"] });
+  const table = useTableView({ sort: "name", filters: ["role", "team", "status"] });
   const emailEnabled = useEmailEnabled();
-  const roles = useRoles();
+  const teams = useTeams();
   const [action, setAction] = useState<Action | null>(null);
   const search = useSearch();
   const [location, navigate] = useLocation();
@@ -82,7 +93,8 @@ export function UsersPage() {
   }, [search, location, navigate]);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const reload = () => Promise.all([mutate(USERS_KEY), mutate(ROLES_KEY)]);
+  // The session too: an admin may have changed their own teams.
+  const reload = () => Promise.all([USERS_KEY, TEAMS_KEY, SESSION_KEY].map((key) => mutate(key)));
 
   /** A change without a dialog of its own (enable, new link); its result is a toast. */
   async function run(user: UserJson, work: () => Promise<void>) {
@@ -142,11 +154,20 @@ export function UsersPage() {
     {
       id: "role",
       header: "Role",
-      accessorFn: (user) => user.roleName.toLowerCase(),
+      accessorFn: (user) => ROLE_ORDER.indexOf(user.role),
       enableSorting: true,
-      cell: ({ row: { original: user } }) => (
-        <Badge tone={user.isAdmin ? "blue" : "gray"}>{user.roleName}</Badge>
-      ),
+      cell: ({ row }) => <RoleBadge role={row.original.role} />,
+    },
+    {
+      id: "teams",
+      header: "Teams",
+      meta: { className: "text-neutral-700" },
+      cell: ({ row: { original: user } }) =>
+        user.teams.length > 0 ? (
+          user.teams.map((team) => team.name).join(", ")
+        ) : lacksTeam(user.role, []) ? (
+          <span className="text-neutral-500">No team</span>
+        ) : null,
     },
     {
       id: "status",
@@ -177,12 +198,12 @@ export function UsersPage() {
         <span className="inline-flex flex-wrap justify-end gap-1">
           <Button
             variant="ghost"
-            aria-label={`Change role of ${user.name}`}
+            aria-label={`Change role and teams of ${user.name}`}
             onClick={() => {
-              setAction({ kind: "role", user });
+              setAction({ kind: "access", user });
             }}
           >
-            Role
+            Role and teams
           </Button>
           {user.status === "active" ? (
             <>
@@ -232,13 +253,18 @@ export function UsersPage() {
     },
   ];
 
-  const roleNames = [...new Set((users.data?.users ?? []).map((user) => user.roleName))].sort();
   const filters: TableFilter<UserJson>[] = [
     {
       id: "role",
       label: "Role",
-      options: roleNames.map((name) => ({ value: name, label: name })),
-      value: (user) => user.roleName,
+      options: ROLE_ORDER.map((role) => ({ value: role, label: ROLES[role].label })),
+      value: (user) => user.role,
+    },
+    {
+      id: "team",
+      label: "Team",
+      options: teamOptions(teams.data?.teams ?? []),
+      value: (user) => user.teams.map((team) => team.id),
     },
     {
       id: "status",
@@ -273,7 +299,7 @@ export function UsersPage() {
         )}
         searchPlaceholder="Search name or email"
         searchText={(user) => `${user.name} ${user.email}`}
-        skeletonColumns={4}
+        skeletonColumns={5}
         empty={<EmptyState title="No users yet" />}
       />
     );
@@ -306,7 +332,7 @@ export function UsersPage() {
       {content}
       {action?.kind === "add" && (
         <AddUserDialog
-          roles={roles.data?.roles ?? []}
+          teams={teams.data?.teams ?? []}
           emailEnabled={emailEnabled === true}
           onClose={close}
           onCreated={async ({ user, link, delivery }) => {
@@ -315,15 +341,15 @@ export function UsersPage() {
           }}
         />
       )}
-      {action?.kind === "role" && (
-        <RoleDialog
+      {action?.kind === "access" && (
+        <AccessDialog
           user={action.user}
-          roles={roles.data?.roles ?? []}
+          teams={teams.data?.teams ?? []}
           onClose={close}
           onDone={async (user) => {
             close();
             await reload();
-            toast.success(`${user.name} now has the role ${user.roleName}.`);
+            toast.success(`Saved the role and teams of ${user.name}.`);
           }}
         />
       )}
@@ -420,7 +446,7 @@ function UsersBulkActions({
 
 async function patchUser(
   id: string,
-  body: { name?: string; roleId?: string; status?: UserJson["status"] },
+  body: { name?: string; role?: UserRole; teamIds?: string[]; status?: UserJson["status"] },
 ): Promise<UserJson> {
   const result = await api<{ user: UserJson }>(`/api/users/${encodeURIComponent(id)}`, {
     method: "PATCH",
@@ -429,31 +455,62 @@ async function patchUser(
   return result.user;
 }
 
-const roleOptions = (roles: RoleJson[]) =>
-  roles.map((role) => ({
-    value: role.id,
-    label: role.isAdmin ? `${role.name} (admin)` : role.name,
-  }));
+const teamOptions = (teams: TeamJson[]) =>
+  teams.map((team) => ({ value: team.id, label: team.name }));
+
+/** The role and teams of a person, with the note that a missing team matters (D-165). */
+function AccessFields({
+  role,
+  teamIds,
+  teams,
+  onRole,
+  onTeams,
+}: {
+  role: UserRole;
+  teamIds: string[];
+  teams: TeamJson[];
+  onRole: (role: UserRole) => void;
+  onTeams: (teamIds: string[]) => void;
+}) {
+  return (
+    <>
+      <RolePicker value={role} onChange={onRole} />
+      <MultiSelectField
+        label="Teams"
+        value={teamIds}
+        onValueChange={onTeams}
+        options={teamOptions(teams)}
+        max={MAX_TEAMS_PER_USER}
+        placeholder={teams.length === 0 ? "No teams yet" : "Search teams"}
+        description={`They get what any of their teams allows. At most ${MAX_TEAMS_PER_USER}.`}
+      />
+      {lacksTeam(role, teamIds) && <Alert tone="info">{NO_TEAM_WARNING}</Alert>}
+    </>
+  );
+}
 
 const EMAIL = /^[^\s@]+@[^\s@]+$/;
 
 function AddUserDialog({
-  roles,
+  teams,
   emailEnabled,
   onClose,
   onCreated,
 }: {
-  roles: RoleJson[];
+  teams: TeamJson[];
   emailEnabled: boolean;
   onClose: () => void;
   onCreated: (created: CreatedUser) => Promise<void>;
 }) {
-  const firstOther = roles.find((role) => !role.isAdmin) ?? roles[0];
-  const [form, setForm] = useState({ name: "", email: "", roleId: firstOther?.id ?? "" });
-  const [errors, setErrors] = useState<{ name?: string; email?: string; roleId?: string }>({});
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    role: "viewer" as UserRole,
+    teamIds: [] as string[],
+  });
+  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const roleId = form.roleId || firstOther?.id || "";
 
   async function submit() {
     const name = form.name.trim();
@@ -461,7 +518,6 @@ function AddUserDialog({
     const problems: typeof errors = {};
     if (!name) problems.name = "Enter a name.";
     if (!EMAIL.test(email)) problems.email = "Enter an email address.";
-    if (!roleId) problems.roleId = "Choose a role.";
     setErrors(problems);
     if (Object.keys(problems).length > 0) return;
     setBusy(true);
@@ -469,7 +525,7 @@ function AddUserDialog({
     try {
       const result = await api<CreatedUser>(USERS_KEY, {
         method: "POST",
-        body: { name, email, roleId },
+        body: { name, email, role: form.role, teamIds: form.teamIds },
       });
       await onCreated(result);
     } catch (caught) {
@@ -511,30 +567,35 @@ function AddUserDialog({
         error={errors.email}
         onChange={(event) => setForm({ ...form, email: event.target.value })}
       />
-      <SelectField
-        label="Role"
-        value={roleId}
-        error={errors.roleId}
-        options={roleOptions(roles)}
-        onChange={(event) => setForm({ ...form, roleId: event.target.value })}
+      <AccessFields
+        role={form.role}
+        teamIds={form.teamIds}
+        teams={teams}
+        onRole={(role) => setForm({ ...form, role })}
+        onTeams={(teamIds) => setForm({ ...form, teamIds })}
       />
       {error && <Alert>{error}</Alert>}
     </FormDialog>
   );
 }
 
-function RoleDialog({
+function AccessDialog({
   user,
-  roles,
+  teams,
   onClose,
   onDone,
 }: {
   user: UserJson;
-  roles: RoleJson[];
+  teams: TeamJson[];
   onClose: () => void;
   onDone: (user: UserJson) => Promise<void>;
 }) {
-  const [roleId, setRoleId] = useState(user.roleId);
+  const before = user.teams.map((team) => team.id);
+  const [role, setRole] = useState(user.role);
+  const [teamIds, setTeamIds] = useState(before);
+  const roleChanged = role !== user.role;
+  const teamsChanged =
+    teamIds.length !== before.length || teamIds.some((id) => !before.includes(id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -542,7 +603,12 @@ function RoleDialog({
     setBusy(true);
     setError(null);
     try {
-      await onDone(await patchUser(user.id, { roleId }));
+      await onDone(
+        await patchUser(user.id, {
+          ...(roleChanged ? { role } : {}),
+          ...(teamsChanged ? { teamIds } : {}),
+        }),
+      );
     } catch (caught) {
       setError(accessMessage(caught));
       setBusy(false);
@@ -553,18 +619,19 @@ function RoleDialog({
     <FormDialog
       open
       onOpenChange={(open) => !open && !busy && onClose()}
-      title={`Change the role of ${user.name}`}
+      title={`Role and teams of ${user.name}`}
       description={TOKEN_NOTE}
-      submitLabel="Change role"
+      submitLabel="Save"
       busy={busy}
-      submitDisabled={roleId === user.roleId}
+      submitDisabled={!roleChanged && !teamsChanged}
       onSubmit={() => void submit()}
     >
-      <SelectField
-        label="Role"
-        value={roleId}
-        options={roleOptions(roles)}
-        onChange={(event) => setRoleId(event.target.value)}
+      <AccessFields
+        role={role}
+        teamIds={teamIds}
+        teams={teams}
+        onRole={setRole}
+        onTeams={setTeamIds}
       />
       {error && <Alert>{error}</Alert>}
     </FormDialog>

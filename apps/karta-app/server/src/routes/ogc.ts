@@ -63,7 +63,7 @@ export interface OgcCatalog {
       | "fonts"
       | "mapsById"
       | "mapsBySlug"
-      | "permissionsByRole"
+      | "permissionsByTeam"
     >
   >;
 }

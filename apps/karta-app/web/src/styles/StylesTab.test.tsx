@@ -11,15 +11,15 @@ import { defaultModel, EDITOR_KEY, modelToSpec } from "./model.ts";
 
 const paintOf = (layer: StyleLayer | undefined) => (layer?.paint ?? {}) as Record<string, unknown>;
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 
@@ -98,7 +98,7 @@ const EXPRESSION = makeStyle({
 });
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
   mapProps.preview = null;
 });
 afterEach(() => {
@@ -168,7 +168,7 @@ describe("Styles tab", () => {
   });
 
   it("is read-only for non-admins", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderStyles(`/layers/${layer.id}/styles/s-visual`);
     await screen.findByRole("heading", { name: "Red" });
     expect(screen.queryByRole("button", { name: "New style" })).not.toBeInTheDocument();
@@ -577,7 +577,7 @@ describe("Styles tab", () => {
     });
 
     it("is read-only for non-admins", async () => {
-      user.isAdmin = false;
+      user.canAdminister = false;
       await open();
       expect(section().getByLabelText("Title")).toBeDisabled();
       expect(section().getByRole("switch")).toHaveAttribute("aria-disabled", "true");

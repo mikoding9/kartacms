@@ -13,9 +13,9 @@ export interface ExportJob {
    */
   export_id: string;
   /**
-   * Row rules every exported row must match, all of them: the requester's read rule, resolved when the export was created (D-099), and the export's own area and filters (D-098). Empty for the whole layer.
+   * Row rules every exported row must match, all of them: the requester's export rule, resolved when the export was created (D-099), which for a member of several teams may be an any of their teams' rules (D-166), and the export's own area and filters (D-098). Empty for the whole layer.
    *
-   * Items: One row rule, as rules/row_rule.schema.json defines it. karta-app validates it before queuing; the worker's compiler refuses anything else.
+   * Items: One row rule, as rules/row_rule.schema.json defines it, or an any of up to 20 of them, each within the limits of one rule. karta-app validates it before queuing; the worker's compiler refuses anything else.
    */
   rules: {
     [k: string]: unknown;

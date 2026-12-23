@@ -20,7 +20,7 @@ kartaCMS is before 1.0.0. Only the latest release gets security fixes.
 ## What counts
 
 Anything that breaks the guarantees kartaCMS makes, for example:
-- reading a layer, map, feature or file that the caller's role, token or key doesn't allow, including rows a row rule should hide;
+- reading a layer, map, feature or file that the caller's role, teams, token or key doesn't allow, including rows a row rule should hide;
 - getting around sign-in, the session's origin check, tile-token signatures or expiry, or an API key's revocation;
 - the remote-layer proxy reaching an internal, private or cloud metadata address that the operator didn't allow (D-094), or being steered by the client to a URL it didn't build;
 - reading a stored proxy secret through the API, a style or a log;

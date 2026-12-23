@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LayerPermissions, PermissionJson, RoleJson } from "../api/types.ts";
+import type { LayerPermissions, PermissionJson, TeamJson } from "../api/types.ts";
 import { LayerDetailPage } from "../layers/LayerDetailPage.tsx";
 import type { TileTokenSource } from "../map/tileToken.ts";
 import { makeLayer, renderAt, type StubRoutes, stubFetch, tokenRoute } from "../test/utils.tsx";
@@ -13,9 +13,9 @@ vi.mock("../auth/RequireSession.tsx", () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r-admin",
-    roleName: "Admin",
-    isAdmin: true,
+    role: "admin",
+    abilities: ["administer", "manage_layers", "edit_features"],
+    teams: [],
   }),
 }));
 vi.mock("../map/LayerMap.tsx", () => ({
@@ -33,7 +33,7 @@ vi.mock("../map/LayerMap.tsx", () => ({
     }, [tokenSource]);
     return (
       <div data-testid="layer-map">
-        map {slug} {tokenSource ? `as role (${notVisibleTitle})` : ""}
+        map {slug} {tokenSource ? `as team (${notVisibleTitle})` : ""}
       </div>
     );
   },
@@ -52,32 +52,26 @@ const layer = makeLayer({
 });
 const PATH = `/api/layers/${layer.id}`;
 
-const ROLES: RoleJson[] = [
-  { id: "r-admin", name: "Admin", isAdmin: true, userCount: 1, permissionCount: 0, createdAt: "" },
-  {
-    id: "r-viewer",
-    name: "Viewer",
-    isAdmin: false,
-    userCount: 2,
-    permissionCount: 1,
-    createdAt: "",
-  },
-  { id: "r-staff", name: "Staff", isAdmin: false, userCount: 1, permissionCount: 1, createdAt: "" },
-  {
-    id: "r-guest",
-    name: "Guests",
-    isAdmin: false,
-    userCount: 0,
-    permissionCount: 0,
-    createdAt: "",
-  },
+const team = (id: string, name: string, memberCount: number, layerCount: number): TeamJson => ({
+  id,
+  name,
+  description: null,
+  memberCount,
+  layerCount,
+  mapCount: 0,
+  createdAt: "",
+});
+const TEAMS: TeamJson[] = [
+  team("r-viewer", "Viewer", 2, 1),
+  team("r-staff", "Staff", 1, 1),
+  team("r-guest", "Guests", 0, 0),
 ];
 
 function permission(overrides: Partial<PermissionJson>): PermissionJson {
   return {
     id: "p1",
-    roleId: "r-viewer",
-    roleName: "Viewer",
+    teamId: "r-viewer",
+    teamName: "Viewer",
     layerId: layer.id,
     layerSlug: layer.slug,
     layerTitle: layer.title,
@@ -96,7 +90,7 @@ const PERMISSIONS: LayerPermissions = {
       rowFilter: { attr: "region", op: "eq", value: "West" },
       rowFilterText: "region is “West”",
     }),
-    permission({ id: "p2", roleId: "r-staff", roleName: "Staff" }),
+    permission({ id: "p2", teamId: "r-staff", teamName: "Staff" }),
   ],
   rowRules: { allowed: true, reason: null },
 };
@@ -104,7 +98,7 @@ const PERMISSIONS: LayerPermissions = {
 function renderTab(routes: StubRoutes = {}) {
   const stub = stubFetch({
     [`GET ${PATH}`]: { body: { layer } },
-    "GET /api/roles": { body: { roles: ROLES } },
+    "GET /api/teams": { body: { teams: TEAMS } },
     [`GET ${PATH}/permissions`]: { body: PERMISSIONS },
     ...routes,
   });
@@ -115,12 +109,12 @@ function renderTab(routes: StubRoutes = {}) {
   return { ...stub, ...rendered };
 }
 
-const roles = async () => within(await screen.findByRole("region", { name: "Roles" }));
+const teams = async () => within(await screen.findByRole("region", { name: "Teams" }));
 
 describe("Permissions tab", () => {
-  it("lists every non-admin role with its access, the rule in words", async () => {
+  it("lists every team with its access, the rule in words", async () => {
     renderTab();
-    const table = await roles();
+    const table = await teams();
     expect(
       within(table.getByRole("row", { name: "Viewer" })).getByText(/where region is “West”/),
     ).toBeInTheDocument();
@@ -148,7 +142,7 @@ describe("Permissions tab", () => {
         },
       },
     });
-    const table = await roles();
+    const table = await teams();
     const viewer = within(table.getByRole("row", { name: "Viewer" }));
     expect(viewer.getByText("No longer fits").closest("[title]")).toHaveAttribute(
       "title",
@@ -162,10 +156,10 @@ describe("Permissions tab", () => {
   it("builds a rule, checks it as you type, says it in words and saves it", async () => {
     const { calls } = renderTab({
       [`PUT ${PATH}/permissions/r-guest`]: ({ body }) => ({
-        body: { permission: permission({ id: "p3", roleId: "r-guest", rowFilter: body as never }) },
+        body: { permission: permission({ id: "p3", teamId: "r-guest", rowFilter: body as never }) },
       }),
     });
-    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Guests" }));
+    await userEvent.click((await teams()).getByRole("button", { name: "Edit access of Guests" }));
     const editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
     await userEvent.click(editor.getByRole("radio", { name: /Rows matching a rule/ }));
 
@@ -222,7 +216,7 @@ describe("Permissions tab", () => {
 
   it("shows an area on a map and checks the pasted GeoJSON", async () => {
     renderTab();
-    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Guests" }));
+    await userEvent.click((await teams()).getByRole("button", { name: "Edit access of Guests" }));
     const editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
     await userEvent.click(editor.getByRole("radio", { name: /Rows matching a rule/ }));
     await userEvent.click(editor.getByRole("button", { name: "Remove condition" }));
@@ -267,7 +261,7 @@ describe("Permissions tab", () => {
         },
       },
     });
-    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Viewer" }));
+    await userEvent.click((await teams()).getByRole("button", { name: "Edit access of Viewer" }));
     const editor = within(await screen.findByRole("region", { name: "Access of Viewer" }));
     expect(editor.getByRole("radio", { name: /Rows matching a rule/ })).toBeChecked();
     expect(editor.getByLabelText("Value")).toHaveValue("West");
@@ -284,7 +278,7 @@ describe("Permissions tab", () => {
         body: { ...PERMISSIONS, rowRules: { allowed: false, reason: "not_live" } },
       },
     });
-    const table = await roles();
+    const table = await teams();
     expect(table.getByText(/Row rules apply in live mode only/)).toBeInTheDocument();
     await userEvent.click(table.getByRole("button", { name: "Edit access of Guests" }));
     const editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
@@ -297,7 +291,7 @@ describe("Permissions tab", () => {
     );
   });
 
-  it("has an Export checkbox per role, only with read, saved with the role's rule", async () => {
+  it("has an Export checkbox per team, only with read, saved with the team's rule", async () => {
     const { calls } = renderTab({
       [`GET ${PATH}/permissions`]: {
         body: {
@@ -307,7 +301,7 @@ describe("Permissions tab", () => {
               rowFilter: { attr: "region", op: "eq", value: "West" },
               rowFilterText: "region is “West”",
             }),
-            permission({ id: "p2", roleId: "r-staff", roleName: "Staff", export: true }),
+            permission({ id: "p2", teamId: "r-staff", teamName: "Staff", export: true }),
           ],
         },
       },
@@ -315,7 +309,7 @@ describe("Permissions tab", () => {
         body: { permission: permission(body as never) },
       }),
     });
-    const table = await roles();
+    const table = await teams();
     const viewer = within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
       name: "Viewer may export",
     });
@@ -331,7 +325,7 @@ describe("Permissions tab", () => {
         name: "Guests may export",
       }),
     ).toHaveAttribute("aria-disabled", "true");
-    expect(table.getByText(/Exports use the role's row rule/)).toBeInTheDocument();
+    expect(table.getByText(/Exports use the team's row rule/)).toBeInTheDocument();
 
     await userEvent.click(viewer);
     await vi.waitFor(() =>
@@ -349,13 +343,13 @@ describe("Permissions tab", () => {
         body: {
           ...PERMISSIONS,
           permissions: [
-            permission({ id: "p2", roleId: "r-staff", roleName: "Staff", export: true }),
+            permission({ id: "p2", teamId: "r-staff", teamName: "Staff", export: true }),
           ],
         },
       },
       [`PUT ${PATH}/permissions/r-staff`]: { body: { permission: permission({ id: "p2" }) } },
     });
-    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Staff" }));
+    await userEvent.click((await teams()).getByRole("button", { name: "Edit access of Staff" }));
     const editor = within(await screen.findByRole("region", { name: "Access of Staff" }));
     await userEvent.click(editor.getByRole("button", { name: "Save" }));
     await vi.waitFor(() =>
@@ -367,7 +361,7 @@ describe("Permissions tab", () => {
     );
   });
 
-  it("has a Can edit checkbox per role, only with read, keeping export", async () => {
+  it("has a Can edit checkbox per team, only with read, keeping export", async () => {
     const { calls } = renderTab({
       [`GET ${PATH}`]: { body: { layer: { ...layer, editBlock: null } } },
       [`GET ${PATH}/permissions`]: {
@@ -381,8 +375,8 @@ describe("Permissions tab", () => {
             }),
             permission({
               id: "p2",
-              roleId: "r-staff",
-              roleName: "Staff",
+              teamId: "r-staff",
+              teamName: "Staff",
               write: true,
             }),
           ],
@@ -392,7 +386,7 @@ describe("Permissions tab", () => {
         body: { permission: permission(body as never) },
       }),
     });
-    const table = await roles();
+    const table = await teams();
     expect(table.getByRole("columnheader", { name: "Can edit" })).toBeInTheDocument();
     const viewer = within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
       name: "Viewer may edit",
@@ -409,7 +403,11 @@ describe("Permissions tab", () => {
         name: "Guests may edit",
       }),
     ).toHaveAttribute("aria-disabled", "true");
-    expect(table.getByText(/Edits are limited to the rows this role reads\./)).toBeInTheDocument();
+    expect(
+      table.getByText(
+        /limited to the rows this team reads. Editing also needs the Editor role or above/,
+      ),
+    ).toBeInTheDocument();
     expect(table.queryByText(/Only layers loaded from an upload/)).not.toBeInTheDocument();
 
     await userEvent.click(viewer);
@@ -432,15 +430,15 @@ describe("Permissions tab", () => {
             permission({}),
             permission({
               id: "p2",
-              roleId: "r-staff",
-              roleName: "Staff",
+              teamId: "r-staff",
+              teamName: "Staff",
               write: true,
             }),
           ],
         },
       },
     });
-    const table = await roles();
+    const table = await teams();
     const viewer = within(table.getByRole("row", { name: "Viewer" })).getByRole("checkbox", {
       name: "Viewer may edit",
     });
@@ -450,7 +448,7 @@ describe("Permissions tab", () => {
     expect(
       await screen.findByText("Only layers loaded from an upload can be edited."),
     ).toBeInTheDocument();
-    // A role that has write already can still lose it.
+    // A team that has write already can still lose it.
     expect(
       within(table.getByRole("row", { name: "Staff" })).getByRole("checkbox", {
         name: "Staff may edit",
@@ -475,8 +473,8 @@ describe("Permissions tab", () => {
           permissions: [
             permission({
               id: "p2",
-              roleId: "r-staff",
-              roleName: "Staff",
+              teamId: "r-staff",
+              teamName: "Staff",
               write: true,
             }),
           ],
@@ -484,7 +482,7 @@ describe("Permissions tab", () => {
       },
       [`PUT ${PATH}/permissions/r-staff`]: { body: { permission: permission({ id: "p2" }) } },
     });
-    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Staff" }));
+    await userEvent.click((await teams()).getByRole("button", { name: "Edit access of Staff" }));
     const editor = within(await screen.findByRole("region", { name: "Access of Staff" }));
     await userEvent.click(editor.getByRole("button", { name: "Save" }));
     await vi.waitFor(() =>
@@ -501,7 +499,7 @@ describe("Permissions tab", () => {
       [`PUT ${PATH}/permissions/r-guest`]: { body: { permission: permission({ id: "p4" }) } },
       [`DELETE ${PATH}/permissions/r-staff`]: { status: 204 },
     });
-    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Guests" }));
+    await userEvent.click((await teams()).getByRole("button", { name: "Edit access of Guests" }));
     let editor = within(await screen.findByRole("region", { name: "Access of Guests" }));
     await userEvent.click(editor.getByRole("radio", { name: /Whole layer/ }));
     await userEvent.click(editor.getByRole("button", { name: "Save" }));
@@ -513,7 +511,7 @@ describe("Permissions tab", () => {
       }),
     );
 
-    await userEvent.click((await roles()).getByRole("button", { name: "Edit access of Staff" }));
+    await userEvent.click((await teams()).getByRole("button", { name: "Edit access of Staff" }));
     editor = within(await screen.findByRole("region", { name: "Access of Staff" }));
     await userEvent.click(editor.getByRole("radio", { name: /No access/ }));
     await userEvent.click(editor.getByRole("button", { name: "Save" }));
@@ -526,16 +524,16 @@ describe("Permissions tab", () => {
     );
   });
 
-  it("previews the layer as a role with a token for that role and layer", async () => {
+  it("previews the layer as a team with a token for that team and layer", async () => {
     const { calls } = renderTab({ "POST /api/tile-tokens": tokenRoute() });
-    const viewAs = within(await screen.findByRole("region", { name: "View as a role" }));
-    await chooseOption(viewAs.getByRole("combobox", { name: "Role" }), "Viewer");
+    const viewAs = within(await screen.findByRole("region", { name: "View as a team" }));
+    await chooseOption(viewAs.getByRole("combobox", { name: "Team" }), "Viewer");
     expect(await viewAs.findByTestId("layer-map")).toHaveTextContent(
-      "as role (Viewer cannot read this layer)",
+      "as team (Viewer cannot read this layer)",
     );
     await vi.waitFor(() =>
       expect(calls.find((call) => call.path === "/api/tile-tokens")?.body).toEqual({
-        asRole: "r-viewer",
+        asTeam: "r-viewer",
         layers: [layer.id],
       }),
     );
@@ -556,7 +554,7 @@ describe("Permissions tab", () => {
         body: { ...PERMISSIONS, rowRules: { allowed: false, reason: "not_vector" } },
       },
     });
-    const table = await roles();
+    const table = await teams();
     expect(table.getByText(/This layer is not proxied/)).toBeInTheDocument();
     expect(table.getByText(/Row rules do not apply to remote layers/)).toBeInTheDocument();
   });
@@ -568,7 +566,7 @@ describe("Permissions tab", () => {
       remote: { protocol: "xyz" as const, proxy: true },
     };
     renderTab({ [`GET ${PATH}`]: { body: { layer: remote } } });
-    const table = await roles();
+    const table = await teams();
     expect(table.queryByText(/This layer is not proxied/)).not.toBeInTheDocument();
   });
 });

@@ -27,7 +27,7 @@ import { pgError } from "../registry/layers.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 import type { Storage } from "../storage/types.js";
 import { layerAccess } from "../tiles/access.js";
-import { canExport, isRasterExport, sameAccessRule } from "./access.js";
+import { canExport, isRasterExport, stillCovers } from "./access.js";
 import { ExportFilterError, type ExportFilterInput, exportFilterRule } from "./filters.js";
 
 export type ExportFormat = (typeof schema.exportFormat.enumValues)[number];
@@ -110,7 +110,7 @@ export interface ExportEstimate {
   extraCrs: string[];
 }
 
-type User = Pick<CurrentUser, "id" | "roleId" | "isAdmin">;
+type User = Pick<CurrentUser, "id" | "isAdmin" | "teams">;
 
 export interface ExportService {
   estimate(
@@ -143,7 +143,7 @@ export interface ExportServiceDeps {
   storage: Pick<Storage, "presignGet" | "head">;
   data: Pick<DataService, "estimateRows" | "estimateCount" | "count">;
   catalog: { current(): Promise<Pick<CatalogSnapshot, "layersById">> };
-  permissions: Pick<PermissionService, "rolePermissions">;
+  permissions: Pick<PermissionService, "teamPermissions">;
   settings: {
     ttlHours: number;
     maxFeatures: number;
@@ -164,7 +164,7 @@ const layerNotFound = (id: string) =>
 const exportNotFound = (id: string) =>
   new ApiError(404, "export_not_found", `No export with id ${id}.`);
 const notAllowed = () =>
-  new ApiError(403, "export_not_allowed", "Your role may read this layer but not export it.");
+  new ApiError(403, "export_not_allowed", "You can read this layer but not export it.");
 const rightsChanged = () =>
   new ApiError(
     410,
@@ -173,18 +173,18 @@ const rightsChanged = () =>
   );
 
 /**
- * Whether the caller's access rule now is the one the export was made under
- * (D-113). Exports made before the column existed have null, read as "whole
+ * Whether the caller may still have what the export was made under (D-113,
+ * D-166). Exports made before the column existed have null, read as "whole
  * layer": there were no releases before it, so no such export is downloaded
  * under a rule.
  */
-function underSameRule(
+function stillAllowed(
   user: { isAdmin: boolean },
   stored: unknown,
   current: RowRule | null,
 ): boolean {
   // An admin reads every layer whole, so any export is within their rights.
-  return user.isAdmin || sameAccessRule(stored ?? null, current);
+  return user.isAdmin || stillCovers((stored ?? null) as RowRule | null, current);
 }
 
 /** Where a raster layer's COG is downloaded, under /api (D-105). */
@@ -221,10 +221,10 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
     const snapshot = await deps.catalog.current();
     const layer = UUID.test(layerId) ? snapshot.layersById.get(layerId) : undefined;
     if (!layer) return { layer: undefined, read: false, access: undefined } as const;
-    const permissions = await deps.permissions.rolePermissions(user, [layer]);
+    const permissions = await deps.permissions.teamPermissions(user, [layer]);
     const caller = {
       kind: "token" as const,
-      claims: { sub: user.id, role: user.roleId, admin: user.isAdmin },
+      claims: { sub: user.id, teams: user.teams.map((t) => t.id), admin: user.isAdmin },
       expiresAt: new Date(8.64e15),
     };
     const read = layerAccess(caller, layer, undefined, {
@@ -366,7 +366,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const layer = snapshot.layersById.get(id);
       return layer ? [layer] : [];
     });
-    const permissions = await deps.permissions.rolePermissions(user, layers);
+    const permissions = await deps.permissions.teamPermissions(user, layers);
     return list.map((r) => {
       const layer = r.layerId ? snapshot.layersById.get(r.layerId) : undefined;
       const status: JobStatus = r.jobStatus ?? "failed";
@@ -376,7 +376,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
         !r.expired &&
         r.requestedBy !== null &&
         access?.ok === true &&
-        underSameRule(user, r.accessRule, access.rule);
+        stillAllowed(user, r.accessRule, access.rule);
       return {
         id: r.id,
         layer:
@@ -621,7 +621,7 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
       const { access } = await resolve(user, row.layerId);
       if (!access) throw new ApiError(404, "layer_not_found", "The layer of this export is gone.");
       if (!access.ok) throw notAllowed();
-      if (!underSameRule(user, row.accessRule, access.rule)) throw rightsChanged();
+      if (!stillAllowed(user, row.accessRule, access.rule)) throw rightsChanged();
       return deps.storage.presignGet(row.storageKey, {
         expiresIn: deps.settings.signedUrlTtlSeconds,
         filename: row.filename,
@@ -640,7 +640,8 @@ export function createExportService(deps: ExportServiceDeps): ExportService {
           "Only a raster layer has a Cloud-Optimized GeoTIFF.",
         );
       }
-      if (!access.ok) throw notAllowed();
+      // The file is the whole raster, so nothing less than the whole layer will do.
+      if (!access.ok || access.rule !== null) throw notAllowed();
       return deps.storage.presignGet(build.storageKey, {
         expiresIn: deps.settings.signedUrlTtlSeconds,
         filename: `${layer.slug}.tif`,

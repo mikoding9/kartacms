@@ -50,11 +50,11 @@ type NameAction =
 
 export function StylesTab({
   layer,
-  isAdmin,
+  canAdminister,
   styleId,
 }: {
   layer: Layer;
-  isAdmin: boolean;
+  canAdminister: boolean;
   styleId?: string | undefined;
 }) {
   const key = `/api/layers/${layer.id}/styles`;
@@ -151,7 +151,7 @@ export function StylesTab({
   const lockedReason = dirty ? "Save or discard the changes to this style first." : undefined;
 
   const menu =
-    isAdmin && selected ? (
+    canAdminister && selected ? (
       <ActionsMenu label="Style actions" items={styleActions(selected)} />
     ) : undefined;
 
@@ -194,7 +194,7 @@ export function StylesTab({
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         <StyleTabs styles={styles} selectedId={selected?.id} base={base} />
-        {isAdmin && (
+        {canAdminister && (
           <Button
             className="shrink-0"
             onClick={() => setNameAction({ kind: "create" })}
@@ -230,7 +230,7 @@ export function StylesTab({
               key={selected.id}
               layer={layer}
               style={selected}
-              isAdmin={isAdmin}
+              canAdminister={canAdminister}
               menu={menu}
               onSaved={(style) => void storeStyle(style)}
               onDirtyChange={onDirtyChange}
@@ -242,7 +242,7 @@ export function StylesTab({
               layer={layer}
               style={selected}
               family={geometryFamily(layer.geometryType)}
-              isAdmin={isAdmin}
+              canAdminister={canAdminister}
               menu={menu}
               sourceLayers={remoteSourceLayers(layer)}
               onSaved={(style) => void storeStyle(style)}

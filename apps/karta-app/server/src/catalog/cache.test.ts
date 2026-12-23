@@ -3,7 +3,7 @@ import {
   type CachedLayer,
   CatalogCache,
   type CatalogSnapshot,
-  permissionsByRole,
+  permissionsByTeam,
 } from "./cache.js";
 
 function snapshotWith(...slugs: string[]): CatalogSnapshot {
@@ -19,7 +19,7 @@ function snapshotWith(...slugs: string[]): CatalogSnapshot {
     mapsById: new Map(),
     mapsBySlug: new Map(),
     apiKeysByHash: new Map(),
-    permissionsByRole: new Map(),
+    permissionsByTeam: new Map(),
     remoteSecrets: new Map(),
   };
 }
@@ -113,7 +113,7 @@ describe("CatalogCache (D-044)", () => {
   });
 });
 
-describe("permissionsByRole", () => {
+describe("permissionsByTeam", () => {
   const layers = new Map([["l1", { attributes: [{ name: "id", type: "integer" }] }]]);
 
   it("counts a stored rule that makes the validator throw as invalid, and loads the rest (D-113)", () => {
@@ -126,28 +126,28 @@ describe("permissionsByRole", () => {
       value: 1,
     };
     const logged: string[] = [];
-    const byRole = permissionsByRole(
+    const byTeam = permissionsByTeam(
       [
-        { id: "p1", roleId: "r1", layerId: "l1", rowFilter: hostile },
-        { id: "p2", roleId: "r2", layerId: "l1", rowFilter: { attr: "id", op: "eq", value: 1 } },
-        { id: "p3", roleId: "r3", layerId: "l1", rowFilter: null },
+        { id: "p1", teamId: "t1", layerId: "l1", rowFilter: hostile },
+        { id: "p2", teamId: "t2", layerId: "l1", rowFilter: { attr: "id", op: "eq", value: 1 } },
+        { id: "p3", teamId: "t3", layerId: "l1", rowFilter: null },
       ],
       layers,
       (m) => logged.push(m),
     );
-    expect(byRole.get("r1")?.get("l1")?.rowFilter).toBe("invalid");
-    expect(byRole.get("r2")?.get("l1")?.rowFilter).toEqual({ attr: "id", op: "eq", value: 1 });
-    expect(byRole.get("r3")?.get("l1")?.rowFilter).toBeNull();
+    expect(byTeam.get("t1")?.get("l1")?.rowFilter).toBe("invalid");
+    expect(byTeam.get("t2")?.get("l1")?.rowFilter).toEqual({ attr: "id", op: "eq", value: 1 });
+    expect(byTeam.get("t3")?.get("l1")?.rowFilter).toBeNull();
     expect(logged).toHaveLength(1);
     expect(logged[0]).toContain("Permission p1");
   });
 
   it("counts an operator named like an Object.prototype member as invalid", () => {
-    const byRole = permissionsByRole(
+    const byTeam = permissionsByTeam(
       [
         {
           id: "p1",
-          roleId: "r1",
+          teamId: "t1",
           layerId: "l1",
           rowFilter: { attr: "id", op: "constructor", value: 1 },
         },
@@ -155,6 +155,6 @@ describe("permissionsByRole", () => {
       layers,
       () => {},
     );
-    expect(byRole.get("r1")?.get("l1")?.rowFilter).toBe("invalid");
+    expect(byTeam.get("t1")?.get("l1")?.rowFilter).toBe("invalid");
   });
 });

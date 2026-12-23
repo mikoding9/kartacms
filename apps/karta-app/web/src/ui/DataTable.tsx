@@ -251,8 +251,8 @@ export interface TableFilter<T> {
   /** Names the select, e.g. "Status". */
   label: string;
   options: SelectOption[];
-  /** Client mode: the row's value to match against the chosen option. */
-  value?: ((row: T) => string) | undefined;
+  /** Client mode: the row's value, or values, to match against the chosen option. */
+  value?: ((row: T) => string | string[]) | undefined;
 }
 
 export interface DataTableProps<T extends RowData> {
@@ -363,7 +363,9 @@ export function DataTable<T extends RowData>({
       if (text && searchText && !searchText(row).toLowerCase().includes(text)) return false;
       return filters.every((filter) => {
         const chosen = view.filters[filter.id];
-        return !chosen || !filter.value || filter.value(row) === chosen;
+        if (!chosen || !filter.value) return true;
+        const value = filter.value(row);
+        return Array.isArray(value) ? value.includes(chosen) : value === chosen;
       });
     });
   }, [mode, rows, view.q, view.filters, filters, searchText]);

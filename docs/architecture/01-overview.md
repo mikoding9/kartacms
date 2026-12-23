@@ -2,7 +2,7 @@
 
 ## Level 1: system context
 
-- **Admin / editor** (person): manages data, layers, styles, maps and users through the admin panel.
+- **Signed-in user** (person): an Admin manages data, layers, styles, maps and people through the admin panel; everyone else works there with what their role and teams allow (D-165).
 - **Map clients and apps** (external systems): MapLibre, QGIS and custom apps that request tiles and features.
 - **kartaCMS** (the system): an open-source geospatial CMS.
 
@@ -41,7 +41,7 @@ Each layer is served in one of three modes, chosen per layer.
 | Cached | PostGIS, with tiles kept in an unlogged table keyed by layer revision and rebuilt after a per-layer maximum age | Live data that is read much more than written |
 | Published | PMTiles (vector) or COG (raster) in object storage | Data that rarely changes |
 
-Row-level rules apply in live mode only. Switching a layer that has row rules to cached or published removes them, after an explicit confirmation, and fails closed: each affected role loses access unless the admin grants it whole-layer read (D-043, D-055).
+Row-level rules apply in live mode only. Switching a layer that has row rules to cached or published removes them, after an explicit confirmation, and fails closed: each affected team loses access unless the admin grants it whole-layer read (D-043, D-055).
 
 New layers and new maps are private by default (D-054).
 
@@ -72,7 +72,7 @@ In version 1:
 
 Out of version 1:
 
-- Geometry editing in the browser (maybe after), and writing to user tables
+- Writing to user tables. Feature editing covers only the tables loaded from uploads (D-125).
 - Serving WMS and WMTS, and server-rendered map images. Clients that need WMS can run GeoServer or QGIS Server on the same database.
 - Tiles in grids other than Web Mercator
 - Multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is supported (D-137); several providers or social logins are not.
@@ -85,7 +85,7 @@ For a tile, transform the tile's bounding box into the table's own coordinate sy
 
 ## Tenancy
 
-Single-tenant: one install serves one organisation and one database. Teams inside it are separated by users, roles and map ownership. One role per user; there are no separate teams in version 1.
+Single-tenant: one install serves one organisation and one database. Groups inside it are separated by teams, permissions and map ownership: a person has one of four fixed roles, which say what they may do, and any number of teams, up to 20, which say with which layers and maps (D-165).
 
 A future hosted service starts as one install per customer, and may later share one bucket (a prefix per install) and one Hatchet (a tenant per install). To keep that possible: all configuration from the environment, a storage prefix per install, and no state that assumes a single database.
 
@@ -93,7 +93,7 @@ A future hosted service starts as one install per customer, and may later share 
 
 ```mermaid
 flowchart LR
-  admin["Admin / editor"]
+  admin["Signed-in user"]
   clients["Map clients and apps<br/>MapLibre, QGIS, custom apps"]
   karta["kartaCMS"]
   admin -->|"manages"| karta
@@ -104,7 +104,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  admin["Admin / editor"]
+  admin["Signed-in user"]
   clients["Map clients and apps"]
   subgraph kartacms["kartaCMS"]
     app["karta-app<br/>Hono + React SPA"]

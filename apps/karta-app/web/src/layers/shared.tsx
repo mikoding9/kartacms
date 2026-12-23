@@ -151,10 +151,10 @@ export function VisibilityBadge({ visibility }: { visibility: Layer["visibility"
   );
 }
 
-/** A non-admin's role reads only the rows a row rule allows (D-083). */
+/** A non-admin's teams read only the rows a row rule allows (D-083). */
 export function RowsLimitedBadge() {
   return (
-    <span title="Your role reads only the rows that match a rule.">
+    <span title="Your teams read only the rows that match a rule.">
       <Badge tone="amber">Rows limited</Badge>
     </span>
   );

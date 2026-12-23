@@ -16,7 +16,7 @@ import type { ExportService } from "../exports/service.js";
 import type { JobEventSource } from "../jobs/events.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
-import { roleUnreadableLayers, unreadableLayers } from "../maps/readable.js";
+import { teamUnreadableLayers, unreadableLayers } from "../maps/readable.js";
 import type { MapService } from "../maps/service.js";
 import { type ClientAddress, connectionAddress } from "../net/client-address.js";
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
@@ -24,9 +24,9 @@ import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { RemoteService } from "../remote/service.js";
-import type { RoleService } from "../roles/service.js";
 import type { StatsService } from "../stats/service.js";
 import type { StyleService } from "../styles/service.js";
+import type { TeamService } from "../teams/service.js";
 import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
 import type { UserService } from "../users/service.js";
@@ -42,10 +42,10 @@ import { jobRoutes } from "./jobs.js";
 import { layerPresenter, layerReadGuard, layerRoutes } from "./layers.js";
 import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
-import { roleRoutes } from "./roles.js";
 import { settingsRoutes } from "./settings.js";
 import { statsRoutes } from "./stats.js";
 import { styleRoutes } from "./styles.js";
+import { teamRoutes } from "./teams.js";
 import { thumbnailRoutes } from "./thumbnails.js";
 import { keyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
 import { uploadRoutes } from "./uploads.js";
@@ -69,11 +69,11 @@ export interface ApiDeps {
   basemaps: BasemapService;
   apiKeys: ApiKeyService;
   users: UserService;
-  roles: RoleService;
+  teams: TeamService;
   /** Layer permissions (D-083); without it a non-admin reads no layer. */
   permissions?: PermissionService | undefined;
   /**
-   * The catalog, for what a non-admin's role reads (D-085), judged as on the
+   * The catalog, for what a non-admin's teams read (D-085), judged as on the
    * tile path. Without one, a non-admin reads no private layer.
    */
   catalog?: { current(): Promise<CatalogSnapshot> } | undefined;
@@ -206,7 +206,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     mapRoutes(
       deps.maps,
       unreadableLayers(deps.catalog, deps.now),
-      roleUnreadableLayers(deps.catalog, deps.now),
+      teamUnreadableLayers(deps.catalog, deps.now),
     ),
   );
   api.route("/", apiKeyRoutes(deps.apiKeys));
@@ -218,7 +218,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", auditRoutes(deps.audit));
   api.route("/", eventRoutes(deps.events));
   api.route("/", userRoutes(deps.users));
-  api.route("/", roleRoutes(deps.roles));
+  api.route("/", teamRoutes(deps.teams));
   api.route("/", settingsRoutes({ settings: deps.settings, catalogue: deps.catalogue }));
   // Exchange a session for a short-lived tile token (D-044); open to any signed-in user.
   api.route("/", tileTokenRoutes(deps.tokens, deps.now, deps.permissions));

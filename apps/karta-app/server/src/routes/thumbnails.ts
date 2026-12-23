@@ -42,7 +42,7 @@ export function thumbnailRoutes(
       : {
           id: user.id,
           isAdmin: false,
-          roleId: user.roleId,
+          teamIds: user.teams.map((t) => t.id),
           unreadable: (ids) => unreadable(user, ids),
         };
 

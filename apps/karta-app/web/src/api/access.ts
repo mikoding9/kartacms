@@ -1,15 +1,15 @@
 /**
- * SWR keys and hooks for users, roles and permissions (D-082, D-083), and the
- * messages for their error codes. All of these are admin-only on the server.
+ * SWR keys and hooks for users, teams and permissions (D-082, D-083, D-165), and
+ * the messages for their error codes. All of these are admin-only on the server.
  */
 import useSWR from "swr";
 import { ApiError } from "./client.ts";
-import type { LayerPermissions, PermissionJson, RoleJson, UserJson } from "./types.ts";
+import type { LayerPermissions, PermissionJson, TeamDetail, TeamJson, UserJson } from "./types.ts";
 
 export const USERS_KEY = "/api/users";
-export const ROLES_KEY = "/api/roles";
-export const rolePermissionsKey = (roleId: string) =>
-  `/api/roles/${encodeURIComponent(roleId)}/permissions`;
+export const TEAMS_KEY = "/api/teams";
+export const teamKey = (teamId: string) => `/api/teams/${encodeURIComponent(teamId)}`;
+export const teamPermissionsKey = (teamId: string) => `${teamKey(teamId)}/permissions`;
 export const layerPermissionsKey = (layerId: string) =>
   `/api/layers/${encodeURIComponent(layerId)}/permissions`;
 
@@ -17,28 +17,34 @@ export function useUsers() {
   return useSWR<{ users: UserJson[] }, ApiError>(USERS_KEY);
 }
 
-export function useRoles(enabled = true) {
-  return useSWR<{ roles: RoleJson[] }, ApiError>(enabled ? ROLES_KEY : null);
+export function useTeams(enabled = true) {
+  return useSWR<{ teams: TeamJson[] }, ApiError>(enabled ? TEAMS_KEY : null);
 }
 
-export function useRolePermissions(roleId: string) {
-  return useSWR<{ permissions: PermissionJson[] }, ApiError>(rolePermissionsKey(roleId));
+export function useTeam(teamId: string) {
+  return useSWR<{ team: TeamDetail }, ApiError>(teamKey(teamId));
+}
+
+export function useTeamPermissions(teamId: string) {
+  return useSWR<{ permissions: PermissionJson[] }, ApiError>(teamPermissionsKey(teamId));
 }
 
 export function useLayerPermissions(layerId: string | null) {
   return useSWR<LayerPermissions, ApiError>(layerId ? layerPermissionsKey(layerId) : null);
 }
 
-/** Plain messages for the 409s and 400s of the access endpoints; the server's message otherwise. */
+/** Most teams one person can be in (D-165). */
+export const MAX_TEAMS_PER_USER = 20;
+
+/** Plain messages for the refusals of the access endpoints; the server's message otherwise. */
 const MESSAGES: Record<string, string> = {
   cannot_change_self: "You cannot disable, delete or change the role of your own account.",
   last_admin: "This would leave no active admin. Make another user an admin first.",
   email_taken: "Another user has this email.",
   user_disabled: "The user is disabled. Enable them first.",
-  invalid_role: "That role does not exist any more. Reload the page.",
-  name_taken: "Another role has this name.",
-  role_in_use: "Users still have this role. Give them another role first.",
-  admin_role: "Admin roles read every layer; they need no permissions.",
+  team_not_found: "That team does not exist any more. Reload the page.",
+  team_name_taken: "Another team has this name.",
+  too_many_teams: `One person can be in at most ${MAX_TEAMS_PER_USER} teams.`,
   admin_required: "Only admins can do this.",
 };
 

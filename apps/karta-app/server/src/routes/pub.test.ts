@@ -152,7 +152,7 @@ describe("/pub/layers/:slug/style.json", () => {
 
   it("falls back to the starting style when a layer has no valid default", async () => {
     const { routes } = app();
-    const token = (await tokens.issue({ sub: "u", role: "r", admin: true })).token;
+    const token = (await tokens.issue({ sub: "u", teams: ["t"], admin: true })).token;
     const { style } = await getStyle(
       routes,
       `/layers/secret/style.json?basemap=none&token=${token}`,
@@ -168,7 +168,7 @@ describe("/pub/layers/:slug/style.json", () => {
     // Unreadable and unknown answer the same code (D-111).
     expect(await hidden.json()).toMatchObject({ error: "layer_not_found" });
     expect(await missing.json()).toMatchObject({ error: "layer_not_found" });
-    const editor = (await tokens.issue({ sub: "u", role: "r", admin: false })).token;
+    const editor = (await tokens.issue({ sub: "u", teams: ["t"], admin: false })).token;
     expect((await routes.request(`/layers/secret/style.json?token=${editor}`)).status).toBe(404);
     const bad = await routes.request("/layers/parks/style.json?token=nope");
     expect(bad.status).toBe(401);
@@ -181,7 +181,7 @@ describe("/pub/layers/:slug/style.json", () => {
 
   it("carries a query token into the tile URL, but never a header token", async () => {
     const { routes } = app();
-    const token = (await tokens.issue({ sub: "u", role: "r", admin: true })).token;
+    const token = (await tokens.issue({ sub: "u", teams: ["t"], admin: true })).token;
     const viaQuery = await getStyle(routes, `/layers/secret/style.json?token=${token}`);
     expect(viaQuery.style?.sources["karta:secret"]).toMatchObject({
       tiles: [`${OGC}/collections/secret/tiles/WebMercatorQuad/{z}/{y}/{x}?token=${token}`],
@@ -269,7 +269,7 @@ describe("legend settings in karta:layers (D-161)", () => {
     visibility: "private",
     view: null,
     ownerId: "owner",
-    roles: new Map(),
+    teams: new Map(),
     layers: [mapLayer("id-parks", "s-label"), mapLayer("id-secret", null)],
   } as CachedMap;
   const byDefault = { ...open, id: "map-2", slug: "plain", layers: [mapLayer("id-parks", null)] };
@@ -302,7 +302,7 @@ describe("legend settings in karta:layers (D-161)", () => {
     return metadata?.["karta:layers"] ?? [];
   };
   const token = async (sub: string, admin: boolean) =>
-    (await tokens.issue({ sub, role: "r", admin })).token;
+    (await tokens.issue({ sub, teams: ["t"], admin })).token;
 
   it("gives a single layer's style one entry, with the legend of the style drawn", async () => {
     expect(await entries("/layers/parks/style.json?basemap=none")).toEqual([
@@ -484,7 +484,7 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
     visibility: "private",
     view: null,
     ownerId: null,
-    roles: new Map(),
+    teams: new Map(),
     layers: [
       { layerId: "id-secret", styleId: null, visible: true, opacity: 1 },
       { layerId: "id-parks", styleId: "s-label", visible: false, opacity: 0.5 },
@@ -497,7 +497,7 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
       mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
     },
   });
-  const admin = async () => (await tokens.issue({ sub: "u", role: "r", admin: true })).token;
+  const admin = async () => (await tokens.issue({ sub: "u", teams: ["t"], admin: true })).token;
 
   it("draws the layers in order over the default basemap, with visibility and opacity", async () => {
     const { routes, fetched } = app(withMaps(map()));
@@ -606,8 +606,9 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
 
   it("leaves out layers the token is not allowed to read", async () => {
     const { routes } = app(withMaps(map()));
-    const limited = (await tokens.issue({ sub: "u", role: "r", admin: true, layers: ["id-parks"] }))
-      .token;
+    const limited = (
+      await tokens.issue({ sub: "u", teams: ["t"], admin: true, layers: ["id-parks"] })
+    ).token;
     const { style } = await getStyle(routes, `/maps/city/style.json?token=${limited}`);
     expect(Object.keys(style?.sources ?? {})).toEqual(["base", "karta:parks"]);
   });
@@ -615,7 +616,7 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
   it("is private: 401 for a bad token, 404 for anonymous, non-admin and unknown maps", async () => {
     const { routes } = app(withMaps(map()));
     expect((await routes.request("/maps/city/style.json")).status).toBe(404);
-    const editor = (await tokens.issue({ sub: "u", role: "r", admin: false })).token;
+    const editor = (await tokens.issue({ sub: "u", teams: ["t"], admin: false })).token;
     expect((await routes.request(`/maps/city/style.json?token=${editor}`)).status).toBe(404);
     const unknown = await routes.request(`/maps/nope/style.json?token=${await admin()}`);
     expect(unknown.status).toBe(404);
@@ -644,7 +645,7 @@ describe("/pub/maps/:slug/style.json (D-068)", () => {
 });
 
 describe("styles for a caller under a row rule (D-113)", () => {
-  // Private and live; role r1 reads it by a rule, so its extent stays hidden.
+  // Private and live; team t1 reads it by a rule, so its extent stays hidden.
   const ruled = { ...layer("ruled", "private"), mode: "live" } as CachedLayer;
   const ownMap: CachedMap = {
     id: "map-r",
@@ -656,7 +657,7 @@ describe("styles for a caller under a row rule (D-113)", () => {
     visibility: "private",
     view: null,
     ownerId: "u1",
-    roles: new Map(),
+    teams: new Map(),
     layers: [{ layerId: ruled.id, styleId: null, visible: true, opacity: 1 }],
   };
   const setup = () =>
@@ -667,9 +668,9 @@ describe("styles for a caller under a row rule (D-113)", () => {
         defaultStyles: new Map([[ruled.id, DOT]]),
         mapsById: new Map([[ownMap.id, ownMap]]),
         mapsBySlug: new Map([[ownMap.slug, ownMap]]),
-        permissionsByRole: new Map([
+        permissionsByTeam: new Map([
           [
-            "r1",
+            "t1",
             new Map([
               [
                 ruled.id,
@@ -685,8 +686,8 @@ describe("styles for a caller under a row rule (D-113)", () => {
         ]),
       },
     });
-  const user = async () => (await tokens.issue({ sub: "u1", role: "r1", admin: false })).token;
-  const admin = async () => (await tokens.issue({ sub: "u", role: "r", admin: true })).token;
+  const user = async () => (await tokens.issue({ sub: "u1", teams: ["t1"], admin: false })).token;
+  const admin = async () => (await tokens.issue({ sub: "u", teams: ["t"], admin: true })).token;
 
   it("leaves the layer's bounds out of its preview style; an admin gets them", async () => {
     const { routes } = setup();

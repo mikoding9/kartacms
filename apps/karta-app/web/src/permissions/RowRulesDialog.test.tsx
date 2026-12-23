@@ -18,9 +18,9 @@ vi.mock("../auth/RequireSession.tsx", () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r-admin",
-    roleName: "Admin",
-    isAdmin: true,
+    role: "admin",
+    abilities: ["administer", "manage_layers", "edit_features"],
+    teams: [],
   }),
 }));
 vi.mock("../map/LayerMap.tsx", () => ({
@@ -37,7 +37,7 @@ const ROWS_PRESENT = {
   body: {
     error: "row_rules_present",
     message: "The layer has row rules.",
-    roles: [
+    teams: [
       { id: "r-viewer", name: "Viewer" },
       { id: "r-staff", name: "Staff" },
     ],
@@ -48,8 +48,8 @@ const WITH_RULES: LayerPermissions = {
   permissions: [
     {
       id: "p1",
-      roleId: "r-viewer",
-      roleName: "Viewer",
+      teamId: "r-viewer",
+      teamName: "Viewer",
       layerId: layer.id,
       layerSlug: layer.slug,
       layerTitle: layer.title,
@@ -96,7 +96,7 @@ const sent = (calls: StubRequest[], method: string, path: string) =>
   calls.filter((c) => c.method === method && c.path === path).map((c) => c.body);
 
 describe("Removing row rules (D-086)", () => {
-  it("asks on a 409 when switching to cached, then retries with the roles given whole read", async () => {
+  it("asks on a 409 when switching to cached, then retries with the teams given whole read", async () => {
     const { calls } = render("publishing", {
       [`PATCH ${PATH}`]: refusesWithoutDrop((body) => ({
         body: { layer: { ...layer, mode: body.mode as Layer["mode"], cacheMaxAgeSeconds: 3600 } },
@@ -110,7 +110,7 @@ describe("Removing row rules (D-086)", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "Switch to Cached and remove the row rules?",
     });
-    const list = within(within(dialog).getByRole("list", { name: "Roles with row rules" }));
+    const list = within(within(dialog).getByRole("list", { name: "Teams with row rules" }));
     expect(list.getByText("Viewer")).toBeInTheDocument();
     expect(list.getByText("Staff")).toBeInTheDocument();
     expect(dialog).toHaveTextContent(/loses access to the layer/);

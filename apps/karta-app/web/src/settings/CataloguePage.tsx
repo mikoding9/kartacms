@@ -9,6 +9,7 @@ import { LuExternalLink } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { CatalogueSettings, CatalogueSettingsUpdate } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../layers/shared.tsx";
 import { Alert, Button, PageHeader, Spinner, Switch, TextArea, TextField } from "../ui/index.tsx";
@@ -30,12 +31,12 @@ export function countsText(counts: CatalogueSettings["publicCounts"], enabled: b
 }
 
 export function CataloguePage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, isLoading, mutate } = useSWR<CatalogueSettings, ApiError>(
-    isAdmin ? KEY : null,
+    canAdminister ? KEY : null,
   );
 
-  if (!isAdmin) {
+  if (!canAdminister) {
     return (
       <div>
         <PageHeader title="Catalogue" />

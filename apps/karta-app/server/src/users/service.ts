@@ -3,19 +3,20 @@
  * an invite link; the user sets their own password on it. A reset link works
  * the same way. Only the hex SHA-256 of a link's token is stored.
  *
- * - The last active user with an admin role can never be disabled, demoted
+ * - The last active user who is an admin can never be disabled, demoted
  *   or deleted: the check runs after locking the active admins' rows, so two
  *   concurrent demotions cannot both pass.
  * - An admin cannot disable, delete or change the role of themselves.
  * - Every change notifies the catalog (entity `user`): personal keys carry
- *   their user's role and active flag (D-085).
+ *   their user's role, teams and active flag (D-085, D-166).
  * - With a mailer (D-120), a new link is also emailed, after the transaction
  *   commits. A failed send never fails the request or undoes the link: the
  *   admin gets the link and the delivery's outcome.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { can, type UserRole } from "../auth/roles.js";
+import { OUTER_USER_ID, teamsOfUser, type UserTeam } from "../auth/teams.js";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -23,6 +24,8 @@ import { ApiError } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { pgError } from "../registry/layers.js";
+import { replaceTeams, UUID } from "../teams/members.js";
+import { lockUser } from "./lock.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -33,9 +36,9 @@ export interface UserJson {
   id: string;
   name: string;
   email: string;
-  roleId: string;
-  roleName: string;
-  isAdmin: boolean;
+  role: UserRole;
+  /** By name. */
+  teams: UserTeam[];
   status: UserStatus;
   /** There is a credential account. */
   hasPassword: boolean;
@@ -64,13 +67,23 @@ export interface InvitationJson {
 export interface NewUser {
   name: string;
   email: string;
-  roleId: string;
+  role: UserRole;
+  teamIds?: readonly string[] | undefined;
 }
 
 export interface UserChanges {
   name?: string | undefined;
-  roleId?: string | undefined;
+  role?: UserRole | undefined;
+  /** Replaces the whole set. */
+  teamIds?: readonly string[] | undefined;
   status?: UserStatus | undefined;
+}
+
+/** What an update changed of someone's access, for the audit log (D-145). */
+export interface AccessChanges {
+  role?: { from: UserRole; to: UserRole };
+  teamsAdded?: UserTeam[];
+  teamsRemoved?: UserTeam[];
 }
 
 export interface UserService {
@@ -80,7 +93,11 @@ export interface UserService {
     input: NewUser,
     actorId: string,
   ): Promise<{ user: UserJson; link: LinkJson; delivery: Delivery }>;
-  update(id: string, changes: UserChanges, actorId: string): Promise<UserJson>;
+  update(
+    id: string,
+    changes: UserChanges,
+    actorId: string,
+  ): Promise<{ user: UserJson; changes: AccessChanges }>;
   /** A new invite or reset link; earlier unused links of the user stop working. */
   createLink(id: string, actorId: string): Promise<{ link: LinkJson; delivery: Delivery }>;
   /**
@@ -111,14 +128,10 @@ export interface UserServiceOptions {
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const RESET_TTL_MS = 24 * 60 * 60 * 1000;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 const notFound = (id: string) => new ApiError(404, "user_not_found", `No user with id ${id}.`);
 const invalidLink = () =>
   new ApiError(404, "invalid_link", "This link is unknown, used or expired.");
-const invalidRole = (id: string) => new ApiError(422, "role_not_found", `No role with id ${id}.`);
-const lastAdmin = () =>
-  new ApiError(409, "last_admin", "This would leave no active user with an admin role.");
+const lastAdmin = () => new ApiError(409, "last_admin", "This would leave no active admin.");
 const cannotChangeSelf = () =>
   new ApiError(
     409,
@@ -142,18 +155,17 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
         id: u.id,
         name: u.name,
         email: u.email,
-        roleId: u.roleId,
-        roleName: schema.roles.name,
-        isAdmin: schema.roles.isAdmin,
+        role: u.role,
+        teams: teamsOfUser,
         status: u.status,
         hasPassword: sql<boolean>`exists (
           select 1 from ${schema.accounts}
-          where ${schema.accounts.userId} = ${u.id}
+          where ${schema.accounts.userId} = ${OUTER_USER_ID}
             and ${schema.accounts.providerId} = 'credential'
         )`,
         invitePending: sql<boolean>`exists (
           select 1 from ${schema.invitations}
-          where ${schema.invitations.userId} = ${u.id}
+          where ${schema.invitations.userId} = ${OUTER_USER_ID}
             and ${schema.invitations.kind} = 'invite'
             and ${schema.invitations.usedAt} is null
             and ${schema.invitations.expiresAt} > now()
@@ -161,7 +173,6 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
         createdAt: u.createdAt,
       })
       .from(u)
-      .innerJoin(schema.roles, eq(schema.roles.id, u.roleId))
       .where(id === undefined ? undefined : eq(u.id, id))
       .orderBy(asc(u.name), asc(u.id));
     return rows;
@@ -173,40 +184,10 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     return user;
   }
 
-  /**
-   * Locks the active admins' rows, in id order, then the target's row; every
-   * change takes them in this order, so two changes cannot deadlock. A row
-   * changed by a concurrent transaction is rechecked once that one commits.
-   */
   async function lock(tx: Tx, id: string) {
-    if (!UUID.test(id)) throw notFound(id);
-    // An alias: Postgres wants `for update of` an unqualified name.
-    const u = alias(schema.users, "u");
-    const admins = await tx
-      .select({ id: u.id })
-      .from(u)
-      .innerJoin(schema.roles, eq(schema.roles.id, u.roleId))
-      .where(and(eq(schema.roles.isAdmin, true), eq(u.status, "active")))
-      .orderBy(asc(u.id))
-      .for("update", { of: u });
-    const [target] = await tx
-      .select({ id: u.id, roleId: u.roleId, status: u.status, isAdmin: schema.roles.isAdmin })
-      .from(u)
-      .innerJoin(schema.roles, eq(schema.roles.id, u.roleId))
-      .where(eq(u.id, id))
-      .for("update", { of: u });
-    if (!target) throw notFound(id);
-    return { target, otherAdmins: admins.filter((a) => a.id !== id).length };
-  }
-
-  async function roleOf(tx: Tx, roleId: string) {
-    if (!UUID.test(roleId)) throw invalidRole(roleId);
-    const [role] = await tx
-      .select({ id: schema.roles.id, isAdmin: schema.roles.isAdmin })
-      .from(schema.roles)
-      .where(eq(schema.roles.id, roleId));
-    if (!role) throw invalidRole(roleId);
-    return role;
+    const locked = UUID.test(id) ? await lockUser(tx, id) : undefined;
+    if (!locked) throw notFound(id);
+    return locked;
   }
 
   /** Inserts a link for the user, after deleting their earlier unused ones. */
@@ -288,7 +269,6 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       const email = input.email.trim().toLowerCase();
       try {
         const created = await db.transaction(async (tx) => {
-          await roleOf(tx, input.roleId);
           const [taken] = await tx
             .select({ id: schema.users.id })
             .from(schema.users)
@@ -297,9 +277,10 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
           // As bootstrap does: a direct insert, here with no credential account.
           const [row] = await tx
             .insert(schema.users)
-            .values({ name: input.name, email, roleId: input.roleId, status: "active" })
+            .values({ name: input.name, email, role: input.role, status: "active" })
             .returning({ id: schema.users.id });
           if (!row) throw new Error("Inserting the user returned no row.");
+          await replaceTeams(tx, row.id, input.teamIds ?? [], actorId);
           const link = await insertLink(tx, row.id, "invite", actorId);
           await notifyCatalog(tx, { entity: "user", id: row.id, action: "insert" });
           const user = await one(tx, row.id);
@@ -321,28 +302,43 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     update(id, changes, actorId) {
       return db.transaction(async (tx) => {
         const { target, otherAdmins } = await lock(tx, id);
-        const role = changes.roleId === undefined ? undefined : await roleOf(tx, changes.roleId);
-        const roleChanges = role !== undefined && role.id !== target.roleId;
+        const before = await one(tx, id);
+        const role = changes.role ?? target.role;
+        const roleChanges = role !== target.role;
         const disables = changes.status === "disabled" && target.status !== "disabled";
         if (id === actorId && (roleChanges || disables)) throw cannotChangeSelf();
-        const activeAdmin = target.status === "active" && target.isAdmin;
+        const activeAdmin = target.status === "active" && can(target, "administer");
         const activeAdminAfter =
-          (changes.status ?? target.status) === "active" && (role?.isAdmin ?? target.isAdmin);
+          (changes.status ?? target.status) === "active" && can({ role }, "administer");
         if (activeAdmin && !activeAdminAfter && otherAdmins === 0) throw lastAdmin();
 
         await tx
           .update(schema.users)
           .set({
             ...(changes.name !== undefined ? { name: changes.name } : {}),
-            ...(role !== undefined ? { roleId: role.id } : {}),
+            ...(roleChanges ? { role } : {}),
             ...(changes.status !== undefined ? { status: changes.status } : {}),
             updatedAt: new Date(),
           })
           .where(eq(schema.users.id, id));
+        const moved =
+          changes.teamIds === undefined
+            ? undefined
+            : await replaceTeams(tx, id, changes.teamIds, actorId);
         // Disabling ends the user's sessions at once (D-082).
         if (disables) await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
         await notifyCatalog(tx, { entity: "user", id, action: "update" });
-        return one(tx, id);
+        const user = await one(tx, id);
+        const teamsAdded = user.teams.filter((t) => moved?.added.includes(t.id));
+        const teamsRemoved = before.teams.filter((t) => moved?.removed.includes(t.id));
+        return {
+          user,
+          changes: {
+            ...(roleChanges ? { role: { from: target.role, to: role } } : {}),
+            ...(teamsAdded.length > 0 ? { teamsAdded } : {}),
+            ...(teamsRemoved.length > 0 ? { teamsRemoved } : {}),
+          },
+        };
       });
     },
 
@@ -388,7 +384,8 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       await db.transaction(async (tx) => {
         const { target, otherAdmins } = await lock(tx, id);
         if (id === actorId) throw cannotChangeSelf();
-        if (target.status === "active" && target.isAdmin && otherAdmins === 0) throw lastAdmin();
+        if (target.status === "active" && can(target, "administer") && otherAdmins === 0)
+          throw lastAdmin();
         // Sessions, accounts and links cascade; maps and keys keep a null user.
         await tx.delete(schema.users).where(eq(schema.users.id, id));
         await notifyCatalog(tx, { entity: "user", id, action: "delete" });

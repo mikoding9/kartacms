@@ -30,7 +30,8 @@ export const ApiKeySchema = named(
     id: Uuid,
     name: z.string(),
     kind: z.enum(["map", "personal"]).meta({
-      description: "map: reads one map and its layers; personal: acts as its user's role.",
+      description:
+        "map: reads one map and its layers; personal: reads what its user's teams allow.",
     }),
     map: z.strictObject({ id: Uuid, slug: z.string(), title: z.string() }).nullable(),
     user: z.strictObject({ id: Uuid, name: z.string(), email: z.string() }).nullable(),
@@ -83,7 +84,7 @@ export const apiKeyDocs: RouteDoc[] = [
     tag: "API keys",
     summary: "Make a personal API key",
     description:
-      "A personal key acts as its user, with that user's role. Exchange it for tile tokens with `POST /api/tile-tokens`.",
+      "A personal key acts as its user, with that user's role and teams. Exchange it for tile tokens with `POST /api/tile-tokens`.",
     auth: "user",
     body: CreateBody,
     bodyExamples: {

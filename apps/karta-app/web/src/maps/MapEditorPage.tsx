@@ -13,6 +13,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Basemap, KartaMap, Layer, Style, StyleLayer } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SelectField } from "../layers/shared.tsx";
 import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
@@ -98,7 +99,7 @@ export function MapEditorPage({ id }: { id: string }) {
       <MapEditor
         key={`${data.map.id}:${generation}`}
         initial={data.map}
-        isAdmin={user.isAdmin}
+        canAdminister={can(user, "administer")}
         readOnly={!canEditMap(data.map, user)}
         ownMap={mapOwnerId(data.map) === user.id}
         onSaved={(map) => mutate({ map }, { revalidate: false })}
@@ -114,7 +115,7 @@ export function MapEditorPage({ id }: { id: string }) {
 
 function MapEditor({
   initial,
-  isAdmin,
+  canAdminister,
   readOnly,
   ownMap,
   onSaved,
@@ -122,7 +123,7 @@ function MapEditor({
 }: {
   initial: KartaMap;
   /** Only admins share maps (D-085). */
-  isAdmin: boolean;
+  canAdminister: boolean;
   /** Someone else's map, or one locked to admins: the panel shows it, nothing can change. */
   readOnly: boolean;
   /** The caller owns it: read-only then means public or shared with a map key (D-113). */
@@ -336,7 +337,7 @@ function MapEditor({
           {readOnly ? (
             <p className="mt-2 text-sm text-neutral-600">
               {ownMap
-                ? "Your map is public, shared with a map key, or shared with roles by an admin, so only admins can change it."
+                ? "Your map is public, shared with a map key, or shared with teams by an admin, so only admins can change it."
                 : `${mapOwnerName(saved) ? `${mapOwnerName(saved)}'s map.` : "Someone else's map."} You can look, but not change it.`}
             </p>
           ) : (
@@ -355,7 +356,7 @@ function MapEditor({
                 <LuUndo2 className="size-4" aria-hidden />
                 Discard
               </Button>
-              {(isAdmin || ownMap) && (
+              {(canAdminister || ownMap) && (
                 <Button className="ml-auto" onClick={() => setSharing(true)}>
                   <LuShare2 className="size-4" aria-hidden />
                   Share
@@ -532,9 +533,9 @@ function MapEditor({
           </p>
         )}
       </ConfirmDialog>
-      {(isAdmin || ownMap) && (
+      {(canAdminister || ownMap) && (
         <ShareDialog
-          isAdmin={isAdmin}
+          canAdminister={canAdminister}
           open={sharing}
           onOpenChange={setSharing}
           map={saved}
@@ -546,7 +547,7 @@ function MapEditor({
               ...saved,
               visibility: map.visibility,
               activeKeyCount: map.activeKeyCount,
-              ...(map.roles ? { roles: map.roles } : {}),
+              ...(map.teams ? { teams: map.teams } : {}),
             };
             setSaved(next);
             onSaved(next);

@@ -15,6 +15,7 @@ import {
 } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { Font, Job } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import {
   Alert,
@@ -78,7 +79,7 @@ const FONT_FILTERS: TableFilter<Font>[] = [
 const fontLabel = (font: Font) => font.name ?? font.filename ?? "Unnamed font";
 
 export function FontsPage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, mutate } = usePolledSWR<{ fonts: Font[] }>(LIST, fontsRefreshInterval);
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -187,7 +188,7 @@ export function FontsPage() {
       enableHiding: false,
       meta: { className: "text-right align-top" },
       cell: ({ row: { original: font } }) =>
-        isAdmin &&
+        canAdminister &&
         !font.builtIn &&
         font.id && (
           <Tooltip label="Delete">
@@ -212,7 +213,7 @@ export function FontsPage() {
         title="Fonts"
         description="Fonts for labels. The bundled fonts are always there; uploaded fonts are built into glyphs first. A vector basemap keeps its own fonts."
         actions={
-          isAdmin ? (
+          canAdminister ? (
             <>
               <input
                 ref={input}

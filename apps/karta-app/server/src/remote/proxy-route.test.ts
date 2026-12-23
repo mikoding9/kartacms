@@ -210,7 +210,7 @@ const publicMap: CachedMap = {
   visibility: "public",
   view: null,
   ownerId: null,
-  roles: new Map(),
+  teams: new Map(),
   layers: [{ layerId: "id-private", styleId: null, visible: true, opacity: 1 }],
 };
 
@@ -434,7 +434,7 @@ describe("GET /pub/layers/:slug/tiles/:z/:x/:y", () => {
     expect(viaMap.status).toBe(200);
     expect(viaMap.headers.get("cache-control")).toBe("public, max-age=3600");
 
-    const { token } = await tokens.issue({ sub: "admin", role: "r", admin: true });
+    const { token } = await tokens.issue({ sub: "admin", teams: [], admin: true });
     const withToken = await routes.request("/layers/private/tiles/0/0/0", {
       headers: { Authorization: `Bearer ${token}` },
     });

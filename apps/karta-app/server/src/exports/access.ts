@@ -1,12 +1,14 @@
 /**
- * Who may export a layer (D-099), from the layer and the role's permissions.
- * Exporting is reading in bulk: an admin exports every exportable layer, any
- * signed-in user a public one, and otherwise the role needs both read and
- * export on the layer. The read permission's row rule applies to the export
- * in every mode; a rule that no longer fits the layer denies (D-086).
+ * Who may export a layer (D-099, D-166), from the layer and the teams'
+ * permissions. Exporting is reading in bulk: an admin exports every exportable
+ * layer, any signed-in user a public one, and otherwise a team of theirs needs
+ * both read and export on the layer. The export holds the union of what those
+ * teams read; a team that reads more but may not export adds nothing.
  */
 import type { RowRule } from "@karta/job-types/row-rule";
 import type { CachedLayer, CatalogSnapshot } from "../catalog/cache.js";
+import { canonicalJson } from "../permissions/canonical.js";
+import { teamsAccess } from "../tiles/access.js";
 
 /** What the check reads of the layer. */
 export type ExportLayer = Pick<
@@ -19,12 +21,13 @@ export type ExportLayer = Pick<
   | "sourceTable"
   | "geometryColumn"
   | "srid"
+  | "mode"
 > & { currentBuildId?: string | null | undefined };
 
 /** What the check reads of the caller. */
 export interface ExportUser {
-  roleId: string;
   isAdmin: boolean;
+  teams: readonly { id: string }[];
 }
 
 export type ExportAccess =
@@ -62,33 +65,34 @@ export function isRasterExport(
 export function canExport(
   user: ExportUser,
   layer: ExportLayer,
-  snapshot: Pick<CatalogSnapshot, "permissionsByRole">,
+  snapshot: Pick<CatalogSnapshot, "permissionsByTeam">,
 ): ExportAccess {
   if (!isExportable(layer)) return { ok: false, reason: "not_exportable" };
   if (user.isAdmin || layer.visibility === "public") return { ok: true, rule: null };
-  const permission = snapshot.permissionsByRole.get(user.roleId)?.get(layer.id);
-  if (!permission?.export || permission.rowFilter === "invalid") {
-    return { ok: false, reason: "not_allowed" };
-  }
-  return { ok: true, rule: permission.rowFilter };
+  const access = teamsAccess(
+    user.teams.map((t) => t.id),
+    layer,
+    snapshot,
+    "export",
+  );
+  return access.read ? { ok: true, rule: access.rowFilter } : { ok: false, reason: "not_allowed" };
 }
 
-/** JSON with object keys sorted, so two equal rules give the same text. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const entries = Object.keys(value)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`);
-    return `{${entries.join(",")}}`;
-  }
-  return JSON.stringify(value ?? null);
+/** The rules an access rule joins with OR, however deep: itself when it joins none. */
+function members(rule: RowRule): RowRule[] {
+  return "any" in rule ? (rule.any as RowRule[]).flatMap(members) : [rule];
 }
 
 /**
- * Whether two access rules are the same (D-113): a download needs the rule
- * the export was made under. Null and undefined both mean no rule.
+ * Whether an export made under `stored` holds only rows that `current` lets
+ * its owner read (D-113, D-166): the current rule is none, the whole layer, or
+ * it joins every rule the stored one did. So a team that adds access never
+ * blocks an earlier export, and losing any part of it does. Rules are compared
+ * as they are written, not by meaning: in doubt it answers no.
  */
-export function sameAccessRule(a: unknown, b: unknown): boolean {
-  return canonical(a ?? null) === canonical(b ?? null);
+export function stillCovers(stored: RowRule | null, current: RowRule | null): boolean {
+  if (current === null) return true;
+  if (stored === null) return false;
+  const now = new Set(members(current).map(canonicalJson));
+  return members(stored).every((rule) => now.has(canonicalJson(rule)));
 }

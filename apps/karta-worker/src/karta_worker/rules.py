@@ -37,6 +37,7 @@ from psycopg import sql
 
 __all__ = [
     "LIMITS",
+    "MAX_UNION",
     "RuleError",
     "RuleLayer",
     "attribute_kind",
@@ -44,6 +45,7 @@ __all__ = [
     "compile_rules",
     "operators_for",
     "rule_problems",
+    "union_problems",
     "validate_rule",
 ]
 
@@ -56,6 +58,8 @@ LIMITS = {
     "string_length": 1000,
     "contains_length": 200,
 }
+# Most rules a union can join: one per team, as MAX_TEAMS_PER_USER (D-165).
+MAX_UNION = 20
 
 
 class RuleError(ValueError):
@@ -350,9 +354,28 @@ def rule_problems(value: Any, attributes: Iterable[Mapping[str, Any]]) -> list[t
     return errors
 
 
-def validate_rule(value: Any, attributes: Iterable[Mapping[str, Any]]) -> None:
-    """Raise :class:`RuleError` with the first few problems, in plain words."""
+def union_problems(value: Any, attributes: Sequence[Mapping[str, Any]]) -> list[tuple[str, str]]:
+    """As :func:`rule_problems`, but ``value`` may also be a union of teams' rules (D-166).
+
+    A person in several teams reads ``{"any": [rule, …]}``, one rule per team.
+    The limits are on each team's rule, so the union as a whole may exceed them.
+    """
     problems = rule_problems(value, attributes)
+    if not problems or not isinstance(value, dict) or set(value) != {"any"}:
+        return problems
+    rules = value["any"]
+    if not isinstance(rules, list) or not 2 <= len(rules) <= MAX_UNION:
+        return problems
+    for i, rule in enumerate(rules):
+        own = rule_problems(rule, attributes)
+        if own:
+            return [(f"any[{i}].{p}" if p else f"any[{i}]", m) for p, m in own]
+    return []
+
+
+def validate_rule(value: Any, attributes: Sequence[Mapping[str, Any]]) -> None:
+    """Raise :class:`RuleError` with the first few problems, in plain words."""
+    problems = union_problems(value, attributes)
     if problems:
         shown = "; ".join(f"{p} {m}" if p else m for p, m in problems[:3])
         more = f" (and {len(problems) - 3} more)" if len(problems) > 3 else ""
@@ -431,6 +454,7 @@ def compile_rule(
 
     ``attributes`` is the layer's registered attributes (``name``, ``type``), or
     a :class:`RuleLayer`. ``intersects`` needs the geometry column and its SRID.
+    ``rule`` may be a union of several teams' rules (:func:`union_problems`).
     Raises :class:`RuleError` for a rule that does not fit.
     """
     if isinstance(attributes, RuleLayer):

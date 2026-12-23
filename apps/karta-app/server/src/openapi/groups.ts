@@ -19,10 +19,10 @@ import { layerDocs } from "../routes/layers.js";
 import { mapDocs } from "../routes/maps.js";
 import { pubDocs } from "../routes/pub.js";
 import { remoteDocs } from "../routes/remote.js";
-import { roleDocs } from "../routes/roles.js";
 import { settingsDocs } from "../routes/settings.js";
 import { statsDocs } from "../routes/stats.js";
 import { styleDocs } from "../routes/styles.js";
+import { teamDocs } from "../routes/teams.js";
 import { thumbnailDocs } from "../routes/thumbnails.js";
 import { tileTokenDocs } from "../routes/tile-tokens.js";
 import { uploadDocs } from "../routes/uploads.js";
@@ -84,7 +84,7 @@ export const API_GROUP: DocGroup = {
   prefix: "/api",
   title: `${APP_NAME} admin API`,
   description: [
-    "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, roles, API keys and exports.",
+    "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.",
     "",
     "- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.",
     "- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.",
@@ -141,7 +141,10 @@ export const API_GROUP: DocGroup = {
       description: "Short-lived tokens for /ogc and /pub, from a session or an API key.",
     },
     { name: "Users", description: "Users, invitations and password resets. Admins only." },
-    { name: "Roles", description: "Roles, which layer permissions and row rules are given to." },
+    {
+      name: "Teams",
+      description: "Teams, which layer permissions, row rules and map shares are given to.",
+    },
     {
       name: "Settings",
       description: "Instance settings, such as the public catalogue. Admins only.",
@@ -168,7 +171,7 @@ export const API_GROUP: DocGroup = {
       ...exportDocs,
       ...apiKeyDocs,
       ...tileTokenDocs,
-      ...roleDocs,
+      ...teamDocs,
       ...settingsDocs,
       ...auditDocs,
       ...thumbnailDocs,

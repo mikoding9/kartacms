@@ -75,7 +75,7 @@ export function statsRoutes(deps: StatsDeps): Hono<AuthEnv> {
       : {
           id: user.id,
           isAdmin: false,
-          roleId: user.roleId,
+          teamIds: user.teams.map((t) => t.id),
           unreadable: (ids: readonly string[]) => deps.unreadable(user, ids),
         };
     const [layerIds, maps] = await Promise.all([readableLayerIds(user), deps.maps.list(actor)]);

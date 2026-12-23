@@ -16,20 +16,20 @@ import {
 } from "./shared.tsx";
 import { UploadDetailPage, UploadsPage } from "./UploadsPage.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
 });
 afterEach(() => {
   clearToastsForTests();
@@ -430,7 +430,7 @@ describe("JobDetailPage", () => {
   });
 
   it("offers no actions to non-admins", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     stubFetch({
       "GET /api/jobs/job1": { body: { job: makeJob({ status: "failed", uploadId: null }) } },
     });
@@ -698,7 +698,7 @@ describe("Deleting an upload from its page (D-156)", () => {
   });
 
   it("offers no delete to non-admins", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     stubFetch({ "GET /api/uploads/up1": { body: detail() } });
     renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
     await screen.findByRole("heading", { name: "roads.gpkg" });

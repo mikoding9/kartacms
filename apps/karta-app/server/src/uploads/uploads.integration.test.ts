@@ -7,9 +7,10 @@ import { createLayerRegistry, type LayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
 import { jobRoutes } from "../routes/jobs.js";
 import { uploadRoutes } from "../routes/uploads.js";
-import { asUser, testUser } from "../testing/as-user.js";
+import { asUser } from "../testing/as-user.js";
 import { type FakeQueue, type FakeStorage, fakeQueue, fakeStorage } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createUploadService, type UploadService } from "./service.js";
 
@@ -315,17 +316,8 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
   });
 
   it("answers the upload and job API as the reference describes (D-109)", async () => {
-    const { rows } = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id)
-       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
-       returning id, role_id`,
-    );
-    const api = asUser(
-      testUser({ id: rows[0].id, roleId: rows[0].role_id }),
-      uploadRoutes(uploads),
-      jobRoutes(jobs),
-    );
+    const ada = await addPerson(testDb, "Ada", "admin");
+    const api = asUser(ada, uploadRoutes(uploads), jobRoutes(jobs));
     expectDocumented("getUploadSettings", 200, (await api("/uploads/settings")).body);
 
     const single = await api("/uploads", "POST", {

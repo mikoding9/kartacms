@@ -41,6 +41,7 @@ export function FeaturePanel({
   fields,
   featureId,
   canEdit,
+  readOnly,
   onEdit,
   onZoom,
   onClose,
@@ -53,6 +54,8 @@ export function FeaturePanel({
   fields: readonly FieldView[];
   featureId: string | null;
   canEdit: boolean;
+  /** Why it can't be edited, in a line; null when it can. */
+  readOnly: string | null;
   onEdit: () => void;
   onZoom: (() => void) | null;
   onClose: () => void;
@@ -96,6 +99,7 @@ export function FeaturePanel({
             {size && <span className="text-neutral-500">· {size}</span>}
             {feature.loading && <Spinner className="size-3" label="Loading geometry" />}
           </p>
+          {readOnly && <p className="text-xs text-neutral-500">{readOnly}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           {onZoom && (

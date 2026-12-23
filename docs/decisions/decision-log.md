@@ -145,6 +145,8 @@ Reason: it hides keys, removes cross-origin problems and puts remote layers unde
 <a id="d-032"></a>
 **D-032. Version 1 includes a public viewer page for shared maps. Maps is the home screen of the admin panel. One role per user.**
 
+*Partly superseded by [D-165](#d-165): the one role per user is one of four fixed roles, and what they work with comes from teams.*
+
 ## Scope
 
 <a id="d-033"></a>
@@ -624,6 +626,8 @@ Reason: invite links need no mail server, and nobody but the user ever knows the
 
 Reason: one permission per role and layer keeps the rules easy to read and to compile.
 
+*Partly superseded by [D-165](#d-165) and [D-166](#d-166): permissions hang off teams, a user can be in several, and roles are fixed.*
+
 <a id="d-084"></a>
 **D-084. Row rules are a small JSON language, compiled into the tile SQL. Refines [D-043](#d-043) and rule 3.**
 - A rule tests the layer's registered attributes: `=`, `≠`, `<`, `≤`, `>`, `≥`, in, not in, is null, is not null, and contains (text, case-insensitive). It can also test whether the geometry intersects a polygon given in WGS84 GeoJSON. Conditions combine with all, any and not.
@@ -790,6 +794,8 @@ Reason: SQL in a job payload would be a door for injection; one rule language ke
 - There are no anonymous exports in version 1. Public maps, map keys and personal API keys do not grant export.
 
 Reason: exporting is reading in bulk, so it follows the reader's rights, and it is granted separately because a copy leaves kartaCMS.
+
+*Partly superseded by [D-166](#d-166): `export` follows the rules of the teams that grant it.*
 
 <a id="d-100"></a>
 **D-100. Export files: storage, download, expiry and limits. Extends [D-015](#d-015) and [D-081](#d-081).**
@@ -1063,6 +1069,8 @@ Reason: a catalogue nobody can find through a search engine does half its job, a
 
 Reason: correcting data where people look at it is the most asked-for feature after publishing. Tables Karta owns can be written without touching rule 1, and the existing row rules give organisations per-area editing for free.
 
+*Partly superseded by [D-166](#d-166): `write` follows the rules of the teams that grant it, not the reader's rule.*
+
 <a id="d-126"></a>
 **D-126. A saved edit bumps the layer revision. Amends rule 4 and [D-051](#d-051); reuses [D-118](#d-118).**
 - **Four things bump `layers.revision`**, in the same transaction as the change: a re-ingest, a change to layer configuration that alters tile contents, the refresh action, and a saved feature edit. The catalog NOTIFY goes in the same transaction.
@@ -1134,6 +1142,7 @@ Reason: an owner's later column must be reachable without deleting and registeri
 
 ## Decisions from the Milestone 22b plan
 
+<a id="d-133"></a>
 **D-133. A map can be shared with roles; an admin's share grants the map's layers, an owner's never widens access. Refines [D-071](#d-071), [D-085](#d-085) and [D-113](#d-113).**
 - **What it is:** a row per map and role in `karta.map_roles`, with `grants`: true when an admin made it. Admin roles can't be chosen, because admins read every map. Members of a role see the maps shared with it in their maps list and open them read-only, in the panel and in the viewer at `/m/<slug>` with their session.
 - **Through the map (`?map=`, D-071), for a role it is shared with:** a layer the role has a permission on reads as that permission, so row rules still apply (the reader is a signed-in role, not anonymous). A layer the role has no permission on reads whole when an admin made the share, and not at all when the owner did. A rule that doesn't fit, or a rule on a layer that isn't live, still denies (D-086).
@@ -1143,6 +1152,10 @@ Reason: an owner's later column must be reachable without deleting and registeri
 - **The tile path** reads the shares from the cached map (role id → grants), loaded with the catalog and invalidated by the map's NOTIFY: no database round trip (D-044).
 
 Reason: organisations share maps with teams, not only with everyone or by key. Grants follow who made the share, so a non-admin's sharing never reaches data their colleagues couldn't already read.
+
+*Partly superseded by [D-168](#d-168): an admin's share grants the layers it was confirmed for, not every layer the team has no permission on.*
+
+*Partly superseded by [D-165](#d-165): maps are shared with teams. The rules are otherwise unchanged.*
 
 ## Decisions from the Milestone 22c plan
 
@@ -1180,6 +1193,8 @@ Reason: both are expected of a web map viewer and need no server: the browser al
 - **Groups to roles, optional, re-read at every sign-in:** `KARTA_OIDC_ROLE_CLAIM` names the claim (a dotted path, such as `groups` or `realm_access.roles`), and `KARTA_OIDC_ROLE_MAP` is a JSON object from group to Karta role name, first match winning. With it set, the provider owns the role of everyone who signs in with it: a user with no mapped group gets the default role, or is refused without one. A mapping may name an admin role, because the operator wrote it. The last active admin is never demoted by a sign-in; the change is logged instead. Roles set by hand stay for users who sign in with a password.
 
 Reason: organisations want their existing accounts, and removing someone from the directory should end their access. One provider from the environment covers that without a settings UI holding secrets. The defaults change nothing until the operator opts in, and keeping passwords means the IdP is never a single point of failure for the operator.
+
+*Partly superseded by [D-167](#d-167): the role map names the four fixed roles, and a second map gives teams.*
 
 ## Decisions before the 0.2.0 release
 
@@ -1510,3 +1525,40 @@ Reason: the table, its count and its export must agree on which rows they mean, 
 - **The page says which columns can be sorted,** and why the others cannot, so the header can too. That tells a caller under a row rule whether the table is over the limit, and nothing more precise ([D-113](#d-113)).
 
 Reason: people expect to click a header. Reading a whole table to find its first 50 rows took about 10 ms at 100,000 rows and 100 ms at a million narrow ones in memory; wide rows on a cold disk are far slower, so the limit is below that.
+
+## Decisions from the Milestone 28 plan
+
+<a id="d-165"></a>
+**D-165. Four fixed roles say what a person may do; teams, made by admins, say with which layers and maps. Partly supersedes [D-032](#d-032), [D-083](#d-083) and [D-133](#d-133).**
+- **Roles, in code:** Admin, Publisher, Editor, Viewer; one per person. A role is a set of abilities, and every check asks for an ability, never for a role's name, so custom roles stay possible. Viewers read and export what their teams allow, and keep their own private maps and personal keys. Editors also edit features. Publishers also upload and manage layers (Milestone 28b). Admins do everything, everywhere, and need no team.
+- **Teams:** a name and a description, any number of them, and a person can be in none or in up to 20. Permissions on layers and map shares belong to teams. Only admins create teams and change their members; there are no team leads.
+- **Both are needed:** a Viewer in a team with `write` doesn't edit, and an Editor in no team edits nothing.
+- **Deleting a team** is allowed while it has members, and takes its permissions and shares with it, never a layer or a map.
+- **Carried over from 0.3.0:** users of an admin role become Admins. Every other role becomes a team with the same id, permissions, shares and users; those users become Editors if the role had `write` on any layer, else Viewers. A new install has no teams.
+
+Reason: "role" was doing two jobs. A growing organisation needs new groups of people far more often than new kinds of rights, and fixed roles can be explained in a sentence each.
+
+<a id="d-166"></a>
+**D-166. A person in several teams has the union of what the teams allow. Extends [D-086](#d-086); partly supersedes [D-083](#d-083), [D-099](#d-099) and [D-125](#d-125).**
+- **Joining a team never takes access away.** Each team is judged alone, exactly as one role was, then the results are joined: whole-layer read wins over a row rule, and two row rules join with OR. A rule that no longer fits, or on a layer that isn't live, gives nothing from that team only.
+- **`export` and `write` follow the teams that grant them.** Someone may read rows they can't edit or export. Editing such a row is 403 `row_not_editable`, and the items a person reads say whether they can edit each one.
+- **In a fixed order:** the union's rules are de-duplicated and sorted, so the order of teams never matters, and an export made earlier can still be downloaded while the union holds every rule it was made with, or reads the whole layer ([D-113](#d-113)). The 50-condition limit is per team's rule.
+- **On the tile path** the token carries the user's team ids, and a personal key gets them from the catalog cache: still no extra query ([D-044](#d-044)). A token keeps its teams until it expires, about 5 minutes; on `/api` a change applies at once.
+
+Reason: people belong to several groups, and any other way of joining them would make adding someone to a team a risk.
+
+<a id="d-167"></a>
+**D-167. Single sign-on can set the role and the teams. Partly supersedes [D-137](#d-137).**
+- **`KARTA_OIDC_ROLE_MAP`** maps groups to `admin`, `publisher`, `editor` or `viewer`, regardless of case, the first match winning. An unknown role, there or in `KARTA_OIDC_DEFAULT_ROLE`, stops the start with a message, instead of refusing people at sign-in. The default role can't be Admin.
+- **`KARTA_OIDC_TEAM_MAP`** maps groups to team names, every match counting, re-read at each sign-in. It adds and removes people only in the teams the map names; other memberships stay as set by hand. A team that doesn't exist is logged and skipped.
+
+Reason: the directory already knows who works together. Limiting it to the teams it names lets both ways of adding people live side by side.
+
+<a id="d-168"></a>
+**D-168. An admin's share of a map records which layers it grants to the team. Partly supersedes [D-133](#d-133).**
+- `map_teams.granted_layer_ids` holds the layers the team had no permission on when an admin shared the map, or when an admin later added them to it. Through the map, the team reads those layers whole; any other layer reads as the team's own permission, and not at all without one.
+- **Losing a permission never widens access.** When a team is given a permission on a layer, the layer leaves its shares' grants, so when that permission goes later, by a switch to cached, a refresh, a replace or an admin, the team loses the layer on the map as well, until an admin shares it again.
+- With a team's read permission go its `export` and `write` on that layer, whoever removes it, so they can't come back with a later read.
+- Existing shares keep what they give today: the migration records the layers each team has no permission on.
+
+Reason: before this, removing a team's row rule let it read the whole layer through a shared map, the opposite of failing closed ([D-055](#d-055)).

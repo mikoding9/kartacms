@@ -4,6 +4,7 @@ import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Job, Layer, UploadDetail } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { Card } from "../layers/shared.tsx";
 import {
@@ -34,7 +35,7 @@ const toMessage = (error: unknown) =>
 
 /** Jobs › one job: status, times, the full error, results, retry and cancel. */
 export function JobDetailPage({ id }: { id: string }) {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const { data, error, isLoading } = usePolledSWR<{ job: Job }>(
     `/api/jobs/${encodeURIComponent(id)}`,
     jobRefreshInterval,
@@ -67,7 +68,7 @@ export function JobDetailPage({ id }: { id: string }) {
       <Alert title="The job could not be loaded">{error?.message ?? "No data received."}</Alert>
     );
   }
-  return <JobDetail job={data.job} isAdmin={isAdmin} />;
+  return <JobDetail job={data.job} canAdminister={canAdminister} />;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -79,7 +80,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
+function JobDetail({ job, canAdminister }: { job: Job; canAdminister: boolean }) {
   const { mutate } = useSWRConfig();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState<"retry" | "cancel" | null>(null);
@@ -114,7 +115,7 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
         badges={<JobStatusBadge status={job.status} />}
         description={<span className="font-mono text-xs text-neutral-500">{job.id}</span>}
         actions={
-          isAdmin && (canRetry || canCancel) ? (
+          canAdminister && (canRetry || canCancel) ? (
             <>
               {canRetry && (
                 <Button variant="primary" busy={busy === "retry"} onClick={() => act("retry")}>
@@ -138,7 +139,7 @@ function JobDetail({ job, isAdmin }: { job: Job; isAdmin: boolean }) {
           ) : undefined
         }
       />
-      {!isAdmin && (canRetry || canCancel) && (
+      {!canAdminister && (canRetry || canCancel) && (
         <div className="mb-4">
           <Alert tone="info">Only administrators can retry or cancel jobs.</Alert>
         </div>

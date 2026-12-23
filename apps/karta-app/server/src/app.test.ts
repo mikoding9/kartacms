@@ -18,9 +18,9 @@ const ADMIN: CurrentUser = {
   id: "u1",
   email: "a@example.test",
   name: "A",
-  roleId: "r1",
-  roleName: "Admin",
+  role: "admin",
   isAdmin: true,
+  teams: [],
 };
 
 /** App with a fake session: `x-test-user: admin|editor`, or none. */
@@ -99,7 +99,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<Api
       resolveUser: async (h) => {
         const who = h.get("x-test-user");
         if (who === "admin") return ADMIN;
-        if (who === "editor") return { ...ADMIN, roleName: "Viewer", isAdmin: false };
+        if (who === "editor") return { ...ADMIN, role: "viewer", isAdmin: false };
         return null;
       },
       publicAppUrl: "http://localhost:5173",
@@ -111,7 +111,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<Api
       basemaps: unusedService(),
       apiKeys: unusedService(),
       users: unusedService(),
-      roles: unusedService(),
+      teams: unusedService(),
       ...api,
     },
   });

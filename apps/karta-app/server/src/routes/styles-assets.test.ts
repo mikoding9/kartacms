@@ -15,9 +15,9 @@ const ADMIN: CurrentUser = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "a@example.test",
   name: "A",
-  roleId: "r1",
-  roleName: "Admin",
+  role: "admin",
   isAdmin: true,
+  teams: [],
 };
 
 const calls: { name: string; args: unknown[] }[] = [];
@@ -55,7 +55,7 @@ function make() {
       resolveUser: async (h) => {
         const who = h.get("x-test-user");
         if (who === "admin") return ADMIN;
-        if (who === "editor") return { ...ADMIN, roleName: "Viewer", isAdmin: false };
+        if (who === "editor") return { ...ADMIN, role: "viewer", isAdmin: false };
         return null;
       },
       publicAppUrl: "http://localhost:5173",
@@ -83,7 +83,7 @@ function make() {
       basemaps: unusedService(),
       apiKeys: unusedService(),
       users: unusedService(),
-      roles: unusedService(),
+      teams: unusedService(),
     }),
   );
   return app;

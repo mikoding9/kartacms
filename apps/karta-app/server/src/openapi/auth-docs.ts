@@ -108,7 +108,7 @@ export const authDocs: RouteDoc[] = [
     operationId: "getSession",
     tag: "Authentication",
     summary: "The current session",
-    description: `The session and its user, or \`null\` when signed out. For ${APP_NAME}'s view of the user (role, admin), use \`GET /api/me\`.`,
+    description: `The session and its user, or \`null\` when signed out. For ${APP_NAME}'s view of the user (role, abilities, teams), use \`GET /api/me\`.`,
     auth: "public",
     responses: {
       200: {

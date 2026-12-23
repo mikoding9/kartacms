@@ -72,7 +72,13 @@ function Warnings({ warnings }: { warnings: string[] }) {
   );
 }
 
-export function RemoteSourceSection({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+export function RemoteSourceSection({
+  layer,
+  canAdminister,
+}: {
+  layer: Layer;
+  canAdminister: boolean;
+}) {
   const remote = layer.remote;
   const options = remote?.options ?? {};
   const [editing, setEditing] = useState(false);
@@ -84,7 +90,7 @@ export function RemoteSourceSection({ layer, isAdmin }: { layer: Layer; isAdmin:
     <Card
       title="Source"
       actions={
-        isAdmin && remote?.url !== undefined ? (
+        canAdminister && remote?.url !== undefined ? (
           <Button onClick={() => setEditing(true)}>
             <LuPencil className="size-4" aria-hidden />
             Edit
@@ -100,7 +106,7 @@ export function RemoteSourceSection({ layer, isAdmin }: { layer: Layer; isAdmin:
             <span className="font-mono text-xs">{remote.url}</span>
           </Row>
         )}
-        {isAdmin && remote?.urlTemplate && (
+        {canAdminister && remote?.urlTemplate && (
           <Row label="Template">
             <span className="font-mono text-xs">{remote.urlTemplate}</span>
           </Row>

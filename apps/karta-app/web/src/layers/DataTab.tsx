@@ -17,9 +17,9 @@
  * in the table, without moving the camera. The selected feature shows under the
  * map (FeaturePanel).
  *
- * Editing (D-125, D-129), when `layer.canEdit`: Edit in the panel (or E) and
- * "Add feature" open the feature form under the map and put the map in edit
- * mode (EditableMap, terra-draw loaded only then). The item being edited is the
+ * Editing (D-125, D-129), when `layer.canEdit`: Edit in the panel (or E), on a
+ * row that is `editable` (D-166), and "Add feature" open the feature form under
+ * the map and put the map in edit mode (EditableMap, terra-draw loaded only then). The item being edited is the
  * one fetched when editing began, so a refetch cannot swap it under the form.
  * After a save the rows, the layer and the map's tiles are loaded again, and a
  * note says when the tiles show the change for the mode.
@@ -40,7 +40,18 @@ import useSWR, { useSWRConfig } from "swr";
 import useSWRInfinite from "swr/infinite";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { Geometry, Item, ItemCount, ItemPage, Layer, LayerMode } from "../api/types.ts";
+import type {
+  CurrentUser,
+  EditBlock,
+  Geometry,
+  Item,
+  ItemCount,
+  ItemPage,
+  Layer,
+  LayerMode,
+} from "../api/types.ts";
+import { can } from "../auth/can.ts";
+import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { ExportButton } from "../exports/ExportButton.tsx";
 import { layerExportable } from "../exports/formats.ts";
 import { fieldViews } from "../fields/layerFields.ts";
@@ -102,6 +113,30 @@ const toMessage = (error: unknown) =>
 export const itemUrl = (layerId: string, id: string | number) =>
   `/api/layers/${encodeURIComponent(layerId)}/items/${encodeURIComponent(String(id))}`;
 
+/**
+ * Why the selected feature can't be edited (D-125, D-166), or null: it can, or it
+ * is not known yet. Being unable to edit any row comes before the row itself.
+ */
+export function readOnlyReason(
+  layer: Pick<Layer, "canEdit" | "editBlock">,
+  user: Pick<CurrentUser, "abilities">,
+  editable: boolean | undefined,
+): string | null {
+  if (layer.editBlock) return EDIT_BLOCK_REASON[layer.editBlock];
+  if (layer.canEdit !== true) {
+    return can(user, "edit_features")
+      ? "Read-only: none of your teams may edit this layer."
+      : "Read-only: editing needs the Editor role or above.";
+  }
+  return editable === false ? "Read-only: your teams may read this row, but not edit it." : null;
+}
+
+const EDIT_BLOCK_REASON: Record<EditBlock, string> = {
+  not_upload: "Read-only: only layers loaded from an upload can be edited.",
+  no_feature_id: "Read-only: the layer's rows have no id.",
+  replace_active: "Read-only while the layer's data is being replaced.",
+};
+
 /** What the panel says after a save: when the map shows it depends on the mode (D-126). */
 export function savedMessage(action: SavedAction, mode: LayerMode): string {
   const done = action === "delete" ? "Deleted." : "Saved.";
@@ -127,7 +162,7 @@ type Editing =
 
 const keyOf = (id: string | number) => `id:${id}`;
 
-export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
+export function DataTab({ layer, canAdminister }: { layer: Layer; canAdminister: boolean }) {
   const [draft, setDraft] = useState<Filters>(NO_FILTERS);
   const [applied, setApplied] = useState<Filters>(NO_FILTERS);
   const [sort, setSort] = useState<Sort | null>(null);
@@ -139,6 +174,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   const [drawn, setDrawn] = useState<{ key: string; geometry: Geometry | null } | null>(null);
   const [tilesVersion, setTilesVersion] = useState(0);
   const versionRef = useRef(0);
+  const user = useCurrentUser();
   const { mutate } = useSWRConfig();
 
   const [split, setSplit] = useSplit();
@@ -266,8 +302,10 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   // Editing (D-125): only for editors, and only on a layer with a geometry to draw.
   const canEdit = layer.canEdit === true;
   const family = geometryFamily(layer.geometryType);
+  // The item is newer than the row; neither is known yet for a feature just clicked on the map.
+  const rowEditable = selectedFeature?.editable ?? selectedRow?.editable;
   const startEdit = () => {
-    if (!canEdit || editing || selected?.id == null) return;
+    if (!canEdit || rowEditable !== true || editing || selected?.id == null) return;
     versionRef.current += 1;
     setEditing({ kind: "item", id: selected.id, item: null, version: versionRef.current });
   };
@@ -383,7 +421,8 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
         attributes={columns}
         fields={fields}
         featureId={featureId}
-        canEdit={canEdit}
+        canEdit={canEdit && rowEditable === true}
+        readOnly={readOnlyReason(layer, user, rowEditable)}
         onEdit={startEdit}
         onZoom={
           showMap && highlight?.bbox
@@ -405,9 +444,9 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   return (
     <div className="space-y-4">
       {layer.access === "rows" && (
-        <Alert tone="info">Showing only the rows your role can read.</Alert>
+        <Alert tone="info">Showing only the rows your teams can read.</Alert>
       )}
-      {isAdmin && layer.editBlock === "replace_active" && (
+      {canAdminister && layer.editBlock === "replace_active" && (
         <Alert tone="info">
           The layer's data is being replaced. Editing is back once that finishes.
         </Alert>
@@ -441,7 +480,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                   </Button>
                 )}
                 <CountRows layerId={layer.id} query={{ rule, bbox }} />
-                {layerExportable(layer, isAdmin) && (
+                {layerExportable(layer, canAdminister) && (
                   <ExportButton
                     layer={layer}
                     filters={applied}
@@ -598,7 +637,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
           </footer>
           {first && first.featureId === null && (
             <p className="border-t border-neutral-200 px-3 py-2 text-xs text-neutral-500">
-              {isAdmin ? (
+              {canAdminister ? (
                 <>
                   Rows have no id: pick a feature id column in{" "}
                   <Link href={`/layers/${layer.id}`} className="link-inline">

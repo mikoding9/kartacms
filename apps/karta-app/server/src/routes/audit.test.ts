@@ -8,11 +8,11 @@ const ADMIN: CurrentUser = {
   id: "admin-1",
   email: "a@example.test",
   name: "A",
-  roleId: "r1",
-  roleName: "Admin",
+  role: "admin",
   isAdmin: true,
+  teams: [],
 };
-const EDITOR: CurrentUser = { ...ADMIN, id: "editor-1", roleName: "Editor", isAdmin: false };
+const EDITOR: CurrentUser = { ...ADMIN, id: "editor-1", role: "editor", isAdmin: false };
 const ACTOR = "22222222-2222-4222-8222-222222222222";
 
 const filters: AuditFilter[] = [];

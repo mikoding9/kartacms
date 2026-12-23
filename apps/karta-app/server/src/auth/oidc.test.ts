@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { claimValues, createSignInClaims, mappedRole } from "./oidc.js";
+import { claimValues, createSignInClaims, mappedRole, mappedTeams } from "./oidc.js";
+import type { UserRole } from "./roles.js";
 
 describe("claimValues", () => {
   const claims = {
@@ -27,35 +28,66 @@ describe("mappedRole", () => {
   const mapping = {
     claim: "groups",
     map: [
-      ["admins", "Admin"],
-      ["team", "Editor"],
-    ] as [string, string][],
+      ["admins", "admin"],
+      ["team", "editor"],
+    ] as [string, UserRole][],
   };
 
   it("takes the first mapped group in the mapping's order", () => {
-    expect(mappedRole({ groups: ["team", "admins"] }, mapping)).toBe("Admin");
-    expect(mappedRole({ groups: ["team"] }, mapping)).toBe("Editor");
+    expect(mappedRole({ groups: ["team", "admins"] }, mapping)).toBe("admin");
+    expect(mappedRole({ groups: ["team"] }, mapping)).toBe("editor");
     expect(mappedRole({ groups: ["other"] }, mapping)).toBeUndefined();
     expect(mappedRole({}, mapping)).toBeUndefined();
   });
 });
 
+describe("mappedTeams", () => {
+  const mapping = {
+    claim: "groups",
+    map: [
+      ["forest", "Forestry"],
+      ["trees", "Forestry"],
+      ["roads", "Roads"],
+    ] as [string, string][],
+  };
+
+  it("takes every mapped group, each team once", () => {
+    expect(mappedTeams({ groups: ["roads", "trees", "forest", "x"] }, mapping)).toEqual([
+      "Forestry",
+      "Roads",
+    ]);
+    expect(mappedTeams({ groups: ["x"] }, mapping)).toEqual([]);
+    expect(mappedTeams({}, mapping)).toEqual([]);
+  });
+});
+
 describe("createSignInClaims", () => {
-  it("keeps a sign-in's claims by email, case-insensitively, until taken", () => {
+  const pending = { subject: "s-1", role: "editor" as const, teams: ["Forestry"] };
+
+  it("shows a sign-in's claims to the request that read them, and to no other", async () => {
     const claims = createSignInClaims();
-    claims.set("Ada@Example.org", "Editor");
-    expect(claims.peek("ada@example.org")?.role).toBe("Editor");
-    expect(claims.take("ADA@example.org")?.role).toBe("Editor");
-    expect(claims.take("ada@example.org")).toBeUndefined();
+    let read = () => {};
+    const wasRead = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    const first = claims.run(async () => {
+      claims.set(pending);
+      read();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return claims.current();
+    });
+    const second = claims.run(async () => {
+      await wasRead;
+      return claims.current();
+    });
+    expect(await first).toEqual(pending);
+    expect(await second).toBeUndefined();
+    expect(claims.run(() => claims.current())).toBeUndefined();
   });
 
-  it("forgets claims after two minutes", () => {
-    let now = 0;
-    const claims = createSignInClaims(() => now);
-    claims.set("a@b", null);
-    now = 119_000;
-    expect(claims.peek("a@b")).toMatchObject({ role: null });
-    now = 120_000;
-    expect(claims.take("a@b")).toBeUndefined();
+  it("keeps nothing outside a request", () => {
+    const claims = createSignInClaims();
+    claims.set(pending);
+    expect(claims.current()).toBeUndefined();
   });
 });

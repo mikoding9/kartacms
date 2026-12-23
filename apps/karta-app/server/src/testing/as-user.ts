@@ -5,6 +5,7 @@
  */
 import { Hono } from "hono";
 import type { AuthEnv, CurrentUser } from "../auth/guard.js";
+import { can } from "../auth/roles.js";
 
 export interface RouteAnswer {
   status: number;
@@ -36,14 +37,20 @@ export function asUser(user: CurrentUser, ...groups: Hono<AuthEnv>[]) {
   };
 }
 
-/** A user for tests; pass `id` and `roleId` of real rows where a foreign key needs them. */
-export function testUser(fields: Partial<CurrentUser> & Pick<CurrentUser, "id">): CurrentUser {
+/**
+ * A user for tests, an admin unless `role` says otherwise; `isAdmin` follows
+ * the role. Pass the `id` of a real row where a foreign key needs one.
+ */
+export function testUser(
+  fields: Partial<Omit<CurrentUser, "isAdmin">> & Pick<CurrentUser, "id">,
+): CurrentUser {
+  const role = fields.role ?? "admin";
   return {
     email: "ada@example.test",
     name: "Ada",
-    roleId: "00000000-0000-4000-8000-000000000000",
-    roleName: "Admin",
-    isAdmin: true,
+    teams: [],
     ...fields,
+    role,
+    isAdmin: can({ role }, "administer"),
   };
 }

@@ -13,15 +13,15 @@ import {
   maxZoomCap,
 } from "./PublishingTab.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 vi.mock("../map/LayerMap.tsx", () => ({
@@ -35,7 +35,7 @@ const BUILDS = `${PATH}/builds`;
 const PUBLISH = `${PATH}/publish`;
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -418,7 +418,7 @@ describe("Publishing tab", () => {
   });
 
   it("is not shown to non-admins, who get the overview instead (D-085)", async () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     const { calls } = renderTab(makeLayer({ mode: "cached", cacheMaxAgeSeconds: 86400 }));
     await screen.findByRole("heading", { name: "Country borders" });
     const nav = screen.getByRole("navigation", { name: "Layer sections" });

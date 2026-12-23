@@ -15,6 +15,7 @@ import { createStyleService, type StyleService } from "../styles/service.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createMapService, type MapLayerInput, type MapService } from "./service.js";
@@ -48,6 +49,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
   let roads: Layer;
   let zones: Layer;
   let ownerId: string;
+  let ada: CurrentUser;
   /** What the fake outbound check answers. */
   let checkAnswer: "ok" | "down" = "ok";
   const checked: string[] = [];
@@ -60,13 +62,8 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
       dataSchema: "karta_data",
     });
     await testDb.query("superuser", USER_TABLES);
-    const owner = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id)
-       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
-       returning id`,
-    );
-    ownerId = owner.rows[0].id;
+    ada = await addPerson(testDb, "Ada", "admin");
+    ownerId = ada.id;
     db = createDb(testDb.urlFor("karta_app"), "5s");
     registry = createLayerRegistry(db, {
       dataSchema: "karta_data",
@@ -480,14 +477,6 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
       sources: { base: { type: "vector", tiles: ["https://b.example/{z}/{x}/{y}.pbf"] } },
       layers: [{ id: "background", type: "background" }],
     } as StyleSpecification;
-    const ADMIN: CurrentUser = {
-      id: ownerId,
-      email: "ada@example.test",
-      name: "Ada",
-      roleId: "r",
-      roleName: "Admin",
-      isAdmin: true,
-    };
     const app = createApp({
       serverRole: "all",
       pub: {
@@ -509,7 +498,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
       },
       api: {
         authHandler: async () => new Response(null),
-        resolveUser: async (h) => (h.get("x-test-user") === "admin" ? ADMIN : null),
+        resolveUser: async (h) => (h.get("x-test-user") === "admin" ? ada : null),
         publicAppUrl: APP,
         registry,
         uploads: unusedService(),
@@ -522,7 +511,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
         basemaps,
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
       },
     });
     const api = (path: string, method = "GET", body?: unknown) =>
@@ -570,7 +559,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
     expect(await stale.json()).toMatchObject({ error: "map_changed" });
 
     await eventually((s) => s.mapsBySlug.get(map.slug)?.layers[0]?.layerId === roads.id);
-    const token = (await tokens.issue({ sub: ownerId, role: "r", admin: true })).token;
+    const token = (await tokens.issue({ sub: ownerId, teams: [], admin: true })).token;
     const res = await app.request(`/pub/maps/${map.slug}/style.json?token=${token}`);
     expect(res.status).toBe(200);
     const style = (await res.json()) as StyleSpecification;
@@ -653,7 +642,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
 
     // Private: anonymous and non-admin callers see nothing; a bad token is 401.
     expect((await app.request(`/pub/maps/${map.slug}/style.json`)).status).toBe(404);
-    const editor = (await tokens.issue({ sub: "u", role: "r", admin: false })).token;
+    const editor = (await tokens.issue({ sub: "u", teams: [], admin: false })).token;
     expect((await app.request(`/pub/maps/${map.slug}/style.json?token=${editor}`)).status).toBe(
       404,
     );

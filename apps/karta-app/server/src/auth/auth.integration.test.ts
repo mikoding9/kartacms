@@ -85,7 +85,7 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
       },
     });
   });
@@ -118,10 +118,10 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     expect(results.sort()).toEqual(["created", "users-exist"]);
     const { rows } = await testDb.query(
       "karta_app",
-      "select u.email, r.is_admin, a.provider_id, a.password like '%:%' as hashed from karta.users u join karta.roles r on r.id = u.role_id join karta.accounts a on a.user_id = u.id",
+      "select u.email, u.role, a.provider_id, a.password like '%:%' as hashed from karta.users u join karta.accounts a on a.user_id = u.id",
     );
     expect(rows).toEqual([
-      { email: ADMIN.email, is_admin: true, provider_id: "credential", hashed: true },
+      { email: ADMIN.email, role: "admin", provider_id: "credential", hashed: true },
     ]);
     expect(await ensureFirstAdmin(auth, db, { ...ADMIN, email: "other@example.test" })).toBe(
       "users-exist",
@@ -158,22 +158,19 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     expect(me.status).toBe(200);
     expect(((await me.json()) as { user: unknown }).user).toMatchObject({
       email: ADMIN.email,
-      isAdmin: true,
-      roleName: "Admin",
+      role: "admin",
+      abilities: ["administer", "manage_layers", "edit_features"],
+      teams: [],
     });
   });
 
   it("requires an admin for changes, and refuses cross-origin changes", async () => {
     // A viewer, inserted directly; the users API is tested in src/users.
-    const { rows } = await testDb.query(
-      "karta_app",
-      "select id from karta.roles where name = 'Viewer'",
-    );
     const ctx = await auth.$context;
     const hash = await ctx.password.hash("editor password 1");
     const user = await testDb.query(
       "karta_app",
-      `insert into karta.users (name, email, role_id) values ('Ed', 'ed@example.test', '${rows[0].id}') returning id`,
+      "insert into karta.users (name, email, role) values ('Ed', 'ed@example.test', 'editor') returning id",
     );
     await testDb.query(
       "karta_app",
@@ -192,6 +189,41 @@ describe.skipIf(!adminUrl)("auth (integration)", () => {
     expect((await post(editor, APP_URL)).status).toBe(403);
     expect((await post(admin, APP_URL)).status).toBe(404);
     expect((await post(admin, "https://evil.example")).status).toBe(403);
+  });
+
+  it("never lets someone set their own role through better-auth", async () => {
+    const editor = cookieOf(await signIn("ed@example.test", "editor password 1"));
+    const update = (body: unknown) =>
+      app.request("/api/auth/update-user", {
+        method: "POST",
+        headers: { cookie: editor, origin: APP_URL, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    await update({ role: "admin" });
+    await update({ name: "Ed", role: "admin", status: "active" });
+    const { rows } = await testDb.query(
+      "karta_app",
+      "select role from karta.users where email = 'ed@example.test'",
+    );
+    expect(rows).toEqual([{ role: "editor" }]);
+  });
+
+  it("resolves the person's teams by name, with every request", async () => {
+    const editor = cookieOf(await signIn("ed@example.test", "editor password 1"));
+    const me = async () =>
+      (
+        (await (await app.request("/api/me", { headers: { cookie: editor } })).json()) as {
+          user: { teams: { name: string }[]; abilities: string[] };
+        }
+      ).user;
+    expect(await me()).toMatchObject({ role: "editor", abilities: ["edit_features"], teams: [] });
+    await testDb.query(
+      "karta_app",
+      `with t as (insert into karta.teams (name) values ('Zoo'), ('air'), ('Bees'), ('Not mine') returning id, name)
+       insert into karta.team_members (team_id, user_id)
+       select t.id, u.id from t, karta.users u where u.email = 'ed@example.test' and t.name <> 'Not mine'`,
+    );
+    expect((await me()).teams.map((t) => t.name)).toEqual(["air", "Bees", "Zoo"]);
   });
 
   it("ends a disabled user's sessions at once and refuses new ones", async () => {

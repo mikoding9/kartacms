@@ -27,7 +27,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "nav-/maps",
     title: "Maps",
-    description: "Arrange layers into maps, then share them by link, key or role.",
+    description: "Arrange layers into maps, then share them by link, key or team.",
   },
   {
     target: "nav-/layers",

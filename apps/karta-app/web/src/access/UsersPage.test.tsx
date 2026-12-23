@@ -1,34 +1,33 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { RoleJson, UserJson } from "../api/types.ts";
+import type { TeamJson, UserJson } from "../api/types.ts";
 import { CurrentUserProvider } from "../auth/RequireSession.tsx";
-import { ADMIN, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
+import { ADMIN, findToast, renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
+import { NO_TEAM_WARNING, ROLES } from "./roles.tsx";
 import { deliveryFailedMessage, EMAIL_OFF_NOTE, EMAIL_ON_NOTE, UsersPage } from "./UsersPage.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const ROLES: RoleJson[] = [
-  { id: "r-admin", name: "Admin", isAdmin: true, userCount: 1, permissionCount: 0, createdAt: "" },
-  {
-    id: "r-viewer",
-    name: "Viewer",
-    isAdmin: false,
-    userCount: 1,
-    permissionCount: 2,
-    createdAt: "",
-  },
-];
+const team = (id: string, name: string): TeamJson => ({
+  id,
+  name,
+  description: null,
+  memberCount: 1,
+  layerCount: 0,
+  mapCount: 0,
+  createdAt: "",
+});
+const TEAMS = [team("t-field", "Field"), team("t-plan", "Planning")];
 
 function makeUser(overrides: Partial<UserJson> = {}): UserJson {
   return {
     id: "u1",
     name: "Ada Admin",
     email: "ada@example.org",
-    roleId: "r-admin",
-    roleName: "Admin",
-    isAdmin: true,
+    role: "admin",
+    teams: [],
     status: "active",
     hasPassword: true,
     invitePending: false,
@@ -42,9 +41,8 @@ const VERA = makeUser({
   id: "u3",
   name: "Vera Viewer",
   email: "vera@example.org",
-  roleId: "r-viewer",
-  roleName: "Viewer",
-  isAdmin: false,
+  role: "viewer",
+  teams: [{ id: "t-field", name: "Field" }],
   hasPassword: false,
   invitePending: true,
 });
@@ -52,7 +50,7 @@ const VERA = makeUser({
 function renderUsers(routes: StubRoutes = {}) {
   const stub = stubFetch({
     "GET /api/users": { body: { users: [ADA, VERA] } },
-    "GET /api/roles": { body: { roles: ROLES } },
+    "GET /api/teams": { body: { teams: TEAMS } },
     ...routes,
   });
   const rendered = renderAt(
@@ -73,17 +71,18 @@ describe("UsersPage", () => {
       "aria-current",
       "page",
     );
-    expect(within(tabs).getByRole("link", { name: "Roles" })).toHaveAttribute(
+    expect(within(tabs).getByRole("link", { name: "Teams" })).toHaveAttribute(
       "href",
-      "/access/roles",
+      "/access/teams",
     );
   });
 
-  it("lists users with their role and status, and says when role changes reach tiles", async () => {
+  it("lists users with their role, teams and status, and says when changes reach tiles", async () => {
     renderUsers();
     const vera = await screen.findByRole("row", { name: "Vera Viewer" });
     expect(within(vera).getByText("vera@example.org")).toBeInTheDocument();
     expect(within(vera).getByText("Viewer")).toBeInTheDocument();
+    expect(within(vera).getByText("Field")).toBeInTheDocument();
     expect(within(vera).getByText("Invite pending")).toBeInTheDocument();
     const ada = screen.getByRole("row", { name: "Ada Admin" });
     expect(within(ada).getByText("You")).toBeInTheDocument();
@@ -104,9 +103,8 @@ describe("UsersPage", () => {
       id: "u4",
       name: "Nia New",
       email: "nia@example.org",
-      roleId: "r-viewer",
-      roleName: "Viewer",
-      isAdmin: false,
+      role: "viewer",
+      teams: [{ id: "t-field", name: "Field" }],
       hasPassword: false,
       invitePending: true,
     });
@@ -127,7 +125,12 @@ describe("UsersPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "Add user" });
     await userEvent.type(within(dialog).getByLabelText("Name"), "Nia New");
     await userEvent.type(within(dialog).getByLabelText("Email"), " Nia@Example.org ");
-    expect(within(dialog).getByRole("combobox", { name: "Role" })).toHaveTextContent("Viewer");
+    expect(within(dialog).getByRole("radio", { name: "Viewer" })).toBeChecked();
+    // Said before sending: a Viewer without a team sees public layers only.
+    expect(within(dialog).getByText(NO_TEAM_WARNING)).toBeInTheDocument();
+    await chooseOption(within(dialog).getByRole("combobox", { name: "Teams" }), "Planning");
+    await chooseOption(within(dialog).getByRole("combobox", { name: "Teams" }), "Field");
+    expect(within(dialog).queryByText(NO_TEAM_WARNING)).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Add user" }));
 
     const linkDialog = await screen.findByRole("dialog", { name: "Invite link for Nia New" });
@@ -139,7 +142,12 @@ describe("UsersPage", () => {
     );
     expect(linkDialog).toHaveTextContent(/Works once, until/);
     const post = calls.find((call) => call.method === "POST" && call.path === "/api/users");
-    expect(post?.body).toEqual({ name: "Nia New", email: "nia@example.org", roleId: "r-viewer" });
+    expect(post?.body).toEqual({
+      name: "Nia New",
+      email: "nia@example.org",
+      role: "viewer",
+      teamIds: ["t-plan", "t-field"],
+    });
   });
 
   it("puts a taken email on the field", async () => {
@@ -174,14 +182,46 @@ describe("UsersPage", () => {
         body: { error: "cannot_change_self", message: "Not yourself." },
       },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Change role of Ada Admin" }));
-    const dialog = await screen.findByRole("dialog", { name: "Change the role of Ada Admin" });
-    await chooseOption(within(dialog).getByRole("combobox", { name: "Role" }), "Viewer");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Change role" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Change role and teams of Ada Admin" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Role and teams of Ada Admin" });
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Viewer" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "You cannot disable, delete or change the role of your own account.",
     );
-    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ roleId: "r-viewer" });
+    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ role: "viewer" });
+  });
+
+  it("changes only the teams, and explains each role in a line", async () => {
+    const { calls } = renderUsers({ "PATCH /api/users/u3": { body: { user: VERA } } });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Change role and teams of Vera Viewer" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Role and teams of Vera Viewer" });
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
+    expect(within(dialog).getByRole("radio", { name: "Editor" })).toHaveAccessibleDescription(
+      ROLES.editor.help,
+    );
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove Field" }));
+    expect(within(dialog).getByText(NO_TEAM_WARNING)).toBeInTheDocument();
+    // An admin needs no team, so there is nothing to warn about.
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Admin" }));
+    expect(within(dialog).queryByText(NO_TEAM_WARNING)).toBeNull();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Viewer" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await findToast("Saved the role and teams of Vera Viewer.")).toBeInTheDocument();
+    expect(calls.find((call) => call.method === "PATCH")?.body).toEqual({ teamIds: [] });
+  });
+
+  it("filters by team", async () => {
+    renderUsers();
+    await screen.findByRole("row", { name: "Vera Viewer" });
+    await chooseOption(screen.getByRole("combobox", { name: "Team" }), "Field");
+    expect(screen.queryByRole("row", { name: "Ada Admin" })).toBeNull();
+    expect(screen.getByRole("row", { name: "Vera Viewer" })).toBeInTheDocument();
   });
 
   it("offers Disable instead when deleting", async () => {

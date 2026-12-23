@@ -149,7 +149,7 @@ export function LayerMap({
   previewLayers?: StyleLayer[] | null | undefined;
   /** Called with the assembled style after each load, e.g. to read `metadata["karta:fonts"]`. */
   onStyleLoad?: ((style: StyleSpecification) => void) | undefined;
-  /** Another tile token than the SPA's shared one, e.g. for "View as <role>". Fixed per mount. */
+  /** Another tile token than the SPA's shared one, e.g. for "View as <team>". Fixed per mount. */
   tokenSource?: TileTokenSource | undefined;
   /** The message when the style answers 404. */
   notVisibleTitle?: string;

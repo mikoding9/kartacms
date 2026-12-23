@@ -23,7 +23,7 @@ const COLLECTIONS: Record<string, string> = {
   maps: "map",
   styles: "style",
   users: "user",
-  roles: "role",
+  teams: "team",
   "api-keys": "api_key",
   keys: "api_key",
   basemaps: "basemap",
@@ -37,8 +37,8 @@ const COLLECTIONS: Record<string, string> = {
   permissions: "permission",
 };
 
-/** A collection whose meaning depends on its parent: a map's roles are who may open it. */
-const NESTED: Record<string, string> = { "maps/roles": "map_access" };
+/** A collection whose meaning depends on its parent: a map's teams are who may open it. */
+const NESTED: Record<string, string> = { "maps/teams": "map_access" };
 
 /** The last segment of an action route, as the action it records. */
 const VERBS: Record<string, string> = {

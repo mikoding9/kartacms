@@ -169,7 +169,7 @@ export function ViewerApp({ location, fetch: fetchProp }: ViewerAppProps) {
       }
       let result = await fetchMapStyle(slug, token, fetchImpl);
       if (cancelled) return;
-      // A private map without a key may be shared with the signed-in user's role
+      // A private map without a key may be shared with the signed-in user's team
       // (D-133): try again with a token for their session. Without one, it stays
       // unavailable, exactly as before.
       if (result.kind === "unavailable" && !key) {

@@ -318,9 +318,8 @@ function makeUser(overrides: Partial<UserJson>): UserJson {
     id: "u1",
     name: "Ada Admin",
     email: "ada@example.org",
-    roleId: "r-admin",
-    roleName: "Admin",
-    isAdmin: true,
+    role: "admin",
+    teams: [],
     status: "active",
     hasPassword: true,
     invitePending: false,
@@ -332,10 +331,10 @@ function makeUser(overrides: Partial<UserJson>): UserJson {
 describe("Users bulk actions", () => {
   it("never offers yourself, and disables the others", async () => {
     const me = makeUser({ id: ADMIN.id, name: "Me Myself" });
-    const vera = makeUser({ id: "u3", name: "Vera Viewer", isAdmin: false });
+    const vera = makeUser({ id: "u3", name: "Vera Viewer", role: "viewer" });
     const { calls } = stubFetch({
       "GET /api/users": { body: { users: [me, vera] } },
-      "GET /api/roles": { body: { roles: [] } },
+      "GET /api/teams": { body: { teams: [] } },
       "PATCH /api/users/u3": { body: { user: { ...vera, status: "disabled" } } },
     });
     renderAt("/access/users", asAdmin(<UsersPage />));

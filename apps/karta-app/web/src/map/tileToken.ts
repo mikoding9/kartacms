@@ -147,7 +147,7 @@ export function resetTileTokenForTests(): void {
   clearTileToken();
 }
 
-/** Where a map gets its tile token: the SPA's shared one, or another (e.g. "View as <role>"). */
+/** Where a map gets its tile token: the SPA's shared one, or another (e.g. "View as <team>"). */
 export interface TileTokenSource {
   /** A valid token, exchanged when there is none or it is due. Rejects with ApiError. */
   get: () => Promise<string>;
@@ -165,8 +165,8 @@ export const sharedTileTokenSource: TileTokenSource = {
 };
 
 /**
- * A separate token from POST /api/tile-tokens with `body`, e.g. `{asRole, layers: [id]}`
- * for an admin's preview of a layer as a role (D-084). `current()` starts a refresh
+ * A separate token from POST /api/tile-tokens with `body`, e.g. `{asTeam, layers: [id]}`
+ * for an admin's preview of a layer as a team (D-084). `current()` starts a refresh
  * in the background once the token is due, and keeps answering the old one meanwhile.
  */
 export function createTileTokenSource(body: Record<string, unknown>): TileTokenSource {

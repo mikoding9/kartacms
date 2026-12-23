@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { PbfReader } from "pbf";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
+import type { UserRole } from "../auth/roles.js";
 import { loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
@@ -15,6 +16,7 @@ import { ogcRoutes } from "../routes/ogc.js";
 import { unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -23,7 +25,15 @@ import type { TileTokenService } from "../tiles/types.js";
 import { createPermissionService, type PermissionService } from "./service.js";
 
 const APP = "http://localhost:5173";
-const TABLES = ["places", "to_cache", "to_publish", "to_public", "refused", "broken"];
+const TABLES = [
+  "places",
+  "to_cache",
+  "to_publish",
+  "to_public",
+  "refused",
+  "broken",
+  "union_layer",
+];
 
 /** The user's own data: four points in one z5 tile, two of them in the West. */
 const USER_TABLES = `
@@ -57,8 +67,8 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
   let app: Hono;
   let admin: CurrentUser;
   let viewer: CurrentUser;
-  let analystRole: string;
-  let adminRole: string;
+  let readers: TestTeam;
+  let analysts: TestTeam;
   let viewerKey: string;
   const ids: Record<string, string> = {};
   const slugs: Record<string, string> = {};
@@ -70,42 +80,10 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       dataSchema: "karta_data",
     });
     await testDb.query("superuser", USER_TABLES);
-    const roles = await testDb.query(
-      "superuser",
-      `select (select id from karta.roles where is_admin order by created_at limit 1) as admin,
-         (select id from karta.roles where name = 'Viewer') as viewer`,
-    );
-    adminRole = roles.rows[0].admin;
-    const viewerRole: string = roles.rows[0].viewer;
-    analystRole = (
-      await testDb.query(
-        "superuser",
-        "insert into karta.roles (name) values ('Analyst') returning id",
-      )
-    ).rows[0].id;
-    const users = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id) values
-         ('Ada', 'ada@example.test', $1), ('Vic', 'vic@example.test', $2)
-       returning id`,
-      [adminRole, viewerRole],
-    );
-    admin = {
-      id: users.rows[0].id,
-      email: "ada@example.test",
-      name: "Ada",
-      roleId: adminRole,
-      roleName: "Admin",
-      isAdmin: true,
-    };
-    viewer = {
-      id: users.rows[1].id,
-      email: "vic@example.test",
-      name: "Vic",
-      roleId: viewerRole,
-      roleName: "Viewer",
-      isAdmin: false,
-    };
+    readers = await addTeam(testDb, "Readers");
+    analysts = await addTeam(testDb, "Analysts");
+    admin = await addPerson(testDb, "Ada", "admin");
+    viewer = await addPerson(testDb, "Vic", "viewer", [readers]);
     const key = generateKey();
     viewerKey = key.key;
     await testDb.query(
@@ -152,7 +130,7 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
         permissions,
       }),
     );
@@ -181,8 +159,8 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
 
-  const put = (table: string, roleId: string, rowFilter: unknown) =>
-    api("PUT", `/layers/${ids[table]}/permissions/${roleId}`, { rowFilter });
+  const put = (table: string, teamId: string, rowFilter: unknown, more: object = {}) =>
+    api("PUT", `/layers/${ids[table]}/permissions/${teamId}`, { rowFilter, ...more });
 
   /** The features of the test tile as the credential reads them; undefined on 404. */
   async function featureCount(table: string, credential: string): Promise<number | undefined> {
@@ -198,16 +176,16 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
     return tile.layers[slugs[table] ?? ""]?.length ?? 0;
   }
 
-  const roleToken = async (roleId: string) =>
-    (await tokens.issue({ sub: viewer.id, role: roleId, admin: false })).token;
+  const teamToken = async (...teams: string[]) =>
+    (await tokens.issue({ sub: viewer.id, teams, admin: false })).token;
   const adminToken = async () =>
-    (await tokens.issue({ sub: admin.id, role: adminRole, admin: true })).token;
+    (await tokens.issue({ sub: admin.id, teams: [], admin: true })).token;
 
   async function permissionRows(table: string) {
     const { rows } = await testDb.query(
       "superuser",
-      `select r.name, p.row_filter from karta.permissions p join karta.roles r on r.id = p.role_id
-       where p.layer_id = $1 order by r.name`,
+      `select t.name, p.row_filter from karta.permissions p join karta.teams t on t.id = p.team_id
+       where p.layer_id = $1 and p.action = 'read' order by t.name`,
       [ids[table]],
     );
     return rows;
@@ -215,13 +193,13 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
 
   describe("the permission routes", () => {
     it("stores a rule, lists it in plain words, and says rules are allowed", async () => {
-      const res = await put("places", viewer.roleId, WEST);
+      const res = await put("places", readers.id, WEST);
       expect(res.status).toBe(200);
       const stored = await json(res);
       expectDocumented("putLayerPermission", 200, stored);
       expect(stored.permission).toMatchObject({
-        roleId: viewer.roleId,
-        roleName: "Viewer",
+        teamId: readers.id,
+        teamName: "Readers",
         layerId: ids.places,
         action: "read",
         rowFilter: WEST,
@@ -233,12 +211,8 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       expect(list.permissions).toHaveLength(1);
     });
 
-    it("refuses admin roles, invalid rules, and non-admins", async () => {
-      const adminRes = await put("places", adminRole, null);
-      expect(adminRes.status).toBe(409);
-      expect((await json(adminRes)).error).toBe("admin_role");
-
-      const bad = await put("places", analystRole, { attr: "gone", op: "eq", value: 1 });
+    it("refuses invalid rules, unknown teams, and non-admins", async () => {
+      const bad = await put("places", analysts.id, { attr: "gone", op: "eq", value: 1 });
       expect(bad.status).toBe(400);
       const body = await json(bad);
       expect(body.error).toBe("invalid_row_rule");
@@ -247,7 +221,7 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       expect((await put("places", "00000000-0000-4000-8000-000000000000", null)).status).toBe(404);
       const asViewer = await api(
         "PUT",
-        `/layers/${ids.places}/permissions/${analystRole}`,
+        `/layers/${ids.places}/permissions/${analysts.id}`,
         { rowFilter: null },
         "viewer",
       );
@@ -259,7 +233,7 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
 
     it("refuses a rule on a cached, public or building layer, after locking it", async () => {
       const reason = async () => {
-        const res = await put("refused", viewer.roleId, WEST);
+        const res = await put("refused", readers.id, WEST);
         expect(res.status).toBe(409);
         const body = await json(res);
         expect(body.error).toBe("row_rule_not_allowed");
@@ -275,26 +249,26 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       const list = await json(await api("GET", `/layers/${ids.refused}/permissions`));
       expect(list.rowRules).toEqual({ allowed: false, reason: "build_active" });
       // Whole-layer read is still fine.
-      expect((await put("refused", viewer.roleId, null)).status).toBe(200);
-      expect(await permissionRows("refused")).toEqual([{ name: "Viewer", row_filter: null }]);
+      expect((await put("refused", readers.id, null)).status).toBe(200);
+      expect(await permissionRows("refused")).toEqual([{ name: "Readers", row_filter: null }]);
     });
 
     it("deletes a permission", async () => {
-      await put("refused", analystRole, null);
-      const res = await api("DELETE", `/layers/${ids.refused}/permissions/${analystRole}`);
+      await put("refused", analysts.id, null);
+      const res = await api("DELETE", `/layers/${ids.refused}/permissions/${analysts.id}`);
       expect(res.status).toBe(204);
-      expect((await permissionRows("refused")).map((r) => r.name)).toEqual(["Viewer"]);
+      expect((await permissionRows("refused")).map((r) => r.name)).toEqual(["Readers"]);
     });
   });
 
   describe("the tile path", () => {
-    it("narrows a live tile by the rule for a role token and a personal key", async () => {
-      await put("places", viewer.roleId, WEST);
+    it("narrows a live tile by the rule for a team's token and a personal key", async () => {
+      await put("places", readers.id, WEST);
       expect(await featureCount("places", await adminToken())).toBe(4);
-      expect(await featureCount("places", await roleToken(viewer.roleId))).toBe(2);
+      expect(await featureCount("places", await teamToken(readers.id))).toBe(2);
       expect(await featureCount("places", viewerKey)).toBe(2);
-      // A role without a permission reads nothing; nor does anonymous.
-      expect(await featureCount("places", await roleToken(analystRole))).toBeUndefined();
+      // A team without a permission reads nothing; nor does anonymous.
+      expect(await featureCount("places", await teamToken(analysts.id))).toBeUndefined();
     });
 
     it("never touches the tile cache with a rule, even for a cached layer", async () => {
@@ -379,8 +353,8 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
     });
 
     it("fails closed when a stored rule no longer fits the layer", async () => {
-      await put("broken", viewer.roleId, { attr: "pop", op: "gt", value: 150 });
-      expect(await featureCount("broken", await roleToken(viewer.roleId))).toBe(3);
+      await put("broken", readers.id, { attr: "pop", op: "gt", value: 150 });
+      expect(await featureCount("broken", await teamToken(readers.id))).toBe(3);
       // As if a re-ingest dropped the attribute the rule tests.
       await testDb.query(
         "superuser",
@@ -391,13 +365,13 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       );
       const attrs = (await loadCatalog(db)).layersById.get(ids.broken ?? "")?.attributes;
       expect(attrs?.some((a) => a.name === "pop")).toBe(false);
-      expect(await featureCount("broken", await roleToken(viewer.roleId))).toBeUndefined();
+      expect(await featureCount("broken", await teamToken(readers.id))).toBeUndefined();
       expect(await featureCount("broken", viewerKey)).toBeUndefined();
     });
 
-    it("issues asRole tokens to admins only, for one layer of a non-admin role", async () => {
+    it("issues asTeam tokens to admins only, for one layer as one team", async () => {
       const exchange = (body: unknown, who = "admin") => api("POST", "/tile-tokens", body, who);
-      const res = await exchange({ asRole: viewer.roleId, layers: [ids.places] });
+      const res = await exchange({ asTeam: readers.id, layers: [ids.places] });
       expect(res.status).toBe(200);
       const issued = await json(res);
       expectDocumented("createTileToken", 200, issued);
@@ -406,7 +380,7 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       expect(verified).toMatchObject({
         ok: true,
         caller: {
-          claims: { sub: admin.id, role: viewer.roleId, admin: false, layers: [ids.places] },
+          claims: { sub: admin.id, teams: [readers.id], admin: false, layers: [ids.places] },
         },
       });
       expect(await featureCount("places", token)).toBe(2);
@@ -417,38 +391,143 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
         const r = await exchange(body, who);
         return `${r.status} ${(await json(r)).error}`;
       };
-      expect(await refused({ asRole: viewer.roleId, layers: [ids.places] }, "viewer")).toBe(
+      expect(await refused({ asTeam: readers.id, layers: [ids.places] }, "viewer")).toBe(
         "403 admin_required",
       );
-      expect(await refused({ asRole: adminRole, layers: [ids.places] })).toBe("400 invalid_role");
       expect(
-        await refused({ asRole: "00000000-0000-4000-8000-000000000000", layers: [ids.places] }),
-      ).toBe("422 role_not_found");
-      expect(await refused({ asRole: viewer.roleId })).toBe("400 invalid_body");
-      expect(await refused({ asRole: viewer.roleId, layers: [ids.places, ids.to_cache] })).toBe(
+        await refused({ asTeam: "00000000-0000-4000-8000-000000000000", layers: [ids.places] }),
+      ).toBe("422 team_not_found");
+      expect(await refused({ asTeam: readers.id })).toBe("400 invalid_body");
+      expect(await refused({ asTeam: readers.id, layers: [ids.places, ids.to_cache] })).toBe(
         "400 invalid_body",
       );
     });
   });
 
+  describe("several teams (D-166)", () => {
+    const EAST: RowRule = { attr: "region", op: "eq", value: "East" };
+    const uni = "union_layer";
+    const access = async (user: CurrentUser) => {
+      const layer = (await loadCatalog(db)).layersById.get(ids[uni] ?? "");
+      if (!layer) throw new Error("no layer");
+      return (await permissions.access(user, [layer])).get(layer.id);
+    };
+
+    it("reads the union of two rules, in any order; whole-layer read wins", async () => {
+      await put(uni, readers.id, WEST);
+      await put(uni, analysts.id, EAST);
+      const both = await teamToken(readers.id, analysts.id);
+      expect(await featureCount(uni, await teamToken(readers.id))).toBe(2);
+      expect(await featureCount(uni, await teamToken(analysts.id))).toBe(1);
+      expect(await featureCount(uni, both)).toBe(3);
+      expect(await featureCount(uni, await teamToken(analysts.id, readers.id))).toBe(3);
+      expect(await featureCount(uni, await teamToken())).toBeUndefined();
+      await put(uni, analysts.id, null);
+      expect(await featureCount(uni, both)).toBe(4);
+      await put(uni, analysts.id, EAST);
+    });
+
+    it("gives a personal key its user's teams from the catalog", async () => {
+      expect(await featureCount(uni, viewerKey)).toBe(2);
+      const membership = [analysts.id, viewer.id];
+      await testDb.query(
+        "superuser",
+        "insert into karta.team_members (team_id, user_id) values ($1, $2)",
+        membership,
+      );
+      expect(await featureCount(uni, viewerKey)).toBe(3);
+      await testDb.query(
+        "superuser",
+        "delete from karta.team_members where team_id = $1 and user_id = $2",
+        membership,
+      );
+      expect(await featureCount(uni, viewerKey)).toBe(2);
+    });
+
+    it("keeps one team's access when another team's rule no longer fits", async () => {
+      await testDb.query(
+        "superuser",
+        `update karta.permissions set row_filter = '{"attr":"gone","op":"eq","value":1}'
+         where team_id = $1 and layer_id = $2`,
+        [analysts.id, ids[uni]],
+      );
+      expect(await featureCount(uni, await teamToken(analysts.id))).toBeUndefined();
+      expect(await featureCount(uni, await teamToken(readers.id, analysts.id))).toBe(2);
+      await put(uni, analysts.id, EAST);
+    });
+
+    it("exports and edits only through the teams that grant it, and edits only with the role", async () => {
+      const both = [readers, analysts];
+      const as = (role: UserRole, teams: TestTeam[] = both): CurrentUser => ({
+        ...viewer,
+        role,
+        isAdmin: role === "admin",
+        teams,
+      });
+      expect(await access(as("editor"))).toEqual({ read: "rows", export: false, write: false });
+      await put(uni, analysts.id, EAST, { export: true });
+      // Write needs an uploaded layer through the API; the check itself does not.
+      await testDb.query(
+        "superuser",
+        "insert into karta.permissions (team_id, layer_id, action) values ($1, $2, 'write')",
+        [analysts.id, ids[uni]],
+      );
+      expect(await access(as("viewer"))).toEqual({ read: "rows", export: true, write: false });
+      expect(await access(as("editor"))).toEqual({ read: "rows", export: true, write: true });
+      expect(await access(as("publisher"))).toEqual({ read: "rows", export: true, write: true });
+      expect(await access(as("editor", [readers]))).toEqual({
+        read: "rows",
+        export: false,
+        write: false,
+      });
+      expect(await access(as("editor", []))).toBeUndefined();
+      expect(await access(as("admin", []))).toEqual({ read: "whole", export: true, write: true });
+    });
+
+    it("gives a new read no export or write left from an earlier one (D-168)", async () => {
+      await testDb.query(
+        "superuser",
+        "delete from karta.permissions where team_id = $1 and layer_id = $2 and action = 'read'",
+        [analysts.id, ids[uni]],
+      );
+      const again = (await json(await put(uni, analysts.id, EAST))).permission;
+      expect(again).toMatchObject({ export: false, write: false });
+      // Absent on a read it has: as they were.
+      await put(uni, analysts.id, EAST, { export: true });
+      const kept = (await json(await put(uni, analysts.id, EAST))).permission;
+      expect(kept).toMatchObject({ export: true, write: false });
+    });
+
+    it("drops export and write with a rule that is dropped", async () => {
+      const res = await api("PATCH", `/layers/${ids[uni]}`, { mode: "cached", dropRowRules: true });
+      expect(res.status).toBe(200);
+      const { rows } = await testDb.query(
+        "superuser",
+        "select action from karta.permissions where layer_id = $1",
+        [ids[uni]],
+      );
+      expect(rows).toEqual([]);
+    });
+  });
+
   describe("failing closed (D-086)", () => {
     it("refuses a switch to cached with rules, then drops them as asked", async () => {
-      await put("to_cache", viewer.roleId, WEST);
-      await put("to_cache", analystRole, { attr: "pop", op: "lt", value: 250 });
+      await put("to_cache", readers.id, WEST);
+      await put("to_cache", analysts.id, { attr: "pop", op: "lt", value: 250 });
       const refused = await api("PATCH", `/layers/${ids.to_cache}`, { mode: "cached" });
       expect(refused.status).toBe(409);
       const body = await json(refused);
       expect(body.error).toBe("row_rules_present");
-      expect(body.roles).toEqual([
-        { id: analystRole, name: "Analyst" },
-        { id: viewer.roleId, name: "Viewer" },
+      expect(body.teams).toEqual([
+        { id: analysts.id, name: "Analysts" },
+        { id: readers.id, name: "Readers" },
       ]);
       expect((await json(await api("GET", `/layers/${ids.to_cache}`))).layer.mode).toBe("live");
 
       const stray = await api("PATCH", `/layers/${ids.to_cache}`, {
         mode: "cached",
         dropRowRules: true,
-        wholeLayerRead: [adminRole],
+        wholeLayerRead: ["00000000-0000-4000-8000-000000000000"],
       });
       expect(stray.status).toBe(400);
       expect((await json(stray)).error).toBe("invalid_body");
@@ -456,20 +535,20 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
       const ok = await api("PATCH", `/layers/${ids.to_cache}`, {
         mode: "cached",
         dropRowRules: true,
-        wholeLayerRead: [viewer.roleId],
+        wholeLayerRead: [readers.id],
       });
       expect(ok.status).toBe(200);
       const switched = await json(ok);
       expectDocumented("updateLayer", 200, switched);
       expect(switched.layer.mode).toBe("cached");
-      // The Viewer reads whole; the Analyst lost access.
-      expect(await permissionRows("to_cache")).toEqual([{ name: "Viewer", row_filter: null }]);
-      expect(await featureCount("to_cache", await roleToken(viewer.roleId))).toBe(4);
-      expect(await featureCount("to_cache", await roleToken(analystRole))).toBeUndefined();
+      // The Readers read whole; the Analysts lost access.
+      expect(await permissionRows("to_cache")).toEqual([{ name: "Readers", row_filter: null }]);
+      expect(await featureCount("to_cache", await teamToken(readers.id))).toBe(4);
+      expect(await featureCount("to_cache", await teamToken(analysts.id))).toBeUndefined();
 
       // Back to live restores nothing; dropRowRules without rules is harmless.
       await api("PATCH", `/layers/${ids.to_cache}`, { mode: "live" });
-      expect(await permissionRows("to_cache")).toEqual([{ name: "Viewer", row_filter: null }]);
+      expect(await permissionRows("to_cache")).toEqual([{ name: "Readers", row_filter: null }]);
       const again = await api("PATCH", `/layers/${ids.to_cache}`, {
         mode: "cached",
         dropRowRules: true,
@@ -478,12 +557,12 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
     });
 
     it("refuses publishing with rules, then drops them with the build's request", async () => {
-      await put("to_publish", viewer.roleId, WEST);
+      await put("to_publish", readers.id, WEST);
       const refused = await api("POST", `/layers/${ids.to_publish}/publish`, {});
       expect(refused.status).toBe(409);
       expect(await json(refused)).toMatchObject({
         error: "row_rules_present",
-        roles: [{ id: viewer.roleId, name: "Viewer" }],
+        teams: [{ id: readers.id, name: "Readers" }],
       });
       const jobs = async () =>
         (
@@ -502,19 +581,19 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
     });
 
     it("refuses making a layer public with rules, then deletes them all", async () => {
-      await put("to_public", viewer.roleId, WEST);
-      await put("to_public", analystRole, null);
+      await put("to_public", readers.id, WEST);
+      await put("to_public", analysts.id, null);
       const refused = await api("PATCH", `/layers/${ids.to_public}`, { visibility: "public" });
       expect(refused.status).toBe(409);
-      expect((await json(refused)).roles).toEqual([{ id: viewer.roleId, name: "Viewer" }]);
+      expect((await json(refused)).teams).toEqual([{ id: readers.id, name: "Readers" }]);
       const ok = await api("PATCH", `/layers/${ids.to_public}`, {
         visibility: "public",
         dropRowRules: true,
         // Ignored: a public layer is read whole by everyone.
-        wholeLayerRead: [viewer.roleId],
+        wholeLayerRead: [readers.id],
       });
       expect(ok.status).toBe(200);
-      expect(await permissionRows("to_public")).toEqual([{ name: "Analyst", row_filter: null }]);
+      expect(await permissionRows("to_public")).toEqual([{ name: "Analysts", row_filter: null }]);
     });
   });
 

@@ -13,7 +13,7 @@ import type { DbOrTx } from "../jobs/service.js";
 export interface RowRuleDrop {
   /** The rules may be removed. Harmless when there are none. */
   dropRowRules?: boolean | undefined;
-  /** Of the roles with a rule, those that get whole-layer read instead. */
+  /** Of the teams with a rule, those that get whole-layer read instead. */
   wholeLayerRead?: readonly string[] | undefined;
 }
 
@@ -22,17 +22,17 @@ export interface RowRuleDrop {
  * in the change's transaction, after the layer row is locked (`for update`),
  * so no rule can be added in between (the permission PUT locks it too).
  *
- * - `cached` (a switch to cached, or publish): the roles in `wholeLayerRead`
+ * - `cached` (a switch to cached, or publish): the teams in `wholeLayerRead`
  *   keep a permission without a rule; the others lose theirs. Each must be
- *   one of the roles with a rule (400 invalid_body).
+ *   one of the teams with a rule (400 invalid_body).
  * - `public`: a public layer is read whole by everyone (D-083), so every
  *   rule-bearing permission is deleted and `wholeLayerRead` is ignored.
  *
- * A role that loses its read permission loses its export permission too
- * (D-099); one that keeps whole-layer read keeps it.
+ * A team that loses its read permission loses its export and write permissions
+ * too (D-099, D-125); one that keeps whole-layer read keeps them.
  *
  * Without `dropRowRules: true` it refuses with 409 row_rules_present and the
- * roles concerned. Returns whether anything changed.
+ * teams concerned. Returns whether anything changed.
  */
 export async function dropRowRules(
   tx: DbOrTx,
@@ -41,9 +41,9 @@ export async function dropRowRules(
   drop: RowRuleDrop,
 ): Promise<boolean> {
   const ruled = await tx
-    .select({ id: schema.permissions.id, roleId: schema.roles.id, roleName: schema.roles.name })
+    .select({ id: schema.permissions.id, teamId: schema.teams.id, teamName: schema.teams.name })
     .from(schema.permissions)
-    .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
+    .innerJoin(schema.teams, eq(schema.teams.id, schema.permissions.teamId))
     .where(
       and(
         eq(schema.permissions.layerId, layerId),
@@ -51,7 +51,7 @@ export async function dropRowRules(
         isNotNull(schema.permissions.rowFilter),
       ),
     )
-    .orderBy(schema.roles.name);
+    .orderBy(schema.teams.name);
   if (ruled.length === 0) return false;
   if (drop.dropRowRules !== true) {
     throw new ApiError(
@@ -59,23 +59,23 @@ export async function dropRowRules(
       "row_rules_present",
       change === "public"
         ? "A public layer is read whole by everyone: making it public removes its row rules."
-        : "Cached and published layers have no row rules: the change removes them, and the roles lose access unless given whole-layer read.",
-      { roles: ruled.map((r) => ({ id: r.roleId, name: r.roleName })) },
+        : "Cached and published layers have no row rules: the change removes them, and the teams lose access unless given whole-layer read.",
+      { teams: ruled.map((r) => ({ id: r.teamId, name: r.teamName })) },
     );
   }
   const keep = new Set(change === "public" ? [] : (drop.wholeLayerRead ?? []));
-  const affected = new Set(ruled.map((r) => r.roleId));
+  const affected = new Set(ruled.map((r) => r.teamId));
   const stray = [...keep].filter((id) => !affected.has(id));
   if (stray.length > 0) {
     throw new ApiError(
       400,
       "invalid_body",
-      "wholeLayerRead may name only roles that have a row rule on this layer.",
-      { roleIds: stray },
+      "wholeLayerRead may name only teams that have a row rule on this layer.",
+      { teamIds: stray },
     );
   }
-  const widened = ruled.filter((r) => keep.has(r.roleId)).map((r) => r.id);
-  const removed = ruled.filter((r) => !keep.has(r.roleId)).map((r) => r.id);
+  const widened = ruled.filter((r) => keep.has(r.teamId)).map((r) => r.id);
+  const removed = ruled.filter((r) => !keep.has(r.teamId)).map((r) => r.id);
   if (widened.length > 0) {
     await tx
       .update(schema.permissions)
@@ -84,15 +84,15 @@ export async function dropRowRules(
   }
   if (removed.length > 0) {
     await tx.delete(schema.permissions).where(inArray(schema.permissions.id, removed));
-    // Export needs read (D-099): a role that loses read loses export too.
-    const roles = ruled.filter((r) => !keep.has(r.roleId)).map((r) => r.roleId);
+    // Export and write need read (D-099, D-125): a team that loses read loses both.
+    const teams = ruled.filter((r) => !keep.has(r.teamId)).map((r) => r.teamId);
     await tx
       .delete(schema.permissions)
       .where(
         and(
           eq(schema.permissions.layerId, layerId),
-          eq(schema.permissions.action, "export"),
-          inArray(schema.permissions.roleId, roles),
+          inArray(schema.permissions.action, ["export", "write"]),
+          inArray(schema.permissions.teamId, teams),
         ),
       );
   }

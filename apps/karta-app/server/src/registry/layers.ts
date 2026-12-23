@@ -194,7 +194,7 @@ export interface RefreshedColumns {
   retyped: string[];
   geometryTypeChanged: boolean;
   sridChanged: boolean;
-  removedPermissions: { id: string; roleId: string; roleName: string; action: string }[];
+  removedPermissions: { id: string; teamId: string; teamName: string; action: string }[];
   /** `feature_id_column`, `time_attribute`: settings reset to none. */
   reset: string[];
   styleWarnings: StyleWarning[];
@@ -440,13 +440,13 @@ async function describeAgain(
   const rules = await tx
     .select({
       id: schema.permissions.id,
-      roleId: schema.permissions.roleId,
-      roleName: schema.roles.name,
+      teamId: schema.permissions.teamId,
+      teamName: schema.teams.name,
       action: schema.permissions.action,
       rowFilter: schema.permissions.rowFilter,
     })
     .from(schema.permissions)
-    .innerJoin(schema.roles, eq(schema.roles.id, schema.permissions.roleId))
+    .innerJoin(schema.teams, eq(schema.teams.id, schema.permissions.teamId))
     .where(
       and(
         eq(schema.permissions.layerId, layer.id),
@@ -463,9 +463,19 @@ async function describeAgain(
       timeAttribute: misfit.timeAttribute,
     });
   }
-  // Fail closed (D-055, D-117): the role loses the access, it is not widened.
+  // Fail closed (D-055, D-117): the team loses the access, it is not widened.
   for (const permission of misfit.permissions) {
-    await tx.delete(schema.permissions).where(eq(schema.permissions.id, permission.id));
+    // Export and write need read (D-099, D-125): they go with it (D-168).
+    await tx
+      .delete(schema.permissions)
+      .where(
+        permission.action === "read"
+          ? and(
+              eq(schema.permissions.layerId, layer.id),
+              eq(schema.permissions.teamId, permission.teamId),
+            )
+          : eq(schema.permissions.id, permission.id),
+      );
     await notifyCatalog(tx, { entity: "permission", id: permission.id, action: "delete" });
   }
   const styles = await tx

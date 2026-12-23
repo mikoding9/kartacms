@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { permissionsByRole } from "../catalog/cache.js";
+import { permissionsByTeam } from "../catalog/cache.js";
 import { ApiError } from "../errors.js";
 import {
   checkGeoJson,
@@ -243,26 +243,26 @@ describe("structuralEditBlock", () => {
   });
 });
 
-describe("permissionsByRole and write", () => {
+describe("permissionsByTeam and write", () => {
   it("marks the read row with write, and ignores a write row without read", () => {
     const layers = new Map([
       ["L", { attributes: [] }],
       ["M", { attributes: [] }],
     ]);
-    const byRole = permissionsByRole(
+    const byTeam = permissionsByTeam(
       [
-        { id: "r", roleId: "R", layerId: "L", rowFilter: null, action: "read" },
-        { id: "w", roleId: "R", layerId: "L", rowFilter: null, action: "write" },
-        { id: "w2", roleId: "R", layerId: "M", rowFilter: null, action: "write" },
+        { id: "r", teamId: "T", layerId: "L", rowFilter: null, action: "read" },
+        { id: "w", teamId: "T", layerId: "L", rowFilter: null, action: "write" },
+        { id: "w2", teamId: "T", layerId: "M", rowFilter: null, action: "write" },
       ],
       layers,
     );
-    expect(byRole.get("R")?.get("L")).toEqual({
+    expect(byTeam.get("T")?.get("L")).toEqual({
       id: "r",
       rowFilter: null,
       export: false,
       write: true,
     });
-    expect(byRole.get("R")?.has("M")).toBe(false);
+    expect(byTeam.get("T")?.has("M")).toBe(false);
   });
 });

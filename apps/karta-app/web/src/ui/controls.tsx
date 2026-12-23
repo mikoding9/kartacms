@@ -29,6 +29,7 @@ import {
   LuChevronsUpDown,
   LuMinus,
   LuPlus,
+  LuX,
 } from "react-icons/lu";
 
 const cx = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
@@ -55,6 +56,7 @@ const ITEM =
 type AriaProps = {
   id?: string | undefined;
   "aria-label"?: string | undefined;
+  "aria-labelledby"?: string | undefined;
   "aria-describedby"?: string | undefined;
 };
 
@@ -242,7 +244,10 @@ export function SelectField<V extends string>({
   error,
   className,
   ...select
-}: Omit<SelectProps<V>, "id" | "aria-label" | "aria-describedby" | "invalid"> & {
+}: Omit<
+  SelectProps<V>,
+  "id" | "aria-label" | "aria-labelledby" | "aria-describedby" | "invalid"
+> & {
   label: string;
   description?: ReactNode | undefined;
   error?: string | undefined;
@@ -259,6 +264,130 @@ export function SelectField<V extends string>({
         invalid={Boolean(error)}
         aria-describedby={description ? `${id}-description` : undefined}
       />
+      {description && (
+        <p id={`${id}-description`} className="text-xs text-neutral-500">
+          {description}
+        </p>
+      )}
+      {error && <p className="text-xs text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// MultiSelectField: pick several from a searchable list, shown as chips.
+
+/** A labelled, searchable picker of several options (Base UI Combobox with chips). */
+export function MultiSelectField<V extends string>({
+  label,
+  description,
+  error,
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  max,
+  disabled,
+  className,
+}: {
+  label: string;
+  description?: ReactNode | undefined;
+  error?: string | undefined;
+  value: readonly V[];
+  onValueChange: (value: V[]) => void;
+  options: SelectOption<V>[];
+  placeholder?: string | undefined;
+  /** At this many, the rest can no longer be picked. */
+  max?: number | undefined;
+  disabled?: boolean | undefined;
+  className?: string | undefined;
+}) {
+  const id = useId();
+  const chosen = value.flatMap((item) => options.find((option) => option.value === item) ?? []);
+  const full = max !== undefined && value.length >= max;
+  return (
+    <div className={cx("flex flex-col gap-1", className)}>
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <Combobox.Root
+        multiple
+        items={options}
+        value={chosen}
+        onValueChange={(next: SelectOption<V>[]) => {
+          if (max !== undefined && next.length > max && next.length > value.length) return;
+          onValueChange(next.map((option) => option.value));
+        }}
+        itemToStringLabel={(option: SelectOption<V>) => option.label}
+        isItemEqualToValue={(a: SelectOption<V>, b: SelectOption<V>) => a.value === b.value}
+        disabled={disabled}
+      >
+        <Combobox.InputGroup
+          className={cx(
+            "relative rounded-md border bg-surface py-1 pr-8 pl-1.5",
+            "focus-within:border-primary-600 focus-within:outline-2 focus-within:outline-primary-600/30",
+            error ? "border-red-500" : "border-neutral-300",
+            disabled && "bg-neutral-50",
+          )}
+        >
+          <Combobox.Chips className="flex flex-wrap items-center gap-1.5">
+            {chosen.map((option) => (
+              <Combobox.Chip
+                key={option.value}
+                aria-label={option.label}
+                className="inline-flex max-w-full items-center gap-1 rounded-full bg-neutral-100 py-0.5 pr-1 pl-2.5 text-xs text-neutral-800 outline-none data-highlighted:bg-primary-100 focus-within:bg-primary-100"
+              >
+                <span className="truncate">{option.label}</span>
+                <Combobox.ChipRemove
+                  aria-label={`Remove ${option.label}`}
+                  className="rounded-full p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-neutral-900"
+                >
+                  <LuX className="size-3" aria-hidden />
+                </Combobox.ChipRemove>
+              </Combobox.Chip>
+            ))}
+            <Combobox.Input
+              id={id}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={description ? `${id}-description` : undefined}
+              placeholder={chosen.length === 0 ? (placeholder ?? "Search…") : ""}
+              className="min-w-24 flex-1 bg-transparent px-1 py-0.5 text-sm text-neutral-900 outline-none placeholder:text-neutral-400"
+            />
+          </Combobox.Chips>
+          <Combobox.Trigger
+            aria-label="Show all"
+            className="absolute inset-y-0 right-0 flex w-8 items-center justify-center text-neutral-500"
+          >
+            <LuChevronDown className="size-4" aria-hidden />
+          </Combobox.Trigger>
+        </Combobox.InputGroup>
+        <Combobox.Portal>
+          <Combobox.Positioner className="z-50 outline-none" sideOffset={4}>
+            <Combobox.Popup
+              className={cx(POPUP, "w-[var(--anchor-width)] max-w-[var(--available-width)]")}
+            >
+              <Combobox.Empty className="px-3 py-2 text-neutral-500 empty:hidden">
+                No matches.
+              </Combobox.Empty>
+              <Combobox.List className="max-h-[min(16rem,var(--available-height))] overflow-y-auto data-empty:p-0">
+                {(option: SelectOption<V>) => (
+                  <Combobox.Item
+                    key={option.value}
+                    value={option}
+                    disabled={option.disabled || (full && !value.includes(option.value))}
+                    className={ITEM}
+                  >
+                    <Combobox.ItemIndicator className="col-start-1 text-link">
+                      <LuCheck className="size-4" aria-hidden />
+                    </Combobox.ItemIndicator>
+                    <span className="col-start-2">{option.label}</span>
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>
       {description && (
         <p id={`${id}-description`} className="text-xs text-neutral-500">
           {description}

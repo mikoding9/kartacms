@@ -60,7 +60,7 @@ const map = (over: Partial<CachedMap> = {}): CachedMap => ({
   visibility: "public",
   view: null,
   ownerId: null,
-  roles: new Map(),
+  teams: new Map(),
   layers: [parks, secret, plain].map((l) => ({
     layerId: l.id,
     styleId: null,
@@ -83,8 +83,8 @@ function app(
     defaultStyles: new Map(layers.map((l) => [l.id, DOT])),
     mapsById: new Map(maps.map((m) => [m.id, m])),
     mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
-    permissionsByRole: new Map([
-      ["r1", new Map([[secret.id, { id: "p", rowFilter: RULE, export: false, write: false }]])],
+    permissionsByTeam: new Map([
+      ["t1", new Map([[secret.id, { id: "p", rowFilter: RULE, export: false, write: false }]])],
     ]),
   });
   const queries: FeatureQuery[] = [];
@@ -99,6 +99,7 @@ function app(
             geometryType: "Point",
             bbox: [10, 50, 10, 50],
             etag: "e",
+            editable: false,
           },
         ],
       };
@@ -125,7 +126,7 @@ function app(
   return { routes, queries };
 }
 
-const user = async () => (await tokens.issue({ sub: "u1", role: "r1", admin: false })).token;
+const user = async () => (await tokens.issue({ sub: "u1", teams: ["t1"], admin: false })).token;
 
 describe("GET /pub/maps/:slug/search (D-134)", () => {
   it("searches a public map's searchable layers, private ones through it (D-071)", async () => {
@@ -174,7 +175,7 @@ describe("GET /pub/maps/:slug/search (D-134)", () => {
     });
   });
 
-  it("reads a private map's layer as the reader's role does, row rule included", async () => {
+  it("reads a private map's layer as the reader's teams do, row rule included", async () => {
     const { routes, queries } = app({ maps: [map({ visibility: "private", ownerId: "u1" })] });
     const res = await routes.request(`/maps/city/search?q=ab-&token=${await user()}`);
     expect(res.status).toBe(200);

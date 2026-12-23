@@ -5,20 +5,20 @@ import type { Basemap } from "../api/types.ts";
 import { renderAt, type StubRoutes, stubFetch } from "../test/utils.tsx";
 import { BasemapsPage, hasQuery, shortUrl } from "./BasemapsPage.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: true }));
+const user = vi.hoisted(() => ({ canAdminister: true }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "admin",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 
 beforeEach(() => {
-  user.isAdmin = true;
+  user.canAdminister = true;
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -174,7 +174,7 @@ describe("BasemapsPage", () => {
   });
 
   it("is for administrators only", () => {
-    user.isAdmin = false;
+    user.canAdminister = false;
     renderPage();
     expect(screen.getByText("Only administrators manage basemaps.")).toBeInTheDocument();
   });

@@ -1,7 +1,7 @@
 /**
  * Access › API keys (D-072): every key, map keys and personal keys, newest
  * first, with filters (active keys by default). Everyone makes personal keys
- * for themselves, for QGIS and scripts; a key reads as its user's role (D-085).
+ * for themselves, for QGIS and scripts; a key reads what its user reads (D-085).
  * Admins see and revoke every key; others only their own personal keys. The
  * secret is shown once, when a key is made; lists show only its prefix.
  */
@@ -12,6 +12,7 @@ import useSWR from "swr";
 import { Link } from "wouter";
 import { type ApiError, api } from "../api/client.ts";
 import type { ApiKey, ApiKeyKind, ApiKeyStatus, CreatedApiKey } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { formatDate, SelectField } from "../layers/shared.tsx";
 import {
@@ -54,10 +55,10 @@ export function keysUrl(kind: KindFilter, status: StatusFilter): string {
 const KIND_LABEL: Record<ApiKeyKind, string> = { map: "Map", personal: "Personal" };
 
 export function ApiKeysPage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const [kind, setKind] = useState<KindFilter>("");
   const [status, setStatus] = useState<StatusFilter>("active");
-  const url = keysUrl(isAdmin ? kind : "personal", status);
+  const url = keysUrl(canAdminister ? kind : "personal", status);
   const { data, error, mutate } = useSWR<{ keys: ApiKey[] }, ApiError>(url);
   const [creating, setCreating] = useState(false);
   const [toRevoke, setToRevoke] = useState<ApiKey | null>(null);
@@ -73,7 +74,7 @@ export function ApiKeysPage() {
       meta: { className: "font-medium text-neutral-900" },
       cell: ({ row }) => row.original.name,
     },
-    ...(isAdmin
+    ...(canAdminister
       ? ([
           {
             id: "kind",
@@ -159,7 +160,7 @@ export function ApiKeysPage() {
         skeletonColumns={3}
         toolbar={
           <>
-            {isAdmin && (
+            {canAdminister && (
               <SelectField
                 label="Kind"
                 className="w-44"
@@ -188,7 +189,7 @@ export function ApiKeysPage() {
         }
         empty={
           <EmptyState title="No keys match">
-            {isAdmin
+            {canAdminister
               ? "Map keys are made in a map's Share dialog. Personal keys are made here."
               : "Make a personal key to read your layers from QGIS or a script."}
           </EmptyState>
@@ -201,9 +202,9 @@ export function ApiKeysPage() {
       <PageHeader
         title="API keys"
         description={
-          isAdmin
-            ? "Keys let other clients read maps and layers without signing in. Map keys come from a map's Share dialog; personal keys read what their user's role reads, for QGIS and scripts."
-            : "Personal keys let QGIS and scripts read what your role reads, without signing in."
+          canAdminister
+            ? "Keys let other clients read maps and layers without signing in. Map keys come from a map's Share dialog; personal keys read what their user reads, for QGIS and scripts."
+            : "Personal keys let QGIS and scripts read what you read, without signing in."
         }
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
@@ -256,7 +257,7 @@ function KeyScope({ apiKey }: { apiKey: ApiKey }) {
       {apiKey.userName || apiKey.user.name || apiKey.user.email}
       {apiKey.status === "active" && (
         <span className="block text-xs text-neutral-500">
-          Reads what the owner's role reads, while the owner is active.
+          Reads what the owner reads, while the owner is active.
         </span>
       )}
     </span>
@@ -324,7 +325,7 @@ function NewPersonalKeyDialog({
             New personal key
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-neutral-600">
-            A personal key reads what your role reads, for QGIS and scripts. It is read-only.
+            A personal key reads what you read, for QGIS and scripts. It is read-only.
           </Dialog.Description>
           {created ? (
             <div className="mt-4">

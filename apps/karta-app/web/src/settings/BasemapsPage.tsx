@@ -8,6 +8,7 @@ import { LuCheck, LuPencil, LuPlus, LuStar, LuTrash2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { Basemap, BasemapCheck, BasemapInput } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SelectField } from "../layers/shared.tsx";
 import {
@@ -65,7 +66,7 @@ const usedByText = (count: number) =>
   count === 0 ? "No maps" : count === 1 ? "1 map" : `${count} maps`;
 
 export function BasemapsPage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const { mutate: globalMutate } = useSWRConfig();
   const { data, error, mutate } = useSWR<{ basemaps: Basemap[] }, ApiError>(LIST);
   const [editing, setEditing] = useState<Basemap | "new" | null>(null);
@@ -73,7 +74,7 @@ export function BasemapsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const table = useTableView({ sort: "name" });
 
-  if (!isAdmin) {
+  if (!canAdminister) {
     return (
       <div>
         <PageHeader title="Basemaps" />

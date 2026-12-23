@@ -40,6 +40,7 @@ const item = (overrides: Partial<Item> = {}): Item => ({
   },
   geometry: point,
   etag: "abc123",
+  editable: true,
   ...overrides,
 });
 
@@ -171,20 +172,20 @@ describe("FeatureForm", () => {
     expect(alert).toHaveTextContent("This layer holds points; the geometry is a LineString.");
   });
 
-  it("shows a value outside the role's rows", async () => {
+  it("shows a value outside the team's rows", async () => {
     renderForm({
       [`PATCH ${ITEMS}/7`]: {
         status: 403,
         body: {
           error: "out_of_scope",
-          message: "The new values are outside the rows your role may edit.",
+          message: "The new values are outside the rows your team may edit.",
         },
       },
     });
     await userEvent.type(screen.getByLabelText("name text"), "x");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The new values are outside the rows your role may edit.",
+      "The new values are outside the rows your team may edit.",
     );
   });
 

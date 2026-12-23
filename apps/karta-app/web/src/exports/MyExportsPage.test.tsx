@@ -6,20 +6,20 @@ import { renderAt, stubFetch } from "../test/utils.tsx";
 import { exportsRefreshInterval } from "./formats.ts";
 import { MyExportsPage } from "./MyExportsPage.tsx";
 
-const user = vi.hoisted(() => ({ isAdmin: false }));
+const user = vi.hoisted(() => ({ canAdminister: false }));
 vi.mock("../auth/RequireSession.tsx", () => ({
   useCurrentUser: () => ({
     id: "u1",
     email: "a@example.org",
     name: "A",
-    roleId: "r1",
-    roleName: "Viewer",
-    isAdmin: user.isAdmin,
+    role: user.canAdminister ? "admin" : "viewer",
+    abilities: user.canAdminister ? ["administer", "manage_layers", "edit_features"] : [],
+    teams: user.canAdminister ? [] : [{ id: "t-field", name: "Field" }],
   }),
 }));
 
 beforeEach(() => {
-  user.isAdmin = false;
+  user.canAdminister = false;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -67,7 +67,7 @@ describe("MyExportsPage", () => {
     expect(await screen.findByRole("heading", { name: "Files", level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Files sections" })).toBeNull();
     unmount();
-    user.isAdmin = true;
+    user.canAdminister = true;
     renderAt("/files/exports", <MyExportsPage />);
     const tabs = await screen.findByRole("navigation", { name: "Files sections" });
     expect(
@@ -221,7 +221,7 @@ describe("MyExportsPage", () => {
   });
 
   it("lets admins see everyone's exports, with who asked", async () => {
-    user.isAdmin = true;
+    user.canAdminister = true;
     const { calls } = stubFetch({
       "GET /api/exports": (request) =>
         request.url.includes("all=true")

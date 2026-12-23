@@ -83,6 +83,8 @@ Upgrades only go forward. There is no downgrade: to go back, restore the backup 
 
 From 0.1.0 there is no upgrade: 0.2.0 rewrote the migrations (D-138), so it starts with a new database and storage prefix.
 
+From 0.3.0 or 0.3.1, the first start turns roles into teams (D-165), which can't be undone. Single sign-on settings may need a change before that start: see "Upgrading from 0.3.0" in the changelog.
+
 1. Read the version's section of [`CHANGELOG.md`](../CHANGELOG.md), and every section between your version and it.
 2. Get the new version's files: `git fetch --tags && git checkout vX.Y.Z`, or unpack the release's deploy bundle over the old one's files (it holds no `.env`, so yours stays). Running containers do not change yet.
 3. Back up: `scripts/backup.sh`.

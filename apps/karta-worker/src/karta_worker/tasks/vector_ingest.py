@@ -504,7 +504,7 @@ class Misfit:
     """What on a layer no longer fits its new columns (D-117)."""
 
     permissions: list[dict[str, Any]] = field(default_factory=list)
-    """Permissions whose row rule no longer validates: ``id``, ``role_id``, ``action``."""
+    """Permissions whose row rule no longer validates: ``id``, ``team_id``, ``action``."""
     missing: list[str] = field(default_factory=list)
     """Columns the layer still uses that the new data lacks."""
     feature_id_column: str | None = None
@@ -542,7 +542,7 @@ def check_fit(
             misfit.permissions.append(
                 {
                     "id": str(permission["id"]),
-                    "role_id": str(permission["role_id"]),
+                    "team_id": str(permission["team_id"]),
                     "action": str(permission["action"]),
                 }
             )
@@ -917,7 +917,7 @@ class _Ingest:
                     raise IngestError(family_mismatch_message(families["new"], families["old"]))
 
                 permissions = conn.execute(
-                    "SELECT id, role_id, action::text AS action, row_filter FROM karta.permissions "
+                    "SELECT id, team_id, action::text AS action, row_filter FROM karta.permissions "
                     "WHERE layer_id = %s AND row_filter IS NOT NULL ORDER BY created_at, id",
                     (layer_id,),
                 ).fetchall()
@@ -925,7 +925,12 @@ class _Ingest:
                 if misfit and not self.payload.allow_dropped_columns:
                     raise IngestError(misfit_message(misfit))
                 for permission in misfit.permissions:
-                    conn.execute("DELETE FROM karta.permissions WHERE id = %s", (permission["id"],))
+                    # Export and write need read (D-099, D-125): they go with it (D-168).
+                    conn.execute(
+                        "DELETE FROM karta.permissions WHERE id = %s "
+                        "OR (%s = 'read' AND layer_id = %s AND team_id = %s)",
+                        (permission["id"], permission["action"], layer_id, permission["team_id"]),
+                    )
                     self._notify(conn, "permission", permission["id"], "delete")
 
                 styles = conn.execute(

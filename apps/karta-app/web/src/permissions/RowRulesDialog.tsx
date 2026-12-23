@@ -3,7 +3,7 @@
  * switching to cached, publishing, or making the layer public. Before the first
  * request it reads the layer's permissions and asks when rules exist; it also
  * catches the server's 409 `row_rules_present`. Confirm retries the change with
- * `dropRowRules: true` and, for cached and publish, `wholeLayerRead`. A role
+ * `dropRowRules: true` and, for cached and publish, `wholeLayerRead`. A team
  * left unchecked loses access to the layer (it fails closed).
  */
 import { useState } from "react";
@@ -14,7 +14,7 @@ import { Checkbox, ConfirmDialog } from "../ui/index.tsx";
 
 export type RowRuleChange = "cached" | "publish" | "public";
 
-interface RoleRef {
+interface TeamRef {
   id: string;
   name: string;
   /** The rule in words, when known. */
@@ -23,17 +23,17 @@ interface RoleRef {
 
 type Retry = (drop: RowRuleDrop) => Promise<void>;
 
-/** The roles named by a 409 `row_rules_present`; null for any other error. */
-export function rowRulesRoles(error: unknown): RoleRef[] | null {
+/** The teams named by a 409 `row_rules_present`; null for any other error. */
+export function rowRulesTeams(error: unknown): TeamRef[] | null {
   if (!(error instanceof ApiError) || error.code !== "row_rules_present") return null;
-  const roles = error.details.roles;
-  if (!Array.isArray(roles)) return [];
-  return roles.flatMap((role) =>
-    typeof role === "object" && role !== null && "id" in role && typeof role.id === "string"
+  const teams = error.details.teams;
+  if (!Array.isArray(teams)) return [];
+  return teams.flatMap((team) =>
+    typeof team === "object" && team !== null && "id" in team && typeof team.id === "string"
       ? [
           {
-            id: role.id,
-            name: "name" in role && typeof role.name === "string" ? role.name : role.id,
+            id: team.id,
+            name: "name" in team && typeof team.name === "string" ? team.name : team.id,
           },
         ]
       : [],
@@ -53,13 +53,13 @@ const CONFIRM: Record<RowRuleChange, string> = {
 };
 
 export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
-  const [pending, setPending] = useState<{ roles: RoleRef[]; retry: Retry } | null>(null);
+  const [pending, setPending] = useState<{ teams: TeamRef[]; retry: Retry } | null>(null);
   const [whole, setWhole] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
-  const open = (roles: RoleRef[], retry: Retry) => {
+  const open = (teams: TeamRef[], retry: Retry) => {
     setWhole(new Set());
-    setPending({ roles, retry });
+    setPending({ teams, retry });
   };
 
   /**
@@ -74,23 +74,23 @@ export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
       // Unknown: send the change, and let the server's 409 ask.
       return false;
     }
-    const roles = data.permissions
+    const teams = data.permissions
       .filter((permission) => permission.rowFilter !== null)
       .map((permission) => ({
-        id: permission.roleId,
-        name: permission.roleName,
+        id: permission.teamId,
+        name: permission.teamName,
         rule: permission.rowFilterText,
       }));
-    if (roles.length === 0) return false;
-    open(roles, retry);
+    if (teams.length === 0) return false;
+    open(teams, retry);
     return true;
   }
 
   /** True when `error` is the 409 `row_rules_present` and the dialog opened. */
   function intercept(error: unknown, retry: Retry): boolean {
-    const roles = rowRulesRoles(error);
-    if (roles === null) return false;
-    open(roles, retry);
+    const teams = rowRulesTeams(error);
+    if (teams === null) return false;
+    open(teams, retry);
     return true;
   }
 
@@ -106,7 +106,7 @@ export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
       );
     } finally {
       setBusy(false);
-      // A second 409 (rules added meanwhile) opens the dialog again with its roles.
+      // A second 409 (rules added meanwhile) opens the dialog again with its teams.
       setPending((now) => (now === current ? null : now));
     }
   }
@@ -123,30 +123,30 @@ export function useRowRulesConfirm(layerId: string, change: RowRuleChange) {
     >
       {change === "public" ? (
         <p>
-          Everyone reads a public layer whole, so its row rules are removed. These roles have rules:
+          Everyone reads a public layer whole, so its row rules are removed. These teams have rules:
         </p>
       ) : (
         <p>
-          Row rules apply in live mode only, so they are removed. Each of these roles loses access
+          Row rules apply in live mode only, so they are removed. Each of these teams loses access
           to the layer, unless you give it whole-layer read instead.
         </p>
       )}
-      <ul aria-label="Roles with row rules" className="mt-3 space-y-2">
-        {pending?.roles.map((role) => (
-          <li key={role.id} className="rounded-md border border-neutral-200 p-2">
-            <p className="font-medium text-neutral-900">{role.name}</p>
-            {role.rule && <p className="text-xs text-neutral-600">Reads rows where {role.rule}</p>}
+      <ul aria-label="Teams with row rules" className="mt-3 space-y-2">
+        {pending?.teams.map((team) => (
+          <li key={team.id} className="rounded-md border border-neutral-200 p-2">
+            <p className="font-medium text-neutral-900">{team.name}</p>
+            {team.rule && <p className="text-xs text-neutral-600">Reads rows where {team.rule}</p>}
             {change !== "public" && (
               <Checkbox
                 className="mt-1"
                 label="Give whole-layer read instead"
-                aria-label={`Give ${role.name} whole-layer read instead`}
-                checked={whole.has(role.id)}
+                aria-label={`Give ${team.name} whole-layer read instead`}
+                checked={whole.has(team.id)}
                 onCheckedChange={(checked) =>
                   setWhole((current) => {
                     const next = new Set(current);
-                    if (checked) next.add(role.id);
-                    else next.delete(role.id);
+                    if (checked) next.add(team.id);
+                    else next.delete(team.id);
                     return next;
                   })
                 }

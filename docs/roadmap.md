@@ -51,7 +51,7 @@ Compose layers into saved maps over a chosen basemap, and serve each map as one 
 
 ## Milestone 5: sharing, API keys and the public viewer
 
-Share a map publicly or by key, open it in a viewer page, and read tiles with API keys (D-071 to D-073). Role permissions for non-admin roles come later.
+Share a map publicly or by key, open it in a viewer page, and read tiles with API keys (D-071 to D-073). Permissions for non-admin users came with Milestone 8.
 
 1. API keys in the schema and the catalog cache; maps may be public.
 2. The keys API, and the tile-token exchange with a key.
@@ -290,6 +290,20 @@ People and programs ask for exactly the rows they need (D-162 to D-164).
 1. CQL2 filters on OGC API Features, as text or JSON.
 2. Filter chips with operators per type, matching all or any, on the Data tab and in exports.
 3. Sortable columns on the Data tab, where sorting is cheap.
+
+## Milestone 28a: fixed roles and teams
+
+A person's role says what they may do, their teams with which layers and maps (D-165 to D-167).
+
+1. Four fixed roles: Admin, Publisher, Editor and Viewer. Every check asks for an ability, not a role.
+2. Teams with members, layer permissions, row rules and map shares. The roles of 0.3.0 become teams.
+3. Someone in several teams gets what any of them allows, on tiles, features, search, edits and exports.
+4. Groups of the single sign-on provider set the role and the teams.
+5. Admin panel: People with Users and Teams, team pages, and Permissions, Share and "View as" by team.
+
+## Milestone 28b: publishing (next)
+
+Publishers upload data into a team and manage its layers, without being admins. Until then a Publisher acts as an Editor.
 
 ## Then
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "Karta admin API",
     "version": "0.3.1",
-    "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, roles, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Routes marked **Internal** serve the admin panel and may change without notice.\n\nThe API is not stable before version 1.0.0.",
+    "description": "The API behind the admin panel: layers, styles, maps, uploads, jobs, users, teams, API keys and exports.\n\n- **Sign in** with `POST /api/auth/sign-in/email`; the session cookie then authenticates every call. Changes must come from the app's own origin.\n- **Tiles and features** are not here: they are on `/ogc` (OGC API) and `/pub`. Get a tile token for them with `POST /api/tile-tokens`, from a session or an API key.\n- **Errors** are JSON: `{error, message}`. Branch on `error`, a stable code; `message` is for people.\n- Routes marked **Internal** serve the admin panel and may change without notice.\n\nThe API is not stable before version 1.0.0.",
     "license": {
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
@@ -80,8 +80,8 @@
       "description": "Users, invitations and password resets. Admins only."
     },
     {
-      "name": "Roles",
-      "description": "Roles, which layer permissions and row rules are given to."
+      "name": "Teams",
+      "description": "Teams, which layer permissions, row rules and map shares are given to."
     },
     {
       "name": "Settings",
@@ -193,7 +193,7 @@
           "API keys"
         ],
         "summary": "Make a personal API key",
-        "description": "A personal key acts as its user, with that user's role. Exchange it for tile tokens with `POST /api/tile-tokens`.",
+        "description": "A personal key acts as its user, with that user's role and teams. Exchange it for tile tokens with `POST /api/tile-tokens`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -529,7 +529,7 @@
           "Authentication"
         ],
         "summary": "The current session",
-        "description": "The session and its user, or `null` when signed out. For Karta's view of the user (role, admin), use `GET /api/me`.",
+        "description": "The session and its user, or `null` when signed out. For Karta's view of the user (role, abilities, teams), use `GET /api/me`.",
         "responses": {
           "200": {
             "description": "The session, or null.",
@@ -1853,7 +1853,7 @@
           "Exports"
         ],
         "summary": "Download an export",
-        "description": "Checks again that the caller may export the layer: a role that lost the permission cannot download (D-100). The caller's row rule on the layer must also be the one the export was made under, unless the caller is an admin (D-113).",
+        "description": "Checks again that the caller may export the layer: someone whose teams lost the permission cannot download (D-100). What it was made under must also still be within the caller's rights: they now export the whole layer, or their row rules still include every rule the export was made with; an admin always may (D-113, D-166).",
         "parameters": [
           {
             "name": "id",
@@ -1888,7 +1888,7 @@
             }
           },
           "403": {
-            "description": "`export_not_allowed`: The caller's role may read the layer but not export it (D-099).",
+            "description": "`export_not_allowed`: The caller reads the layer, but no team of theirs may export it (D-099).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1918,7 +1918,7 @@
             }
           },
           "410": {
-            "description": "`export_expired`: The export expired or was deleted.\n\n`export_rights_changed`: The caller's row rule on the layer changed since the export was made (narrowed, widened, added or removed); export it again.",
+            "description": "`export_expired`: The export expired or was deleted.\n\n`export_rights_changed`: The caller's rights no longer include every row rule the export was made under; export it again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2790,7 +2790,7 @@
           "Layers"
         ],
         "summary": "List layers",
-        "description": "An admin sees every layer; any other user only the layers their role can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.",
+        "description": "An admin sees every layer; any other user only the layers their teams can read (D-085). Sorted by title by default; one page with `limit`, every match without it (D-143). Empty parameters count as absent.",
         "parameters": [
           {
             "name": "kind",
@@ -3094,7 +3094,7 @@
           "Layers"
         ],
         "summary": "Get a layer",
-        "description": "A user who is not an admin gets 404 for a layer their role cannot read (D-085).",
+        "description": "A user who is not an admin gets 404 for a layer their teams cannot read (D-085).",
         "parameters": [
           {
             "name": "id",
@@ -3158,7 +3158,7 @@
           "Layers"
         ],
         "summary": "Change a layer",
-        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Roles in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nAdmins only.",
+        "description": "Changes the given fields only.\n\n- A new zoom range changes tile contents: it bumps the revision.\n- `mode`: `live` or `cached`; a layer becomes `published` through `POST /api/layers/{id}/publish`. Leaving `published` supersedes the build.\n- Switching to `cached`, or making the layer public, removes its row rules: only with `dropRowRules: true`. Teams in `wholeLayerRead` keep whole-layer read; the others lose access (D-086).\n- `featureIdColumn` and `timeAttribute` must be among the candidates of `GET /api/layers/{id}/feature-settings`; null resets them.\n- `searchAttributes` (D-134): at most 10 of the layer's text attributes, the `searchCandidates`; an empty list stops the layer being searched. No revision bump.\n- `fields` (D-158) replaces the whole list; `[]` clears it. In order, at most one entry per attribute. `popupTitle` is an attribute, or null. Both only change how the layer is shown: a field with `popup: false` is still in the tiles, the API and exports. No revision bump. Labels and descriptions of a public layer are public.\n- Leaving cached mode, or a new zoom range while cached, queues a purge of the old tiles.\n- `keywords` and `contact` are catalogue metadata (D-122): no revision bump. `keywords` replaces the list.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -3421,7 +3421,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a role without a row rule on the layer (`roleIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).\n\n`invalid_fields`: An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.\n\n`invalid_popup_title`: Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a team without a row rule on the layer (`teamIds`).\n\n`invalid_title`: The title is empty.\n\n`invalid_zoom_range`: Not 0 <= minZoom <= maxZoom <= 24.\n\n`invalid_cache_max_age`: Not a whole number of seconds from 60 to 2,592,000.\n\n`use_publish`: `mode` is `published`.\n\n`mode_not_supported`: `cached` for a layer that is not a vector layer from a table or an upload.\n\n`invalid_feature_id_column`: The column cannot be the feature id; `message` lists those that can.\n\n`invalid_time_attribute`: The attribute is not a registered date or timestamp.\n\n`invalid_search_attributes`: An attribute is not a registered text attribute, or is listed twice (D-134).\n\n`invalid_fields`: An unknown attribute, the geometry column or a duplicate; a text or number outside its limits; a `format` or `display` that does not suit the attribute's type; or a layer that is not a vector layer from a table or an upload. `attribute` names the attribute, where one is to blame.\n\n`invalid_popup_title`: Not an attribute of the layer, or a layer that is not a vector layer from a table or an upload.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3461,7 +3461,7 @@
             }
           },
           "409": {
-            "description": "`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `roles` concerned (D-086).",
+            "description": "`raster_always_published`: A mode change of an uploaded raster (D-105).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4272,7 +4272,7 @@
             }
           },
           "403": {
-            "description": "`export_not_allowed`: The caller's role may read the layer but not export it (D-099).",
+            "description": "`export_not_allowed`: The caller reads the layer, but no team of theirs may export it (D-099).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4583,7 +4583,7 @@
           "Exports"
         ],
         "summary": "Export a layer",
-        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise their role needs the export permission.\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
+        "description": "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.\n\n- Any signed-in user may export a public layer; otherwise a team of theirs needs the export permission, and the file holds the rows those teams read (D-166).\n- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.\n- At most 3 of a user's exports may be unfinished at once.\n- Follow it with `GET /api/exports/{id}`, then download it from `GET /api/exports/{id}/download`.",
         "parameters": [
           {
             "name": "id",
@@ -4771,7 +4771,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`export_not_allowed`: The caller's role may read the layer but not export it (D-099).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`export_not_allowed`: The caller reads the layer, but no team of theirs may export it (D-099).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5010,7 +5010,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`export_not_allowed`: The caller's role may read the layer but not export it (D-099).",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`export_not_allowed`: The caller reads the layer, but no team of theirs may export it (D-099).",
             "content": {
               "application/json": {
                 "schema": {
@@ -5475,6 +5475,10 @@
                           "etag": {
                             "type": "string",
                             "description": "A hash of the whole row: send it in `If-Match` to change or delete the feature."
+                          },
+                          "editable": {
+                            "type": "boolean",
+                            "description": "Whether the caller may edit the feature (D-166): false outside the rows their teams with `write` allow, and for every row of a layer they can't edit."
                           }
                         },
                         "required": [
@@ -5482,7 +5486,8 @@
                           "properties",
                           "geometryType",
                           "bbox",
-                          "etag"
+                          "etag",
+                          "editable"
                         ]
                       }
                     },
@@ -5614,7 +5619,7 @@
           "Items"
         ],
         "summary": "Add a feature",
-        "description": "Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the `write` permission (admins always); the new feature must be inside the caller's row rule. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.",
+        "description": "Adds a feature to a layer loaded from an upload (D-125). The feature id comes from the table. Needs the Editor role or above and a team with `write` (admins always); the new feature must be inside the rows those teams allow. Each edit bumps the layer's revision and is logged. A cached layer's old tiles are no longer served; a published layer is rebuilt at its current build's maximum zoom (D-126).\n\n**Internal:** used by the admin panel; may change without notice.",
         "x-internal-use": true,
         "parameters": [
           {
@@ -5715,13 +5720,18 @@
                         "etag": {
                           "type": "string",
                           "description": "A hash of the whole row, for `If-Match`."
+                        },
+                        "editable": {
+                          "type": "boolean",
+                          "description": "Whether the caller may edit the feature (D-166): false outside the rows their teams with `write` allow, and for every row of a layer they can't edit."
                         }
                       },
                       "required": [
                         "id",
                         "properties",
                         "geometry",
-                        "etag"
+                        "etag",
+                        "editable"
                       ]
                     },
                     "revision": {
@@ -5760,7 +5770,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller's role does not have the write permission on the layer.\n\n`out_of_scope`: The new values are outside the rows the caller's role may edit.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`out_of_scope`: The new values are outside the rows the caller may edit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5870,13 +5880,18 @@
                         "etag": {
                           "type": "string",
                           "description": "A hash of the whole row, for `If-Match`."
+                        },
+                        "editable": {
+                          "type": "boolean",
+                          "description": "Whether the caller may edit the feature (D-166): false outside the rows their teams with `write` allow, and for every row of a layer they can't edit."
                         }
                       },
                       "required": [
                         "id",
                         "properties",
                         "geometry",
-                        "etag"
+                        "etag",
+                        "editable"
                       ]
                     }
                   },
@@ -6019,13 +6034,18 @@
                         "etag": {
                           "type": "string",
                           "description": "A hash of the whole row, for `If-Match`."
+                        },
+                        "editable": {
+                          "type": "boolean",
+                          "description": "Whether the caller may edit the feature (D-166): false outside the rows their teams with `write` allow, and for every row of a layer they can't edit."
                         }
                       },
                       "required": [
                         "id",
                         "properties",
                         "geometry",
-                        "etag"
+                        "etag",
+                        "editable"
                       ]
                     },
                     "revision": {
@@ -6064,7 +6084,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller's role does not have the write permission on the layer.\n\n`out_of_scope`: The new values are outside the rows the caller's role may edit.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but it is outside the rows their teams with `write` allow (D-166).\n\n`out_of_scope`: The new values are outside the rows the caller may edit.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6190,7 +6210,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller's role does not have the write permission on the layer.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`write_required`: The caller is a viewer, or none of their teams has `write` on the layer.\n\n`row_not_editable`: The caller reads the feature, but it is outside the rows their teams with `write` allow (D-166).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6468,7 +6488,7 @@
           "Layers"
         ],
         "summary": "List a layer's permissions",
-        "description": "The roles that may read the layer, by role name, and whether a row rule can be added now.\n\nAdmins only.",
+        "description": "The teams that may read the layer, by team name, and whether a row rule can be added now.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -6570,14 +6590,14 @@
         ]
       }
     },
-    "/layers/{id}/permissions/{roleId}": {
+    "/layers/{id}/permissions/{teamId}": {
       "put": {
         "operationId": "putLayerPermission",
         "tags": [
           "Layers"
         ],
-        "summary": "Let a role read a layer",
-        "description": "Gives the role read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.",
+        "summary": "Let a team read a layer",
+        "description": "Gives the team read access, with a row rule or (`rowFilter: null`) the whole layer. `export: true` lets it export too, with the same rule; `false` takes that away; absent leaves it. `write` does the same for editing features (D-125), on layers loaded from an upload only. Row rules apply in live mode only, to private vector layers from a table or an upload (D-043).\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -6589,10 +6609,10 @@
             }
           },
           {
-            "name": "roleId",
+            "name": "teamId",
             "in": "path",
             "required": true,
-            "description": "The role's id.",
+            "description": "The team's id.",
             "schema": {
               "type": "string"
             }
@@ -6671,7 +6691,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`role_not_found`: No such role.",
+            "description": "`layer_not_found`: No such layer.\n\n`team_not_found`: No such team.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6681,7 +6701,7 @@
             }
           },
           "409": {
-            "description": "`admin_role`: The role is an admin role: it reads every layer.\n\n`row_rule_not_allowed`: A row rule cannot be added now; `reason` says why, as in the list.",
+            "description": "`row_rule_not_allowed`: A row rule cannot be added now; `reason` says why, as in the list.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6702,8 +6722,8 @@
         "tags": [
           "Layers"
         ],
-        "summary": "Stop a role reading a layer",
-        "description": "Removes the role's read permission and, with it, its export and write permissions.\n\nAdmins only.",
+        "summary": "Stop a team reading a layer",
+        "description": "Removes the team's read permission and, with it, its export and write permissions.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -6715,10 +6735,10 @@
             }
           },
           {
-            "name": "roleId",
+            "name": "teamId",
             "in": "path",
             "required": true,
-            "description": "The role's id.",
+            "description": "The team's id.",
             "schema": {
               "type": "string"
             }
@@ -6749,7 +6769,7 @@
             }
           },
           "404": {
-            "description": "`layer_not_found`: No such layer.\n\n`role_not_found`: The role id is not a UUID.",
+            "description": "`layer_not_found`: No such layer.\n\n`team_not_found`: The team id is not a UUID.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6832,7 +6852,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a role without a row rule on the layer (`roleIds`).\n\n`invalid_max_zoom`: `maxZoom` is outside the layer's zoom range, or above 16. Default: 14, within the range.\n\n`mode_not_supported`: Not a vector layer from a table or an upload.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `wholeLayerRead` names a team without a row rule on the layer (`teamIds`).\n\n`invalid_max_zoom`: `maxZoom` is outside the layer's zoom range, or above 16. Default: 14, within the range.\n\n`mode_not_supported`: Not a vector layer from a table or an upload.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6872,7 +6892,7 @@
             }
           },
           "409": {
-            "description": "`raster_always_published`: The layer is an uploaded raster: always published (D-105).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `roles` concerned (D-086).",
+            "description": "`raster_always_published`: The layer is an uploaded raster: always published (D-105).\n\n`row_rules_present`: The change removes the layer's row rules and `dropRowRules` is not true. The answer lists the `teams` concerned (D-086).",
             "content": {
               "application/json": {
                 "schema": {
@@ -6973,11 +6993,11 @@
                                     "type": "string",
                                     "format": "uuid"
                                   },
-                                  "roleId": {
+                                  "teamId": {
                                     "type": "string",
                                     "format": "uuid"
                                   },
-                                  "roleName": {
+                                  "teamName": {
                                     "type": "string"
                                   },
                                   "action": {
@@ -6986,8 +7006,8 @@
                                 },
                                 "required": [
                                   "id",
-                                  "roleId",
-                                  "roleName",
+                                  "teamId",
+                                  "teamName",
                                   "action"
                                 ]
                               }
@@ -8763,7 +8783,7 @@
           "Maps"
         ],
         "summary": "List maps",
-        "description": "An admin sees every map. Any other user sees their own maps and public ones.",
+        "description": "An admin sees every map. Any other user sees their own maps, public ones and those shared with a team of theirs.",
         "responses": {
           "200": {
             "description": "The maps, most recently changed first, without their layers.",
@@ -8884,7 +8904,7 @@
                             ],
                             "description": "Who made the map; null once they are deleted."
                           },
-                          "roles": {
+                          "teams": {
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -8898,7 +8918,7 @@
                                 },
                                 "grants": {
                                   "type": "boolean",
-                                  "description": "An admin shared it: the role reads the map's layers it has no permission on, whole, through the map. An owner's share grants nothing."
+                                  "description": "An admin shared it: through the map the team reads whole the layers it had no permission on then, or when an admin added them (D-168). An owner's share grants nothing."
                                 }
                               },
                               "required": [
@@ -8907,7 +8927,7 @@
                                 "grants"
                               ]
                             },
-                            "description": "The roles the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own role."
+                            "description": "The teams the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own teams."
                           },
                           "createdAt": {
                             "type": "string",
@@ -8949,7 +8969,7 @@
                           "view",
                           "revision",
                           "owner",
-                          "roles",
+                          "teams",
                           "createdAt",
                           "updatedAt",
                           "canEdit",
@@ -8989,7 +9009,7 @@
           "Maps"
         ],
         "summary": "Make a map",
-        "description": "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their role reads.",
+        "description": "Makes a private map owned by the caller, with the given layers in order (bottom first), each with its default style. The slug comes from the title. A non-admin may use only layers their teams read.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9091,7 +9111,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: A layer does not exist, or (non-admins) their role cannot read it: the two look the same (D-113).",
+            "description": "`layer_not_found`: A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9115,7 +9135,7 @@
           "Maps"
         ],
         "summary": "Get a map",
-        "description": "A non-admin reads their own maps and public ones.",
+        "description": "A non-admin reads their own maps, public ones and those shared with a team of theirs.",
         "parameters": [
           {
             "name": "id",
@@ -9179,7 +9199,7 @@
           "Maps"
         ],
         "summary": "Save a whole map",
-        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own private maps with no active map key, and add only layers their role reads.",
+        "description": "The editor's Save (D-069): replaces the map's slug, title, description, basemap, view and layers at once, and bumps the revision. `keywords`, when given, replaces the keywords; absent, they stay.\n\n`revision` must be the one the editing started from: if someone else saved since, the save is refused. Other fields of a map answer (`layer`, `styleName`, `visibility`, …) may be sent back and are ignored; visibility changes only through `POST /maps/{id}/visibility`.\n\nA non-admin may save only their own private maps with no active map key, and add only layers their teams read.",
         "parameters": [
           {
             "name": "id",
@@ -9435,7 +9455,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: A layer does not exist, or (non-admins) their role cannot read it: the two look the same (D-113).\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.",
+            "description": "`layer_not_found`: A layer does not exist, or (non-admins) none of their teams reads it: the two look the same (D-113).\n\n`style_not_found`: A `styleId` is not a style of its layer.\n\n`basemap_not_found`: No basemap with `basemapId`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9665,7 +9685,7 @@
           "Maps"
         ],
         "summary": "Duplicate a map",
-        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A non-admin can copy only a map whose layers their role reads.",
+        "description": "Copies a map the caller can read, with its layers, styles, basemap and view, as a new private map owned by the caller. The body may be empty: the title is then the original's with \" (copy)\". A non-admin can copy only a map whose layers their teams read.",
         "parameters": [
           {
             "name": "id",
@@ -9765,7 +9785,7 @@
             }
           },
           "422": {
-            "description": "`layer_not_found`: A layer the caller's role cannot read (non-admins), or a layer, style or basemap deleted while copying (also `style_not_found`, `basemap_not_found`).",
+            "description": "`layer_not_found`: A layer none of the caller's teams reads (non-admins), or a layer, style or basemap deleted while copying (also `style_not_found`, `basemap_not_found`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9905,14 +9925,14 @@
         ]
       }
     },
-    "/maps/{id}/roles": {
+    "/maps/{id}/teams": {
       "get": {
-        "operationId": "listMapRoleChoices",
+        "operationId": "listMapTeamChoices",
         "tags": [
           "Maps"
         ],
-        "summary": "List the roles a map can be shared with",
-        "description": "Every non-admin role, whether the map is shared with it (and whether that share grants), and the map's layers the role can't read on its own (D-133). An owner can share only with roles whose `unreadable` is empty. Admins and the map's owner.",
+        "summary": "List the teams a map can be shared with",
+        "description": "Every team, whether the map is shared with it (and whether that share grants), and the map's layers the team can't read on its own (D-133). An owner can share only with teams whose `unreadable` is empty. Admins and the map's owner.",
         "parameters": [
           {
             "name": "id",
@@ -9926,13 +9946,13 @@
         ],
         "responses": {
           "200": {
-            "description": "The roles, by name.",
+            "description": "The teams, by name.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "roles": {
+                    "teams": {
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -9992,7 +10012,7 @@
                     }
                   },
                   "required": [
-                    "roles"
+                    "teams"
                   ]
                 }
               }
@@ -10036,14 +10056,14 @@
         ]
       }
     },
-    "/maps/{id}/roles/{roleId}": {
+    "/maps/{id}/teams/{teamId}": {
       "put": {
-        "operationId": "shareMapWithRole",
+        "operationId": "shareMapWithTeam",
         "tags": [
           "Maps"
         ],
-        "summary": "Share a map with a role",
-        "description": "Members of the role then see the map and open it read-only (D-133). Through the map they read each layer as their role's permission allows, row rules included. An admin's share also lets them read, whole, the layers the role has no permission on: it is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a role that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
+        "summary": "Share a map with a team",
+        "description": "Members of the team then see the map and open it read-only (D-133). Through the map they read each layer as their teams' permissions allow, row rules included. An admin's share also lets them read, whole, the layers the team has no permission on: it is recorded for those layers, and one the team is given a permission on later leaves it, also when that permission goes (D-168). It is refused with `share_grants_layers` unless `grantLayers` is true, and the map is then changed by admins only. The owner of a private map may share it only with a team that reads every layer on it, and their share grants nothing. Not part of the editor's draft: no revision bump. The body may be empty.",
         "parameters": [
           {
             "name": "id",
@@ -10055,10 +10075,10 @@
             }
           },
           {
-            "name": "roleId",
+            "name": "teamId",
             "in": "path",
             "required": true,
-            "description": "The role's id; not an admin role.",
+            "description": "The team's id.",
             "schema": {
               "type": "string"
             }
@@ -10100,7 +10120,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.\n\n`admin_role`: The role is an admin role: admins read every map.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10130,7 +10150,7 @@
             }
           },
           "404": {
-            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`role_not_found`: No such role.",
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`team_not_found`: No such team.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10140,7 +10160,7 @@
             }
           },
           "409": {
-            "description": "`share_grants_layers`: An admin's share would let the role read `layers` it can't read now, and `grantLayers` is not true.\n\n`role_cannot_read`: A non-admin owner shares with a role that can't read `layers` on the map.",
+            "description": "`share_grants_layers`: An admin's share would let the team read `layers` it can't read now, and `grantLayers` is not true.\n\n`team_cannot_read`: A non-admin owner shares with a team that can't read `layers` on the map.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10157,12 +10177,12 @@
         ]
       },
       "delete": {
-        "operationId": "unshareMapWithRole",
+        "operationId": "unshareMapWithTeam",
         "tags": [
           "Maps"
         ],
-        "summary": "Stop sharing a map with a role",
-        "description": "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the role doesn't have changes nothing.",
+        "summary": "Stop sharing a map with a team",
+        "description": "Admins, or the map's owner: stopping a share only narrows access (D-133). Removing a share the team doesn't have changes nothing.",
         "parameters": [
           {
             "name": "id",
@@ -10174,10 +10194,10 @@
             }
           },
           {
-            "name": "roleId",
+            "name": "teamId",
             "in": "path",
             "required": true,
-            "description": "The role's id.",
+            "description": "The team's id.",
             "schema": {
               "type": "string"
             }
@@ -11311,511 +11331,6 @@
           },
           "422": {
             "description": "`layer_not_found`: No layer with the id in `layerId`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
-    "/roles": {
-      "get": {
-        "operationId": "listRoles",
-        "tags": [
-          "Roles"
-        ],
-        "summary": "List roles",
-        "description": "Admins only.",
-        "responses": {
-          "200": {
-            "description": "Every role: admin roles first, then by name.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "roles": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Role"
-                      }
-                    }
-                  },
-                  "required": [
-                    "roles"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: No valid session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`admin_required`: The user is not an admin.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      },
-      "post": {
-        "operationId": "createRole",
-        "tags": [
-          "Roles"
-        ],
-        "summary": "Make a role",
-        "description": "`isAdmin` is fixed at creation and defaults to false. A new role reads no layers until it is given permissions on them.\n\nAdmins only.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 60
-                  },
-                  "isAdmin": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The role.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "role": {
-                      "$ref": "#/components/schemas/Role"
-                    }
-                  },
-                  "required": [
-                    "role"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: No valid session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`role_name_taken`: Another role has this name, regardless of case.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
-    "/roles/{id}": {
-      "patch": {
-        "operationId": "renameRole",
-        "tags": [
-          "Roles"
-        ],
-        "summary": "Rename a role",
-        "description": "Only the name can change: a body naming `isAdmin` is refused.\n\nAdmins only.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The role's id.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 60
-                  }
-                },
-                "required": [
-                  "name"
-                ],
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The role.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "role": {
-                      "$ref": "#/components/schemas/Role"
-                    }
-                  },
-                  "required": [
-                    "role"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: No valid session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`role_not_found`: No such role.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`role_name_taken`: Another role has this name, regardless of case.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      },
-      "delete": {
-        "operationId": "deleteRole",
-        "tags": [
-          "Roles"
-        ],
-        "summary": "Delete a role",
-        "description": "Only while no user has it. Its layer permissions go with it.\n\nAdmins only.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The role's id.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted."
-          },
-          "401": {
-            "description": "`unauthenticated`: No valid session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`role_not_found`: No such role.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`role_in_use`: Users still have this role.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ]
-      }
-    },
-    "/roles/{id}/permissions": {
-      "get": {
-        "operationId": "listRolePermissions",
-        "tags": [
-          "Roles"
-        ],
-        "summary": "List a role's layer permissions",
-        "description": "The layers the role reads, with their row rules. Permissions are set per layer, on the layer's routes.\n\nAdmins only.",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "The role's id.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The permissions, by layer title.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "permissions": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "roleId": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "roleName": {
-                            "type": "string"
-                          },
-                          "layerId": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "layerSlug": {
-                            "type": "string"
-                          },
-                          "layerTitle": {
-                            "type": "string"
-                          },
-                          "action": {
-                            "type": "string",
-                            "const": "read"
-                          },
-                          "rowFilter": {
-                            "anyOf": [
-                              {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {}
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ],
-                            "description": "The row rule (`row_rule.schema.json` in the schemas package), or null for the whole layer."
-                          },
-                          "export": {
-                            "type": "boolean",
-                            "description": "The role may also export the layer, with the same row rule."
-                          },
-                          "write": {
-                            "type": "boolean",
-                            "description": "The role may also edit the layer's features, within the same row rule."
-                          },
-                          "rowFilterText": {
-                            "description": "The row rule in plain words.",
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "ruleFits": {
-                            "type": "boolean",
-                            "description": "False when the row rule no longer fits the layer's columns (D-132): the role is denied the layer until the rule is fixed or a refresh removes it."
-                          },
-                          "createdAt": {
-                            "type": "string",
-                            "format": "date-time"
-                          },
-                          "updatedAt": {
-                            "type": "string",
-                            "format": "date-time"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "roleId",
-                          "roleName",
-                          "layerId",
-                          "layerSlug",
-                          "layerTitle",
-                          "action",
-                          "rowFilter",
-                          "export",
-                          "write",
-                          "rowFilterText",
-                          "ruleFits",
-                          "createdAt",
-                          "updatedAt"
-                        ]
-                      }
-                    }
-                  },
-                  "required": [
-                    "permissions"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "`unauthenticated`: No valid session.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`admin_required`: The user is not an admin.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`role_not_found`: No such role.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13017,6 +12532,762 @@
         ]
       }
     },
+    "/teams": {
+      "get": {
+        "operationId": "listTeams",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "List teams",
+        "description": "Admins only.",
+        "responses": {
+          "200": {
+            "description": "Every team, by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "teams": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Team"
+                      }
+                    }
+                  },
+                  "required": [
+                    "teams"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createTeam",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "Make a team",
+        "description": "A new team has no members, and reads no layers until it is given permissions on them.\n\nAdmins only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              },
+              "examples": {
+                "A team": {
+                  "value": {
+                    "name": "Forestry",
+                    "description": "Field staff and planners"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "team": {
+                      "$ref": "#/components/schemas/Team"
+                    }
+                  },
+                  "required": [
+                    "team"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`team_name_taken`: Another team has this name, regardless of case.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/teams/{id}": {
+      "get": {
+        "operationId": "getTeam",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "Read a team",
+        "description": "The team with its members and the maps shared with it.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "team": {
+                      "$ref": "#/components/schemas/TeamDetail"
+                    }
+                  },
+                  "required": [
+                    "team"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`team_not_found`: No such team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "updateTeam",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "Change a team",
+        "description": "Changes the name or the description. A `null` or empty description clears it.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "team": {
+                      "$ref": "#/components/schemas/Team"
+                    }
+                  },
+                  "required": [
+                    "team"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`team_not_found`: No such team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`team_name_taken`: Another team has this name, regardless of case.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteTeam",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "Delete a team",
+        "description": "Also while it has members. Its layer permissions and map shares go with it; no person, layer or map does.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`team_not_found`: No such team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/teams/{id}/members/{userId}": {
+      "put": {
+        "operationId": "addTeamMember",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "Add someone to a team",
+        "description": "They then have what the team allows, on top of what their other teams do (D-166). Nothing changes when they are in it already. Applies at once to sessions, and to tile tokens when they are next renewed.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "The user's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The new member.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "member": {
+                      "$ref": "#/components/schemas/TeamMember"
+                    }
+                  },
+                  "required": [
+                    "member"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`team_not_found`: No such team.\n\n`user_not_found`: No such user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`too_many_teams`: The person is in 20 teams already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "removeTeamMember",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "Take someone out of a team",
+        "description": "Nothing changes when they are not in it.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "description": "The user's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "They are no longer in the team."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`team_not_found`: No such team.\n\n`user_not_found`: No such user.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/teams/{id}/permissions": {
+      "get": {
+        "operationId": "listTeamPermissions",
+        "tags": [
+          "Teams"
+        ],
+        "summary": "List a team's layer permissions",
+        "description": "The layers the team reads, with their row rules. Permissions are set per layer, on the layer's routes.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The permissions, by layer title.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "teamId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "teamName": {
+                            "type": "string"
+                          },
+                          "layerId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "layerSlug": {
+                            "type": "string"
+                          },
+                          "layerTitle": {
+                            "type": "string"
+                          },
+                          "action": {
+                            "type": "string",
+                            "const": "read"
+                          },
+                          "rowFilter": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The row rule (`row_rule.schema.json` in the schemas package), or null for the whole layer."
+                          },
+                          "export": {
+                            "type": "boolean",
+                            "description": "The team may also export the layer, with the same row rule."
+                          },
+                          "write": {
+                            "type": "boolean",
+                            "description": "The team may also edit the layer's features, within the same row rule."
+                          },
+                          "rowFilterText": {
+                            "description": "The row rule in plain words.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ruleFits": {
+                            "type": "boolean",
+                            "description": "False when the row rule no longer fits the layer's columns (D-132): the team is denied the layer until the rule is fixed or a refresh removes it."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "teamId",
+                          "teamName",
+                          "layerId",
+                          "layerSlug",
+                          "layerTitle",
+                          "action",
+                          "rowFilter",
+                          "export",
+                          "write",
+                          "rowFilterText",
+                          "ruleFits",
+                          "createdAt",
+                          "updatedAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "permissions"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`team_not_found`: No such team.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/tile-tokens": {
       "post": {
         "operationId": "createTileToken",
@@ -13024,7 +13295,7 @@
           "Tile tokens"
         ],
         "summary": "Get a tile token",
-        "description": "Exchanges a session or an API key for a short-lived tile token, for /ogc and /pub (D-044). Send it as `Authorization: Bearer <token>`, or as `?token=` where headers cannot be set. Tokens are checked by signature and expiry only, so a change of rights reaches them only when they expire: get a new one before `expiresAt`.\n\n- **API key:** send `Authorization: Bearer karta_…`; no session is needed, and the key decides even if a session cookie comes too (D-072). A map key gives a token for its map and the map's layers; a personal key one with its user's rights. The token never outlives the key.\n- **Session:** without a key, the signed-in user's session; the token carries their role.\n- `layers` limits the token to those layers; absent, it reads what the role or key may.\n- `asRole` (admins' sessions only): the token reads one layer as that role would, row rules included (\"View as\", D-084).\n\nThe body may be empty. The answer is never cached.",
+        "description": "Exchanges a session or an API key for a short-lived tile token, for /ogc and /pub (D-044). Send it as `Authorization: Bearer <token>`, or as `?token=` where headers cannot be set. Tokens are checked by signature and expiry only, so a change of rights reaches them only when they expire: get a new one before `expiresAt`.\n\n- **API key:** send `Authorization: Bearer karta_…`; no session is needed, and the key decides even if a session cookie comes too (D-072). A map key gives a token for its map and the map's layers; a personal key one with its user's rights. The token never outlives the key.\n- **Session:** without a key, the signed-in user's session; the token carries their teams.\n- `layers` limits the token to those layers; absent, it reads what the teams or key may.\n- `asTeam` (admins' sessions only): the token reads one layer as someone in only that team would, row rules included (\"View as\", D-084).\n\nThe body may be empty. The answer is never cached.",
         "requestBody": {
           "required": false,
           "content": {
@@ -13040,7 +13311,7 @@
                       "format": "uuid"
                     }
                   },
-                  "asRole": {
+                  "asTeam": {
                     "type": "string",
                     "format": "uuid"
                   }
@@ -13105,7 +13376,7 @@
             }
           },
           "400": {
-            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `asRole` with an API key, or without exactly one layer in `layers`.\n\n`invalid_role`: `asRole` names an admin role: it reads every layer.",
+            "description": "`invalid_body`: The request does not match the schema; `message` says what is wrong. `asTeam` with an API key, or without exactly one layer in `layers`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13125,7 +13396,7 @@
             }
           },
           "403": {
-            "description": "`cross_origin_request_refused`: A change sent from another origin. Session exchange only; an API key works from any origin.\n\n`admin_required`: `asRole` from a user who is not an admin.",
+            "description": "`cross_origin_request_refused`: A change sent from another origin. Session exchange only; an API key works from any origin.\n\n`admin_required`: `asTeam` from a user who is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13135,7 +13406,7 @@
             }
           },
           "422": {
-            "description": "`role_not_found`: No role with the `asRole` id.",
+            "description": "`team_not_found`: No team with the `asTeam` id.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13786,7 +14057,7 @@
                     "maxLength": 1000
                   },
                   "allowDroppedColumns": {
-                    "description": "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the roles concerned lose access, and the settings reset to none (D-117).",
+                    "description": "With `replaceLayerId`, vector only: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks. Those permissions are deleted, so the teams concerned lose access, and the settings reset to none (D-117).",
                     "type": "boolean"
                   },
                   "sourceSrid": {
@@ -14230,16 +14501,29 @@
                   "email": {
                     "type": "string"
                   },
-                  "roleId": {
+                  "role": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
+                    "enum": [
+                      "admin",
+                      "publisher",
+                      "editor",
+                      "viewer"
+                    ]
+                  },
+                  "teamIds": {
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
                   }
                 },
                 "required": [
                   "name",
                   "email",
-                  "roleId"
+                  "role"
                 ],
                 "additionalProperties": false
               }
@@ -14338,7 +14622,7 @@
             }
           },
           "422": {
-            "description": "`role_not_found`: No role with `roleId`.",
+            "description": "`team_not_found`: An id in `teamIds` names no team.\n\n`too_many_teams`: More than 20 teams in `teamIds`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14362,7 +14646,7 @@
           "Users"
         ],
         "summary": "Change a user",
-        "description": "Renames a user, changes their role, or disables or enables them. Disabling ends the user's sessions at once. Personal API keys follow the user's role and status.\n\nAdmins only.",
+        "description": "Renames a user, changes their role or teams, or disables or enables them. `teamIds` replaces the whole set. Disabling ends the user's sessions at once. Personal API keys follow the user's role, teams and status.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -14386,10 +14670,23 @@
                     "minLength": 1,
                     "maxLength": 100
                   },
-                  "roleId": {
+                  "role": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 100
+                    "enum": [
+                      "admin",
+                      "publisher",
+                      "editor",
+                      "viewer"
+                    ]
+                  },
+                  "teamIds": {
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    }
                   },
                   "status": {
                     "type": "string",
@@ -14464,7 +14761,7 @@
             }
           },
           "409": {
-            "description": "`cannot_change_self`: An admin disables, deletes or changes the role of themselves.\n\n`last_admin`: The change would leave no active user with an admin role.",
+            "description": "`cannot_change_self`: An admin disables, deletes or changes the role of themselves.\n\n`last_admin`: The change would leave no active admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14474,7 +14771,7 @@
             }
           },
           "422": {
-            "description": "`role_not_found`: No role with `roleId`.",
+            "description": "`team_not_found`: An id in `teamIds` names no team.\n\n`too_many_teams`: More than 20 teams in `teamIds`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14543,7 +14840,7 @@
             }
           },
           "409": {
-            "description": "`cannot_change_self`: An admin disables, deletes or changes the role of themselves.\n\n`last_admin`: The change would leave no active user with an admin role.",
+            "description": "`cannot_change_self`: An admin disables, deletes or changes the role of themselves.\n\n`last_admin`: The change would leave no active admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14693,7 +14990,7 @@
               "map",
               "personal"
             ],
-            "description": "map: reads one map and its layers; personal: acts as its user's role."
+            "description": "map: reads one map and its layers; personal: reads what its user's teams allow."
           },
           "map": {
             "anyOf": [
@@ -14978,7 +15275,7 @@
           },
           "entityType": {
             "type": "string",
-            "description": "The kind of thing changed: `layer`, `map`, `style`, `user`, `role`, `api_key`, `upload`, `export`, `job`, `basemap`, `font`, `sprite_set`, `icon`, `feature`, `permission`, `map_access`, `settings`."
+            "description": "The kind of thing changed: `layer`, `map`, `style`, `user`, `team` (`role` before 0.4.0), `api_key`, `upload`, `export`, `job`, `basemap`, `font`, `sprite_set`, `icon`, `feature`, `permission`, `map_access`, `settings`."
           },
           "entityId": {
             "type": [
@@ -15179,7 +15476,7 @@
           "message"
         ],
         "additionalProperties": {},
-        "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or roles concerned."
+        "description": "An error. `error` is a stable code to branch on; `message` is for people and may change. Some errors add fields, such as the layers or teams concerned."
       },
       "Export": {
         "type": "object",
@@ -15365,7 +15662,7 @@
           },
           "downloadable": {
             "type": "boolean",
-            "description": "The caller can download it now: it is built, not expired, the caller may still export the layer, and under the same row rule as when it was made."
+            "description": "The caller can download it now: it is built, not expired, the caller may still export the layer, and what it was made under is still within what they may read."
           }
         },
         "required": [
@@ -15981,14 +16278,14 @@
                 "type": "null"
               }
             ],
-            "description": "`whole`, or `rows` when a row rule limits the caller's role; null for admins."
+            "description": "`whole`, or `rows` when row rules limit the caller; null for admins."
           },
           "canExport": {
             "type": "boolean"
           },
           "canEdit": {
             "type": "boolean",
-            "description": "The caller may edit the layer's features now: an admin, or a role with `write`, and `editBlock` is null (D-125)."
+            "description": "The caller may edit the layer's features now: an admin, or an editor or publisher in a team with `write`, and `editBlock` is null (D-125)."
           },
           "editBlock": {
             "anyOf": [
@@ -16133,11 +16430,11 @@
             "type": "string",
             "format": "uuid"
           },
-          "roleId": {
+          "teamId": {
             "type": "string",
             "format": "uuid"
           },
-          "roleName": {
+          "teamName": {
             "type": "string"
           },
           "layerId": {
@@ -16180,7 +16477,7 @@
           },
           "write": {
             "type": "boolean",
-            "description": "The role may also edit the layer's features, within the same row rule (D-125)."
+            "description": "The team may also edit the layer's features, within the same row rule (D-125)."
           },
           "rowFilterText": {
             "description": "The rule in plain words.",
@@ -16191,7 +16488,7 @@
           },
           "ruleFits": {
             "type": "boolean",
-            "description": "False when the row rule no longer fits the layer's columns (D-132): the role is denied the layer until the rule is fixed or a refresh removes it."
+            "description": "False when the row rule no longer fits the layer's columns (D-132): the team is denied the layer until the rule is fixed or a refresh removes it."
           },
           "createdAt": {
             "type": "string",
@@ -16204,8 +16501,8 @@
         },
         "required": [
           "id",
-          "roleId",
-          "roleName",
+          "teamId",
+          "teamName",
           "layerId",
           "layerSlug",
           "layerTitle",
@@ -16218,7 +16515,7 @@
           "createdAt",
           "updatedAt"
         ],
-        "description": "A role's permission to read a layer, with its row rule and whether the role may also export and edit it."
+        "description": "A team's permission to read a layer, with its row rule and whether the team may also export and edit it."
       },
       "LayerRef": {
         "type": "object",
@@ -16351,7 +16648,7 @@
             ],
             "description": "Who made the map; null once they are deleted."
           },
-          "roles": {
+          "teams": {
             "type": "array",
             "items": {
               "type": "object",
@@ -16365,7 +16662,7 @@
                 },
                 "grants": {
                   "type": "boolean",
-                  "description": "An admin shared it: the role reads the map's layers it has no permission on, whole, through the map. An owner's share grants nothing."
+                  "description": "An admin shared it: through the map the team reads whole the layers it had no permission on then, or when an admin added them (D-168). An owner's share grants nothing."
                 }
               },
               "required": [
@@ -16374,7 +16671,7 @@
                 "grants"
               ]
             },
-            "description": "The roles the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own role."
+            "description": "The teams the map is shared with (D-133), by name. Admins and the owner see them all; another reader only their own teams."
           },
           "createdAt": {
             "type": "string",
@@ -16410,7 +16707,7 @@
           "view",
           "revision",
           "owner",
-          "roles",
+          "teams",
           "createdAt",
           "updatedAt",
           "canEdit",
@@ -16556,26 +16853,58 @@
           "name": {
             "type": "string"
           },
-          "roleId": {
+          "role": {
             "type": "string",
-            "format": "uuid"
+            "enum": [
+              "admin",
+              "publisher",
+              "editor",
+              "viewer"
+            ],
+            "description": "What the user may do (D-165). viewer: read and export what their teams allow; editor: also edit features; publisher: also upload and manage layers; admin: everything, everywhere."
           },
-          "roleName": {
-            "type": "string"
+          "abilities": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "administer",
+                "edit_features",
+                "manage_layers"
+              ]
+            },
+            "description": "What the role lets the user do. administer: everything; edit_features: edit features where a team has `write`; manage_layers: upload and manage layers where a team may."
           },
-          "isAdmin": {
-            "type": "boolean"
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "description": "The user's teams, by name: which layers and maps they work with."
           }
         },
         "required": [
           "id",
           "email",
           "name",
-          "roleId",
-          "roleName",
-          "isAdmin"
+          "role",
+          "abilities",
+          "teams"
         ],
-        "description": "The signed-in user and their role."
+        "description": "The signed-in user, their role and their teams."
       },
       "RemoteSource": {
         "type": "object",
@@ -16803,47 +17132,6 @@
         ],
         "description": "What a user who is not an admin sees of a remote layer's source."
       },
-      "Role": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "isAdmin": {
-            "type": "boolean",
-            "description": "An admin role. Fixed when the role is made."
-          },
-          "userCount": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Users with this role."
-          },
-          "permissionCount": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Layers the role may read."
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "isAdmin",
-          "userCount",
-          "permissionCount",
-          "createdAt"
-        ],
-        "description": "A role. Every user has one; layer permissions and row rules are given to roles."
-      },
       "SpriteIcon": {
         "type": "object",
         "properties": {
@@ -17063,6 +17351,183 @@
         ],
         "description": "One of a layer's styles: the MapLibre style layers that draw it (D-062)."
       },
+      "Team": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "People in the team, disabled ones too."
+          },
+          "layerCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Layers the team may read."
+          },
+          "mapCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Maps shared with the team."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "memberCount",
+          "layerCount",
+          "mapCount",
+          "createdAt"
+        ],
+        "description": "A team: a group of people that layer permissions, row rules and map shares are given to."
+      },
+      "TeamDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "People in the team, disabled ones too."
+          },
+          "layerCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Layers the team may read."
+          },
+          "mapCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Maps shared with the team."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamMember"
+            },
+            "description": "By name."
+          },
+          "maps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "grants": {
+                  "type": "boolean",
+                  "description": "An admin shared it: the team reads whole the layers it had no permission on then, or when an admin added them."
+                }
+              },
+              "required": [
+                "id",
+                "slug",
+                "title",
+                "grants"
+              ]
+            },
+            "description": "By title."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "memberCount",
+          "layerCount",
+          "mapCount",
+          "createdAt",
+          "members",
+          "maps"
+        ],
+        "description": "A team with its members and the maps shared with it."
+      },
+      "TeamMember": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "publisher",
+              "editor",
+              "viewer"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "disabled"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role",
+          "status"
+        ],
+        "description": "Someone in a team. Their role says what they may do, the team with which layers and maps."
+      },
       "Upload": {
         "type": "object",
         "properties": {
@@ -17147,16 +17612,35 @@
           "email": {
             "type": "string"
           },
-          "roleId": {
+          "role": {
             "type": "string",
-            "format": "uuid"
+            "enum": [
+              "admin",
+              "publisher",
+              "editor",
+              "viewer"
+            ],
+            "description": "What the user may do (D-165). viewer: read and export what their teams allow; editor: also edit features; publisher: also upload and manage layers; admin: everything, everywhere."
           },
-          "roleName": {
-            "type": "string"
-          },
-          "isAdmin": {
-            "type": "boolean",
-            "description": "Whether the user's role is an admin role."
+          "teams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "description": "The user's teams, by name: which layers and maps they work with."
           },
           "status": {
             "type": "string",
@@ -17183,15 +17667,14 @@
           "id",
           "name",
           "email",
-          "roleId",
-          "roleName",
-          "isAdmin",
+          "role",
+          "teams",
           "status",
           "hasPassword",
           "invitePending",
           "createdAt"
         ],
-        "description": "A user, with their role. Passwords are never returned."
+        "description": "A user, with their role and teams. Passwords are never returned."
       }
     },
     "securitySchemes": {

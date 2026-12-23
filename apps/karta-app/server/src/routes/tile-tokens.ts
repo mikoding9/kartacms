@@ -11,12 +11,12 @@ import type { IssueOptions, TileTokenClaims, TileTokenService } from "../tiles/t
 
 const ExchangeBody = z.strictObject({
   layers: z.array(z.uuid()).max(500).optional(),
-  /** "View as <role>" (D-084): an admin's session only, with exactly one layer. */
-  asRole: z.uuid().optional(),
+  /** "View as <team>" (D-084): an admin's session only, with exactly one layer. */
+  asTeam: z.uuid().optional(),
 });
 
 type Parsed =
-  | { ok: true; layers: string[] | undefined; asRole: string | undefined }
+  | { ok: true; layers: string[] | undefined; asTeam: string | undefined }
   | { ok: false; response: Response };
 
 /** The optional `{ layers }` body, or a 400 response. */
@@ -40,8 +40,8 @@ async function parseBody(c: Context): Promise<Parsed> {
       response: c.json({ error: "invalid_body", message: z.prettifyError(body.error) }, 400),
     };
   }
-  const { layers, asRole } = body.data;
-  return { ok: true, layers: layers === undefined ? undefined : [...new Set(layers)], asRole };
+  const { layers, asTeam } = body.data;
+  return { ok: true, layers: layers === undefined ? undefined : [...new Set(layers)], asTeam };
 }
 
 /** Issues the token and answers `{ token, expiresAt, expiresIn }`, never cached. */
@@ -89,18 +89,18 @@ export function keyTileTokens(
     if (!key) return refuse();
     const body = await parseBody(c);
     if (!body.ok) return body.response;
-    if (body.asRole !== undefined) {
+    if (body.asTeam !== undefined) {
       return c.json(
-        { error: "invalid_body", message: "asRole is for an admin's session, not an API key." },
+        { error: "invalid_body", message: "asTeam is for an admin's session, not an API key." },
         400,
       );
     }
     const limit = body.layers === undefined ? {} : { layers: body.layers };
     let claims: TileTokenClaims;
     if (key.kind === "map" && key.mapId) {
-      claims = { sub: `key:${key.id}`, role: "", admin: false, map: key.mapId, ...limit };
+      claims = { sub: `key:${key.id}`, teams: [], admin: false, map: key.mapId, ...limit };
     } else if (key.kind === "personal" && key.user?.active) {
-      claims = { sub: key.user.id, role: key.user.roleId, admin: key.user.isAdmin, ...limit };
+      claims = { sub: key.user.id, teams: key.user.teamIds, admin: key.user.isAdmin, ...limit };
     } else {
       // A personal key whose user is gone or disabled reads nothing.
       return refuse();
@@ -117,7 +117,7 @@ export function keyTileTokens(
 export function tileTokenRoutes(
   tokens: TileTokenService,
   now: () => Date = () => new Date(),
-  roles?: Pick<PermissionService, "role"> | undefined,
+  teams?: Pick<PermissionService, "team"> | undefined,
 ): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
 
@@ -125,38 +125,36 @@ export function tileTokenRoutes(
     const body = await parseBody(c);
     if (!body.ok) return body.response;
     const user = c.var.user;
-    if (body.asRole !== undefined) {
-      // "View as <role>" (D-084): the role's read of one layer, rules included.
+    if (body.asTeam !== undefined) {
+      // "View as <team>" (D-084): the team's read of one layer, rules included.
       if (!user.isAdmin) {
         return c.json(
-          { error: "admin_required", message: "Only admins can view a layer as a role." },
+          { error: "admin_required", message: "Only admins can view a layer as a team." },
           403,
         );
       }
       if (body.layers?.length !== 1) {
         return c.json(
-          { error: "invalid_body", message: "asRole needs exactly one layer in layers." },
+          { error: "invalid_body", message: "asTeam needs exactly one layer in layers." },
           400,
         );
       }
-      const role = await roles?.role(body.asRole);
-      if (!role) {
-        return c.json({ error: "role_not_found", message: `No role with id ${body.asRole}.` }, 422);
-      }
-      if (role.isAdmin) {
-        return c.json(
-          { error: "invalid_role", message: "asRole must name a role that is not an admin role." },
-          400,
-        );
+      const team = await teams?.team(body.asTeam);
+      if (!team) {
+        return c.json({ error: "team_not_found", message: `No team with id ${body.asTeam}.` }, 422);
       }
       return issueResponse(
         c,
         tokens,
-        { sub: user.id, role: role.id, admin: false, layers: body.layers },
+        { sub: user.id, teams: [team.id], admin: false, layers: body.layers },
         now(),
       );
     }
-    const claims: TileTokenClaims = { sub: user.id, role: user.roleId, admin: user.isAdmin };
+    const claims: TileTokenClaims = {
+      sub: user.id,
+      teams: user.teams.map((t) => t.id),
+      admin: user.isAdmin,
+    };
     if (body.layers !== undefined) claims.layers = body.layers;
     return issueResponse(c, tokens, claims, now());
   });
@@ -178,9 +176,9 @@ export const tileTokenDocs: RouteDoc[] = [
       "Exchanges a session or an API key for a short-lived tile token, for /ogc and /pub (D-044). Send it as `Authorization: Bearer <token>`, or as `?token=` where headers cannot be set. Tokens are checked by signature and expiry only, so a change of rights reaches them only when they expire: get a new one before `expiresAt`.",
       "",
       "- **API key:** send `Authorization: Bearer karta_…`; no session is needed, and the key decides even if a session cookie comes too (D-072). A map key gives a token for its map and the map's layers; a personal key one with its user's rights. The token never outlives the key.",
-      "- **Session:** without a key, the signed-in user's session; the token carries their role.",
-      "- `layers` limits the token to those layers; absent, it reads what the role or key may.",
-      '- `asRole` (admins\' sessions only): the token reads one layer as that role would, row rules included ("View as", D-084).',
+      "- **Session:** without a key, the signed-in user's session; the token carries their teams.",
+      "- `layers` limits the token to those layers; absent, it reads what the teams or key may.",
+      '- `asTeam` (admins\' sessions only): the token reads one layer as someone in only that team would, row rules included ("View as", D-084).',
       "",
       "The body may be empty. The answer is never cached.",
     ].join("\n"),
@@ -209,14 +207,9 @@ export const tileTokenDocs: RouteDoc[] = [
       {
         status: 400,
         code: "invalid_body",
-        when: "`asRole` with an API key, or without exactly one layer in `layers`.",
+        when: "`asTeam` with an API key, or without exactly one layer in `layers`.",
       },
-      {
-        status: 400,
-        code: "invalid_role",
-        when: "`asRole` names an admin role: it reads every layer.",
-      },
-      { status: 422, code: "role_not_found", when: "No role with the `asRole` id." },
+      { status: 422, code: "team_not_found", when: "No team with the `asTeam` id." },
       {
         status: 401,
         code: "unauthenticated",
@@ -230,7 +223,7 @@ export const tileTokenDocs: RouteDoc[] = [
       {
         status: 403,
         code: "admin_required",
-        when: "`asRole` from a user who is not an admin.",
+        when: "`asTeam` from a user who is not an admin.",
       },
       {
         status: 403,

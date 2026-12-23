@@ -221,6 +221,26 @@ def test_shapefile_arguments() -> None:
     assert _options(promoted, "-nln") == ["roads_lines"]
 
 
+def test_a_long_statement_goes_in_a_file(tmp_path: Path) -> None:
+    assert ex.sql_argument("SELECT 1\n", tmp_path) == "SELECT 1\n"
+    assert list(tmp_path.iterdir()) == []
+    long = "SELECT '" + "x" * ex.MAX_STATEMENT_ARGUMENT + "'"
+    argument = ex.sql_argument(long, tmp_path)
+    assert argument == f"@{tmp_path / 'statement.sql'}"
+    assert (tmp_path / "statement.sql").read_text(encoding="utf-8") == long
+
+
+def test_one_line_keeps_constants() -> None:
+    for value in ("a\nb", "a\\\r\nb'c", ["a\nb", "c\"'\\d\n"], "a -- b", "plain"):
+        literal = sql.Literal(value).as_string()
+        line = ex.one_line(f"SELECT\n{literal}")
+        assert "\n" not in line and "\r" not in line
+    assert ex.one_line("SELECT 'a\nb' AS \"c d\"\nFROM t") == "SELECT E'a\\nb' AS \"c d\" FROM t"
+    assert ex.one_line("SELECT 'it''s'") == "SELECT 'it''s'"
+    with pytest.raises(ex.ExportError, match="line break"):
+        ex.one_line('SELECT "a\nb"')
+
+
 def test_formats_and_names() -> None:
     assert {k: f.extension for k, f in ex.FORMATS.items()} == {
         "gpkg": "gpkg",

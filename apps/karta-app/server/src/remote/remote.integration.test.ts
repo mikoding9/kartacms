@@ -9,7 +9,6 @@ import type { AddressInfo } from "node:net";
 import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
-import type { CurrentUser } from "../auth/guard.js";
 import { CatalogCache, type CatalogSnapshot, loadCatalog } from "../catalog/cache.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
@@ -24,6 +23,7 @@ import { createStyleService } from "../styles/service.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson, addTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createRemoteService } from "./service.js";
@@ -111,17 +111,9 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       migrationDatabaseUrl: testDb.urlFor("karta_owner"),
       dataSchema: "karta_data",
     });
-    const owner = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id)
-       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
-       returning id`,
-    );
-    ownerId = owner.rows[0].id;
-    const viewerRole = await testDb.query(
-      "superuser",
-      `select id from karta.roles where not is_admin order by created_at limit 1`,
-    );
+    const ADMIN = await addPerson(testDb, "Ada", "admin");
+    ownerId = ADMIN.id;
+    const VIEWER = await addPerson(testDb, "Vic", "viewer", [await addTeam(testDb, "Viewers")]);
     db = createDb(testDb.urlFor("karta_app"), "5s");
     cache = new CatalogCache({
       load: () => loadCatalog(db),
@@ -132,22 +124,6 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
     fetcher = createProxyFetcher(proxyOptions("127.0.0.0/8"));
     closedFetcher = createProxyFetcher(proxyOptions(""));
     const secrets = createSecretBox({ key: randomBytes(32) });
-    const ADMIN: CurrentUser = {
-      id: ownerId,
-      email: "ada@example.test",
-      name: "Ada",
-      roleId: "r",
-      roleName: "Admin",
-      isAdmin: true,
-    };
-    const VIEWER: CurrentUser = {
-      id: "00000000-0000-4000-8000-000000000099",
-      email: "vic@example.test",
-      name: "Vic",
-      roleId: viewerRole.rows[0]?.id ?? "v",
-      roleName: "Viewer",
-      isAdmin: false,
-    };
     const registry = createLayerRegistry(db, {
       dataSchema: "karta_data",
       jobs: createJobService(db, fakeQueue()),
@@ -189,7 +165,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
         basemaps: unusedService(),
         apiKeys: unusedService(),
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
         permissions: createPermissionService(db),
         catalog: cache,
         onChange: () => cache.invalidate(),
@@ -531,7 +507,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
     expect(created.status).toBe(201);
     const slug = created.json.map.slug;
     await eventually((s) => s.mapsBySlug.get(slug)?.layers.length === 2);
-    const token = (await tokens.issue({ sub: ownerId, role: "r", admin: true })).token;
+    const token = (await tokens.issue({ sub: ownerId, teams: [], admin: true })).token;
     const res = await app.request(`/pub/maps/${slug}/style.json?token=${token}`);
     const text = await res.text();
     bodies.push(text);
@@ -597,7 +573,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
   });
 
   it("leaves remote layers out of /ogc", async () => {
-    const token = (await tokens.issue({ sub: ownerId, role: "r", admin: true })).token;
+    const token = (await tokens.issue({ sub: ownerId, teams: [], admin: true })).token;
     const res = await app.request(`/ogc/collections?token=${token}`);
     const body = (await res.json()) as { collections: { id: string }[] };
     expect(res.status).toBe(200);

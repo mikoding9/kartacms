@@ -1,10 +1,11 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Item, ItemPage, ItemRow, Layer } from "../api/types.ts";
-import { makeLayer, renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
+import type { CurrentUser, Item, ItemPage, ItemRow, Layer } from "../api/types.ts";
+import { CurrentUserProvider } from "../auth/RequireSession.tsx";
+import { ADMIN, EDITOR, makeLayer, renderAt, type StubRequest, stubFetch } from "../test/utils.tsx";
 import { chooseOption } from "../ui/testing.ts";
-import { DataTab, savedMessage } from "./DataTab.tsx";
+import { DataTab, readOnlyReason, savedMessage } from "./DataTab.tsx";
 
 vi.mock("../map/EditableMap.tsx", () => ({
   EditableMap: ({
@@ -77,6 +78,7 @@ const row = (gid: number, overrides: Partial<ItemRow> = {}): ItemRow => ({
   properties: { name: `Place ${gid}`, gid, open: true, tags: { a: 1 } },
   geometryType: "Point",
   bbox: [gid, gid, gid, gid],
+  editable: true,
   ...overrides,
 });
 
@@ -96,6 +98,7 @@ const item = (gid: number, overrides: Partial<Item> = {}): Item => ({
   properties: { name: `Place ${gid}`, gid, open: true, tags: { a: 1 } },
   geometry: { type: "Point", coordinates: [gid, gid] },
   etag: `etag-${gid}`,
+  editable: true,
   ...overrides,
 });
 
@@ -116,13 +119,20 @@ afterEach(() => {
 
 function renderTab(
   items: (request: StubRequest) => { status?: number; body?: unknown },
-  options: { layer?: Layer; isAdmin?: boolean; routes?: Parameters<typeof stubFetch>[0] } = {},
+  options: {
+    layer?: Layer;
+    canAdminister?: boolean;
+    user?: CurrentUser;
+    routes?: Parameters<typeof stubFetch>[0];
+  } = {},
 ) {
   const target = options.layer ?? layer;
   const stub = stubFetch({ [`GET /api/layers/${target.id}/items`]: items, ...options.routes });
   renderAt(
     `/layers/${target.id}/data`,
-    <DataTab layer={target} isAdmin={options.isAdmin ?? true} />,
+    <CurrentUserProvider user={options.user ?? ((options.canAdminister ?? true) ? ADMIN : EDITOR)}>
+      <DataTab layer={target} canAdminister={options.canAdminister ?? true} />
+    </CurrentUserProvider>,
   );
   const itemCalls = () => stub.calls.filter((call) => call.path === ITEMS);
   return { ...stub, itemCalls };
@@ -168,7 +178,7 @@ describe("DataTab", () => {
       `${window.location.origin}/ogc/collections/country-borders/items`,
     );
     expect(screen.getByText(/For QGIS and other OGC API Features clients/)).toBeInTheDocument();
-    expect(screen.queryByText("Showing only the rows your role can read.")).toBeNull();
+    expect(screen.queryByText("Showing only the rows your teams can read.")).toBeNull();
     // Long decimals are shortened, with the full value on hover (D-153).
     // JSON can only be tested for being empty.
     await addFilter("tags");
@@ -348,10 +358,10 @@ describe("DataTab", () => {
     );
   });
 
-  it("has no export for a role that may not export", async () => {
+  it("has no export for a team that may not export", async () => {
     renderTab(() => ({ body: page() }), {
       layer: { ...layer, canExport: false },
-      isAdmin: false,
+      canAdminister: false,
     });
     await screen.findByText("Place 1");
     expect(screen.queryByRole("button", { name: "Export these rows" })).not.toBeInTheDocument();
@@ -570,10 +580,10 @@ describe("DataTab", () => {
   it("notes a row rule for non-admins", async () => {
     renderTab(() => ({ body: page() }), {
       layer: { ...layer, access: "rows" },
-      isAdmin: false,
+      canAdminister: false,
     });
     expect(
-      await screen.findByText("Showing only the rows your role can read."),
+      await screen.findByText("Showing only the rows your teams can read."),
     ).toBeInTheDocument();
   });
 
@@ -602,14 +612,50 @@ describe("DataTab", () => {
       editBlock: null,
     };
 
-    it("has no edit controls for a role that may not edit", async () => {
+    it("has no edit controls for a team that may not edit", async () => {
       renderTab(() => ({ body: page() }), {
         layer: { ...editable, canEdit: false },
-        isAdmin: false,
+        canAdminister: false,
       });
       await screen.findByText("Place 1");
       expect(screen.queryByRole("button", { name: /^Edit feature/ })).toBeNull();
       expect(screen.queryByRole("button", { name: "Add feature" })).toBeNull();
+    });
+
+    it("shows a row outside the write rule as read-only, with the reason, and E does nothing (D-166)", async () => {
+      const { calls } = renderTab(
+        () => ({ body: page({ rows: [row(1), row(2, { editable: false })] }) }),
+        {
+          layer: editable,
+          canAdminister: false,
+          routes: {
+            [`GET ${ITEMS}/1`]: { body: { item: item(1) } },
+            [`GET ${ITEMS}/2`]: { body: { item: item(2, { editable: false }) } },
+          },
+        },
+      );
+      await userEvent.click(await screen.findByText("Place 2"));
+      const panel = await screen.findByRole("region", { name: "Feature 2" });
+      expect(panel).toHaveTextContent("Read-only: your teams may read this row, but not edit it.");
+      expect(within(panel).queryByRole("button", { name: /^Edit feature/ })).toBeNull();
+      await userEvent.keyboard("e");
+      expect(screen.queryByRole("region", { name: "Feature" })).toBeNull();
+      expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+
+      await userEvent.click(screen.getByText("Place 1"));
+      expect(await screen.findByRole("button", { name: "Edit feature 1" })).toBeInTheDocument();
+      expect(screen.queryByText(/^Read-only/)).toBeNull();
+    });
+
+    it("says why nothing on the layer can be edited", () => {
+      const none = { canEdit: false, editBlock: null };
+      expect(readOnlyReason(none, { abilities: [] }, false)).toMatch(/needs the Editor role/);
+      expect(readOnlyReason(none, EDITOR, false)).toMatch(/none of your teams/);
+      expect(readOnlyReason({ canEdit: false, editBlock: "not_upload" }, ADMIN, false)).toMatch(
+        /loaded from an upload/,
+      );
+      expect(readOnlyReason({ canEdit: true, editBlock: null }, EDITOR, true)).toBeNull();
+      expect(readOnlyReason({ canEdit: true, editBlock: null }, EDITOR, undefined)).toBeNull();
     });
 
     it("says editing waits while the data is being replaced", async () => {
@@ -626,7 +672,7 @@ describe("DataTab", () => {
     it("does not tell a non-admin about a replace", async () => {
       renderTab(() => ({ body: page() }), {
         layer: { ...editable, canEdit: false, editBlock: "replace_active" },
-        isAdmin: false,
+        canAdminister: false,
       });
       await screen.findByText("Place 1");
       expect(screen.queryByText(/is being replaced/)).toBeNull();

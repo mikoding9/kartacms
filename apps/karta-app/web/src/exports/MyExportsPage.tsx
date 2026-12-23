@@ -18,6 +18,7 @@ import {
 } from "../activity/shared.tsx";
 import { ApiError, api } from "../api/client.ts";
 import type { ExportJson } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { FilesTabs } from "../files/FilesTabs.tsx";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
@@ -55,9 +56,9 @@ const FILTERS: TableFilter<ExportJson>[] = [
 ];
 
 export function MyExportsPage() {
-  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const canAdminister = can(useCurrentUser(), "administer");
   const table = useTableView({ sort: "-created", filters: ["status", "format", "all"] });
-  const all = isAdmin && table.view.filters.all === "true";
+  const all = canAdminister && table.view.filters.all === "true";
   const key = `/api/exports?${table.query({ all: all ? "true" : undefined })}`;
   const { data, error } = usePolledSWR<{ exports: ExportJson[]; total?: number }>(
     key,
@@ -307,7 +308,7 @@ export function MyExportsPage() {
           searchPlaceholder="Search file or layer"
           skeletonColumns={6}
           toolbar={
-            isAdmin ? (
+            canAdminister ? (
               <Checkbox
                 checked={all}
                 onCheckedChange={(checked) =>

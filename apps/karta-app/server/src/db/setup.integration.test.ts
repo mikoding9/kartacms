@@ -33,22 +33,17 @@ describe.skipIf(!adminUrl)("setupDatabase (integration)", () => {
     expect(basemaps.rows.filter((b) => b.is_default).map((b) => b.name)).toEqual([
       "OpenFreeMap Liberty",
     ]);
-    const roles = await asApp("select name, is_admin from karta.roles order by name");
-    expect(roles.rows).toEqual([
-      { name: "Admin", is_admin: true },
-      { name: "Viewer", is_admin: false },
-    ]);
+    // Roles are code, and a new install has no teams (D-165).
+    expect((await asApp("select * from karta.teams")).rows).toEqual([]);
   });
 
   it("seeds only an empty table", async () => {
     await asApp("delete from karta.basemaps where name = 'OpenFreeMap Dark'");
-    await asApp("delete from karta.roles where name = 'Viewer'");
     await setupDatabase({
       migrationDatabaseUrl: db.urlFor("karta_owner"),
       dataSchema: "karta_data",
     });
     expect((await asApp("select count(*)::int as n from karta.basemaps")).rows[0].n).toBe(2);
-    expect((await asApp("select count(*)::int as n from karta.roles")).rows[0].n).toBe(1);
   });
 
   it("gives karta_app read/write on karta tables but no DDL and no migration journal", async () => {

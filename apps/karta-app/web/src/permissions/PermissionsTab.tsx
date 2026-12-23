@@ -1,10 +1,10 @@
 /**
  * Layer detail › Permissions (/layers/:id/permissions, admins): what each
- * non-admin role reads of the layer, none, the whole layer, or the rows a rule
+ * team reads of the layer, none, the whole layer, or the rows a rule
  * matches (D-083, D-084), with the rule builder, and a preview of the layer
- * as a role. Row rules are offered only while the server allows them (live,
+ * as a team. Row rules are offered only while the server allows them (live,
  * private, vector, no build running: D-086). Export (D-099) and edit (D-125)
- * are saved per role beside read.
+ * are saved per team beside read.
  */
 import { attributeKind, describeRowRule, type RowRule } from "@karta/job-types/row-rule";
 import { lazy, Suspense, useMemo, useState } from "react";
@@ -13,13 +13,13 @@ import { useSWRConfig } from "swr";
 import {
   accessMessage,
   layerPermissionsKey,
-  ROLES_KEY,
-  rolePermissionsKey,
+  TEAMS_KEY,
+  teamPermissionsKey,
   useLayerPermissions,
-  useRoles,
+  useTeams,
 } from "../api/access.ts";
 import { ApiError, api } from "../api/client.ts";
-import type { Layer, PermissionJson, RoleJson, RowRulesReason } from "../api/types.ts";
+import type { Layer, PermissionJson, RowRulesReason, TeamJson } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 import { fieldOption, fieldOptionWithType } from "../layers/fieldText.ts";
@@ -77,23 +77,23 @@ export const UNPROXIED_NOTE = `This layer is not proxied. ${APP_NAME} only decid
 type Choice = "none" | "whole" | "rule";
 
 export function PermissionsTab({ layer }: { layer: Layer }) {
-  const roles = useRoles();
+  const teams = useTeams();
   const permissions = useLayerPermissions(layer.id);
   const [editing, setEditing] = useState<string | null>(null);
 
-  if ((roles.isLoading && !roles.data) || (permissions.isLoading && !permissions.data)) {
+  if ((teams.isLoading && !teams.data) || (permissions.isLoading && !permissions.data)) {
     return <TableSkeleton label="Loading permissions" columns={4} />;
   }
-  if (!roles.data || !permissions.data) {
+  if (!teams.data || !permissions.data) {
     return (
       <Alert title="The permissions could not be loaded">
-        {(roles.error ?? permissions.error)?.message ?? "No data received."}
+        {(teams.error ?? permissions.error)?.message ?? "No data received."}
       </Alert>
     );
   }
 
-  const others = roles.data.roles.filter((role) => !role.isAdmin);
-  const byRole = new Map(permissions.data.permissions.map((p) => [p.roleId, p]));
+  const list = teams.data.teams;
+  const byTeam = new Map(permissions.data.permissions.map((p) => [p.teamId, p]));
   const { allowed, reason } = permissions.data.rowRules;
   const remote = layer.sourceType === "remote";
   const reasonText = remote
@@ -103,16 +103,16 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
       : reason
         ? (ROW_RULES_REASON[reason] ?? "Row rules are off.")
         : "Row rules are off.";
-  const editingRole = others.find((role) => role.id === editing) ?? null;
+  const editingTeam = list.find((team) => team.id === editing) ?? null;
 
   return (
     <div className="space-y-6">
       <Card
-        title="Roles"
+        title="Teams"
         description={
           layer.visibility === "public"
             ? "The layer is public: everyone reads it whole, signed in or not. Permissions matter again if it becomes private."
-            : "What each role reads of this layer. Admin roles read every layer. Role changes reach map tiles within about 5 minutes."
+            : "What each team reads of this layer. Someone in several teams gets what any of them allows; admins read every layer. Changes reach map tiles within about 5 minutes."
         }
       >
         {remote && layer.remote?.proxy !== true && (
@@ -128,17 +128,17 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
             </Alert>
           </div>
         )}
-        {others.length === 0 ? (
+        {list.length === 0 ? (
           <p className="text-sm text-neutral-600">
-            There are no roles besides admin roles. Create one under People › Roles.
+            There are no teams yet. Make one under People › Teams.
           </p>
         ) : (
           <table className="w-full text-left text-sm">
-            <caption className="sr-only">Access by role</caption>
+            <caption className="sr-only">Access by team</caption>
             <thead className="text-xs text-neutral-500 uppercase">
               <tr>
                 <th scope="col" className="py-2 pr-3 font-medium">
-                  Role
+                  Team
                 </th>
                 <th scope="col" className="py-2 pr-3 font-medium">
                   Access
@@ -155,33 +155,33 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {others.map((role) => (
-                <tr key={role.id} aria-label={role.name}>
-                  <td className="py-2 pr-3 font-medium text-neutral-900">{role.name}</td>
+              {list.map((team) => (
+                <tr key={team.id} aria-label={team.name}>
+                  <td className="py-2 pr-3 font-medium text-neutral-900">{team.name}</td>
                   <td className="py-2 pr-3 text-neutral-700">
-                    <AccessText permission={byRole.get(role.id)} />
+                    <AccessText permission={byTeam.get(team.id)} />
                   </td>
                   <td className="py-2 pr-3">
                     <PermissionToggle
                       kind="export"
                       layer={layer}
-                      role={role}
-                      permission={byRole.get(role.id)}
+                      team={team}
+                      permission={byTeam.get(team.id)}
                     />
                   </td>
                   <td className="py-2 pr-3">
                     <PermissionToggle
                       kind="write"
                       layer={layer}
-                      role={role}
-                      permission={byRole.get(role.id)}
+                      team={team}
+                      permission={byTeam.get(team.id)}
                     />
                   </td>
                   <td className="py-2 text-right">
                     <Button
                       variant="ghost"
-                      aria-label={`Edit access of ${role.name}`}
-                      onClick={() => setEditing(role.id)}
+                      aria-label={`Edit access of ${team.name}`}
+                      onClick={() => setEditing(team.id)}
                     >
                       <LuPencil className="size-4" aria-hidden />
                       Edit
@@ -192,44 +192,45 @@ export function PermissionsTab({ layer }: { layer: Layer }) {
             </tbody>
           </table>
         )}
-        {others.length > 0 && (
+        {list.length > 0 && (
           <p className="mt-3 text-xs text-neutral-500">
-            Export needs read. Exports use the role's row rule.
+            Export needs read. Exports use the team's row rule.
             {layer.visibility === "public" && " Any signed-in user may export a public layer."} Edit
-            needs read. Edits are limited to the rows this role reads.
+            needs read, and is limited to the rows this team reads. Editing also needs the Editor
+            role or above.
             {editStructurallyBlocked(layer) && ` ${NOT_EDITABLE_NOTE}`}
           </p>
         )}
       </Card>
-      {editingRole && (
+      {editingTeam && (
         <AccessEditor
-          key={editingRole.id}
+          key={editingTeam.id}
           layer={layer}
-          role={editingRole}
-          permission={byRole.get(editingRole.id)}
+          team={editingTeam}
+          permission={byTeam.get(editingTeam.id)}
           rulesReason={reasonText}
           onClose={() => setEditing(null)}
         />
       )}
-      {others.length > 0 && <ViewAs layer={layer} roles={others} />}
+      {list.length > 0 && <ViewAs layer={layer} teams={list} />}
     </div>
   );
 }
 
 /**
- * The role's export (D-099) or edit (D-125) permission: only with read, saved
+ * The team's export (D-099) or edit (D-125) permission: only with read, saved
  * at once, the other one kept as it is. Edit is off for layers that cannot be
  * edited (not from an upload, or without a feature id).
  */
 function PermissionToggle({
   kind,
   layer,
-  role,
+  team,
   permission,
 }: {
   kind: "export" | "write";
   layer: Layer;
-  role: RoleJson;
+  team: TeamJson;
   permission: PermissionJson | undefined;
 }) {
   const { mutate } = useSWRConfig();
@@ -237,7 +238,7 @@ function PermissionToggle({
   const [error, setError] = useState<string | null>(null);
   const current = { export: permission?.export === true, write: writeOf(permission) };
   const checked = current[kind];
-  // A role that already has write keeps the box enabled, so it can be taken away.
+  // A team that already has write keeps the box enabled, so it can be taken away.
   const blocked = kind === "write" && editStructurallyBlocked(layer) && !checked;
 
   async function toggle(next: boolean) {
@@ -246,7 +247,7 @@ function PermissionToggle({
     setError(null);
     try {
       await api<{ permission: PermissionJson }>(
-        `/api/layers/${encodeURIComponent(layer.id)}/permissions/${encodeURIComponent(role.id)}`,
+        `/api/layers/${encodeURIComponent(layer.id)}/permissions/${encodeURIComponent(team.id)}`,
         {
           method: "PUT",
           body: { rowFilter: permission.rowFilter, ...current, [kind]: next },
@@ -254,7 +255,7 @@ function PermissionToggle({
       );
       await Promise.all([
         mutate(layerPermissionsKey(layer.id)),
-        mutate(rolePermissionsKey(role.id)),
+        mutate(teamPermissionsKey(team.id)),
       ]);
     } catch (caught) {
       setError(accessMessage(caught));
@@ -266,12 +267,12 @@ function PermissionToggle({
   return (
     <div className="flex flex-col gap-1">
       <Tooltip
-        label={blocked ? NOT_EDITABLE_NOTE : "Give the role read access first."}
+        label={blocked ? NOT_EDITABLE_NOTE : "Give the team read access first."}
         disabled={!blocked && Boolean(permission)}
       >
         <span className="inline-flex w-fit">
           <Checkbox
-            aria-label={`${role.name} may ${kind === "export" ? "export" : "edit"}`}
+            aria-label={`${team.name} may ${kind === "export" ? "export" : "edit"}`}
             checked={checked}
             disabled={!permission || busy || blocked}
             onCheckedChange={(next) => void toggle(next)}
@@ -291,7 +292,7 @@ function PermissionToggle({
 /** A rule that uses a column the table no longer has (D-132): the tile path denies it. */
 export function RuleMisfitBadge() {
   return (
-    <span title="A column this rule uses is gone from the table, so the role can't read the layer. Change the rule, or refresh the layer to remove it.">
+    <span title="A column this rule uses is gone from the table, so the team can't read the layer. Change the rule, or refresh the layer to remove it.">
       <Badge tone="red">No longer fits</Badge>
     </span>
   );
@@ -323,13 +324,13 @@ function ruleOption(layer: Layer, attribute: { name: string; type: string }): st
 
 function AccessEditor({
   layer,
-  role,
+  team,
   permission,
   rulesReason,
   onClose,
 }: {
   layer: Layer;
-  role: RoleJson;
+  team: TeamJson;
   permission: PermissionJson | undefined;
   rulesReason: string | null;
   onClose: () => void;
@@ -352,7 +353,7 @@ function AccessEditor({
     setBusy(true);
     setError(null);
     setServerErrors(null);
-    const url = `/api/layers/${encodeURIComponent(layer.id)}/permissions/${encodeURIComponent(role.id)}`;
+    const url = `/api/layers/${encodeURIComponent(layer.id)}/permissions/${encodeURIComponent(team.id)}`;
     // The paths of what is sent, to put the server's errors on their nodes.
     const sent = choice === "rule" ? draftToRule(draft, attributes) : null;
     try {
@@ -372,8 +373,8 @@ function AccessEditor({
       }
       await Promise.all([
         mutate(layerPermissionsKey(layer.id)),
-        mutate(ROLES_KEY),
-        mutate(rolePermissionsKey(role.id)),
+        mutate(TEAMS_KEY),
+        mutate(teamPermissionsKey(team.id)),
       ]);
       onClose();
     } catch (caught) {
@@ -407,12 +408,12 @@ function AccessEditor({
   }
 
   const options: { value: Choice; label: string; help: string; disabled?: string | null }[] = [
-    { value: "none", label: "No access", help: "The role cannot read the layer." },
-    { value: "whole", label: "Whole layer", help: "The role reads every row." },
+    { value: "none", label: "No access", help: "The team cannot read the layer." },
+    { value: "whole", label: "Whole layer", help: "The team reads every row." },
     {
       value: "rule",
       label: "Rows matching a rule",
-      help: "The role reads only the rows the rule matches, in live mode.",
+      help: "The team reads only the rows the rule matches, in live mode.",
       disabled: ruleDisabled ? rulesReason : null,
     },
   ];
@@ -420,7 +421,7 @@ function AccessEditor({
   const canSave = choice !== "rule" || checked.ok;
 
   return (
-    <Card title={`Access of ${role.name}`}>
+    <Card title={`Access of ${team.name}`}>
       <div className="space-y-4">
         <RadioGroup
           aria-label="Access"
@@ -469,7 +470,7 @@ function AccessEditor({
               </p>
               <p className="mt-1 text-neutral-900" data-testid="rule-words">
                 {checked.valid
-                  ? `${role.name} reads only rows where ${describeRowRule(checked.valid)}.`
+                  ? `${team.name} reads only rows where ${describeRowRule(checked.valid)}.`
                   : "Fix the problems above to see the rule in words."}
               </p>
             </div>
@@ -494,29 +495,26 @@ function AccessEditor({
   );
 }
 
-/** "View as <role>": the layer with a tile token for that role, limited to this layer (D-084). */
-function ViewAs({ layer, roles }: { layer: Layer; roles: RoleJson[] }) {
-  const [roleId, setRoleId] = useState("");
+/** "View as <team>": the layer with a tile token for that team, limited to this layer (D-084). */
+function ViewAs({ layer, teams }: { layer: Layer; teams: TeamJson[] }) {
+  const [teamId, setTeamId] = useState("");
   const source = useMemo(
-    () => (roleId ? createTileTokenSource({ asRole: roleId, layers: [layer.id] }) : null),
-    [roleId, layer.id],
+    () => (teamId ? createTileTokenSource({ asTeam: teamId, layers: [layer.id] }) : null),
+    [teamId, layer.id],
   );
-  const role = roles.find((item) => item.id === roleId);
+  const team = teams.find((item) => item.id === teamId);
   const fields = useMemo(() => fieldViews(layer), [layer]);
   return (
-    <Card
-      title="View as a role"
-      description="The layer as a role's users see it, through the role's permission and rule."
-    >
+    <Card title="View as a team" description="The layer as someone in only this team sees it.">
       <SelectField
-        label="Role"
+        label="Team"
         className="max-w-xs"
-        value={roleId}
-        placeholder="Choose a role"
-        options={roles.map((item) => ({ value: item.id, label: item.name }))}
-        onChange={(event) => setRoleId(event.target.value)}
+        value={teamId}
+        placeholder="Choose a team"
+        options={teams.map((item) => ({ value: item.id, label: item.name }))}
+        onChange={(event) => setTeamId(event.target.value)}
       />
-      {source && role && (
+      {source && team && (
         <div className="mt-4 h-96 overflow-hidden rounded-lg border border-neutral-200">
           <Suspense
             fallback={
@@ -526,10 +524,10 @@ function ViewAs({ layer, roles }: { layer: Layer; roles: RoleJson[] }) {
             }
           >
             <LayerMap
-              key={roleId}
+              key={teamId}
               slug={layer.slug}
               tokenSource={source}
-              notVisibleTitle={`${role.name} cannot read this layer`}
+              notVisibleTitle={`${team.name} cannot read this layer`}
               fields={fields}
               popupTitle={layer.popupTitle ?? null}
             />

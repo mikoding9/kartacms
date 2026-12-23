@@ -97,7 +97,7 @@ const tokens = {
     ok: true,
     caller: {
       kind: "token",
-      claims: { sub: "u", role: "ruled", admin: !request.headers.get("x-ruled") },
+      claims: { sub: "u", teams: ["ruled"], admin: !request.headers.get("x-ruled") },
       expiresAt: new Date(Date.now() + 60_000),
     },
   }),
@@ -115,7 +115,7 @@ describe.skipIf(!adminUrl)("CQL2 filters (integration)", () => {
     const snapshot = snapshotOf({
       layersBySlug: new Map(LAYERS.map((l) => [l.slug, l])),
       layersById: new Map(LAYERS.map((l) => [l.id, l])),
-      permissionsByRole: new Map([
+      permissionsByTeam: new Map([
         ["ruled", new Map([[THINGS.id, { read: true, rowFilter: RULE }]])],
       ]) as never,
     });

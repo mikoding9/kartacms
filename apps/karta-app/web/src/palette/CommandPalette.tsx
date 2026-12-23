@@ -22,14 +22,16 @@ import {
   LuMap,
   LuSearch,
   LuUserRound,
+  LuUsers,
   LuZap,
 } from "react-icons/lu";
 import useSWR from "swr";
 import { useLocation } from "wouter";
 import { create } from "zustand";
 import { jobTypeLabel } from "../activity/shared.tsx";
-import { USERS_KEY } from "../api/access.ts";
-import type { Job, Layer, MapSummary, UserJson } from "../api/types.ts";
+import { TEAMS_KEY, USERS_KEY } from "../api/access.ts";
+import type { Job, Layer, MapSummary, TeamJson, UserJson } from "../api/types.ts";
+import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { useSession } from "../auth/session.ts";
 import { isTyping } from "../layout/sidebarState.ts";
@@ -72,6 +74,7 @@ const GROUP_ICON: Record<PaletteGroup, IconType> = {
   Layers: LuLayers,
   Maps: LuMap,
   Users: LuUserRound,
+  Teams: LuUsers,
   Jobs: LuBriefcase,
 };
 
@@ -180,6 +183,7 @@ const SWR_OPTIONS = { keepPreviousData: true } as const;
 
 function PaletteBody({ onClose }: { onClose: () => void }) {
   const user = useCurrentUser();
+  const admin = can(user, "administer");
   const [, navigate] = useLocation();
   const { signOut } = useSession();
   const setTheme = useTheme((state) => state.setChoice);
@@ -192,19 +196,18 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
     SWR_OPTIONS,
   );
   const jobs = useSWR<{ jobs: Job[] }>(
-    searching && user.isAdmin ? searchKey("/api/jobs", q) : null,
+    searching && admin ? searchKey("/api/jobs", q) : null,
     SWR_OPTIONS,
   );
-  // Maps and users have no server search; their lists are small and loaded once.
+  // Maps, users and teams have no server search; their lists are small and loaded once.
   const maps = useSWR<{ maps: MapSummary[] }>(searching ? "/api/maps" : null, SWR_OPTIONS);
-  const users = useSWR<{ users: UserJson[] }>(
-    searching && user.isAdmin ? USERS_KEY : null,
-    SWR_OPTIONS,
-  );
+  const users = useSWR<{ users: UserJson[] }>(searching && admin ? USERS_KEY : null, SWR_OPTIONS);
+
+  const teams = useSWR<{ teams: TeamJson[] }>(searching && admin ? TEAMS_KEY : null, SWR_OPTIONS);
 
   const pending =
     query.trim() !== q ||
-    (searching && [layers, jobs, maps, users].some((result) => result.isLoading));
+    (searching && [layers, jobs, maps, users, teams].some((result) => result.isLoading));
 
   const actions = useMemo<PaletteItem[]>(
     () => [
@@ -230,6 +233,14 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
         label: "Invite user",
         keywords: "add person account",
         href: "/access/users?add=1",
+        adminOnly: true,
+      },
+      {
+        id: "action:new-team",
+        group: "Actions",
+        label: "New team",
+        keywords: "add create group",
+        href: "/access/teams?add=1",
         adminOnly: true,
       },
       {
@@ -272,7 +283,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
   );
 
   const groups = useMemo<ItemGroup[]>(() => {
-    const allowed = (item: PaletteItem) => !item.adminOnly || user.isAdmin;
+    const allowed = (item: PaletteItem) => !item.adminOnly || admin;
     if (!query.trim()) {
       const start: ItemGroup[] = [
         { group: "Recent", items: readRecent() },
@@ -308,7 +319,7 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
           },
           {
             group: "Users",
-            items: (user.isAdmin ? (users.data?.users ?? []) : [])
+            items: (admin ? (users.data?.users ?? []) : [])
               .filter((person) => `${person.name} ${person.email}`.toLowerCase().includes(needle))
               .slice(0, LIMIT)
               .map((person) => ({
@@ -320,8 +331,21 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
               })),
           },
           {
+            group: "Teams",
+            items: (admin ? (teams.data?.teams ?? []) : [])
+              .filter((team) => team.name.toLowerCase().includes(needle))
+              .slice(0, LIMIT)
+              .map((team) => ({
+                id: `team:${team.id}`,
+                group: "Teams" as const,
+                label: team.name,
+                hint: team.description ?? undefined,
+                href: `/access/teams/${team.id}`,
+              })),
+          },
+          {
             group: "Jobs",
-            items: (user.isAdmin ? (jobs.data?.jobs ?? []) : []).slice(0, LIMIT).map((job) => ({
+            items: (admin ? (jobs.data?.jobs ?? []) : []).slice(0, LIMIT).map((job) => ({
               id: `job:${job.id}`,
               group: "Jobs" as const,
               label: jobTypeLabel(job.type),
@@ -337,7 +361,18 @@ function PaletteBody({ onClose }: { onClose: () => void }) {
       ...live,
     ];
     return all.filter((entry) => entry.items.length > 0);
-  }, [query, q, searching, user.isAdmin, actions, layers.data, maps.data, users.data, jobs.data]);
+  }, [
+    query,
+    q,
+    searching,
+    admin,
+    actions,
+    layers.data,
+    maps.data,
+    users.data,
+    teams.data,
+    jobs.data,
+  ]);
 
   const choose = (item: PaletteItem) => {
     onClose();

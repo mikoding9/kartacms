@@ -6,8 +6,22 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Upgrading from 0.3.0
+
+**Back up the database first** ([`docs/operations.md`](docs/operations.md#back-up)): migrations `0028` and `0029` turn roles into teams when `karta-app` starts, and can't be undone.
+
+- People with an admin role get the Admin role. Every other role becomes a team with the same permissions, row rules, map shares and people; those people become Editors if the role could edit a layer, else Viewers.
+- With single sign-on, change `.env` before the start: `KARTA_OIDC_ROLE_MAP` must name only `admin`, `publisher`, `editor` or `viewer`, and `KARTA_OIDC_DEFAULT_ROLE` only `publisher`, `editor` or `viewer`, or `karta-app` does not start. To put people in teams, use the new `KARTA_OIDC_TEAM_MAP`.
+- If `KARTA_OIDC_ROLE_MAP` named roles of your own, set `KARTA_OIDC_TEAM_MAP` for the teams they became. Without it, people stay in those teams when they leave the provider's group, so leaving a group no longer removes their access.
+- Teams whose names differ only by case are renamed: the oldest keeps its name, the others become "name (2)" and so on. Check the names in `KARTA_OIDC_TEAM_MAP` against them.
+- Maps an admin shared keep giving the same layers. An export or write permission without a read, which never did anything, is removed.
+- Scripts that use `/api/roles` must use `/api/teams` (see Changed).
+
 ### Added
 
+- **Teams and four fixed roles** (D-165, D-166): a person's role, Admin, Publisher, Editor or Viewer, says what they may do; their teams say with which layers and maps. A person can be in up to 20 teams and gets what any of them allows. People has the tabs Users and Teams, and a team's page shows its members, layers and shared maps. `/api/teams` lists, makes, changes and deletes teams, and adds and removes members.
+- **Teams from single sign-on** (D-167): `KARTA_OIDC_TEAM_MAP` maps the provider's groups to teams at each sign-in. It adds and removes people only in the teams it names.
+- **Rows that can be read but not edited** (D-166): items of `/api/layers/{id}/items` say `editable`, and changing a row that isn't answers 403 `row_not_editable`. The Data tab says why a row is read-only.
 - **CQL2 filters** (D-162): `/ogc/collections/{id}/items` takes `filter`, `filter-lang` (`cql2-text` or `cql2-json`) and `filter-crs`, so QGIS and other clients can ask for only the rows they need. The caller's row rule always applies too. An attribute with one of these names can no longer be filtered with `?name=value`.
 - **Better filters on the Data tab** (D-163): is, is not, contains, one of, more or less than, between, is empty, combined with "Match all" or "Match any", on the Data tab and in the Export dialog. `/api/layers/{id}/items` and `/items/count` take `filter` too.
 - **Sortable columns on the Data tab** (D-164): `sort` on `/api/layers/{id}/items`, for indexed columns and for tables up to `KARTA_SORT_MAX_ROWS` rows (new setting, 500,000 by default).
@@ -17,6 +31,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Changed
 
+- **`/api/roles` is replaced by `/api/teams`** (D-165), and `/api/maps/{id}/roles` by `/api/maps/{id}/teams`. `/api/layers/{id}/permissions/{teamId}` takes a team. Users have `role` (one of the four) and `teams`, and `POST` and `PATCH /api/users` take `role` and `teamIds`; `/api/me` adds `abilities`. `POST /api/tile-tokens` takes `asTeam` instead of `asRole`.
+- Editing features needs the Editor role or above and a team that may edit the layer (D-165).
+- A team can be deleted while it has members; its permissions and map shares go with it (D-165).
+- `KARTA_OIDC_ROLE_MAP` and `KARTA_OIDC_DEFAULT_ROLE` name the four roles, regardless of case; another name stops the start instead of refusing people at sign-in (D-167).
 - `POST /api/layers/{id}/exports` and its estimate take `filter`, a rule, instead of the `filters` list (D-163).
 - Popups leave out empty values, so a click and a search hit show the same popup (D-159).
 

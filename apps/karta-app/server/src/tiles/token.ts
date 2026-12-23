@@ -26,8 +26,8 @@ export interface TileTokenServiceOptions {
 
 const Payload = z.looseObject({
   sub: z.string().min(1),
-  // Empty for a map token.
-  role: z.string(),
+  // Empty for a map token, and for a user in no team.
+  teams: z.array(z.string().min(1)),
   admin: z.boolean(),
   layers: z.array(z.string().min(1)).optional(),
   map: z.string().min(1).optional(),
@@ -61,10 +61,10 @@ export function createTileTokenService(options: TileTokenServiceOptions): TileTo
       });
       const claims = Payload.safeParse(payload);
       if (!claims.success) return INVALID;
-      const { sub, role, admin, layers, map, exp } = claims.data;
-      // A map token is never an admin token, whatever was signed.
-      if (map !== undefined && admin) return INVALID;
-      const out: TileTokenClaims = { sub, role, admin };
+      const { sub, teams, admin, layers, map, exp } = claims.data;
+      // A map token is never an admin's or a team's, whatever was signed.
+      if (map !== undefined && (admin || teams.length > 0)) return INVALID;
+      const out: TileTokenClaims = { sub, teams, admin };
       if (layers !== undefined) out.layers = layers;
       if (map !== undefined) out.map = map;
       return {
@@ -112,7 +112,10 @@ export function createTileTokenService(options: TileTokenServiceOptions): TileTo
       if (claims.map !== undefined && claims.admin) {
         throw new Error("A map token cannot be an admin token.");
       }
-      const payload: Record<string, unknown> = { role: claims.role, admin: claims.admin };
+      if (claims.map !== undefined && claims.teams.length > 0) {
+        throw new Error("A map token cannot carry teams.");
+      }
+      const payload: Record<string, unknown> = { teams: claims.teams, admin: claims.admin };
       if (claims.layers !== undefined) payload.layers = claims.layers;
       if (claims.map !== undefined) payload.map = claims.map;
       const token = await new SignJWT(payload)

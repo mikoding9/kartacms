@@ -14,6 +14,7 @@ import { createLayerRegistry, type Layer } from "../registry/layers.js";
 import { noBundledGlyphs, unusedService } from "../testing/catalog.js";
 import { fakeQueue } from "../testing/fakes.js";
 import { expectDocumented } from "../testing/openapi.js";
+import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { liveTileService } from "../tiles/cached.js";
 import { createLiveTileEngine } from "../tiles/live.js";
@@ -54,20 +55,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
       dataSchema: "karta_data",
     });
     await testDb.query("superuser", USER_TABLES);
-    const owner = await testDb.query(
-      "superuser",
-      `insert into karta.users (name, email, role_id)
-       select 'Ada', 'ada@example.test', id from karta.roles where is_admin order by created_at limit 1
-       returning id, role_id`,
-    );
-    admin = {
-      id: owner.rows[0].id,
-      email: "ada@example.test",
-      name: "Ada",
-      roleId: owner.rows[0].role_id,
-      roleName: "Admin",
-      isAdmin: true,
-    };
+    admin = await addPerson(testDb, "Ada", "admin");
     db = createDb(testDb.urlFor("karta_app"), "5s");
     const registry = createLayerRegistry(db, {
       dataSchema: "karta_data",
@@ -123,7 +111,7 @@ describe.skipIf(!adminUrl)("sharing: keys, visibility and the tile path (integra
         basemaps: unusedService(),
         apiKeys: keys,
         users: unusedService(),
-        roles: unusedService(),
+        teams: unusedService(),
         // No onChange: the cache must follow by NOTIFY alone.
       },
     });
