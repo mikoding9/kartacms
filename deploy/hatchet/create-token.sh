@@ -10,6 +10,13 @@ ENV_FILE=.env
 
 [[ -f $ENV_FILE ]] || { echo "No .env file: copy .env.example to .env first." >&2; exit 1; }
 
+services="$(docker compose config --services 2>/dev/null)" || services=""
+grep -qx hatchet-lite <<<"$services" || {
+  echo "Hatchet Lite is not part of this Compose setup (COMPOSE_FILE in .env). With Hatchet" >&2
+  echo "elsewhere (e.g. Hatchet Cloud), create the token there and set HATCHET_CLIENT_TOKEN." >&2
+  exit 1
+}
+
 if grep -qE '^HATCHET_CLIENT_TOKEN=.+' "$ENV_FILE" && [[ ${1:-} != --force ]]; then
   echo "HATCHET_CLIENT_TOKEN is already set in .env (use --force to replace it)."
   exit 0

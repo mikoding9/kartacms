@@ -1,0 +1,35 @@
+# kartaCMS development (D-144): PostgreSQL + PostGIS, RustFS, Hatchet Lite,
+# and the dev block (the worker with its source mounted, Mailpit, sample
+# data). The karta-app dev servers run on the host (`pnpm dev`), reading .env
+# and then .env.dev, which holds the addresses as the host sees them.
+
+name: kartacms
+
+include:
+  - path: deploy/compose/postgres.yaml
+    project_directory: .
+  - path: deploy/compose/storage.yaml
+    project_directory: .
+  - path: deploy/compose/hatchet.yaml
+    project_directory: .
+  - path: deploy/compose/dev.yaml
+    project_directory: .
+
+# Start-up order inside this preset.
+services:
+  hatchet-lite:
+    depends_on:
+      postgres:
+        condition: service_healthy
+  karta-worker-dev:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs-init:
+        condition: service_completed_successfully
+      hatchet-lite:
+        condition: service_started
+  sample-data:
+    depends_on:
+      postgres:
+        condition: service_healthy

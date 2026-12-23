@@ -1,0 +1,35 @@
+# Block: PostgreSQL + PostGIS (D-144). On first start, with an empty volume,
+# deploy/postgres/setup.sql creates kartaCMS's roles, the karta and hatchet
+# databases, PostGIS and the two schemas (D-047). scripts/db-setup.sh runs the
+# same file against a PostgreSQL someone else runs.
+# Paths start from the repository root: include this file from a preset there.
+
+services:
+  postgres:
+    build: ./deploy/postgres
+    image: ${KARTA_POSTGRES_IMAGE:-kartacms/postgres-postgis:18-3.7}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${KARTA_POSTGRES_SUPERUSER_PASSWORD}
+      KARTA_OWNER_DB_PASSWORD: ${KARTA_OWNER_DB_PASSWORD}
+      KARTA_APP_DB_PASSWORD: ${KARTA_APP_DB_PASSWORD}
+      KARTA_WORKER_DB_PASSWORD: ${KARTA_WORKER_DB_PASSWORD}
+      HATCHET_DB_PASSWORD: ${HATCHET_DB_PASSWORD}
+      KARTA_DATA_SCHEMA: ${KARTA_DATA_SCHEMA:-karta_data}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./deploy/postgres/setup.sql:/karta/setup.sql:ro
+    # Bound to 127.0.0.1 by default. To reach it from another machine, set
+    # KARTA_BIND_ADDRESS to a private-network address: there is no TLS.
+    ports:
+      - ${KARTA_BIND_ADDRESS:-127.0.0.1}:${KARTA_POSTGRES_PORT:-5432}:5432
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d karta"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

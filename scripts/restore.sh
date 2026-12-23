@@ -76,6 +76,7 @@ load_env .env
   die "the backup's data schema is $(manifest 'm["dataSchema"]'), .env says $data_schema"
 
 # --- Preconditions -------------------------------------------------------------------
+need_bundled_postgres
 for service in karta-app karta-worker karta-worker-dev; do
   if running "$service"; then
     die "$service is running; stop it first: docker compose stop $service (and karta-app, karta-worker and caddy if they run)"
@@ -83,9 +84,11 @@ for service in karta-app karta-worker karta-worker-dev; do
 done
 
 say "starting PostgreSQL and storage"
-docker compose up -d --wait postgres rustfs >/dev/null 2>&1 || docker compose up -d --wait postgres >/dev/null
-if docker compose config --services | grep -qx rustfs-init && running rustfs; then
+if bundled rustfs; then
+  docker compose up -d --wait postgres rustfs >/dev/null
   docker compose up rustfs-init >/dev/null 2>&1 || true
+else
+  docker compose up -d --wait postgres >/dev/null
 fi
 
 target="$(storage_path | sed 's/^karta://')"
@@ -120,6 +123,10 @@ say "copying $(manifest 'm["storage"]["objects"]') objects into $target"
 rclone_run "$backup/storage" copy /data "$(storage_path)" --checksum -q
 
 # --- Hatchet -------------------------------------------------------------------------
+if ! bundled hatchet-lite; then
+  say "restored. Hatchet runs elsewhere: keep its token in .env. Start the stack: docker compose up -d"
+  exit 0
+fi
 say "starting Hatchet and creating the worker's token"
 docker compose up -d --wait hatchet-lite >/dev/null 2>&1
 # A fresh Hatchet answers healthy before hatchet-admin can use its config, and the
@@ -135,4 +142,4 @@ done
 [[ "$token_made" == true ]] ||
   die "could not create a Hatchet token; run deploy/hatchet/create-token.sh --force, then start the stack"
 
-say "restored. Start the stack: docker compose --profile prod up -d"
+say "restored. Start the stack: docker compose up -d"

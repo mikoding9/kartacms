@@ -1,0 +1,8 @@
+# karta-worker alone (D-144): a worker machine. Point it at PostgreSQL, S3 and
+# Hatchet in .env; scale it with `docker compose up -d --scale karta-worker=N`.
+
+name: kartacms
+
+include:
+  - path: deploy/compose/worker.yaml
+    project_directory: .

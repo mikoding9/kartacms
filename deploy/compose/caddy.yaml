@@ -1,0 +1,31 @@
+# Block: Caddy, TLS in front of karta-app (D-144). It alone publishes ports
+# beyond the bind address (80 and 443, on KARTA_PUBLIC_BIND_ADDRESS). Its site
+# addresses are the two public URLs (deploy/caddy/Caddyfile). It serves the
+# storage site only with KARTA_CADDY_STORAGE=on, for the bundled RustFS;
+# KARTA_CADDY_STORAGE_UPSTREAM names RustFS when it runs elsewhere.
+# Paths start from the repository root: include this file from a preset there.
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      KARTA_PUBLIC_APP_URL: ${KARTA_PUBLIC_APP_URL:?set KARTA_PUBLIC_APP_URL}
+      KARTA_PUBLIC_STORAGE_URL: ${KARTA_PUBLIC_STORAGE_URL:?set KARTA_PUBLIC_STORAGE_URL}
+      KARTA_ACME_EMAIL: ${KARTA_ACME_EMAIL:-}
+      KARTA_CADDY_STORAGE: ${KARTA_CADDY_STORAGE:-off}
+      KARTA_CADDY_STORAGE_UPSTREAM: ${KARTA_CADDY_STORAGE_UPSTREAM:-rustfs:9000}
+    volumes:
+      - ./deploy/caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:80:80
+      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:443:443
+      - ${KARTA_PUBLIC_BIND_ADDRESS:-0.0.0.0}:443:443/udp
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:
