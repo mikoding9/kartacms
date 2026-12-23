@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KartaMap, MapSummary } from "../api/types.ts";
 import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { chooseOption } from "../ui/testing.ts";
 import { MapsHomePage, sharingLabel } from "./MapsHomePage.tsx";
 
 const user = vi.hoisted(() => ({ isAdmin: true }));
@@ -61,6 +62,22 @@ const MAPS = [
     basemapName: null,
   }),
 ];
+
+/** Opens a map's ⋯ menu and chooses an item. */
+async function choose(map: string, item: string) {
+  await userEvent.click(await screen.findByRole("button", { name: `More actions for ${map}` }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
+/** The item names in a map's ⋯ menu, or [] when it has none; closes it again. */
+async function menuItems(map: string): Promise<string[]> {
+  const trigger = screen.queryByRole("button", { name: `More actions for ${map}` });
+  if (!trigger) return [];
+  await userEvent.click(trigger);
+  const names = (await screen.findAllByRole("menuitem")).map((item) => item.textContent ?? "");
+  await userEvent.keyboard("{Escape}");
+  return names;
+}
 
 const card = (name: string) =>
   within(screen.getByRole("list", { name: "Maps" })).getByRole("listitem", { name });
@@ -141,7 +158,7 @@ describe("MapsHomePage", () => {
         return { status: 201, body: { map: asMap(copy) } };
       },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Duplicate City parks" }));
+    await choose("City parks", "Duplicate");
     const dialog = await screen.findByRole("dialog", { name: "Duplicate map" });
     expect(within(dialog).getByLabelText("Title")).toHaveValue("City parks (copy)");
     await userEvent.click(within(dialog).getByRole("button", { name: "Duplicate" }));
@@ -161,7 +178,7 @@ describe("MapsHomePage", () => {
         return { body: { map: asMap(renamed) } };
       },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Rename Rivers" }));
+    await choose("Rivers", "Rename");
     const dialog = await screen.findByRole("dialog", { name: "Rename map" });
     const field = within(dialog).getByLabelText("Title");
     await userEvent.clear(field);
@@ -178,7 +195,7 @@ describe("MapsHomePage", () => {
       "GET /api/maps": { body: { maps: MAPS } },
       "DELETE /api/maps/m2": { status: 204 },
     });
-    await userEvent.click(await screen.findByRole("button", { name: "Delete Rivers" }));
+    await choose("Rivers", "Delete");
     const dialog = await screen.findByRole("alertdialog", { name: "Delete “Rivers”?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete map" }));
     await waitFor(() =>
@@ -207,15 +224,12 @@ describe("MapsHomePage", () => {
         },
       },
     });
-    const mine = await screen.findByRole("listitem", { name: "City parks" });
-    expect(within(mine).getByRole("button", { name: "Rename City parks" })).toBeInTheDocument();
-    expect(within(mine).getByRole("button", { name: "Delete City parks" })).toBeInTheDocument();
-    expect(
-      within(mine).queryByRole("button", { name: "Duplicate City parks" }),
-    ).not.toBeInTheDocument();
+    await screen.findByRole("listitem", { name: "City parks" });
+    expect(await menuItems("City parks")).toEqual(["Rename", "Delete"]);
     const theirs = screen.getByRole("listitem", { name: "Shared rivers" });
     expect(within(theirs).getByText("By Ada")).toBeInTheDocument();
-    expect(within(theirs).queryByRole("button")).not.toBeInTheDocument();
+    // A public map of someone else: only its viewer.
+    expect(await menuItems("Shared rivers")).toEqual(["Open viewer", "Copy viewer link"]);
     expect(screen.getByRole("button", { name: "New map" })).toBeInTheDocument();
   });
 });
@@ -242,5 +256,73 @@ describe("sharingLabel (D-133)", () => {
     expect(sharingLabel({ visibility: "public", activeKeyCount: 0, roles: [role("A")] })).toBe(
       "Public",
     );
+  });
+});
+
+describe("MapsHomePage, finding maps (D-152)", () => {
+  afterEach(() => localStorage.clear());
+
+  it("shows each map's picture through the panel's URL, or a placeholder", async () => {
+    renderAtHome({
+      "GET /api/maps": {
+        body: {
+          maps: [
+            summary({ panelThumbnailUrl: "/api/maps/m1/thumbnail?v=t1" }),
+            summary({ id: "m2", title: "Rivers", panelThumbnailUrl: null }),
+          ],
+        },
+      },
+    });
+    await screen.findByRole("link", { name: "City parks" });
+    expect(card("City parks").querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/maps/m1/thumbnail?v=t1",
+    );
+    expect(within(card("Rivers")).getByTestId("map-placeholder")).toBeInTheDocument();
+  });
+
+  it("searches, filters to my maps and sorts by title, in the URL", async () => {
+    const { current } = renderAtHome({
+      "GET /api/maps": {
+        body: {
+          maps: [
+            summary({ id: "a", title: "Zoning", keywords: ["planning"] }),
+            summary({ id: "b", title: "Bus stops", owner: { id: "u9", name: "Ada" } }),
+            summary({ id: "c", title: "Allotments" }),
+          ],
+        },
+      },
+    });
+    await screen.findByRole("link", { name: "Zoning" });
+    const titles = () =>
+      within(screen.getByRole("list", { name: "Maps" }))
+        .getAllByRole("listitem")
+        .map((item) => item.getAttribute("aria-label"));
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search maps" }), "plann");
+    await waitFor(() => expect(titles()).toEqual(["Zoning"]));
+    await userEvent.clear(screen.getByRole("searchbox", { name: "Search maps" }));
+    await waitFor(() => expect(titles()).toHaveLength(3));
+
+    await chooseOption(screen.getByRole("combobox", { name: "Show" }), "My maps");
+    await waitFor(() => expect(titles()).toEqual(["Zoning", "Allotments"]));
+    await chooseOption(screen.getByRole("combobox", { name: "Sort by" }), "Title (A to Z)");
+    await waitFor(() => expect(titles()).toEqual(["Allotments", "Zoning"]));
+    expect(current()).toContain("show=mine");
+    expect(current()).toContain("sort=title");
+  });
+
+  it("switches to a list with bulk delete, and keeps the choice", async () => {
+    const { unmount } = renderAtHome({ "GET /api/maps": { body: { maps: MAPS } } });
+    await screen.findByRole("link", { name: "City parks" });
+    await userEvent.click(screen.getByRole("button", { name: "List view" }));
+    const table = await screen.findByRole("table", { name: "Maps" });
+    expect(within(table).getByRole("link", { name: "Rivers" })).toBeInTheDocument();
+    await userEvent.click(within(table).getByRole("checkbox", { name: "Select Rivers" }));
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    unmount();
+
+    renderAtHome({ "GET /api/maps": { body: { maps: MAPS } } });
+    expect(await screen.findByRole("table", { name: "Maps" })).toBeInTheDocument();
   });
 });

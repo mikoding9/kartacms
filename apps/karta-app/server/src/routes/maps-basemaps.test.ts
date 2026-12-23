@@ -44,6 +44,7 @@ function make(over: { get?: object } = {}) {
     }) as unknown as MapService["setVisibility"],
     checkEditable: record("checkEditable", undefined),
     setThumbnail: record("setThumbnail", undefined),
+    thumbnailOf: record("thumbnailOf", null),
     shareWithRole: record("shareWithRole", {
       id: "m",
       roles: [],

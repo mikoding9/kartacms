@@ -585,8 +585,8 @@ export function DataTable<T extends RowData>({
 // ---------------------------------------------------------------------------
 // Parts
 
-/** The search box: typing waits 300 ms before it changes the view. */
-function SearchBox({
+/** The search box: typing waits 300 ms before it changes the view. Also for a page's own toolbar. */
+export function SearchBox({
   value,
   placeholder,
   label,

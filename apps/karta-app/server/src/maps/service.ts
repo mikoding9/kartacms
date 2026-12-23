@@ -88,6 +88,11 @@ export interface MapSummaryJson {
   keywords: string[];
   /** `/pub/thumbnails/<id>`, answered only while the map is public (D-123); null for none. */
   thumbnailUrl: string | null;
+  /**
+   * `/api/maps/<id>/thumbnail?v=<thumbnail id>`, the same picture for the admin
+   * panel whatever the visibility, to whoever may read the map (D-152); null for none.
+   */
+  panelThumbnailUrl: string | null;
   basemapId: string | null;
   noBasemap: boolean;
   visibility: MapVisibility;
@@ -180,6 +185,8 @@ export type RoleUnreadable = (roleId: string, layerIds: readonly string[]) => Pr
 export interface MapService {
   list(actor?: MapActor): Promise<MapListItem[]>;
   get(id: string, actor?: MapActor): Promise<MapJson>;
+  /** The map's stored thumbnail, checked as `get` (D-152); null when it has none. */
+  thumbnailOf(id: string, actor?: MapActor): Promise<{ id: string; type: string } | null>;
   create(input: NewMap, ownerId: string | null, actor?: MapActor): Promise<MapJson>;
   replace(id: string, doc: MapDocument, actor?: MapActor): Promise<MapJson>;
   update(id: string, changes: MapChanges, actor?: MapActor): Promise<MapJson>;
@@ -339,6 +346,7 @@ export function createMapService(db: Db): MapService {
     return {
       ...rest,
       thumbnailUrl: thumbnailId ? `/pub/thumbnails/${thumbnailId}` : null,
+      panelThumbnailUrl: thumbnailId ? `/api/maps/${rest.id}/thumbnail?v=${thumbnailId}` : null,
       owner: ownerId && ownerName !== null ? { id: ownerId, name: ownerName } : null,
     };
   }
@@ -609,6 +617,16 @@ export function createMapService(db: Db): MapService {
     },
 
     get: (id, actor) => getIn(db, id, actor),
+
+    async thumbnailOf(id, actor) {
+      if (!UUID.test(id)) throw mapNotFound(id);
+      const [row] = await db
+        .select({ id: schema.maps.thumbnailId, type: schema.maps.thumbnailType })
+        .from(schema.maps)
+        .where(and(eq(schema.maps.id, id), readableBy(actor)));
+      if (!row) throw mapNotFound(id);
+      return row.id && row.type ? { id: row.id, type: row.type } : null;
+    },
 
     async create(input, ownerId, actor) {
       const layers = (input.layerIds ?? []).map((layerId) => ({

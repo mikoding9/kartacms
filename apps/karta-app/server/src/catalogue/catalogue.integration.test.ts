@@ -42,6 +42,19 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       objects.set(key, { type: options?.contentType, size: (body as Uint8Array).byteLength });
       return { etag: "e" };
     },
+    async get(key: string) {
+      const object = objects.get(key);
+      if (!object) return null;
+      return {
+        status: 200 as const,
+        etag: "e",
+        contentLength: object.size,
+        contentRange: undefined,
+        contentType: object.type,
+        body: new Blob([new Uint8Array(object.size)]).stream(),
+        bytes: async () => new Uint8Array(object.size),
+      };
+    },
   };
 
   const actor = (id: string): MapActor => ({
@@ -263,6 +276,20 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       await failure(thumbnails.forMap(plans?.id ?? "", "image/png", PNG, actor(ownerId))),
     ).toBe("403 admin_required");
     await maps.setVisibility(plans?.id ?? "", "private");
+
+    // The panel's URL serves it whatever the visibility, to whoever may read the map (D-152).
+    const ownMap = await maps.get(plans?.id ?? "", actor(ownerId));
+    const panelId = ownMap.panelThumbnailUrl?.split("?v=")[1];
+    expect(ownMap.thumbnailUrl).toBe(`/pub/thumbnails/${panelId}`);
+    expect(ownMap.panelThumbnailUrl).toBe(`/api/maps/${plans?.id}/thumbnail?v=${panelId}`);
+    const image = await thumbnails.ofMap(plans?.id ?? "", actor(ownerId));
+    expect(image).toMatchObject({ type: "image/png", length: PNG.byteLength });
+    expect(await failure(thumbnails.ofMap(plans?.id ?? "", actor(otherId)))).toBe(
+      "404 map_not_found",
+    );
+    const fresh = await maps.create({ title: "No picture yet" }, ownerId);
+    expect(fresh.panelThumbnailUrl).toBeNull();
+    expect(await thumbnails.ofMap(fresh.id, actor(ownerId))).toBeNull();
   });
 
   it("lists the same items in the sitemap and the counts", async () => {

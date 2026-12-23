@@ -790,6 +790,8 @@ export interface KartaMap {
   keywords?: string[];
   /** "/pub/thumbnails/<id>", only while the map is public; else null (D-123). */
   thumbnailUrl?: string | null;
+  /** The same picture for the panel, whatever the visibility (D-152); null for none. */
+  panelThumbnailUrl?: string | null;
   layers: MapLayer[];
   createdAt: string;
   updatedAt: string;

@@ -1361,3 +1361,13 @@ Reason: the catalogue is the public face of a deployment; it looked like a plain
 - Tabs for the form's own sections (Colour by, Appearance, Labels) were rejected: a third level of tabs, hiding settings that are adjusted together.
 
 Reason: the form and the map, which are what the page is for, were squeezed into about 460 px each on a laptop.
+
+## Decisions from the maps list pass
+
+<a id="d-152"></a>
+**D-152. The Maps page shows each map's picture, whatever its visibility, and finds maps like the other lists. Extends [D-123](#d-123).**
+- **Pictures:** the editor already stores a picture at every save (D-123), but `/pub/thumbnails/{id}` answers only while the map is public. `GET /api/maps/:id/thumbnail` streams the map's current picture to whoever may read the map (D-085, D-133), with `Cache-Control: private, max-age=86400`. Each map's JSON carries `panelThumbnailUrl`, that URL with `?v=<thumbnail id>`, so a new picture gets a new URL; null until the map is first saved, when a drawn placeholder shows.
+- **Cards:** the picture on top; the whole card opens the editor and lifts on hover; layer count and basemap as chips; the update time relative ("13 hours ago", the date on hover); another owner with initials. Duplicate, Rename and Delete moved into a ⋯ menu, with "Open viewer" and "Copy viewer link" for public maps.
+- **Finding:** search (title, description, keywords), "Show" (my maps, others', public) and the sort, kept in the URL as on the tables (D-143); grid or list, kept per browser (`karta.maps.layout`). The list is the standard table, with bulk delete of the maps the user may edit.
+
+Reason: a list of titles is hard to scan once there are more than a few maps, and the pictures were already stored.

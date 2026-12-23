@@ -14,7 +14,7 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 ## Maps
 
-- **Maps list** (`/maps`). On a new install it prompts to add a layer. New maps are private until shared (D-054).
+- **Maps list** (`/maps`). On a new install it prompts to add a layer. New maps are private until shared (D-054). Cards show each map's picture through `GET /api/maps/:id/thumbnail`, whatever the visibility; search, "Show" and sort in the URL; grid or list, the list with bulk delete; actions in a ⋯ menu (D-152).
 - **Map editor**: live preview canvas; layers (order, visibility, opacity, style); basemap picker; share (public or by key).
 
 ## Layers

@@ -8618,6 +8618,13 @@
                               "null"
                             ]
                           },
+                          "panelThumbnailUrl": {
+                            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "basemapId": {
                             "anyOf": [
                               {
@@ -8744,6 +8751,7 @@
                           "description",
                           "keywords",
                           "thumbnailUrl",
+                          "panelThumbnailUrl",
                           "basemapId",
                           "noBasemap",
                           "visibility",
@@ -10136,6 +10144,78 @@
           },
           "413": {
             "description": "`image_too_large`: The image is over 512 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "getMapThumbnail",
+        "tags": [
+          "Maps"
+        ],
+        "summary": "A map's thumbnail",
+        "description": "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "x-internal-use": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The map's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Type": {
+                "description": "`image/png`, `image/jpeg` or `image/webp`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "`private, max-age=86400`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`map_not_found`: No such map, or a private map of another user (non-admins).\n\n`thumbnail_not_found`: The map has no thumbnail yet.",
             "content": {
               "application/json": {
                 "schema": {
@@ -15846,6 +15926,13 @@
               "null"
             ]
           },
+          "panelThumbnailUrl": {
+            "description": "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "basemapId": {
             "anyOf": [
               {
@@ -15966,6 +16053,7 @@
           "description",
           "keywords",
           "thumbnailUrl",
+          "panelThumbnailUrl",
           "basemapId",
           "noBasemap",
           "visibility",

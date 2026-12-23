@@ -93,6 +93,14 @@ export interface ThumbnailService {
     bytes: Uint8Array,
     actor: MapActor | undefined,
   ): Promise<string>;
+  /**
+   * A map's current picture for the admin panel (D-152), to whoever may read the
+   * map, whatever its visibility; null when it has none or the object is gone.
+   */
+  ofMap(
+    mapId: string,
+    actor: MapActor | undefined,
+  ): Promise<{ body: ReadableStream<Uint8Array>; type: string; length?: number } | null>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -107,8 +115,8 @@ const layerNotFound = (id: string) =>
  */
 export function createThumbnailService(
   db: Db,
-  storage: Pick<Storage, "put">,
-  maps: Pick<MapService, "checkEditable" | "setThumbnail">,
+  storage: Pick<Storage, "put" | "get">,
+  maps: Pick<MapService, "checkEditable" | "setThumbnail" | "thumbnailOf">,
 ): ThumbnailService {
   return {
     async forLayer(layerId, contentType, bytes) {
@@ -138,6 +146,18 @@ export function createThumbnailService(
       const id = await storeThumbnail(storage, bytes, type);
       await maps.setThumbnail(mapId, { id, type }, actor);
       return `/pub/thumbnails/${id}`;
+    },
+
+    async ofMap(mapId, actor) {
+      const thumbnail = await maps.thumbnailOf(mapId, actor);
+      if (!thumbnail) return null;
+      const object = await storage.get(thumbnailKey(thumbnail.id));
+      if (!object) return null;
+      return {
+        body: object.body,
+        type: thumbnail.type,
+        ...(object.contentLength !== undefined ? { length: object.contentLength } : {}),
+      };
     },
   };
 }

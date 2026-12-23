@@ -281,6 +281,10 @@ const mapSummaryFields = {
     description:
       "`/pub/thumbnails/<id>`, relative to the app's URL, or null. It answers only while the map is public (D-123).",
   }),
+  panelThumbnailUrl: z.string().nullable().meta({
+    description:
+      "`/api/maps/<id>/thumbnail?v=<thumbnail id>`: the same picture for the admin panel, whatever the visibility, to whoever may read the map (D-152); null for none.",
+  }),
   basemapId: Uuid.nullable().meta({
     description: "The chosen basemap; null for the instance default (or none, see `noBasemap`).",
   }),

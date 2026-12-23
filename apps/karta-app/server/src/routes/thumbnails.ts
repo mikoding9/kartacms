@@ -63,6 +63,22 @@ export function thumbnailRoutes(
     return c.json({ thumbnailUrl: url });
   });
 
+  routes.get("/maps/:id/thumbnail", async (c) => {
+    const id = c.req.param("id");
+    const image = await service().ofMap(id, actorOf(c.var.user));
+    if (!image) {
+      return c.json(errorJson("thumbnail_not_found", `Map ${id} has no thumbnail.`), 404);
+    }
+    const headers: Record<string, string> = {
+      "Content-Type": image.type,
+      // The URL names the picture (`?v=`); private, since the map may be.
+      "Cache-Control": "private, max-age=86400",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (image.length !== undefined) headers["Content-Length"] = String(image.length);
+    return new Response(image.body, { status: 200, headers });
+  });
+
   return routes;
 }
 
@@ -132,6 +148,36 @@ export const thumbnailDocs: RouteDoc[] = [
         code: "map_not_found",
         when: "No such map, or a private map of another user (non-admins).",
       },
+    ],
+  },
+  {
+    method: "get",
+    path: "/maps/:id/thumbnail",
+    operationId: "getMapThumbnail",
+    tag: "Maps",
+    summary: "A map's thumbnail",
+    description:
+      "The map's current picture for the admin panel, whatever its visibility, to whoever may read the map (D-152). The map's `panelThumbnailUrl` adds `?v=<thumbnail id>`, so a new picture gets a new URL.",
+    auth: "user",
+    internal: true,
+    params: { id: "The map's id." },
+    responses: {
+      200: {
+        description: "The image.",
+        contentType: "image/webp",
+        headers: {
+          "Content-Type": "`image/png`, `image/jpeg` or `image/webp`.",
+          "Cache-Control": "`private, max-age=86400`.",
+        },
+      },
+    },
+    errors: [
+      {
+        status: 404,
+        code: "map_not_found",
+        when: "No such map, or a private map of another user (non-admins).",
+      },
+      { status: 404, code: "thumbnail_not_found", when: "The map has no thumbnail yet." },
     ],
   },
 ];
