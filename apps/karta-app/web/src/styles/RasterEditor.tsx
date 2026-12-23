@@ -6,14 +6,19 @@
  * A data raster (`dem`, D-104) gets the colour-relief and hillshade controls
  * instead, and the preview reads the value under the cursor.
  */
-import { lazy, type ReactNode, useEffect, useMemo, useState } from "react";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { lazy, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { LuSlidersHorizontal } from "react-icons/lu";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
+import { readLegendSettings } from "../legend/derive.ts";
+import { useMapImages } from "../map/useMapImages.ts";
 import { Alert, Fieldset, SelectField, Slider } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
 import { EditorFrame } from "./EditorFrame.tsx";
+import { LegendSection } from "./LegendSection.tsx";
+import { LEGEND_KEY, withLegend } from "./legendSettings.ts";
 import { ReliefControls } from "./ReliefControls.tsx";
 import type { ReliefContext } from "./relief.ts";
 import { JsonEditor, ModeSwitch } from "./StyleEditor.tsx";
@@ -158,6 +163,12 @@ export function RasterStyleEditor({
     if (spec) setPreview(spec.layers);
   }, [previewKey]);
 
+  // The legend reads the draft's metadata at once, or the last that parsed.
+  const lastSpec = useRef(saved.spec);
+  if (spec) lastSpec.current = spec;
+  const [map, setMap] = useState<MapLibreMap | null>(null);
+  const getImage = useMapImages(map);
+
   function edit(next: StyleSpec) {
     setSaveError(null);
     setText(prettyJson(next));
@@ -223,6 +234,7 @@ export function RasterStyleEditor({
             styleId={saved.id}
             previewLayers={preview}
             valueEncoding={dem?.encoding ?? undefined}
+            onMapReady={setMap}
           />
         }
         mapNote={
@@ -279,6 +291,15 @@ export function RasterStyleEditor({
             }}
           />
         )}
+        <LegendSection
+          layers={preview}
+          valueStep={dem?.encoding?.scale}
+          settings={readLegendSettings(lastSpec.current.metadata?.[LEGEND_KEY])}
+          getImage={getImage}
+          disabled={!isAdmin || spec === null}
+          note={isAdmin && spec === null ? "Fix the JSON to change the legend." : undefined}
+          onChange={(settings) => spec && edit(withLegend(spec, settings))}
+        />
       </EditorFrame>
       {leaveDialog}
     </>

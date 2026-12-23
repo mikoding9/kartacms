@@ -24,6 +24,7 @@ import { parseTile } from "../remote/upstream.js";
 import type { Storage } from "../storage/types.js";
 import { assembleStyle, ourLayerId } from "../styles/assemble.js";
 import { styleAssets } from "../styles/assets.js";
+import { LegendSettingsSchema, legendOf } from "../styles/legend.js";
 import { rasterSource, rasterTilesUrl } from "../styles/raster.js";
 import { isRemote, proxyTilesUrl, remoteSource } from "../styles/remote.js";
 import type { Basemap, BasemapStyleCache, BaseStyle, StyledLayer } from "../styles/types.js";
@@ -133,6 +134,26 @@ function layerSpec(
       ? snapshot.stylesByLayer.get(layer.id)?.find((s) => s.id === styleId)?.spec
       : undefined;
   return chosen ?? snapshot.defaultStyles.get(layer.id) ?? startingStyleFor(layer);
+}
+
+/** A layer's entry in `karta:layers`; `legend` is that of the style drawn (D-161). */
+function layerEntry(
+  { layer, spec, visible = true, opacity = 1 }: StyledLayer,
+  searchable: boolean,
+): z.infer<typeof LayerEntrySchema> {
+  return {
+    layerId: layer.id,
+    slug: layer.slug,
+    title: layer.title,
+    styleLayerIds: spec.layers.map((l) => ourLayerId(layer.slug, l.id)),
+    visible,
+    opacity,
+    searchable,
+    // How the viewer's popups show its features (D-158).
+    popupTitle: popupTitleOf(layer),
+    fields: fieldViews(layer),
+    legend: legendOf(spec),
+  };
 }
 
 const basemapNotFound = (id: string) => errorJson("basemap_not_found", `No basemap with id ${id}.`);
@@ -288,20 +309,21 @@ export function pubRoutes(deps: PubDeps): Hono {
       return c.json(basemapNotFound(requested), 422);
     }
 
+    const drawn: StyledLayer = {
+      // No bounds computed over every row for a caller under a row rule (D-113).
+      ...styled(
+        metadataView(layer, access.rowFilter),
+        credentialQuery(new URL(c.req.url), via?.slug),
+      ),
+      spec,
+    };
     const style = assembleStyle({
       name: layer.title,
       base: await baseStyle(basemap),
-      layers: [
-        {
-          // No bounds computed over every row for a caller under a row rule (D-113).
-          ...styled(
-            metadataView(layer, access.rowFilter),
-            credentialQuery(new URL(c.req.url), via?.slug),
-          ),
-          spec,
-        },
-      ],
+      layers: [drawn],
       assets: styleAssets(snapshot, { pubBaseUrl, bundledFonts: deps.glyphs.fonts }),
+      // As in a map's style; search goes through a map (D-134).
+      metadata: { "karta:layers": [layerEntry(drawn, false)] },
     });
     // A style edit changes the document, not the layer revision (D-062): clients
     // revalidate, and the ETag keeps that cheap.
@@ -384,18 +406,7 @@ export function pubRoutes(deps: PubDeps): Hono {
           places: deps.search?.geocoder !== undefined,
         },
         // For a viewer's layer switcher: which style layers make up each map layer.
-        "karta:layers": layers.map(({ layer, spec, visible, opacity }) => ({
-          layerId: layer.id,
-          slug: layer.slug,
-          title: layer.title,
-          styleLayerIds: spec.layers.map((l) => ourLayerId(layer.slug, l.id)),
-          visible,
-          opacity,
-          searchable: featureSearch && isSearchable(layer),
-          // How the viewer's popups show its features (D-158).
-          popupTitle: popupTitleOf(layer),
-          fields: fieldViews(layer),
-        })),
+        "karta:layers": layers.map((l) => layerEntry(l, featureSearch && isSearchable(l.layer))),
       },
     });
     // A public map's style is the same for everyone who may read it (D-071).
@@ -744,9 +755,40 @@ const styleMetadataFields = {
   }),
 };
 
+const LayerEntrySchema = named(
+  "StyledLayer",
+  "One layer of an assembled style, for a layer switcher, popups and the legend.",
+  z.strictObject({
+    layerId: Uuid,
+    slug: z.string(),
+    title: z.string(),
+    styleLayerIds: z.array(z.string()),
+    visible: z.boolean(),
+    opacity: z.number(),
+    searchable: z.boolean(),
+    popupTitle: z.string().nullable().meta({
+      description:
+        "The attribute whose value heads a feature's popup (D-158); null: the layer's title.",
+    }),
+    fields: z.array(FieldViewSchema).meta({
+      description:
+        "How attributes are shown, in order (D-158), with each one's kind. Attributes without settings are not listed. `popup: false` only leaves one out of popups.",
+    }),
+    legend: LegendSettingsSchema.nullable().meta({
+      description: "The legend settings of the style drawn (D-161); null when it has none.",
+    }),
+  }),
+);
+
 const LayerStyleSchema = z.looseObject({
   ...styleFields,
-  metadata: z.looseObject(styleMetadataFields),
+  metadata: z.looseObject({
+    ...styleMetadataFields,
+    "karta:layers": z.tuple([LayerEntrySchema]).meta({
+      description:
+        "The layer, as in a map's style. `searchable` is false: search goes through a map.",
+    }),
+  }),
 });
 
 const MapStyleSchema = z.looseObject({
@@ -761,30 +803,9 @@ const MapStyleSchema = z.looseObject({
       description:
         "Whether `/pub/maps/{slug}/search` finds anything here (D-134), and whether `/pub/geocode` is set up (D-135).",
     }),
-    "karta:layers": z
-      .array(
-        z.strictObject({
-          layerId: Uuid,
-          slug: z.string(),
-          title: z.string(),
-          styleLayerIds: z.array(z.string()),
-          visible: z.boolean(),
-          opacity: z.number(),
-          searchable: z.boolean(),
-          popupTitle: z.string().nullable().meta({
-            description:
-              "The attribute whose value heads a feature's popup (D-158); null: the layer's title.",
-          }),
-          fields: z.array(FieldViewSchema).meta({
-            description:
-              "How attributes are shown, in order (D-158), with each one's kind. Attributes without settings are not listed. `popup: false` only leaves one out of popups.",
-          }),
-        }),
-      )
-      .meta({
-        description:
-          "For a layer switcher: the style layers that make up each map layer, in order.",
-      }),
+    "karta:layers": z.array(LayerEntrySchema).meta({
+      description: "For a layer switcher: the style layers that make up each map layer, in order.",
+    }),
   }),
 });
 

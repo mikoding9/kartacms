@@ -28,8 +28,13 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuChevronDown, LuChevronUp, LuLayers, LuMaximize } from "react-icons/lu";
 import { popupContent, popupHeading } from "../fields/popup.ts";
+import { inlineSymbols } from "../legend/derive.ts";
+import type { GetImage } from "../legend/icon.ts";
+import { LegendView, Swatch } from "../legend/Legend.tsx";
+import type { Legend } from "../legend/types.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
+import { useMapImages } from "../map/useMapImages.ts";
 import { downloadPng, pngFileName } from "./exportPng.ts";
 import { isKey, parseViewerLocation } from "./location.ts";
 import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
@@ -38,6 +43,7 @@ import {
   fetchMapStyle,
   fitTarget,
   KARTA_PREFIX,
+  layerLegend,
   layerOfStyleLayer,
   readViewerMeta,
   type ViewerLayer,
@@ -97,6 +103,9 @@ function featurePopup(
   const heading = popupHeading(title, layer?.popupTitle ?? null, properties, fields);
   return popupContent({ ...heading, properties, fields });
 }
+
+/** Longer legends are cut, with a button for the rest. */
+const LEGEND_ROWS = 12;
 
 /** After a tile 401, a new token is fetched at most this often. */
 const TILE_REFRESH_INTERVAL_MS = 30_000;
@@ -279,6 +288,12 @@ function ViewerMap({
     Object.fromEntries(meta.layers.map((layer) => [layer.layerId, layer.visible])),
   );
   const fit = useMemo(() => fitTarget(style), [style]);
+  const legends = useMemo(
+    () => new Map(meta.layers.map((layer) => [layer.layerId, layerLegend(style, layer)])),
+    [style, meta.layers],
+  );
+  const [drawnMap, setDrawnMap] = useState<MapLibreMap | null>(null);
+  const getImage = useMapImages(drawnMap);
   const popupRef = useRef<Popup | null>(null);
   // The measurement, read by the map's handlers; `readout` is what the panel shows.
   const measuring = useRef<Measuring>({ mode: null, points: [], finished: false });
@@ -321,6 +336,7 @@ function ViewerMap({
     let disposed = false;
     let lastTileRefresh = 0;
     mapRef.current = map;
+    setDrawnMap(map);
     map.addControl(new NavigationControl(), "top-right");
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
 
@@ -405,6 +421,7 @@ function ViewerMap({
     return () => {
       disposed = true;
       mapRef.current = null;
+      setDrawnMap(null);
       map.remove();
     };
   }, [style, drawMeasure]);
@@ -463,13 +480,24 @@ function ViewerMap({
       .addTo(map);
   };
 
-  const savePng = async () => {
+  /** The visible layers with a legend, in the list's order: the top one first. */
+  const legendItems = [...meta.layers].reverse().flatMap((layer) => {
+    const legend = visible[layer.layerId] !== false && legends.get(layer.layerId);
+    return legend ? [{ title: layer.title, legend }] : [];
+  });
+
+  const savePng = async (withLegend: boolean) => {
     const map = mapRef.current;
     if (!map) return;
     setPngBusy(true);
     setNotice(null);
     try {
-      await downloadPng(map, meta.title, pngFileName(meta.mapSlug ?? meta.title));
+      await downloadPng(
+        map,
+        meta.title,
+        pngFileName(meta.mapSlug ?? meta.title),
+        withLegend ? legendItems : [],
+      );
     } catch {
       setNotice("The image could not be made: a layer's tiles do not allow it.");
     } finally {
@@ -481,12 +509,17 @@ function ViewerMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReady) return;
+    // A style layer its style leaves out stays out, as in the legend.
+    const off = new Set(
+      style.layers.filter((item) => item.layout?.visibility === "none").map((item) => item.id),
+    );
     for (const layer of meta.layers) {
       for (const change of visibilityChanges(layer, visible[layer.layerId] !== false)) {
+        if (layer.visible && off.has(change.id)) continue;
         if (map.getLayer(change.id)) map.setLayoutProperty(change.id, "visibility", change.value);
       }
     }
-  }, [visible, styleReady, meta.layers]);
+  }, [visible, styleReady, meta.layers, style]);
 
   const fitMap = () => {
     const map = mapRef.current;
@@ -507,6 +540,8 @@ function ViewerMap({
         meta={meta}
         embed={embed}
         visible={visible}
+        legends={legends}
+        getImage={getImage}
         onToggle={(layer, next) => setVisible((current) => ({ ...current, [layer.layerId]: next }))}
         search={
           meta.search.features || meta.search.places ? (
@@ -523,7 +558,8 @@ function ViewerMap({
         <MapTools
           mode={measureMode}
           onMode={setMeasureMode}
-          onPng={() => void savePng()}
+          onPng={(withLegend) => void savePng(withLegend)}
+          hasLegend={legendItems.length > 0}
           pngBusy={pngBusy}
           top={fit ? 146 : 107}
         />
@@ -571,12 +607,16 @@ function ViewerHeader({
   meta,
   embed,
   visible,
+  legends,
+  getImage,
   onToggle,
   search,
 }: {
   meta: ViewerMeta;
   embed: boolean;
   visible: Record<string, boolean>;
+  legends: ReadonlyMap<string, Legend | null>;
+  getImage: GetImage;
   onToggle: (layer: ViewerLayer, visible: boolean) => void;
   /** The search box, under the title; null when the map offers no search. */
   search: ReactNode;
@@ -589,79 +629,91 @@ function ViewerHeader({
   return (
     <header
       className={
-        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg bg-surface/95 text-neutral-900 shadow-md " +
+        "absolute top-2.5 left-2.5 z-10 flex max-h-[calc(100%-4rem)] max-sm:max-h-[min(calc(100%-4rem),max(60%,14rem))] w-[min(20rem,calc(100%-4.5rem))] flex-col overflow-hidden rounded-lg bg-surface/95 text-neutral-900 shadow-md " +
         (embed ? "px-3 py-2" : "p-4")
       }
     >
-      <h1 className={embed ? "truncate text-sm font-semibold" : "text-base font-semibold"}>
+      <h1
+        className={`shrink-0 ${embed ? "truncate text-sm font-semibold" : "text-base font-semibold"}`}
+      >
         {meta.title}
       </h1>
       {search}
-      {showDescription && (
-        <div className="mt-1">
-          <button
-            type="button"
-            aria-expanded={descriptionOpen}
-            aria-controls={`${id}-description`}
-            onClick={() => setDescriptionOpen((open) => !open)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
-          >
-            {descriptionOpen ? "Hide description" : "Show description"}
-            {descriptionOpen ? (
-              <LuChevronUp className="size-3.5" aria-hidden />
-            ) : (
-              <LuChevronDown className="size-3.5" aria-hidden />
-            )}
-          </button>
-          <p
-            id={`${id}-description`}
-            hidden={!descriptionOpen}
-            className="mt-1 max-h-40 overflow-y-auto text-sm whitespace-pre-line text-neutral-700"
-          >
-            {meta.description}
-          </p>
-        </div>
-      )}
-      {meta.layers.length > 0 && (
-        <div className={embed ? "mt-1" : "mt-3"}>
-          <button
-            type="button"
-            aria-expanded={layersOpen}
-            aria-controls={`${id}-layers`}
-            onClick={() => setLayersOpen((open) => !open)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
-          >
-            <LuLayers className="size-3.5" aria-hidden />
-            Layers
-            {layersOpen ? (
-              <LuChevronUp className="size-3.5" aria-hidden />
-            ) : (
-              <LuChevronDown className="size-3.5" aria-hidden />
-            )}
-          </button>
-          <fieldset
-            id={`${id}-layers`}
-            hidden={!layersOpen}
-            className="mt-1 max-h-60 overflow-y-auto"
-          >
-            <legend className="sr-only">Layers</legend>
-            {[...meta.layers].reverse().map((layer) => (
-              <label
-                key={layer.layerId}
-                className="flex cursor-pointer items-center gap-2 py-0.5 text-sm"
-              >
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary-600"
-                  checked={visible[layer.layerId] !== false}
-                  onChange={(event) => onToggle(layer, event.target.checked)}
-                />
-                <span className="min-w-0 truncate">{layer.title}</span>
-              </label>
-            ))}
-          </fieldset>
-        </div>
-      )}
+      {/* Scrolls as one, so that a long legend never pushes anything out of reach.
+          It gives way first: open search results keep their room. */}
+      <div className="-mx-1 min-h-0 shrink-[9999] overflow-y-auto px-1 pb-0.5">
+        {showDescription && (
+          <div className="mt-1">
+            <button
+              type="button"
+              aria-expanded={descriptionOpen}
+              aria-controls={`${id}-description`}
+              onClick={() => setDescriptionOpen((open) => !open)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+            >
+              {descriptionOpen ? "Hide description" : "Show description"}
+              {descriptionOpen ? (
+                <LuChevronUp className="size-3.5" aria-hidden />
+              ) : (
+                <LuChevronDown className="size-3.5" aria-hidden />
+              )}
+            </button>
+            <p
+              id={`${id}-description`}
+              hidden={!descriptionOpen}
+              className="mt-1 max-h-40 overflow-y-auto text-sm whitespace-pre-line text-neutral-700"
+            >
+              {meta.description}
+            </p>
+          </div>
+        )}
+        {meta.layers.length > 0 && (
+          <div className={embed ? "mt-1" : "mt-3"}>
+            <button
+              type="button"
+              aria-expanded={layersOpen}
+              aria-controls={`${id}-layers`}
+              onClick={() => setLayersOpen((open) => !open)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-600 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-primary-600"
+            >
+              <LuLayers className="size-3.5" aria-hidden />
+              Layers
+              {layersOpen ? (
+                <LuChevronUp className="size-3.5" aria-hidden />
+              ) : (
+                <LuChevronDown className="size-3.5" aria-hidden />
+              )}
+            </button>
+            <fieldset id={`${id}-layers`} hidden={!layersOpen} className="mt-1">
+              <legend className="sr-only">Layers</legend>
+              {[...meta.layers].reverse().map((layer) => {
+                const shown = visible[layer.layerId] !== false;
+                const legend = legends.get(layer.layerId) ?? null;
+                const inline = legend && inlineSymbols(legend);
+                return (
+                  <div key={layer.layerId}>
+                    <label className="flex cursor-pointer items-center gap-2 py-0.5 text-sm">
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-primary-600"
+                        checked={shown}
+                        onChange={(event) => onToggle(layer, event.target.checked)}
+                      />
+                      {inline && <Swatch symbols={inline} getImage={getImage} />}
+                      <span className="min-w-0 truncate">{layer.title}</span>
+                    </label>
+                    {legend && !inline && shown && (
+                      <div className="mt-0.5 mb-2 pl-6">
+                        <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </fieldset>
+          </div>
+        )}
+      </div>
     </header>
   );
 }

@@ -1,0 +1,574 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { StyleLayer } from "../api/types.ts";
+import type { FieldView } from "../fields/format.ts";
+import { defaultLabel, defaultModel, type EditorModel, modelToLayers } from "../styles/model.ts";
+import { presetStops, RAMP_PRESETS, reliefExpression } from "../styles/relief.ts";
+import {
+  deriveLegend,
+  inlineSymbols,
+  isTransparent,
+  type LegendInput,
+  readLegendSettings,
+} from "./derive.ts";
+import type { Legend } from "./types.ts";
+
+const derive = (layers: unknown[], rest: Omit<LegendInput, "layers"> = {}) =>
+  deriveLegend({ layers: layers as StyleLayer[], locale: "en", ...rest });
+
+const relief = (expression: unknown) => ({
+  id: "relief",
+  type: "color-relief",
+  paint: { "color-relief-color": expression },
+});
+
+/** The rows as `key: label`, a gradient as `from-to`, each block after its heading. */
+const summary = (legend: Legend | null) =>
+  legend?.blocks.map((block) => [
+    block.heading,
+    ...(block.kind === "rows"
+      ? block.rows.map((row) => `${row.key}: ${row.label}`)
+      : [`${block.gradient.from}-${block.gradient.to}`]),
+  ]);
+const symbols = (legend: Legend | null) =>
+  legend?.blocks.flatMap((block) =>
+    block.kind === "rows" ? block.rows.map((r) => r.symbols) : [],
+  );
+
+const circle = (color: unknown, rest: object = {}) => ({
+  id: "circle",
+  type: "circle",
+  paint: { "circle-color": color },
+  ...rest,
+});
+const get = (name: string) => ["get", name];
+
+const STYLES = join(import.meta.dirname, "../../../../../packages/schemas/styles");
+const starting = (name: string): StyleLayer[] =>
+  JSON.parse(readFileSync(join(STYLES, name), "utf8")).layers;
+
+describe("the starting styles", () => {
+  it("covers every file", () => {
+    expect(
+      readdirSync(STYLES)
+        .filter((name) => name.endsWith(".json"))
+        .sort(),
+    ).toEqual([
+      "geometry.json",
+      "line.json",
+      "point.json",
+      "polygon.json",
+      "raster-data.json",
+      "raster-elevation.json",
+      "raster.json",
+    ]);
+  });
+
+  it("shows one swatch for one colour", () => {
+    expect(symbols(derive(starting("polygon.json")))).toEqual([
+      [
+        {
+          kind: "fill",
+          color: "#2563eb",
+          opacity: 0.25,
+          outline: { color: "#1d4ed8", width: 1, opacity: 1 },
+        },
+      ],
+    ]);
+    expect(symbols(derive(starting("line.json")))).toEqual([
+      [{ kind: "line", strokes: [{ color: "#2563eb", width: 2, opacity: 1 }] }],
+    ]);
+    expect(symbols(derive(starting("point.json")))?.[0]?.[0]).toMatchObject({
+      kind: "circle",
+      color: "#2563eb",
+      opacity: 0.85,
+      radius: 5,
+      outline: { color: "#ffffff" },
+    });
+    const mixed = derive(starting("geometry.json"));
+    expect(summary(mixed)).toEqual([[null, "single: null"]]);
+    expect(symbols(mixed)?.[0]?.map((symbol) => symbol.kind)).toEqual(["fill", "line", "circle"]);
+    expect(mixed && inlineSymbols(mixed)).toHaveLength(3);
+  });
+
+  it("shows a data raster's ramp, and nothing for a picture", () => {
+    expect(summary(derive(starting("raster-data.json")))).toEqual([[null, "0-1"]]);
+    expect(summary(derive(starting("raster-elevation.json")))).toEqual([[null, "0-1"]]);
+    expect(derive(starting("raster.json"))).toBeNull();
+  });
+});
+
+describe("the visual editor's styles", () => {
+  const families = ["point", "line", "polygon", "geometry"] as const;
+  const categorized = (values: (string | number)[]): Partial<EditorModel> => ({
+    kind: "categorized",
+    categorized: {
+      attribute: "kind",
+      categories: values.map((value, i) => ({ value, color: `#00000${i}` })),
+      otherColor: "#999999",
+    },
+  });
+  const graduated: Partial<EditorModel> = {
+    kind: "graduated",
+    graduated: {
+      attribute: "pop",
+      method: "quantile",
+      classes: 3,
+      ramp: "blues" as never,
+      breaks: [10, 20],
+      colors: ["#111111", "#222222", "#333333"],
+      noDataColor: "#cccccc",
+    },
+  };
+
+  it.each(families)("reads a simple %s style as one swatch, with or without labels", (family) => {
+    const model = { ...defaultModel(family), label: defaultLabel("name", []) };
+    expect(summary(derive(modelToLayers(model, family)))).toEqual([[null, "single: null"]]);
+  });
+
+  it.each(families)("reads a categorized %s style", (family) => {
+    const model = { ...defaultModel(family), ...categorized([1, 2]) };
+    const legend = derive(modelToLayers(model, family));
+    expect(summary(legend)).toEqual([["kind", "value:1: 1", "value:2: 2", "other: Other"]]);
+    expect(symbols(legend)?.[0]).toHaveLength(family === "geometry" ? 3 : 1);
+    if (family === "polygon") {
+      expect(symbols(legend)?.map(([symbol]) => symbol)).toMatchObject([
+        { color: "#000000", outline: { color: "#1d4ed8" } },
+        { color: "#000001", outline: { color: "#1d4ed8" } },
+        { color: "#999999", outline: { color: "#1d4ed8" } },
+      ]);
+    }
+  });
+
+  it.each(families)("reads a graduated %s style with its no-data colour", (family) => {
+    const model = { ...defaultModel(family), ...graduated };
+    expect(summary(derive(modelToLayers(model, family)))).toEqual([
+      [
+        "pop",
+        "class:: Less than 10",
+        "class:10: 10 to 20",
+        "class:20: 20 or more",
+        "nodata: No data",
+      ],
+    ]);
+  });
+
+  it("reads text categories, and one class only", () => {
+    const model = { ...defaultModel("point"), ...categorized(["a", ""]) };
+    expect(summary(derive(modelToLayers(model, "point")))).toEqual([
+      ["kind", "value:a: a", "value:: (empty)", "other: Other"],
+    ]);
+    const one = { ...defaultModel("point"), ...graduated };
+    if (one.graduated) one.graduated = { ...one.graduated, breaks: [] };
+    expect(summary(derive(modelToLayers(one, "point")))).toEqual([
+      ["pop", "class:: Any value", "nodata: No data"],
+    ]);
+  });
+
+  it("shows an icon's picture", () => {
+    const model = { ...defaultModel("point"), icon: { set: "maki", name: "park", size: 1 } };
+    expect(symbols(derive(modelToLayers(model, "point")))).toEqual([
+      [{ kind: "icon", image: "karta-maki:park", color: "#2563eb", opacity: 0.85 }],
+    ]);
+  });
+});
+
+describe("the relief editor's styles", () => {
+  const encoding = (offset: number, scale: number) => ({ offset, scale }) as never;
+  const colors = RAMP_PRESETS[0]?.colors ?? [];
+
+  it("leaves nodata out of a continuous ramp", () => {
+    const stops = presetStops(colors, "continuous", 100, 200);
+    const model = { mode: "continuous" as const, stops, nodataTransparent: true };
+    const context = { min: 100, max: 200, encoding: encoding(0, 0.1) };
+    const legend = derive([relief(reliefExpression(model, context))], { valueStep: 0.1 });
+    expect(summary(legend)).toEqual([[null, "100-200"]]);
+    const [block] = legend?.blocks ?? [];
+    expect(block?.kind === "gradient" && block.gradient.stops).toHaveLength(5);
+  });
+
+  it.each([
+    ["fine steps", 0, 100, encoding(-10, 0.001)],
+    ["whole numbers in narrow classes", 1, 11, encoding(0, 1)],
+    ["steps wider than half a class", 1, 6, encoding(0, 1)],
+    ["no encoding", -5, 5, null],
+    ["a large offset", 1e6, 1e6 + 10, encoding(0, 0.01)],
+  ])("reads classes back: %s", (_name, min, max, enc) => {
+    const stops = presetStops(colors, "classes", min, max);
+    const model = { mode: "classes" as const, stops, nodataTransparent: true };
+    const legend = derive([relief(reliefExpression(model, { min, max, encoding: enc }))], {
+      valueStep: (enc as { scale: number } | null)?.scale,
+    });
+    const [block] = legend?.blocks ?? [];
+    if (block?.kind !== "rows") throw new Error("not classes");
+    expect(block.rows.map((row) => row.key)).toEqual([
+      "class:",
+      ...stops.slice(1).map((stop) => `class:${stop.value}`),
+    ]);
+    expect(block.rows.map((row) => row.symbols[0])).toMatchObject(
+      stops.map((stop) => ({ color: stop.color })),
+    );
+  });
+
+  it("keeps a ramp with flat parts and real slopes a gradient", () => {
+    const ramp = [0, "#000000", 40, "#000000", 90, "#ffffff", 100, "#ffffff"];
+    expect(summary(derive([relief(["interpolate", ["linear"], ["elevation"], ...ramp])]))).toEqual([
+      [null, "0-100"],
+    ]);
+  });
+});
+
+describe("JSON styles", () => {
+  it("joins values of one category and formats with the field", () => {
+    const fields: FieldView[] = [
+      { name: "n", kind: "number", label: "Size", format: { thousands: true, suffix: " m" } },
+    ];
+    expect(
+      summary(
+        derive([circle(["match", get("n"), [1000, 2000], "red", 3, "blue", "grey"])], { fields }),
+      ),
+    ).toEqual([["Size", "value:1000: 1,000 m, 2,000 m", "value:3: 3 m", "other: Other"]]);
+    expect(
+      summary(
+        derive([circle(["step", ["to-number", get("n"), 0], "red", 1500, "blue"])], { fields }),
+      ),
+    ).toEqual([["Size", "class:: Less than 1,500 m", "class:1500: 1,500 m or more"]]);
+  });
+
+  it("reads a gradient, near-vertical classes and wrappers", () => {
+    const ramp = (...stops: unknown[]) =>
+      circle(["interpolate", ["linear"], ["coalesce", get("n"), 0], ...stops]);
+    expect(summary(derive([ramp(0, "red", 10, ["rgb", 0, 0, 255])]))).toEqual([["n", "0-10"]]);
+    expect(summary(derive([ramp(0, "red", 9.99, "red", 10, "blue")]))).toEqual([
+      ["n", "class:: Less than 10", "class:10: 10 or more"],
+    ]);
+    expect(symbols(derive([circle(["to-color", ["literal", "red"]])]))?.[0]).toMatchObject([
+      { color: "red" },
+    ]);
+  });
+
+  it.each([
+    ["a colour from the data", ["get", "color"]],
+    ["another case", ["case", ["==", ["get", "a"], 1], "red", "blue"]],
+    ["a legacy function", { stops: [[0, "red"]] }],
+    ["by zoom", ["interpolate", ["linear"], ["zoom"], 0, "red", 10, "blue"]],
+    ["feature state", ["match", ["feature-state", "s"], "a", "red", "blue"]],
+    ["a category without a fixed colour", ["match", ["get", "a"], 1, ["get", "c"], "blue"]],
+    ["stops that fall", ["step", ["get", "a"], "red", 5, "blue", 4, "green"]],
+    ["CSS that is no colour", "url(https://example.com/x.png)"],
+    ["a CSS variable", "var(--x)"],
+  ])("shows a neutral swatch for %s", (_name, color) => {
+    expect(symbols(derive([circle(color)]))).toEqual([[{ kind: "unknown" }]]);
+  });
+
+  it("joins a casing and a line, and names layers with other filters", () => {
+    const line = (id: string, color: unknown, width: unknown, filter?: unknown) => ({
+      id: `karta:roads:${id}`,
+      type: "line",
+      ...(filter ? { filter } : {}),
+      paint: { "line-color": color, "line-width": width },
+    });
+    const byKind = ["match", get("kind"), "a", "red", "blue"];
+    const zoomed = ["interpolate", ["linear"], ["zoom"], 5, 1, 12, 6];
+    const legend = derive([line("casing", "white", 8), line("line", byKind, zoomed)]);
+    expect(summary(legend)).toEqual([["kind", "value:a: a", "other: Other"]]);
+    expect(symbols(legend)?.[0]).toEqual([
+      {
+        kind: "line",
+        strokes: [
+          { color: "white", width: 8, opacity: 1 },
+          { color: "red", width: 6, opacity: 1 },
+        ],
+      },
+    ]);
+    expect(
+      summary(
+        derive(
+          [
+            line("main", "red", 2, ["==", get("k"), 1]),
+            line("side", "blue", 1, ["==", get("k"), 2]),
+          ],
+          {
+            idPrefix: "karta:roads:",
+            settings: { labels: { "layer:main": "Main road", "layer:gone": "x" } },
+          },
+        ),
+      ),
+    ).toEqual([[null, "layer:main: Main road", "layer:side: side"]]);
+  });
+
+  it("draws an outline alone, and leaves out what is not drawn", () => {
+    const outline = { id: "o", type: "line", paint: { "line-color": "red" } };
+    const fill = (paint: object) => ({ id: "f", type: "fill", paint });
+    for (const paint of [{ "fill-opacity": 0 }, { "fill-color": "transparent" }]) {
+      expect(symbols(derive([fill(paint), outline]))?.[0]).toMatchObject([
+        { kind: "fill", color: null, outline: { color: "red" } },
+      ]);
+    }
+    expect(derive([fill({ "fill-color": "#ff000000" })])).toBeNull();
+    const some = ["match", get("k"), "a", "red", "rgba(0, 0, 0, 0)"];
+    expect(summary(derive([circle(some)]))).toEqual([["k", "value:a: a"]]);
+    expect(derive([{ id: "t", type: "symbol", layout: { "text-field": "x" } }])).toBeNull();
+    expect(
+      derive([
+        { id: "b", type: "background" },
+        { id: "h", type: "hillshade" },
+      ]),
+    ).toBeNull();
+  });
+
+  it("classifies by icon, and reads a heatmap", () => {
+    const icons = ["match", get("k"), "a", "s:a", ""];
+    const legend = derive([{ id: "i", type: "symbol", layout: { "icon-image": icons } }]);
+    expect(symbols(legend)).toEqual([
+      [{ kind: "icon", image: "s:a", color: "#000000", opacity: 1 }],
+    ]);
+    const named = { "icon-image": ["concat", "s:", get("k")] };
+    expect(symbols(derive([{ id: "i", type: "symbol", layout: named }]))).toEqual([
+      [{ kind: "unknown" }],
+    ]);
+    expect(summary(derive([{ id: "h", type: "heatmap" }]))).toEqual([[null, "Low-High"]]);
+  });
+
+  it("leaves out hidden layers, unless the map layer is switched off", () => {
+    const hidden = circle("red", { layout: { visibility: "none" } });
+    expect(derive([hidden])).toBeNull();
+    expect(symbols(derive([hidden], { switchedOff: true }))).toHaveLength(1);
+    expect(symbols(derive([hidden, { ...circle("blue"), id: "b" }]))?.[0]).toMatchObject([
+      { color: "blue" },
+    ]);
+  });
+
+  it("applies opacity once, with a floor", () => {
+    const at = (paint: object, opacity?: number) =>
+      symbols(
+        derive([{ id: "c", type: "circle", paint }], opacity === undefined ? {} : { opacity }),
+      )?.[0]?.[0];
+    expect(at({ "circle-opacity": 0.8 }, 0.5)).toMatchObject({ opacity: 0.4 });
+    expect(at({ "circle-opacity": ["*", get("o"), 0.5] })).toMatchObject({ opacity: 0.5 });
+    expect(at({ "circle-opacity": 0.01 })).toMatchObject({ opacity: 0.2 });
+    // Never drawn, so not explained.
+    expect(at({ "circle-opacity": 0 })).toBeUndefined();
+    expect(at({ "circle-opacity": ["*", get("o"), 0] })).toBeUndefined();
+    const curve = (a: number, b: number) => ["interpolate", ["linear"], ["zoom"], 5, a, 10, b];
+    expect(at({ "circle-opacity": curve(0, 0) })).toBeUndefined();
+    expect(at({ "circle-opacity": curve(0, 1) })).toMatchObject({ opacity: 1 });
+    expect(at({ "circle-opacity": ["step", ["zoom"], 0, 8, 0] })).toBeUndefined();
+    expect(at({ "circle-opacity": ["step", ["zoom"], 0, 8, 1] })).toMatchObject({ opacity: 1 });
+    expect(at({}, 0)).toBeUndefined();
+    expect(at({ "circle-opacity": 0, "circle-stroke-width": 2 })).toMatchObject({
+      kind: "circle",
+      color: null,
+      outline: { width: 2 },
+    });
+    const line = (id: string, paint: object) => ({ id, type: "line", paint });
+    expect(
+      summary(derive([line("off", { "line-opacity": 0 }), line("on", { "line-color": "red" })])),
+    ).toEqual([[null, "single: null"]]);
+  });
+
+  it("follows the style's settings", () => {
+    const byKind = circle(["match", get("k"), 1, "red", "blue"]);
+    const settings = { title: "Road", labels: { "value:1": "Primary", other: "Rest" } };
+    const legend = derive([byKind], { settings });
+    expect(summary(legend)).toEqual([["Road", "value:1: Primary", "other: Rest"]]);
+    const [block] = legend?.blocks ?? [];
+    expect(block?.kind === "rows" && block.rows[0]?.defaultLabel).toBe("1");
+    expect(derive([byKind], { settings: { hidden: true } })).toBeNull();
+    const single = derive([circle("red")], { settings: { title: "Tree" } });
+    expect(summary(single)).toEqual([[null, "single: Tree"]]);
+    expect(single && inlineSymbols(single)).toBeNull();
+  });
+
+  it("caps the rows and never throws", () => {
+    const pairs = Array.from({ length: 1000 }, (_, i) => [i, "red"]).flat();
+    const legend = derive([circle(["match", get("k"), ...pairs, "blue"])]);
+    expect(symbols(legend)).toHaveLength(200);
+    expect(legend?.more).toBe(801);
+    // More shapes of one feature than a row has room for.
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      ...circle(`#0000${i + 10}`),
+      id: `${i}`,
+    }));
+    expect(symbols(derive(many))?.[0]).toHaveLength(4);
+    let deep: unknown = "red";
+    for (let i = 0; i < 100_000; i += 1) deep = ["to-color", deep];
+    const odd = [
+      null,
+      1,
+      "x",
+      [],
+      {},
+      [[]],
+      ["match"],
+      ["step", null],
+      ["case", [], 1],
+      ["get"],
+      deep,
+    ];
+    for (const value of odd) {
+      expect(() =>
+        derive([circle(value), { id: "a", type: "line", filter: value, paint: value }]),
+      ).not.toThrow();
+      expect(() => derive([value])).not.toThrow();
+      expect(() =>
+        derive([{ id: "s", type: "symbol", layout: { "icon-image": value }, minzoom: value }]),
+      ).not.toThrow();
+    }
+    expect(derive([])).toBeNull();
+  });
+});
+
+describe("what the map really draws", () => {
+  const ramp = (type: unknown[], ...stops: unknown[]) =>
+    circle([type[0], type[1], get("v"), ...stops]);
+  const bar = (legend: Legend | null) => {
+    const [block] = legend?.blocks ?? [];
+    if (block?.kind !== "gradient") throw new Error("not a gradient");
+    return block.gradient;
+  };
+  const near = (legend: Legend | null, at: number) =>
+    bar(legend).stops.reduce((a, b) => (Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a));
+
+  it("takes a relief edge for a class only when no value lies inside it", () => {
+    const flat = relief([
+      "interpolate",
+      ["linear"],
+      ["elevation"],
+      ...[0, "#ff0000", 60, "#ff0000", 100, "#0000ff"],
+    ]);
+    for (const valueStep of [undefined, 0.1, 1]) {
+      expect(summary(derive([flat], { valueStep }))).toEqual([[null, "0-100"]]);
+    }
+    const narrow = ["interpolate", ["linear"], ["elevation"], 0, "red", 9, "red", 10, "blue"];
+    expect(summary(derive([relief(narrow)]))).toEqual([[null, "0-10"]]);
+    expect(summary(derive([relief(narrow)], { valueStep: 1 }))).toEqual([
+      [null, "class:: Less than 10", "class:10: 10 or more"],
+    ]);
+    // One value apart, each its own colour: a ramp, not classes.
+    const each = ["interpolate", ["linear"], ["elevation"], 1, "red", 2, "lime", 3, "blue"];
+    expect(summary(derive([relief(each)], { valueStep: 1 }))).toEqual([[null, "1-3"]]);
+  });
+
+  it("reads classes that start above the band's minimum, with nodata (D-104)", () => {
+    const stops = [
+      { value: 20, color: "#FF0000" },
+      { value: 50, color: "#00ff00" },
+    ];
+    const context = { min: 0, max: 100, encoding: { offset: -1, scale: 0.1 } as never };
+    const model = { mode: "classes" as const, stops, nodataTransparent: true };
+    expect(summary(derive([relief(reliefExpression(model, context))], { valueStep: 0.1 }))).toEqual(
+      [[null, "class:: Less than 50", "class:50: 50 or more"]],
+    );
+  });
+
+  it("never colours an icon it cannot read the colour of", () => {
+    const icon = (color: unknown) =>
+      symbols(
+        derive([
+          {
+            id: "i",
+            type: "symbol",
+            layout: { "icon-image": ["match", get("k"), "a", "s:a", "s:b"] },
+            paint: { "icon-color": color },
+          },
+        ]),
+      )?.[0]?.[0];
+    expect(icon(["get", "color"])).toMatchObject({ kind: "icon", image: "s:a", color: null });
+    expect(icon(["match", get("other"), "a", "red", "blue"])).toMatchObject({ color: null });
+    expect(icon("red")).toMatchObject({ color: "red" });
+  });
+
+  // The colours halfway are what MapLibre's own expression gives, within a swatch's width.
+  it.each([
+    [["interpolate", ["exponential", 4]], "rgba(255,0,0,1)"],
+    [["interpolate-hcl", ["linear"]], "rgba(245,0,134,1)"],
+    [["interpolate-lab", ["linear"]], "rgba(193,0,136,1)"],
+  ])("bends the ramp of %j", (type, halfway) => {
+    const legend = derive([ramp(type as unknown[], 0, "#ff0000", 100, "#0000ff")]);
+    expect(bar(legend)).toMatchObject({ from: "0", to: "100" });
+    expect(near(legend, 0.5).at).toBeCloseTo(0.5, 5);
+    expect(near(legend, 0.5).color).toBe(halfway);
+    expect(bar(legend).stops.map((stop) => stop.at)).toEqual(
+      bar(legend)
+        .stops.map((stop) => stop.at)
+        .sort((a, b) => a - b),
+    );
+  });
+
+  it("mixes unequal alphas as the map does, and gives up on what it cannot mix", () => {
+    const fade = derive([ramp(["interpolate", ["linear"]], 0, "rgba(0,0,0,0)", 10, "#ff0000")]);
+    expect(near(fade, 0.5).color).toBe("rgba(128,0,0,0.5)");
+    expect(
+      bar(derive([ramp(["interpolate", ["linear"]], 0, "tomato", 10, "red")])).stops,
+    ).toHaveLength(2);
+    for (const type of [["exponential", 2], ["exponential", "x"], "linear", ["other"]]) {
+      expect(symbols(derive([ramp(["interpolate", type], 0, "tomato", 10, "red")]))).toEqual([
+        [{ kind: "unknown" }],
+      ]);
+    }
+  });
+
+  it("shows two ramps over the same values, but one for a fill and its outline", () => {
+    const over = (...colors: string[]) => [
+      "interpolate",
+      ["linear"],
+      get("v"),
+      ...[0, colors[0], 10, colors[1]],
+    ];
+    const both = [circle(over("red", "blue")), { ...circle(over("white", "black")), id: "b" }];
+    expect(derive(both)?.blocks).toHaveLength(2);
+    const outlined = [
+      { id: "f", type: "fill", paint: { "fill-color": over("red", "blue") } },
+      { id: "o", type: "line", paint: { "line-color": over("maroon", "navy") } },
+    ];
+    expect(bar(derive(outlined)).stops[0]?.color).toBe("red");
+    expect(derive(outlined)?.blocks).toHaveLength(1);
+  });
+
+  it("stays fast on long texts", () => {
+    const start = performance.now();
+    const spaces = " ".repeat(60_000);
+    const digits = `${"0".repeat(60_000)}1x`;
+    const fields: FieldView[] = [{ name: "k", kind: "number", format: { decimals: 1 } }];
+    derive([circle(`rgb(${spaces}`), circle(`rgba(0,0,0,${"0".repeat(60_000)}x`)]);
+    derive(
+      [circle(["match", get("k"), digits, "red", `1${"1".repeat(60_000)}x`, "blue", "grey"])],
+      {
+        fields,
+      },
+    );
+    expect(performance.now() - start).toBeLessThan(300);
+  });
+});
+
+describe("legend settings and colours", () => {
+  it("reads settings, leaving out what does not fit", () => {
+    expect(
+      readLegendSettings({ hidden: true, title: "T", labels: { a: "A", b: 1, c: "" } }),
+    ).toEqual({
+      hidden: true,
+      title: "T",
+      labels: { a: "A" },
+    });
+    for (const value of [null, [], "x", {}, { hidden: false, title: "", labels: {} }]) {
+      expect(readLegendSettings(value)).toBeNull();
+    }
+  });
+
+  it("knows a transparent colour", () => {
+    for (const color of [
+      "transparent",
+      "#0000",
+      "#ffffff00",
+      "rgba(1, 2, 3, 0.0)",
+      "rgb(0 0 0 / 0)",
+    ]) {
+      expect(isTransparent(color)).toBe(true);
+    }
+    for (const color of ["#000", "#000000", "#0001", "rgb(0,0,0)", "rgba(0,0,0,0.5)", "red"]) {
+      expect(isTransparent(color)).toBe(false);
+    }
+  });
+});

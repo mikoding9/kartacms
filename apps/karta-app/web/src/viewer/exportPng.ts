@@ -6,11 +6,20 @@
  * they are copied in the "render" event of a repaint, not later.
  */
 import type { Map as MapLibreMap } from "maplibre-gl";
+import { drawLegend, type LegendItem } from "../legend/drawLegend.ts";
+import type { GetImage } from "../legend/icon.ts";
 
-/** Draws the title (top left) and attribution (bottom right) on a copy of the map. */
+/** Draws the title (top left), attribution (bottom right) and legend (bottom left) on a copy of the map. */
 export function composeImage(
   source: CanvasImageSource & { width: number; height: number },
-  options: { title: string; attribution: string; pixelRatio: number },
+  options: {
+    title: string;
+    attribution: string;
+    pixelRatio: number;
+    /** The layers to explain, in order (D-160). */
+    legend?: readonly LegendItem[];
+    getImage?: GetImage;
+  },
   doc: Document = document,
 ): HTMLCanvasElement {
   const canvas = doc.createElement("canvas");
@@ -40,12 +49,14 @@ export function composeImage(
     ctx.fillStyle = "#111827";
     ctx.textAlign = "left";
     ctx.fillText(text, left + pad, y + pad / 2, width);
+    return { left, top: y, bottom: y + height + pad };
   };
 
-  if (options.title) label(options.title, 16, "600", pad, pad, "left");
+  const title = options.title ? label(options.title, 16, "600", pad, pad, "left") : null;
+  let attribution: ReturnType<typeof label> | null = null;
   if (options.attribution) {
     const size = 11;
-    label(
+    attribution = label(
       options.attribution,
       size,
       "400",
@@ -53,6 +64,22 @@ export function composeImage(
       canvas.height - size * r * 1.3 - 2 * pad,
       "right",
     );
+  }
+  if (options.legend && options.legend.length > 0) {
+    const maxWidth = canvas.width / 2;
+    // Above the attribution where that reaches under the panel.
+    const covered = attribution !== null && attribution.left < pad + maxWidth;
+    const bottom = covered && attribution ? attribution.top - pad : canvas.height - pad;
+    const top = title ? title.bottom + pad : pad;
+    drawLegend(ctx, options.legend, {
+      left: pad,
+      bottom,
+      maxWidth,
+      // At most half of the picture: it is a map first.
+      maxHeight: Math.min(bottom - top, canvas.height / 2),
+      scale: r,
+      getImage: options.getImage ?? (() => null),
+    });
   }
   return canvas;
 }
@@ -74,7 +101,12 @@ export function pngFileName(name: string): string {
 }
 
 /** Saves the current view as a PNG; resolves once the download has started. */
-export function downloadPng(map: MapLibreMap, title: string, fileName: string): Promise<void> {
+export function downloadPng(
+  map: MapLibreMap,
+  title: string,
+  fileName: string,
+  legend: readonly LegendItem[] = [],
+): Promise<void> {
   return new Promise((resolve, reject) => {
     map.once("render", () => {
       try {
@@ -82,6 +114,8 @@ export function downloadPng(map: MapLibreMap, title: string, fileName: string): 
           title,
           attribution: attributionText(map.getContainer()),
           pixelRatio: map.getPixelRatio(),
+          legend,
+          getImage: (name) => map.getImage(name),
         });
         canvas.toBlob((blob) => {
           if (!blob) {

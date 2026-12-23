@@ -3,6 +3,7 @@ import {
   fetchMapStyle,
   fitTarget,
   kartaBounds,
+  layerLegend,
   layerOfStyleLayer,
   readViewerMeta,
   visibilityChanges,
@@ -17,11 +18,41 @@ const LAYERS = [
     visible: true,
     opacity: 1,
     popupTitle: "name",
+    legend: { title: "Green", labels: { other: 1 } },
     fields: [{ name: "name", kind: "text", label: "Name" }, { name: "x" }, "y"],
   },
   { layerId: "l2", slug: "roads", title: "", styleLayerIds: ["karta:roads:a"], visible: false },
   { slug: 3 },
 ];
+
+describe("layerLegend (D-160)", () => {
+  const ramp = [0, "red", 9, "red", 10, "blue"];
+  const legendOf = (meta: object, layer: object, source: object = {}) => {
+    const id = "karta:dem:relief";
+    const style = {
+      sources: { "karta:dem": { type: "raster-dem", ...source } },
+      layers: [{ id, type: "color-relief", source: "karta:dem", ...layer }],
+      metadata: { "karta:layers": [{ slug: "dem", styleLayerIds: [id], ...meta }] },
+    } as never;
+    const [layerMeta] = readViewerMeta(style).layers;
+    return layerMeta ? layerLegend(style, layerMeta) : null;
+  };
+  const paint = {
+    "color-relief-color": ["interpolate", ["linear"], ["elevation"], ...ramp],
+  };
+
+  it("tells classes from a ramp by the source's encoding", () => {
+    expect(legendOf({}, { paint }, { blueFactor: 1 })?.blocks[0]?.kind).toBe("rows");
+    expect(legendOf({}, { paint }, { blueFactor: 0.1 })?.blocks[0]?.kind).toBe("gradient");
+    expect(legendOf({}, { paint })?.blocks[0]?.kind).toBe("gradient");
+  });
+
+  it("has none for a visible layer that draws nothing, but does for one switched off", () => {
+    const layout = { visibility: "none" };
+    expect(legendOf({ visible: true }, { paint, layout })).toBeNull();
+    expect(legendOf({ visible: false }, { paint, layout })).not.toBeNull();
+  });
+});
 
 describe("readViewerMeta", () => {
   it("reads the title, description and layers", () => {
@@ -40,6 +71,7 @@ describe("readViewerMeta", () => {
         visible: true,
         fields: [{ name: "name", kind: "text", label: "Name" }],
         popupTitle: "name",
+        legend: { title: "Green" },
       },
       {
         layerId: "l2",
@@ -49,6 +81,7 @@ describe("readViewerMeta", () => {
         visible: false,
         fields: [],
         popupTitle: null,
+        legend: null,
       },
     ]);
     expect(layerOfStyleLayer(meta.layers, "karta:parks:line")?.title).toBe("Parks");

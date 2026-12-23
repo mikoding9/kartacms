@@ -6,15 +6,17 @@
  * read-only (D-085). Each successful Save also takes a thumbnail of the canvas
  * for the catalogue (D-123); that never holds up or fails the save.
  */
+import type { Map as MapLibreMap } from "maplibre-gl";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LuCrosshair, LuMaximize, LuSave, LuShare2, LuUndo2 } from "react-icons/lu";
 import useSWR, { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
-import type { Basemap, KartaMap, Layer, Style } from "../api/types.ts";
+import type { Basemap, KartaMap, Layer, Style, StyleLayer } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SelectField } from "../layers/shared.tsx";
 import { previewUrl, uploadThumbnail } from "../map/thumbnail.ts";
+import { useMapImages } from "../map/useMapImages.ts";
 import {
   Alert,
   Badge,
@@ -163,6 +165,16 @@ function MapEditor({
     [],
   );
 
+  /** Layers without a style of their own, by slug: the server's starting style, for their legend. */
+  const [startingStyles, setStartingStyles] = useState<Record<string, StyleLayer[]>>({});
+  const onStartingStyle = useCallback(
+    (slug: string, layers: StyleLayer[]) =>
+      setStartingStyles((current) => ({ ...current, [slug]: layers })),
+    [],
+  );
+  const [canvasMap, setCanvasMap] = useState<MapLibreMap | null>(null);
+  const getImage = useMapImages(canvasMap);
+
   const infoById = useMemo(() => {
     const info = new Map<string, LayerInfo>();
     for (const item of saved.layers) {
@@ -296,6 +308,8 @@ function MapEditor({
             title={draft.title || saved.title}
             layers={overlayLayers}
             controllerRef={controllerRef}
+            onMapReady={setCanvasMap}
+            onStartingStyle={onStartingStyle}
           />
         </Suspense>
       </div>
@@ -367,6 +381,8 @@ function MapEditor({
             allLayers={layersData?.layers}
             onChange={(layers) => update({ layers })}
             onStyles={onStyles}
+            startingStyles={startingStyles}
+            getImage={getImage}
             onZoomTo={(layerId) => {
               const extent = unionExtent([{ extent: infoById.get(layerId)?.extent ?? null }]);
               if (extent) controllerRef.current?.fitExtent(extent);

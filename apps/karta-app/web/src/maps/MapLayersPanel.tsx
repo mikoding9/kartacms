@@ -19,12 +19,18 @@ import {
 } from "react-icons/lu";
 import useSWR from "swr";
 import type { ApiError } from "../api/client.ts";
-import type { Layer, MapLayerInput, Style } from "../api/types.ts";
+import type { Layer, MapLayerInput, Style, StyleLayer } from "../api/types.ts";
+import { fieldViews } from "../fields/layerFields.ts";
 import { cx } from "../layers/shared.tsx";
+import { deriveLegend, inlineSymbols, readLegendSettings } from "../legend/derive.ts";
+import type { GetImage } from "../legend/icon.ts";
+import { LegendView, Swatch } from "../legend/Legend.tsx";
+import { LEGEND_KEY } from "../styles/legendSettings.ts";
 import {
   Badge,
   Button,
   Checkbox,
+  Collapsible,
   FormDialog,
   IconButton,
   Input,
@@ -35,10 +41,20 @@ import {
 } from "../ui/index.tsx";
 import { useReorder } from "../ui/useReorder.ts";
 import { addLayers, MAX_MAP_LAYERS, moveLayerTo } from "./draft.ts";
+import { chooseStyle } from "./overlay.ts";
+
+/** A longer legend shows this many rows until asked for all, as in the viewer. */
+const LEGEND_ROWS = 12;
 
 /** What the panel knows of a layer: from GET /api/layers, or the map's own copy. */
 export type LayerInfo = Pick<Layer, "id" | "slug" | "title" | "geometryType" | "kind"> & {
   extent: Layer["extent"];
+  /** Only from GET /api/layers: the legend shows field labels and formats (D-158). */
+  attributes?: Layer["attributes"];
+  geometryColumn?: Layer["geometryColumn"];
+  fields?: Layer["fields"];
+  /** A data raster's encoding, which tells its classes from a ramp. */
+  build?: Layer["build"];
 };
 
 export function MapLayersPanel({
@@ -48,6 +64,8 @@ export function MapLayersPanel({
   onChange,
   onStyles,
   onZoomTo,
+  startingStyles,
+  getImage,
   disabled = false,
 }: {
   /** Read-only: Base UI controls are not disabled by a surrounding fieldset (D-140). */
@@ -61,6 +79,10 @@ export function MapLayersPanel({
   /** Reports each layer's styles once known ([] when they could not be loaded). */
   onStyles: (layerId: string, styles: Style[]) => void;
   onZoomTo: (layerId: string) => void;
+  /** The style layers of layers without a style of their own, by slug, once known. */
+  startingStyles: Record<string, StyleLayer[]>;
+  /** The canvas's images, for icons in legends. */
+  getImage: GetImage;
 }) {
   const [picking, setPicking] = useState(false);
   const shown = [...layers].reverse();
@@ -120,6 +142,8 @@ export function MapLayersPanel({
                 }}
                 onStyles={onStyles}
                 onZoomTo={() => onZoomTo(layer.layerId)}
+                startingStyle={startingStyles[infoById.get(layer.layerId)?.slug ?? ""]}
+                getImage={getImage}
               />
             ))}
           </ol>
@@ -159,6 +183,8 @@ function LayerRow({
   onRemove,
   onStyles,
   onZoomTo,
+  startingStyle,
+  getImage,
   disabled,
 }: {
   disabled: boolean;
@@ -173,6 +199,8 @@ function LayerRow({
   onRemove: () => void;
   onStyles: (layerId: string, styles: Style[]) => void;
   onZoomTo: () => void;
+  startingStyle: StyleLayer[] | undefined;
+  getImage: GetImage;
 }) {
   const id = useId();
   const title = info?.title ?? "Unknown layer";
@@ -191,6 +219,25 @@ function LayerRow({
     if (!Number.isFinite(value)) return;
     onChange({ opacity: Math.min(100, Math.max(0, Math.round(value))) / 100 });
   };
+
+  const legend = useMemo(() => {
+    if (!styles && !error) return null;
+    const style = chooseStyle(styles ?? [], layer.styleId);
+    const layers = style?.spec.layers ?? startingStyle;
+    if (!layers) return null;
+    const { attributes, geometryColumn = null, fields } = info ?? {};
+    return deriveLegend({
+      layers,
+      settings: readLegendSettings(style?.spec.metadata?.[LEGEND_KEY]),
+      fields: attributes
+        ? fieldViews({ attributes, geometryColumn, ...(fields && { fields }) })
+        : [],
+      opacity: layer.opacity,
+      valueStep: info?.build?.encoding?.scale,
+    });
+  }, [styles, error, layer.styleId, layer.opacity, startingStyle, info]);
+  // A lone swatch goes beside the title, as in the viewer.
+  const swatch = legend && inlineSymbols(legend);
 
   return (
     <li
@@ -229,6 +276,7 @@ function LayerRow({
             )}
           </Toggle>
         </Tooltip>
+        {swatch && layer.visible && <Swatch symbols={swatch} getImage={getImage} />}
         <span
           className={cx(
             "min-w-0 flex-1 truncate font-medium",
@@ -314,6 +362,18 @@ function LayerRow({
             %
           </span>
         </div>
+        {legend && !swatch && layer.visible && (
+          <Collapsible summary="Legend" defaultOpen triggerClassName="text-xs">
+            {/* A read-only map's fieldset turns "Show all" off too: scroll instead. */}
+            {disabled ? (
+              <div className="max-h-64 overflow-y-auto">
+                <LegendView legend={legend} getImage={getImage} />
+              </div>
+            ) : (
+              <LegendView legend={legend} getImage={getImage} limit={LEGEND_ROWS} />
+            )}
+          </Collapsible>
+        )}
       </div>
     </li>
   );

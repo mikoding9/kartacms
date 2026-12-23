@@ -165,9 +165,10 @@ function renderEditor(routes: StubRoutes = {}, map = makeMap()) {
 }
 
 const rows = () =>
-  within(screen.getByRole("list", { name: "Map layers, top first" }))
-    .getAllByRole("listitem")
-    .map((item) => item.getAttribute("aria-label"));
+  // Its own rows only: a layer's legend is a list too.
+  [...screen.getByRole("list", { name: "Map layers, top first" }).children].map((item) =>
+    item.getAttribute("aria-label"),
+  );
 
 const overlaySlugs = () => canvas.props?.layers.map((layer) => layer.slug);
 
@@ -560,5 +561,37 @@ describe("MapEditorPage", () => {
     );
     expect(await screen.findByText(/only admins can change it/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("shows each visible layer's legend for the style chosen on the map", async () => {
+    const classes = {
+      ...style("s-roads-2", "l-roads", "Classes"),
+      spec: {
+        layers: [
+          {
+            id: "line",
+            type: "line",
+            paint: { "line-color": ["match", ["get", "kind"], "a", "#f00", "b", "#0f0", "#999"] },
+          },
+        ],
+        metadata: { "karta:legend": { labels: { "value:a": "Primary road" } } },
+      },
+    };
+    renderEditor({
+      "GET /api/layers/l-roads/styles": {
+        body: { styles: [style("s-roads", "l-roads", "Grey", true), classes] },
+      },
+    });
+    await ready();
+    const row = () => screen.getByRole("listitem", { name: "Roads" });
+    expect(within(row()).queryByRole("button", { name: "Legend" })).not.toBeInTheDocument();
+    await chooseOption(within(row()).getByRole("combobox", { name: "Style of Roads" }), "Classes");
+    expect(within(row()).getByText("Primary road")).toBeInTheDocument();
+    await userEvent.click(within(row()).getByRole("button", { name: "Legend" }));
+    await waitFor(() => expect(within(row()).queryByText("Primary road")).not.toBeInTheDocument());
+    await userEvent.click(within(row()).getByRole("button", { name: "Legend" }));
+    expect(await within(row()).findByText("Primary road")).toBeInTheDocument();
+    await userEvent.click(within(row()).getByRole("button", { name: "Show Roads" }));
+    expect(within(row()).queryByText("Primary road")).not.toBeInTheDocument();
   });
 });

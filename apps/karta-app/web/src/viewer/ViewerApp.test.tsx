@@ -21,6 +21,7 @@ vi.mock("maplibre-gl", () => {
     addLayer = vi.fn();
     flyTo = vi.fn();
     getZoom = vi.fn(() => 10);
+    getImage = vi.fn((): unknown => undefined);
     canvas = document.createElement("canvas");
     getCanvas() {
       return this.canvas;
@@ -29,6 +30,7 @@ vi.mock("maplibre-gl", () => {
       this.options = options;
       fake.maps.push(this);
     }
+    off = vi.fn();
     on(type: string, handler: Handler) {
       this.handlers.set(type, [...(this.handlers.get(type) ?? []), handler]);
       return this;
@@ -77,6 +79,12 @@ vi.mock("maplibre-gl", () => {
     AttributionControl: Control,
   };
 });
+
+const downloadPng = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => {}));
+vi.mock("./exportPng.ts", async (original) => ({
+  ...(await original<typeof import("./exportPng.ts")>()),
+  downloadPng,
+}));
 
 const { ViewerApp } = await import("./ViewerApp.tsx");
 
@@ -609,6 +617,99 @@ describe("ViewerApp", () => {
     await userEvent.click(screen.getByRole("button", { name: "Stop measuring" }));
     expect(screen.queryByRole("region", { name: "Area" })).not.toBeInTheDocument();
     expect(map.canvas.style.cursor).toBe("");
+  });
+
+  describe("the legend (D-160)", () => {
+    const pairs = Array.from({ length: 14 }, (_, i) => [i, "#ff0000"]).flat();
+    const [background, fill, line, roads] = STYLE.layers;
+    const [parksMeta, roadsMeta] = STYLE.metadata["karta:layers"];
+    const LEGEND = {
+      ...STYLE,
+      layers: [
+        background,
+        { ...fill, paint: { "fill-color": ["match", ["get", "k"], ...pairs, "#cccccc"] } },
+        { ...line, layout: { visibility: "none" } },
+        { ...roads, layout: { visibility: "none" }, paint: { "line-color": "#0000ff" } },
+      ],
+      metadata: {
+        ...STYLE.metadata,
+        "karta:layers": [{ ...parksMeta, legend: { labels: { "value:1": "One" } } }, roadsMeta],
+      },
+    };
+    const open = async (style: unknown = LEGEND, search = "") => {
+      const { fetch } = fakeFetch({
+        "GET /pub/maps/city/style.json": { status: 200, body: style },
+      });
+      render(<ViewerApp location={at("/m/city", "", search)} fetch={fetch} />);
+      return createdMap();
+    };
+    const pngButton = () => screen.getByRole("button", { name: "Download PNG" });
+
+    beforeEach(() => downloadPng.mockClear());
+
+    it("is under its layer, hidden with it, and cut when long", async () => {
+      const map = await open();
+      const list = screen.getByRole("group", { name: "Layers" });
+      expect(within(list).getByText("One")).toBeInTheDocument();
+      expect(within(list).getAllByRole("listitem")).toHaveLength(12);
+      await userEvent.click(within(list).getByRole("button", { name: "Show all 15" }));
+      expect(within(list).getAllByRole("listitem")).toHaveLength(15);
+      await userEvent.click(screen.getByRole("checkbox", { name: "Parks" }));
+      expect(within(list).queryByRole("listitem")).not.toBeInTheDocument();
+      // One colour: a swatch in the label, which keeps its name.
+      const label = screen.getByRole("checkbox", { name: "Roads" }).closest("label");
+      expect(label?.querySelector("svg line[stroke='#0000ff']")).not.toBeNull();
+      // The style layer that its style leaves out is not switched on.
+      act(() => map.fire("style.load"));
+      expect(map.setLayoutProperty.mock.calls.map(([id]) => id)).not.toContain("karta:parks:line");
+    });
+
+    it("asks whether the picture gets it, and gives the focus back", async () => {
+      await open();
+      await userEvent.click(pngButton());
+      const dialog = screen.getByRole("dialog", { name: "Download PNG" });
+      const choice = within(dialog).getByRole("checkbox", { name: "Include the legend" });
+      expect(choice).toBeChecked();
+      expect(choice).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(pngButton()).toHaveFocus();
+      expect(downloadPng).not.toHaveBeenCalled();
+
+      // With the focus back on its button, Escape closes the choice and nothing else.
+      const measurement = vi.fn();
+      document.addEventListener("keydown", measurement);
+      await userEvent.keyboard("{Enter}");
+      act(() => pngButton().focus());
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      measurement.mockClear();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(measurement).not.toHaveBeenCalled();
+      document.removeEventListener("keydown", measurement);
+
+      await userEvent.keyboard("{Enter}");
+      await userEvent.click(screen.getByRole("button", { name: "Download" }));
+      expect(pngButton()).toHaveFocus();
+      expect(downloadPng.mock.calls[0]?.[3]).toMatchObject([{ title: "Parks" }]);
+
+      await userEvent.click(pngButton());
+      await userEvent.click(screen.getByRole("checkbox", { name: "Include the legend" }));
+      await userEvent.click(screen.getByRole("button", { name: "Download" }));
+      expect(downloadPng.mock.calls[1]?.[3]).toEqual([]);
+
+      await userEvent.click(pngButton());
+      await userEvent.click(document.body);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("downloads at once when no visible layer has a legend", async () => {
+      await open();
+      await userEvent.click(screen.getByRole("checkbox", { name: "Parks" }));
+      await userEvent.click(pngButton());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(downloadPng.mock.calls[0]?.[3]).toEqual([]);
+    });
   });
 
   it("hides the description and collapses the layers in embed mode", async () => {

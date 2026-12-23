@@ -1448,3 +1448,25 @@ Reason: a reader should not need to know the table behind a map. Really hiding a
 - **Links:** `http` and `https` only, parsed with `URL`, opened in a new tab with `rel="noopener noreferrer"`. **Images:** `https` only, no referrer, loaded only in an open popup or feature panel and in the settings' own preview, never in the table. Anything else stays text. Values and labels never go through `innerHTML`.
 
 Reason: attribute values are user data shown on public pages. An image address does tell its host who looked, which is why it is a choice per field and off by default.
+
+## Decisions from the Milestone 26 plan
+
+<a id="d-160"></a>
+**D-160. The legend is worked out in the browser from the style layers that are drawn, never kept beside them. Extends [D-062](#d-062) and [D-073](#d-073).**
+- **One pure function** (`web/src/legend/`) reads a layer's MapLibre style layers, so visual and JSON styles, saved or being edited, get their legend the same way, and it follows every change to the map. It does not read filters: a category that a style layer's own filter leaves out still has a row.
+- **What it reads:** a constant colour is one swatch; `match` a row per category and one for the rest; `step` a row per class with its range, also when written as an `interpolate` with near-vertical edges, as colour relief needs ([D-104](#d-104)); any other `interpolate` over a value a gradient with its ends; an icon its picture. A visual style's no-data colour is a row.
+- **Never a guess:** a colour it cannot read becomes one neutral swatch. Text, backgrounds and picture rasters have no legend.
+- **Layers that belong together share a row:** a polygon and its outline, a line and its casing, and the shapes of a mixed-geometry layer coloured by the same rule.
+- Numbers use the field's format and the heading its label ([D-158](#d-158)).
+- **Where:** under each layer in the shared viewer's layer list, in the map editor, the style editor and the catalogue's layer page, and on the downloaded picture unless the reader leaves it out.
+
+Reason: a legend kept beside the style is wrong the first time someone edits one and not the other.
+
+<a id="d-161"></a>
+**D-161. A style may hide its legend, or give it a title and row labels, in `metadata["karta:legend"]`. Extends [D-062](#d-062).**
+- **What it holds:** `hidden`, `title`, and `labels` by row key: `value:<value>`, `other`, `class:<start>`, `nodata`, `layer:<style layer id>`. It is part of the style, so a copy of the style has it and two styles of one layer can differ. Nothing in it changes how the map is drawn, and no revision is bumped.
+- A label whose row is gone is ignored. The style editor drops it at the next change to the legend.
+- The server checks its shape when a style is saved, and sends it in `karta:layers`, which a single layer's style now has too, with one entry.
+- Saving from the JSON editor keeps it: unlike `karta:editor`, it does not claim to describe the layers.
+
+Reason: "1" means nothing to a reader and "Primary road" does, but the name belongs to the style's category, not to the data.
