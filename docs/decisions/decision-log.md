@@ -678,6 +678,8 @@ Reason: one service keeps the panel, the API and the map telling the same story 
 
 Reason: these are the classes QGIS and common clients use. CQL2 is a language of its own, and row rules already cover what the panel needs.
 
+*Partly superseded by [D-162](#d-162): CQL2 filters are served.*
+
 <a id="d-089"></a>
 **D-089. Feature ids and paging.**
 - A layer's feature id is its single-column primary key, unless an admin picks another column: integer, text or uuid, not null, with a unique index of its own. That is checked when the column is saved.
@@ -697,6 +699,8 @@ Reason: offset paging degrades with depth, and an id that can change between req
 Reason: the panel needs to show the data behind a layer, and must not offer views that fall over on large tables.
 
 ## Decisions from the Milestone 10 plan
+
+*Partly superseded by [D-163](#d-163) (filters beyond equality and contains) and [D-164](#d-164) (columns can be sorted, within limits).*
 
 <a id="d-091"></a>
 **D-091. Remote layers: which sources, and how they are registered. Refines [D-029](#d-029).**
@@ -776,6 +780,8 @@ Reason: one task, one GDAL tool, every common format; the source table is the on
 - Shared fixtures in `packages/schemas/rules/fixtures/` give rules and the rows each must match. The TypeScript and Python compilers both run them against PostgreSQL, so the two stay in step.
 
 Reason: SQL in a job payload would be a door for injection; one rule language keeps one meaning on both sides.
+
+*Partly superseded by [D-163](#d-163): an export takes one rule instead of a list of equality and contains filters.*
 
 <a id="d-099"></a>
 **D-099. Who may export. Extends [D-083](#d-083) and [D-085](#d-085).**
@@ -1387,6 +1393,8 @@ Reason: with the map above a long table, scrolling the rows pushed the map out o
 
 ## Decisions from the first R2 deployment
 
+*Partly superseded by [D-163](#d-163) (the filter chips and their operators) and [D-164](#d-164) (sorting).*
+
 <a id="d-154"></a>
 **D-154. karta-app asks storage for the stored bytes, uncompressed. Refines [D-056](#d-056).**
 - Every request karta-app's storage module sends carries `Accept-Encoding: identity`, through the `fetch` it gives s3mini. Node's fetch otherwise sends `Accept-Encoding: gzip, deflate, br`, and Cloudflare R2 then answers a HEAD or GET of a compressible type (`application/json`, `application/geo+json`) gzipped: no `Content-Length`, a weak ETag, and bytes that are not the stored ones. Completing a GeoJSON upload read its size as 0 and refused it.
@@ -1470,3 +1478,34 @@ Reason: a legend kept beside the style is wrong the first time someone edits one
 - Saving from the JSON editor keeps it: unlike `karta:editor`, it does not claim to describe the layers.
 
 Reason: "1" means nothing to a reader and "Primary road" does, but the name belongs to the style's category, not to the data.
+
+## Decisions from the Milestone 27 plan
+
+<a id="d-162"></a>
+**D-162. OGC API Features takes CQL2 filters, parsed here and compiled like row rules. Partly supersedes [D-088](#d-088); extends [D-084](#d-084).**
+- **Parameters:** `filter`, `filter-lang` (`cql2-text`, the default, or `cql2-json`) and `filter-crs` (the collection's CRS list; CRS84 by default), on `/ogc/collections/{id}/items`.
+- **Language:** comparisons of an attribute with a constant, `AND`, `OR`, `NOT`, `IS NULL`, `LIKE`, `BETWEEN`, `IN`, and `S_INTERSECTS` with any geometry or `BBOX`. That is Basic CQL2, Advanced Comparison Operators, Basic Spatial Functions and Basic Spatial Functions Plus, in both encodings; only those classes are advertised. Functions, arithmetic, comparing two attributes, and temporal and array functions get 400.
+- **One path:** the text is parsed to the JSON form, the JSON form is checked against the layer and becomes a filter tree, and the row-rule compiler makes the SQL. The tree is the row-rule language plus what only a request may use (`like`, ordered text, any geometry, constants). Stored row rules gain nothing.
+- **Never wider:** the filter is a condition of its own, ANDed with the caller's row rule. Unknown values follow SQL's three-valued logic, as CQL2 asks.
+- **Limits:** 50 conditions, 1,000 vertices, 200 values in a list, as for row rules, and 32 levels. Only the collection's queryables can be named; anything else is 400, never a database error.
+
+Reason: QGIS and other clients push their filters to the server only when it speaks CQL2; without it they download the layer. A second SQL generator would be a second place for an injection.
+
+<a id="d-163"></a>
+**D-163. The item API, the Data tab and exports filter with one rule. Partly supersedes [D-090](#d-090), [D-098](#d-098) and [D-153](#d-153).**
+- **Item API:** `/items` and `/items/count` take the same `filter`, always in CRS84, and one more language, `filter-lang=rule`: a rule in the row-rule language ([D-084](#d-084)) as JSON. The panel uses that one. `eq.<attribute>`, `contains.<attribute>` and `bbox` stay.
+- **Exports** take `filter`, a rule, instead of the list of equality and contains filters. The worker already applies rules, so the job does not change.
+- **Chips:** per type, is, is not, contains, one of, more than, less than, between, is empty and is not empty, combined with "Match all" or "Match any". A column can have more than one chip. A chip without a complete value filters nothing. The Export dialog has the same chips.
+- The map view's box is always ANDed, also with "Match any", and is still not exported.
+
+Reason: the table, its count and its export must agree on which rows they mean, and the rule language already says it.
+
+<a id="d-164"></a>
+**D-164. The Data tab's columns can be sorted when it is cheap. Partly supersedes [D-090](#d-090) and [D-153](#d-153); extends [D-089](#d-089).**
+- **`sort=<attribute>` or `sort=-<attribute>`** on the item API only. `/ogc` has no sorting: OGC's sorting part is still a draft.
+- **Allowed** when the layer has a feature id and the column either leads a usable index (valid, not partial, a B-tree in the column's own order) or the table is estimated at no more than `KARTA_SORT_MAX_ROWS` rows (500,000 by default; 0 allows indexed columns only). Otherwise 400 `sort_not_available`. JSON, arrays and other types without an order cannot be sorted. `statement_timeout` still applies.
+- **Order:** the value, then the feature id in the same direction; nulls last both ways.
+- **Paging** is keyset on (value, id), forward only: `prev` is null. Rows with a value and rows without are read by two parts of one statement, because one condition covering both cannot use the index (592 ms instead of 0.1 ms on a million rows). A cursor belongs to its sort; a value over 1,000 characters cannot be a cursor, and gets 400 `sort_not_available`.
+- **The page says which columns can be sorted,** and why the others cannot, so the header can too.
+
+Reason: people expect to click a header. Reading a whole table to find its first 50 rows took about 10 ms at 100,000 rows and 100 ms at a million narrow ones in memory; wide rows on a cold disk are far slower, so the limit is below that.

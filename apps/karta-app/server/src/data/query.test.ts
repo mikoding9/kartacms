@@ -166,7 +166,7 @@ describe("featuresSql", () => {
     expect(q3857.params).toContain(3);
   });
 
-  it("compiles filters and the row rule into one condition", () => {
+  it("ANDs the row rule and each filter as conditions of their own (D-162)", () => {
     const q = toSql(
       featuresSql(
         query({
@@ -175,7 +175,9 @@ describe("featuresSql", () => {
         }),
       ),
     );
-    expect(flat(q.sql)).toMatch(/\(\(t\."name" <> \$\d+::text\) and \(t\."id" = \$\d+::bigint\)\)/);
+    expect(flat(q.sql)).toMatch(
+      /where \(t\."name" <> \$\d+::text\) and \(t\."id" = \$\d+::bigint\)/,
+    );
     expect(q.params).toEqual(expect.arrayContaining(["secret", "3"]));
   });
 

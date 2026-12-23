@@ -18,6 +18,8 @@ import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
 import { type SQL, sql } from "drizzle-orm";
 import type { CachedLayer } from "../catalog/cache.js";
 import type { LayerAttribute } from "../db/schema.js";
+import { compileFilter } from "../filters/compile.js";
+import type { FilterNode } from "../filters/types.js";
 import { compileRowRule } from "../permissions/compile.js";
 import type { ParsedCrs } from "./crs.js";
 import type { Cursor } from "./cursor.js";
@@ -28,8 +30,8 @@ export interface FeatureQuery {
   layer: CachedLayer;
   /** From `layerAccess`. */
   rowFilter: RowRule | null;
-  /** Attribute filters and datetime, already as rules (src/data/params.ts). */
-  filters: RowRule[];
+  /** The request's own filters (src/data/params.ts, src/filters), each ANDed with the row rule. */
+  filters: FilterNode[];
   /** 2D; a 6-number bbox is reduced by the route. */
   bbox?: { box: [number, number, number, number]; crs: ParsedCrs };
   /** Already clamped. */
@@ -216,9 +218,8 @@ export function bboxSql(src: Source, bbox: NonNullable<FeatureQuery["bbox"]>): S
 /** The row rule, filters and bbox; a cursor is the caller's to add. */
 function conditions(q: FeatureQuery, src: Source): SQL[] {
   const where: SQL[] = [];
-  const rules = [q.rowFilter, ...q.filters].filter((r): r is RowRule => r !== null);
-  const [first, ...rest] = rules;
-  if (first) where.push(compileRowRule({ all: [first, ...rest] }, q.layer));
+  if (q.rowFilter) where.push(compileRowRule(q.rowFilter, q.layer));
+  for (const filter of q.filters) where.push(compileFilter(filter, q.layer));
   if (q.bbox) where.push(bboxSql(src, q.bbox));
   return where;
 }
