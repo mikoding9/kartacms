@@ -70,9 +70,12 @@ export function TableSkeleton({
 export function CardGridSkeleton({
   label,
   cards = 6,
+  media = false,
 }: {
   label: string;
   cards?: number | undefined;
+  /** A picture at the top of each card. */
+  media?: boolean | undefined;
 }) {
   return (
     <div role="status" aria-label={label}>
@@ -80,8 +83,9 @@ export function CardGridSkeleton({
         {slots(cards, "card").map(({ key, at: card }) => (
           <div
             key={key}
-            className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-surface p-4"
+            className="flex flex-col gap-3 overflow-hidden rounded-lg border border-neutral-200 bg-surface p-4"
           >
+            {media && <div className="-mx-4 -mt-4 mb-1 aspect-[16/10] bg-neutral-100" />}
             <SkeletonBar className={cx("h-4", WIDTHS[card % WIDTHS.length])} />
             <SkeletonBar className="w-5/6" />
             <div className="mt-1 space-y-2">

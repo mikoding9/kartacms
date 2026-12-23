@@ -267,6 +267,11 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
       stored.push({ what: "map", id, type, size: bytes.byteLength });
       return `/pub/thumbnails/new-${stored.length}`;
     },
+    async ofMap(id, actor) {
+      if (actor && id === "theirs") throw new ApiError(404, "map_not_found", "No such map.");
+      if (id === "bare") return null;
+      return { body: new Blob([PNG]).stream(), type: "image/png", length: PNG.byteLength };
+    },
   };
   function app(isAdmin = true) {
     const a = new Hono<AuthEnv>();
@@ -311,6 +316,18 @@ describe("PUT /api/…/thumbnail (D-123)", () => {
     expect(tooLarge.status).toBe(413);
     expect((await json(tooLarge)).error).toBe("image_too_large");
     expect(stored).toEqual([]);
+  });
+
+  it("serves a map's picture to whoever may read it (D-152)", async () => {
+    const res = await app(false).request("/api/maps/mine/thumbnail?v=t1");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("cache-control")).toBe("private, max-age=86400");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(PNG);
+    expect((await app(false).request("/api/maps/theirs/thumbnail")).status).toBe(404);
+    const bare = await app().request("/api/maps/bare/thumbnail");
+    expect(bare.status).toBe(404);
+    expect((await json(bare)).error).toBe("thumbnail_not_found");
   });
 
   it("checks the map as for an edit", async () => {
