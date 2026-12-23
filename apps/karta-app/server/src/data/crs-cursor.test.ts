@@ -52,6 +52,10 @@ describe("parseCrs (D-088)", () => {
 });
 
 describe("cursors (D-089)", () => {
+  it("refuses a NUL in a text key: PostgreSQL text holds none", () => {
+    expect(decodeCursor(encodeCursor({ k: "a\0", d: "next" }))).toBeUndefined();
+  });
+
   it("round-trips keyset and offset cursors", () => {
     for (const cursor of [
       { k: 42, d: "next" as const },
@@ -59,6 +63,11 @@ describe("cursors (D-089)", () => {
       { k: "9223372036854775807", d: "next" as const },
       { o: 0 },
       { o: 100 },
+      { s: "-name", v: "a\nb", k: "7" },
+      { s: "name", v: null, k: "x" },
+      { s: "name", v: "", k: "x" },
+      // The longest there is: 1,000 characters each, escaped or outside the BMP.
+      { s: "-n", v: "\u0001".repeat(1000), k: "😀".repeat(1000) },
     ]) {
       const text = encodeCursor(cursor);
       expect(text).toMatch(/^[A-Za-z0-9_-]+$/);
@@ -82,6 +91,14 @@ describe("cursors (D-089)", () => {
       enc({ k: true, d: "next" }),
       enc({ k: 1, d: "next", o: 1 }),
       enc({ k: "x".repeat(1001), d: "next" }),
+      enc({ s: "n", v: "x".repeat(1001), k: "1" }),
+      enc({ s: "n", v: "😀".repeat(1001), k: "1" }),
+      enc({ s: "n", v: 1, k: "1" }),
+      enc({ s: "n", v: "1", k: 1 }),
+      enc({ s: 1, v: "1", k: "1" }),
+      enc({ s: "n", v: "a\0b", k: "1" }),
+      enc({ s: "n", k: "1" }),
+      enc({ s: "n", v: "1", k: "1", d: "next" }),
     ]) {
       expect(decodeCursor(bad), bad).toBeUndefined();
     }

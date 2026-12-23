@@ -146,7 +146,8 @@ describe("featuresSql", () => {
     const dense = flat(
       toSql(featuresSql(query({ layer: utm, bbox: { box: [106, -7, 107, -6], crs: CRS84 } }))).sql,
     );
-    expect(dense).toContain("ST_Transform(ST_Segmentize(ST_MakeEnvelope(");
+    expect(dense).toContain("ST_Segmentize(piece, side)");
+    expect(dense).toContain("postgis_srs(");
     const merc = layer({ srid: 3857 });
     const direct = flat(
       toSql(featuresSql(query({ layer: merc, bbox: { box: [106, -7, 107, -6], crs: CRS84 } }))).sql,
@@ -166,7 +167,7 @@ describe("featuresSql", () => {
     expect(q3857.params).toContain(3);
   });
 
-  it("compiles filters and the row rule into one condition", () => {
+  it("ANDs the row rule and each filter as conditions of their own (D-162)", () => {
     const q = toSql(
       featuresSql(
         query({
@@ -175,7 +176,9 @@ describe("featuresSql", () => {
         }),
       ),
     );
-    expect(flat(q.sql)).toMatch(/\(\(t\."name" <> \$\d+::text\) and \(t\."id" = \$\d+::bigint\)\)/);
+    expect(flat(q.sql)).toMatch(
+      /where \(t\."name" <> \$\d+::text\) and \(t\."id" = \$\d+::bigint\)/,
+    );
     expect(q.params).toEqual(expect.arrayContaining(["secret", "3"]));
   });
 
@@ -208,6 +211,49 @@ describe("featuresSql", () => {
       expect(q.sql).not.toContain("drop table t; --'");
     }
     expect(toSql(itemsSql(query({ layer: l }))).params).toContain(hostile);
+  });
+});
+
+describe("a sorted page (D-164)", () => {
+  it("binds the cursor with the columns' own casts, and quotes hostile names", () => {
+    const hostile = 'x"); drop table t; --';
+    const l = layer({
+      attributes: [
+        { name: "id", type: "integer" },
+        { name: hostile, type: "real" },
+      ],
+    });
+    const q = toSql(
+      itemsSql(
+        query({
+          layer: l,
+          sort: { attr: hostile, desc: true },
+          cursor: { s: `-${hostile}`, v: "0.1", k: "7" },
+        }),
+      ),
+    );
+    expect(flat(q.sql)).toMatch(
+      /\(t\."x""\); drop table t; --", t\."id"\) < \(\$\d+::real, \$\d+::integer\)/,
+    );
+    expect(q.params).toEqual(expect.arrayContaining(["0.1", "7", 11]));
+  });
+
+  it("refuses a column without an order, the geometry, and a layer without a feature id", () => {
+    const l = layer({
+      attributes: [
+        { name: "id", type: "integer" },
+        { name: "tags", type: "jsonb" },
+      ],
+    });
+    for (const [on, attr] of [
+      [l, "tags"],
+      [l, "geom"],
+      [layer({ primaryKey: null }), "name"],
+    ] as const) {
+      expect(() => itemsSql(query({ layer: on, sort: { attr, desc: false } })), attr).toThrow(
+        expect.objectContaining({ code: "sort_not_available" }),
+      );
+    }
   });
 });
 

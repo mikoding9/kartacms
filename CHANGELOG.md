@@ -8,16 +8,22 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
+- **CQL2 filters** (D-162): `/ogc/collections/{id}/items` takes `filter`, `filter-lang` (`cql2-text` or `cql2-json`) and `filter-crs`, so QGIS and other clients can ask for only the rows they need. The caller's row rule always applies too. An attribute with one of these names can no longer be filtered with `?name=value`.
+- **Better filters on the Data tab** (D-163): is, is not, contains, one of, more or less than, between, is empty, combined with "Match all" or "Match any", on the Data tab and in the Export dialog. `/api/layers/{id}/items` and `/items/count` take `filter` too.
+- **Sortable columns on the Data tab** (D-164): `sort` on `/api/layers/{id}/items`, for indexed columns and for tables up to `KARTA_SORT_MAX_ROWS` rows (new setting, 500,000 by default).
 - **Legend** (D-160, D-161): each layer's legend, read from the style that is drawn, in the shared viewer, the map and style editors, the catalogue's layer page and the downloaded PNG. A style can hide it or give it a title and row labels, in `metadata["karta:legend"]`. `karta:layers` gains `legend`, and `/pub/layers/{slug}/style.json` now has `karta:layers` too, with one entry.
 - **Field settings and readable popups** (D-158, D-159): labels, descriptions, order, number and date formats, links and images per field, and a popup title, with a live preview on Layer detail. The shared viewer's popups, the panel, the catalogue and the OGC queryables use them. `PATCH /api/layers/{id}` takes `fields` and `popupTitle`; a map's style carries them in `karta:layers`. Hiding a field from popups does not remove it from tiles, the API or exports.
 - **Delete uploaded files** (D-156): `DELETE /api/uploads/{id}`, on Files › Uploads and on an upload's page, for files no layer or running job uses. Deleting a layer can delete its file too (`?deleteUpload=<upload id>`); by default the file stays.
 
 ### Changed
 
+- `POST /api/layers/{id}/exports` and its estimate take `filter`, a rule, instead of the `filters` list (D-163).
 - Popups leave out empty values, so a click and a search hit show the same popup (D-159).
 
 ### Fixed
 
+- A `bbox` much larger than a projected layer's area, such as the whole world on a UTM layer, returned no features or an error; it now returns them.
+- A decimal compared with a `real` column, in a filter or a row rule, now matches the value as it is shown.
 - **Jobs no longer wait for ever** (D-155): a job whose Hatchet run was lost, for example after restoring a backup, fails with a message instead of staying queued or running. karta-app checks every 10 minutes; a slow job that is still running is left alone.
 - **Abandoned uploads are aborted** after 24 hours without a change, and their parts removed from storage (D-155).
 - **Unused icon, sprite and font files** are deleted by the worker's cleanup (D-157).

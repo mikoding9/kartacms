@@ -31,7 +31,7 @@ const USER_TABLES = `
   ${["places", "open", "other", "ruled"]
     .map(
       (t) => `
-    create table city.${t} (id integer primary key, region text, pop integer, geom geometry(Point, 4326) not null);
+    create table city.${t} (id integer primary key, region text, pop integer, geom geometry(Point, 4326) not null, seen timestamptz);
     insert into city.${t} values
       (1, 'West', 100, ST_SetSRID(ST_MakePoint(13.40, 52.50), 4326)),
       (2, 'West', 200, ST_SetSRID(ST_MakePoint(13.41, 52.51), 4326)),
@@ -259,7 +259,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       const res = await api(
         "POST",
         `/layers/${ids.places}/exports/estimate?exact=true`,
-        { filters: [{ attribute: "pop", op: "eq", value: "100" }] },
+        { filter: { attr: "pop", op: "eq", value: 100 } },
         "vic",
       );
       expect(res.status).toBe(200);
@@ -303,15 +303,57 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
       expect(await error(await create({ format: "gpkg", attributes: ["geom"] }))).toBe(
         "400 invalid_attributes",
       );
-      expect(
-        await error(
-          await create({ format: "gpkg", filters: [{ attribute: "pop", op: "eq", value: "x" }] }),
-        ),
-      ).toBe("400 invalid_filters");
+      const misfit = await create({
+        format: "gpkg",
+        area: { bbox: [13, 52, 14, 53] },
+        filter: { any: [{ attr: "pop", op: "eq", value: "x" }] },
+      });
+      expect(misfit.status).toBe(400);
+      expect(await json(misfit)).toMatchObject({
+        error: "invalid_filters",
+        errors: [{ path: "any[0].value" }],
+      });
+      expect(await error(await create({ format: "gpkg", filter: "pop = 1" }))).toBe(
+        "400 invalid_body",
+      );
       expect(await error(await create({ format: "gpkg", area: { bbox: [13, 53, 14, 52] } }))).toBe(
         "400 invalid_filters",
       );
       expect(queue.enqueued).toHaveLength(0);
+    });
+
+    it("refuses constants PostgreSQL would refuse or a rule would round (D-163)", async () => {
+      const post = (path: string, filter: string) =>
+        app.request(`/api/layers/${ids.places}/${path}`, {
+          method: "POST",
+          headers: { "x-test-user": "vic", "content-type": "application/json" },
+          body: `{"format":"gpkg","filter":${filter}}`,
+        });
+      const cases: [string, string][] = [
+        ['{"attr":"region","op":"eq","value":"a\\u0000"}', "value"],
+        ['{"not":{"attr":"region","op":"contains","value":"\\ud800"}}', "not.value"],
+        ['{"all":[{"attr":"region","op":"in","values":["a","\\udc00"]}]}', "all[0].values[1]"],
+        ['{"attr":"seen","op":"gt","value":"2024-01-01T10:00:00+16:00"}', "value"],
+        ['{"attr":"seen","op":"gt","value":"2024-01-01T24:00:00Z"}', "value"],
+        ['{"attr":"pop","op":"eq","value":9007199254740993}', "value"],
+        ['{"any":[{"attr":"pop","op":"in","values":[1,9007199254740993]}]}', "any[0].values[1]"],
+      ];
+      for (const path of ["exports", "exports/estimate", "exports/estimate?exact=true"]) {
+        for (const [filter, where] of cases) {
+          const res = await post(path, filter);
+          expect(res.status, `${path} ${filter}`).toBe(400);
+          expect(await json(res)).toMatchObject({
+            error: "invalid_filters",
+            errors: [{ path: where }],
+          });
+        }
+      }
+      expect(queue.enqueued).toHaveLength(0);
+      const exact = await post(
+        "exports/estimate?exact=true",
+        '{"attr":"pop","op":"lt","value":10000000000000000}',
+      );
+      expect(exact.status).toBe(200);
     });
 
     it("records the export and its job, and enqueues the rules", async () => {
@@ -323,7 +365,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
           format: "geojson",
           crs: "EPSG:3857",
           area,
-          filters: [{ attribute: "region", op: "contains", value: "es" }],
+          filter: { attr: "region", op: "contains", value: "es" },
           attributes: ["pop", "region"],
         },
         "vic",

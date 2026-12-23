@@ -378,7 +378,8 @@ export function ogcRoutes(deps: OgcDeps): Hono {
         crs: request.crs,
       });
     } catch (e) {
-      // An offset past the cap, or a cursor that does not fit the layer.
+      // An offset past the cap, a cursor that does not fit the layer, or a
+      // geometry that PostGIS refuses.
       if (e instanceof ParamError) return exception(c, 400, "InvalidParameterValue", e.message);
       throw e;
     }

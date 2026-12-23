@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
+import { ParamError } from "../data/params.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import {
   EXPORT_FORMATS,
@@ -8,6 +9,7 @@ import {
   type ExportService,
   MAX_UNFINISHED_EXPORTS,
 } from "../exports/service.js";
+import { INEXACT, inexactPath, parseSourceJson } from "../filters/json.js";
 import { JOB_STATUSES } from "../jobs/service.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
@@ -16,22 +18,14 @@ import { anyOf, Limit, Offset, parseListQuery, Search, sortParam, Total } from "
 
 const finite = z.number().refine(Number.isFinite, "must be a finite number");
 
-/** The filter part of `ExportRequest` (D-098). */
+/** The filter part of `ExportRequest` (D-098, D-163). */
 const FilterFields = {
   area: z
     .strictObject({ bbox: z.tuple([finite, finite, finite, finite]) })
     .nullable()
     .optional(),
-  filters: z
-    .array(
-      z.strictObject({
-        attribute: z.string().min(1).max(63),
-        op: z.enum(["eq", "contains"]),
-        value: z.union([z.string().max(1000), finite, z.boolean()]),
-      }),
-    )
-    .max(50)
-    .optional(),
+  // Checked against the layer by the service: 400 invalid_filters.
+  filter: RowRuleJson.nullable().optional(),
 };
 
 /** `ExportRequest` (contract: section 2). */
@@ -66,6 +60,7 @@ const ListQuery = z.strictObject({
   offset: Offset.optional(),
 });
 
+/** The body; 400 invalid_filters for a number in the filter that a rule would round (D-163). */
 async function parse<T>(schema: z.ZodType<T>, c: { req: { text(): Promise<string> } }) {
   const text = await c.req.text();
   let raw: unknown;
@@ -76,7 +71,24 @@ async function parse<T>(schema: z.ZodType<T>, c: { req: { text(): Promise<string
   }
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new ApiError(400, "invalid_body", z.prettifyError(parsed.error));
+  // Only the text shows it: parsed, the number is already another one.
+  const source = raw && typeof raw === "object" && "filter" in raw ? exactSource(text) : undefined;
+  const path = inexactPath(source);
+  if (path !== undefined) {
+    throw new ApiError(400, "invalid_filters", "The filters do not fit this layer.", {
+      errors: [{ path, message: INEXACT }],
+    });
+  }
   return parsed.data;
+}
+
+function exactSource(text: string): unknown {
+  try {
+    return (parseSourceJson(text) as { filter?: unknown }).filter;
+  } catch (e) {
+    if (e instanceof ParamError) throw new ApiError(400, "invalid_filters", e.message);
+    throw e;
+  }
 }
 
 const withoutNulls = <T extends { area?: unknown }>(body: T) => ({
@@ -213,7 +225,7 @@ const exportErrors = [
   {
     status: 400,
     code: "invalid_filters",
-    when: "A filter or the area does not fit the layer; `errors` says why.",
+    when: "The filter or the area does not fit the layer; `errors` says why, with paths in `filter`.",
   },
   notAllowed,
   layerNotFound,
@@ -237,7 +249,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Estimate an export's size",
     description:
-      "The planner's estimate of the rows an export with these filters would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.",
+      "The planner's estimate of the rows an export with this filter and area would hold, under the caller's row rule; with `exact=true`, the exact count too. Only the filter fields of the body count; it may be empty.",
     bodyOptional: true,
     lenientQuery: true,
     auth: "user",
@@ -274,7 +286,7 @@ export const exportDocs: RouteDoc[] = [
     tag: "Exports",
     summary: "Export a layer",
     description: [
-      "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filters and attributes asked for.",
+      "Queues a job that writes the layer to a file, with the caller's row rule applied (D-099), and the filter, area and attributes asked for.",
       "",
       "- Any signed-in user may export a public layer; otherwise their role needs the export permission.",
       "- GeoJSON and KML are always WGS84; other formats take `crs`, WGS84 by default.",
@@ -290,7 +302,7 @@ export const exportDocs: RouteDoc[] = [
         crs: "EPSG:3857",
         attributes: ["parcel_id", "owner_type", "area_m2"],
         area: { bbox: [4.85, 52.33, 4.95, 52.4] },
-        filters: [{ attribute: "owner_type", op: "eq", value: "municipal" }],
+        filter: { attr: "owner_type", op: "eq", value: "municipal" },
       },
       "Everything, as GeoJSON": { format: "geojson" },
     },

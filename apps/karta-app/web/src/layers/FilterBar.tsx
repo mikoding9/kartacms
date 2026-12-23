@@ -1,69 +1,82 @@
 /**
- * Layer detail › Data: the filters as chips above the table (D-153). "Add filter"
- * lists the columns that can be filtered (D-090: equality, or for text contains
- * or equals); each chip holds its column's control and a remove button. The Data
- * tab applies them once typing settles.
+ * The filters as chips (D-153, D-163), above the Data tab's table and in the Export
+ * dialog. "Add filter" lists the layer's attributes, and one can have several
+ * chips; each holds its operator, its value and a remove button, and says why
+ * when the value does not fit. From two chips on, "Match all" or "Match any" says
+ * how they combine. The Data tab applies them once typing settles.
  */
 import { Menu } from "@base-ui/react/menu";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { LuFilter, LuPlus, LuX } from "react-icons/lu";
 import type { Layer, LayerAttribute } from "../api/types.ts";
-import { IconButton } from "../ui/index.tsx";
+import { kindOf } from "../permissions/ruleDraft.ts";
+import { IconButton, Select } from "../ui/index.tsx";
 import { FieldName } from "./FieldName.tsx";
 import { FilterControl } from "./FilterControl.tsx";
 import { distinctLabel } from "./fieldText.ts";
-import { type ColumnFilter, type Filters, filterInput } from "./items.ts";
+import {
+  type Chip,
+  chipTakesList,
+  chipTakesNoValue,
+  type FilterRule,
+  type Filters,
+  newChip,
+  withoutChip,
+} from "./filters.ts";
 import { cx } from "./shared.tsx";
 
 export function FilterBar({
   layer,
   attributes,
   filters,
+  checked,
   onChange,
-  onRemove,
+  onRemove = (id) => onChange(withoutChip(filters, id)),
 }: {
   /** For the attributes' labels. */
   layer: Pick<Layer, "attributes" | "fields">;
+  /** Without the geometry. */
   attributes: LayerAttribute[];
   filters: Filters;
-  onChange: (name: string, filter: ColumnFilter) => void;
-  onRemove: (name: string) => void;
+  /** What `filterRule` said about these filters. */
+  checked: FilterRule;
+  onChange: (filters: Filters) => void;
+  onRemove?: (id: string) => void;
 }) {
-  const filterable = attributes.filter((attribute) => filterInput(attribute) !== null);
-  const chosen = filterable.filter((attribute) => attribute.name in filters);
-  const free = filterable.filter((attribute) => !(attribute.name in filters));
+  const { chips } = filters;
 
   // A new chip takes the focus, so the value can be typed at once.
   const [added, setAdded] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (!added) return;
-    const control = listRef.current?.querySelector<HTMLElement>(
-      // The value's control: a text filter's operator comes before it.
-      `[data-filter="${CSS.escape(added)}"] [aria-label^="Filter "]:not([aria-label$=": match"])`,
-    );
+    const chip = listRef.current?.querySelector(`[data-filter="${CSS.escape(added)}"]`);
+    // The value's control; the operator comes before it, and stands in without one.
+    const control =
+      chip?.querySelector<HTMLElement>('[aria-label^="Filter "]:not([aria-label$=": match"])') ??
+      chip?.querySelector<HTMLElement>('[aria-label$=": match"]');
     control?.focus();
     setAdded(null);
   }, [added]);
 
   const add = (attribute: LayerAttribute) => {
-    const input = filterInput(attribute);
-    onChange(attribute.name, { op: input === "text" ? "contains" : "eq", value: "" });
-    setAdded(attribute.name);
+    const chip = newChip(attribute);
+    onChange({ ...filters, chips: [...chips, chip] });
+    setAdded(chip.id);
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-start gap-2">
       <Menu.Root>
         <Menu.Trigger
-          disabled={free.length === 0}
+          disabled={attributes.length === 0}
           className={cx(
             "inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-neutral-300 bg-surface px-2.5 text-sm font-medium text-neutral-700",
             "hover:border-neutral-400 hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600",
             "disabled:cursor-not-allowed disabled:opacity-50",
           )}
         >
-          {chosen.length === 0 ? (
+          {chips.length === 0 ? (
             <LuFilter className="size-3.5" aria-hidden />
           ) : (
             <LuPlus className="size-3.5" aria-hidden />
@@ -73,7 +86,7 @@ export function FilterBar({
         <Menu.Portal>
           <Menu.Positioner sideOffset={6} align="start" className="z-50 outline-none">
             <Menu.Popup className="max-h-80 min-w-44 overflow-y-auto rounded-md border border-neutral-200 bg-surface py-1 shadow-lg outline-none">
-              {free.map((attribute) => (
+              {attributes.map((attribute) => (
                 <Menu.Item
                   key={attribute.name}
                   aria-label={distinctLabel(layer, attribute.name)}
@@ -88,37 +101,120 @@ export function FilterBar({
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
-      {chosen.length > 0 && (
-        <ul ref={listRef} aria-label="Filters" className="flex flex-wrap items-center gap-2">
-          {chosen.map((attribute) => (
-            <li
-              key={attribute.name}
-              data-filter={attribute.name}
-              className="inline-flex items-center gap-1.5 rounded-md border border-primary-200 bg-primary-50 py-0.5 pr-0.5 pl-2 text-sm"
-            >
-              <FieldName
-                name={attribute.name}
-                label={distinctLabel(layer, attribute.name)}
-                className="text-xs text-primary-900"
+      {chips.length > 1 && (
+        <Select<Filters["match"]>
+          aria-label="How filters combine"
+          value={filters.match}
+          onValueChange={(match) => onChange({ ...filters, match })}
+          options={[
+            { value: "all", label: "Match all" },
+            { value: "any", label: "Match any" },
+          ]}
+          className="h-8! w-auto!"
+        />
+      )}
+      {chips.length > 0 && (
+        <ul
+          ref={listRef}
+          aria-label="Filters"
+          className="flex min-w-0 max-w-full flex-wrap items-start gap-2"
+        >
+          {chips.map((chip, index) => {
+            const label = distinctLabel(layer, chip.attr);
+            // A second chip on the same attribute gets a number, so each has its own name.
+            const before = chips.slice(0, index).filter((other) => other.attr === chip.attr).length;
+            return (
+              <FilterChip
+                key={chip.id}
+                chip={chip}
+                label={label}
+                name={before === 0 ? label : `${label} (${before + 1})`}
+                attributes={attributes}
+                error={checked.errors.get(chip.id)}
+                onChange={(next) =>
+                  onChange({
+                    ...filters,
+                    chips: chips.map((other) => (other.id === next.id ? next : other)),
+                  })
+                }
+                onRemove={() => onRemove(chip.id)}
               />
-              <FilterControl
-                attribute={attribute}
-                label={distinctLabel(layer, attribute.name)}
-                filter={filters[attribute.name]}
-                onChange={(filter) => onChange(attribute.name, filter)}
-                compact
-              />
-              <IconButton
-                label={`Remove filter on ${distinctLabel(layer, attribute.name)}`}
-                onClick={() => onRemove(attribute.name)}
-                className="p-1! text-primary-800!"
-              >
-                <LuX className="size-3.5" aria-hidden />
-              </IconButton>
-            </li>
-          ))}
+            );
+          })}
         </ul>
       )}
+      {checked.problem && (
+        <p role="alert" className="w-full text-xs text-red-700">
+          {checked.problem}
+        </p>
+      )}
     </div>
+  );
+}
+
+function FilterChip({
+  chip,
+  label,
+  name,
+  attributes,
+  error,
+  onChange,
+  onRemove,
+}: {
+  chip: Chip;
+  label: string;
+  /** The label, told apart from other chips on the same attribute. */
+  name: string;
+  attributes: LayerAttribute[];
+  error: string | undefined;
+  onChange: (chip: Chip) => void;
+  onRemove: () => void;
+}) {
+  const id = useId();
+  const kind = kindOf(attributes, chip.attr);
+  const help = chipTakesNoValue(chip.op)
+    ? null
+    : chipTakesList(chip.op)
+      ? "Commas separate values, so a value cannot contain one."
+      : kind === "timestamptz"
+        ? `In your time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone}).`
+        : null;
+  return (
+    <li
+      data-filter={chip.id}
+      className={cx(
+        "max-w-full rounded-md border py-0.5 pr-0.5 pl-2 text-sm",
+        error ? "border-red-300 bg-surface" : "border-primary-200 bg-primary-50",
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <FieldName name={chip.attr} label={label} className="text-xs text-primary-900" />
+        <FilterControl
+          chip={chip}
+          kind={kind}
+          label={`Filter ${name}`}
+          describedBy={help || error ? id : undefined}
+          invalid={error !== undefined}
+          onChange={onChange}
+        />
+        <IconButton
+          label={`Remove filter on ${name}`}
+          onClick={onRemove}
+          className="p-1! text-primary-800!"
+        >
+          <LuX className="size-3.5" aria-hidden />
+        </IconButton>
+      </div>
+      {(help || error) && (
+        <div id={id} className="max-w-80 pr-1.5 pb-0.5 text-xs">
+          {help && <p className="text-neutral-600">{help}</p>}
+          {error && (
+            <p role="alert" className="text-red-700">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </li>
   );
 }

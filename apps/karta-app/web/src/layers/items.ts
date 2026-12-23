@@ -1,68 +1,45 @@
 /**
- * Helpers for the Data tab (D-090): which filter each column offers, the item API's
- * query string, and how a cell's value is shown. Then the feature form's fields
+ * Helpers for the Data tab (D-090): sorting (D-164), the item API's query string,
+ * and how a cell's value is shown. Then the feature form's fields
  * (D-129): which input each attribute gets, how a value becomes the text in it,
  * and how the text goes back to a JSON value for the item API. PostgreSQL checks
  * the value itself (D-125); the form only catches what an input can tell at once,
  * such as "abc" in an integer.
  */
-import { type AttributeKind, attributeKind } from "@karta/job-types/row-rule";
-import type { LayerAttribute } from "../api/types.ts";
+import { attributeKind, type RowRule } from "@karta/job-types/row-rule";
+import type { ItemPage, LayerAttribute } from "../api/types.ts";
 
 export const PAGE_SIZE = 50;
 
-/** `eq` for every filterable kind; text also has `contains`. */
-export type FilterOp = "eq" | "contains";
-
-export interface ColumnFilter {
-  op: FilterOp;
-  value: string;
+/** The column the rows are sorted by (D-164). */
+export interface Sort {
+  attr: string;
+  desc: boolean;
 }
 
-export type Filters = Record<string, ColumnFilter>;
-
-/** The input a column's filter uses, or null when its kind cannot be filtered (JSON, arrays…). */
-export type FilterInput = "text" | "number" | "boolean" | "date" | "timestamp" | "uuid";
-
-export function filterInput(attribute: LayerAttribute): FilterInput | null {
-  const kind: AttributeKind = attributeKind(attribute.type);
-  switch (kind) {
-    case "text":
-      return "text";
-    case "number":
-      return "number";
-    case "boolean":
-      return "boolean";
-    case "date":
-      return "date";
-    case "timestamp":
-    case "timestamptz":
-      return "timestamp";
-    case "uuid":
-      return "uuid";
-    default:
-      return null;
-  }
+/** A header click: none, then ascending, then descending, then none. */
+export function nextSort(current: Sort | null, attr: string): Sort | null {
+  if (current?.attr !== attr) return { attr, desc: false };
+  return current.desc ? null : { attr, desc: true };
 }
 
-/** The filters that have a value, trimmed. */
-export function activeFilters(filters: Filters): Filters {
-  const result: Filters = {};
-  for (const [name, filter] of Object.entries(filters)) {
-    const value = filter.value.trim();
-    if (value !== "") result[name] = { op: filter.op, value };
-  }
-  return result;
-}
+const JSON_OR_ARRAY = /^(json|jsonb)$|\[\]$/i;
 
-/** `eq.<attr>=…&contains.<attr>=…`, in a stable order. */
-export function filterParams(filters: Filters): URLSearchParams {
-  const params = new URLSearchParams();
-  for (const name of Object.keys(filters).sort()) {
-    const filter = filters[name];
-    if (filter) params.append(`${filter.op}.${name}`, filter.value);
+/** Why the rows cannot be sorted by an attribute; null when they can, or when it is not known yet. */
+export function sortProblem(
+  attribute: LayerAttribute,
+  sorting: ItemPage["sorting"] | undefined,
+): string | null {
+  if (!sorting || sorting.columns.includes(attribute.name)) return null;
+  if (!JSON_OR_ARRAY.test(attribute.type.trim())) {
+    if (sorting.limited === "no_feature_id") {
+      return "Cannot be sorted: the rows have no feature id.";
+    }
+    if (sorting.limited === "too_large") {
+      return "Cannot be sorted: the table is large and this column has no index.";
+    }
   }
-  return params;
+  return "Cannot be sorted: this type has no order.";
 }
 
 /** A view box for the item API: [west, south, east, north], rounded so a tiny pan reuses the URL. */
@@ -72,30 +49,35 @@ export function bboxParam(box: ViewBox): string {
   return box.map((value) => Number(value.toFixed(5))).join(",");
 }
 
+/** Which rows to ask for: the filters' rule and the map view's box, always both (D-163). */
+export interface RowQuery {
+  rule: RowRule | null;
+  bbox?: ViewBox | null;
+}
+
+function queryParams({ rule, bbox }: RowQuery, params = new URLSearchParams()): URLSearchParams {
+  if (rule) {
+    params.set("filter", JSON.stringify(rule));
+    params.set("filter-lang", "rule");
+  }
+  if (bbox) params.set("bbox", bboxParam(bbox));
+  return params;
+}
+
 export function itemsUrl(
   layerId: string,
-  filters: Filters,
-  cursor: string | null,
-  bbox: ViewBox | null = null,
+  query: RowQuery & { sort?: Sort | null },
+  cursor: string | null = null,
 ): string {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (cursor) params.set("cursor", cursor);
-  for (const [key, value] of filterParams(filters)) params.append(key, value);
-  if (bbox) params.set("bbox", bboxParam(bbox));
-  return `/api/layers/${encodeURIComponent(layerId)}/items?${params}`;
+  if (query.sort) params.set("sort", `${query.sort.desc ? "-" : ""}${query.sort.attr}`);
+  return `/api/layers/${encodeURIComponent(layerId)}/items?${queryParams(query, params)}`;
 }
 
-export function countUrl(layerId: string, filters: Filters, bbox: ViewBox | null = null): string {
-  const params = filterParams(filters);
-  if (bbox) params.set("bbox", bboxParam(bbox));
-  const query = params.toString();
-  return `/api/layers/${encodeURIComponent(layerId)}/items/count${query ? `?${query}` : ""}`;
-}
-
-export function filterLabel(name: string, filter: ColumnFilter): string {
-  return filter.op === "contains"
-    ? `${name} contains “${filter.value}”`
-    : `${name} = ${filter.value}`;
+export function countUrl(layerId: string, query: RowQuery): string {
+  const params = queryParams(query).toString();
+  return `/api/layers/${encodeURIComponent(layerId)}/items/count${params ? `?${params}` : ""}`;
 }
 
 export const TEXT_LIMIT = 80;

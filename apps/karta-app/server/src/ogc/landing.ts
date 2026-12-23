@@ -38,6 +38,15 @@ export const CONFORMS_TO = [
   "http://www.opengis.net/spec/ogcapi-features-2/1.0/conf/crs",
   "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/queryables",
   "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/queryables-query-parameters",
+  "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/filter",
+  "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/features-filter",
+  // Common Query Language (CQL2) 1.0 (OGC 21-065r2), the classes of `filter` (D-162).
+  "http://www.opengis.net/spec/cql2/1.0/conf/cql2-text",
+  "http://www.opengis.net/spec/cql2/1.0/conf/cql2-json",
+  "http://www.opengis.net/spec/cql2/1.0/conf/basic-cql2",
+  "http://www.opengis.net/spec/cql2/1.0/conf/advanced-comparison-operators",
+  "http://www.opengis.net/spec/cql2/1.0/conf/basic-spatial-functions",
+  "http://www.opengis.net/spec/cql2/1.0/conf/basic-spatial-functions-plus",
   // OGC API - Styles (draft), read-only, per collection (D-066).
   "http://www.opengis.net/spec/ogcapi-styles-1/0.0/conf/core",
   "http://www.opengis.net/spec/ogcapi-styles-1/0.0/conf/mapbox-styles",

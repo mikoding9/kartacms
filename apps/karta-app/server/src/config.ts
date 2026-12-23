@@ -66,6 +66,8 @@ export interface Config {
   featuresExtraCrs: number[];
   /** Largest `limit` of an items request; a larger one is cut to it. */
   featuresMaxLimit: number;
+  /** Largest table, by estimate, whose unindexed columns can be sorted (D-164). */
+  sortMaxRows: number;
   /** Proxy secrets (D-093): 32-byte keys; without `key` no secret can be stored. */
   secrets: { key: Buffer | undefined; previousKey: Buffer | undefined };
   /** The remote-layer proxy and its probes (D-092, D-094). */
@@ -303,6 +305,8 @@ const EnvSchema = z
         }
       }),
     KARTA_FEATURES_MAX_LIMIT: z.coerce.number().int().min(1).max(100_000).default(10_000),
+    // Largest table whose unindexed columns can be sorted (D-164); 0: indexed columns only.
+    KARTA_SORT_MAX_ROWS: z.coerce.number().int().min(0).default(500_000),
     // Proxy secrets (D-093). Empty counts as unset.
     KARTA_SECRETS_KEY: secretsKey,
     KARTA_SECRETS_PREVIOUS_KEY: secretsKey,
@@ -532,6 +536,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     pmtilesCacheBytes: e.KARTA_PMTILES_CACHE_BYTES,
     featuresExtraCrs: e.KARTA_FEATURES_EXTRA_CRS,
     featuresMaxLimit: e.KARTA_FEATURES_MAX_LIMIT,
+    sortMaxRows: e.KARTA_SORT_MAX_ROWS,
     secrets: { key: e.KARTA_SECRETS_KEY, previousKey: e.KARTA_SECRETS_PREVIOUS_KEY },
     proxy: {
       allowPrivate: e.KARTA_PROXY_ALLOW_PRIVATE,

@@ -5,10 +5,11 @@
  * hidden, both kept per browser. On narrow screens the map comes first.
  *
  * Rows come from the item API with the session, 50 at a time by cursor, loading
- * more as the table scrolls. Filters are equality and contains per column, as
- * chips (FilterBar); "Only rows in the map view" adds the map's box (`bbox`).
- * Columns are not sortable: a sort on an unindexed column scans the table. The
- * count is PostgreSQL's estimate until "Count rows" asks for the exact one.
+ * more as the table scrolls. The filters are chips (FilterBar) that make one rule
+ * (D-163), which the rows, the count and the export share; "Only rows in the map
+ * view" adds the map's box (`bbox`). A header sorts by its column where the page
+ * says that is cheap (D-164). The count is PostgreSQL's estimate until "Count
+ * rows" asks for the exact one.
  *
  * Table and map are linked: a selected row is outlined on the map and zoomed to,
  * its box at once, then its real geometry from `GET …/items/:fid` (D-129); a
@@ -75,13 +76,14 @@ import { FeaturePanel } from "./FeaturePanel.tsx";
 import { type FeatureRow, FeatureTable } from "./FeatureTable.tsx";
 import { FilterBar } from "./FilterBar.tsx";
 import { displayAttributes, distinctLabel } from "./fieldText.ts";
+import { type Filters, filterRule, NO_FILTERS, withoutChip } from "./filters.ts";
 import {
-  activeFilters,
-  type ColumnFilter,
   countUrl,
-  type Filters,
   formatElapsed,
   itemsUrl,
+  nextSort,
+  type RowQuery,
+  type Sort,
   type ViewBox,
 } from "./items.ts";
 import { Card, cx } from "./shared.tsx";
@@ -96,8 +98,6 @@ export const FILTER_DELAY_MS = 400;
 
 const toMessage = (error: unknown) =>
   error instanceof ApiError ? error.message : "Something went wrong. Try again.";
-
-const sameFilters = (a: Filters, b: Filters) => JSON.stringify(a) === JSON.stringify(b);
 
 export const itemUrl = (layerId: string, id: string | number) =>
   `/api/layers/${encodeURIComponent(layerId)}/items/${encodeURIComponent(String(id))}`;
@@ -128,8 +128,9 @@ type Editing =
 const keyOf = (id: string | number) => `id:${id}`;
 
 export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) {
-  const [draft, setDraft] = useState<Filters>({});
-  const [applied, setApplied] = useState<Filters>({});
+  const [draft, setDraft] = useState<Filters>(NO_FILTERS);
+  const [applied, setApplied] = useState<Filters>(NO_FILTERS);
+  const [sort, setSort] = useState<Sort | null>(null);
   const [inView, setInView] = useState(false);
   const [view, setView] = useState<ViewBox | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -148,20 +149,16 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
   // Editing draws on the map, so it is shown while a feature is edited.
   const showMap = mapShown || editing !== null;
 
-  const appliedRef = useRef(applied);
-  appliedRef.current = applied;
-  const apply = (next: Filters) => {
-    const clean = activeFilters(next);
-    if (sameFilters(clean, appliedRef.current)) return;
-    setApplied(clean);
-  };
-
   // Typing settles before the rows are fetched again.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: apply reads the latest state through a ref.
   useEffect(() => {
-    const timer = setTimeout(() => apply(draft), FILTER_DELAY_MS);
+    const timer = setTimeout(() => setApplied(draft), FILTER_DELAY_MS);
     return () => clearTimeout(timer);
   }, [draft]);
+
+  const filterable = useMemo(() => displayAttributes(layer, null), [layer]);
+  const checked = useMemo(() => filterRule(draft, filterable), [draft, filterable]);
+  // The rows, the count and the export all use this rule.
+  const rule = useMemo(() => filterRule(applied, filterable).rule, [applied, filterable]);
 
   const bbox = showMap && inView ? view : null;
   const {
@@ -174,8 +171,8 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     mutate: reloadRows,
   } = useSWRInfinite<ItemPage, ApiError>(
     (index, previous: ItemPage | null) => {
-      if (index === 0) return itemsUrl(layer.id, applied, null, bbox);
-      return previous?.next ? itemsUrl(layer.id, applied, previous.next, bbox) : null;
+      if (index === 0) return itemsUrl(layer.id, { rule, bbox, sort });
+      return previous?.next ? itemsUrl(layer.id, { rule, bbox, sort }, previous.next) : null;
     },
     { keepPreviousData: true, revalidateFirstPage: false },
   );
@@ -199,13 +196,16 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     if (hasMore && !loadingMore) void setSize(size + 1);
   };
 
-  const setFilter = (name: string, filter: ColumnFilter) =>
-    setDraft((current) => ({ ...current, [name]: filter }));
-  const removeFilter = (name: string) => {
-    const next = { ...draft };
-    delete next[name];
-    setDraft(next);
-    apply(next);
+  // A removed chip applies at once; what is still being typed in another settles as usual.
+  const removeFilter = (id: string) => {
+    setDraft((current) => withoutChip(current, id));
+    setApplied((current) => withoutChip(current, id));
+  };
+
+  const toggleShown = (name: string, visible: boolean) => {
+    // A hidden column has no header to take its sorting away with.
+    if (!visible && sort?.attr === name) setSort(null);
+    toggleColumn(name, visible);
   };
 
   // Selection: from the table, the keyboard or the map.
@@ -364,7 +364,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
     setEditing({ kind: "item", id: item.id, item, version: versionRef.current });
   };
 
-  const filtered = Object.keys(applied).length > 0 || bbox !== null;
+  const filtered = rule !== null || bbox !== null;
   const hideable = columns.filter((column) => column.name !== featureId);
   const panel =
     selected && !editing ? (
@@ -440,12 +440,20 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                     Add feature
                   </Button>
                 )}
-                <CountRows layerId={layer.id} filters={applied} bbox={bbox} />
+                <CountRows layerId={layer.id} query={{ rule, bbox }} />
                 {layerExportable(layer, isAdmin) && (
                   <ExportButton
                     layer={layer}
                     filters={applied}
-                    label={bbox ? "Export filtered rows" : "Export these rows"}
+                    // The map view's box is not exported (D-153), so then the export
+                    // holds more than the rows shown.
+                    label={
+                      !bbox
+                        ? "Export these rows"
+                        : rule
+                          ? "Export filtered rows"
+                          : "Export all rows"
+                    }
                   />
                 )}
               </div>
@@ -455,7 +463,8 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                 layer={layer}
                 attributes={columns}
                 filters={draft}
-                onChange={setFilter}
+                checked={checked}
+                onChange={setDraft}
                 onRemove={removeFilter}
               />
               <div className="flex flex-wrap items-center gap-2">
@@ -471,7 +480,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                     label: distinctLabel(layer, column.name),
                     visible: !hidden.includes(column.name),
                   }))}
-                  onToggle={toggleColumn}
+                  onToggle={toggleShown}
                 />
                 <ToggleGroup
                   aria-label="Row density"
@@ -516,12 +525,13 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
           </div>
 
           {error && (
-            <div className="border-b border-neutral-200 p-3">
+            <div className="space-y-2 border-b border-neutral-200 p-3">
               {error.status === 400 ? (
                 <Alert>{error.message}</Alert>
               ) : (
                 <Alert title="The rows could not be loaded">{error.message}</Alert>
               )}
+              {sort && <Button onClick={() => setSort(null)}>Remove sorting</Button>}
             </div>
           )}
 
@@ -539,6 +549,9 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
               widths={widths}
               onWidths={setWidths}
               density={density}
+              sorting={first?.sorting}
+              sort={sort}
+              onSort={(name) => setSort((current) => nextSort(current, name))}
               selectedKey={selected?.key ?? null}
               onSelect={selectRow}
               onHover={(feature) => setHover(feature?.row.bbox ?? null)}
@@ -557,7 +570,7 @@ export function DataTab({ layer, isAdmin }: { layer: Layer; isAdmin: boolean }) 
                     pages !== undefined && rows.length === 0
                       ? bbox
                         ? "No rows in the map view."
-                        : Object.keys(applied).length > 0
+                        : rule
                           ? "No rows match the filters."
                           : "No rows."
                       : null
@@ -790,16 +803,8 @@ function RowEstimate({ page, filtered }: { page: ItemPage | undefined; filtered:
 }
 
 /** "Count rows": the exact count with the current filters, run only on request. */
-function CountRows({
-  layerId,
-  filters,
-  bbox,
-}: {
-  layerId: string;
-  filters: Filters;
-  bbox: ViewBox | null;
-}) {
-  const url = countUrl(layerId, filters, bbox);
+function CountRows({ layerId, query }: { layerId: string; query: RowQuery }) {
+  const url = countUrl(layerId, query);
   const [result, setResult] = useState<
     { url: string; count: ItemCount } | { url: string; error: string } | null
   >(null);

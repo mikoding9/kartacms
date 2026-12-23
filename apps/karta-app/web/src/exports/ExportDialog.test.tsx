@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExportEstimate, ExportJson } from "../api/types.ts";
-import type { Filters } from "../layers/items.ts";
+import type { Filters } from "../layers/filters.ts";
 import {
   makeLayer,
   renderAt,
@@ -10,7 +10,6 @@ import {
   type StubRoutes,
   stubFetch,
 } from "../test/utils.tsx";
-import { chooseOption } from "../ui/testing.ts";
 import { ExportDialog } from "./ExportDialog.tsx";
 
 vi.mock("./BoxMap.tsx", () => ({
@@ -34,6 +33,10 @@ const layer = makeLayer({
     { name: "geom", type: "geometry" },
   ],
 });
+const BERG: Filters = {
+  match: "all",
+  chips: [{ id: "f1", attr: "name", op: "contains", value: "berg" }],
+};
 const BASE = `/api/layers/${layer.id}/exports`;
 
 const created: ExportJson = {
@@ -160,7 +163,7 @@ describe("ExportDialog", () => {
 
   it("keeps the feature id and sends the chosen attributes, area and filters", async () => {
     const { sent, estimates } = renderDialog({
-      filters: { name: { op: "contains", value: "berg" } },
+      filters: BERG,
     });
     const d = await dialog();
     const id = d.getByRole("checkbox", { name: /gid/ });
@@ -188,7 +191,7 @@ describe("ExportDialog", () => {
       expect(estimates().at(-1)?.body).toEqual({
         format: "gpkg",
         area: { bbox: [5, 45, 10, 50] },
-        filters: [{ attribute: "name", op: "contains", value: "berg" }],
+        filter: { attr: "name", op: "contains", value: "berg" },
       }),
     );
     await userEvent.click(exportButton(d));
@@ -197,7 +200,7 @@ describe("ExportDialog", () => {
         format: "gpkg",
         crs: "EPSG:4326",
         area: { bbox: [5, 45, 10, 50] },
-        filters: [{ attribute: "name", op: "contains", value: "berg" }],
+        filter: { attr: "name", op: "contains", value: "berg" },
         attributes: ["gid", "name"],
       }),
     );
@@ -218,17 +221,45 @@ describe("ExportDialog", () => {
     const { sent } = renderDialog();
     const d = await dialog();
     expect(d.getByText("All rows.")).toBeInTheDocument();
-    await userEvent.click(d.getByRole("button", { name: "Add a filter" }));
-    await chooseOption(d.getByRole("combobox", { name: "Attribute" }), "population_total");
+    await userEvent.click(d.getByRole("button", { name: "Add filter" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "population_total" }));
     await userEvent.type(d.getByRole("textbox", { name: "Filter population_total" }), "7");
     await userEvent.click(exportButton(d));
     await waitFor(() =>
       expect(sent()[0]?.body).toMatchObject({
-        filters: [{ attribute: "population_total", op: "eq", value: "7" }],
+        filter: { attr: "population_total", op: "eq", value: 7 },
       }),
     );
     await userEvent.click(d.getByRole("button", { name: "Remove filter on population_total" }));
     expect(d.getByText("All rows.")).toBeInTheDocument();
+  });
+
+  it("combines chips with Match any, and does not export while one is wrong (D-163)", async () => {
+    const { sent } = renderDialog({
+      filters: {
+        match: "any",
+        chips: [...BERG.chips, { id: "f2", attr: "population_total", op: "gt", value: "abc" }],
+      },
+    });
+    const d = await dialog();
+    expect(d.getByText("Value must be a number.")).toBeInTheDocument();
+    expect(d.getByText("Correct or remove the marked filter.")).toBeInTheDocument();
+    expect(exportButton(d)).toBeDisabled();
+    const value = d.getByRole("textbox", { name: "Filter population_total" });
+    await userEvent.clear(value);
+    await userEvent.type(value, "1000");
+    expect(d.getByRole("combobox", { name: "How filters combine" })).toHaveTextContent("Match any");
+    await userEvent.click(exportButton(d));
+    await waitFor(() =>
+      expect(sent()[0]?.body).toMatchObject({
+        filter: {
+          any: [
+            { attr: "name", op: "contains", value: "berg" },
+            { attr: "population_total", op: "gt", value: 1000 },
+          ],
+        },
+      }),
+    );
   });
 
   it("disables Export above the limit, until an exact count is under it", async () => {
@@ -276,13 +307,10 @@ describe("ExportDialog with field settings (D-158)", () => {
         layer={{ ...layer, fields: [{ name: "name", label: "Place name" }] }}
         open
         onOpenChange={() => {}}
-        initialFilters={{ name: { op: "contains", value: "berg" } }}
+        initialFilters={BERG}
       />,
     );
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByRole("combobox", { name: "Attribute" })).toHaveTextContent(
-      "Place name (name)",
-    );
     expect(dialog.getByRole("textbox", { name: "Filter Place name" })).toHaveValue("berg");
     expect(dialog.getByRole("checkbox", { name: "Place name (name)" })).toBeChecked();
     await userEvent.click(dialog.getByRole("checkbox", { name: "population_total" }));

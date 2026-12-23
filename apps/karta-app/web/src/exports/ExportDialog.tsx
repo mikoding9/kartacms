@@ -6,7 +6,7 @@
  */
 import { Dialog } from "@base-ui/react/dialog";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { LuDownload, LuPlus, LuX } from "react-icons/lu";
+import { LuDownload } from "react-icons/lu";
 import { useSWRConfig } from "swr";
 import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
@@ -16,13 +16,10 @@ import type {
   ExportJson,
   ExportRequest,
   Layer,
-  LayerAttribute,
 } from "../api/types.ts";
-import { fieldLabel } from "../fields/layerFields.ts";
 import { FieldOption } from "../layers/FieldName.tsx";
-import { FilterControl } from "../layers/FilterControl.tsx";
-import { fieldOption } from "../layers/fieldText.ts";
-import { type ColumnFilter, type Filters, filterInput } from "../layers/items.ts";
+import { FilterBar } from "../layers/FilterBar.tsx";
+import { type Filters, NO_FILTERS } from "../layers/filters.ts";
 import { SelectField } from "../layers/shared.tsx";
 import { cogDownloadUrl, isUploadedRaster } from "../raster/raster.ts";
 import {
@@ -30,10 +27,8 @@ import {
   Button,
   Checkbox,
   Fieldset,
-  IconButton,
   Radio,
   RadioGroup,
-  Select,
   Spinner,
   TextField,
 } from "../ui/index.tsx";
@@ -44,6 +39,7 @@ import {
   type ExportDraft,
   estimateBody,
   exportAttributes,
+  exportFilters,
   exportRequest,
   FORMATS,
   featureIdOf,
@@ -106,7 +102,7 @@ export function ExportDialog({
             open && (
               <ExportForm
                 layer={layer}
-                initialFilters={initialFilters ?? {}}
+                initialFilters={initialFilters ?? NO_FILTERS}
                 onDone={() => onOpenChange(false)}
               />
             )
@@ -173,6 +169,8 @@ function ExportForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const filter = useMemo(() => exportFilters(layer, filters), [layer, filters]);
+
   const box = boxText.map((text) => (text.trim() === "" ? null : Number(text)));
   const draft: ExportDraft = {
     format,
@@ -180,7 +178,7 @@ function ExportForm({
     otherCrs,
     area,
     box,
-    filters,
+    filter,
     attributes: chosen,
   };
   const built = exportRequest(draft, attributes);
@@ -332,7 +330,16 @@ function ExportForm({
           )}
         </Fieldset>
 
-        <FilterRows layer={layer} filters={filters} onChange={setFilters} />
+        <Fieldset legend="Filters" legendClassName="mb-2 text-sm font-medium text-neutral-800">
+          {filters.chips.length === 0 && <p className="mb-2 text-sm text-neutral-500">All rows.</p>}
+          <FilterBar
+            layer={layer}
+            attributes={exportAttributes(layer)}
+            filters={filters}
+            checked={filter}
+            onChange={setFilters}
+          />
+        </Fieldset>
 
         <Fieldset legend="Attributes" legendClassName="mb-2 text-sm font-medium text-neutral-800">
           <div className="mb-2 flex gap-2 text-xs">
@@ -396,91 +403,6 @@ function ExportForm({
   );
 }
 
-const emptyFilter = (attribute: LayerAttribute | undefined): ColumnFilter => ({
-  op: attribute && filterInput(attribute) === "text" ? "contains" : "eq",
-  value: "",
-});
-
-/** The Data tab's filters, one row per attribute: eq, or contains for text (D-090). */
-function FilterRows({
-  layer,
-  filters,
-  onChange,
-}: {
-  layer: Layer;
-  filters: Filters;
-  onChange: (filters: Filters) => void;
-}) {
-  const filterable = exportAttributes(layer).filter((a) => filterInput(a) !== null);
-  const used = Object.keys(filters);
-  const unused = filterable.filter((a) => !used.includes(a.name));
-  const rename = (from: string, to: string) => {
-    const next: Filters = {};
-    for (const [name, filter] of Object.entries(filters)) {
-      // A new attribute may not take the old one's operator: start it empty.
-      if (name === from) next[to] = emptyFilter(filterable.find((a) => a.name === to));
-      else next[name] = filter;
-    }
-    onChange(next);
-  };
-  return (
-    <Fieldset legend="Filters" legendClassName="mb-2 text-sm font-medium text-neutral-800">
-      {used.length === 0 && <p className="mb-2 text-sm text-neutral-500">All rows.</p>}
-      <ul className="space-y-2">
-        {Object.entries(filters).map(([name, filter]) => {
-          const attribute = filterable.find((a) => a.name === name);
-          if (!attribute) return null;
-          return (
-            <li key={name} className="flex items-start gap-2">
-              <Select
-                aria-label="Attribute"
-                className="w-40"
-                value={name}
-                onValueChange={(next) => rename(name, next)}
-                options={[attribute, ...unused].map((a) => ({
-                  value: a.name,
-                  label: fieldOption(layer, a.name),
-                }))}
-              />
-              <div className="flex-1">
-                <FilterControl
-                  attribute={attribute}
-                  label={fieldLabel(layer, name)}
-                  filter={filter}
-                  onChange={(next) => onChange({ ...filters, [name]: next })}
-                />
-              </div>
-              <IconButton
-                label={`Remove filter on ${fieldLabel(layer, name)}`}
-                onClick={() => {
-                  const next = { ...filters };
-                  delete next[name];
-                  onChange(next);
-                }}
-              >
-                <LuX className="size-4" aria-hidden />
-              </IconButton>
-            </li>
-          );
-        })}
-      </ul>
-      {unused.length > 0 && (
-        <Button
-          className="mt-2"
-          onClick={() => {
-            const first = unused[0];
-            if (!first) return;
-            onChange({ ...filters, [first.name]: emptyFilter(first) });
-          }}
-        >
-          <LuPlus className="size-4" aria-hidden />
-          Add a filter
-        </Button>
-      )}
-    </Fieldset>
-  );
-}
-
 interface EstimateState {
   data: ExportEstimate | null;
   exact: number | null;
@@ -494,7 +416,7 @@ interface EstimateState {
 function useEstimate(layerId: string, request: ExportRequest | null): EstimateState {
   const body = request ? estimateBody(request) : null;
   // The count depends on the area and filters only.
-  const key = body ? JSON.stringify({ area: body.area, filters: body.filters }) : null;
+  const key = body ? JSON.stringify({ area: body.area, filter: body.filter }) : null;
   const url = `/api/layers/${encodeURIComponent(layerId)}/exports/estimate`;
   const [result, setResult] = useState<{
     key: string;

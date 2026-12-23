@@ -283,6 +283,14 @@ A reader sees what the colours mean (D-160, D-161).
 2. A title, row labels, or no legend, per style.
 3. In the shared viewer, the map and style editors, the catalogue's layer page and the downloaded picture.
 
+## Milestone 27: filtering and sorting
+
+People and programs ask for exactly the rows they need (D-162 to D-164).
+
+1. CQL2 filters on OGC API Features, as text or JSON.
+2. Filter chips with operators per type, matching all or any, on the Data tab and in exports.
+3. Sortable columns on the Data tab, where sorting is cheap.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

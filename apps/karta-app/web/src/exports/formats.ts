@@ -11,7 +11,7 @@ import type {
   Layer,
   LayerAttribute,
 } from "../api/types.ts";
-import { activeFilters, type Filters } from "../layers/items.ts";
+import { type FilterRule, type Filters, filterRule } from "../layers/filters.ts";
 
 export const FORMATS: { value: ExportFormat; label: string; help: string }[] = [
   { value: "gpkg", label: "GeoPackage", help: "One file for QGIS and most GIS tools." },
@@ -84,6 +84,10 @@ export function exportAttributes(layer: Layer): LayerAttribute[] {
   return layer.attributes.filter((attribute) => attribute.name !== layer.geometryColumn);
 }
 
+/** The chips as a rule on those attributes. */
+export const exportFilters = (layer: Layer, filters: Filters): FilterRule =>
+  filterRule(filters, exportAttributes(layer));
+
 /** The feature id, always kept (D-097). */
 export const featureIdOf = (layer: Layer) => layer.effectiveFeatureId ?? layer.primaryKey ?? null;
 
@@ -116,7 +120,8 @@ export interface ExportDraft {
   otherCrs: string;
   area: "all" | "box";
   box: (number | null)[];
-  filters: Filters;
+  /** What `exportFilters` made of the chips. */
+  filter: FilterRule;
   /** The chosen attributes; all of them by default. */
   attributes: string[];
 }
@@ -144,12 +149,10 @@ export function exportRequest(
     if (problem) return { problem };
     request.area = { bbox: draft.box as BBox };
   }
-  const filters = Object.entries(activeFilters(draft.filters)).map(([attribute, filter]) => ({
-    attribute,
-    op: filter.op,
-    value: filter.value,
-  }));
-  if (filters.length > 0) request.filters = filters;
+  // A filter that says what is wrong must not quietly export more rows.
+  if (draft.filter.problem) return { problem: draft.filter.problem };
+  if (draft.filter.errors.size > 0) return { problem: "Correct or remove the marked filter." };
+  if (draft.filter.rule) request.filter = draft.filter.rule;
   if (draft.attributes.length < all.length) {
     request.attributes = all.filter((name) => draft.attributes.includes(name));
   }
@@ -158,8 +161,8 @@ export function exportRequest(
 
 /** The part of a request the feature count depends on. */
 export function estimateBody(request: ExportRequest): ExportRequest {
-  const { format, area, filters } = request;
-  return { format, ...(area ? { area } : {}), ...(filters ? { filters } : {}) };
+  const { format, area, filter } = request;
+  return { format, ...(area ? { area } : {}), ...(filter ? { filter } : {}) };
 }
 
 export const isExportActive = (item: Pick<ExportJson, "status">) =>

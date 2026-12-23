@@ -1,25 +1,20 @@
 /**
- * An export's own filters as one row rule (D-098): the area becomes an
- * `intersects` condition, the Data tab's filters become `eq` and `contains`
- * conditions, all combined with `all`. The rule is then checked against the
- * layer's attributes with `validateRowRule`, like a role's rule.
+ * An export's own filters as one row rule (D-098, D-163): the area becomes an
+ * `intersects` condition, combined with the Data tab's rule by `all`. The
+ * caller's rule is checked against the layer's attributes with
+ * `validateRowRule`, like a role's rule.
  */
-import {
-  attributeKind,
-  type RowRule,
-  type RowRuleError,
-  validateRowRule,
-} from "@karta/job-types/row-rule";
+import { type RowRule, type RowRuleError, validateRowRule } from "@karta/job-types/row-rule";
 import type { LayerAttribute } from "../db/schema.js";
+import { constantProblem } from "../filters/rule.js";
 
 export type Bbox = [west: number, south: number, east: number, north: number];
 
 export interface ExportFilterInput {
   /** In WGS84 longitude and latitude. A box whose west is east of its east crosses the antimeridian. */
   area?: { bbox: Bbox } | undefined;
-  filters?:
-    | { attribute: string; op: "eq" | "contains"; value: string | number | boolean }[]
-    | undefined;
+  /** A row rule, not checked yet. */
+  filter?: unknown;
 }
 
 /** A request whose filters do not fit the layer: 400 invalid_filters. */
@@ -72,23 +67,6 @@ export function bboxRule([w, s, e, n]: Bbox): RowRule {
 }
 
 /**
- * A filter value as the rule language wants it for the attribute's kind: the
- * Data tab sends text, so numbers and booleans given as text are converted.
- * What still does not fit is left for `validateRowRule` to report.
- */
-function ruleValue(attr: LayerAttribute | undefined, value: string | number | boolean) {
-  if (!attr || typeof value !== "string") return value;
-  const kind = attributeKind(attr.type);
-  const text = value.trim();
-  if (kind === "number" && text !== "" && Number.isFinite(Number(text))) return Number(text);
-  if (kind === "boolean" && (text === "true" || text === "false")) return text === "true";
-  if (kind === "date" || kind === "timestamp" || kind === "timestamptz" || kind === "uuid") {
-    return text;
-  }
-  return value;
-}
-
-/**
  * The export's filters as one rule checked against the layer, or null when
  * there are none. Throws `ExportFilterError`.
  */
@@ -96,24 +74,22 @@ export function exportFilterRule(
   layer: { attributes: readonly LayerAttribute[]; geometryColumn: string | null },
   input: ExportFilterInput,
 ): RowRule | null {
-  const parts: RowRule[] = [];
-  if (input.area) parts.push(bboxRule(input.area.bbox));
-  for (const f of input.filters ?? []) {
-    const attr =
-      f.attribute === layer.geometryColumn
-        ? undefined
-        : layer.attributes.find((a) => a.name === f.attribute);
-    if (f.op === "contains") {
-      parts.push({ attr: f.attribute, op: "contains", value: String(f.value) });
-    } else {
-      parts.push({ attr: f.attribute, op: "eq", value: ruleValue(attr, f.value) });
-    }
-  }
-  const [first, ...rest] = parts;
-  if (!first) return null;
-  const rule: RowRule = { all: [first, ...rest] };
+  const area = input.area ? bboxRule(input.area.bbox) : null;
+  if (input.filter === undefined || input.filter === null) return area;
   const attributes = layer.attributes.filter((a) => a.name !== layer.geometryColumn);
-  const check = validateRowRule(rule, attributes);
+  // On its own first, so the paths are the caller's.
+  const check = validateRowRule(input.filter, attributes);
   if (!check.ok) throw new ExportFilterError("The filters do not fit this layer.", check.errors);
-  return check.rule;
+  const { rule } = check;
+  const problem = constantProblem(rule, attributes);
+  if (problem) throw new ExportFilterError("The filters do not fit this layer.", [problem]);
+  if (!area) return rule;
+  // Beside an `all`'s own conditions, not around them: no deeper than it was.
+  const both = validateRowRule({ all: [area, ...("all" in rule ? rule.all : [rule])] }, attributes);
+  if (!both.ok) {
+    throw new ExportFilterError(
+      "The filters and the area together are over the limits of one rule: use fewer conditions or less nesting.",
+    );
+  }
+  return both.rule;
 }

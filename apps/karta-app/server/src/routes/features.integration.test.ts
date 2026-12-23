@@ -487,6 +487,147 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       );
     });
 
+    it("sorts, pages forward, and says what can be sorted (D-164)", async () => {
+      const seen: number[] = [];
+      let cursor = "";
+      do {
+        const res = await api(
+          "GET",
+          `/layers/${ids.places}/items?limit=10&sort=-region${cursor && `&cursor=${cursor}`}`,
+        );
+        expect(res.status).toBe(200);
+        const body = await json(res);
+        expectDocumented("listLayerItems", 200, body);
+        expect(body.prev).toBeNull();
+        expect(body.sorting).toEqual({
+          columns: ["id", "code", "name", "region", "seen"],
+          limited: null,
+        });
+        seen.push(...body.rows.map((r: { id: number }) => r.id));
+        cursor = body.next ?? "";
+      } while (cursor);
+      const down = Array.from({ length: 25 }, (_, i) => 25 - i);
+      expect(seen).toEqual([...down.filter((i) => i % 5), ...down.filter((i) => i % 5 === 0)]);
+
+      // Under the viewer's rule, with a filter; no row count of the table (D-113).
+      const ruled = await json(
+        await api(
+          "GET",
+          `/layers/${ids.places}/items?sort=-code&contains.name=2`,
+          undefined,
+          "viewer",
+        ),
+      );
+      expect(ruled.rows.map((r: { id: number }) => r.id)).toEqual([25, 20]);
+      expect(ruled.estimatedCount).toBeNull();
+    });
+
+    it("refuses a sort that does not fit, and a cursor of another one", async () => {
+      const refused = async (table: string, q: string) => {
+        const res = await api("GET", `/layers/${ids[table]}/items?${q}`);
+        expect(res.status, q).toBe(400);
+        return (await json(res)).error;
+      };
+      expect(await refused("places", "sort=nope")).toBe("invalid_query");
+      expect(await refused("places", "sort=geom")).toBe("invalid_query");
+      expect(await refused("places", "sort=")).toBe("invalid_query");
+      expect(await refused("places", "sort=id&sort=name")).toBe("invalid_query");
+      expect(await refused("numkey", "sort=name")).toBe("sort_not_available");
+      expect((await json(await api("GET", `/layers/${ids.numkey}/items`))).sorting).toEqual({
+        columns: [],
+        limited: "no_feature_id",
+      });
+      const next = async (q: string) =>
+        (await json(await api("GET", `/layers/${ids.places}/items?limit=1${q}`))).next;
+      expect(await refused("places", `sort=name&cursor=${await next("")}`)).toBe("invalid_cursor");
+      expect(await refused("places", `sort=name&cursor=${await next("&sort=-name")}`)).toBe(
+        "invalid_cursor",
+      );
+      expect(await refused("places", `cursor=${await next("&sort=name")}`)).toBe("invalid_cursor");
+      expect((await api("GET", `/layers/${ids.places}/items/count?sort=name`)).status).toBe(400);
+    });
+
+    describe("with a filter (D-163)", () => {
+      const search = (filter: unknown, lang?: string, more: Record<string, string> = {}) =>
+        new URLSearchParams({
+          filter: typeof filter === "string" ? filter : JSON.stringify(filter),
+          ...(lang ? { "filter-lang": lang } : {}),
+          ...more,
+        });
+      const list = async (params: URLSearchParams, who = "admin") => {
+        const res = await api("GET", `/layers/${ids.places}/items?${params}`, undefined, who);
+        expect(res.status, String(params)).toBe(200);
+        return (await json(res)).rows.map((r: { id: number }) => r.id);
+      };
+
+      it("takes CQL2 text, CQL2 JSON and a rule, and counts the same rows", async () => {
+        const rule: RowRule = {
+          any: [
+            { attr: "id", op: "lt", value: 3 },
+            { all: [EAST, { attr: "id", op: "ge", value: 20 }] },
+          ],
+        };
+        const args = (op: string, name: string, value: unknown) => ({
+          op,
+          args: [{ property: name }, value],
+        });
+        const cql2 = {
+          op: "or",
+          args: [
+            args("<", "id", 3),
+            { op: "and", args: [args("=", "region", "East"), args(">=", "id", 20)] },
+          ],
+        };
+        for (const params of [
+          search("id < 3 OR (region = 'East' AND id >= 20)"),
+          search(cql2, "cql2-json"),
+          search(rule, "rule"),
+        ]) {
+          expect(await list(params)).toEqual([1, 2, 20, 25]);
+          const count = await json(await api("GET", `/layers/${ids.places}/items/count?${params}`));
+          expect(count.count).toBe(4);
+          // Never wider than the viewer's own rows.
+          expect(await list(params, "viewer")).toEqual([20, 25]);
+        }
+        expect(await list(search("id = 1 OR TRUE"), "viewer")).toEqual([5, 10, 15, 20, 25]);
+      });
+
+      it("reads coordinates as longitude and latitude, and combines with everything else", async () => {
+        expect(await list(search("S_INTERSECTS(geom, BBOX(13.4025, 52, 13.4055, 53))"))).toEqual([
+          3, 4, 5,
+        ]);
+        const all = { "contains.name": "2", bbox: "13.4,52,13.4225,53", sort: "-name", limit: "2" };
+        const params = search("id > 2", undefined, all);
+        expect(await list(params)).toEqual([22, 21]);
+        const { next } = await json(await api("GET", `/layers/${ids.places}/items?${params}`));
+        params.set("cursor", next);
+        expect(await list(params)).toEqual([20, 12]);
+      });
+
+      it("answers 400 invalid_query for a filter that does not fit", async () => {
+        for (const params of [
+          search("nope = 1"),
+          search("id ="),
+          search("{", "cql2-json"),
+          search("{", "rule"),
+          search({ attr: "nope", op: "eq", value: 1 }, "rule"),
+          search({ attr: "name", op: "like", pattern: "a%" }, "rule"),
+          search("id = 1", "sql"),
+          search({ op: { toString: 1 }, args: [] }, "cql2-json"),
+          search(
+            { op: "s_intersects", args: [{ property: "geom" }, { type: { toString: null } }] },
+            "cql2-json",
+          ),
+        ]) {
+          for (const path of ["items", "items/count"]) {
+            const res = await api("GET", `/layers/${ids.places}/${path}?${params}`);
+            expect(res.status, String(params)).toBe(400);
+            expect((await json(res)).error).toBe("invalid_query");
+          }
+        }
+      });
+    });
+
     it("refuses unknown parameters and bad values with 400", async () => {
       for (const q of [
         "foo=1",
@@ -495,6 +636,8 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
         "eq.nope=1",
         "contains.seen=1",
         "cursor=!",
+        "filter-lang=sql",
+        "filter-crs=x",
       ]) {
         const res = await api("GET", `/layers/${ids.places}/items?${q}`);
         expect(res.status, q).toBe(400);
