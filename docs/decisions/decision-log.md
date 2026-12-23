@@ -1673,3 +1673,14 @@ Reason: published data goes stale because reloading it is a chore. The guard and
 - Order is not promised; the receiver can use the id and time.
 
 Reason: other systems should not have to ask Karta every minute whether something changed.
+
+## Decisions from the Milestone 34 plan
+
+<a id="d-181"></a>
+**D-181. One feature can be put back to how it was. Refines [D-128](#d-128).**
+- From the edit history, each edit offers "Restore": the feature gets the values and shape it had before that edit; a deleted feature comes back with its id. Later edits of that feature are undone with it, and the dialog says how many.
+- **A restore is an edit:** it needs the `write` permission, follows row rules and the etag check, bumps the revision and stands in the history itself. A field that has gone since is left out, and said so. The rules of D-180 are not applied to a restore.
+- A feature's own history is in its panel, for whoever may edit it. The layer's whole history stays with those who manage it.
+- **Kept for** `KARTA_EDIT_HISTORY_DAYS`, 365 by default, 0 for ever.
+- There are no versions of a whole dataset, and no branches: replacing a file has the earlier files for that.
+- **While drawing,** undo and redo (Ctrl or ⌘ + Z, with Shift to redo, and buttons) step through the shape's points before it is saved.
