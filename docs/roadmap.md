@@ -328,6 +328,13 @@ Readers find their way in a map with many layers, and one layer serves several m
 1. Titled groups in the map editor and the shared viewer.
 2. A display filter per layer on a map, drawn by the client and followed by the map's search.
 
+## Milestone 31: scheduled refresh and webhooks
+
+Published data stays fresh without anyone reloading it, and other systems hear of changes (D-176, D-177).
+
+1. A schedule per layer: reload from an address, or refresh a registered table.
+2. Webhooks with signed messages, retries and a list of deliveries.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
