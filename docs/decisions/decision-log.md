@@ -1297,6 +1297,13 @@ Reason: most operators already have managed PostgreSQL and S3, and some want Hat
 
 Reason: the panel had no overview, no quick way to move around, no way to act on many rows, and no record of who changed what; long jobs were followed by polling each list.
 
+<a id="d-146"></a>
+**D-146. The logo is the way to the dashboard; the sidebar has no Dashboard item. Amends [D-145](#d-145).**
+- The logo link (sidebar, collapsed sidebar, narrow screens' top bar) is named "Dashboard", has a tooltip, and is the current page (`aria-current`) on `/`.
+- The tour's first step points at the logo and says so; the command palette still lists Dashboard.
+
+Reason: one row fewer, and the sidebar starts with Maps, where the work is; the logo already led home.
+
 ## Decisions from the deploy bundle pass
 
 <a id="d-147"></a>

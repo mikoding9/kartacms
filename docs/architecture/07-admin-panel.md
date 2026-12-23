@@ -9,7 +9,7 @@ The agreed structure. Each heading is one item in the sidebar, in order. Visual 
 
 ## Dashboard (home screen, D-145)
 
-- **Dashboard** at `/`: stat tiles, what needs attention (failed jobs), running jobs, recent uploads, recently edited layers and maps, the exports of non-admins, and a getting-started checklist for admins. A guided tour (driver.js) runs once per user and can be replayed.
+- **Dashboard** at `/`: stat tiles, what needs attention (failed jobs), running jobs, recent uploads, recently edited layers and maps, the exports of non-admins, and a getting-started checklist for admins. A guided tour (driver.js) runs once per user and can be replayed. The logo is the way back to it; there is no Dashboard item in the sidebar (D-146).
 
 ## Maps
 
@@ -232,7 +232,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 
 ### Sidebar layout (after 0.1.0; D-141)
 
-- **Order** (Dashboard and Audit log added by D-145): Dashboard, Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 12 items; others see Maps, Layers, Files, API keys and Account. A section with no item for the user is hidden.
+- **Order** (Audit log added by D-145): Maps, Layers, **Files**, Jobs; **Assets** (Icons, Fonts, Basemaps); **Access** (**People**, API keys); **Settings** (Catalogue, Account); and, at the bottom, **API reference** (marked as leaving the panel) above **Sign out**. Admins see 13 items; others see Maps, Layers, Files, API keys and Account. The logo leads to the dashboard (D-146). A section with no item for the user is hidden.
 - **Pages with tabs** (`PageTabs`, links with their own URLs, as on Layer detail):
   - **Files** (`/files` opens the first tab): Uploads (`/files/uploads`, admins), then Exports (`/files/exports`, everyone). Someone without the Uploads tab sees no tab row.
   - **People** (admins): Users (`/access/users`) and Roles (`/access/roles`).
@@ -265,7 +265,7 @@ Milestone 13 adds the API reference (D-108 to D-110).
 
 ### Navigation, overview and live updates (D-145)
 
-- **Sidebar**: Dashboard and Maps lead the top items; Access gains Audit log (admins). A "Search… ⌘K" button sits under the logo and the notification bell beside the collapse button; both are also in the narrow screens' top bar.
+- **Sidebar**: Maps leads the top items; Access gains Audit log (admins). The dashboard has no item: the logo leads to it, named "Dashboard" with a tooltip, and marked as the current page on `/` (D-146). A "Search… ⌘K" button sits under the logo and the notification bell beside the collapse button; both are also in the narrow screens' top bar.
 - **Command palette** (`web/src/palette/`): Ctrl+K / ⌘K, or `/` outside a field. Pages, actions and live results (layers, maps, users, jobs), the last 5 picks first.
 - **Page header**: breadcrumbs on nested pages (Layers › layer › tab, Jobs › job, Files › Uploads › file, People › Roles › role, Maps › map in the editor's bar), status badges beside the title, a "⋯ More actions" menu for destructive and secondary actions.
 - **Dashboard** (`web/src/dashboard/`) over `GET /api/stats` and the D-143 lists; the getting-started checklist is dismissed per user (`karta.dashboard.checklist.dismissed.<user id>`).
