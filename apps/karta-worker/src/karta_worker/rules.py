@@ -391,7 +391,7 @@ _REAL = ("real", "real[]")
 def _fits_real(value: Any) -> bool:
     """Whether PostgreSQL can cast a number to real, as ``fitsReal`` in compile.ts."""
     try:
-        (real,) = struct.unpack("f", struct.pack("f", value))
+        (real,) = struct.unpack("f", struct.pack("f", float(value)))
     except OverflowError:
         return False
     return real != 0 or value == 0

@@ -274,3 +274,11 @@ def test_fixture_case(fixture_table: psycopg.Connection, case: dict[str, Any]) -
         sql.SQL("SELECT t.id FROM rules_fixture t WHERE {} ORDER BY t.id").format(condition)
     ).fetchall()
     assert [r[0] for r in rows] == case["matches"]
+
+
+def test_a_whole_number_outside_real_is_compared_as_numeric() -> None:
+    # jsonb gives 1e39 back as digits, so it arrives as an int.
+    for value in (10**39, 10**400):
+        rule = {"attr": "share", "op": "lt", "value": value}
+        assert "::numeric" in text(rule)
+        assert "::real" not in text(rule)
