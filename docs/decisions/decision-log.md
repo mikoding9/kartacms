@@ -1326,6 +1326,31 @@ Reason: most people who run Karta want the published images and a few files, not
 
 Reason: the sign-in page is the first thing people see, and it was a bare card; visitors who came for the public data had no way to find it from there.
 
+## Decisions from the icons pass
+
+<a id="d-149"></a>
+**D-149. Sprite sets are recolourable (SDF) by default, and the Icons page points to Temaki. Extends [D-063](#d-063).**
+- **`sprite_sets.sdf`**, true by default, chosen per set when it is made or edited. The worker then runs spreet with `--sdf`: each icon is a signed distance field, one shape that a style colours with `icon-color`. Off, the SVGs keep their own colours, for logos and other icons with several. Per set, not per icon, because spreet builds a sheet one way.
+- Changing it rebuilds a set that has icons. A set built before this keeps its sheet until its next build, so the admin panel reads `sdf` from the built index, not from the set, to decide how to draw an icon and whether to offer a colour.
+- The visual editor writes the main colour as `icon-color` always; MapLibre ignores it for an icon that is not a distance field.
+- **Icons to start from:** the page links to [Temaki](https://github.com/rapideditor/temaki) (CC0 1.0, over 500 map icons), with its authors credited, though CC0 does not ask for it. It is linked, not bundled. Maki, also CC0, was the alternative: it has fewer icons and little infrastructure.
+- **Previews** in the admin panel (the Icons page and the style editor's picker) are drawn from the uploaded SVG, served by `GET /api/sprite-sets/{id}/icons/{iconId}/svg` to signed-in users with a `Content-Security-Policy` that blocks scripts. A recolourable icon is a mask in the text colour. The 1x distance field, sharpened in CSS, was tried first and was blurred. [D-063](#d-063) still holds: raw SVG is never public, and maps use the sheets. An icon shows as soon as it is uploaded, marked until it is in the built sheet.
+- The page states the limit of 100 icons per upload and checks it before sending.
+
+Reason: map icons are nearly always one colour, and black icons that can only be recoloured by editing the SVG are of little use; an empty set gave no hint where to get icons.
+
+## Decisions from the explore revamp
+
+<a id="d-150"></a>
+**D-150. The public catalogue (`/explore`) follows the theme, opens on the brand's painting, and helps people use what they find.**
+- **Theme:** Light, Dark or System from a menu in the top bar, the same stored choice as the admin panel (D-115). `viewer.html` applies it before the first paint, on `/explore` paths only; the map viewer (`/m/…`) stays light.
+- **Heading:** the catalogue's title, intro, counts ("1 map · 12 layers"), search and keyword filters sit on the *Ad Parnassum* painting of D-148, in a wide format with the mountain to the right (`brand/Parnassum.tsx`, shared with the sign-in page). `GET /pub/catalogue` gains `counts: { maps, layers }`, every listed item before any filter.
+- **Results:** a grid or a list, kept per browser (`karta.explore.view`). Cards carry the type badge on the thumbnail and lift on hover. When nothing matches, the most used keywords are offered.
+- **Top bar and footer:** "Sign in" (to `/login`); the footer names the version and links the OGC API landing page and the public OpenAPI document.
+- **Layer page:** breadcrumbs that lead back to the last search in this tab (`sessionStorage`); the preview wide at the top; "Use this layer" (links, QGIS steps, a MapLibre GL JS snippet), staying in view beside the description, details and attributes.
+
+Reason: the catalogue is the public face of a deployment; it looked like a plain list, ignored the theme visitors chose, and left developers to piece links together.
+
 ## Decisions from the styles page pass
 
 <a id="d-151"></a>

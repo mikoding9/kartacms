@@ -273,6 +273,7 @@ describe("modelToLayers", () => {
       id: "icon",
       type: "symbol",
       layout: { "icon-image": "karta-pois:cafe", "icon-size": 1.5, "icon-allow-overlap": true },
+      paint: { "icon-color": model.color, "icon-opacity": model.opacity },
     });
     expect(validate(layers)).toEqual([]);
     const geometry = modelToLayers(model, "geometry");

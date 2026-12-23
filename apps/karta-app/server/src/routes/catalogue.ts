@@ -223,6 +223,9 @@ const CatalogueSchema = z.strictObject({
   keywords: z.array(z.strictObject({ keyword: z.string(), count: z.number().int() })).meta({
     description: `The ${TOP_KEYWORDS} most used keywords over every listed item (not only the matches), for filters.`,
   }),
+  counts: z.strictObject({ maps: z.number().int(), layers: z.number().int() }).meta({
+    description: "Every listed map and layer, before any filter (D-150).",
+  }),
 });
 
 const CatalogueLayerSchema = z.strictObject({

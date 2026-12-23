@@ -1,0 +1,1 @@
+ALTER TABLE "karta"."sprite_sets" ADD COLUMN "sdf" boolean DEFAULT true NOT NULL;

@@ -1,10 +1,12 @@
 /* The explore pages' styles: Tailwind, scanning the explore files and the
    Base UI controls they use (D-140), so neither the admin panel's nor the
-   viewer's classes come along. Light only. */
+   viewer's classes come along. Light and dark, from the admin panel's theme
+   choice (D-150). */
 @import "tailwindcss" source(none);
 @import "../brand/theme.css";
 @source "./";
 @source "../ui/controls.tsx";
+@source "../brand/Parnassum.tsx";
 
 html,
 body,
@@ -16,7 +18,7 @@ body,
 body {
   font-family: var(--font-sans);
   color: var(--color-neutral-900);
-  background: #ffffff;
+  background: var(--color-surface);
   -webkit-font-smoothing: antialiased;
 }
 

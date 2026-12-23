@@ -2,13 +2,19 @@
  * /explore (D-122): the public maps and layers, with a search, a type switch,
  * keyword filters and a sort order, all kept in the URL so a search can be
  * shared. Results come in pages of PAGE_SIZE with "Load more".
+ *
+ * D-150: the heading, search and keywords sit on the brand's painting; results
+ * show as a grid or a list (kept per browser); the last search is remembered
+ * for the layer page's breadcrumbs.
  */
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Input } from "@base-ui/react/input";
 import { Toggle as BaseToggle } from "@base-ui/react/toggle";
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   LuArrowRight,
+  LuLayoutGrid,
+  LuList,
   LuLoaderCircle,
   LuSearch,
   LuSearchX,
@@ -17,6 +23,7 @@ import {
 } from "react-icons/lu";
 import useSWRInfinite from "swr/infinite";
 import { Link, useSearchParams } from "wouter";
+import { PARNASSUM_GROUND, Parnassum } from "../brand/Parnassum.tsx";
 import { Fieldset, IconButton, Select, ToggleGroup } from "../ui/controls.tsx";
 import {
   type CataloguePage as CatalogueAnswer,
@@ -34,6 +41,7 @@ import {
   readFilters,
 } from "./api.ts";
 import { formatDate, geometryLabel, typeLabel } from "./format.ts";
+import { type ResultsView, rememberSearch, useResultsView } from "./prefs.ts";
 import {
   Badge,
   BUTTON_PRIMARY,
@@ -77,6 +85,8 @@ export function CataloguePage() {
   useEffect(() => {
     if (frame) document.title = frame.title;
   }, [frame]);
+  useEffect(() => rememberSearch(filtersToSearch(filters).toString()), [filters]);
+  const [view, setView] = useResultsView();
 
   if (isCatalogueOff(error)) return <CatalogueOff />;
 
@@ -86,15 +96,8 @@ export function CataloguePage() {
 
   return (
     <PageShell>
-      <Hero page={frame} />
-      <div className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+      <Hero page={frame}>
         <SearchBox query={filters.q} onSearch={(q) => update({ q }, true)} />
-        <Toolbar
-          filters={filters}
-          total={first ? total : null}
-          onType={(type) => update({ type })}
-          onSort={(sort) => update({ sort })}
-        />
         {frame && (
           <KeywordFilter
             keywords={frame.keywords}
@@ -102,6 +105,16 @@ export function CataloguePage() {
             onSelect={(keyword) => update({ keyword })}
           />
         )}
+      </Hero>
+      <div className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
+        <Toolbar
+          filters={filters}
+          total={first ? total : null}
+          view={view}
+          onType={(type) => update({ type })}
+          onSort={(sort) => update({ sort })}
+          onView={setView}
+        />
 
         {error && !data ? (
           <StateMessage
@@ -116,10 +129,12 @@ export function CataloguePage() {
             Check your connection and try again.
           </StateMessage>
         ) : isLoading || !first ? (
-          <CardSkeletons />
+          <CardSkeletons view={view} />
         ) : items.length === 0 ? (
           <EmptyResults
             filters={filters}
+            keywords={frame?.keywords ?? []}
+            onKeyword={(keyword) => update({ q: "", type: null, keyword })}
             onClear={() =>
               setParams(filtersToSearch({ ...filters, q: "", type: null, keyword: null }))
             }
@@ -129,13 +144,23 @@ export function CataloguePage() {
             <h2 id="explore-results" className="sr-only">
               Results
             </h2>
-            <ul className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {items.map((item) => (
-                <li key={`${item.type}:${item.slug}`} className="flex">
-                  <Card item={item} onKeyword={(keyword) => update({ keyword })} />
-                </li>
-              ))}
-            </ul>
+            {view === "grid" ? (
+              <ul className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {items.map((item) => (
+                  <li key={`${item.type}:${item.slug}`} className="flex">
+                    <Card item={item} onKeyword={(keyword) => update({ keyword })} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul className="mt-6 divide-y divide-neutral-200 border-y border-neutral-200">
+                {items.map((item) => (
+                  <li key={`${item.type}:${item.slug}`}>
+                    <Row item={item} onKeyword={(keyword) => update({ keyword })} />
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="mt-10 flex flex-col items-center gap-3">
               <p className="text-sm text-neutral-500">
                 Showing {items.length} of {total}
@@ -167,27 +192,52 @@ export function CataloguePage() {
   );
 }
 
-function Hero({ page }: { page: CatalogueAnswer | undefined }) {
+function Hero({ page, children }: { page: CatalogueAnswer | undefined; children: ReactNode }) {
   return (
-    <div className="border-b border-neutral-200 bg-linear-to-b from-primary-50/70 to-white">
-      <div className="mx-auto max-w-7xl px-4 pt-10 pb-8 sm:px-6 sm:pt-14 lg:px-8">
-        {page ? (
-          <>
-            <h1 className="text-3xl font-semibold text-neutral-900 sm:text-4xl">{page.title}</h1>
-            {page.intro && (
-              <p className="mt-3 max-w-2xl text-base whitespace-pre-line text-neutral-600 sm:text-lg">
-                {page.intro}
-              </p>
-            )}
-          </>
-        ) : (
-          <div aria-hidden className="motion-safe:animate-pulse">
-            <div className="h-9 w-48 rounded-md bg-neutral-200" />
-            <div className="mt-4 h-5 w-full max-w-xl rounded-md bg-neutral-100" />
-          </div>
-        )}
+    <div className="relative isolate overflow-hidden" style={{ background: PARNASSUM_GROUND }}>
+      <Parnassum format="wide" testId="explore-art" />
+      {/* Darker on the left, where the text sits. */}
+      <div
+        aria-hidden
+        className="absolute inset-0 bg-linear-to-r from-black/60 via-black/25 to-transparent"
+      />
+      <div className="relative mx-auto max-w-7xl px-4 pt-12 pb-10 sm:px-6 sm:pt-16 sm:pb-12 lg:px-8">
+        <div className="max-w-2xl">
+          {page ? (
+            <>
+              <h1 className="font-heading text-3xl font-semibold text-white sm:text-5xl">
+                {page.title}
+              </h1>
+              {page.intro && (
+                <p className="mt-3 text-base whitespace-pre-line text-white/85 sm:text-lg">
+                  {page.intro}
+                </p>
+              )}
+              <Counts counts={page.counts} />
+            </>
+          ) : (
+            <div aria-hidden className="motion-safe:animate-pulse">
+              <div className="h-11 w-56 rounded-md bg-white/20" />
+              <div className="mt-4 h-5 w-full max-w-xl rounded-md bg-white/10" />
+            </div>
+          )}
+          <div className="mt-6">{children}</div>
+        </div>
       </div>
     </div>
+  );
+}
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+function Counts({ counts }: { counts: CatalogueAnswer["counts"] | undefined }) {
+  if (!counts || counts.maps + counts.layers === 0) return null;
+  const parts = [
+    counts.maps > 0 && plural(counts.maps, "map", "maps"),
+    counts.layers > 0 && plural(counts.layers, "layer", "layers"),
+  ].filter(Boolean);
+  return (
+    <p className="mt-4 text-sm font-medium tracking-wide text-[#E8C98A]">{parts.join(" · ")}</p>
   );
 }
 
@@ -218,7 +268,7 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
   };
 
   return (
-    <search className="-mt-6 relative block">
+    <search className="relative block">
       <form onSubmit={submit}>
         <label htmlFor={id} className="sr-only">
           Search maps and layers
@@ -235,7 +285,7 @@ function SearchBox({ query, onSearch }: { query: string; onSearch: (q: string) =
           onChange={(event) => setText(event.target.value)}
           placeholder="Search by title, description or keyword"
           autoComplete="off"
-          className="h-12 w-full rounded-lg border border-neutral-300 bg-white pr-12 pl-12 text-base text-neutral-900 shadow-sm placeholder:text-neutral-400 focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 focus:outline-none"
+          className="h-13 w-full rounded-lg border border-transparent bg-surface pr-12 pl-12 text-base text-neutral-900 shadow-lg placeholder:text-neutral-400 focus:border-primary-600 focus:ring-4 focus:ring-primary-600/25 focus:outline-none"
         />
         {text && (
           <IconButton
@@ -266,17 +316,21 @@ const TYPES: Array<{ value: CatalogueType | null; label: string }> = [
 function Toolbar({
   filters,
   total,
+  view,
   onType,
   onSort,
+  onView,
 }: {
   filters: Filters;
   total: number | null;
+  view: ResultsView;
   onType: (type: CatalogueType | null) => void;
   onSort: (sort: CatalogueSort) => void;
+  onView: (view: ResultsView) => void;
 }) {
   const sortId = useId();
   return (
-    <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+    <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-4">
         <ToggleGroup
           aria-label="Show"
@@ -294,7 +348,7 @@ function Toolbar({
               value={option.value ?? ALL}
               className={cx(
                 "rounded-md px-3.5 py-1.5 text-sm font-medium text-neutral-600 transition-colors hover:text-neutral-900",
-                "data-pressed:bg-white data-pressed:text-neutral-900 data-pressed:shadow-sm",
+                "data-pressed:bg-surface data-pressed:text-neutral-900 data-pressed:shadow-sm",
                 FOCUS_RING,
               )}
             >
@@ -309,7 +363,7 @@ function Toolbar({
         )}
       </div>
       <div className="flex items-center gap-2">
-        <label htmlFor={sortId} className="text-sm text-neutral-600">
+        <label htmlFor={sortId} className="text-sm whitespace-nowrap text-neutral-600">
           Sort by
         </label>
         <Select<CatalogueSort>
@@ -322,10 +376,40 @@ function Toolbar({
           ]}
           onValueChange={onSort}
         />
+        <ToggleGroup
+          aria-label="Layout"
+          value={[view]}
+          onValueChange={(next) => {
+            const [chosen] = next;
+            if (chosen === "grid" || chosen === "list") onView(chosen);
+          }}
+          className="inline-flex rounded-lg bg-neutral-100 p-1"
+        >
+          {VIEWS.map(({ value, label, Icon }) => (
+            <BaseToggle
+              key={value}
+              value={value}
+              aria-label={label}
+              title={label}
+              className={cx(
+                "inline-flex size-8 items-center justify-center rounded-md text-neutral-500 transition-colors hover:text-neutral-900",
+                "data-pressed:bg-surface data-pressed:text-neutral-900 data-pressed:shadow-sm",
+                FOCUS_RING,
+              )}
+            >
+              <Icon aria-hidden className="size-4" />
+            </BaseToggle>
+          ))}
+        </ToggleGroup>
       </div>
     </div>
   );
 }
+
+const VIEWS = [
+  { value: "grid", label: "Grid view", Icon: LuLayoutGrid },
+  { value: "list", label: "List view", Icon: LuList },
+] as const;
 
 function KeywordFilter({
   keywords,
@@ -345,7 +429,7 @@ function KeywordFilter({
     <Fieldset
       className="mt-5"
       legend="Keywords"
-      legendClassName="mb-2 text-xs font-semibold tracking-wide text-neutral-500 uppercase"
+      legendClassName="mb-2 text-xs font-semibold tracking-wide text-white/70 uppercase"
     >
       <div className="flex flex-wrap gap-2">
         {shown.map((item) => {
@@ -356,18 +440,16 @@ function KeywordFilter({
               pressed={active}
               onPressedChange={() => onSelect(active ? null : item.keyword)}
               className={cx(
-                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors",
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm backdrop-blur-sm transition-colors",
                 active
-                  ? "border-primary-600 bg-primary-600 text-on-primary"
-                  : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50",
-                FOCUS_RING,
+                  ? "border-[#E8C98A] bg-[#E8C98A] text-[#3b2a20]"
+                  : "border-white/25 bg-black/25 text-white hover:border-white/50 hover:bg-black/40",
+                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8C98A]",
               )}
             >
               {item.keyword}
               {item.count !== null && (
-                <span className={active ? "text-primary-100" : "text-neutral-400"}>
-                  {item.count}
-                </span>
+                <span className={active ? "text-[#3b2a20]/70" : "text-white/60"}>{item.count}</span>
               )}
               {active && <LuX aria-hidden className="size-3.5" />}
             </BaseToggle>
@@ -380,56 +462,25 @@ function KeywordFilter({
 
 function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: string) => void }) {
   const geometry = item.layer ? geometryLabel(item.layer.geometryType) : null;
-  const extra = item.keywords.length - CARD_KEYWORDS;
-  const titleClass = cx(
-    "rounded-sm after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
-  );
   return (
-    <article className="group relative flex w-full flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xs transition hover:border-neutral-300 hover:shadow-md focus-within:ring-2 focus-within:ring-primary-600">
-      <Thumbnail url={item.thumbnailUrl} type={item.type} className="aspect-[16/10]" />
+    <article className="group relative flex w-full flex-col overflow-hidden rounded-lg border border-neutral-200 bg-surface shadow-xs transition motion-safe:duration-200 hover:border-neutral-300 hover:shadow-lg motion-safe:hover:-translate-y-0.5 focus-within:ring-2 focus-within:ring-primary-600">
+      <div className="relative">
+        <Thumbnail url={item.thumbnailUrl} type={item.type} className="aspect-[16/10]" />
+        <span className="absolute top-3 left-3">
+          <TypeBadge item={item} />
+        </span>
+      </div>
       <div className="flex flex-1 flex-col p-4">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={item.type === "map" ? "blue" : "gray"}>{typeLabel(item)}</Badge>
-          {geometry && <span className="text-xs text-neutral-500">{geometry}</span>}
-        </div>
-        <h3 className="mt-2 text-base leading-snug font-semibold text-neutral-900 group-hover:text-primary-700">
-          {item.type === "map" ? (
-            <a href={item.url} className={titleClass}>
-              {item.title}
-            </a>
-          ) : (
-            <Link href={item.url} className={titleClass}>
-              {item.title}
-            </Link>
-          )}
+        <h3 className="text-base leading-snug font-semibold text-neutral-900 group-hover:text-primary-700">
+          <ItemLink item={item} cover />
         </h3>
+        {geometry && <p className="mt-0.5 text-xs text-neutral-500">{geometry}</p>}
         {item.description && (
           <p className="mt-1.5 line-clamp-3 text-sm text-neutral-600">{item.description}</p>
         )}
-        {item.keywords.length > 0 && (
-          <ul className="relative z-10 mt-3 flex flex-wrap gap-1.5" aria-label="Keywords">
-            {item.keywords.slice(0, CARD_KEYWORDS).map((keyword) => (
-              <li key={keyword}>
-                <BaseButton
-                  type="button"
-                  onClick={() => onKeyword(keyword)}
-                  title={`Show items with the keyword ${keyword}`}
-                  className={cx(
-                    "rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 hover:bg-primary-50 hover:text-primary-800",
-                    FOCUS_RING,
-                  )}
-                >
-                  {keyword}
-                </BaseButton>
-              </li>
-            ))}
-            {extra > 0 && <li className="px-1 py-0.5 text-xs text-neutral-500">+{extra}</li>}
-          </ul>
-        )}
+        <Keywords keywords={item.keywords} onKeyword={onKeyword} />
         <div className="mt-auto flex items-center justify-between pt-4 text-xs text-neutral-500">
-          <span>
-            Updated <time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time>
-          </span>
+          <Updated item={item} />
           <LuArrowRight
             aria-hidden
             className="size-4 text-neutral-400 transition group-hover:translate-x-0.5 group-hover:text-primary-600"
@@ -440,33 +491,157 @@ function Card({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: s
   );
 }
 
-function CardSkeletons() {
+/** One result in the list view: a small thumbnail, the facts, the whole description line. */
+function Row({ item, onKeyword }: { item: CatalogueItem; onKeyword: (keyword: string) => void }) {
+  const geometry = item.layer ? geometryLabel(item.layer.geometryType) : null;
+  return (
+    <article className="group relative flex gap-4 py-4 focus-within:ring-2 focus-within:ring-primary-600 sm:gap-5">
+      <Thumbnail
+        url={item.thumbnailUrl}
+        type={item.type}
+        className="aspect-[16/10] w-28 shrink-0 rounded-md sm:w-40"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <TypeBadge item={item} />
+          {geometry && <span className="text-xs text-neutral-500">{geometry}</span>}
+          <span className="text-xs text-neutral-500">
+            · <Updated item={item} />
+          </span>
+        </div>
+        <h3 className="mt-1 text-base font-semibold text-neutral-900 group-hover:text-primary-700">
+          <ItemLink item={item} cover />
+        </h3>
+        {item.description && (
+          <p className="mt-1 line-clamp-2 text-sm text-neutral-600">{item.description}</p>
+        )}
+        <Keywords keywords={item.keywords} onKeyword={onKeyword} />
+      </div>
+      <LuArrowRight
+        aria-hidden
+        className="mt-1 hidden size-4 shrink-0 self-center text-neutral-400 transition group-hover:translate-x-0.5 group-hover:text-primary-600 sm:block"
+      />
+    </article>
+  );
+}
+
+function TypeBadge({ item }: { item: CatalogueItem }) {
+  return <Badge tone={item.type === "map" ? "blue" : "gray"}>{typeLabel(item)}</Badge>;
+}
+
+function Updated({ item }: { item: CatalogueItem }) {
+  return (
+    <span>
+      Updated <time dateTime={item.updatedAt}>{formatDate(item.updatedAt)}</time>
+    </span>
+  );
+}
+
+/** The item's title as its link; `cover` stretches it over the card or row. */
+function ItemLink({ item, cover }: { item: CatalogueItem; cover?: boolean }) {
+  const className = cx(
+    "rounded-sm focus-visible:outline-none",
+    cover && "after:absolute after:inset-0 after:content-['']",
+  );
+  // A map opens the viewer page, outside these routes: a full page load.
+  return item.type === "map" ? (
+    <a href={item.url} className={className}>
+      {item.title}
+    </a>
+  ) : (
+    <Link href={item.url} className={className}>
+      {item.title}
+    </Link>
+  );
+}
+
+function Keywords({
+  keywords,
+  onKeyword,
+}: {
+  keywords: string[];
+  onKeyword: (keyword: string) => void;
+}) {
+  if (keywords.length === 0) return null;
+  const extra = keywords.length - CARD_KEYWORDS;
+  return (
+    <ul className="relative z-10 mt-3 flex flex-wrap gap-1.5" aria-label="Keywords">
+      {keywords.slice(0, CARD_KEYWORDS).map((keyword) => (
+        <li key={keyword}>
+          <BaseButton
+            type="button"
+            onClick={() => onKeyword(keyword)}
+            title={`Show items with the keyword ${keyword}`}
+            className={cx(
+              "rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 hover:bg-primary-50 hover:text-primary-800",
+              FOCUS_RING,
+            )}
+          >
+            {keyword}
+          </BaseButton>
+        </li>
+      ))}
+      {extra > 0 && <li className="px-1 py-0.5 text-xs text-neutral-500">+{extra}</li>}
+    </ul>
+  );
+}
+
+function CardSkeletons({ view }: { view: ResultsView }) {
   return (
     <div className="mt-6" aria-busy="true">
       <p role="status" className="sr-only">
         Loading…
       </p>
-      <div
-        aria-hidden
-        className="grid motion-safe:animate-pulse grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-      >
-        {Array.from({ length: 8 }, (_, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
-          <div key={index} className="overflow-hidden rounded-lg border border-neutral-200">
-            <div className="aspect-[16/10] bg-neutral-100" />
-            <div className="space-y-2 p-4">
-              <div className="h-4 w-16 rounded-full bg-neutral-100" />
-              <div className="h-5 w-3/4 rounded-md bg-neutral-200" />
-              <div className="h-4 w-full rounded-md bg-neutral-100" />
+      {view === "grid" ? (
+        <div
+          aria-hidden
+          className="grid motion-safe:animate-pulse grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+        >
+          {Array.from({ length: 8 }, (_, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+            <div key={index} className="overflow-hidden rounded-lg border border-neutral-200">
+              <div className="aspect-[16/10] bg-neutral-100" />
+              <div className="space-y-2 p-4">
+                <div className="h-5 w-3/4 rounded-md bg-neutral-200" />
+                <div className="h-4 w-full rounded-md bg-neutral-100" />
+                <div className="h-4 w-1/2 rounded-md bg-neutral-100" />
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      ) : (
+        <div aria-hidden className="divide-y divide-neutral-200 motion-safe:animate-pulse">
+          {Array.from({ length: 6 }, (_, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+            <div key={index} className="flex gap-5 py-4">
+              <div className="aspect-[16/10] w-28 shrink-0 rounded-md bg-neutral-100 sm:w-40" />
+              <div className="flex-1 space-y-2 pt-1">
+                <div className="h-4 w-20 rounded-full bg-neutral-100" />
+                <div className="h-5 w-1/2 rounded-md bg-neutral-200" />
+                <div className="h-4 w-3/4 rounded-md bg-neutral-100" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function EmptyResults({ filters, onClear }: { filters: Filters; onClear: () => void }) {
+function EmptyResults({
+  filters,
+  keywords,
+  onKeyword,
+  onClear,
+}: {
+  filters: Filters;
+  keywords: CatalogueAnswer["keywords"];
+  onKeyword: (keyword: string) => void;
+  onClear: () => void;
+}) {
+  const suggestions = keywords
+    .filter((item) => item.keyword.toLowerCase() !== filters.keyword?.toLowerCase())
+    .slice(0, 5);
   if (!hasFilters(filters)) {
     return (
       <StateMessage
@@ -487,7 +662,30 @@ function EmptyResults({ filters, onClear }: { filters: Filters; onClear: () => v
         </BaseButton>
       }
     >
-      Try other words, or show all maps and layers.
+      <p>Try other words, or show all maps and layers.</p>
+      {suggestions.length > 0 && (
+        <div className="mt-5">
+          <p className="text-xs font-semibold tracking-wide text-neutral-500 uppercase">
+            Or try a keyword
+          </p>
+          <ul className="mt-2 flex flex-wrap justify-center gap-2">
+            {suggestions.map((item) => (
+              <li key={item.keyword}>
+                <BaseButton
+                  type="button"
+                  onClick={() => onKeyword(item.keyword)}
+                  className={cx(
+                    "rounded-full border border-neutral-300 px-3 py-1 text-sm text-neutral-700 hover:border-primary-300 hover:bg-primary-50 hover:text-primary-800",
+                    FOCUS_RING,
+                  )}
+                >
+                  {item.keyword}
+                </BaseButton>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </StateMessage>
   );
 }

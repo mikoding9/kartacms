@@ -79,7 +79,9 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Results of actions are toasts; tables and the maps grid load as skeletons; a Klee-like mosaic decorates the main area (D-142).
 - Lists are sortable, searchable, filterable and paged tables, the view kept in the URL; jobs, uploads, exports and layers page on the server, so every job is reachable (D-143).
 - A dashboard home with a guided tour (driver.js), a command palette (Ctrl+K / ⌘K), page headers with breadcrumbs and a ⋯ menu, bulk actions in tables, an audit log for admins, and live job updates with a notification bell over server-sent events; Maps moved to `/maps` (D-145).
+- The public catalogue follows the theme, opens on the brand's painting with counts and keywords, shows a grid or a list, and a layer's page offers its links, QGIS steps and MapLibre code to copy (D-150).
 - The sign-in, invitation and reset pages show a Klee-inspired painting beside the form, and link to the public catalogue when it is on (D-148).
+- Icons are recolourable by default (built as signed distance fields), a choice per sprite set, with an icon colour in the visual style editor; the Icons page points to the Temaki icons and states the upload limit (D-149).
 - Controls on Base UI (D-140): selects (searchable past 15 options), checkboxes, radios, switches, sliders, number fields with steppers, toggles, tooltips on icon buttons, confirmation dialogs and toasts, in the admin panel and the public catalogue. The map viewer keeps native controls.
 
 **Milestone 16: replace a layer's data** (D-116 to D-118)

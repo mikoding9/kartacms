@@ -14,11 +14,16 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Audit log** (D-145): every change made through the admin API, and sign-ins, in `karta.audit_events`, shown to admins under Access › Audit log and listed by `GET /api/audit`. The worker's cleanup deletes entries older than `KARTA_AUDIT_RETENTION_DAYS` (default 365; 0 keeps them).
 - **Live job updates** (D-145): `GET /api/events` streams job changes as server-sent events, from a trigger on `karta.jobs`; lists refresh as jobs change, and a notification bell lists finished and failed jobs. `GET /api/jobs` takes `mine=true`.
 
+- **Explore** (D-150): light and dark themes, the painting behind the heading with counts, a grid or list view, keyword suggestions when nothing matches, "Sign in" and developer links, and on a layer's page breadcrumbs, a wide preview and "Use this layer" (links, QGIS, MapLibre). `GET /pub/catalogue` gains `counts`.
 - **Sign-in page** (D-148): a painting after Klee's *Ad Parnassum* beside the form, also on the invitation and reset pages, and a link to the public catalogue when it is on. `GET /api/health` gains `catalogue: { title } | null`.
 
 - **Deploy bundle** (D-147): each release attaches `kartacms-deploy-X.Y.Z.tar.gz`, which runs that version from the published images with Docker alone: the Compose presets, the files they mount, the backup and setup scripts, and an `.env.example` set to the version.
 
+- **Recolourable icons** (D-149): sprite sets are built as signed distance fields by default, so a style can colour their icons (`icon-color`; "Icon colour" in the visual editor). Turn it off per set for logos and other icons with several colours. The Icons page links to the public-domain Temaki icons and states the upload limit, and previews are drawn from the uploaded SVG (`GET /api/sprite-sets/{id}/icons/{iconId}/svg`, signed-in users only).
+
 ### Changed
+
+- **Sprite sets built before D-149** become recolourable at their next build. `PATCH /api/sprite-sets/{id}` also takes `sdf`, and its OpenAPI operation is `updateSpriteSet`, not `renameSpriteSet`.
 
 - **The Compose presets moved to `deploy/` and pull the published images** (D-147). Set `COMPOSE_FILE=deploy/compose.dev.yaml` (or `deploy/compose.yaml`, …) in `.env`. `karta-app` and `karta-worker` come from GHCR at `KARTA_VERSION` (`latest` when unset); to run your own code, build them with `docker compose -f deploy/compose.build.yaml build` and set `KARTA_APP_IMAGE=kartacms/karta-app:local` and `KARTA_WORKER_IMAGE=kartacms/karta-worker:local`. New presets: `deploy/compose.storage.yaml` and `deploy/compose.app.yaml`, the latter replacing the block in `compose.worker.yaml:deploy/compose/app.yaml`.
 

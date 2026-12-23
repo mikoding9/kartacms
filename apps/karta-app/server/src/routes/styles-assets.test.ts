@@ -40,6 +40,7 @@ function make() {
   };
   const spriteSets = {
     ...unusedService<SpriteSetService>(),
+    iconSvg: async () => ({ body: new Response("<svg/>").body }),
     addIcons: record("addIcons", { icons: [], job: { id: "j" } }),
   } as unknown as SpriteSetService;
   const fonts = {
@@ -177,6 +178,18 @@ describe("asset routes: multipart", () => {
     expect((args[1] as { filename: string }[]).map((f) => f.filename)).toEqual(["a.svg"]);
     expect(args[2]).toBe("bench");
     expect(args[3]).toBe(ADMIN.id);
+  });
+
+  it("serves an icon's SVG to signed-in users only, unable to run script", async () => {
+    const path = "/api/sprite-sets/S/icons/I/svg";
+    const res = await send(path, { who: "editor" });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("<svg/>");
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(res.headers.get("content-security-policy")).toMatch(/default-src 'none';.*sandbox/);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("cache-control")).toMatch(/^private/);
+    expect((await send(path, { who: "nobody" })).status).toBe(401);
   });
 
   it("refuses JSON instead of a form, and more than one font", async () => {

@@ -7,6 +7,24 @@
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#3f4a2a" />
+    <script>
+      // The explore pages' colour theme before the first paint (D-150), same
+      // storage key and rules as src/theme/theme.ts and index.html. The map
+      // viewer (/m/…) stays light.
+      (() => {
+        if (!/^\/explore(\/|$)/.test(location.pathname)) return;
+        let choice;
+        try {
+          choice = JSON.parse(localStorage.getItem("karta.theme") ?? "{}").state?.choice;
+        } catch {
+          choice = undefined;
+        }
+        const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+        if (choice === "dark" || (choice !== "light" && prefersDark)) {
+          document.documentElement.classList.add("dark");
+        }
+      })();
+    </script>
     <title>Map</title>
     <!--karta:head-->
   </head>

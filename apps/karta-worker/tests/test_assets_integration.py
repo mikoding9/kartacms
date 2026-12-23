@@ -86,14 +86,15 @@ class Env:
 
     # --- Sprites ---
 
-    def sprite_set(self, icons: list[str]) -> str:
+    def sprite_set(self, icons: list[str], *, sdf: bool = False) -> str:
         set_id = str(uuid.uuid4())
         suffix = secrets.token_hex(4)
         self.q(
-            "INSERT INTO karta.sprite_sets (id, name, slug) VALUES (%s, %s, %s)",
+            "INSERT INTO karta.sprite_sets (id, name, slug, sdf) VALUES (%s, %s, %s, %s)",
             set_id,
             f"Test icons {suffix}",
             f"test-icons-{suffix}",
+            sdf,
         )
         self.sets.append(set_id)
         for name in icons:
@@ -248,6 +249,18 @@ def test_sprite_with_two_icons(env: Env) -> None:
     ]
     assert new_prefix != prefix
     assert env.storage.exists(f"{prefix}/sprite.json")
+
+
+def test_recolourable_sprite_is_a_distance_field(env: Env) -> None:
+    set_id = env.sprite_set(["circle", "square"], sdf=True)
+    env.build_sprite(set_id)
+    prefix = env.one("SELECT storage_prefix FROM karta.sprite_sets WHERE id = %s", set_id)[
+        "storage_prefix"
+    ]
+    for ratio in ("", "@2x"):
+        index = json.loads(env.storage.get(f"{prefix}/sprite{ratio}.json"))
+        assert set(index) == {"circle", "square"}
+        assert all(entry["sdf"] is True for entry in index.values())
 
 
 def test_empty_sprite_set(env: Env) -> None:

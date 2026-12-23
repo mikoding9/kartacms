@@ -91,7 +91,7 @@ describe("/explore/layers/:slug", () => {
     expect(screen.getByText("Every park in the city.")).toBeInTheDocument();
     expect(document.title).toBe("City parks");
 
-    const details = screen.getByRole("complementary", { name: "Layer details" });
+    const details = screen.getByRole("region", { name: "Layer details" });
     expect(within(details).getByText("gis@example.org")).toBeInTheDocument();
     expect(within(details).getByText("© Springfield")).toBeInTheDocument();
     expect(within(details).getByText("CC BY 4.0")).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe("/explore/layers/:slug", () => {
     ]);
   });
 
-  it("lists the developer links, each with a copy button, and the QGIS steps", async () => {
+  it("offers the links, the QGIS steps and MapLibre code under Use this layer", async () => {
     const user = userEvent.setup();
     // After setup, which installs its own clipboard.
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
@@ -143,13 +143,35 @@ describe("/explore/layers/:slug", () => {
       within(screen.getByRole("button", { name: "Copy OGC API collection" })).getByText("Copied"),
     ).toBeInTheDocument();
 
-    const qgis = screen.getByRole("heading", { name: "Add to QGIS" }).parentElement as HTMLElement;
+    await user.click(screen.getByRole("tab", { name: "QGIS" }));
+    const qgis = screen.getByRole("tabpanel");
     expect(within(qgis).getByText(/right-click Vector Tiles/)).toBeInTheDocument();
     expect(within(qgis).getByRole("textbox", { name: "tile URL" })).toHaveValue(
       `${ORIGIN}/ogc/collections/parks/tiles/WebMercatorQuad/{z}/{y}/{x}`,
     );
     await user.click(within(qgis).getByRole("button", { name: "Copy style URL" }));
     expect(writeText).toHaveBeenLastCalledWith(`${ORIGIN}/pub/layers/parks/style.json`);
+
+    await user.click(screen.getByRole("tab", { name: "MapLibre" }));
+    const code = screen.getByRole("tabpanel");
+    expect(within(code).getByText(/new maplibregl\.Map/)).toHaveTextContent(
+      `style: "${ORIGIN}/pub/layers/parks/style.json"`,
+    );
+    await user.click(within(code).getByRole("button", { name: "Copy MapLibre code" }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("bounds: ["));
+  });
+
+  it("leads back to the last search in this tab", async () => {
+    sessionStorage.setItem("karta.explore.search", "q=park&type=layer");
+    stubFetch({ "GET /pub/catalogue/layers/parks": { body: page() } });
+    renderAt("/explore/layers/parks", <ExploreRoutes />);
+    const crumbs = await screen.findByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumbs).getByRole("link", { name: "All maps and layers" })).toHaveAttribute(
+      "href",
+      "/explore?q=park&type=layer",
+    );
+    expect(within(crumbs).getByText("City parks")).toHaveAttribute("aria-current", "page");
+    sessionStorage.clear();
   });
 
   it("leaves out what a raster layer does not have", async () => {
@@ -163,6 +185,7 @@ describe("/explore/layers/:slug", () => {
     expect(screen.queryByRole("heading", { name: "Attributes" })).not.toBeInTheDocument();
     expect(screen.getAllByText("Raster layer").length).toBeGreaterThan(0);
     expect(screen.getByText("No public map uses this layer yet.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "QGIS" }));
     expect(screen.getByText(/right-click XYZ Tiles/)).toBeInTheDocument();
   });
 

@@ -68,6 +68,7 @@ function pub() {
               },
             ],
             keywords: [{ keyword: "Nature", count: 1 }],
+            counts: { maps: 1, layers: 0 },
           };
         },
         layer: async (slug) => (slug === "trees" ? TREES : undefined),

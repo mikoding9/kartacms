@@ -173,6 +173,26 @@
                         ]
                       },
                       "description": "The 30 most used keywords over every listed item (not only the matches), for filters."
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "maps": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "layers": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "maps",
+                        "layers"
+                      ],
+                      "description": "Every listed map and layer, before any filter (D-150)."
                     }
                   },
                   "required": [
@@ -180,7 +200,8 @@
                     "intro",
                     "total",
                     "items",
-                    "keywords"
+                    "keywords",
+                    "counts"
                   ]
                 }
               }
