@@ -33,6 +33,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Compose profiles are gone** (D-144). Set `COMPOSE_FILE=compose.dev.yaml` (development) or `COMPOSE_FILE=compose.yaml` (production) in `.env` instead of `COMPOSE_PROFILES`. `.env` now holds what the containers see: move `KARTA_DATABASE_URL`, `KARTA_MIGRATION_DATABASE_URL`, `KARTA_STORAGE_ENDPOINT`, `HATCHET_CLIENT_HOST_PORT`, `HATCHET_CLIENT_TLS_STRATEGY` and `KARTA_TEST_ADMIN_DATABASE_URL` with host addresses into `.env.dev` (see `.env.dev.example`), which only the dev servers and tests on the host read. karta-app reads Hatchet's REST address from `HATCHET_CLIENT_SERVER_URL`, as the worker does, instead of `HATCHET_CLIENT_API_URL`.
 
+- **Styles page** (D-151): a layer's styles are tabs above the editor, the controls and the preview take half the width each, and the actions on a style are in a ⋯ menu.
+
 - **New brand** (D-139): a tiled lowercase k in earth colours replaces the blue and orange K. Moss is the primary colour, headings are in Plus Jakarta Sans, links in running text are underlined, and the dark theme has a warm palette. Map drawing tools stay blue and the feature highlight orange.
 
 ## [0.2.0] - 2026-12-22

@@ -122,13 +122,22 @@ function renderStyles(path: string, routes: StubRoutes = {}) {
 
 const styleList = () => screen.findByRole("list", { name: "Styles of this layer" });
 
+const openMenu = async () => {
+  await userEvent.click(screen.getByRole("button", { name: "Style actions" }));
+  await screen.findByRole("menu");
+};
+const chooseAction = async (name: string) => {
+  await openMenu();
+  await userEvent.click(screen.getByRole("menuitem", { name }));
+};
+
 describe("Styles tab", () => {
   it("lists the styles with the default marked and opens the default", async () => {
     renderStyles(`/layers/${layer.id}/styles`);
     const list = await styleList();
     const items = within(list).getAllByRole("link");
     expect(items.map((item) => item.textContent)).toEqual([
-      "DefaultDefault",
+      "Default (default)",
       "By colour attribute",
       "Red",
     ]);
@@ -151,10 +160,11 @@ describe("Styles tab", () => {
     expect(screen.getByLabelText("Fill colour")).toHaveValue("#2563eb");
     expect(screen.getByRole("button", { name: "Save style" })).toBeDisabled();
     // Disabled but focusable, so its tooltip can say why (Base UI Button).
-    expect(screen.getByRole("button", { name: "Delete style Default" })).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
+    // The menu says why the default cannot be deleted.
+    await openMenu();
+    const remove = screen.getByRole("menuitem", { name: /^Delete/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveTextContent("Make another style the default first.");
   });
 
   it("is read-only for non-admins", async () => {
@@ -163,7 +173,7 @@ describe("Styles tab", () => {
     await screen.findByRole("heading", { name: "Red" });
     expect(screen.queryByRole("button", { name: "New style" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save style" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Style actions" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Fill colour")).toBeDisabled();
   });
 
@@ -187,7 +197,7 @@ describe("Styles tab", () => {
       [`POST ${STYLES}`]: { status: 201, body: { style: copy } },
     });
     await screen.findByRole("heading", { name: "Red" });
-    await userEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await chooseAction("Duplicate");
     expect(await screen.findByLabelText("Style name")).toHaveValue("Red (copy)");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/styles/s-copy`));
@@ -208,7 +218,7 @@ describe("Styles tab", () => {
       },
     });
     await screen.findByRole("heading", { name: "Red" });
-    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await chooseAction("Rename");
     const input = await screen.findByLabelText("Style name");
     await userEvent.clear(input);
     await userEvent.type(input, "Default");
@@ -229,7 +239,7 @@ describe("Styles tab", () => {
       },
     });
     await screen.findByRole("heading", { name: "Red" });
-    await userEvent.click(screen.getByRole("button", { name: "Make default" }));
+    await chooseAction("Make default");
     await waitFor(() =>
       expect(calls.some((call) => call.path === `${STYLES}/s-visual/default`)).toBe(true),
     );
@@ -240,7 +250,7 @@ describe("Styles tab", () => {
       [`DELETE ${STYLES}/s-visual`]: { status: 204 },
     });
     await screen.findByRole("heading", { name: "Red" });
-    await userEvent.click(screen.getByRole("button", { name: "Delete style Red" }));
+    await chooseAction("Delete");
     await userEvent.click(await screen.findByRole("button", { name: "Delete style" }));
     await waitFor(() => expect(current()).toBe(`/layers/${layer.id}/styles`));
     expect(calls.some((call) => call.method === "DELETE")).toBe(true);
@@ -255,7 +265,7 @@ describe("Styles tab", () => {
       },
     });
     await screen.findByRole("heading", { name: "Red" });
-    await userEvent.click(screen.getByRole("button", { name: "Delete style Red" }));
+    await chooseAction("Delete");
     expect(
       await screen.findByText("2 maps use this style. They switch to the layer's default style."),
     ).toBeInTheDocument();
@@ -275,6 +285,13 @@ describe("Styles tab", () => {
       expect(mapProps.preview?.[0]?.paint).toMatchObject({ "fill-color": "#00ff00" }),
     );
     expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+    // A copy or a new style would leave the edits behind.
+    expect(screen.getByRole("button", { name: "New style" })).toBeDisabled();
+    await openMenu();
+    expect(screen.getByRole("menuitem", { name: /^Duplicate/ })).toHaveTextContent(
+      "Save or discard the changes to this style first.",
+    );
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(screen.getByRole("button", { name: "Save style" }));
     expect(await screen.findByText(/Saved\./)).toBeInTheDocument();
     const spec = calls.find((call) => call.method === "PATCH")?.body as { spec: StyleSpec };

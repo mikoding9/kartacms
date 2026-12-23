@@ -362,7 +362,7 @@ function HillshadeSection({
             format={(value) => `${Math.round(value * 100)} %`}
             onChange={(value) => set("hillshade-exaggeration", value)}
           />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @sm:grid-cols-2">
             <ColorField
               label="Shadow colour"
               value={color("hillshade-shadow-color")}

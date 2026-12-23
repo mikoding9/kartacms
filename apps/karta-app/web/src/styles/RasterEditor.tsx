@@ -6,13 +6,14 @@
  * A data raster (`dem`, D-104) gets the colour-relief and hillshade controls
  * instead, and the preview reads the value under the cursor.
  */
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, type ReactNode, useEffect, useMemo, useState } from "react";
 import { LuSlidersHorizontal } from "react-icons/lu";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer, Style, StyleLayer, StyleSpec } from "../api/types.ts";
-import { Alert, Button, Fieldset, SelectField, Slider, Spinner } from "../ui/index.tsx";
+import { Alert, Fieldset, SelectField, Slider } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { EditorFrame } from "./EditorFrame.tsx";
 import { ReliefControls } from "./ReliefControls.tsx";
 import type { ReliefContext } from "./relief.ts";
 import { JsonEditor, ModeSwitch } from "./StyleEditor.tsx";
@@ -125,10 +126,13 @@ export function RasterStyleEditor({
   onSaved,
   onDirtyChange,
   dem,
+  menu,
 }: {
   layer: Layer;
   style: Style;
   isAdmin: boolean;
+  /** The style's "⋯" menu, shown in the toolbar. */
+  menu?: ReactNode;
   onSaved: (style: Style) => void;
   onDirtyChange?: (dirty: boolean) => void;
   /** A data raster: its range and encoding. */
@@ -188,45 +192,50 @@ export function RasterStyleEditor({
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <div className="order-2 min-w-0 space-y-4 xl:order-1">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <>
+      <EditorFrame
+        modeSwitch={
           <ModeSwitch
             current={mode}
             onSelect={setMode}
             visualIcon={<LuSlidersHorizontal className="size-4" aria-hidden />}
           />
-          {isAdmin && (
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={() => {
+        }
+        status={dirty ? "Unsaved changes." : undefined}
+        save={
+          isAdmin
+            ? {
+                onDiscard: () => {
                   setText(prettyJson(saved.spec));
                   setSaveError(null);
-                }}
-                disabled={!dirty || saving}
-              >
-                Discard
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => void save()}
-                busy={saving}
-                disabled={!dirty || spec === null}
-              >
-                Save style
-              </Button>
-            </div>
-          )}
-        </div>
+                },
+                canDiscard: dirty,
+                onSave: () => void save(),
+                canSave: dirty && spec !== null,
+                saving,
+              }
+            : undefined
+        }
+        menu={menu}
+        map={
+          <LayerMap
+            slug={layer.slug}
+            styleId={saved.id}
+            previewLayers={preview}
+            valueEncoding={dem?.encoding ?? undefined}
+          />
+        }
+        mapNote={
+          <>
+            The preview shows unsaved changes; other clients see the saved style.
+            {dem?.encoding && " Point at the map to read a value."}
+          </>
+        }
+      >
         {saveError && (
           <Alert title={saveError.title}>
             <p className="font-mono text-xs whitespace-pre-wrap">{saveError.message}</p>
           </Alert>
-        )}
-        {dirty && (
-          <p role="status" className="text-xs text-amber-800">
-            Unsaved changes.
-          </p>
         )}
         {mode === "visual" ? (
           !spec ? (
@@ -270,31 +279,9 @@ export function RasterStyleEditor({
             }}
           />
         )}
-      </div>
-      <div className="order-1 xl:order-2">
-        <div className="h-80 overflow-hidden rounded-lg border border-neutral-200 bg-surface xl:sticky xl:top-0 xl:h-[32rem]">
-          <Suspense
-            fallback={
-              <div className="flex h-full items-center justify-center">
-                <Spinner label="Loading map" />
-              </div>
-            }
-          >
-            <LayerMap
-              slug={layer.slug}
-              styleId={saved.id}
-              previewLayers={preview}
-              valueEncoding={dem?.encoding ?? undefined}
-            />
-          </Suspense>
-        </div>
-        <p className="mt-2 text-xs text-neutral-500">
-          The preview shows unsaved changes; other clients see the saved style.
-          {dem?.encoding && " Point at the map to read a value."}
-        </p>
-      </div>
+      </EditorFrame>
       {leaveDialog}
-    </div>
+    </>
   );
 }
 
