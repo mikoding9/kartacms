@@ -5,6 +5,7 @@
 @import "tailwindcss" source(none);
 @import "../brand/theme.css";
 @source "./";
+@source "../legend";
 @source "../ui/controls.tsx";
 @source "../brand/Parnassum.tsx";
 

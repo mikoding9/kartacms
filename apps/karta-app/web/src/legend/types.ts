@@ -22,9 +22,12 @@ export type LegendSymbol =
   | { kind: "fill"; color: string | null; opacity: number; outline?: Stroke }
   /** Bottom to top: a casing, then the line. */
   | { kind: "line"; strokes: Stroke[] }
-  | { kind: "circle"; color: string; opacity: number; radius: number; outline?: Stroke }
-  /** An image of the style's sprites; `color` recolours it when it can be (D-149). */
-  | { kind: "icon"; image: string; color?: string; opacity: number }
+  | { kind: "circle"; color: string | null; opacity: number; radius: number; outline?: Stroke }
+  /**
+   * An image of the style's sprites; `color` recolours it when it can be (D-149).
+   * Null: a colour the legend cannot read, so only a picture is shown as it is.
+   */
+  | { kind: "icon"; image: string; color: string | null; opacity: number }
   /** Drawn by a rule the legend does not read. */
   | { kind: "unknown" };
 
@@ -55,4 +58,6 @@ export type LegendBlock =
 /** A layer's legend, or null when it has none. */
 export interface Legend {
   blocks: LegendBlock[];
+  /** Rows left out of a very long legend, after the last one. */
+  more?: number;
 }

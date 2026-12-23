@@ -9,7 +9,8 @@
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Input } from "@base-ui/react/input";
 import { Tabs } from "@base-ui/react/tabs";
-import { lazy, type ReactNode, Suspense, useEffect } from "react";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 import {
   LuArrowLeft,
   LuArrowRight,
@@ -19,6 +20,9 @@ import {
 } from "react-icons/lu";
 import useSWR from "swr";
 import { Link } from "wouter";
+import { LegendView } from "../legend/Legend.tsx";
+import type { Legend } from "../legend/types.ts";
+import { useMapImages } from "../map/useMapImages.ts";
 import {
   CatalogueError,
   type CatalogueLayer,
@@ -138,6 +142,15 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
   const { layer, links, maps } = page;
   const style = links.find((link) => link.rel === "style");
   const geometry = geometryLabel(layer.geometryType);
+  const [drawn, setDrawn] = useState<{ legend: Legend | null; map: MapLibreMap | null }>({
+    legend: null,
+    map: null,
+  });
+  const getImage = useMapImages(drawn.map);
+  const onLegend = useCallback(
+    (legend: Legend | null, map: MapLibreMap | null) => setDrawn({ legend, map }),
+    [],
+  );
 
   return (
     <div className="mx-auto max-w-7xl px-4 pt-6 pb-16 sm:px-6 lg:px-8">
@@ -182,6 +195,7 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
               extent={layer.extent}
               title={layer.title}
               className="h-80 sm:h-[28rem] lg:h-[34rem]"
+              onLegend={onLegend}
             />
           </Suspense>
         ) : (
@@ -193,6 +207,11 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
 
       <div className="mt-10 grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0 space-y-10">
+          {drawn.legend && (
+            <Card title="Legend">
+              <LegendView legend={drawn.legend} getImage={getImage} limit={12} />
+            </Card>
+          )}
           <Section title="About this layer">
             {layer.description ? (
               <p className="text-base whitespace-pre-line text-neutral-700">{layer.description}</p>

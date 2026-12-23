@@ -13,7 +13,9 @@ import {
 } from "maplibre-gl";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useRef, useState } from "react";
+import type { Legend } from "../legend/types.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
+import { layerLegend, readViewerMeta } from "../viewer/style.ts";
 
 setWorkerUrl(maplibreWorkerUrl);
 registerPmtilesProtocol();
@@ -40,12 +42,18 @@ export function PreviewMap({
   extent,
   title,
   className = "h-72 sm:h-96 lg:h-[28rem]",
+  onLegend,
 }: {
   styleUrl: string;
   extent: [number, number, number, number] | null;
   title: string;
   /** The height. */
   className?: string;
+  /**
+   * The layer's legend and the map with its icons, once the style is in; nulls
+   * when the map goes. Must be stable.
+   */
+  onLegend?: (legend: Legend | null, map: MapLibreMap | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -71,8 +79,18 @@ export function PreviewMap({
     }
     map.addControl(new NavigationControl({ showCompass: false }), "top-right");
     map.addControl(new AttributionControl({ compact: true }), "bottom-right");
-    return () => map.remove();
-  }, [styleUrl, extent]);
+    if (onLegend) {
+      map.on("style.load", () => {
+        const style = map.getStyle();
+        const [layer] = readViewerMeta(style).layers;
+        onLegend(layer ? layerLegend(style, layer) : null, map);
+      });
+    }
+    return () => {
+      onLegend?.(null, null);
+      map.remove();
+    };
+  }, [styleUrl, extent, onLegend]);
 
   return (
     <section

@@ -116,8 +116,8 @@ export function SearchBox({
   const listId = `${id}-results`;
 
   return (
-    <div className="mt-2">
-      <div className="flex items-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-2 focus-within:outline-2 focus-within:outline-primary-600">
+    <div className="mt-2 flex min-h-[calc(2rem+2px)] flex-col">
+      <div className="flex shrink-0 items-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-2 focus-within:outline-2 focus-within:outline-primary-600">
         <LuSearch className="size-4 shrink-0 text-neutral-500" aria-hidden />
         <input
           type="search"
@@ -140,7 +140,7 @@ export function SearchBox({
         />
       </div>
       {showList && (
-        <div className="mt-1 max-h-60 overflow-y-auto rounded-md border border-neutral-200 bg-surface">
+        <div className="mt-1 max-h-60 min-h-0 overflow-y-auto rounded-md border border-neutral-200 bg-surface">
           {status === "searching" && hits.length === 0 ? (
             <p role="status" className="px-3 py-2 text-sm text-neutral-600">
               Searching…
@@ -201,59 +201,139 @@ export function SearchBox({
 }
 
 const toolButton =
-  "flex size-[29px] items-center justify-center text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600 aria-pressed:bg-primary-100 aria-pressed:text-primary-800 disabled:opacity-50";
+  "flex size-[29px] items-center justify-center text-neutral-800 hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-primary-600 aria-pressed:bg-primary-100 aria-pressed:text-primary-800 aria-disabled:opacity-50";
 
 export function MapTools({
   mode,
   onMode,
   onPng,
   pngBusy,
+  hasLegend,
   top,
 }: {
   mode: MeasureMode | null;
   onMode: (mode: MeasureMode | null) => void;
-  onPng: () => void;
+  onPng: (withLegend: boolean) => void;
   pngBusy: boolean;
+  /** A visible layer has a legend: ask whether the picture gets it. */
+  hasLegend: boolean;
   /** Distance from the top, in pixels, below the other buttons. */
   top: number;
 }) {
+  const id = useId();
+  const [asking, setAsking] = useState(false);
+  const [withLegend, setWithLegend] = useState(true);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const open = asking && hasLegend;
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) setAsking(false);
+    };
+    // Wherever the focus is, and before the measurement's own Escape.
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setAsking(false);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open]);
+
+  const close = () => {
+    setAsking(false);
+    button.current?.focus();
+  };
+
   return (
-    <div
-      role="toolbar"
-      aria-label="Map tools"
-      style={{ top }}
-      className="absolute right-[10px] z-10 flex flex-col divide-y divide-neutral-200 overflow-hidden rounded bg-surface shadow-[0_0_0_2px_rgba(0,0,0,0.1)]"
-    >
-      <button
-        type="button"
-        aria-label="Measure distance"
-        title="Measure distance"
-        aria-pressed={mode === "distance"}
-        onClick={() => onMode(mode === "distance" ? null : "distance")}
-        className={toolButton}
+    <div ref={wrapper} style={{ top }} className="absolute right-[10px] z-10">
+      <div
+        role="toolbar"
+        aria-label="Map tools"
+        className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded bg-surface shadow-[0_0_0_2px_rgba(0,0,0,0.1)]"
       >
-        <LuRuler className="size-4" aria-hidden />
-      </button>
-      <button
-        type="button"
-        aria-label="Measure area"
-        title="Measure area"
-        aria-pressed={mode === "area"}
-        onClick={() => onMode(mode === "area" ? null : "area")}
-        className={toolButton}
-      >
-        <LuSquareDashed className="size-4" aria-hidden />
-      </button>
-      <button
-        type="button"
-        aria-label="Download PNG"
-        title="Download PNG"
-        disabled={pngBusy}
-        onClick={onPng}
-        className={toolButton}
-      >
-        <LuImageDown className="size-4" aria-hidden />
-      </button>
+        <button
+          type="button"
+          aria-label="Measure distance"
+          title="Measure distance"
+          aria-pressed={mode === "distance"}
+          onClick={() => onMode(mode === "distance" ? null : "distance")}
+          className={toolButton}
+        >
+          <LuRuler className="size-4" aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label="Measure area"
+          title="Measure area"
+          aria-pressed={mode === "area"}
+          onClick={() => onMode(mode === "area" ? null : "area")}
+          className={toolButton}
+        >
+          <LuSquareDashed className="size-4" aria-hidden />
+        </button>
+        <button
+          ref={button}
+          type="button"
+          aria-label="Download PNG"
+          title="Download PNG"
+          // Not `disabled`, which would drop the focus that returns here.
+          aria-disabled={pngBusy}
+          {...(hasLegend
+            ? { "aria-haspopup": "dialog", "aria-expanded": open, "aria-controls": id }
+            : {})}
+          onClick={() => {
+            if (pngBusy) return;
+            if (hasLegend) setAsking(!open);
+            else onPng(false);
+          }}
+          className={toolButton}
+        >
+          <LuImageDown className="size-4" aria-hidden />
+        </button>
+      </div>
+      {open && (
+        <form
+          id={id}
+          role="dialog"
+          aria-label="Download PNG"
+          onSubmit={(event) => {
+            event.preventDefault();
+            close();
+            onPng(withLegend);
+          }}
+          onBlur={(event) => {
+            const next = event.relatedTarget;
+            if (next && !wrapper.current?.contains(next)) setAsking(false);
+          }}
+          className="absolute right-[37px] bottom-0 w-48 rounded-lg bg-surface p-3 text-sm text-neutral-900 shadow-md"
+        >
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              // biome-ignore lint/a11y/noAutofocus: the choice was just opened from its button.
+              autoFocus
+              className="size-4 shrink-0 accent-primary-600"
+              checked={withLegend}
+              onChange={(event) => setWithLegend(event.target.checked)}
+            />
+            Include the legend
+          </label>
+          <button
+            type="submit"
+            className="mt-2.5 w-full rounded-md bg-primary-600 px-3 py-1.5 font-medium text-on-primary hover:bg-primary-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600"
+          >
+            Download
+          </button>
+        </form>
+      )}
     </div>
   );
 }

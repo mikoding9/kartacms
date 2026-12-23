@@ -1,16 +1,29 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAt, stubFetch } from "../test/utils.tsx";
 import type { CatalogueLayerPage } from "./api.ts";
 
-const fake = vi.hoisted(() => ({ maps: [] as Array<{ options: Record<string, unknown> }> }));
+const fake = vi.hoisted(() => ({
+  maps: [] as Array<{ options: Record<string, unknown>; fire: (type: string) => void }>,
+  style: { layers: [], metadata: {} } as Record<string, unknown>,
+}));
 
 vi.mock("maplibre-gl", () => {
   class FakeMap {
     options: Record<string, unknown>;
     addControl = vi.fn();
     remove = vi.fn();
+    handlers = new Map<string, () => void>();
+    getImage = vi.fn();
+    off = vi.fn();
+    getStyle = () => fake.style;
+    on(type: string, handler: () => void) {
+      this.handlers.set(type, handler);
+    }
+    fire(type: string) {
+      this.handlers.get(type)?.();
+    }
     constructor(options: Record<string, unknown>) {
       this.options = options;
       fake.maps.push(this);
@@ -138,6 +151,63 @@ describe("/explore/layers/:slug", () => {
       [13.1, 52.3],
       [13.7, 52.7],
     ]);
+  });
+
+  it("shows the legend of the drawn style (D-160)", async () => {
+    stubFetch({ "GET /pub/catalogue/layers/parks": { body: page() } });
+    fake.style = {
+      layers: [
+        {
+          id: "karta:parks:fill",
+          type: "fill",
+          paint: { "fill-color": ["match", ["get", "kind"], "a", "#00ff00", "#999999"] },
+        },
+      ],
+      metadata: {
+        "karta:layers": [
+          {
+            slug: "parks",
+            styleLayerIds: ["karta:parks:fill"],
+            fields: [{ name: "kind", kind: "text", label: "Kind of park" }],
+            legend: { labels: { "value:a": "Playground" } },
+          },
+        ],
+      },
+    };
+    renderAt("/explore/layers/parks", <ExploreRoutes />);
+    await waitFor(() => expect(fake.maps).toHaveLength(1));
+    expect(screen.queryByRole("heading", { name: "Legend" })).not.toBeInTheDocument();
+    act(() => fake.maps[0]?.fire("style.load"));
+    expect(screen.getByRole("heading", { name: "Legend" })).toBeInTheDocument();
+    expect(screen.getByText("Kind of park")).toBeInTheDocument();
+    expect(screen.getByText("Playground")).toBeInTheDocument();
+    expect(screen.getByText("Other")).toBeInTheDocument();
+  });
+
+  it("does not keep the legend of the layer before (D-160)", async () => {
+    fake.style = {
+      layers: [{ id: "karta:parks:fill", type: "fill", paint: { "fill-color": "#00ff00" } }],
+      metadata: { "karta:layers": [{ slug: "parks", styleLayerIds: ["karta:parks:fill"] }] },
+    };
+    const onLegend = vi.fn();
+    const { PreviewMap } = await import("./PreviewMap.tsx");
+    const at = (slug: string) => (
+      <PreviewMap
+        styleUrl={`/pub/layers/${slug}/style.json`}
+        extent={null}
+        title=""
+        onLegend={onLegend}
+      />
+    );
+    const { rerender, unmount } = render(at("parks"));
+    fake.maps[0]?.fire("style.load");
+    expect(onLegend).toHaveBeenLastCalledWith(
+      expect.objectContaining({ blocks: [expect.anything()] }),
+      fake.maps[0],
+    );
+    rerender(at("lakes"));
+    expect(onLegend).toHaveBeenLastCalledWith(null, null);
+    unmount();
   });
 
   it("offers the links, the QGIS steps and MapLibre code under Use this layer", async () => {

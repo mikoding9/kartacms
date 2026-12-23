@@ -117,6 +117,8 @@ function formatNumber(
   { decimals, thousands }: NonNullable<LayerField["format"]>,
   locale: string | undefined,
 ): { text: string; full?: string } {
+  // Far longer than any number shown, and slow to take apart.
+  if (stored.length > 400) return { text: stored };
   const digits = digitsOf(stored);
   if ((decimals === undefined && !thousands) || !digits) return { text: stored };
   const number = Number(stored);

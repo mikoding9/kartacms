@@ -4,8 +4,11 @@
  * Pure helpers, apart from the fetch, so they are tested without MapLibre.
  */
 import type { StyleSpecification } from "maplibre-gl";
+import type { StyleLayer } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import type { FieldView } from "../fields/format.ts";
+import { deriveLegend, readLegendSettings } from "../legend/derive.ts";
+import type { Legend, LegendSettings } from "../legend/types.ts";
 
 /** kartaCMS's sources and style layers are namespaced `karta:` (D-068). */
 export const KARTA_PREFIX = "karta:";
@@ -22,6 +25,8 @@ export interface ViewerLayer {
   fields: FieldView[];
   /** The attribute whose value heads the popup. */
   popupTitle: string | null;
+  /** The drawn style's own legend settings (D-161). */
+  legend: LegendSettings | null;
 }
 
 export interface ViewerMeta {
@@ -44,7 +49,7 @@ const isField = (value: unknown): value is FieldView =>
 
 function readLayer(value: unknown): ViewerLayer | null {
   if (!isObject(value)) return null;
-  const { layerId, slug, title, styleLayerIds, visible, fields, popupTitle } = value;
+  const { layerId, slug, title, styleLayerIds, visible, fields, popupTitle, legend } = value;
   if (typeof slug !== "string" || !Array.isArray(styleLayerIds)) return null;
   return {
     layerId: typeof layerId === "string" ? layerId : slug,
@@ -54,6 +59,7 @@ function readLayer(value: unknown): ViewerLayer | null {
     visible: visible !== false,
     fields: Array.isArray(fields) ? fields.filter(isField) : [],
     popupTitle: typeof popupTitle === "string" ? popupTitle : null,
+    legend: readLegendSettings(legend),
   };
 }
 
@@ -174,6 +180,25 @@ export function fitTarget(
   }
   const bounds = kartaBounds(style);
   return bounds ? { kind: "bounds", bounds } : null;
+}
+
+/** A layer's legend, from the style layers that draw it (D-160). They carry the layer's opacity already. */
+export function layerLegend(
+  style: Pick<StyleSpecification, "layers" | "sources">,
+  layer: ViewerLayer,
+): Legend | null {
+  const ids = new Set(layer.styleLayerIds);
+  const source = style.sources?.[`${KARTA_PREFIX}${layer.slug}`] as { blueFactor?: unknown };
+  const step = source?.blueFactor;
+  return deriveLegend({
+    layers: style.layers.filter((item) => ids.has(item.id)) as unknown as StyleLayer[],
+    idPrefix: `${KARTA_PREFIX}${layer.slug}:`,
+    settings: layer.legend,
+    fields: layer.fields,
+    switchedOff: !layer.visible,
+    // A data raster's values differ by at least one step of the blue channel (D-104).
+    valueStep: typeof step === "number" ? step : undefined,
+  });
 }
 
 /** The layout changes that show or hide one map layer. */
