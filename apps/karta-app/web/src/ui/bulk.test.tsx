@@ -49,6 +49,21 @@ describe("runBulk (D-145)", () => {
     await findToast("The upload is still processing.");
   });
 
+  it("lets the caller word the failures, with the items they belong to", async () => {
+    renderAt("/", <div />);
+    await runBulk(
+      ["a", "b", "c"],
+      async (name) => {
+        if (name !== "b") throw new ApiError(409, "busy", "Busy.");
+      },
+      WORDS,
+      undefined,
+      (failures) => `Kept: ${failures.map(({ item }) => item).join(", ")}`,
+    );
+    await findToast("Deleted 1 of 3 uploads; 2 failed");
+    await findToast("Kept: a, c");
+  });
+
   it("says nothing worked when every call fails", async () => {
     renderAt("/", <div />);
     await runBulk(

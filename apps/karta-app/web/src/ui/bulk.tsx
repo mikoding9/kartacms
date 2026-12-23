@@ -20,6 +20,11 @@ export interface BulkWords {
   noun: readonly [string, string];
 }
 
+export interface BulkFailure<T> {
+  item: T;
+  error: unknown;
+}
+
 export interface BulkResult {
   done: number;
   failed: number;
@@ -35,15 +40,17 @@ const messageOf = (error: unknown) =>
  * Runs `fn` for each item, `BULK_CONCURRENCY` at a time, then shows one toast:
  * "Deleted 5 uploads", "Deleted 3 of 5 uploads; 2 failed." with the first
  * error, or an error when none worked. `after` runs at the end, e.g. to revalidate.
+ * `explain` words the failures itself, e.g. with links, instead of the first error.
  */
 export async function runBulk<T>(
   items: readonly T[],
   fn: (item: T) => Promise<unknown>,
   words: BulkWords,
   after?: (() => unknown) | undefined,
+  explain?: ((failures: BulkFailure<T>[]) => ReactNode) | undefined,
 ): Promise<BulkResult> {
   let done = 0;
-  const errors: unknown[] = [];
+  const failures: BulkFailure<T>[] = [];
   let next = 0;
   const worker = async () => {
     while (next < items.length) {
@@ -52,22 +59,23 @@ export async function runBulk<T>(
         await fn(item);
         done++;
       } catch (error) {
-        errors.push(error);
+        failures.push({ item, error });
       }
     }
   };
   await Promise.all(
     Array.from({ length: Math.min(BULK_CONCURRENCY, items.length) }, () => worker()),
   );
-  const failed = errors.length;
+  const failed = failures.length;
+  const reason = () => (explain ? explain(failures) : messageOf(failures[0]?.error));
   const total = items.length;
   if (failed === 0) {
     toast.success(`${words.past} ${plural(done, words.noun)}.`);
   } else if (done === 0) {
-    toast.error(messageOf(errors[0]), `Could not ${words.verb} ${plural(total, words.noun)}`);
+    toast.error(reason(), `Could not ${words.verb} ${plural(total, words.noun)}`);
   } else {
     toast.warning(
-      messageOf(errors[0]),
+      reason(),
       `${words.past} ${done} of ${plural(total, words.noun)}; ${failed} failed`,
     );
   }

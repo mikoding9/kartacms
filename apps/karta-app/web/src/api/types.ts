@@ -548,6 +548,9 @@ export interface Job {
     deleted_orphans?: number;
     dropped_tables?: number;
     deleted_thumbnails?: number;
+    /** A cleanup: icon, sprite and font files nothing used, and those it failed on (D-157). */
+    deleted_asset_files?: number;
+    asset_errors?: number;
     bytes?: number;
     /** A CSV ingest: the rows left out because they had no coordinates (D-119). */
     skipped_features?: number;
