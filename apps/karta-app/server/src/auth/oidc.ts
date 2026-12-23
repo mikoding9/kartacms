@@ -236,6 +236,29 @@ export function oidcHooks(
   onChange: (userId: string, change: SignOnChange) => Promise<void> = async () => {},
 ) {
   return {
+    /**
+     * Refuses to link the provider's account to someone who already has one
+     * with another subject (D-167): the provider gave a reused address to
+     * someone else. Better-auth asks before it links by email, once it knows
+     * that no account has the subject. Sign-ins by a linked account pass.
+     */
+    async refuseLink(userId: string | undefined, action: string) {
+      if (action !== "link-account") return undefined;
+      const [other] = await db
+        .select({ id: schema.accounts.id })
+        .from(schema.accounts)
+        .where(
+          and(
+            eq(schema.accounts.providerId, OIDC_PROVIDER),
+            eq(schema.accounts.userId, userId ?? ""),
+          ),
+        )
+        .limit(1);
+      if (!other) return undefined;
+      log("single sign-on: the email belongs to someone linked to another account; refused.");
+      return { error: "account_not_linked" };
+    },
+
     /** A just-in-time user: the mapped role, or the default one. Teams follow with the session. */
     async beforeUserCreate(user: { email: string } & Record<string, unknown>) {
       const role = roleFor(settings, claims.current(), user.email, log);

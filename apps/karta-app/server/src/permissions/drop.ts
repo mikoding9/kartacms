@@ -28,8 +28,11 @@ export interface RowRuleDrop {
  * - `public`: a public layer is read whole by everyone (D-083), so every
  *   rule-bearing permission is deleted and `wholeLayerRead` is ignored.
  *
- * A team that loses its read permission loses its export and write permissions
- * too (D-099, D-125); one that keeps whole-layer read keeps them.
+ * Only an admin removes a row rule (D-169): for anyone else call
+ * `refuseRuleRemoval` first.
+ *
+ * A team that loses its read permission loses its export, write and manage
+ * permissions too (D-099, D-125, D-169); one that keeps whole-layer read keeps them.
  *
  * Without `dropRowRules: true` it refuses with 409 row_rules_present and the
  * teams concerned. Returns whether anything changed.
@@ -84,14 +87,14 @@ export async function dropRowRules(
   }
   if (removed.length > 0) {
     await tx.delete(schema.permissions).where(inArray(schema.permissions.id, removed));
-    // Export and write need read (D-099, D-125): a team that loses read loses both.
+    // The others need read (D-099, D-125, D-169): a team that loses read loses them.
     const teams = ruled.filter((r) => !keep.has(r.teamId)).map((r) => r.teamId);
     await tx
       .delete(schema.permissions)
       .where(
         and(
           eq(schema.permissions.layerId, layerId),
-          inArray(schema.permissions.action, ["export", "write"]),
+          inArray(schema.permissions.action, ["export", "write", "manage"]),
           inArray(schema.permissions.teamId, teams),
         ),
       );

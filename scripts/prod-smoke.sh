@@ -934,14 +934,17 @@ edit_check() {
 }
 
 # --- Replace a layer's data (M16) ------------------------------------------------------
-# put_upload FILE NAME COMPLETE_JSON [TYPE]: one single-PUT upload (content type TYPE,
-# GeoJSON by default), completed with COMPLETE_JSON;
+# put_upload FILE NAME COMPLETE_JSON [TYPE [JAR TEAM_ID]]: one single-PUT upload (content
+# type TYPE, GeoJSON by default), completed with COMPLETE_JSON, by the user of the cookie
+# file JAR into the team (D-169; the admin and no team by default);
 # prints the job id, or nothing (the reason on stderr).
 put_upload() {
   local file="$1" name="$2" complete="$3" type="${4:-application/geo+json}" size code upload_id url
+  local by="${5:-$jar}" into=""
+  [[ -n "${6:-}" ]] && into=",\"teamId\":\"$6\""
   size="$(wc -c <"$file" | tr -d ' ')"
-  code="$(req POST "$app/api/uploads" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' \
-    -d "{\"filename\":\"$name\",\"size\":$size,\"contentType\":\"$type\"}")"
+  code="$(req POST "$app/api/uploads" -b "$by" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"filename\":\"$name\",\"size\":$size,\"contentType\":\"$type\"$into}")"
   upload_id="$(json 'd["upload"]["id"]' || true)"
   url="$(json 'd["url"]' || true)"
   if [[ "$code" != 201 || -z "$url" ]]; then
@@ -953,7 +956,7 @@ put_upload() {
     echo "PUT to storage: HTTP $code" >&2
     return 0
   fi
-  code="$(req POST "$app/api/uploads/$upload_id/complete" -b "$jar" -H "Origin: $app" \
+  code="$(req POST "$app/api/uploads/$upload_id/complete" -b "$by" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d "$complete")"
   if [[ "$code" != 200 ]]; then
     echo "complete: $(why "$code")" >&2
@@ -2047,6 +2050,102 @@ features_check() {
   fi
 }
 
+# publisher_check JAR USER_ID TEAM_ID OTHER_LAYER SUFFIX: the user becomes a publisher
+# (M28b): they upload into their team, manage and publish what comes of it (D-169, D-170),
+# and are refused on OTHER_LAYER, which the team only reads.
+publisher_check() {
+  local pjar="$1" user="$2" team="$3" other="$4" suffix="$5"
+  local code team_code file="$tmp/smoke-publisher.geojson" job status own slug pmap r
+  code="$(req PATCH "$app/api/users/$user" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"role":"publisher"}')"
+  team_code="$(req PATCH "$app/api/teams/$team" -b "$jar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"canMakePublic":true}')"
+  if [[ "$code" == 200 && "$team_code" == 200 ]]; then
+    ok "publishers: the user is a publisher, in a team that may make things public"
+  else
+    fail "publishers: set up (role HTTP $code, team HTTP $team_code)"
+    return
+  fi
+
+  code="$(req POST "$app/api/uploads" -b "$pjar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d '{"filename":"smoke.geojson","size":10,"contentType":"application/geo+json"}')"
+  if [[ "$code" == 422 && "$(json 'd["error"]' || true)" == team_required ]]; then
+    ok "publishers: an upload without a team is refused (422)"
+  else
+    fail "publishers: an upload without a team ($(why "$code"), expected 422 team_required)"
+  fi
+
+  printf '%s' '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"n":1},"geometry":{"type":"Point","coordinates":[106.8,-6.2]}}]}' >"$file"
+  job="$(put_upload "$file" "smoke_publisher_$suffix.geojson" '{}' application/geo+json "$pjar" "$team")"
+  status="$(wait_job "${job:-none}")"
+  own="$(json 'd["job"]["result"]["layer_ids"][0]' || true)"
+  if [[ "$status" != succeeded || -z "$own" ]]; then
+    fail "publishers: upload into the team (job ${job:-missing} $status)"
+    return
+  fi
+  upload_layers+=("$own")
+  code="$(req GET "$app/api/layers/$own" -b "$pjar")"
+  slug="$(json 'd["layer"]["slug"]' || true)"
+  if [[ "$code" == 200 && "$(json 'd["layer"]["canManage"] is True and d["layer"]["canMakePublic"] is True and [t["id"] for t in d["layer"]["managedBy"]] == [a[0]]' "$team" || true)" == true ]]; then
+    ok "publishers: their upload made a layer that their team manages"
+  else
+    fail "publishers: the uploaded layer ($(why "$code"))"
+  fi
+
+  code="$(req PATCH "$app/api/layers/$own" -b "$pjar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d "{\"title\":\"Smoke publisher $suffix\",\"visibility\":\"public\"}")"
+  # The catalog follows NOTIFY: near instant, allow a few seconds.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    r="$(req GET "$app/ogc/collections/$slug/tiles/WebMercatorQuad/0/0/0")"
+    [[ "$r" == 200 ]] && break
+    sleep 1
+  done
+  if [[ "$code" == 200 && "$r" == 200 ]]; then
+    ok "publishers: they rename the layer and make it public (anonymous tile 200)"
+  else
+    fail "publishers: change the layer (HTTP $code), anonymous tile HTTP $r"
+  fi
+
+  code="$(req POST "$app/api/maps" -b "$pjar" -H "Origin: $app" -H 'Content-Type: application/json' \
+    -d "{\"title\":\"Smoke publisher map $suffix\",\"layerIds\":[\"$own\"]}")"
+  pmap="$(json 'd["map"]["id"]' || true)"
+  code="$(req POST "$app/api/maps/${pmap:-none}/visibility" -b "$pjar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"visibility":"public"}')"
+  if [[ "$code" == 200 && "$(json 'd["map"]["visibility"] == "public" and d["map"]["canEdit"] is True' || true)" == true ]]; then
+    ok "publishers: they make their own map public, and still edit it"
+  else
+    fail "publishers: make the map public ($(why "$code"))"
+  fi
+  if [[ -n "$pmap" ]]; then
+    code="$(req DELETE "$app/api/maps/$pmap" -b "$pjar" -H "Origin: $app")"
+    [[ "$code" == 204 ]] || fail "publishers: delete the map ($(why "$code"))"
+  fi
+
+  code="$(req PATCH "$app/api/layers/$other" -b "$pjar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"title":"Not theirs"}')"
+  if [[ "$code" == 403 && "$(json 'd["error"]' || true)" == manage_required ]]; then
+    ok "publishers: a layer their team only reads can't be changed (403)"
+  else
+    fail "publishers: change a layer the team only reads ($(why "$code"), expected 403 manage_required)"
+  fi
+  code="$(req PUT "$app/api/layers/$own/permissions/$team" -b "$pjar" -H "Origin: $app" \
+    -H 'Content-Type: application/json' -d '{"rowFilter":null}')"
+  r="$(req GET "$app/api/users" -b "$pjar")"
+  if [[ "$code" == 403 && "$r" == 403 ]]; then
+    ok "publishers: permissions and people stay with admins (403)"
+  else
+    fail "publishers: permissions HTTP $code, people HTTP $r, expected 403 and 403"
+  fi
+
+  code="$(req DELETE "$app/api/layers/$own" -b "$pjar" -H "Origin: $app")"
+  if [[ "$code" == 204 ]]; then
+    upload_layers=("${upload_layers[@]/$own/}")
+    ok "publishers: they delete the layer they uploaded"
+  else
+    fail "publishers: delete the layer ($(why "$code"))"
+  fi
+}
+
 # roles_check LAYER_ID SLUG: users, teams, permissions and row rules (M8, M28a). The
 # uploaded features carry n = 0..199; the row rule n < 10 keeps 10 of them.
 # --- Exports (M11) ----------------------------------------------------------------------
@@ -2231,10 +2330,10 @@ roles_check() {
     fail "users: /api/me as the user ($(why "$code"))"
   fi
   code="$(req POST "$app/api/layers/$layer/refresh" -b "$ujar" -H "Origin: $app")"
-  if [[ "$code" == 403 ]]; then
-    ok "users: a non-admin cannot refresh a layer (403)"
+  if [[ "$code" == 404 ]]; then
+    ok "users: a viewer cannot refresh a layer, nor learn that it exists (404)"
   else
-    fail "users: a non-admin refresh answered HTTP $code, expected 403"
+    fail "users: a viewer's refresh answered HTTP $code, expected 404"
   fi
 
   code="$(req POST "$app/api/tile-tokens" -b "$jar" -H "Origin: $app" -H 'Content-Type: application/json' -d '{}')"
@@ -2443,6 +2542,9 @@ roles_check() {
   code="$(req PATCH "$app/api/layers/$layer" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"mode":"live"}')"
   [[ "$code" == 200 ]] || fail "fail closed: switch back to live ($(why "$code"))"
+
+  # The team reads the whole layer now, and doesn't manage it.
+  publisher_check "$ujar" "$user_id" "$team_id" "$layer" "$suffix"
 
   code="$(req PATCH "$app/api/users/$user_id" -b "$jar" -H "Origin: $app" \
     -H 'Content-Type: application/json' -d '{"status":"disabled"}')"

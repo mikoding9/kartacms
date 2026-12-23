@@ -247,7 +247,7 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
 
   it("bumps the revision on refresh, and never puts it in the cache", async () => {
     const layer = (await registry.list()).find((l) => l.slug === "parks");
-    const { layer: refreshed } = await registry.refresh(layer?.id ?? "");
+    const { layer: refreshed } = await registry.refresh(layer?.id ?? "", null);
     expect(refreshed.revision).toBe(2);
   });
 
@@ -255,11 +255,15 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     const layer = (await registry.list()).find((l) => l.slug === "parks");
     const id = layer?.id ?? "";
     const before = layer?.revision ?? 0;
-    const updated = await registry.update(id, {
-      title: "City parks",
-      description: "Parks maintained by the city",
-      visibility: "public",
-    });
+    const updated = await registry.update(
+      id,
+      {
+        title: "City parks",
+        description: "Parks maintained by the city",
+        visibility: "public",
+      },
+      null,
+    );
     expect(updated).toMatchObject({ title: "City parks", visibility: "public", revision: before });
     const cached = await eventually(
       () => cache.layerById(id),
@@ -267,27 +271,31 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     );
     expect(cached?.title).toBe("City parks");
 
-    const zoomed = await registry.update(id, { minZoom: 2, maxZoom: 16 });
+    const zoomed = await registry.update(id, { minZoom: 2, maxZoom: 16 }, null);
     expect(zoomed).toMatchObject({ minZoom: 2, maxZoom: 16, revision: before + 1 });
-    expect(await failure(registry.update(id, { minZoom: 17 }))).toEqual({
+    expect(await failure(registry.update(id, { minZoom: 17 }, null))).toEqual({
       status: 400,
       code: "invalid_zoom_range",
     });
-    expect(await failure(registry.update(id, { maxZoom: 25 }))).toEqual({
+    expect(await failure(registry.update(id, { maxZoom: 25 }, null))).toEqual({
       status: 400,
       code: "invalid_zoom_range",
     });
-    expect(await failure(registry.update(id, { title: "  " }))).toEqual({
+    expect(await failure(registry.update(id, { title: "  " }, null))).toEqual({
       status: 400,
       code: "invalid_title",
     });
     // Back to what later tests expect.
-    await registry.update(id, { title: "Parks", visibility: "private", minZoom: 0, maxZoom: 22 });
+    await registry.update(
+      id,
+      { title: "Parks", visibility: "private", minZoom: 0, maxZoom: 22 },
+      null,
+    );
   });
 
   it("removes a layer and its styles, and the cache drops it", async () => {
     const layer = (await registry.list()).find((l) => l.slug === "bus-stops");
-    await registry.remove(layer?.id ?? "");
+    await registry.remove(layer?.id ?? "", null);
     expect(
       await eventually(
         () => cache.layerBySlug("bus-stops"),
@@ -446,7 +454,7 @@ describe.skipIf(!adminUrl)("schema registry and catalog cache (integration)", ()
     const cached = await eventually(() => cache.layerById(id), Boolean);
     expect(cached?.fields).toEqual([]);
     const fields = [{ name: "name", label: "Sign" }];
-    await registry.update(id, { fields, popupTitle: "name" });
+    await registry.update(id, { fields, popupTitle: "name" }, null);
     const after = await eventually(
       () => cache.layerById(id),
       (l) => l?.popupTitle === "name",

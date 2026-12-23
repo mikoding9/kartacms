@@ -10,8 +10,14 @@ import { MAX_TEAM_DESCRIPTION, MAX_TEAM_NAME, type TeamService } from "../teams/
 const name = z.string().trim().min(1).max(MAX_TEAM_NAME);
 const description = z.string().trim().max(MAX_TEAM_DESCRIPTION).nullable().optional();
 
-const CreateBody = z.strictObject({ name, description });
-const PatchBody = z.strictObject({ name: name.optional(), description });
+// D-170: off unless an admin turns it on.
+const canMakePublic = z.boolean().optional().meta({
+  description:
+    "The team's publishers may make public the layers the team manages, and their own maps of such layers (D-170). Off by default.",
+});
+
+const CreateBody = z.strictObject({ name, description, canMakePublic });
+const PatchBody = z.strictObject({ name: name.optional(), description, canMakePublic });
 
 async function parse<T>(schema: z.ZodType<T>, c: { req: { json(): Promise<unknown> } }) {
   const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
@@ -92,6 +98,9 @@ const teamFields = {
   memberCount: z.number().int().meta({ description: "People in the team, disabled ones too." }),
   layerCount: z.number().int().meta({ description: "Layers the team may read." }),
   mapCount: z.number().int().meta({ description: "Maps shared with the team." }),
+  canMakePublic: z.boolean().meta({
+    description: "Its publishers may make public the layers it manages (D-170).",
+  }),
   createdAt: Timestamp,
 };
 
@@ -156,6 +165,9 @@ const TeamPermissionSchema = z.strictObject({
   }),
   write: z.boolean().meta({
     description: "The team may also edit the layer's features, within the same row rule.",
+  }),
+  manage: z.boolean().meta({
+    description: "The team's publishers manage the layer (D-169).",
   }),
   rowFilterText: z.string().nullable().meta({ description: "The row rule in plain words." }),
   ruleFits: z.boolean().meta({
@@ -228,7 +240,8 @@ export const teamDocs: RouteDoc[] = [
     operationId: "updateTeam",
     tag: "Teams",
     summary: "Change a team",
-    description: "Changes the name or the description. A `null` or empty description clears it.",
+    description:
+      "Changes the name, the description, or whether its publishers may make the layers it manages public (D-170). A `null` or empty description clears it.",
     auth: "admin",
     params: TEAM_ID,
     body: PatchBody,

@@ -16,6 +16,10 @@ export interface RasterBuildJob {
    * The raster layer to rebuild: from its own upload (reprocess), or from a new upload that replaces its file (re-ingest, D-116). Absent for a new upload.
    */
   layer_id?: string;
+  /**
+   * A new upload: the team that gets read, export and manage on each layer the job creates (D-169). If the team is gone by then, the layers are for admins only and the result has team_gone. Absent: admins only. Never with layer_id.
+   */
+  team_id?: string;
   settings?: RasterSettings;
 }
 /**

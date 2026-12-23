@@ -17,6 +17,10 @@ class VectorIngestJob(BaseModel):
         None,
         description="Re-ingest: the upload layer whose data this upload replaces (D-116). Absent for a new upload.",
     )
+    team_id: UUID | None = Field(
+        None,
+        description="A new upload: the team that gets read, export and manage on each layer the job creates, and write (D-169). If the team is gone by then, the layers are for admins only and the result has team_gone. Absent: admins only. Never with layer_id.",
+    )
     source_table: str | None = Field(
         None,
         description="Re-ingest: the table of the file to load, by its name in the file, when the file holds several (D-117). Absent: the file's only table.",
@@ -32,4 +36,8 @@ class VectorIngestJob(BaseModel):
     allow_dropped_columns: bool | None = Field(
         None,
         description="Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.",
+    )
+    keep_row_rules: bool | None = Field(
+        None,
+        description="Re-ingest: the person who asked isn't an admin, so a replace that would remove a row rule is refused, whatever allow_dropped_columns says (D-169).",
     )

@@ -158,6 +158,8 @@ export interface CachedPermission {
   rowFilter: RowRule | null | "invalid";
   export: boolean;
   write: boolean;
+  /** Its publishers manage the layer (D-169): only ever beside a whole-layer read. */
+  manage: boolean;
 }
 
 export interface CatalogSnapshot {
@@ -177,7 +179,7 @@ export interface CatalogSnapshot {
   mapsBySlug: ReadonlyMap<string, CachedMap>;
   /** Keys that are not revoked, by the hex SHA-256 of the whole key (D-072). */
   apiKeysByHash: ReadonlyMap<string, CachedApiKey>;
-  /** Each team's read permissions, with export and write: team id → layer id → permission (D-083, D-099, D-125). */
+  /** Each team's read permissions, with export, write and manage: team id → layer id → permission (D-083, D-099, D-125, D-169). */
   permissionsByTeam: ReadonlyMap<string, ReadonlyMap<string, CachedPermission>>;
   /**
    * The encrypted secret of each proxied remote layer that has one, by layer
@@ -205,19 +207,20 @@ export function permissionsByTeam(
     layerId: string;
     rowFilter: unknown;
     /** Read when absent. */
-    action?: "read" | "export" | "write";
+    action?: "read" | "export" | "write" | "manage";
   }[],
   layersById: ReadonlyMap<string, Pick<CachedLayer, "attributes">>,
   log: (message: string) => void = (m) => console.warn(`[karta-app] ${m}`),
 ): Map<string, Map<string, CachedPermission>> {
   const byTeam = new Map<string, Map<string, CachedPermission>>();
-  // Export and write rows only mark the read row of the same team and layer (D-099, D-125).
-  const marked = (action: "export" | "write") =>
+  // The other rows only mark the read row of the same team and layer (D-099, D-125, D-169).
+  const marked = (action: "export" | "write" | "manage") =>
     new Set(rows.filter((p) => p.action === action).map((p) => `${p.teamId}/${p.layerId}`));
   const exports = marked("export");
   const writes = marked("write");
+  const manages = marked("manage");
   for (const p of rows) {
-    if (p.action === "export" || p.action === "write") continue;
+    if (p.action !== undefined && p.action !== "read") continue;
     const layer = layersById.get(p.layerId);
     if (!layer) continue; // Not served by the tile path.
     let rowFilter: CachedPermission["rowFilter"] = null;
@@ -247,6 +250,7 @@ export function permissionsByTeam(
       rowFilter,
       export: exports.has(`${p.teamId}/${p.layerId}`),
       write: writes.has(`${p.teamId}/${p.layerId}`),
+      manage: manages.has(`${p.teamId}/${p.layerId}`),
     });
     byTeam.set(p.teamId, forTeam);
   }

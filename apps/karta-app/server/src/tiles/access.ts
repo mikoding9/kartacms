@@ -40,8 +40,8 @@ function withinLimit(caller: TileCaller, layerId: string): boolean {
   return layers === undefined || layers.includes(layerId);
 }
 
-/** What a person may do with a layer through their teams (D-083, D-099, D-125). */
-export type AccessAction = "read" | "export" | "write";
+/** What a person may do with a layer through their teams (D-083, D-099, D-125, D-169). */
+export type AccessAction = "read" | "export" | "write" | "manage";
 
 /**
  * A team's permission as access. A row rule holds in live mode only (D-043):
@@ -92,8 +92,9 @@ export function unionAccess(accesses: readonly LayerAccess[]): LayerAccess {
  * What these teams together allow on the layer (D-166): for `export` and
  * `write`, only through the teams that grant them, each with its own rule, so
  * someone may read rows they cannot export or edit. `write` also needs the
- * ability `edit_features`, which the caller of this checks (D-165). In the
- * answer, `read` says whether the action is allowed, `rowFilter` on which rows.
+ * ability `edit_features`, and `manage` the ability `manage_layers`, which the
+ * caller of this checks (D-165). A team manages only what it reads whole
+ * (D-169), so with a row rule its `manage` gives nothing. In the answer, `read` says whether the action is allowed, `rowFilter` on which rows.
  */
 export function teamsAccess(
   teamIds: Iterable<string>,
@@ -106,6 +107,7 @@ export function teamsAccess(
     if (action !== "read") {
       const permission = catalog.permissionsByTeam.get(teamId)?.get(layer.id);
       if (permission?.[action] !== true) continue;
+      if (action === "manage" && permission.rowFilter !== null) continue;
     }
     accesses.push(teamAccess(teamId, layer, catalog));
   }

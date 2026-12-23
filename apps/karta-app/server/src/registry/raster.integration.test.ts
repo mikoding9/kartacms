@@ -306,7 +306,7 @@ describe.skipIf(!adminUrl)("raster layers (integration)", () => {
     it("is reprocessed with settings checked against its inspection (D-103)", async () => {
       expect(
         (await api("POST", `/layers/${demId}/reprocess`, { settings: {} }, "vic")).status,
-      ).toBe(403);
+      ).toBe(404);
       expect(await error(await api("POST", `/layers/${demId}/reprocess`, { settings: {} }))).toBe(
         "400 invalid_body",
       );

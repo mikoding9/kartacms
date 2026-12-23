@@ -27,6 +27,8 @@ export interface TeamJson {
   layerCount: number;
   /** Maps shared with the team. */
   mapCount: number;
+  /** Its publishers may make public the layers the team manages (D-170). */
+  canMakePublic: boolean;
   createdAt: Date;
 }
 
@@ -53,15 +55,17 @@ export interface PermissionJson {
   layerSlug: string;
   layerTitle: string;
   /**
-   * Always read: the export and write permissions show as `export` and
-   * `write` on the read row (D-099, D-125).
+   * Always read: the other permissions show as `export`, `write` and `manage`
+   * on the read row (D-099, D-125, D-169).
    */
-  action: "read" | "export" | "write";
+  action: "read" | "export" | "write" | "manage";
   rowFilter: RowRule | null;
   /** The team may also export the layer, with the same row rule (D-099). */
   export: boolean;
   /** The team may also edit the layer's features, within the same row rule (D-125). */
   write: boolean;
+  /** The team's publishers manage the layer (D-169); never with a row rule. */
+  manage: boolean;
   rowFilterText: string | null;
   /**
    * False when the row rule no longer validates against the layer's columns,
@@ -77,10 +81,18 @@ export interface TeamService {
   /** By name. */
   list(): Promise<TeamJson[]>;
   get(id: string): Promise<TeamDetailJson>;
-  create(input: { name: string; description?: string | null | undefined }): Promise<TeamJson>;
+  create(input: {
+    name: string;
+    description?: string | null | undefined;
+    canMakePublic?: boolean | undefined;
+  }): Promise<TeamJson>;
   update(
     id: string,
-    changes: { name?: string | undefined; description?: string | null | undefined },
+    changes: {
+      name?: string | undefined;
+      description?: string | null | undefined;
+      canMakePublic?: boolean | undefined;
+    },
   ): Promise<TeamJson>;
   /**
    * With members too: its memberships, permissions and shares go, never a layer
@@ -131,7 +143,13 @@ export function createTeamService(db: Db): TeamService {
   async function select(tx: Db | Tx, id?: string): Promise<TeamJson[]> {
     const t = schema.teams;
     const rows = await tx
-      .select({ id: t.id, name: t.name, description: t.description, createdAt: t.createdAt })
+      .select({
+        id: t.id,
+        name: t.name,
+        description: t.description,
+        canMakePublic: t.canMakePublic,
+        createdAt: t.createdAt,
+      })
       .from(t)
       .where(id === undefined ? undefined : eq(t.id, id))
       .orderBy(asc(sql`lower(${t.name})`), asc(t.id));
@@ -243,13 +261,13 @@ export function createTeamService(db: Db): TeamService {
       return { ...team, members, maps };
     },
 
-    async create({ name, description }) {
+    async create({ name, description, canMakePublic = false }) {
       try {
         return await db.transaction(async (tx) => {
           await ensureNameFree(tx, name);
           const [row] = await tx
             .insert(schema.teams)
-            .values({ name, description: description || null })
+            .values({ name, description: description || null, canMakePublic })
             .returning({ id: schema.teams.id });
           if (!row) throw new Error("Inserting the team returned no row.");
           return one(tx, row.id);
@@ -259,7 +277,7 @@ export function createTeamService(db: Db): TeamService {
       }
     },
 
-    async update(id, { name, description }) {
+    async update(id, { name, description, canMakePublic }) {
       if (!UUID.test(id)) throw notFound(id);
       try {
         return await db.transaction(async (tx) => {
@@ -275,6 +293,8 @@ export function createTeamService(db: Db): TeamService {
             .set({
               ...(name === undefined ? {} : { name }),
               ...(description === undefined ? {} : { description: description || null }),
+              // Locked above: a layer or map being made public waits, or sees it (D-170).
+              ...(canMakePublic === undefined ? {} : { canMakePublic }),
               updatedAt: new Date(),
             })
             .where(eq(schema.teams.id, id))
@@ -358,6 +378,7 @@ export function createTeamService(db: Db): TeamService {
         .orderBy(asc(schema.layers.title), asc(schema.layers.id));
       const exported = new Set(rows.filter((r) => r.action === "export").map((r) => r.layerId));
       const written = new Set(rows.filter((r) => r.action === "write").map((r) => r.layerId));
+      const managed = new Set(rows.filter((r) => r.action === "manage").map((r) => r.layerId));
       const reads = rows.filter((r) => r.action === "read");
       const live = await liveAttributesFor(db, reads);
       return reads.map((r) => ({
@@ -365,6 +386,7 @@ export function createTeamService(db: Db): TeamService {
         rowFilter: (r.rowFilter ?? null) as RowRule | null,
         export: exported.has(r.layerId),
         write: written.has(r.layerId),
+        manage: managed.has(r.layerId),
         rowFilterText: rowFilterText(r.rowFilter),
         ruleFits: ruleFits(r.rowFilter, live.get(r.layerId)),
       }));

@@ -29,6 +29,7 @@ const UPLOAD: UploadJson = {
   createdAt: new Date(0),
   updatedAt: new Date(0),
   uploadedBy: ADMIN.id,
+  team: null,
 };
 
 const JOB: JobRow = {
@@ -191,9 +192,9 @@ describe("deleting a layer with its file (D-156)", () => {
     expect(res.status).toBe(200);
     expect(await json(res)).toEqual({ uploadDeleted: true });
     expect(names()).toEqual(["getLayer", "checkUnused", "removeLayer", "tryDelete"]);
-    expect(calls[1]?.args).toEqual([UPLOAD.id, LAYER_ID]);
-    expect(calls[2]?.args).toEqual([LAYER_ID, ADMIN.id, { uploadId: UPLOAD.id }]);
-    expect(calls[3]?.args).toEqual([UPLOAD.id]);
+    expect(calls[1]?.args).toEqual([UPLOAD.id, LAYER_ID, ADMIN]);
+    expect(calls[2]?.args).toEqual([LAYER_ID, ADMIN, { uploadId: UPLOAD.id }]);
+    expect(calls[3]?.args).toEqual([UPLOAD.id, ADMIN]);
   });
 
   it("deletes nothing when the file is in use, and says so when it was kept", async () => {
@@ -243,7 +244,7 @@ describe("upload routes", () => {
   it("deletes an upload with 204", async () => {
     const res = await req(make(), "DELETE", `/api/uploads/${UPLOAD.id}`);
     expect(res.status).toBe(204);
-    expect(calls).toEqual([{ name: "delete", args: [UPLOAD.id] }]);
+    expect(calls).toEqual([{ name: "delete", args: [UPLOAD.id, ADMIN] }]);
   });
 
   it("answers the settings", async () => {
@@ -260,7 +261,7 @@ describe("upload routes", () => {
     expect((await req(make(), "GET", "/api/uploads", { who: "none" })).status).toBe(401);
   });
 
-  it("creates an upload with 201, passing the admin's id", async () => {
+  it("creates an upload with 201, passing the person", async () => {
     const res = await req(make(), "POST", "/api/uploads", {
       body: { filename: "rivers.gpkg", size: 10, contentType: "" },
     });
@@ -272,7 +273,7 @@ describe("upload routes", () => {
     });
     expect(body.upload).not.toHaveProperty("storageKey");
     expect(calls).toEqual([
-      { name: "create", args: [{ filename: "rivers.gpkg", size: 10, contentType: "" }, ADMIN.id] },
+      { name: "create", args: [{ filename: "rivers.gpkg", size: 10, contentType: "" }, ADMIN] },
     ]);
   });
 
@@ -348,9 +349,9 @@ describe("upload routes", () => {
         .status,
     ).toBe(400);
     expect(calls.map((c) => c.args)).toEqual([
-      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined, undefined],
-      [UPLOAD.id, parts, ADMIN.id, undefined, undefined, undefined],
-      [UPLOAD.id, undefined, ADMIN.id, "raster", undefined, undefined],
+      [UPLOAD.id, undefined, ADMIN, undefined, undefined, undefined],
+      [UPLOAD.id, parts, ADMIN, undefined, undefined, undefined],
+      [UPLOAD.id, undefined, ADMIN, "raster", undefined, undefined],
     ]);
   });
 
@@ -367,16 +368,16 @@ describe("upload routes", () => {
     // false is the default: accepted, and passed on as given.
     expect((await complete({ allowDroppedColumns: false })).status).toBe(200);
     expect(calls.map((c) => c.args)).toEqual([
-      [UPLOAD.id, undefined, ADMIN.id, undefined, { layerId }, undefined],
+      [UPLOAD.id, undefined, ADMIN, undefined, { layerId }, undefined],
       [
         UPLOAD.id,
         undefined,
-        ADMIN.id,
+        ADMIN,
         undefined,
         { layerId, sourceTable: "b", allowDroppedColumns: true },
         undefined,
       ],
-      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined, undefined],
+      [UPLOAD.id, undefined, ADMIN, undefined, undefined, undefined],
     ]);
     calls.length = 0;
     for (const body of [
@@ -417,8 +418,8 @@ describe("upload routes", () => {
     expect((await complete({ sourceSrid: 3857 })).status).toBe(200);
     expect((await complete({ sourceSrid: 32748, replaceLayerId: layerId })).status).toBe(200);
     expect(calls.map((c) => c.args)).toEqual([
-      [UPLOAD.id, undefined, ADMIN.id, undefined, undefined, 3857],
-      [UPLOAD.id, undefined, ADMIN.id, undefined, { layerId }, 32748],
+      [UPLOAD.id, undefined, ADMIN, undefined, undefined, 3857],
+      [UPLOAD.id, undefined, ADMIN, undefined, { layerId }, 32748],
     ]);
     calls.length = 0;
     for (const sourceSrid of [0, -1, 1_000_000, 4326.5, "4326", null]) {
@@ -503,8 +504,8 @@ describe("upload routes", () => {
   });
 });
 
-describe("who may read uploads and jobs (D-085)", () => {
-  it("is admin-only, reads included", async () => {
+describe("who may read uploads and jobs (D-169)", () => {
+  it("is for admins and publishers, reads included", async () => {
     const app = make();
     for (const path of [
       "/api/uploads/settings",
@@ -514,7 +515,7 @@ describe("who may read uploads and jobs (D-085)", () => {
     ]) {
       const res = await req(app, "GET", path, { who: "editor" });
       expect(res.status, path).toBe(403);
-      expect((await json(res)).error).toBe("admin_required");
+      expect((await json(res)).error).toBe("ability_required");
     }
     expect(calls).toEqual([]);
   });

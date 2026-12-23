@@ -75,7 +75,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
     for (const table of ["points", "other", "imagery", "secret"]) {
       const layer = await registry.registerTable({ schema: "city", table });
       ids[table] = layer.id;
-      await registry.update(layer.id, { visibility: "public" });
+      await registry.update(layer.id, { visibility: "public" }, null);
     }
     await testDb.query("superuser", "update karta.layers set kind = 'raster' where id = $1", [
       ids.imagery,
@@ -142,7 +142,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
     });
 
     it("misses, hits, goes stale after the maximum age, and misses at a new revision after a refresh", async () => {
-      await registry.update(id("points"), { mode: "cached" });
+      await registry.update(id("points"), { mode: "cached" }, null);
       const layer = await cached("points");
       const rev = await revision("points");
 
@@ -171,7 +171,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect(Date.now() - new Date(restored[0].created_at).getTime()).toBeLessThan(60_000);
 
       // A new maximum age applies at once: each lookup reads it.
-      await registry.update(id("points"), { cacheMaxAgeSeconds: 60 });
+      await registry.update(id("points"), { cacheMaxAgeSeconds: 60 }, null);
       await testDb.query(
         "superuser",
         "update karta.tile_cache set created_at = now() - interval '2 minutes' where layer_id = $1",
@@ -181,7 +181,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect((await service.tile(layer, ...BERLIN))?.cache).toBe("hit");
 
       // The refresh bumps the revision in the database; the catalog's copy does not matter.
-      await registry.refresh(id("points"));
+      await registry.refresh(id("points"), null);
       const afterRefresh = await service.tile(layer, ...BERLIN);
       expect(afterRefresh?.cache).toBe("miss");
       expect((await rows("points")).map((r) => r.revision)).toEqual([rev, rev + 1]);
@@ -255,14 +255,14 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
     });
 
     it("does not hide render errors", async () => {
-      await registry.update(id("secret"), { mode: "cached" });
+      await registry.update(id("secret"), { mode: "cached" }, null);
       const layer = await cached("secret");
       await testDb.query("superuser", "revoke select on city.secret from karta_app");
       try {
         await expect(service.tile(layer, ...BERLIN)).rejects.toThrow();
       } finally {
         await testDb.query("superuser", "grant select on city.secret to karta_app");
-        await registry.update(id("secret"), { mode: "live" });
+        await registry.update(id("secret"), { mode: "live" }, null);
       }
     });
 
@@ -316,7 +316,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
 
     it("says X-Karta-Cache on 200, 304 and 204, keeps no-cache, and nothing for live layers", async () => {
       await clearCache();
-      await registry.update(id("points"), { mode: "cached" });
+      await registry.update(id("points"), { mode: "cached" }, null);
       const app = ogc();
       const url = await path("points", BERLIN);
       const miss = await app.request(url);
@@ -429,7 +429,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       }
       expect(await patch("other", { cacheMaxAgeSeconds: "60" })).toBe("400 invalid_body");
       const editor = await req("PATCH", `/layers/${id("other")}`, { mode: "cached" }, "editor");
-      expect(editor.status).toBe(403);
+      expect(editor.status).toBe(404); // They read none of it.
     });
 
     it("sets the mode and the maximum age without bumping the revision, and purges on leaving cached", async () => {
@@ -510,7 +510,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
 
     it("empties the cache with a scope-all purge, returning the queued one when asked twice", async () => {
       const req = api();
-      await registry.update(id("points"), { mode: "cached" });
+      await registry.update(id("points"), { mode: "cached" }, null);
       await runPurges("points");
       const first = await req("DELETE", `/layers/${id("points")}/cache`);
       expect(first.status).toBe(202);
@@ -533,7 +533,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect((await purges("points")).filter((p) => p.status === "queued")).toHaveLength(1);
 
       const editor = await req("DELETE", `/layers/${id("points")}/cache`, undefined, "editor");
-      expect(editor.status).toBe(403);
+      expect(editor.status).toBe(404); // They read none of it.
       const unknown = await req("DELETE", "/layers/00000000-0000-4000-8000-000000000000/cache");
       expect(unknown.status).toBe(404);
       expect(await json(unknown)).toMatchObject({ error: "layer_not_found" });
@@ -546,7 +546,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
     it("counts the cache on demand, for admins only", async () => {
       const req = api();
       await clearCache();
-      await registry.update(id("points"), { mode: "cached", cacheMaxAgeSeconds: 3600 });
+      await registry.update(id("points"), { mode: "cached", cacheMaxAgeSeconds: 3600 }, null);
       const layer = await cached("points");
       await service.tile(layer, ...BERLIN);
       await service.tile(layer, ...NOWHERE);
@@ -574,7 +574,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
       expect(cache.lastPurge).toMatchObject({ type: "tile_cache_purge", layerId: id("points") });
 
       // Not cached: nothing is current, and leaving cached mode recorded the last purge.
-      await registry.update(id("points"), { mode: "live" });
+      await registry.update(id("points"), { mode: "live" }, null);
       const live = await json(await req("GET", `/layers/${id("points")}/cache`));
       expect(live.cache).toMatchObject({ tiles: 3, currentTiles: 0 });
       expectDocumented("getLayerCache", 200, live);
@@ -591,7 +591,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
         lastPurge: { type: "tile_cache_purge", layerId: id("secret") },
       });
       const editor = await req("GET", `/layers/${id("points")}/cache`, undefined, "editor");
-      expect(editor.status).toBe(403);
+      expect(editor.status).toBe(404); // They read none of it.
       expect((await req("GET", "/layers/nope/cache")).status).toBe(404);
       await runPurges("points");
     });
@@ -630,7 +630,7 @@ describe.skipIf(!adminUrl)("tile cache (integration)", () => {
 
       // A layer's purge can be retried like any job.
       const emptied = await json(await req("DELETE", `/layers/${id("other")}/cache`));
-      await jobs.cancel(emptied.job.id);
+      await jobs.cancel(emptied.job.id, "system");
       expect((await req("POST", `/jobs/${emptied.job.id}/retry`)).status).toBe(200);
       await runPurges("other");
     });

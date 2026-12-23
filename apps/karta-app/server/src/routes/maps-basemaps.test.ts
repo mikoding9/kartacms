@@ -37,7 +37,10 @@ function make(over: { get?: object } = {}) {
     update: record("update", { id: "m", teams: [] }) as unknown as MapService["update"],
     duplicate: record("duplicate", { id: "m2", teams: [] }) as unknown as MapService["duplicate"],
     remove: record("remove", undefined),
-    usingLayer: record("usingLayer", [{ id: "m", slug: "m", title: "M" }]),
+    usingLayer: record("usingLayer", {
+      maps: [{ id: "m", slug: "m", title: "M" }],
+      otherMaps: 0,
+    }),
     setVisibility: record("setVisibility", {
       id: "m",
       teams: [],
@@ -151,7 +154,9 @@ describe("map routes", () => {
   it("parses a save, ignores read-only fields, and passes the document on", async () => {
     const res = await send("/api/maps/M", jsonBody("PUT", doc()));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ map: { id: "m", teams: [], canEdit: true } });
+    expect(await res.json()).toEqual({
+      map: { id: "m", teams: [], canEdit: true, canMakePublic: true },
+    });
     expect(calls).toEqual([
       {
         name: "replace",
@@ -175,6 +180,12 @@ describe("map routes", () => {
         ],
       },
     ]);
+  });
+
+  it("passes on an admin's confirmation that shares grant the added layers (D-168)", async () => {
+    await send("/api/maps/M", jsonBody("PUT", doc({ grantLayers: true })));
+    expect(calls[0]?.args[1]).toMatchObject({ grantLayers: true });
+    expect((await send("/api/maps/M", jsonBody("PUT", doc({ grantLayers: 1 })))).status).toBe(400);
   });
 
   it("refuses invalid saves with 400 invalid_body", async () => {
@@ -228,11 +239,18 @@ describe("map routes", () => {
     }
   });
 
-  it("sets the visibility, admins only, and refuses anything but public or private", async () => {
+  it("sets the visibility, not for a viewer, and refuses anything but public or private", async () => {
     const res = await send("/api/maps/M/visibility", jsonBody("POST", { visibility: "public" }));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ map: { id: "m", teams: [], canEdit: true } });
-    expect(calls).toEqual([{ name: "setVisibility", args: ["M", "public"] }]);
+    expect(await res.json()).toEqual({
+      map: { id: "m", teams: [], canEdit: true, canMakePublic: true },
+    });
+    expect(calls).toEqual([
+      {
+        name: "setVisibility",
+        args: ["M", "public", expect.objectContaining({ id: ADMIN.id, isAdmin: true })],
+      },
+    ]);
     expect(changes).toBe(1);
     for (const body of [{}, { visibility: "shared" }, { visibility: "public", x: 1 }]) {
       const bad = await send("/api/maps/M/visibility", jsonBody("POST", body));
@@ -308,6 +326,7 @@ describe("map routes", () => {
       owner: { id: ADMIN.id, name: "Ada" },
       visibility: "private",
       activeKeyCount: 0,
+      publishable: false,
       teams: [] as { id: string; name: string; grants: boolean }[],
     };
     expect(await answer(own, "editor")).toBe(true);
@@ -322,6 +341,38 @@ describe("map routes", () => {
     expect(await answer({ ...own, visibility: "public" }, "editor")).toBe(false);
     expect(await answer({ ...own, owner: { id: "someone", name: "S" } }, "editor")).toBe(false);
     expect(await answer({ ...own, owner: null, visibility: "public" }, "admin")).toBe(true);
+    // Its layers let the owner make it public (D-170).
+    const open = { ...own, visibility: "public", publishable: true };
+    expect(await answer(open, "editor")).toBe(true);
+    expect(await answer({ ...open, activeKeyCount: 1 }, "editor")).toBe(false);
+    expect(await answer({ ...open, teams: [{ ...team, grants: true }] }, "editor")).toBe(false);
+    expect(await answer({ ...open, owner: { id: "someone", name: "S" } }, "editor")).toBe(false);
+  });
+
+  it("answers canMakePublic for the caller (D-170), and never the reason", async () => {
+    const answer = async (map: object, who: string) => {
+      const res = await make({ get: map }).request("/api/maps/M", {
+        headers: { "x-test-user": who },
+      });
+      const { map: got } = (await res.json()) as { map: Record<string, unknown> };
+      expect(got).not.toHaveProperty("publishable");
+      return got.canMakePublic;
+    };
+    const own = {
+      id: "m",
+      owner: { id: ADMIN.id, name: "Ada" },
+      visibility: "private",
+      activeKeyCount: 0,
+      publishable: true,
+      teams: [] as { id: string; name: string; grants: boolean }[],
+    };
+    expect(await answer(own, "editor")).toBe(true);
+    expect(await answer({ ...own, visibility: "public" }, "editor")).toBe(true);
+    expect(await answer({ ...own, publishable: false }, "editor")).toBe(false);
+    expect(await answer({ ...own, activeKeyCount: 1 }, "editor")).toBe(false);
+    const granting = [{ id: "t", name: "T", grants: true }];
+    expect(await answer({ ...own, teams: granting }, "editor")).toBe(false);
+    expect(await answer({ ...own, owner: null, publishable: false }, "admin")).toBe(true);
   });
 
   it("lists every team to admins and the owner, and to another reader only their own", async () => {
@@ -350,11 +401,13 @@ describe("map routes", () => {
     ]);
   });
 
-  it("keeps sharing, map keys and the layer's map list for admins", async () => {
-    expect((await send("/api/layers/L/maps", { who: "editor" })).status).toBe(403);
+  it("answers the maps a layer is in", async () => {
     expect((await send("/api/layers/L/maps", { who: "nobody" })).status).toBe(401);
     const res = await send("/api/layers/L/maps");
-    expect(await res.json()).toEqual({ maps: [{ id: "m", slug: "m", title: "M" }] });
+    expect(await res.json()).toEqual({
+      maps: [{ id: "m", slug: "m", title: "M" }],
+      otherMaps: 0,
+    });
     expect((await send("/api/maps", { who: "nobody" })).status).toBe(401);
   });
 });

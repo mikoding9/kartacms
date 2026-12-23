@@ -547,8 +547,8 @@ describe.skipIf(!adminUrl)("re-ingest (integration, D-116)", () => {
       ]);
     });
 
-    it("is for admins, answers 404 for no layer, and nothing for a registered table", async () => {
-      expect((await api("GET", `/layers/${vectorId}/files`, undefined, "vic")).status).toBe(403);
+    it("is for who manages it, answers 404 for no layer, and nothing for a registered table", async () => {
+      expect((await api("GET", `/layers/${vectorId}/files`, undefined, "vic")).status).toBe(404);
       expect(await error(await api("GET", `/layers/${randomUUID()}/files`))).toBe(
         "404 layer_not_found",
       );

@@ -81,7 +81,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
     for (const table of ["places", "open", "other", "ruled"]) {
       ids[table] = (await registry.registerTable({ schema: "city", table })).id;
     }
-    await registry.update(ids.open ?? "", { visibility: "public" });
+    await registry.update(ids.open ?? "", { visibility: "public" }, null);
     const catalog = { current: () => loadCatalog(db) };
     const data = createDataService(db);
     const exports = createExportService({
@@ -809,7 +809,7 @@ describe.skipIf(!adminUrl)("exports (integration)", () => {
         key: "uploads/u1/places.gpkg",
         options: { expiresIn: 300, filename: "Places (2024).gpkg" },
       });
-      expect(await error(await api("GET", url, undefined, "vic"))).toBe("403 admin_required");
+      expect(await error(await api("GET", url, undefined, "vic"))).toBe("404 layer_not_found");
       expect(await error(await api("GET", `/layers/${ids.places}/upload/download`))).toBe(
         "404 original_file_not_found",
       );

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import { type AuthEnv, type CurrentUser, guardApi, openToAnyUser } from "./guard.js";
+import { type AuthEnv, type CurrentUser, guardApi, type LayerRight } from "./guard.js";
+import { requirementFor } from "./requirements.js";
 
 const APP = "http://localhost:5173";
 const ADMIN: CurrentUser = {
@@ -12,109 +13,81 @@ const ADMIN: CurrentUser = {
   teams: [],
 };
 const VIEWER: CurrentUser = { ...ADMIN, id: "u2", role: "viewer", isAdmin: false };
+const EDITOR: CurrentUser = { ...VIEWER, role: "editor" };
+const PUBLISHER: CurrentUser = { ...VIEWER, role: "publisher" };
 const ID = "00000000-0000-4000-8000-000000000001";
 
-function request(method: string, path: string, user: CurrentUser, origin?: string) {
+function request(
+  method: string,
+  path: string,
+  user: CurrentUser,
+  origin?: string,
+  right?: (user: CurrentUser, id: string) => Promise<LayerRight>,
+) {
   const app = new Hono<AuthEnv>();
   app.use(async (c, next) => {
     c.set("user", user);
     await next();
   });
-  app.use("*", guardApi(APP));
+  app.use("*", guardApi(APP, right));
   app.all("*", (c) => c.json({ reached: true }));
   return app.request(path, { method, headers: origin ? { origin } : {} });
 }
 
-describe("who may change what (D-085)", () => {
-  it("opens exactly the non-admin changes of the contract", () => {
-    const open: [string, string][] = [
-      ["POST", "/api/tile-tokens"],
-      ["PATCH", "/api/me"],
-      ["POST", "/api/api-keys"],
-      ["POST", `/api/api-keys/${ID}/revoke`],
-      ["POST", "/api/maps"],
-      ["PUT", `/api/maps/${ID}`],
-      ["PATCH", `/api/maps/${ID}`],
-      ["DELETE", `/api/maps/${ID}`],
-      ["POST", `/api/maps/${ID}/duplicate`],
-      ["PUT", `/api/maps/${ID}/teams/${ID}`],
-      ["DELETE", `/api/maps/${ID}/teams/${ID}`],
-      ["POST", `/api/layers/${ID}/exports`],
-      ["POST", `/api/layers/${ID}/exports/estimate`],
-      ["POST", `/api/exports/${ID}/cancel`],
-      ["DELETE", `/api/exports/${ID}`],
-      ["POST", `/api/layers/${ID}/items`],
-      ["PATCH", `/api/layers/${ID}/items/${ID}`],
-      ["DELETE", `/api/layers/${ID}/items/${ID}`],
-    ];
-    for (const [method, path] of open) expect(openToAnyUser(method, path), path).toBe(true);
-    const closed: [string, string][] = [
-      ["POST", `/api/maps/${ID}/visibility`],
-      ["POST", `/api/maps/${ID}/keys`],
-      ["POST", "/api/layers"],
-      ["PATCH", `/api/layers/${ID}`],
-      ["PUT", `/api/layers/${ID}/permissions/${ID}`],
-      ["POST", "/api/users"],
-      ["PATCH", `/api/users/${ID}`],
-      ["POST", "/api/teams"],
-      ["PATCH", `/api/teams/${ID}`],
-      ["DELETE", `/api/teams/${ID}`],
-      ["PUT", `/api/teams/${ID}/members/${ID}`],
-      ["DELETE", `/api/teams/${ID}/members/${ID}`],
-      ["POST", "/api/basemaps"],
-      ["POST", "/api/uploads"],
+describe("what a route needs (D-171)", () => {
+  const need = (method: string, path: string) => requirementFor(method, path)?.requirement.need;
+
+  it("knows no row for a path or a method that has none, so it is for admins", async () => {
+    for (const [method, path] of [
       ["DELETE", "/api/maps"],
       ["POST", `/api/maps/${ID}/duplicate/x`],
-      ["PUT", `/api/maps/${ID}/teams`],
-      ["POST", `/api/maps/${ID}/teams/${ID}`],
       ["PATCH", "/api/me/x"],
-      ["POST", `/api/exports/${ID}/retry`],
-      ["DELETE", "/api/exports"],
       ["PUT", `/api/layers/${ID}/items/${ID}`],
-      ["DELETE", `/api/layers/${ID}/items`],
-      ["POST", `/api/layers/${ID}/items/${ID}`],
-    ];
-    for (const [method, path] of closed) expect(openToAnyUser(method, path), path).toBe(false);
+      ["GET", "/api/brand-new"],
+      ["OPTIONS", "/api/me"],
+    ] as const) {
+      expect(need(method, path), path).toBeUndefined();
+      expect((await request(method, path, PUBLISHER, APP)).status, path).toBe(403);
+      expect((await request(method, path, ADMIN, APP)).status, path).toBe(200);
+    }
   });
 
-  it("keeps some reads for admins", () => {
-    for (const path of [
-      "/api/jobs",
-      `/api/jobs/${ID}`,
-      "/api/uploads",
-      "/api/uploads/settings",
-      "/api/users",
-      `/api/teams/${ID}/permissions`,
-      "/api/sources/postgis",
-      `/api/layers/${ID}/cache`,
-      `/api/layers/${ID}/builds`,
-      `/api/layers/${ID}/files`,
-      `/api/layers/${ID}/permissions`,
-      `/api/layers/${ID}/maps`,
-      `/api/layers/${ID}/attributes/name/stats`,
-      `/api/layers/${ID}/upload/download`,
-      `/api/layers/${ID}/edits`,
-    ]) {
-      expect(openToAnyUser("GET", path), path).toBe(false);
+  it("judges HEAD as GET, and gives the path's parameters decoded", () => {
+    expect(need("HEAD", "/api/users")).toBe("admin");
+    expect(requirementFor("HEAD", `/api/layers/${ID}/attributes/a%20b/stats`)?.params).toEqual({
+      id: ID,
+      name: "a b",
+    });
+  });
+
+  it("gives an ability's routes to the roles that have it", async () => {
+    expect((await request("GET", "/api/uploads", PUBLISHER)).status).toBe(200);
+    expect((await request("GET", "/api/uploads", ADMIN)).status).toBe(200);
+    for (const user of [VIEWER, EDITOR]) {
+      const res = await request("GET", "/api/uploads", user);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({ error: "ability_required" });
     }
-    for (const path of [
-      "/api/me",
-      "/api/layers",
-      `/api/layers/${ID}`,
-      `/api/layers/${ID}/styles`,
-      "/api/maps",
-      `/api/maps/${ID}`,
-      "/api/api-keys",
-      "/api/basemaps",
-      "/api/sprite-sets",
-      "/api/fonts",
-      "/api/exports",
-      `/api/exports/${ID}`,
-      `/api/exports/${ID}/download`,
-      `/api/layers/${ID}/items/${ID}`,
-    ]) {
-      expect(openToAnyUser("GET", path), path).toBe(true);
-    }
+  });
+
+  it("gives a layer's routes to who manages it, hiding a layer the person can't read", async () => {
+    const path = `/api/layers/${ID}/refresh`;
+    const ask = (user: CurrentUser, right: LayerRight) =>
+      request("POST", path, user, APP, async (_user, id) => {
+        expect(id).toBe(ID);
+        return right;
+      });
+    expect((await ask(PUBLISHER, "manages")).status).toBe(200);
+    const reads = await ask(PUBLISHER, "reads");
+    expect(reads.status).toBe(403);
+    expect(await reads.json()).toMatchObject({ error: "manage_required" });
+    const none = await ask(PUBLISHER, "none");
+    expect(none.status).toBe(404);
+    expect(await none.json()).toMatchObject({ error: "layer_not_found" });
+    // Nothing given to the guard: no right.
+    expect((await request("POST", path, PUBLISHER, APP)).status).toBe(404);
+    // Admins aren't asked about.
+    expect((await ask(ADMIN, "none")).status).toBe(200);
   });
 
   it("answers 403 admin_required to a non-admin, and lets an admin through", async () => {

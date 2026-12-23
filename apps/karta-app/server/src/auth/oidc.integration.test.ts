@@ -146,6 +146,29 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
     expect((await ssoSignIn(auth)).location).toBe("/");
   });
 
+  it("refuses another subject with the address of someone already linked (D-167)", async () => {
+    await addUser("reused@example.test", "publisher");
+    const auth = authWith();
+    provider.user = { sub: "s-first", email: "reused@example.test", email_verified: true };
+    expect((await ssoSignIn(auth)).location).toBe("/");
+    // The provider gave the address to someone else.
+    provider.user = { sub: "s-second", email: "reused@example.test", email_verified: true };
+    const { location, cookie } = await ssoSignIn(auth);
+    expect(new URL(location, APP_URL).searchParams.get("error")).toBe("account_not_linked");
+    expect(cookie).toBe("");
+    // Trusting the provider's addresses doesn't change it.
+    const trusted = await ssoSignIn(authWith({ trustEmail: true }));
+    expect(new URL(trusted.location, APP_URL).searchParams.get("error")).toBe("account_not_linked");
+    const { rows } = await testDb.query(
+      "karta_app",
+      "select a.account_id from karta.accounts a join karta.users u on u.id = a.user_id where u.email = 'reused@example.test'",
+    );
+    expect(rows).toEqual([{ account_id: "s-first" }]);
+    // The first still signs in.
+    provider.user = { sub: "s-first", email: "reused@example.test", email_verified: true };
+    expect((await ssoSignIn(auth)).location).toBe("/");
+  });
+
   it("does not link an unverified email unless the operator trusts the provider", async () => {
     await addUser("grace@example.test", "viewer");
     provider.user = { sub: "s-grace", email: "grace@example.test" };

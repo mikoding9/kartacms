@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "vector_ingest.schema.json",
   "title": "VectorIngestJob",
-  "description": "Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059), or, with layer_id, replace that upload layer's data with one table of the file (re-ingest, D-116, D-117). Carries ids and the admin's choices only; the worker reads the upload's key, name and type from the database (D-061).",
+  "description": "Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059), or, with layer_id, replace that upload layer's data with one table of the file (re-ingest, D-116, D-117). Carries ids and the uploader's choices only; the worker reads the upload's key, name and type from the database (D-061).",
   "type": "object",
   "properties": {
     "job_id": {
@@ -20,6 +20,11 @@
       "type": "string",
       "format": "uuid"
     },
+    "team_id": {
+      "description": "A new upload: the team that gets read, export and manage on each layer the job creates, and write (D-169). If the team is gone by then, the layers are for admins only and the result has team_gone. Absent: admins only. Never with layer_id.",
+      "type": "string",
+      "format": "uuid"
+    },
     "source_table": {
       "description": "Re-ingest: the table of the file to load, by its name in the file, when the file holds several (D-117). Absent: the file's only table.",
       "type": "string",
@@ -34,6 +39,10 @@
     },
     "allow_dropped_columns": {
       "description": "Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.",
+      "type": "boolean"
+    },
+    "keep_row_rules": {
+      "description": "Re-ingest: the person who asked isn't an admin, so a replace that would remove a row rule is refused, whatever allow_dropped_columns says (D-169).",
       "type": "boolean"
     }
   },

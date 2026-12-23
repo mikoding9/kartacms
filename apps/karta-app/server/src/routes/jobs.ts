@@ -38,20 +38,21 @@ export function jobRoutes(jobs: JobService): Hono<AuthEnv> {
     const parsed = parseListQuery(c, ListQuery);
     if ("response" in parsed) return parsed.response;
     const { mine, ...filter } = parsed.data;
-    const page = await jobs.list(mine ? { ...filter, createdBy: c.var.user.id } : filter);
-    return c.json({ jobs: page.jobs.map(jobToJson), total: page.total });
+    const user = c.var.user;
+    const page = await jobs.list(mine ? { ...filter, createdBy: user.id } : filter, user);
+    return c.json({ jobs: page.jobs.map((j) => jobToJson(j, user)), total: page.total });
   });
 
   routes.get("/jobs/:id", async (c) =>
-    c.json({ job: jobToJson(await jobs.get(c.req.param("id"))) }),
+    c.json({ job: jobToJson(await jobs.get(c.req.param("id"), c.var.user), c.var.user) }),
   );
 
   routes.post("/jobs/:id/retry", async (c) =>
-    c.json({ job: jobToJson(await jobs.retry(c.req.param("id"))) }),
+    c.json({ job: jobToJson(await jobs.retry(c.req.param("id"), c.var.user), c.var.user) }),
   );
 
   routes.post("/jobs/:id/cancel", async (c) =>
-    c.json({ job: jobToJson(await jobs.cancel(c.req.param("id"))) }),
+    c.json({ job: jobToJson(await jobs.cancel(c.req.param("id"), c.var.user), c.var.user) }),
   );
 
   return routes;
@@ -98,8 +99,8 @@ export const jobDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "List jobs",
     description:
-      "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent.",
-    auth: "admin",
+      "One page, newest first by default (D-143). Maintenance jobs (`tile_cache_purge`, `cleanup`) are left out unless `maintenance=true` or `type` names them. Empty parameters count as absent. A publisher sees the jobs they started and those of layers they manage (D-169).",
+    auth: "publisher",
     query: ListQuery,
     responses: {
       200: {
@@ -114,7 +115,7 @@ export const jobDocs: RouteDoc[] = [
     operationId: "getJob",
     tag: "Jobs",
     summary: "Get a job",
-    auth: "admin",
+    auth: "publisher",
     params: { id: "The job's id." },
     responses: { 200: { description: "The job.", schema: JobBody } },
     errors: [jobNotFound],
@@ -126,12 +127,23 @@ export const jobDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "Retry a job",
     description:
-      "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start.",
-    auth: "admin",
+      "Puts a failed or cancelled job back to `queued` and starts a new run. Retrying a `vector_ingest` loads its upload again from the start. A publisher retries only what they could start now, and their retry of a replace never removes a row rule (D-169).",
+    auth: "publisher",
     params: { id: "The job's id." },
     responses: { 200: { description: "The job, queued again.", schema: JobBody } },
     errors: [
       jobNotFound,
+      {
+        status: 403,
+        code: "manage_required",
+        when: "The caller can no longer do what the job does: they don't manage its layer (404 `layer_not_found` when they can't read it either). For an upload, `not_in_team`.",
+      },
+      { status: 403, code: "admin_required", when: "The job is of a kind only admins retry." },
+      {
+        status: 403,
+        code: "not_in_team",
+        when: "The caller left the team that gets the new layers.",
+      },
       {
         status: 409,
         code: "job_not_retryable",
@@ -151,8 +163,8 @@ export const jobDocs: RouteDoc[] = [
     tag: "Jobs",
     summary: "Cancel a job",
     description:
-      "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back.",
-    auth: "admin",
+      "Marks a queued or running job cancelled and stops its run. Cancelling a `vector_ingest` marks its upload failed; retrying the job puts it back. A publisher cancels their own jobs and those of layers they manage.",
+    auth: "publisher",
     params: { id: "The job's id." },
     responses: { 200: { description: "The cancelled job.", schema: JobBody } },
     errors: [

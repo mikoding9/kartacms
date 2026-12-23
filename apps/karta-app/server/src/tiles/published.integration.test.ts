@@ -74,7 +74,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       const layer = await registry.registerTable({ schema: "city", table });
       ids[table] = layer.id;
     }
-    await registry.update(id("points"), { visibility: "public" });
+    await registry.update(id("points"), { visibility: "public" }, null);
     await testDb.query("superuser", "update karta.layers set kind = 'raster' where id = $1", [
       id("imagery"),
     ]);
@@ -206,7 +206,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
           "400 invalid_max_zoom",
         );
       }
-      await registry.update(id("plain"), { minZoom: 5, maxZoom: 10 });
+      await registry.update(id("plain"), { minZoom: 5, maxZoom: 10 }, null);
       expect(await code(await call("POST", `/layers/${id("plain")}/publish`, { maxZoom: 4 }))).toBe(
         "400 invalid_max_zoom",
       );
@@ -216,7 +216,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       expect(await code(await call("POST", `/layers/${id("plain")}/publish`, { other: 1 }))).toBe(
         "400 invalid_body",
       );
-      expect((await call("POST", `/layers/${id("plain")}/publish`, {}, "editor")).status).toBe(403);
+      expect((await call("POST", `/layers/${id("plain")}/publish`, {}, "editor")).status).toBe(404);
       expect(queue.enqueued).toHaveLength(0);
 
       // The default is the layer's maximum, capped at 14.
@@ -237,7 +237,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       ]);
       const { rows } = await testDb.query("superuser", "select created_by from karta.jobs");
       expect(rows).toEqual([{ created_by: adminId }]);
-      await registry.update(id("plain"), { minZoom: 0, maxZoom: 22 });
+      await registry.update(id("plain"), { minZoom: 0, maxZoom: 22 }, null);
     });
 
     it("returns the queued build instead of a second one, but not a running one", async () => {
@@ -368,7 +368,7 @@ describe.skipIf(!adminUrl)("published mode (integration)", () => {
       const list = async () => json(await call("GET", `/layers/${id("plain")}/builds`));
       expect(await list()).toEqual({ builds: [], currentBuildId: null, activeJob: null });
       expect((await call("GET", `/layers/${id("plain")}/builds`, undefined, "editor")).status).toBe(
-        403,
+        404,
       );
       expect((await call("GET", `/layers/${uuid(99)}/builds`)).status).toBe(404);
 

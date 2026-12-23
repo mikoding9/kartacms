@@ -1,0 +1,164 @@
+/**
+ * For integration tests: the whole `/api` over PostgreSQL, with the services
+ * main.ts gives it, and in-memory storage and queue. The person is named by
+ * their id in `x-test-user`, and read from the database for each request, as
+ * the session resolver does: a role or a team changed in a test counts at once.
+ */
+import { randomUUID } from "node:crypto";
+import { Hono } from "hono";
+import { createFontService } from "../assets/fonts.js";
+import { createSpriteSetService } from "../assets/sprites.js";
+import { createAuditService } from "../audit/service.js";
+import type { Auth } from "../auth/auth.js";
+import { sessionResolver } from "../auth/guard.js";
+import { createBasemapService } from "../basemaps/service.js";
+import { loadCatalog } from "../catalog/cache.js";
+import { createCatalogueService } from "../catalogue/service.js";
+import { createSettingsService } from "../catalogue/settings.js";
+import { createThumbnailService } from "../catalogue/thumbnails.js";
+import { createDataService } from "../data/service.js";
+import { createFeatureEditService } from "../data/write.js";
+import type { Db } from "../db/client.js";
+import { createExportService } from "../exports/service.js";
+import { JobEventHub } from "../jobs/events.js";
+import { createJobService } from "../jobs/service.js";
+import { createApiKeyService } from "../keys/service.js";
+import { createMapService } from "../maps/service.js";
+import { createPermissionService } from "../permissions/service.js";
+import { createLayerRegistry } from "../registry/layers.js";
+import { allStartingStyles } from "../registry/starting-styles.js";
+import { createRemoteService } from "../remote/service.js";
+import { apiRoutes } from "../routes/api.js";
+import { createSecretBox } from "../secrets.js";
+import { createStatsService } from "../stats/service.js";
+import { createStyleService } from "../styles/service.js";
+import { createTeamService } from "../teams/service.js";
+import { createTileTokenService } from "../tiles/token.js";
+import { createUploadService } from "../uploads/service.js";
+import { createUserService } from "../users/service.js";
+import { fakeQueue, fakeStorage } from "./fakes.js";
+import type { TestDatabase } from "./pg.js";
+
+export const TEST_APP_URL = "http://localhost:5173";
+
+export function testApi(db: Db) {
+  const queue = fakeQueue();
+  const storage = fakeStorage();
+  const events = new JobEventHub();
+  const jobs = createJobService(db, queue);
+  const maps = createMapService(db);
+  const data = createDataService(db);
+  const permissions = createPermissionService(db, { dataSchema: "karta_data" });
+  const registry = createLayerRegistry(db, { dataSchema: "karta_data", jobs });
+  const catalog = { current: () => loadCatalog(db) };
+  const offline = async () => {
+    throw new Error("no network in tests");
+  };
+  const pubBaseUrl = `${TEST_APP_URL}/pub`;
+  const session = {
+    api: {
+      getSession: async ({ headers }: { headers: Headers }) => {
+        const id = headers.get("x-test-user");
+        return id ? { user: { id } } : null;
+      },
+    },
+  } as unknown as Auth;
+  const app = new Hono();
+  app.route(
+    "/api",
+    apiRoutes({
+      authHandler: async () => new Response(null),
+      resolveUser: sessionResolver(session, db),
+      publicAppUrl: TEST_APP_URL,
+      registry,
+      uploads: createUploadService(db, storage, jobs, { maxBytes: 1024 ** 3, log: () => {} }),
+      jobs,
+      events,
+      tokens: createTileTokenService({ secret: "t".repeat(40), ttlSeconds: 300 }),
+      styles: createStyleService(db, { pubBaseUrl }),
+      spriteSets: createSpriteSetService(db, storage, jobs, { pubBaseUrl }),
+      fonts: createFontService(db, storage, jobs, { bundledFonts: () => ["Noto Sans Regular"] }),
+      maps,
+      basemaps: createBasemapService(db, {
+        style: { fetchJson: offline },
+        // Any tile is there.
+        tile: {
+          fetch: async () =>
+            new Response("png", { headers: { "content-type": "image/png" } }) as never,
+        },
+      }),
+      apiKeys: createApiKeyService(db),
+      users: createUserService(db, {
+        publicAppUrl: TEST_APP_URL,
+        hashPassword: async () => "hash",
+      }),
+      teams: createTeamService(db),
+      permissions,
+      catalog,
+      data,
+      edits: createFeatureEditService(db, { dataSchema: "karta_data", jobs, log: () => {} }),
+      exports: createExportService({
+        db,
+        jobs,
+        storage,
+        data,
+        catalog,
+        permissions,
+        settings: { ttlHours: 24, maxFeatures: 1000, signedUrlTtlSeconds: 60 },
+      }),
+      remote: createRemoteService(db, {
+        fetcher: offline as never,
+        secrets: createSecretBox({}),
+        log: () => {},
+      }),
+      settings: createSettingsService(db, { ttlMs: 0 }),
+      catalogue: createCatalogueService(db),
+      thumbnails: createThumbnailService(db, storage, maps),
+      audit: createAuditService(db),
+      stats: createStatsService(db),
+      log: () => {},
+    }),
+  );
+  return { app, queue, storage, events, jobs, registry, permissions };
+}
+
+/** An upload table with two points and its layer, as `vector_ingest` makes them (D-049, D-127). */
+export async function addUploadLayer(
+  testDb: TestDatabase,
+  upload: { id?: string | null } = {},
+): Promise<{ id: string; table: string }> {
+  const table = `t_${randomUUID().slice(0, 13).replace("-", "_")}`;
+  await testDb.query(
+    "karta_worker",
+    `create table karta_data.${table}
+       (karta_fid bigserial primary key, name text, region text, geom geometry(Point, 4326));
+     insert into karta_data.${table} (name, region, geom) values
+       ('A', 'West', 'SRID=4326;POINT(13.40 52.50)'), ('B', 'East', 'SRID=4326;POINT(13.41 52.51)');
+     grant select, insert, update, delete on karta_data.${table} to karta_app;
+     grant usage on sequence karta_data.${table}_karta_fid_seq to karta_app;`,
+  );
+  const { rows } = await testDb.query(
+    "karta_worker",
+    `select karta.register_layer('upload', 'karta_data', $1, 'geom', null, $1, $2::jsonb, $3) as id`,
+    [table, JSON.stringify(allStartingStyles()), upload.id ?? null],
+  );
+  return { id: rows[0].id, table };
+}
+
+/** Gives a team permissions on a layer, straight in the database. */
+export async function givePermission(
+  testDb: TestDatabase,
+  teamId: string,
+  layerId: string,
+  actions: ("read" | "export" | "write" | "manage")[],
+  rowFilter: unknown = null,
+): Promise<void> {
+  for (const action of actions) {
+    await testDb.query(
+      "superuser",
+      `insert into karta.permissions (team_id, layer_id, action, row_filter)
+       values ($1, $2, $3::karta.permission_action, $4::jsonb)`,
+      [teamId, layerId, action, action === "read" && rowFilter ? JSON.stringify(rowFilter) : null],
+    );
+  }
+}

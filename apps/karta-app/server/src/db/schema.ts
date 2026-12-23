@@ -94,7 +94,13 @@ export interface DemEncoding {
   offset: number;
 }
 // export and write need read, and use the read row rule of the same team (D-083, D-099, D-166).
-export const permissionAction = karta.enum("permission_action", ["read", "export", "write"]);
+// manage needs a read of the whole layer, and does something for the team's publishers only (D-169).
+export const permissionAction = karta.enum("permission_action", [
+  "read",
+  "export",
+  "write",
+  "manage",
+]);
 export const exportFormat = karta.enum("export_format", [
   "gpkg",
   "geojson",
@@ -412,7 +418,8 @@ export const instanceSettings = karta.table("instance_settings", {
 /**
  * The edit log (D-128): one row per saved feature edit, written in the same
  * transaction as the edit. `before` and `after` are GeoJSON Features in WGS84
- * (null for an insert's before and a delete's after). Admins read it.
+ * (null for an insert's before and a delete's after). Whoever manages the layer
+ * reads it (D-169).
  */
 export const featureEditAction = karta.enum("feature_edit_action", ["insert", "update", "delete"]);
 
@@ -549,11 +556,15 @@ export const uploads = karta.table(
     uploadedBy: uuid("uploaded_by").references((): AnyPgColumn => users.id, {
       onDelete: "set null",
     }),
+    // The team that gets the layers made from it (D-169). Null: for admins only,
+    // chosen so by an admin, or the team is gone.
+    teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
     uniqueIndex("uploads_storage_key_key").on(t.storageKey),
     index("uploads_created_at_idx").on(t.createdAt),
+    index("uploads_team_id_idx").on(t.teamId),
   ],
 );
 
@@ -609,6 +620,8 @@ export const teams = karta.table(
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
     description: text("description"),
+    // Its publishers may make the layers it manages, and maps of them, public (D-170).
+    canMakePublic: boolean("can_make_public").notNull().default(false),
     ...timestamps,
   },
   // Unique regardless of case, as single sign-on finds teams by name (D-167).

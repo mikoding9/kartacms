@@ -90,7 +90,13 @@ function generate(seed: number): Case {
         new Map([
           [
             "layer",
-            { id: `permission-${team}`, rowFilter, export: next(1) < 0.5, write: next(1) < 0.5 },
+            {
+              id: `permission-${team}`,
+              rowFilter,
+              export: next(1) < 0.5,
+              write: next(1) < 0.5,
+              manage: next(1) < 0.5,
+            },
           ],
         ]),
       );

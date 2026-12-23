@@ -262,6 +262,7 @@ describe("permissionsByTeam and write", () => {
       rowFilter: null,
       export: false,
       write: true,
+      manage: false,
     });
     expect(byTeam.get("T")?.has("M")).toBe(false);
   });

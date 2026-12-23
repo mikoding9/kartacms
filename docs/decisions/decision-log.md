@@ -1553,6 +1553,7 @@ Reason: people belong to several groups, and any other way of joining them would
 **D-167. Single sign-on can set the role and the teams. Partly supersedes [D-137](#d-137).**
 - **`KARTA_OIDC_ROLE_MAP`** maps groups to `admin`, `publisher`, `editor` or `viewer`, regardless of case, the first match winning. An unknown role, there or in `KARTA_OIDC_DEFAULT_ROLE`, stops the start with a message, instead of refusing people at sign-in. The default role can't be Admin.
 - **`KARTA_OIDC_TEAM_MAP`** maps groups to team names, every match counting, re-read at each sign-in. It adds and removes people only in the teams the map names; other memberships stay as set by hand. A team that doesn't exist is logged and skipped.
+- **One account per person:** the first sign-in through the provider links by a confirmed email address. After that, another account of the provider with the same address is refused (`account_not_linked`): addresses get reused, and the new holder must not get the old one's account. An admin deletes the old person first.
 
 Reason: the directory already knows who works together. Limiting it to the teams it names lets both ways of adding people live side by side.
 
@@ -1560,6 +1561,7 @@ Reason: the directory already knows who works together. Limiting it to the teams
 **D-168. An admin's share of a map records which layers it grants to the team. Partly supersedes [D-133](#d-133).**
 - `map_teams.granted_layer_ids` holds the layers the team had no permission on when an admin shared the map, or when an admin later added them to it. Through the map, the team reads those layers whole; any other layer reads as the team's own permission, and not at all without one.
 - **Losing a permission never widens access.** When a team is given a permission on a layer, the layer leaves its shares' grants, so when that permission goes later, by a switch to cached, a refresh, a replace or an admin, the team loses the layer on the map as well, until an admin shares it again.
+- **An admin is asked before a save grants a layer.** Adding a layer that isn't public to a map shared this way is refused with 409 `share_grants_layers`, naming the teams and layers, until the save says `grantLayers: true`. The Share dialog lists what each share grants.
 - With a team's read permission go its `export` and `write` on that layer, whoever removes it, so they can't come back with a later read.
 - Existing shares keep what they give today: the migration records the layers each team has no permission on.
 
@@ -1570,7 +1572,7 @@ Reason: before this, removing a team's row rule let it read the whole layer thro
 - **`manage`** is a fourth permission per team and layer. It needs whole-layer read, so the same team can't have a row rule on that layer. It only does something for the team's Publishers. Admins can give it on any layer, registered tables included. Colleagues in a team manage each other's layers.
 - **Uploads** belong to a team, checked when the upload starts and when it completes. In the transaction that creates a layer, the worker gives that team `read`, `export`, `manage` and, for vectors, `write`; so it may insert permission rows, for layers it creates only. If the team is gone by then, the layer is for admins only and the job says so. Admins may pick a team or none.
 - **Managing a layer** is its details, fields, styles, thumbnail, data (replace, refresh, reprocess), serving mode, builds, files, statistics, edit history, and deleting it when it came from an upload and no one else's map uses it.
-- **Only an admin removes a row rule**: anything a publisher does that would drop one is refused.
+- **Only an admin removes a row rule**: anything a publisher does that would drop one is refused, deleting the layer included.
 - **Only admins** give teams access to layers, share maps so that they grant layers, make map keys, register tables and remote layers, and change basemaps, icons, fonts, people, teams and settings.
 - **Jobs and uploads:** a publisher sees, cancels and retries their own jobs and those of layers they manage, and sees their teams' uploads.
 

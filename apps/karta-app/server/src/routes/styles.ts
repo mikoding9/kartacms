@@ -42,8 +42,8 @@ const invalidBody = (error: z.ZodError) => ({
 
 /**
  * A layer's styles (D-062) and the attribute statistics for the visual
- * editor, under /api. Reads need a signed-in user; changes need an admin (the
- * /api guards).
+ * editor, under /api. Reads need a layer the user reads; changes and the
+ * statistics, which no row rule limits, need `manage` on it (D-171).
  */
 export function styleRoutes(styles: StyleService, present: LayerPresenter): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
@@ -62,7 +62,7 @@ export function styleRoutes(styles: StyleService, present: LayerPresenter): Hono
   routes.post("/layers/:id/styles", async (c) => {
     const body = CreateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const style = await styles.create(c.req.param("id"), body.data);
+    const style = await styles.create(c.req.param("id"), body.data, c.var.user);
     return c.json({ style }, 201);
   });
 
@@ -73,17 +73,22 @@ export function styleRoutes(styles: StyleService, present: LayerPresenter): Hono
   routes.patch("/layers/:id/styles/:styleId", async (c) => {
     const body = UpdateBody.safeParse(await c.req.json().catch(() => undefined));
     if (!body.success) return c.json(invalidBody(body.error), 400);
-    const style = await styles.update(c.req.param("id"), c.req.param("styleId"), body.data);
+    const style = await styles.update(
+      c.req.param("id"),
+      c.req.param("styleId"),
+      body.data,
+      c.var.user,
+    );
     return c.json({ style });
   });
 
   routes.delete("/layers/:id/styles/:styleId", async (c) => {
-    await styles.remove(c.req.param("id"), c.req.param("styleId"));
+    await styles.remove(c.req.param("id"), c.req.param("styleId"), c.var.user);
     return c.body(null, 204);
   });
 
   routes.post("/layers/:id/styles/:styleId/default", async (c) => {
-    const layer = await styles.setDefault(c.req.param("id"), c.req.param("styleId"));
+    const layer = await styles.setDefault(c.req.param("id"), c.req.param("styleId"), c.var.user);
     return c.json({ layer: await presentChanged(present, layer, c.var.user) });
   });
 
@@ -178,7 +183,7 @@ export const styleDocs: RouteDoc[] = [
     summary: "Add a style",
     description:
       "With `spec`, that style; with `copyFrom`, a copy of another style of the layer; with neither, the layer's starting style. Never bumps the layer revision (D-051).",
-    auth: "admin",
+    auth: "manage",
     params: { id: "The layer's id." },
     body: CreateBody,
     responses: { 201: { description: "The new style.", schema: StyleBody } },
@@ -209,7 +214,7 @@ export const styleDocs: RouteDoc[] = [
     tag: "Styles",
     summary: "Change a style",
     description: "Renames the style or replaces its spec. Maps that use it change with it.",
-    auth: "admin",
+    auth: "manage",
     params: STYLE_PARAMS,
     body: UpdateBody,
     responses: { 200: { description: "The changed style.", schema: StyleBody } },
@@ -222,7 +227,7 @@ export const styleDocs: RouteDoc[] = [
     tag: "Styles",
     summary: "Delete a style",
     description: "Maps that used it fall back to the layer's default style.",
-    auth: "admin",
+    auth: "manage",
     params: STYLE_PARAMS,
     responses: { 204: { description: "Deleted." } },
     errors: [
@@ -242,7 +247,7 @@ export const styleDocs: RouteDoc[] = [
     tag: "Styles",
     summary: "Make a style the default",
     description: "Maps that did not choose a style use the default.",
-    auth: "admin",
+    auth: "manage",
     params: STYLE_PARAMS,
     responses: {
       200: {
@@ -259,7 +264,7 @@ export const styleDocs: RouteDoc[] = [
     tag: "Styles",
     summary: "Get an attribute's statistics",
     description: `For the visual style editor: counts, the ${TOP_VALUES} most common values and, for numbers, the range and class breaks. Computed from the whole table, without row rules, under the statement timeout.`,
-    auth: "admin",
+    auth: "manage",
     internal: true,
     params: { id: "The layer's id.", name: "The attribute's name." },
     query: StatsQuery,

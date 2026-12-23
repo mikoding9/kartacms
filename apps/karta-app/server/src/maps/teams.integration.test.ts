@@ -182,8 +182,8 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
     const choices = ours(await maps.teamChoices(map.id, teamUnreadable, owner));
     const pipesRef = { id: pipes.id, title: pipes.title };
     expect(choices).toEqual([
-      { id: field, name: "Field", shared: null, unreadable: [pipesRef] },
-      { id: planning, name: "Planning", shared: null, unreadable: [pipesRef] },
+      { id: field, name: "Field", shared: null, unreadable: [pipesRef], granted: [] },
+      { id: planning, name: "Planning", shared: null, unreadable: [pipesRef], granted: [] },
     ]);
     expect(await refused(maps.teamChoices(map.id, teamUnreadable, member))).toMatchObject({
       status: 404,
@@ -201,9 +201,16 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
     );
     expect(shared.teams).toEqual([{ id: planning, name: "Planning", grants: true }]);
     const after = await maps.teamChoices(map.id, teamUnreadable);
-    expect(ours(after).map((r) => (r as (typeof after)[number]).shared)).toEqual([
-      null,
-      { grants: true },
+    // Shared, it reads pipes through this map: granted, no longer unreadable.
+    expect(ours(after)).toEqual([
+      { id: field, name: "Field", shared: null, unreadable: [pipesRef], granted: [] },
+      {
+        id: planning,
+        name: "Planning",
+        shared: { grants: true },
+        unreadable: [],
+        granted: [pipesRef],
+      },
     ]);
 
     const cached = await eventually(
@@ -318,8 +325,8 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
       view: null,
       layers: layers.map((l) => ({ layerId: l.id, styleId: null, visible: true, opacity: 1 })),
     });
-    const save = async (mapId: string, layers: Layer[]) =>
-      maps.replace(mapId, document(await maps.get(mapId), layers));
+    const save = async (mapId: string, layers: Layer[], grantLayers = true) =>
+      maps.replace(mapId, { ...document(await maps.get(mapId), layers), grantLayers });
     const granted = async (mapId: string, teamId: string): Promise<string[]> =>
       (
         await testDb.query(
@@ -373,11 +380,11 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
 
     it("never opens it when a switch to cached drops the rule", async () => {
       const { team, map } = await shareWith("Cached", BIG);
-      await registry.update(parks.id, { mode: "cached", dropRowRules: true });
+      await registry.update(parks.id, { mode: "cached", dropRowRules: true }, null);
       try {
         expect(await through(map, parks, team)).toEqual({ read: false });
       } finally {
-        await registry.update(parks.id, { mode: "live" });
+        await registry.update(parks.id, { mode: "live" }, null);
         // The other tests' permissions, dropped with it.
         await permissions.put(parks.id, planning, BIG);
       }
@@ -416,6 +423,38 @@ describe.skipIf(!adminUrl)("maps shared with teams (integration)", () => {
       await permissions.put(pipes.id, team, null);
       await save(map, [parks, pipes]);
       expect(await granted(map, team)).toEqual([]);
+    });
+
+    it("asks an admin before a save grants an added layer, naming teams and layers", async () => {
+      const { team, map } = await shareWith("Asked", BIG);
+      await save(map, [parks]);
+      const before = await maps.get(map);
+      expect(await refused(save(map, [parks, pipes], false))).toEqual({
+        status: 409,
+        code: "share_grants_layers",
+        details: {
+          teams: [{ id: team, name: "Asked", layers: [{ id: pipes.id, title: pipes.title }] }],
+        },
+      });
+      // Nothing was stored.
+      expect(await maps.get(map)).toEqual(before);
+      expect(await granted(map, team)).toEqual([]);
+      // A public layer needs no question, and is granted all the same.
+      const visibility = (v: string) =>
+        testDb.query("superuser", "update karta.layers set visibility = $1 where id = $2", [
+          v,
+          pipes.id,
+        ]);
+      await visibility("public");
+      try {
+        await save(map, [parks, pipes], false);
+        expect(await granted(map, team)).toEqual([pipes.id]);
+      } finally {
+        await visibility("private");
+      }
+      // One already granted isn't asked about again, nor one the team has a permission on.
+      await save(map, [pipes, parks], false);
+      expect(await granted(map, team)).toEqual([pipes.id]);
     });
 
     it("records nothing for an owner's share, also when the owner adds a layer", async () => {

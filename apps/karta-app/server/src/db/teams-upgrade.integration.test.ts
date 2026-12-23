@@ -393,7 +393,8 @@ describe.skipIf(!adminUrl).each([
       const granted = (name: string) =>
         upgraded.filter((r) => r.kind === "grant" && r.name === name).map((r) => r.is);
       expect(granted("team_members karta_app")).toEqual(["DELETE", "INSERT", "SELECT", "UPDATE"]);
-      expect(granted("permissions karta_worker")).toEqual(["DELETE", "SELECT"]);
+      expect(granted("permissions karta_worker")).toEqual(["DELETE", "INSERT", "SELECT"]);
+      // Only the id, by a grant on the column (D-169).
       expect(granted("teams karta_worker")).toEqual([]);
     } finally {
       await fresh.drop();

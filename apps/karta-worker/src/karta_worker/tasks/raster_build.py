@@ -50,7 +50,7 @@ from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 
 from karta_job_types import RasterBuildJob
-from karta_worker import gdal, pmtiles, raster
+from karta_worker import gdal, pmtiles, raster, teams
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
@@ -638,6 +638,11 @@ class _Build:
                 self._complete_reprocess(conn, record, build, style, extent)
             else:
                 self._complete_new(conn, record, build, style, extent)
+                team_id = self.payload.team_id
+                if team_id is not None and not teams.give_new_layers(
+                    conn, team_id, [str(self.layer_id)], teams.RASTER_ACTIONS
+                ):
+                    result["team_gone"] = True
             if self.claimed:
                 updated = conn.execute(
                     "UPDATE karta.uploads SET status = 'done', error = NULL, updated_at = now() "

@@ -28,6 +28,7 @@ import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
+import { assertMayCancel, assertMayRetry, type JobUser, visibleJobs } from "./access.js";
 import type { JobQueue, RunState } from "./queue.js";
 
 /** Job type = Hatchet task name = payload schema file name (packages/schemas/jobs). */
@@ -120,7 +121,20 @@ export interface JobJson {
   createdBy: string | null;
 }
 
-export function jobToJson(job: JobRow): JobJson {
+/**
+ * The result as the person may see it: which teams lost a permission to a
+ * replace (D-117) is for admins. Without a person it is left out.
+ */
+function resultFor(user: JobUser | undefined, result: unknown): unknown {
+  if (user === "system" || user?.isAdmin) return result ?? null;
+  if (result === null || typeof result !== "object" || !("removed_permissions" in result)) {
+    return result ?? null;
+  }
+  const { removed_permissions: _, ...rest } = result;
+  return rest;
+}
+
+export function jobToJson(job: JobRow, user?: JobUser): JobJson {
   return {
     id: job.id,
     type: job.type,
@@ -128,7 +142,7 @@ export function jobToJson(job: JobRow): JobJson {
     progress: job.progress,
     layerId: job.layerId,
     uploadId: job.uploadId,
-    result: job.result ?? null,
+    result: resultFor(user, job.result),
     error: job.error,
     attempts: job.attempts,
     createdAt: job.createdAt,
@@ -148,12 +162,17 @@ export interface JobService {
   enqueue(job: JobRow): Promise<JobRow>;
   /** record + commit + enqueue. */
   start<T extends JobType>(job: NewJob<T>): Promise<JobRow>;
-  list(filter?: JobFilter): Promise<JobPage>;
-  get(id: string): Promise<JobRow>;
-  /** failed/cancelled → queued, then a new run (contract: job_not_retryable otherwise). */
-  retry(id: string): Promise<JobRow>;
+  /** The jobs the person sees (D-169; see access.ts). */
+  list(filter: JobFilter, user: JobUser): Promise<JobPage>;
+  /** 404 job_not_found also for a job the person doesn't see. */
+  get(id: string, user: JobUser): Promise<JobRow>;
+  /**
+   * failed/cancelled → queued, then a new run (contract: job_not_retryable
+   * otherwise). The person must be able to start the same work now.
+   */
+  retry(id: string, user: JobUser): Promise<JobRow>;
   /** queued/running → cancelled, then asks the queue to cancel the run (best effort). */
-  cancel(id: string): Promise<JobRow>;
+  cancel(id: string, user: JobUser): Promise<JobRow>;
   /**
    * Fails the jobs whose run is lost (D-155): queued or running, unchanged for
    * `olderThanMs`, and with a run the queue no longer knows or says has ended;
@@ -204,9 +223,12 @@ export function createJobService(
 ): JobService {
   const log = options.log ?? (() => {});
 
-  async function get(id: string): Promise<JobRow> {
+  async function get(id: string, user: JobUser): Promise<JobRow> {
     const [job] = UUID.test(id)
-      ? await db.select().from(schema.jobs).where(eq(schema.jobs.id, id))
+      ? await db
+          .select()
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.id, id), visibleJobs(user)))
       : [];
     if (!job) throw new ApiError(404, "job_not_found", `No job with id ${id}.`);
     return job;
@@ -247,7 +269,7 @@ export function createJobService(
         })
         .where(and(eq(schema.jobs.id, job.id), eq(schema.jobs.status, "queued")))
         .returning();
-      return failed ?? get(job.id);
+      return failed ?? get(job.id, "system");
     }
     // The worker may already have moved the job on. Only one run owns the row (D-155):
     // a run that claimed it first keeps it, and the worker refuses this one.
@@ -256,7 +278,7 @@ export function createJobService(
       .set({ hatchetRunId: sql`coalesce(${schema.jobs.hatchetRunId}, ${runId}::text)` })
       .where(eq(schema.jobs.id, job.id))
       .returning();
-    return stored ?? get(job.id);
+    return stored ?? get(job.id, "system");
   }
 
   /** Fails one lost job and what it was working on, unless the row changed since it was read. */
@@ -315,8 +337,10 @@ export function createJobService(
       return enqueue(await record(db, job));
     },
 
-    async list(filter = {}) {
+    async list(filter, user) {
       const where: SQL[] = [];
+      const visible = visibleJobs(user);
+      if (visible) where.push(visible);
       if (filter.status?.length) where.push(inArray(schema.jobs.status, [...filter.status]));
       if (filter.type?.length) where.push(inArray(schema.jobs.type, [...filter.type]));
       else if (!filter.maintenance) {
@@ -360,11 +384,12 @@ export function createJobService(
 
     get,
 
-    async retry(id) {
-      const current = await get(id);
+    async retry(id, user) {
+      const current = await get(id, user);
       const never = neverRetried(current);
       if (never) throw new ApiError(409, "job_not_retryable", never);
       const reset = await db.transaction(async (tx) => {
+        const { isAdmin } = await assertMayRetry(tx, user, current);
         // A replace or reprocess of a layer (D-116) runs one at a time: the
         // layer is locked as the upload completion locks it, then checked.
         const layerId = (current.payload as { layer_id?: unknown } | null)?.layer_id;
@@ -420,6 +445,10 @@ export function createJobService(
             startedAt: null,
             finishedAt: null,
             hatchetRunId: null,
+            // An admin's replace may have allowed what a publisher's never does (D-169).
+            ...(!isAdmin && current.type === "vector_ingest" && typeof layerId === "string"
+              ? { payload: { ...(current.payload as object), keep_row_rules: true } }
+              : {}),
           })
           .where(and(eq(schema.jobs.id, id), inArray(schema.jobs.status, ["failed", "cancelled"])))
           .returning();
@@ -439,7 +468,7 @@ export function createJobService(
         return job;
       });
       if (!reset) {
-        const job = await get(id);
+        const job = await get(id, "system");
         throw new ApiError(
           409,
           "job_not_retryable",
@@ -449,9 +478,10 @@ export function createJobService(
       return enqueue(reset);
     },
 
-    async cancel(id) {
-      await get(id);
+    async cancel(id, user) {
+      const seen = await get(id, user);
       const job = await db.transaction(async (tx) => {
+        await assertMayCancel(tx, user, seen);
         const [cancelled] = await tx
           .update(schema.jobs)
           .set({ status: "cancelled", finishedAt: new Date() })
@@ -472,7 +502,7 @@ export function createJobService(
         return cancelled;
       });
       if (!job) {
-        const current = await get(id);
+        const current = await get(id, "system");
         throw new ApiError(
           409,
           "job_not_cancellable",

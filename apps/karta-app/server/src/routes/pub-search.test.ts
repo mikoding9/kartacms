@@ -84,7 +84,12 @@ function app(
     mapsById: new Map(maps.map((m) => [m.id, m])),
     mapsBySlug: new Map(maps.map((m) => [m.slug, m])),
     permissionsByTeam: new Map([
-      ["t1", new Map([[secret.id, { id: "p", rowFilter: RULE, export: false, write: false }]])],
+      [
+        "t1",
+        new Map([
+          [secret.id, { id: "p", rowFilter: RULE, export: false, write: false, manage: false }],
+        ]),
+      ],
     ]),
   });
   const queries: FeatureQuery[] = [];

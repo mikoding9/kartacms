@@ -120,7 +120,7 @@ describe.skipIf(!adminUrl)("OGC API Features and the item API (integration)", ()
       ids[table] = layer.id;
       slugs[table] = layer.slug;
     }
-    await registry.update(ids.open ?? "", { visibility: "public" });
+    await registry.update(ids.open ?? "", { visibility: "public" }, null);
     // The viewer reads the East of places only.
     await permissions.put(ids.places ?? "", viewers.id, EAST);
     // A public map holding the private places layer.

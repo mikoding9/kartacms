@@ -239,12 +239,12 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
         expect(body.error).toBe("row_rule_not_allowed");
         return body.reason;
       };
-      await registry.update(ids.refused ?? "", { mode: "cached" });
+      await registry.update(ids.refused ?? "", { mode: "cached" }, null);
       expect(await reason()).toBe("not_live");
-      await registry.update(ids.refused ?? "", { mode: "live", visibility: "public" });
+      await registry.update(ids.refused ?? "", { mode: "live", visibility: "public" }, null);
       expect(await reason()).toBe("public");
-      await registry.update(ids.refused ?? "", { visibility: "private" });
-      await registry.publish(ids.refused ?? "");
+      await registry.update(ids.refused ?? "", { visibility: "private" }, null);
+      await registry.publish(ids.refused ?? "", {}, null);
       expect(await reason()).toBe("build_active");
       const list = await json(await api("GET", `/layers/${ids.refused}/permissions`));
       expect(list.rowRules).toEqual({ allowed: false, reason: "build_active" });
@@ -464,7 +464,11 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
         isAdmin: role === "admin",
         teams,
       });
-      expect(await access(as("editor"))).toEqual({ read: "rows", export: false, write: false });
+      expect(await access(as("editor"))).toMatchObject({
+        read: "rows",
+        export: false,
+        write: false,
+      });
       await put(uni, analysts.id, EAST, { export: true });
       // Write needs an uploaded layer through the API; the check itself does not.
       await testDb.query(
@@ -472,16 +476,28 @@ describe.skipIf(!adminUrl)("permissions and row rules (integration)", () => {
         "insert into karta.permissions (team_id, layer_id, action) values ($1, $2, 'write')",
         [analysts.id, ids[uni]],
       );
-      expect(await access(as("viewer"))).toEqual({ read: "rows", export: true, write: false });
-      expect(await access(as("editor"))).toEqual({ read: "rows", export: true, write: true });
-      expect(await access(as("publisher"))).toEqual({ read: "rows", export: true, write: true });
-      expect(await access(as("editor", [readers]))).toEqual({
+      expect(await access(as("viewer"))).toMatchObject({
+        read: "rows",
+        export: true,
+        write: false,
+      });
+      expect(await access(as("editor"))).toMatchObject({ read: "rows", export: true, write: true });
+      expect(await access(as("publisher"))).toMatchObject({
+        read: "rows",
+        export: true,
+        write: true,
+      });
+      expect(await access(as("editor", [readers]))).toMatchObject({
         read: "rows",
         export: false,
         write: false,
       });
       expect(await access(as("editor", []))).toBeUndefined();
-      expect(await access(as("admin", []))).toEqual({ read: "whole", export: true, write: true });
+      expect(await access(as("admin", []))).toMatchObject({
+        read: "whole",
+        export: true,
+        write: true,
+      });
     });
 
     it("gives a new read no export or write left from an earlier one (D-168)", async () => {

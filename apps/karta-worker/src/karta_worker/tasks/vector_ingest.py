@@ -58,7 +58,7 @@ from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
 from karta_job_types import VectorIngestJob
-from karta_worker import gdal, grants
+from karta_worker import gdal, grants, teams
 from karta_worker.brand import APP_NAME
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord, safe_error
@@ -559,6 +559,12 @@ def check_fit(
     return misfit
 
 
+ROW_RULES_KEPT = (
+    "The new data lacks columns that a row rule on this layer uses. "
+    "Only an admin can remove a row rule, so ask an admin to replace the data."
+)
+
+
 def misfit_message(misfit: Misfit) -> str:
     """One message for a refused replace: what is missing and what it affects."""
     parts = []
@@ -922,6 +928,8 @@ class _Ingest:
                     (layer_id,),
                 ).fetchall()
                 misfit = check_fit(layer, permissions, attributes)
+                if misfit.permissions and self.payload.keep_row_rules:
+                    raise IngestError(ROW_RULES_KEPT)
                 if misfit and not self.payload.allow_dropped_columns:
                     raise IngestError(misfit_message(misfit))
                 for permission in misfit.permissions:
@@ -1336,6 +1344,10 @@ class _Ingest:
                         (self.schema, plan.table, plan.title, styles, self.upload_id),
                     ).fetchone()
                     layer_ids.append(str(row["id"]))
+                team_id = self.payload.team_id
+                team_gone = team_id is not None and not teams.give_new_layers(
+                    conn, team_id, layer_ids, teams.VECTOR_ACTIONS
+                )
                 updated = conn.execute(
                     "UPDATE karta.uploads SET status = 'done', error = NULL, updated_at = now() "
                     "WHERE id = %s AND status = 'processing'",
@@ -1345,6 +1357,8 @@ class _Ingest:
                     raise IngestError("The upload changed while it was being loaded.")
                 result: dict[str, Any] = {"layer_ids": layer_ids, "tables": tables}
                 result.update(skipped_result(plans))
+                if team_gone:
+                    result["team_gone"] = True
                 self.job.complete(conn, result, layer_ids[0])
         except psycopg.Error as e:
             diag = getattr(e, "diag", None)

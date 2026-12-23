@@ -71,14 +71,17 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     };
     const job = await jobs.start({ type: "noop", payload: {} });
     expect(job).toMatchObject({ status: "running", hatchetRunId: "first" });
-    expect((await jobs.get(job.id)).hatchetRunId).toBe("first");
+    expect((await jobs.get(job.id, "system")).hatchetRunId).toBe("first");
     queue.enqueue = enqueue;
 
     // Cancelling stops the run that owns the row, and the next one starts clean.
-    await jobs.cancel(job.id);
+    await jobs.cancel(job.id, "system");
     expect(queue.cancelled).toEqual(["first"]);
-    expect(await jobs.retry(job.id)).toMatchObject({ status: "queued", hatchetRunId: "run-2" });
-    expect((await jobs.get(job.id)).hatchetRunId).toBe("run-2");
+    expect(await jobs.retry(job.id, "system")).toMatchObject({
+      status: "queued",
+      hatchetRunId: "run-2",
+    });
+    expect((await jobs.get(job.id, "system")).hatchetRunId).toBe("run-2");
   });
 
   it("marks the job failed when enqueueing fails, and a retry enqueues it again", async () => {
@@ -91,7 +94,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     expect(failed.finishedAt).toBeInstanceOf(Date);
 
     queue.failWith = undefined;
-    const retried = await jobs.retry(failed.id);
+    const retried = await jobs.retry(failed.id, "system");
     expect(retried).toMatchObject({
       status: "queued",
       error: null,
@@ -102,7 +105,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
 
   it("retries only failed or cancelled jobs, resetting what the last run wrote", async () => {
     const job = await jobs.start({ type: "noop", payload: {} });
-    expect(await apiError(jobs.retry(job.id))).toBe("409 job_not_retryable");
+    expect(await apiError(jobs.retry(job.id, "system"))).toBe("409 job_not_retryable");
 
     await testDb.query("karta_worker", WORKER_CLAIM, [job.id]);
     await testDb.query(
@@ -111,7 +114,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
          result = '{"x":1}', finished_at = now() where id = $1 and status = 'running'`,
       [job.id],
     );
-    const retried = await jobs.retry(job.id);
+    const retried = await jobs.retry(job.id, "system");
     expect(retried).toMatchObject({
       status: "queued",
       progress: 0,
@@ -128,16 +131,16 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
       "update karta.jobs set status = 'succeeded', finished_at = now() where id = $1",
       [job.id],
     );
-    expect(await apiError(jobs.retry(job.id))).toBe("409 job_not_retryable");
+    expect(await apiError(jobs.retry(job.id, "system"))).toBe("409 job_not_retryable");
   });
 
   it("cancels queued and running jobs, asks Hatchet to cancel, and the worker then stands down", async () => {
     const job = await jobs.start({ type: "noop", payload: {} });
-    const cancelled = await jobs.cancel(job.id);
+    const cancelled = await jobs.cancel(job.id, "system");
     expect(cancelled.status).toBe("cancelled");
     expect(cancelled.finishedAt).toBeInstanceOf(Date);
     expect(queue.cancelled).toEqual(["run-1"]);
-    expect(await apiError(jobs.cancel(job.id))).toBe("409 job_not_cancellable");
+    expect(await apiError(jobs.cancel(job.id, "system"))).toBe("409 job_not_cancellable");
     // The worker's guarded claim finds nothing to do.
     expect((await testDb.query("karta_worker", WORKER_CLAIM, [job.id])).rowCount).toBe(0);
 
@@ -145,18 +148,24 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     await testDb.query("karta_worker", WORKER_CLAIM, [running.id]);
     // Hatchet refusing the cancel does not undo it: the job row is the truth.
     queue.failCancelWith = new Error("unavailable");
-    expect((await jobs.cancel(running.id)).status).toBe("cancelled");
+    expect((await jobs.cancel(running.id, "system")).status).toBe("cancelled");
   });
 
   it("lets only one of two concurrent retries or cancels through", async () => {
     queue.failWith = new Error("down");
     const job = await jobs.start({ type: "noop", payload: {} });
     queue.failWith = undefined;
-    const retries = await Promise.allSettled([jobs.retry(job.id), jobs.retry(job.id)]);
+    const retries = await Promise.allSettled([
+      jobs.retry(job.id, "system"),
+      jobs.retry(job.id, "system"),
+    ]);
     expect(retries.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(queue.enqueued).toHaveLength(1);
 
-    const cancels = await Promise.allSettled([jobs.cancel(job.id), jobs.cancel(job.id)]);
+    const cancels = await Promise.allSettled([
+      jobs.cancel(job.id, "system"),
+      jobs.cancel(job.id, "system"),
+    ]);
     expect(cancels.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const rejected = cancels.find((r) => r.status === "rejected");
     expect((rejected as PromiseRejectedResult).reason).toMatchObject({
@@ -180,7 +189,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
       uploadId: upload.id,
     });
     queue.failWith = undefined;
-    await jobs.retry(job.id);
+    await jobs.retry(job.id, "system");
     const [after] = (
       await testDb.query("karta_app", "select status, error from karta.uploads where id = $1", [
         upload.id,
@@ -203,7 +212,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
       payload: { upload_id: upload.id },
       uploadId: upload.id,
     });
-    await jobs.cancel(job.id);
+    await jobs.cancel(job.id, "system");
     const status = async () =>
       (
         await testDb.query("karta_app", "select status, error from karta.uploads where id = $1", [
@@ -211,7 +220,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
         ])
       ).rows[0];
     expect(await status()).toEqual({ status: "failed", error: "Loading was cancelled." });
-    await jobs.retry(job.id);
+    await jobs.retry(job.id, "system");
     expect(await status()).toEqual({ status: "uploaded", error: null });
   });
 
@@ -235,7 +244,7 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     }
     const [oldest, middle, newest] = made;
     const ids = async (filter: Parameters<JobService["list"]>[0]) => {
-      const page = await jobs.list(filter);
+      const page = await jobs.list(filter, "system");
       return { ids: page.jobs.map((job) => job.id), total: page.total };
     };
     expect(await ids({ q: "d143" })).toEqual({ ids: [newest, middle, oldest], total: 3 });
@@ -258,23 +267,23 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
   it("lists newest first with filters and a limit, and answers 404 for unknown ids", async () => {
     const a = await jobs.start({ type: "noop", payload: {} });
     const b = await jobs.start({ type: "drop_uploaded_table", payload: { table: "t_0000" } });
-    const all = (await jobs.list()).jobs;
+    const all = (await jobs.list({}, "system")).jobs;
     expect(all[0]?.id).toBe(b.id);
     expect(all[1]?.id).toBe(a.id);
-    const dropped = await jobs.list({ type: ["drop_uploaded_table"] });
+    const dropped = await jobs.list({ type: ["drop_uploaded_table"] }, "system");
     expect(dropped.jobs.map((j) => j.id)).toEqual([b.id]);
     expect(dropped.total).toBe(1);
-    const succeeded = (await jobs.list({ status: ["succeeded"] })).jobs;
+    const succeeded = (await jobs.list({ status: ["succeeded"] }, "system")).jobs;
     expect(succeeded.length).toBeGreaterThan(0);
     expect(succeeded.every((j) => j.status === "succeeded")).toBe(true);
-    const first = await jobs.list({ limit: 1 });
+    const first = await jobs.list({ limit: 1 }, "system");
     expect(first.jobs).toHaveLength(1);
     expect(first.total).toBeGreaterThan(1);
-    expect((await jobs.get(a.id)).id).toBe(a.id);
-    expect(await apiError(jobs.get("nope"))).toBe("404 job_not_found");
-    expect(await apiError(jobs.get("00000000-0000-4000-8000-000000000000"))).toBe(
+    expect((await jobs.get(a.id, "system")).id).toBe(a.id);
+    expect(await apiError(jobs.get("nope", "system"))).toBe("404 job_not_found");
+    expect(await apiError(jobs.get("00000000-0000-4000-8000-000000000000", "system"))).toBe(
       "404 job_not_found",
     );
-    expect(await apiError(jobs.cancel("nope"))).toBe("404 job_not_found");
+    expect(await apiError(jobs.cancel("nope", "system"))).toBe("404 job_not_found");
   });
 });

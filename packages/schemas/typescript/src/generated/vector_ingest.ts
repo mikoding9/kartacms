@@ -1,7 +1,7 @@
 // Generated from packages/schemas. Do not edit; run `pnpm codegen`.
 
 /**
- * Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059), or, with layer_id, replace that upload layer's data with one table of the file (re-ingest, D-116, D-117). Carries ids and the admin's choices only; the worker reads the upload's key, name and type from the database (D-061).
+ * Payload of the vector ingest task: load an uploaded file into new tables in the data schema and register each as a layer (D-048, D-049, D-059), or, with layer_id, replace that upload layer's data with one table of the file (re-ingest, D-116, D-117). Carries ids and the uploader's choices only; the worker reads the upload's key, name and type from the database (D-061).
  */
 export interface VectorIngestJob {
   /**
@@ -17,6 +17,10 @@ export interface VectorIngestJob {
    */
   layer_id?: string;
   /**
+   * A new upload: the team that gets read, export and manage on each layer the job creates, and write (D-169). If the team is gone by then, the layers are for admins only and the result has team_gone. Absent: admins only. Never with layer_id.
+   */
+  team_id?: string;
+  /**
    * Re-ingest: the table of the file to load, by its name in the file, when the file holds several (D-117). Absent: the file's only table.
    */
   source_table?: string;
@@ -28,4 +32,8 @@ export interface VectorIngestJob {
    * Re-ingest: go ahead when row rules, the feature-id column or the time attribute use columns the new data lacks; those permissions are deleted and the settings reset (D-117). Absent or false: such a replace is refused.
    */
   allow_dropped_columns?: boolean;
+  /**
+   * Re-ingest: the person who asked isn't an admin, so a replace that would remove a row rule is refused, whatever allow_dropped_columns says (D-169).
+   */
+  keep_row_rules?: boolean;
 }

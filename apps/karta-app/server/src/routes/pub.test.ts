@@ -679,6 +679,7 @@ describe("styles for a caller under a row rule (D-113)", () => {
                   rowFilter: { attr: "name", op: "eq", value: "A" },
                   export: false,
                   write: false,
+                  manage: false,
                 },
               ],
             ]),

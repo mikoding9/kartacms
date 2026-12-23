@@ -5,12 +5,12 @@
  */
 import type { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import { openToAnyUser } from "../auth/guard.js";
+import { REQUIREMENTS, type Requirement, requirementFor } from "../auth/requirements.js";
 import { type ApiDeps, apiRoutes } from "../routes/api.js";
 import { type PubDeps, pubRoutes } from "../routes/pub.js";
 import { buildDocument, clashes, pathParams } from "./document.js";
 import { API_GROUP, PUB_GROUP } from "./groups.js";
-import type { DocGroup } from "./types.js";
+import type { DocGroup, RouteAuth } from "./types.js";
 
 /** A stand-in for any dependency: every property and call gives another stand-in. */
 function stub(): unknown {
@@ -96,15 +96,38 @@ describe.each(groups)("$prefix", (group, routes) => {
   });
 });
 
-describe("/api auth", () => {
-  it("marks a route `user` only when the guard lets a non-admin through", () => {
-    for (const route of API_GROUP.routes) {
-      if (route.auth !== "user" && route.auth !== "admin") continue;
-      if (route.path.startsWith("/auth/")) continue; // better-auth: before the guard
+/** What a description says of who may call the route, from the guard's table. */
+function authOf(requirement: Requirement): RouteAuth {
+  if (requirement.need !== "ability") return requirement.need;
+  // The only ability with a word of its own in the documents.
+  expect(requirement.ability).toBe("manage_layers");
+  return "publisher";
+}
+
+describe("/api auth (D-171)", () => {
+  const session = API_GROUP.routes.filter(
+    (r) => r.auth !== "public" && !r.path.startsWith("/auth/"), // better-auth: before the guard
+  );
+
+  it("describes each route with what the guard's table asks for", () => {
+    for (const route of session) {
       const path = `/api${route.path.replace(/:([A-Za-z0-9_]+)/g, "x")}`;
-      const open = openToAnyUser(route.method.toUpperCase(), path);
-      // `admin` may still be open in the guard and refused by the route itself.
-      if (route.auth === "user") expect(open, `${route.operationId} is admin-only`).toBe(true);
+      const found = requirementFor(route.method.toUpperCase(), path);
+      expect(found, `${route.operationId} is missing from REQUIREMENTS`).toBeDefined();
+      if (found) expect(route.auth, route.operationId).toBe(authOf(found.requirement));
+    }
+  });
+
+  it("has a described route for every row of the table", () => {
+    const have = new Set(session.map((r) => `${r.method.toUpperCase()} ${r.path}`));
+    expect(REQUIREMENTS.map(([m, p]) => `${m} ${p}`).filter((r) => !have.has(r))).toEqual([]);
+    expect(new Set(REQUIREMENTS.map(([m, p]) => `${m} ${p}`)).size).toBe(REQUIREMENTS.length);
+  });
+
+  it("judges each path by its own row, never by an earlier one", () => {
+    for (const [method, path, requirement] of REQUIREMENTS) {
+      const asked = `/api${path.replace(/:([A-Za-z0-9_]+)/g, "x")}`;
+      expect(requirementFor(method, asked)?.requirement, `${method} ${path}`).toBe(requirement);
     }
   });
 });
