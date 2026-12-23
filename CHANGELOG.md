@@ -6,6 +6,19 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Added
+
+- **Delete uploaded files** (D-156): `DELETE /api/uploads/{id}`, on Files › Uploads and on an upload's page, for files no layer or running job uses. Deleting a layer can delete its file too (`?deleteUpload=<upload id>`); by default the file stays.
+
+### Fixed
+
+- **Jobs no longer wait for ever** (D-155): a job whose Hatchet run was lost, for example after restoring a backup, fails with a message instead of staying queued or running. karta-app checks every 10 minutes; a slow job that is still running is left alone.
+- **Abandoned uploads are aborted** after 24 hours without a change, and their parts removed from storage (D-155).
+- **Unused icon, sprite and font files** are deleted by the worker's cleanup (D-157).
+- Aborting an upload at the moment it completes no longer deletes the completed file.
+- A retried job can no longer run twice at once after its first run was lost track of, which could drop the table a vector upload had just loaded (D-155).
+- Deleting a layer while its data is being replaced no longer drops the wrong table.
+
 ## [0.3.1] - 2026-12-23
 
 A fix found deploying the demo on Cloudflare R2.

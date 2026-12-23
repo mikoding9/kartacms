@@ -176,6 +176,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - No scheduled rebuilds of published layers; a rebuild is started by hand.
 - The tile cache has no global size limit, no eviction and no seeding of a zoom range. [D-075]
 - Remote and raster layers have no cached mode. [D-074]
+- A job cancelled and retried at once can briefly overlap with its old run, because the old run checks only that the job is running. If Hatchet was slow to confirm the first run, the retried job can instead stay queued until maintenance fails it, about 15 minutes later; retrying again works. [D-155]
 
 ### Serving and APIs
 
