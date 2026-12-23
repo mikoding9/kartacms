@@ -2,7 +2,7 @@
 
 An open-source geospatial CMS for **publishing spatial data**. Register PostGIS tables or upload files, style them in the browser, arrange them into maps, and share those maps through standard APIs: OGC API – Tiles, OGC API – Features, and MapLibre styles.
 
-**Status:** version 0.2.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
+**Status:** version 0.3.0. The version 1 scope is built (see the [roadmap](docs/roadmap.md)); known limitations are in [`docs/status.md`](docs/status.md). The API is not stable before 1.0.0.
 
 ## What it does
 
