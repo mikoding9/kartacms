@@ -128,8 +128,14 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.onError(apiErrorResponse);
 
   // Open routes, registered before the guards.
-  api.get("/health", (c) =>
-    c.json({ status: "ok", version: VERSION, email: deps.email === true, sso: deps.sso ?? null }),
+  api.get("/health", async (c) =>
+    c.json({
+      status: "ok",
+      version: VERSION,
+      email: deps.email === true,
+      sso: deps.sso ?? null,
+      catalogue: await publicCatalogue(deps.settings),
+    }),
   );
   // The admin API's OpenAPI document is public (D-108).
   api.get("/openapi.json", (c) => c.json(groupDocument(API_GROUP, deps.publicAppUrl)));
@@ -215,4 +221,21 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   api.route("/", tileTokenRoutes(deps.tokens, deps.now, deps.permissions));
 
   return api;
+}
+
+/**
+ * The public catalogue for the sign-in page's link (D-148): its title, or null
+ * when it is off. The setting is cached (D-122); a failure to read it gives null
+ * rather than failing the health check.
+ */
+async function publicCatalogue(
+  settings: SettingsService | undefined,
+): Promise<{ title: string | null } | null> {
+  if (!settings) return null;
+  try {
+    const value = await settings.catalogue();
+    return value.enabled ? { title: value.title } : null;
+  } catch {
+    return null;
+  }
 }

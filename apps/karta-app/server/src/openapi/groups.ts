@@ -41,7 +41,7 @@ const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
   summary: "Health check",
   description:
     prefix === "/api"
-      ? 'Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer "Forgot password?"; `sso` names the single sign-on provider, or is null (D-137).'
+      ? 'Answers while the server runs. `version` is the release version (D-110); `email` says whether this server sends email (D-120), so the sign-in page can offer "Forgot password?"; `sso` names the single sign-on provider, or is null (D-137); `catalogue` is the public catalogue when it is on, so the sign-in page can link to it, or null (D-148).'
       : "For replicas that serve only /ogc and /pub. `catalog` is `reconnecting` while the catalog's change feed is down; its 60-second refresh still applies.",
   auth: "public",
   responses: {
@@ -56,6 +56,9 @@ const healthDoc = (prefix: "/api" | "/pub"): RouteDoc => ({
               sso: z.object({ name: z.string() }).nullable().meta({
                 description:
                   "Sign-in through this provider: POST /api/auth/sign-in/social with provider `oidc`.",
+              }),
+              catalogue: z.object({ title: z.string().nullable() }).nullable().meta({
+                description: "The public catalogue at /explore, with its title; null when off.",
               }),
             })
           : z.object({ status: z.literal("ok"), catalog: z.enum(["listening", "reconnecting"]) }),

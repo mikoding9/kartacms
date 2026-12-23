@@ -220,3 +220,45 @@ describe("LoginPage, single sign-on (D-137)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
 });
+
+describe("LoginPage frame (D-148)", () => {
+  const healthWith = (catalogue: { title: string | null } | null) => ({
+    status: 200,
+    body: { status: "ok", version: "0.0.0", email: false, sso: null, catalogue },
+  });
+
+  it("links to the public catalogue when it is on, with its title", async () => {
+    stubFetch({
+      "GET /api/me": { status: 401, body: {} },
+      "GET /api/health": healthWith({ title: "City open data" }),
+    });
+    renderAt("/login", app);
+    const link = await screen.findByRole("link", { name: /Browse the public catalogue/ });
+    expect(link).toHaveAttribute("href", "/explore");
+    expect(screen.getByText("City open data")).toBeInTheDocument();
+  });
+
+  it("shows no title line without one, and no link when off", async () => {
+    stubFetch({
+      "GET /api/me": { status: 401, body: {} },
+      "GET /api/health": healthWith({ title: null }),
+    });
+    const { unmount } = renderAt("/login", app);
+    expect(
+      await screen.findByRole("link", { name: /Browse the public catalogue/ }),
+    ).toBeInTheDocument();
+    unmount();
+    stubFetch({ "GET /api/me": { status: 401, body: {} }, "GET /api/health": healthWith(null) });
+    renderAt("/login", app);
+    await screen.findByLabelText("Email");
+    expect(screen.queryByRole("link", { name: /Browse/ })).toBeNull();
+  });
+
+  it("titles the page and draws the painting", async () => {
+    stubFetch({ "GET /api/me": { status: 401, body: {} } });
+    renderAt("/login", app);
+    await screen.findByLabelText("Email");
+    expect(document.title).toBe("Sign in · Karta");
+    expect(screen.getByTestId("auth-art")).toHaveAttribute("aria-hidden", "true");
+  });
+});
