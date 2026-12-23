@@ -114,7 +114,7 @@ const TABLES = `
   insert into s.keys select k, k, null, null from unnest(array['a', 'B', 'c', 'D', 'e']) as k;
 
   create table s.long (id integer primary key, v text, geom geometry(Point, 4326));
-  insert into s.long values (1, repeat('é', 1000)), (2, repeat('é', 1001)), (3, 'z');
+  insert into s.long values (1, repeat('é', 1000)), (2, repeat('é', 1001)), (3, '日');
 
   grant usage on schema s to karta_app;
   grant select on all tables in schema s to karta_app;

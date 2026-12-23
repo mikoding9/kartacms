@@ -2121,7 +2121,7 @@ export_check() {
   # format, request, expected count, magic bytes (python repr of the file's start)
   local cases=(
     'gpkg|{"format":"gpkg"}|200|SQLite format 3'
-    'geojson|{"format":"geojson","filters":[{"attribute":"n","op":"eq","value":"5"}]}|1|{'
+    'geojson|{"format":"geojson","filter":{"attr":"n","op":"eq","value":5}}|1|{'
     'csv|{"format":"csv","crs":"EPSG:3857","area":{"bbox":[106.699,-6.301,106.7051,-6.2]}}|6|X,Y'
     'shapefile|{"format":"shapefile"}|200|PK'
     'flatgeobuf|{"format":"flatgeobuf"}|200|fgb'
