@@ -196,7 +196,10 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   if (deps.exports) api.route("/", exportRoutes(deps.exports));
   // Before the map routes: the thumbnail's own body limit applies first (D-123).
   api.route("/", thumbnailRoutes(deps.thumbnails, unreadableLayers(deps.catalog, deps.now)));
-  api.route("/", layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote));
+  api.route(
+    "/",
+    layerRoutes(deps.registry, deps.permissions, deps.data, deps.remote, deps.uploads),
+  );
   api.route("/", styleRoutes(deps.styles, present));
   api.route(
     "/",

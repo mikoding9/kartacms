@@ -175,7 +175,20 @@ function LayersBulkActions({ selected, clear }: { selected: Layer[]; clear: () =
         tone="danger"
         confirm={{
           title: `Delete ${layerCount(selected.length)}?`,
-          body: "Their styles, caches and builds go too, and maps that use them lose them. This cannot be undone.",
+          body: (
+            <>
+              <p>
+                Their styles, caches and builds go too, and maps that use them lose them. This
+                cannot be undone.
+              </p>
+              {selected.some((layer) => layer.sourceType === "upload") && (
+                <p className="mt-3">
+                  Data loaded from uploaded files goes too, but the files themselves are kept in
+                  Files › Uploads.
+                </p>
+              )}
+            </>
+          ),
           confirmLabel: "Delete layers",
         }}
         run={() =>

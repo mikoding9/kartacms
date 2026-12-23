@@ -265,7 +265,7 @@ def test_queue_stores_the_run_id() -> None:
     assert JobQueue(fake_connect(log), run_task).enqueue(JOB) == "run-1"
     assert calls == [("vector_tile_build", JOB["payload"])]
     ((query, params),) = log
-    assert query.startswith("UPDATE karta.jobs SET hatchet_run_id")
+    assert "SET hatchet_run_id = coalesce(hatchet_run_id, %s::text)" in query
     assert params == ("run-1", "j1")
 
 

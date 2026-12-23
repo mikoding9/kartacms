@@ -1,6 +1,6 @@
 """cleanup: delete superseded builds, expired exports, orphaned files and retired tables.
 
-Decisions D-052, D-081, D-100, D-117 and D-123.
+Decisions D-052, D-081, D-100, D-117, D-123, D-145 and D-157.
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -35,7 +35,14 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    thumbnail always gets a new key, so the one it replaced becomes such an
    orphan. A storage error on one object is logged and counted
    (``thumbnail_errors``), and the run goes on.
-7. **Old audit events** (D-145): rows of ``karta.audit_events`` older than
+7. **Unused icon, sprite and font files** (D-157): an icon's SVG or a font's
+   source that no row points at, and the files of a sprite or glyph build that
+   is not the current one. Only once the file is older than the grace period,
+   the set or font is gone or has not changed for the grace period (a file's
+   date is when it was built, not when it was replaced), and no build of it is
+   queued or running. Keys that do not parse are logged and left alone. Storage
+   errors are logged and counted (``asset_errors``), and the run goes on.
+8. **Old audit events** (D-145): rows of ``karta.audit_events`` older than
    ``KARTA_AUDIT_RETENTION_DAYS`` (365 by default; ``0`` keeps them forever),
    in one statement. Skipped in a scoped run (tests).
 
@@ -77,6 +84,8 @@ EXECUTION_TIMEOUT = timedelta(minutes=30)
 BUILDS_PREFIX = "builds/"
 EXPORTS_PREFIX = "exports/"
 THUMBNAILS_PREFIX = "thumbnails/"
+SPRITES_PREFIX = "sprites/"
+FONTS_PREFIX = "fonts/"
 
 CRON_ENV = "KARTA_CLEANUP_CRON"
 DEFAULT_CRON = "0 * * * *"
@@ -95,6 +104,16 @@ _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _BUILD_KEY = re.compile(rf"^{re.escape(BUILDS_PREFIX)}({_UUID})/({_UUID})\.(?:pmtiles|tif)$")
 _EXPORT_KEY = re.compile(rf"^{re.escape(EXPORTS_PREFIX)}({_UUID})/[^/]+$")
 _THUMBNAIL_KEY = re.compile(rf"^{re.escape(THUMBNAILS_PREFIX)}({_UUID})$")
+# Group 1 is what a row points at (the whole key of an icon or a font's source, the
+# directory of a build), group 2 the set or font.
+_SPRITE_KEYS = (
+    re.compile(rf"({re.escape(SPRITES_PREFIX)}({_UUID})/icons/{_UUID}\.svg)"),
+    re.compile(rf"({re.escape(SPRITES_PREFIX)}({_UUID})/builds/{_UUID})/[^/]+"),
+)
+_FONT_KEYS = (
+    re.compile(rf"({re.escape(FONTS_PREFIX)}({_UUID})/source\.(?:ttf|otf))"),
+    re.compile(rf"({re.escape(FONTS_PREFIX)}({_UUID})/builds/{_UUID})/\d+-\d+\.pbf"),
+)
 
 INSERT_JOB_SQL = """
 INSERT INTO karta.jobs (id, type, status, payload, hatchet_run_id, started_at)
@@ -141,6 +160,38 @@ KNOWN_THUMBNAILS_SQL = """
 SELECT thumbnail_id AS id FROM karta.layers WHERE thumbnail_id = ANY(%(ids)s::uuid[])
 UNION
 SELECT thumbnail_id AS id FROM karta.maps WHERE thumbnail_id = ANY(%(ids)s::uuid[])
+"""
+# Icon, sprite and font files that may go (D-157). Each query answers with the targets
+# that are free, so anything it does not name is kept. A file's date is when it was
+# built, not when it was replaced, so a set or font that changed after the cutoff keeps
+# all its files. Ids in a payload are as the API got them, perhaps in capitals.
+UNUSED_SPRITES_SQL = """
+SELECT c.target FROM unnest(%(owners)s::uuid[], %(targets)s::text[]) AS c(owner, target)
+WHERE NOT EXISTS (SELECT 1 FROM karta.icons i WHERE i.storage_key = c.target)
+  AND NOT EXISTS (
+    SELECT 1 FROM karta.sprite_sets s
+    WHERE rtrim(s.storage_prefix, '/') = c.target
+       OR (s.id = c.owner AND s.updated_at > %(cutoff)s)
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM karta.jobs j
+    WHERE j.type = 'sprite_build' AND j.status IN ('queued', 'running')
+      AND lower(j.payload ->> 'sprite_set_id') = c.owner::text
+  )
+"""
+UNUSED_FONTS_SQL = """
+SELECT c.target FROM unnest(%(owners)s::uuid[], %(targets)s::text[]) AS c(owner, target)
+WHERE NOT EXISTS (
+    SELECT 1 FROM karta.fonts f
+    WHERE f.source_key = c.target
+       OR rtrim(f.storage_prefix, '/') = c.target
+       OR (f.id = c.owner AND f.updated_at > %(cutoff)s)
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM karta.jobs j
+    WHERE j.type = 'glyph_build' AND j.status IN ('queued', 'running')
+      AND lower(j.payload ->> 'font_id') = c.owner::text
+  )
 """
 # The audit log (D-145): karta-app only appends; the worker deletes old rows.
 DELETE_AUDIT_SQL = "DELETE FROM karta.audit_events WHERE at < now() - make_interval(days => %s)"
@@ -260,6 +311,19 @@ def parse_thumbnail_key(key: str) -> uuid.UUID | None:
     return uuid.UUID(match.group(1)) if match else None
 
 
+def parse_asset_key(key: str) -> tuple[uuid.UUID, str] | None:
+    """An icon, sprite or font file's key -> (set or font id, target), else None.
+
+    The target is what a row points at: the key itself for an icon's SVG and a
+    font's source, the build's directory (no trailing slash) for a built file.
+    """
+    for pattern in (*_SPRITE_KEYS, *_FONT_KEYS):
+        match = pattern.fullmatch(key)
+        if match:
+            return uuid.UUID(match.group(2)), match.group(1)
+    return None
+
+
 def parse_build_key(key: str) -> tuple[uuid.UUID, uuid.UUID] | None:
     """``builds/<layer id>/<build id>.pmtiles`` (or ``.tif``) -> (layer id, build id), else None."""
     match = _BUILD_KEY.match(key)
@@ -292,24 +356,27 @@ def cleanup(
     only_layers: Sequence[uuid.UUID | str] | None = None,
     only_exports: Sequence[uuid.UUID | str] | None = None,
     only_thumbnails: Sequence[uuid.UUID | str] | None = None,
+    only_assets: Sequence[uuid.UUID | str] | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     audit_retention_days: int | None = None,
 ) -> dict[str, Any]:
     """Delete superseded builds, expired exports and orphaned files; returns the counts.
 
     ``only_layers`` limits the build steps to some layers, ``only_exports``
-    the export steps to some exports and ``only_thumbnails`` the thumbnail
-    step to some thumbnail ids; given any of them, the other kinds are limited
-    to what they name (nothing when absent). Retired tables follow
+    the export steps to some exports, ``only_thumbnails`` the thumbnail step
+    to some thumbnail ids and ``only_assets`` the icon, sprite and font step to
+    some sprite set and font ids; given any of them, the other kinds are
+    limited to what they name (nothing when absent). Retired tables follow
     ``only_layers`` (their ``layer_id``). Tests use them so they never touch
     files they did not make. ``keep_going`` is asked before each item; when it
     says no, the run stops with ``complete: False``. ``audit_retention_days``
     deletes older audit events (D-145), in an unscoped run only; None keeps them.
     """
-    scoped = any(o is not None for o in (only_layers, only_exports, only_thumbnails))
+    scoped = any(o is not None for o in (only_layers, only_exports, only_thumbnails, only_assets))
     layers = [str(i) for i in only_layers or []] if scoped else None
     exports = [str(i) for i in only_exports or []] if scoped else None
     thumbnails = [str(i) for i in only_thumbnails or []] if scoped else None
+    assets = [str(i) for i in only_assets or []] if scoped else None
     counts = {
         "deleted_builds": 0,
         "deleted_orphans": 0,
@@ -318,6 +385,8 @@ def cleanup(
         "dropped_tables": 0,
         "deleted_thumbnails": 0,
         "thumbnail_errors": 0,
+        "deleted_asset_files": 0,
+        "asset_errors": 0,
         "deleted_audit_events": 0,
         "bytes": 0,
     }
@@ -393,6 +462,8 @@ def cleanup(
         return {**counts, "complete": False}
     if not cleanup_thumbnails(db, storage, counts, thumbnails, keep_going, now() - grace):
         return {**counts, "complete": False}
+    if not cleanup_assets(db, storage, counts, assets, keep_going, now() - grace):
+        return {**counts, "complete": False}
     if not scoped and audit_retention_days:
         if not keep_going():
             return {**counts, "complete": False}
@@ -432,7 +503,7 @@ def cleanup_thumbnails(
     if only == []:
         return True
     wanted = set(only) if only is not None else None
-    for batch in _batches(_listed(storage, THUMBNAILS_PREFIX, counts), 500):
+    for batch in _batches(_listed(storage, THUMBNAILS_PREFIX, counts, "thumbnail_errors"), 500):
         if not keep_going():
             return False
         candidates: dict[str, Any] = {}
@@ -469,13 +540,91 @@ def cleanup_thumbnails(
     return True
 
 
-def _listed(storage: Storage, prefix: str, counts: dict[str, int]) -> Iterable[Any]:
-    """``storage.list(prefix)``; a listing error is logged and counted, and ends the list."""
+def _unused_assets(
+    db: Database, query: str, owners: Mapping[str, str], cutoff: datetime
+) -> set[str]:
+    """The targets (``owners`` maps each to its set or font) whose files may go."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            query,
+            {"owners": list(owners.values()), "targets": list(owners), "cutoff": cutoff},
+        ).fetchall()
+    return {str(r["target"]) for r in rows}
+
+
+def cleanup_assets(
+    db: Database,
+    storage: Storage,
+    counts: dict[str, int],
+    only: list[str] | None,
+    keep_going: Callable[[], bool],
+    cutoff: datetime,
+) -> bool:
+    """Step 7: icon, sprite and font files nothing points at (D-157). False when stopped.
+
+    ``only`` limits the step to those sprite set and font ids (None: all). A
+    storage error, listing or deleting, is logged and counted in
+    ``asset_errors``; it does not fail the run.
+    """
+    for root, query in ((SPRITES_PREFIX, UNUSED_SPRITES_SQL), (FONTS_PREFIX, UNUSED_FONTS_SQL)):
+        for prefix in [root] if only is None else [f"{root}{i}/" for i in only]:
+            if not keep_going():
+                return False
+            for batch in _batches(_listed(storage, prefix, counts, "asset_errors"), 500):
+                # A build has many files (a font's has 256): they are checked together.
+                owners: dict[str, str] = {}
+                files: dict[str, list[Any]] = {}
+                for obj in batch:
+                    parsed = parse_asset_key(obj.key)
+                    if parsed is None:
+                        log.warning("cleanup: ignoring %s, not an icon, sprite or font", obj.key)
+                        continue
+                    if obj.last_modified <= cutoff:
+                        owners[parsed[1]] = str(parsed[0])
+                        files.setdefault(parsed[1], []).append(obj)
+                if not files:
+                    continue
+                unused = _unused_assets(db, query, owners, cutoff)
+                for target, objects in files.items():
+                    if target not in unused:
+                        continue
+                    if not keep_going():
+                        return False
+                    # Checked again just before: the set or font may have been
+                    # rebuilt, or a build of it queued, since the batch was read.
+                    if not _unused_assets(db, query, {target: owners[target]}, cutoff):
+                        continue
+                    if not _delete_assets(storage, counts, objects, keep_going):
+                        return False
+    return True
+
+
+def _delete_assets(
+    storage: Storage, counts: dict[str, int], objects: list[Any], keep_going: Callable[[], bool]
+) -> bool:
+    """Deletes the files of one icon, font source or build. False when stopped."""
+    for obj in objects:
+        if not keep_going():
+            return False
+        try:
+            storage.delete(obj.key)
+        except Exception:
+            counts["asset_errors"] += 1
+            log.warning("cleanup: could not delete %s", obj.key, exc_info=True)
+            continue
+        counts["deleted_asset_files"] += 1
+        counts["bytes"] += obj.size
+        log.info("cleanup: deleted unused file %s", obj.key)
+    return True
+
+
+def _listed(storage: Storage, prefix: str, counts: dict[str, int], errors: str) -> Iterable[Any]:
+    """``storage.list(prefix)``; an error is logged, counted in ``errors``, and ends the list."""
     try:
         yield from storage.list(prefix)
     except Exception:
         # The rest waits for the next run.
-        counts["thumbnail_errors"] += 1
+        counts[errors] += 1
         log.warning("cleanup: could not list %s", prefix, exc_info=True)
 
 
@@ -598,11 +747,12 @@ def run(
     only_layers: Sequence[uuid.UUID | str] | None = None,
     only_exports: Sequence[uuid.UUID | str] | None = None,
     only_thumbnails: Sequence[uuid.UUID | str] | None = None,
+    only_assets: Sequence[uuid.UUID | str] | None = None,
 ) -> dict[str, Any]:
     """The ``cleanup`` task: records its own job row, then cleans up.
 
     ``grace`` overrides the setting (tests use it, with ``only_layers``,
-    ``only_exports`` and ``only_thumbnails``).
+    ``only_exports``, ``only_thumbnails`` and ``only_assets``).
     """
     db = db or Database.from_env()
     storage = storage or Storage.from_env()
@@ -616,7 +766,7 @@ def run(
             (str(job_id), JOB_TYPE, json.dumps({"job_id": str(job_id)}), hatchet_run_id),
         )
     job = JobRecord(job_id, lambda: db.connect())
-    if job.start() is None:  # counts the attempt and starts the throttling clocks
+    if job.start(hatchet_run_id) is None:  # counts the attempt and starts the throttling clocks
         return {"status": "skipped"}
     try:
         outcome = cleanup(
@@ -627,6 +777,7 @@ def run(
             only_layers=only_layers,
             only_exports=only_exports,
             only_thumbnails=only_thumbnails,
+            only_assets=only_assets,
             audit_retention_days=settings.audit_retention_days,
         )
         result = {k: v for k, v in outcome.items() if k != "complete"}
@@ -646,7 +797,8 @@ def run(
         raise CleanupError("internal error") from e
     log.info(
         "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "
-        "%d orphaned export files, %d orphaned thumbnails (%d bytes, %d storage errors), "
+        "%d orphaned export files, %d orphaned thumbnails, %d unused icon, sprite and font "
+        "files (%d bytes, %d storage errors), "
         "%d retired tables and %d audit events",
         job_id,
         result["deleted_builds"],
@@ -654,8 +806,9 @@ def run(
         result["deleted_exports"],
         result["deleted_export_orphans"],
         result["deleted_thumbnails"],
+        result["deleted_asset_files"],
         result["bytes"],
-        result["thumbnail_errors"],
+        result["thumbnail_errors"] + result["asset_errors"],
         result["dropped_tables"],
         result["deleted_audit_events"],
     )
@@ -692,9 +845,11 @@ __all__ = [
     "SettingsError",
     "check_settings",
     "cleanup",
+    "cleanup_assets",
     "cleanup_crons",
     "cleanup_thumbnails",
     "delete_old_audit_events",
+    "parse_asset_key",
     "parse_build_key",
     "parse_duration",
     "parse_export_key",

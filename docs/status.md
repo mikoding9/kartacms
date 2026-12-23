@@ -149,6 +149,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Each change is one checked SQL statement: the etag in `If-Match` refuses a stale edit, the row rule refuses new values outside it, and geometries must match the layer's type and be valid.
 - A saved edit bumps the layer revision; a cached layer's old tiles become unreachable, and a published layer is rebuilt. Every edit is logged, and admins see the Edit history on Layer detail.
 
+**Milestone 24: cleanup fixes** (D-155 to D-157)
+- Jobs whose Hatchet run is lost fail with a message to retry them, and uploads left unfinished for a day are aborted, both by karta-app every 10 minutes.
+- Admins delete uploaded files no layer uses, on Files › Uploads or together with the layer.
+- The worker's cleanup removes the files of deleted icons, sprite sets and fonts, and replaced sprite sheets.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -161,10 +166,6 @@ Each item says what is missing and where to look. None is a known security hole;
 - A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. [D-116, D-117]
 - CSV uploads must be UTF-8; there is no encoding option. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]
 - KML uploads keep only each placemark's name and description: `ExtendedData`, styles and altitudes are not read, and NetworkLinks are not followed. [D-119]
-- Abandoned uploads (never completed, never aborted) are never swept; their multipart parts stay in storage. [D-060; `worker/tasks/cleanup.py:1-23` covers builds and exports only]
-- Original upload files are kept forever, even after their layer is deleted; there is no API to delete an upload. [D-060; `server/routes/uploads.ts` has no DELETE]
-- Deleted icons, sprite sets, fonts and superseded sprite and glyph sheets are "left for the cleanup task", but the cleanup task does not handle them, so they stay in storage. [`server/assets/sprites.ts:263, 393`; `server/assets/fonts.ts:171`; `worker/tasks/cleanup.py:1-23`]
-- A job whose Hatchet run is lost stays `queued` or `running` for ever. For exports this also means the row and any file are never cleaned up, because cleanup skips exports whose job is unfinished. [`worker/tasks/cleanup.py:102-106`; no reaper in `server/jobs/`]
 - In PMTiles builds only non-negative integer keys become feature ids, and ids above 2^53 lose precision. [`worker/tasks/vector_tile_build.py:28, 192`]
 - KML exports: readers skip placemarks without geometry. Timestamps in exports are written as UTC text (GeoPackage gets text fields). [`worker/tasks/export.py:625`]
 - One layer per export; a whole map in one file is not built. Remote layers cannot be exported. [D-097]
@@ -175,6 +176,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - No scheduled rebuilds of published layers; a rebuild is started by hand.
 - The tile cache has no global size limit, no eviction and no seeding of a zoom range. [D-075]
 - Remote and raster layers have no cached mode. [D-074]
+- A job cancelled and retried at once can briefly overlap with its old run, because the old run checks only that the job is running. If Hatchet was slow to confirm the first run, the retried job can instead stay queued until maintenance fails it, about 15 minutes later; retrying again works. [D-155]
 
 ### Serving and APIs
 
@@ -193,10 +195,8 @@ Each item says what is missing and where to look. None is a known security hole;
 - An `api`-only replica's check of which layers a map may read can be up to one catalog TTL stale.
 - Row rule values are constants; rules that refer to the user (such as "region = the user's region") need user attributes, which don't exist. [D-084]
 - API keys work on the tile path and the tile-token exchange only, not on the rest of `/api`; a personal key cannot request an export. [`server/routes/api.ts:96`]
-- kartaCMS sends no email: invite and reset links are copied and sent by the admin. [D-082]
 - Uploaded fonts cannot be used with a vector basemap, which brings its own glyphs. [D-028; roadmap "After version 1"]
 - Published files are served through the tile route; styles don't read the PMTiles file directly. [D-079]
-- No map thumbnails. [D-069]
 - Client SDKs are not part of version 1. [D-110]
 - A deployment with no internet access serves layers without the default OpenFreeMap basemap.
 
@@ -209,7 +209,6 @@ Each item says what is missing and where to look. None is a known security hole;
 - Non-admins may duplicate a readable map through the API, but the panel shows Duplicate to admins only.
 - The export box map's drawing is not covered by tests (MapLibre in jsdom).
 - Files › Exports hides Download when an export can no longer be fetched, without saying why (a lost permission, or a changed access rule).
-- The panel polls job status while a job is active; no server-sent events. [D-061]
 
 ### Operations and deployment
 
@@ -243,6 +242,6 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ## Out of scope for version 1
 
-- Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": geometry editing in the browser, writing to user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is in (D-137); more providers and a settings UI for them are not.
+- Listed in [`AGENTS.md`](../AGENTS.md), "Out of scope for version 1": writing to registered user tables, WMS and WMTS serving, server-rendered map images, grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. One OpenID Connect provider is in (D-137); more providers and a settings UI for them are not.
 - The [roadmap](roadmap.md)'s "After version 1" and "Far future, not planned" sections.
-- Deferred in the decision log: the `write` permission action ([D-051](decisions/decision-log.md#d-051)), CQL2 filtering ([D-088](decisions/decision-log.md#d-088)), client SDKs ([D-110](decisions/decision-log.md#d-110)).
+- Deferred in the decision log: CQL2 filtering ([D-088](decisions/decision-log.md#d-088)), client SDKs ([D-110](decisions/decision-log.md#d-110)).

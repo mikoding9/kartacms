@@ -2766,7 +2766,7 @@
             }
           },
           "409": {
-            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).",
+            "description": "`job_not_retryable`: The job is not failed or cancelled, or is never retried: a scheduled sweep or cleanup (the next one runs on schedule), or an export (start a new one); or its uploaded file was deleted (D-156). `message` says which.\n\n`replace_active`: The job replaces or reprocesses a layer's data, and another load or build of that layer is queued or running (D-116).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3394,7 +3394,7 @@
           "Layers"
         ],
         "summary": "Delete a layer",
-        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052).\n\nAdmins only.",
+        "description": "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",
@@ -3404,11 +3404,50 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "deleteUpload",
+            "in": "query",
+            "required": false,
+            "description": "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer is then 200 and says whether the file was deleted.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
+          "200": {
+            "description": "Deleted, with `deleteUpload`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "uploadDeleted": {
+                      "type": "boolean",
+                      "description": "Whether the uploaded file was deleted too. False when it could not be: `DELETE /api/uploads/{id}` can try again."
+                    }
+                  },
+                  "required": [
+                    "uploadDeleted"
+                  ]
+                }
+              }
+            }
+          },
           "204": {
-            "description": "Deleted."
+            "description": "Deleted, without `deleteUpload`."
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "401": {
             "description": "`unauthenticated`: No valid session.",
@@ -3432,6 +3471,16 @@
           },
           "404": {
             "description": "`layer_not_found`: No such layer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_changed`: `deleteUpload` is not the upload the layer's data comes from: the data was replaced, or the layer has none. Nothing is deleted.\n\n`upload_in_use`: With `deleteUpload`: other layers came from the same file, or a job that reads it is queued or running. Nothing is deleted. The answer lists the other `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13379,6 +13428,75 @@
             "sessionCookie": []
           }
         ]
+      },
+      "delete": {
+        "operationId": "deleteUpload",
+        "tags": [
+          "Uploads"
+        ],
+        "summary": "Delete an upload",
+        "description": "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The upload's id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin_request_refused`: A change sent from another origin.\n\n`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`upload_not_found`: No such upload.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_pending`: The upload is pending, or was aborted less than 65 minutes ago: the file may still arrive.\n\n`upload_in_use`: A layer's current data came from the file, or a job that reads it is queued or running. The answer lists the `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
       }
     },
     "/uploads/{id}/abort": {
@@ -13388,7 +13506,7 @@
           "Uploads"
         ],
         "summary": "Abort an upload",
-        "description": "Gives up a pending upload and deletes what was sent.\n\nAdmins only.",
+        "description": "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.\n\nAdmins only.",
         "parameters": [
           {
             "name": "id",

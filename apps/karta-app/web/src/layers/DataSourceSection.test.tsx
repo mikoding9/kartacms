@@ -68,7 +68,8 @@ const fileEntry = (n: number, overrides: Partial<LayerFile> = {}): LayerFile => 
 const FILES: LayerFile[] = [
   fileEntry(0, { current: true, uploadId: "up0", filename: "roads-now.gpkg" }),
   fileEntry(1),
-  fileEntry(2, { filename: null, uploadId: null }),
+  // Deleted: the job still names the upload, but there is no page to link to (D-156).
+  fileEntry(2, { filename: null }),
   fileEntry(3),
   fileEntry(4, { action: "load" }),
 ];
@@ -146,6 +147,7 @@ describe("Data source section", () => {
     const earlier = within(section).getByRole("list", { name: "Earlier files" });
     expect(within(earlier).getAllByRole("listitem")).toHaveLength(3);
     expect(within(earlier).getByText("A deleted upload")).toBeInTheDocument();
+    expect(within(earlier).queryByRole("link", { name: "A deleted upload" })).toBeNull();
     await events.click(within(section).getByRole("button", { name: "Show all 4 earlier files" }));
     expect(within(earlier).getAllByRole("listitem")).toHaveLength(4);
     expect(within(earlier).getByText("First load")).toBeInTheDocument();

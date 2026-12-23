@@ -1,8 +1,9 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Job, Upload } from "../api/types.ts";
-import { makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import type { Job, Upload, UploadDetail } from "../api/types.ts";
+import { findToast, makeLayer, renderAt, stubFetch } from "../test/utils.tsx";
+import { clearToastsForTests } from "../ui/toast.tsx";
 import { JobDetailPage } from "./JobDetailPage.tsx";
 import { JobsPage } from "./JobsPage.tsx";
 import {
@@ -31,6 +32,7 @@ beforeEach(() => {
   user.isAdmin = true;
 });
 afterEach(() => {
+  clearToastsForTests();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -104,6 +106,23 @@ describe("jobsRefreshInterval", () => {
     expect(
       cleanupResultText({ deleted_builds: 1, deleted_orphans: 0, bytes: 0, deleted_thumbnails: 3 }),
     ).toBe("Deleted 1 build and 0 orphaned files (0 B), 3 unused thumbnails");
+    const assets = { deleted_builds: 0, deleted_orphans: 0, bytes: 2048, asset_errors: 1 };
+    expect(cleanupResultText({ ...assets, deleted_asset_files: 1 })).toBe(
+      "Deleted 0 builds and 0 orphaned files (2 KB), 1 unused icon, sprite or font file",
+    );
+    expect(
+      cleanupResultText({
+        ...assets,
+        deleted_asset_files: 256,
+        deleted_thumbnails: 1,
+        dropped_tables: 1,
+      }),
+    ).toBe(
+      "Deleted 0 builds and 0 orphaned files (2 KB), 1 unused thumbnail, 256 unused icon, sprite or font files, and dropped 1 replaced table",
+    );
+    expect(cleanupResultText({ ...assets, deleted_asset_files: 0 })).toBe(
+      "Deleted 0 builds and 0 orphaned files (2 KB)",
+    );
     expect(cleanupResultText({ deleted: 3 })).toBeNull();
   });
 
@@ -588,5 +607,101 @@ describe("UploadsPage", () => {
         name: "Vector ingest",
       }),
     ).toHaveAttribute("href", "/jobs/job1");
+  });
+});
+
+describe("Deleting an upload from its page (D-156)", () => {
+  const detail = (overrides: Partial<UploadDetail> = {}) => ({
+    upload: makeUpload(),
+    jobs: [makeJob({ status: "succeeded" })],
+    layers: [],
+    ...overrides,
+  });
+  const openMenu = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    return screen.findByRole("menuitem", { name: /Delete upload/ });
+  };
+
+  it("asks first, deletes and goes to the uploads", async () => {
+    const { calls } = stubFetch({
+      "GET /api/uploads/up1": { body: detail() },
+      "DELETE /api/uploads/up1": { status: 204 },
+    });
+    const { location } = renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
+    await userEvent.click(await openMenu());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Delete “roads.gpkg”?");
+    expect(dialog).toHaveTextContent("The stored file (5 MB) and its record are deleted.");
+    expect(dialog).toHaveTextContent("Its jobs stay in the jobs list");
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete upload" }));
+    await findToast("roads.gpkg was deleted.");
+    expect(location.history.at(-1)).toBe("/files/uploads");
+  });
+
+  it("shows the layers that use the file when the server refuses", async () => {
+    stubFetch({
+      "GET /api/uploads/up1": { body: detail() },
+      "DELETE /api/uploads/up1": {
+        status: 409,
+        body: {
+          error: "upload_in_use",
+          message: "A layer uses this file.",
+          layers: [{ id: "l1", slug: "roads", title: "Roads" }],
+        },
+      },
+    });
+    const { location } = renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
+    await userEvent.click(await openMenu());
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete upload" }));
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("A layer uses this file. Used by: Roads");
+    expect(within(alert).getByRole("link", { name: "Roads" })).toHaveAttribute(
+      "href",
+      "/layers/l1",
+    );
+    expect(location.history).toEqual(["/files/uploads/up1"]);
+  });
+
+  it.each([
+    ["a layer", { layers: [{ id: "l1", slug: "roads", title: "Roads" }] }, "A layer uses this"],
+    ["a job", { jobs: [makeJob({ status: "running" })] }, "A job is still using this file."],
+    ["the browser", { upload: makeUpload({ status: "pending" }) }, "Abort it in the uploads list"],
+  ])("disables Delete while %s uses the file", async (_, overrides, hint) => {
+    stubFetch({ "GET /api/uploads/up1": { body: detail(overrides) } });
+    renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
+    const item = await openMenu();
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent(hint);
+  });
+
+  it("shows why an upload aborted a moment ago can't go yet", async () => {
+    const message = "The upload was aborted a moment ago and may still be arriving.";
+    stubFetch({
+      "GET /api/uploads/up1": { body: detail({ upload: makeUpload({ status: "aborted" }) }) },
+      "DELETE /api/uploads/up1": { status: 409, body: { error: "upload_pending", message } },
+    });
+    renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
+    await userEvent.click(await openMenu());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).not.toHaveTextContent("stopped");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete upload" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+  });
+
+  it("ignores a job that only drops an old table", async () => {
+    const jobs = [makeJob({ type: "drop_uploaded_table", status: "queued" })];
+    stubFetch({ "GET /api/uploads/up1": { body: detail({ jobs }) } });
+    renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
+    expect(await openMenu()).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("offers no delete to non-admins", async () => {
+    user.isAdmin = false;
+    stubFetch({ "GET /api/uploads/up1": { body: detail() } });
+    renderAt("/files/uploads/up1", <UploadDetailPage id="up1" />);
+    await screen.findByRole("heading", { name: "roads.gpkg" });
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
   });
 });

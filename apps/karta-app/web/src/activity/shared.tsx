@@ -208,6 +208,7 @@ export function skippedText(skipped: number): string {
 
 /**
  * A cleanup's result: "Deleted 2 builds and 1 orphaned file (3 MB)", plus
+ * the unused thumbnails and icon, sprite and font files (D-157), and
  * ", and dropped 1 replaced table" when a re-ingest's old tables went (D-117).
  */
 export function cleanupResultText(result: Job["result"]): string | null {
@@ -215,10 +216,14 @@ export function cleanupResultText(result: Job["result"]): string | null {
   const orphans = result.deleted_orphans ?? 0;
   const tables = result.dropped_tables ?? 0;
   const thumbnails = result.deleted_thumbnails ?? 0;
+  const assets = result.deleted_asset_files ?? 0;
   return (
     `Deleted ${plural(result.deleted_builds, "build", "builds")} and ` +
     `${plural(orphans, "orphaned file", "orphaned files")} (${formatBytes(result.bytes ?? 0)})` +
     (thumbnails > 0 ? `, ${plural(thumbnails, "unused thumbnail", "unused thumbnails")}` : "") +
+    (assets > 0
+      ? `, ${plural(assets, "unused icon, sprite or font file", "unused icon, sprite or font files")}`
+      : "") +
     (tables > 0 ? `, and dropped ${plural(tables, "replaced table", "replaced tables")}` : "")
   );
 }

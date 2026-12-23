@@ -35,6 +35,7 @@ import { isDataRaster, isUploadedRaster, KIND_LABEL, rasterKind } from "../raste
 import { StylesTab } from "../styles/StylesTab.tsx";
 import { DataSourceSection, isReplaceable } from "./DataSourceSection.tsx";
 import { DataTab } from "./DataTab.tsx";
+import { DeleteUploadOption, useLayerUpload } from "./DeleteUploadOption.tsx";
 import { EditHistory } from "./EditHistory.tsx";
 import { FeatureSettingsSection } from "./FeatureSettingsSection.tsx";
 import { buildsKey, PublishingTab } from "./PublishingTab.tsx";
@@ -69,6 +70,7 @@ import {
 } from "../ui/index.tsx";
 import { KeywordsField, sameKeywords } from "../ui/KeywordsField.tsx";
 import { toast } from "../ui/toast.tsx";
+import { UploadDeleteError } from "../uploads/uploadInUse.tsx";
 import {
   Card,
   cx,
@@ -140,7 +142,16 @@ export function LayerDetailPage({
       <Alert title="The layer could not be loaded">{error?.message ?? "No data received."}</Alert>
     );
   }
-  return <LayerDetail layer={data.layer} isAdmin={isAdmin} tab={tab} styleId={styleId} />;
+  // Keyed, so that a dialog open on one layer never carries over to another.
+  return (
+    <LayerDetail
+      key={data.layer.id}
+      layer={data.layer}
+      isAdmin={isAdmin}
+      tab={tab}
+      styleId={styleId}
+    />
+  );
 }
 
 function LayerDetail({
@@ -345,7 +356,14 @@ function LayerHeader({
   const exportable = layerExportable(layer, isAdmin);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
+  // An upload layer's file can go with it (D-156), unless another layer uses it.
+  // The ticked file's id, not a yes or no: when the layer's data is replaced
+  // meanwhile, the tick doesn't carry over to a file the user never agreed to delete.
+  const [tickedUpload, setTickedUpload] = useState<string | null>(null);
+  const file = useLayerUpload(layer, confirmDelete);
+  const ticked = file.upload !== undefined && tickedUpload === file.upload.id;
+  const fileToDelete = ticked && file.others.length === 0 ? file.upload : undefined;
   const [creatingMap, setCreatingMap] = useState(false);
   // Publishing again removes row rules (D-086); a published layer has none, but ask if it does.
   const rowRules = useRowRulesConfirm(layer.id, "publish");
@@ -437,24 +455,63 @@ function LayerHeader({
     }
   }
 
+  /** Reads the layer again for the delete dialog. A failure changes nothing: the server checks. */
+  async function reloadLayer() {
+    try {
+      const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`);
+      await storeLayer(result.layer);
+    } catch {
+      // Not through SWR, whose error would replace the page and its dialog.
+    }
+  }
+
   async function remove() {
     setDeleting(true);
     setDeleteError(null);
     try {
-      await api<void>(`/api/layers/${layer.id}`, { method: "DELETE" });
+      const result = await api<{ uploadDeleted: boolean } | undefined>(
+        `/api/layers/${layer.id}${fileToDelete ? `?deleteUpload=${encodeURIComponent(fileToDelete.id)}` : ""}`,
+        { method: "DELETE" },
+      );
       await mutate(
         "/api/layers",
         (current: { layers: Layer[] } | undefined) =>
           current ? { layers: current.layers.filter((item) => item.id !== layer.id) } : current,
         { revalidate: false },
       );
+      if (fileToDelete) {
+        const { id, filename } = fileToDelete;
+        if (result?.uploadDeleted) {
+          toast.success(`${layer.title} and its file ${filename} were deleted.`);
+        } else {
+          toast.warning(
+            <>
+              The uploaded file could not be deleted and was kept.{" "}
+              <Link href={`/files/uploads/${id}`} className="underline">
+                Open {filename}
+              </Link>
+            </>,
+            `${layer.title} was deleted`,
+          );
+        }
+      }
       setConfirmDelete(false);
       navigate("/layers");
     } catch (error) {
-      setDeleteError(toMessage(error));
+      setDeleteError(error);
       setDeleting(false);
+      // The data may have been replaced, or another layer may use the file by now:
+      // the dialog then names the current file, or the other layers.
+      if (fileToDelete) {
+        file.reload();
+        void reloadLayer();
+      }
     }
   }
+
+  const fileText = fileToDelete
+    ? "The uploaded file is deleted too."
+    : "The uploaded file stays in Files › Uploads.";
 
   return (
     <>
@@ -482,7 +539,9 @@ function LayerHeader({
                   icon: <LuTrash2 className="size-4" aria-hidden />,
                   onSelect: () => {
                     setDeleteError(null);
+                    setTickedUpload(null);
                     setConfirmDelete(true);
+                    if (layer.sourceType === "upload") void reloadLayer();
                   },
                 },
               ]
@@ -568,14 +627,14 @@ function LayerHeader({
           </p>
         ) : raster ? (
           <p>
-            The layer, its styles and its files are removed from {APP_NAME}. The uploaded file stays
-            in Files › Uploads.
+            The layer, its styles and its tiles are removed from {APP_NAME}. {fileText} This cannot
+            be undone.
           </p>
         ) : layer.sourceType === "upload" ? (
           <p>
             The layer, its styles and its settings are removed from {APP_NAME}, and the data table{" "}
             <span className="font-mono">{sourceName(layer)}</span> loaded from the uploaded file is
-            dropped too. This cannot be undone.
+            dropped too. {fileText} This cannot be undone.
           </p>
         ) : (
           <p>
@@ -584,9 +643,19 @@ function LayerHeader({
           </p>
         )}
         <LayerMapsNotice maps={mapsData?.maps} failed={mapsError !== undefined} />
-        {deleteError && (
+        {layer.sourceType === "upload" && (
+          <DeleteUploadOption
+            file={file}
+            checked={ticked}
+            onCheckedChange={(next) => setTickedUpload(next ? (file.upload?.id ?? null) : null)}
+            disabled={deleting}
+          />
+        )}
+        {deleteError !== null && (
           <div className="mt-3">
-            <Alert>{deleteError}</Alert>
+            <Alert>
+              <UploadDeleteError error={deleteError} />
+            </Alert>
           </div>
         )}
       </ConfirmDialog>

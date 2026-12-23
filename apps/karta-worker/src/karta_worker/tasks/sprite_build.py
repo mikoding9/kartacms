@@ -133,6 +133,7 @@ class SpriteBuild:
         *,
         db: Database,
         storage: Storage,
+        run_id: str | None,
         stop: Callable[[], bool] | None,
         timeout: float,
     ) -> None:
@@ -140,6 +141,7 @@ class SpriteBuild:
         self.job_id = str(payload.job_id)
         self.db = db
         self.storage = storage
+        self.run_id = run_id
         self.stop = stop or (lambda: False)
         self.job = JobRecord(payload.job_id, lambda: db.connect())
         self.deadline = time.monotonic() + timeout
@@ -149,7 +151,7 @@ class SpriteBuild:
         return self.stop() or not self.job.heartbeat()
 
     def run(self) -> dict[str, Any]:
-        if self.job.start() is None:
+        if self.job.start(self.run_id) is None:
             log.info("job %s is not queued or running; nothing to do", self.job_id)
             return {"status": "skipped"}
         try:
@@ -270,6 +272,7 @@ def run(
     *,
     db: Database | None = None,
     storage: Storage | None = None,
+    run_id: str | None = None,
     stop: Callable[[], bool] | None = None,
     timeout: float = TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
@@ -277,6 +280,7 @@ def run(
         payload,
         db=db or Database.from_env(),
         storage=storage or Storage.from_env(),
+        run_id=run_id,
         stop=stop,
         timeout=timeout,
     ).run()
@@ -294,7 +298,7 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         ),
     )
     def sprite_build(payload: SpriteBuildJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, stop=lambda: ctx.is_cancelled)
+        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
 
     return [sprite_build]
 

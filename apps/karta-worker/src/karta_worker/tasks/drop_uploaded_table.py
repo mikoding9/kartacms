@@ -29,11 +29,13 @@ class DropError(Exception):
     """A failure with a message for people."""
 
 
-def run(payload: DropUploadedTableJob, *, db: Database | None = None) -> dict[str, Any]:
+def run(
+    payload: DropUploadedTableJob, *, run_id: str | None = None, db: Database | None = None
+) -> dict[str, Any]:
     db = db or Database.from_env()
     schema = db.data_schema
     job = JobRecord(payload.job_id, lambda: db.connect())
-    if job.start() is None:
+    if job.start(run_id) is None:
         log.info("job %s is not queued or running; nothing to do", payload.job_id)
         return {"status": "skipped"}
     table = payload.table
@@ -74,6 +76,6 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
         retries=0,  # a retry is a new run started from the API (contract)
     )
     def drop_uploaded_table(payload: DropUploadedTableJob, ctx: Context) -> dict[str, Any]:
-        return run(payload)
+        return run(payload, run_id=ctx.workflow_run_id)
 
     return [drop_uploaded_table]

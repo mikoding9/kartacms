@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { CurrentUser } from "../auth/guard.js";
 import { ApiError } from "../errors.js";
 import { type JobFilter, type JobRow, type JobService, jobToJson } from "../jobs/service.js";
-import type { LayerRegistry } from "../registry/layers.js";
+import type { Layer, LayerRegistry } from "../registry/layers.js";
 import { unusedService } from "../testing/catalog.js";
 import { createTileTokenService } from "../tiles/token.js";
 import type { UploadJson, UploadService } from "../uploads/service.js";
@@ -61,7 +61,13 @@ const fail = (status: ApiError["status"], code: string) => async () => {
   throw new ApiError(status, code, code);
 };
 
-function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobService> } = {}) {
+function make(
+  overrides: {
+    uploads?: Partial<UploadService>;
+    jobs?: Partial<JobService>;
+    registry?: Partial<LayerRegistry>;
+  } = {},
+) {
   const uploads: UploadService = {
     settings: () => ({
       maxBytes: 100,
@@ -83,6 +89,11 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
       job: jobToJson(JOB),
     }),
     abort: record("abort", { ...UPLOAD, status: "aborted" as const }),
+    abortAbandoned: record("abortAbandoned", 0),
+    delete: record("delete", undefined),
+    checkUnused: record("checkUnused", UPLOAD),
+    deleteLateFiles: record("deleteLateFiles", 0),
+    tryDelete: record("tryDelete", true),
     list: record("list", { uploads: [UPLOAD], total: 1 }),
     get: record("get", { upload: UPLOAD, jobs: [], layers: [] }),
     ...overrides.uploads,
@@ -95,10 +106,13 @@ function make(overrides: { uploads?: Partial<UploadService>; jobs?: Partial<JobS
     get: record("getJob", JOB),
     retry: record("retry", { ...JOB, status: "queued" as const }),
     cancel: record("cancel", { ...JOB, status: "cancelled" as const }),
+    failLost: record("failLost", 0),
     ...overrides.jobs,
   };
   const unused = () => Promise.reject(new Error("not used"));
-  const registry = new Proxy({}, { get: () => unused }) as LayerRegistry;
+  const registry = new Proxy(overrides.registry ?? {}, {
+    get: (own, name) => own[name as keyof LayerRegistry] ?? unused,
+  }) as LayerRegistry;
   const app = new Hono();
   app.route(
     "/api",
@@ -156,7 +170,82 @@ beforeEach(() => {
   calls.length = 0;
 });
 
+describe("deleting a layer with its file (D-156)", () => {
+  const LAYER_ID = "44444444-4444-4444-8444-444444444444";
+  const path = `/api/layers/${LAYER_ID}`;
+  const layer = (uploadId: string | null) => ({
+    get: record("getLayer", { id: LAYER_ID, uploadId } as Layer),
+    remove: record("removeLayer", undefined),
+  });
+  const names = () => calls.map((c) => c.name);
+
+  it("without the parameter deletes the layer only, with 204", async () => {
+    const res = await req(make({ registry: layer(UPLOAD.id) }), "DELETE", path);
+    expect(res.status).toBe(204);
+    expect(names()).toEqual(["removeLayer"]);
+  });
+
+  it("checks the file first, then deletes the layer, then the file", async () => {
+    const app = make({ registry: layer(UPLOAD.id) });
+    const res = await req(app, "DELETE", `${path}?deleteUpload=${UPLOAD.id}`);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toEqual({ uploadDeleted: true });
+    expect(names()).toEqual(["getLayer", "checkUnused", "removeLayer", "tryDelete"]);
+    expect(calls[1]?.args).toEqual([UPLOAD.id, LAYER_ID]);
+    expect(calls[2]?.args).toEqual([LAYER_ID, ADMIN.id, { uploadId: UPLOAD.id }]);
+    expect(calls[3]?.args).toEqual([UPLOAD.id]);
+  });
+
+  it("deletes nothing when the file is in use, and says so when it was kept", async () => {
+    const used = make({
+      registry: layer(UPLOAD.id),
+      uploads: { checkUnused: fail(409, "upload_in_use") },
+    });
+    expect((await req(used, "DELETE", `${path}?deleteUpload=${UPLOAD.id}`)).status).toBe(409);
+    expect(names()).toEqual(["getLayer"]);
+
+    const kept = make({ registry: layer(UPLOAD.id), uploads: { tryDelete: async () => false } });
+    const res = await req(kept, "DELETE", `${path}?deleteUpload=${UPLOAD.id}`);
+    expect(await json(res)).toEqual({ uploadDeleted: false });
+  });
+
+  it("refuses an id that is not the layer's current upload, ignoring case", async () => {
+    for (const current of [null, "55555555-5555-4555-8555-555555555555"]) {
+      calls.length = 0;
+      const app = make({ registry: layer(current) });
+      const res = await req(app, "DELETE", `${path}?deleteUpload=${UPLOAD.id}`);
+      expect(res.status).toBe(409);
+      expect(await json(res)).toEqual({
+        error: "upload_changed",
+        message: "The layer's data has been replaced since. Reload and try again.",
+      });
+      expect(names()).toEqual(["getLayer"]);
+    }
+  });
+
+  it("refuses other values and unknown parameters before anything is deleted", async () => {
+    const app = make({ registry: layer(UPLOAD.id) });
+    for (const query of [
+      "deleteUpload=true",
+      "deleteUpload=",
+      "deleteUpload=1",
+      `deleteupload=${UPLOAD.id}`,
+    ]) {
+      const res = await req(app, "DELETE", `${path}?${query}`);
+      expect(res.status, query).toBe(400);
+      expect((await json(res)).error).toBe("invalid_query");
+    }
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("upload routes", () => {
+  it("deletes an upload with 204", async () => {
+    const res = await req(make(), "DELETE", `/api/uploads/${UPLOAD.id}`);
+    expect(res.status).toBe(204);
+    expect(calls).toEqual([{ name: "delete", args: [UPLOAD.id] }]);
+  });
+
   it("answers the settings", async () => {
     const res = await req(make(), "GET", "/api/uploads/settings");
     expect(res.status).toBe(200);
@@ -195,6 +284,7 @@ describe("upload routes", () => {
       ["POST", `/api/uploads/${UPLOAD.id}/parts`, { partNumbers: [1] }],
       ["POST", `/api/uploads/${UPLOAD.id}/complete`, {}],
       ["POST", `/api/uploads/${UPLOAD.id}/abort`, undefined],
+      ["DELETE", `/api/uploads/${UPLOAD.id}`, undefined],
       ["POST", `/api/jobs/${JOB.id}/retry`, undefined],
       ["POST", `/api/jobs/${JOB.id}/cancel`, undefined],
     ] as const) {

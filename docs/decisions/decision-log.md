@@ -1393,3 +1393,36 @@ Reason: with the map above a long table, scrolling the rows pushed the map out o
 - The storage smoke test checks that a GeoJSON object comes back with its size, its ETag and its bytes, whole and ranged. `scripts/prod-smoke.sh` accepts R2's answer to an anonymous listing (400 `InvalidArgument`, beside RustFS's 403 `AccessDenied`), and a missing `/health` on a store that is not RustFS is information, not a failure.
 
 Reason: RustFS never compresses, so this only showed on the first deployment to R2 (demo.kartacms.com). Storage is a byte store for Karta: a size check, an ETag comparison and a range read are about the stored bytes.
+
+## Decisions from the Milestone 24 plan
+
+<a id="d-155"></a>
+
+**D-155. karta-app fails jobs whose run is lost and aborts abandoned uploads, every 10 minutes. Refines [D-060](#d-060) and [D-061](#d-061).**
+- **Where:** a maintenance loop in karta-app, in every role but `tiles`. An advisory lock lets one replica at a time do it. It is not in the worker's cleanup: a lost job often means the worker or Hatchet is in trouble, and only karta-app's storage library can abort a multipart upload.
+- **Lost jobs:** a job `queued` or `running` whose row has not changed for 15 minutes is checked against Hatchet. When Hatchet does not know the run, or the run has ended, the job becomes `failed` with a message that says to retry it. A `queued` job without a run id after 15 minutes fails too, saying that its start could not be confirmed; a `running` one is left alone, since the worker has it. A run still queued or running is left alone, however old: age alone never fails a job. When Hatchet cannot be asked, nothing changes.
+- The update is guarded on the status and on the row not having changed, so a job that finishes or is retried at that moment wins. What the job was working on follows, as after a failure in the worker: its upload or font becomes `failed`.
+- **One run per job:** a retry can leave two runs of one job on Hatchet, when the first run's id was never stored. The first to start claims the job by storing its id, and any other run stops at once. A failed load never drops a table a layer uses.
+- **Abandoned uploads:** an upload still `pending` 24 hours after its last change (signing parts counts as one) is aborted: its parts and any stored file are deleted, and it becomes `aborted`.
+- **Late files:** a PUT under way during an abort can store its file after it. The loop deletes the file of an aborted upload again, a few times, once its upload URLs have expired and for at most 7 days.
+- Aborts and deletes hold a database connection while storage answers, so each replica runs two at a time.
+
+Reason: a job that waits for ever blocks the layer it replaces and keeps its export from being cleaned up, and nobody can tell it from a slow one. Restoring a backup starts a fresh Hatchet, which loses every run at once.
+
+<a id="d-156"></a>
+
+**D-156. An admin can delete an uploaded file. Refines [D-060](#d-060).**
+- `DELETE /api/uploads/{id}` removes the stored file and the upload's record. It is refused with 409 `upload_in_use` while a layer's current data came from the file, since reprocessing a raster and downloading the original read it, or while a job that reads it is queued or running. A pending upload must be aborted first, and an aborted one waits until its upload URLs have expired (409 `upload_pending`), since a file that arrives after its record is gone is never found.
+- Deleting a layer can delete its file too (`?deleteUpload=<upload id>`), off by default. The id is the file the admin was shown: when the layer's data has been replaced since, nothing is deleted (409 `upload_changed`). It is also refused before anything is deleted when another layer came from the same file.
+- A job whose upload was deleted can no longer be retried (409 `job_not_retryable`).
+
+Reason: originals are kept for ever so that data can be exported and processed again. Once the layer is gone they only cost storage, and until now the only way to remove one was in the bucket.
+
+<a id="d-157"></a>
+
+**D-157. Cleanup deletes icon, sprite and font files nothing points at. Extends [D-052](#d-052), [D-063](#d-063) and [D-064](#d-064).**
+- Files under `sprites/` and `fonts/` that no icon, sprite set or font points at are deleted once older than the grace period.
+- A file's own date is when it was built, not when it was replaced. So while the set or font still exists, its unused files also wait until the record has not changed for the grace period, and until no build of it is queued or running.
+- Keys that do not parse are logged and left alone, as for builds.
+
+Reason: deleting an icon, a set or a font left its files for a cleanup that did not handle them.

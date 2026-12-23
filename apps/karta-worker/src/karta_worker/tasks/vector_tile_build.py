@@ -282,7 +282,11 @@ FROM karta.layers WHERE id = %s
 
 class _Build:
     def __init__(
-        self, payload: VectorTileBuildJob, deps: BuildDeps, stop: Callable[[], bool]
+        self,
+        payload: VectorTileBuildJob,
+        deps: BuildDeps,
+        stop: Callable[[], bool],
+        run_id: str | None = None,
     ) -> None:
         self.payload = payload
         self.deps = deps
@@ -291,6 +295,7 @@ class _Build:
         self.layer_id = str(payload.layer_id)
         self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
         self.hatchet_stop = stop
+        self.run_id = run_id
         self.deadline = time.monotonic() + max(30.0, deps.timeout_seconds - CLEANUP_MARGIN_SECONDS)
         self.build_id = str(uuid.uuid4())
         self.key = build_key(self.layer_id, self.build_id)
@@ -310,7 +315,7 @@ class _Build:
         return left
 
     def run(self) -> dict[str, Any]:
-        if self.job.start() is None:
+        if self.job.start(self.run_id) is None:
             log.info("job %s is not queued or running; nothing to do", self.job_id)
             return {"status": "skipped"}
         tmp = Path(tempfile.mkdtemp(prefix="karta-build-", dir=self.deps.tmp_root))
@@ -549,11 +554,12 @@ class _Build:
 def run(
     payload: VectorTileBuildJob,
     *,
+    run_id: str | None = None,
     stop: Callable[[], bool] = lambda: False,
     deps: BuildDeps | None = None,
 ) -> dict[str, Any]:
     """Run one build. Raises :class:`BuildError` after recording a failure."""
-    return _Build(payload, deps or BuildDeps.from_env(), stop).run()
+    return _Build(payload, deps or BuildDeps.from_env(), stop, run_id).run()
 
 
 def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[BaseWorkflow]:
@@ -568,7 +574,7 @@ def register(hatchet: Hatchet, env: Mapping[str, str] | None = None) -> list[Bas
         ),
     )
     def vector_tile_build(payload: VectorTileBuildJob, ctx: Context) -> dict[str, Any]:
-        return run(payload, stop=lambda: ctx.is_cancelled)
+        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled)
 
     return [vector_tile_build]
 

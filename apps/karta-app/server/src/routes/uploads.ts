@@ -9,6 +9,7 @@ import {
   UPLOAD_SORTS,
   UPLOAD_STATUSES,
   UPLOAD_URL_LIFETIME,
+  UPLOAD_URLS_EXPIRED_MS,
   type UploadService,
 } from "../uploads/service.js";
 import { JobSchema } from "./jobs.js";
@@ -129,6 +130,11 @@ export function uploadRoutes(uploads: UploadService): Hono<AuthEnv> {
   routes.post("/uploads/:id/abort", async (c) =>
     c.json({ upload: await uploads.abort(c.req.param("id")) }),
   );
+
+  routes.delete("/uploads/:id", async (c) => {
+    await uploads.delete(c.req.param("id"));
+    return c.body(null, 204);
+  });
 
   return routes;
 }
@@ -395,12 +401,38 @@ export const uploadDocs: RouteDoc[] = [
     operationId: "abortUpload",
     tag: "Uploads",
     summary: "Abort an upload",
-    description: "Gives up a pending upload and deletes what was sent.",
+    description:
+      "Gives up a pending upload and deletes what was sent. An upload still pending 24 hours after its last change is aborted by itself (D-155); asking for part URLs counts as a change.",
     auth: "admin",
     params: UPLOAD_ID,
     responses: {
       200: { description: "The aborted upload.", schema: z.strictObject({ upload: UploadSchema }) },
     },
     errors: [uploadNotFound, notPending],
+  },
+  {
+    method: "delete",
+    path: "/uploads/:id",
+    operationId: "deleteUpload",
+    tag: "Uploads",
+    summary: "Delete an upload",
+    description:
+      "Deletes the stored file and the upload's record (D-156). A pending upload must be aborted first, and an aborted one can be deleted once its upload URLs have expired. The jobs that read the file stay in the list, but can no longer be retried.",
+    auth: "admin",
+    params: UPLOAD_ID,
+    responses: { 204: { description: "Deleted." } },
+    errors: [
+      uploadNotFound,
+      {
+        status: 409,
+        code: "upload_pending",
+        when: `The upload is pending, or was aborted less than ${UPLOAD_URLS_EXPIRED_MS / 60_000} minutes ago: the file may still arrive.`,
+      },
+      {
+        status: 409,
+        code: "upload_in_use",
+        when: "A layer's current data came from the file, or a job that reads it is queued or running. The answer lists the `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
+      },
+    ],
   },
 ];

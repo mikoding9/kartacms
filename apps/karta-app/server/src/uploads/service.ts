@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, count, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
 import type { DbOrTx, JobJson, JobService } from "../jobs/service.js";
 import { jobToJson } from "../jobs/service.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
+import { createSemaphore } from "../semaphore.js";
 import type { Storage } from "../storage/types.js";
 
 export type UploadRow = typeof schema.uploads.$inferSelect;
@@ -73,6 +74,16 @@ export const PART_SIZE = 16 * 1024 * 1024;
 const MAX_PARTS = 10_000;
 /** Lifetime of every pre-signed upload URL, in seconds. */
 export const UPLOAD_URL_LIFETIME = 3600;
+/** After this long, in milliseconds, no upload URL signed before works, clocks a little apart included. */
+export const UPLOAD_URLS_EXPIRED_MS = (UPLOAD_URL_LIFETIME + 5 * 60) * 1000;
+/** How long after an abort its late files are still looked for, and how often each process does. */
+const LATE_FILE_WINDOW_MS = 7 * 24 * 60 * 60_000;
+const LATE_FILE_DELETES = 3;
+/**
+ * Transactions that wait for storage, at a time. Each holds a connection of the
+ * pool's 10, for as long as storage takes to answer.
+ */
+const STORAGE_TRANSACTIONS = 2;
 /** Part URLs signed per call. */
 export const MAX_PARTS_PER_CALL = 100;
 
@@ -311,6 +322,34 @@ export interface UploadService {
     sourceSrid?: number | undefined,
   ): Promise<{ upload: UploadJson; job: JobJson }>;
   abort(id: string): Promise<UploadJson>;
+  /**
+   * Aborts uploads still pending `olderThanMs` after their last change (D-155).
+   * One that fails is logged and tried again next time. Resolves to how many
+   * it aborted.
+   */
+  abortAbandoned(options: {
+    olderThanMs: number;
+    signal?: AbortSignal | undefined;
+  }): Promise<number>;
+  /**
+   * Deletes the stored file and the record (D-156): 409 upload_in_use while a
+   * layer came from it or a job that reads it is queued or running, and 409
+   * upload_pending while the browser may still be sending the file.
+   */
+  delete(id: string): Promise<void>;
+  /**
+   * The upload, if nothing but `exceptLayer` uses it; 409 upload_in_use
+   * otherwise. For a layer that is deleted together with its file.
+   */
+  checkUnused(id: string, exceptLayer: string): Promise<UploadJson>;
+  /**
+   * Deletes the objects of aborted uploads again, once their signed URLs have
+   * expired (D-155): a PUT under way during the abort stores its file after it.
+   * Resolves to how many it deleted.
+   */
+  deleteLateFiles(options?: { signal?: AbortSignal | undefined }): Promise<number>;
+  /** `delete`, with any failure logged: false when the file was kept. */
+  tryDelete(id: string): Promise<boolean>;
   list(filter?: UploadFilter): Promise<{ uploads: UploadJson[]; total: number }>;
   get(id: string): Promise<{ upload: UploadJson; jobs: JobJson[]; layers: LayerRef[] }>;
 }
@@ -330,6 +369,8 @@ export interface UploadFilter {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const notFound = (id: string) => new ApiError(404, "upload_not_found", `No upload with id ${id}.`);
 
 function notPending(upload: UploadRow): ApiError {
   return new ApiError(
@@ -359,8 +400,128 @@ export function createUploadService(
     const [upload] = UUID.test(id)
       ? await db.select().from(schema.uploads).where(eq(schema.uploads.id, id))
       : [];
-    if (!upload) throw new ApiError(404, "upload_not_found", `No upload with id ${id}.`);
+    if (!upload) throw notFound(id);
     return upload;
+  }
+
+  const slot = createSemaphore(STORAGE_TRANSACTIONS);
+  /** A transaction that calls storage: waits for a slot before it takes a connection. */
+  const storageTransaction: Db["transaction"] = (work, config) =>
+    slot(() => db.transaction(work, config));
+  /** Aborted uploads whose object this process deleted again, and how many times. */
+  const lateDeletes = new Map<string, number>();
+
+  /** Locks the upload's row for the rest of the transaction. */
+  async function lock(tx: DbOrTx, id: string): Promise<UploadRow> {
+    const [upload] = UUID.test(id)
+      ? await tx.select().from(schema.uploads).where(eq(schema.uploads.id, id)).for("update")
+      : [];
+    if (!upload) throw notFound(id);
+    return upload;
+  }
+
+  /**
+   * Counts as a change of a pending upload, so the abandoned-upload pass leaves
+   * it alone (D-155). Waits for a pass or an abort that has it locked, and then
+   * refuses.
+   */
+  async function touch(id: string): Promise<void> {
+    const touched = await db
+      .update(schema.uploads)
+      .set({ updatedAt: new Date() })
+      .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
+      .returning({ id: schema.uploads.id });
+    if (touched.length === 0) throw notPending(await load(id));
+  }
+
+  /**
+   * Deletes everything storage has of an upload. The object goes even after an
+   * abort: a multipart upload that completed but whose job was refused is a
+   * single object by now. Both are harmless when there is nothing.
+   */
+  async function deleteStored(upload: UploadRow): Promise<void> {
+    if (upload.multipartUploadId) {
+      await storage.abortMultipartUpload(upload.storageKey, upload.multipartUploadId);
+    }
+    await storage.delete(upload.storageKey);
+  }
+
+  /** Aborts an upload locked by `tx`. Storage first: if it fails, the row stays pending. */
+  async function abortLocked(tx: DbOrTx, upload: UploadRow): Promise<UploadRow> {
+    await deleteStored(upload);
+    const [aborted] = await tx
+      .update(schema.uploads)
+      .set({ status: "aborted", multipartUploadId: null })
+      .where(eq(schema.uploads.id, upload.id))
+      .returning();
+    if (!aborted) throw new Error("Aborting the upload returned no row.");
+    return aborted;
+  }
+
+  /** 409 upload_in_use when a layer (other than `exceptLayer`) or an unfinished job needs the file. */
+  async function refuseInUse(tx: DbOrTx, id: string, exceptLayer?: string): Promise<void> {
+    // Jobs before layers: a load that finishes in between shows as its layers.
+    const [job] = await tx
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(
+        and(
+          eq(schema.jobs.uploadId, id),
+          // It drops the layer's table and never reads the file.
+          ne(schema.jobs.type, "drop_uploaded_table"),
+          inArray(schema.jobs.status, ["queued", "running"]),
+        ),
+      )
+      .limit(1);
+    const layers: LayerRef[] = await tx
+      .select({ id: schema.layers.id, slug: schema.layers.slug, title: schema.layers.title })
+      .from(schema.layers)
+      .where(
+        and(
+          eq(schema.layers.uploadId, id),
+          exceptLayer ? ne(schema.layers.id, exceptLayer) : undefined,
+        ),
+      )
+      .orderBy(schema.layers.createdAt);
+    if (!job && layers.length === 0) return;
+    // The layers are named in `layers` only: the panel lists them after the message.
+    const byLayer = `${exceptLayer ? "Another" : "A"} layer still uses this file.`;
+    throw new ApiError(
+      409,
+      "upload_in_use",
+      layers.length ? byLayer : "A job is still reading this file.",
+      { layers },
+    );
+  }
+
+  async function deleteUpload(id: string): Promise<void> {
+    await storageTransaction(async (tx) => {
+      // The lock holds off whatever would use the file: a layer or a job that
+      // references the upload needs a key-share lock on this row.
+      const upload = await lock(tx, id);
+      // With the record gone, nothing would find a file that arrives later.
+      if (upload.status === "pending") {
+        throw new ApiError(
+          409,
+          "upload_pending",
+          "The file is still being uploaded. Abort it first.",
+        );
+      }
+      if (
+        upload.status === "aborted" &&
+        Date.now() - upload.updatedAt.getTime() < UPLOAD_URLS_EXPIRED_MS
+      ) {
+        throw new ApiError(
+          409,
+          "upload_pending",
+          "The upload was aborted a moment ago and may still be arriving. Try again in an hour.",
+        );
+      }
+      await refuseInUse(tx, upload.id);
+      await tx.delete(schema.uploads).where(eq(schema.uploads.id, upload.id));
+      // Last, so a storage failure brings the record back.
+      await deleteStored(upload);
+    });
   }
 
   function partCountOf(upload: UploadRow): number {
@@ -438,6 +599,7 @@ export function createUploadService(
         );
       }
       const multipartId = upload.multipartUploadId;
+      await touch(id);
       return Promise.all(
         [...new Set(partNumbers)].map(async (partNumber) => ({
           partNumber,
@@ -448,8 +610,10 @@ export function createUploadService(
       );
     },
 
-    async complete(id, parts, userId, askedKind, replace, sourceSrid) {
-      const upload = await load(id);
+    async complete(givenId, parts, userId, askedKind, replace, sourceSrid) {
+      const upload = await load(givenId);
+      // The row's own id, never the URL's: the job's payload is compared as text.
+      const id = upload.id;
       if (upload.status !== "pending") throw notPending(upload);
       // Checked before storage is touched: a wrong kind, target or SRID changes nothing.
       const kind = uploadKind(upload.filename, askedKind);
@@ -479,6 +643,7 @@ export function createUploadService(
         }
         await checkReplace(db, replace.layerId, kind);
       }
+      await touch(id);
 
       if (upload.multipartUploadId) {
         const count = partCountOf(upload);
@@ -544,7 +709,7 @@ export function createUploadService(
             .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
             .returning();
           if (!done) return undefined;
-          const layerId = replace?.layerId;
+          const layerId = replace?.layerId.toLowerCase();
           // A raster is inspected and processed by one job; the worker creates
           // the layer, published, when it completes (D-103, D-105), or swaps
           // the replaced layer's build (D-116).
@@ -588,26 +753,113 @@ export function createUploadService(
           }
           throw e;
         });
-      if (!recorded) throw notPending(await load(id));
+      if (!recorded) {
+        // Aborted or deleted meanwhile, perhaps before storage completed the
+        // file. If another completion won instead, the file is in use.
+        const [now] = await db.select().from(schema.uploads).where(eq(schema.uploads.id, id));
+        if (!now || now.status === "aborted") {
+          await storage.delete(upload.storageKey).catch((e: unknown) => {
+            log(`Could not delete the file of upload ${id}, aborted meanwhile: ${String(e)}`);
+          });
+        }
+        throw now ? notPending(now) : notFound(id);
+      }
       const job = await jobs.enqueue(recorded.job);
       return { upload: uploadToJson(await load(id)), job: jobToJson(job) };
     },
 
     async abort(id) {
-      const upload = await load(id);
-      if (upload.status !== "pending") throw notPending(upload);
-      if (upload.multipartUploadId) {
-        await storage.abortMultipartUpload(upload.storageKey, upload.multipartUploadId);
-      } else {
-        await storage.delete(upload.storageKey);
+      return storageTransaction(async (tx) => {
+        const upload = await lock(tx, id);
+        if (upload.status !== "pending") throw notPending(upload);
+        return uploadToJson(await abortLocked(tx, upload));
+      });
+    },
+
+    async abortAbandoned({ olderThanMs, signal }) {
+      const abandoned = and(
+        eq(schema.uploads.status, "pending"),
+        sql`${schema.uploads.updatedAt} < now() - make_interval(secs => ${olderThanMs / 1000}::float8)`,
+      );
+      const found = await db
+        .select({ id: schema.uploads.id })
+        .from(schema.uploads)
+        .where(abandoned)
+        .orderBy(schema.uploads.updatedAt);
+      let count = 0;
+      for (const { id } of found) {
+        if (signal?.aborted) break;
+        try {
+          const aborted = await storageTransaction(async (tx) => {
+            // Checked again under the lock: it may have been completed or touched since.
+            const [upload] = await tx
+              .select()
+              .from(schema.uploads)
+              .where(and(eq(schema.uploads.id, id), abandoned))
+              .for("update", { skipLocked: true });
+            if (!upload) return false;
+            await abortLocked(tx, upload);
+            return true;
+          });
+          if (aborted) {
+            count++;
+            log(`Aborted abandoned upload ${id}.`);
+          }
+        } catch (e) {
+          log(`Could not abort abandoned upload ${id}; it is tried again later: ${String(e)}`);
+        }
       }
-      const [aborted] = await db
-        .update(schema.uploads)
-        .set({ status: "aborted", multipartUploadId: null })
-        .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")))
-        .returning();
-      if (!aborted) throw notPending(await load(id));
-      return uploadToJson(aborted);
+      return count;
+    },
+
+    async deleteLateFiles({ signal } = {}) {
+      const age = (ms: number) => sql`now() - make_interval(secs => ${ms / 1000}::float8)`;
+      const found = await db
+        .select({ id: schema.uploads.id, storageKey: schema.uploads.storageKey })
+        .from(schema.uploads)
+        .where(
+          and(
+            eq(schema.uploads.status, "aborted"),
+            sql`${schema.uploads.updatedAt} < ${age(UPLOAD_URLS_EXPIRED_MS)}`,
+            sql`${schema.uploads.updatedAt} > ${age(LATE_FILE_WINDOW_MS)}`,
+          ),
+        )
+        .orderBy(schema.uploads.updatedAt);
+      const inWindow = new Set(found.map((u) => u.id));
+      for (const id of lateDeletes.keys()) if (!inWindow.has(id)) lateDeletes.delete(id);
+      let count = 0;
+      for (const { id, storageKey } of found) {
+        if (signal?.aborted) break;
+        const done = lateDeletes.get(id) ?? 0;
+        if (done >= LATE_FILE_DELETES) continue;
+        try {
+          // No lock: an aborted upload never comes back, and its key is its own.
+          await storage.delete(storageKey);
+          lateDeletes.set(id, done + 1);
+          count++;
+        } catch (e) {
+          log(`Could not delete late files of upload ${id}; it is tried again later: ${String(e)}`);
+        }
+      }
+      return count;
+    },
+
+    delete: deleteUpload,
+
+    async checkUnused(id, exceptLayer) {
+      const upload = await load(id);
+      await refuseInUse(db, upload.id, exceptLayer);
+      return uploadToJson(upload);
+    },
+
+    async tryDelete(id) {
+      try {
+        await deleteUpload(id);
+        return true;
+      } catch (e) {
+        log(`Could not delete upload ${id} with its layer; the file is kept: ${String(e)}`);
+        return false;
+      }
     },
 
     async list(filter = {}) {

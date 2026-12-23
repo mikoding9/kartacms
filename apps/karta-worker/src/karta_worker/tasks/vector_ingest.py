@@ -774,7 +774,11 @@ def ingest_timeout_seconds(env: dict[str, str] | None = None) -> int:
 
 class _Ingest:
     def __init__(
-        self, payload: VectorIngestJob, deps: IngestDeps, stop: Callable[[], bool]
+        self,
+        payload: VectorIngestJob,
+        deps: IngestDeps,
+        stop: Callable[[], bool],
+        run_id: str | None = None,
     ) -> None:
         self.payload = payload
         self.deps = deps
@@ -785,6 +789,7 @@ class _Ingest:
         self.layer_id = str(payload.layer_id) if payload.layer_id is not None else None
         self.job = JobRecord(payload.job_id, lambda: deps.db.connect())
         self.hatchet_stop = stop
+        self.run_id = run_id
         self.deadline = time.monotonic() + max(30.0, deps.timeout_seconds - CLEANUP_MARGIN_SECONDS)
         self.created: list[str] = []
         self.filename = ""
@@ -805,7 +810,7 @@ class _Ingest:
         return min(left, cap) if cap else left
 
     def run(self) -> dict[str, Any]:
-        if self.job.start() is None:
+        if self.job.start(self.run_id) is None:
             log.info("job %s is not queued or running; nothing to do", self.job_id)
             return {"status": "skipped"}
         try:
@@ -895,6 +900,7 @@ class _Ingest:
             with self.db.transaction() as conn:
                 layer = self._check_layer(self._read_layer(conn, lock=True))
                 old_table = str(layer["source_table"])
+                self._hold_table(conn, table)
                 if grants.app_role_exists(conn):  # D-050, D-127
                     grants.grant_table_for_editing(conn, self.schema, table)
                 new = conn.execute(
@@ -1071,13 +1077,38 @@ class _Ingest:
                 """,
                 (self.schema, self.comment),
             ).fetchall()
-            names = [r["name"] for r in rows]
-            for name in names:
-                log.info("job %s: dropping leftover table %s.%s", self.job_id, self.schema, name)
-                conn.execute(
-                    sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(self.schema, name))
-                )
-        return names
+        return [r["name"] for r in rows if self._drop_table(r["name"])]
+
+    def _drop_table(self, name: str) -> bool:
+        """Drop a table of this job unless a layer points at it. True when it was dropped.
+
+        A table's name comes from the job, so another run of the job may be
+        registering this very table. It holds the table's lock until it commits
+        (:meth:`_hold_table`): the layers are checked again once we have ours.
+        """
+        table = sql.Identifier(self.schema, name)
+
+        def in_use() -> bool:
+            query = "SELECT 1 FROM karta.layers WHERE source_schema = %s AND source_table = %s"
+            return conn.execute(query, (self.schema, name)).fetchone() is not None
+
+        try:
+            with self.db.transaction() as conn:
+                if not in_use():  # never lock a layer's table for nothing
+                    conn.execute(sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(table))
+                    if not in_use():
+                        conn.execute(sql.SQL("DROP TABLE {}").format(table))
+                        log.info("job %s: dropped table %s.%s", self.job_id, self.schema, name)
+                        return True
+        except psycopg.errors.UndefinedTable:
+            return False  # never created, or already gone
+        log.warning("job %s: kept %s.%s, a layer uses it", self.job_id, self.schema, name)
+        return False
+
+    def _hold_table(self, conn: psycopg.Connection, name: str) -> None:
+        """Keep the table from being dropped until this transaction ends (_drop_table)."""
+        table = sql.Identifier(self.schema, name)
+        conn.execute(sql.SQL("LOCK TABLE {} IN ACCESS SHARE MODE").format(table))
 
     def _gdal_config(self, key: str) -> dict[str, str]:
         return gdal.hardened_read_config(self.deps.storage, self.deps.storage.vsis3_path(key))
@@ -1291,6 +1322,7 @@ class _Ingest:
             with self.db.transaction() as conn:
                 app_role = grants.app_role_exists(conn)
                 for plan in plans:
+                    self._hold_table(conn, plan.table)
                     if app_role:  # D-050, D-127: only if the role exists
                         grants.grant_table_for_editing(conn, self.schema, plan.table)
                     row = conn.execute(
@@ -1324,11 +1356,8 @@ class _Ingest:
         names = list(self.created)
         self.created.clear()
         try:
-            with self.db.connect() as conn:
-                for name in names:
-                    conn.execute(
-                        sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(self.schema, name))
-                    )
+            for name in names:
+                self._drop_table(name)
             # Also anything a killed tool left before we knew its name.
             self.drop_leftovers()
         except Exception:
@@ -1388,11 +1417,12 @@ def _vsis3_object(source: str) -> str:
 def run(
     payload: VectorIngestJob,
     *,
+    run_id: str | None = None,
     stop: Callable[[], bool] = lambda: False,
     deps: IngestDeps | None = None,
 ) -> dict[str, Any]:
     """Run one ingest. Raises :class:`IngestError` after recording a failure."""
-    return _Ingest(payload, deps or IngestDeps.from_env(), stop).run()
+    return _Ingest(payload, deps or IngestDeps.from_env(), stop, run_id).run()
 
 
 def register(hatchet: Hatchet) -> list[BaseWorkflow]:
@@ -1406,6 +1436,6 @@ def register(hatchet: Hatchet) -> list[BaseWorkflow]:
     )
     def vector_ingest(payload: VectorIngestJob, ctx: Context) -> dict[str, Any]:
         deps = IngestDeps.from_env(run_task=runner)
-        return run(payload, stop=lambda: ctx.is_cancelled, deps=deps)
+        return run(payload, run_id=ctx.workflow_run_id, stop=lambda: ctx.is_cancelled, deps=deps)
 
     return [vector_ingest]

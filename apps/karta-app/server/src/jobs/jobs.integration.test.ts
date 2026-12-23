@@ -56,6 +56,31 @@ describe.skipIf(!adminUrl)("job service (integration)", () => {
     ]);
   });
 
+  it("keeps the id of a run that claimed the row first; a retry clears it for the next (D-155)", async () => {
+    const enqueue = queue.enqueue;
+    // An earlier run, whose id was never stored, starts while this one is enqueued.
+    queue.enqueue = async (task, input) => {
+      const runId = await enqueue(task, input);
+      await testDb.query(
+        "karta_worker",
+        `update karta.jobs set status = 'running', hatchet_run_id = coalesce(hatchet_run_id, 'first')
+         where id = $1`,
+        [input.job_id],
+      );
+      return runId;
+    };
+    const job = await jobs.start({ type: "noop", payload: {} });
+    expect(job).toMatchObject({ status: "running", hatchetRunId: "first" });
+    expect((await jobs.get(job.id)).hatchetRunId).toBe("first");
+    queue.enqueue = enqueue;
+
+    // Cancelling stops the run that owns the row, and the next one starts clean.
+    await jobs.cancel(job.id);
+    expect(queue.cancelled).toEqual(["first"]);
+    expect(await jobs.retry(job.id)).toMatchObject({ status: "queued", hatchetRunId: "run-2" });
+    expect((await jobs.get(job.id)).hatchetRunId).toBe("run-2");
+  });
+
   it("marks the job failed when enqueueing fails, and a retry enqueues it again", async () => {
     queue.failWith = new Error("connect ECONNREFUSED 127.0.0.1:7077\n  at somewhere");
     const failed = await jobs.start({ type: "noop", payload: {} });

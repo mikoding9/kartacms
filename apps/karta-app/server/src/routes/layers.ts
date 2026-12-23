@@ -21,9 +21,11 @@ import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { RouteDoc } from "../openapi/types.js";
 import type { LayerUserAccess, PermissionService } from "../permissions/service.js";
 import type { Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
+import { uploadChanged } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
 import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
 import { type RemoteService, remoteJson } from "../remote/service.js";
+import type { UploadService } from "../uploads/service.js";
 import { JobSchema } from "./jobs.js";
 import {
   anyOf,
@@ -126,6 +128,13 @@ const UpdateBody = z.strictObject({
   timeAttribute: z.string().min(1).max(63).nullable().optional(),
   // D-134: text attributes only, checked below.
   searchAttributes: z.array(z.string().min(1).max(63)).max(MAX_SEARCH_ATTRIBUTES).optional(),
+});
+
+const DeleteQuery = z.strictObject({
+  deleteUpload: z.uuid().optional().meta({
+    description:
+      "Also delete this upload, the file the layer's data came from (D-156): the layer's current `uploadId`. The answer is then 200 and says whether the file was deleted.",
+  }),
 });
 
 // Range and whole numbers are the registry's check (invalid_max_zoom).
@@ -351,6 +360,7 @@ export function layerRoutes(
   permissionService?: PermissionService | undefined,
   features?: FeatureSettingsData | undefined,
   remote?: Pick<RemoteService, "forLayers"> | undefined,
+  uploads?: Pick<UploadService, "checkUnused" | "tryDelete"> | undefined,
 ): Hono<AuthEnv> {
   // Without the service a non-admin reads no layer (fail closed).
   const permissions = permissionService ?? noPermissions;
@@ -467,8 +477,29 @@ export function layerRoutes(
   });
 
   routes.delete("/layers/:id", async (c) => {
-    await registry.remove(c.req.param("id"), c.var.user.id);
-    return c.body(null, 204);
+    // Strict, unlike a list's query: a misspelt parameter must not delete the layer.
+    const query = DeleteQuery.safeParse(c.req.query());
+    if (!query.success) {
+      return c.json(errorJson("invalid_query", z.prettifyError(query.error)), 400);
+    }
+    // The file the caller saw, by id: a replace may have given the layer another since.
+    const named = query.data.deleteUpload?.toLowerCase();
+    if (!named) {
+      await registry.remove(c.req.param("id"), c.var.user.id);
+      return c.body(null, 204);
+    }
+    if (!uploads) throw new ApiError(503, "unavailable", "Uploads are not served here.");
+    // Refused before anything is deleted (D-156); remove checks the upload again, under a lock.
+    const { id, uploadId } = await registry.get(c.req.param("id"));
+    if (uploadId !== named) throw uploadChanged();
+    const upload = await uploads.checkUnused(named, id);
+    await registry.remove(id, c.var.user.id, { uploadId: named });
+    // The layer is gone by now: a file that cannot be deleted is logged and kept.
+    const uploadDeleted = await uploads.tryDelete(named);
+    c.set("audit", {
+      details: { upload: { id: named, filename: upload.filename, deleted: uploadDeleted } },
+    });
+    return c.json({ uploadDeleted });
   });
 
   // The refresh action (D-051): bumps the revision so clients and caches refetch,
@@ -994,11 +1025,35 @@ export const layerDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Delete a layer",
     description:
-      "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052).",
+      "Removes the layer, its styles and permissions. A registered table is never touched (rule 1). An uploaded layer's table is dropped by a job. Builds are deleted after the grace period (D-052). The uploaded file is kept, unless `deleteUpload` names it (D-156).",
     auth: "admin",
     params: LAYER_ID,
-    responses: { 204: { description: "Deleted." } },
-    errors: [layerNotFound],
+    query: DeleteQuery,
+    responses: {
+      200: {
+        description: "Deleted, with `deleteUpload`.",
+        schema: z.strictObject({
+          uploadDeleted: z.boolean().meta({
+            description:
+              "Whether the uploaded file was deleted too. False when it could not be: `DELETE /api/uploads/{id}` can try again.",
+          }),
+        }),
+      },
+      204: { description: "Deleted, without `deleteUpload`." },
+    },
+    errors: [
+      layerNotFound,
+      {
+        status: 409,
+        code: "upload_changed",
+        when: "`deleteUpload` is not the upload the layer's data comes from: the data was replaced, or the layer has none. Nothing is deleted.",
+      },
+      {
+        status: 409,
+        code: "upload_in_use",
+        when: "With `deleteUpload`: other layers came from the same file, or a job that reads it is queued or running. Nothing is deleted. The answer lists the other `layers` (`id`, `slug`, `title`); the list is empty when only a job uses the file.",
+      },
+    ],
   },
   {
     method: "get",

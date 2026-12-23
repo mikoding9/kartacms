@@ -1,6 +1,7 @@
-import { LuUpload } from "react-icons/lu";
+import { useState } from "react";
+import { LuTrash2, LuUpload } from "react-icons/lu";
 import { useSWRConfig } from "swr";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { api } from "../api/client.ts";
 import type { Upload, UploadDetail } from "../api/types.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
@@ -11,6 +12,7 @@ import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
   ButtonLink,
+  ConfirmDialog,
   DataTable,
   EmptyState,
   PageHeader,
@@ -19,7 +21,9 @@ import {
   type TableFilter,
   useTableView,
 } from "../ui/index.tsx";
+import { toast } from "../ui/toast.tsx";
 import { formatBytes } from "../uploads/uploadFile.ts";
+import { UploadDeleteError, UploadDeleteFailures } from "../uploads/uploadInUse.tsx";
 import { JobsTable } from "./JobsPage.tsx";
 import {
   isJobActive,
@@ -79,37 +83,72 @@ const FILTERS: TableFilter<Upload>[] = [
   { id: "status", label: "Status", options: UPLOAD_STATUS_OPTIONS },
 ];
 
+const uploadCount = (count: number) => (count === 1 ? "1 upload" : `${count} uploads`);
+
 /**
- * The uploads bulk bar (D-145). Uploads have no delete endpoint; an upload still
- * being sent (pending) can be aborted, which frees its storage.
+ * The uploads bulk bar (D-145). An upload still being sent (pending) can be
+ * aborted, which frees its storage; any other upload no layer or job uses can
+ * be deleted (D-156). The server refuses the rest, and the toast says why.
  */
 function UploadsBulkActions({ selected, clear }: { selected: Upload[]; clear: () => void }) {
   const { mutate } = useSWRConfig();
+  const refresh = () => mutate((key) => typeof key === "string" && key.startsWith("/api/uploads"));
   const pending = selected.filter((upload) => upload.status === "pending");
-  const count = pending.length === 1 ? "1 upload" : `${pending.length} uploads`;
+  const sent = selected.filter((upload) => upload.status !== "pending");
   return (
-    <BulkAction
-      label={`Abort ${pending.length || ""}`.trim()}
-      tone="danger"
-      disabled={pending.length === 0}
-      confirm={{
-        title: `Abort ${count}?`,
-        body:
-          pending.length < selected.length
-            ? `Only uploads still being sent can be aborted; the other ${selected.length - pending.length} selected are left as they are.`
-            : "What was sent so far is discarded.",
-        confirmLabel: "Abort uploads",
-      }}
-      run={() =>
-        runBulk(
-          pending,
-          (upload) => api(`/api/uploads/${upload.id}/abort`, { method: "POST" }),
-          { past: "Aborted", verb: "abort", noun: ["upload", "uploads"] },
-          () => mutate((key) => typeof key === "string" && key.startsWith("/api/uploads")),
-        )
-      }
-      onDone={clear}
-    />
+    <>
+      <BulkAction
+        label={`Abort ${pending.length || ""}`.trim()}
+        tone="danger"
+        disabled={pending.length === 0}
+        confirm={{
+          title: `Abort ${uploadCount(pending.length)}?`,
+          body:
+            pending.length < selected.length
+              ? `Only uploads still being sent can be aborted; the other ${selected.length - pending.length} selected are left as they are.`
+              : "What was sent so far is discarded.",
+          confirmLabel: "Abort uploads",
+        }}
+        run={() =>
+          runBulk(
+            pending,
+            (upload) => api(`/api/uploads/${upload.id}/abort`, { method: "POST" }),
+            { past: "Aborted", verb: "abort", noun: ["upload", "uploads"] },
+            refresh,
+          )
+        }
+        onDone={clear}
+      />
+      <BulkAction
+        label={`Delete ${sent.length || ""}`.trim()}
+        tone="danger"
+        disabled={sent.length === 0}
+        confirm={{
+          title: `Delete ${uploadCount(sent.length)}?`,
+          body: (
+            <>
+              <p>The stored files and their records are deleted. This cannot be undone.</p>
+              <p className="mt-3">
+                Files that a layer or a running job still uses are kept. No layer is deleted.
+                {pending.length > 0 &&
+                  " Uploads still being sent are left as they are: abort them first."}
+              </p>
+            </>
+          ),
+          confirmLabel: "Delete uploads",
+        }}
+        run={() =>
+          runBulk(
+            sent,
+            (upload) => api<void>(`/api/uploads/${upload.id}`, { method: "DELETE" }),
+            { past: "Deleted", verb: "delete", noun: ["upload", "uploads"] },
+            refresh,
+            (failures) => <UploadDeleteFailures failures={failures} />,
+          )
+        }
+        onDone={clear}
+      />
+    </>
   );
 }
 
@@ -181,8 +220,101 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 const detailRefreshInterval = (data: UploadDetail | undefined) =>
   data && (isUploadActive(data.upload) || data.jobs.some(isJobActive)) ? POLL_MS : 0;
 
+/** Why the upload can't be deleted now (D-156), for its menu item; the server checks again. */
+function deleteBlocked({ upload, jobs, layers }: UploadDetail): {
+  disabled?: boolean;
+  hint?: string;
+} {
+  if (upload.status === "pending") {
+    return {
+      disabled: true,
+      hint: "The file is still being uploaded. Abort it in the uploads list first.",
+    };
+  }
+  if (layers.length > 0) {
+    return {
+      disabled: true,
+      hint: `${layers.length === 1 ? "A layer uses" : `${layers.length} layers use`} this file. See Layers on this page.`,
+    };
+  }
+  if (jobs.some((job) => isJobActive(job) && job.type !== "drop_uploaded_table")) {
+    return { disabled: true, hint: "A job is still using this file." };
+  }
+  return {};
+}
+
+function DeleteUploadDialog({
+  upload,
+  hasJobs,
+  open,
+  onOpenChange,
+}: {
+  upload: Upload;
+  hasJobs: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [, navigate] = useLocation();
+  const { mutate } = useSWRConfig();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const key = `/api/uploads/${encodeURIComponent(upload.id)}`;
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api<void>(key, { method: "DELETE" });
+      toast.success(`${upload.filename} was deleted.`);
+      navigate("/files/uploads");
+      // Not this page's own key: it would only answer 404.
+      void mutate(
+        (item) => typeof item === "string" && item.startsWith("/api/uploads") && item !== key,
+      );
+    } catch (caught) {
+      setError(caught);
+      setBusy(false);
+      // It may be in use since the page loaded: show the layers and jobs as they are now.
+      void mutate(key);
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (busy) return;
+        setError(null);
+        onOpenChange(next);
+      }}
+      title={`Delete “${upload.filename}”?`}
+      confirmLabel="Delete upload"
+      tone="danger"
+      busy={busy}
+      onConfirm={() => void remove()}
+    >
+      <p>
+        The stored file ({formatBytes(upload.size)}) and its record are deleted. This cannot be
+        undone.
+      </p>
+      {hasJobs && (
+        <p className="mt-3">Its jobs stay in the jobs list, but can no longer be retried.</p>
+      )}
+      {error !== null && (
+        <div className="mt-3">
+          <Alert>
+            <UploadDeleteError error={error} />
+          </Alert>
+        </div>
+      )}
+    </ConfirmDialog>
+  );
+}
+
 /** Files › Uploads › one upload: the file, its jobs and the layers made from it. */
 export function UploadDetailPage({ id }: { id: string }) {
+  const isAdmin = useCurrentUser()?.isAdmin === true;
+  const [asking, setAsking] = useState(false);
   const { data, error, isLoading } = usePolledSWR<UploadDetail>(
     `/api/uploads/${encodeURIComponent(id)}`,
     detailRefreshInterval,
@@ -205,7 +337,7 @@ export function UploadDetailPage({ id }: { id: string }) {
           </Link>
         }
       >
-        The link may be wrong.
+        It may have been deleted, or the link is wrong.
       </EmptyState>
     );
   }
@@ -225,6 +357,25 @@ export function UploadDetailPage({ id }: { id: string }) {
           { label: upload.filename },
         ]}
         badges={<UploadStatusBadge status={upload.status} />}
+        menu={
+          isAdmin
+            ? [
+                {
+                  label: "Delete upload",
+                  danger: true,
+                  icon: <LuTrash2 className="size-4" aria-hidden />,
+                  onSelect: () => setAsking(true),
+                  ...deleteBlocked(data),
+                },
+              ]
+            : undefined
+        }
+      />
+      <DeleteUploadDialog
+        upload={upload}
+        hasJobs={jobs.length > 0}
+        open={asking}
+        onOpenChange={setAsking}
       />
       <div className="space-y-6">
         <div className="grid gap-6 lg:grid-cols-2">

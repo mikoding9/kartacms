@@ -258,6 +258,15 @@ Operators can back up, restore onto a fresh machine and upgrade, following [`doc
 2. CI: back up, remove every volume and `.env`, restore, and check a published layer and a public map.
 3. An upgrade from 0.1.0 done once by hand, following the page word for word. (0.2.0 then rewrote the migrations, D-138: 0.1.0 databases are not upgraded.)
 
+## Milestone 24: cleanup fixes
+
+Nothing waits for ever and nothing stays in storage by accident (D-155 to D-157). The first milestone of 0.4.0.
+
+1. karta-app fails jobs whose run is lost, and aborts abandoned uploads.
+2. Deleting an uploaded file, alone or with its layer.
+3. Cleanup covers icon, sprite and font files.
+4. `status.md` and this page say what is true again.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.
@@ -265,7 +274,6 @@ Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13
 ## After version 1
 
 - Writing to registered user tables, where the database owner grants it per table.
-- OAuth/OIDC login.
 - SLD import and export.
 - Uploaded fonts together with vector basemaps (a glyph endpoint that falls back to the basemap provider).
 - A Helm chart.

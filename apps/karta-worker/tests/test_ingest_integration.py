@@ -25,9 +25,11 @@ import json
 import os
 import secrets
 import shutil
+import time
 import uuid
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -604,6 +606,78 @@ def test_cancel_from_the_app_during_the_load_rolls_back(env: Env) -> None:
     assert (upload["status"], upload["error"]) == ("failed", "Loading was cancelled.")
     assert env.tables_of(upload_id) == []
     assert layer_rows(env, upload_id) == []
+
+
+def test_a_second_run_of_the_job_changes_nothing(env: Env) -> None:
+    # The job was taken for lost and retried, and both of its runs start.
+    upload_id, job_id = env.upload("points.geojson")
+    seen: list[Any] = []
+
+    def other_run_starts() -> bool:
+        if not seen:
+            before = env.upload_row(upload_id)
+            seen.append(env.ingest(upload_id, job_id, run_id="run-2"))
+            assert env.upload_row(upload_id) == before
+        return False
+
+    result = env.ingest(upload_id, job_id, run_id="run-1", stop=other_run_starts)
+    assert seen == [{"status": "skipped"}]
+    job = env.job(job_id)
+    assert (job["status"], job["hatchet_run_id"], job["attempts"]) == ("succeeded", "run-1", 1)
+    assert env.upload_row(upload_id)["status"] == "done"
+    assert env.tables_of(upload_id) == result["tables"]
+
+    # And one that comes after the winner has finished.
+    assert env.ingest(upload_id, job_id, run_id="run-2") == {"status": "skipped"}
+    assert env.tables_of(upload_id) == result["tables"]
+
+
+def losing_run(env: Env, upload_id: str, job_id: str, table: str) -> Any:
+    """A run of the same job that has created the same table, about to clean up."""
+    payload = VectorIngestJob(job_id=uuid.UUID(job_id), upload_id=uuid.UUID(upload_id))
+    run = vector_ingest._Ingest(payload, env.deps(), lambda: False)
+    run.created.append(table)
+    return run
+
+
+def test_cleaning_up_keeps_a_table_a_layer_points_at(env: Env) -> None:
+    upload_id, job_id = env.upload("points.geojson")
+    [table] = env.ingest(upload_id, job_id)["tables"]
+    losing_run(env, upload_id, job_id, table)._cleanup()
+    assert env.table_exists(table)
+    # Without the layer it is only a leftover.
+    env.q("DELETE FROM karta.layers WHERE upload_id = %s", upload_id)
+    losing_run(env, upload_id, job_id, table)._cleanup()
+    assert not env.table_exists(table)
+
+
+def test_cleaning_up_waits_for_a_run_that_is_registering_the_table(env: Env) -> None:
+    upload_id, job_id = env.upload("points.geojson")
+    [table] = env.ingest(upload_id, job_id)["tables"]
+    env.q("DELETE FROM karta.layers WHERE upload_id = %s", upload_id)
+    loser = losing_run(env, upload_id, job_id, table)
+    winner = losing_run(env, upload_id, job_id, table)
+    waiting = (
+        "SELECT 1 FROM pg_locks WHERE NOT granted AND mode = 'AccessExclusiveLock' "
+        "AND relation = to_regclass(%s)"
+    )
+    name = sql.Identifier(env.schema, table).as_string(env.admin)
+    with ThreadPoolExecutor(1) as pool:
+        with env.db.transaction() as conn:
+            winner._hold_table(conn, table)
+            conn.execute(
+                "SELECT karta.register_layer('upload', %s, %s, 'geom', NULL, 'Race', "
+                "%s::jsonb, %s)",
+                (env.schema, table, json.dumps(load_starting_styles()), upload_id),
+            )
+            cleaning = pool.submit(loser._cleanup)  # sees no layer yet: not committed
+            deadline = time.monotonic() + 5
+            while env.one(waiting, name) is None:
+                assert time.monotonic() < deadline, "the cleanup did not wait for the table"
+                time.sleep(0.02)
+        cleaning.result(timeout=10)
+    assert env.table_exists(table)
+    assert len(layer_rows(env, upload_id)) == 1
 
 
 # --- drop_uploaded_table -----------------------------------------------------------------

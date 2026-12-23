@@ -1,5 +1,5 @@
 /** In-memory stand-ins for Hatchet and object storage, for tests. */
-import type { JobQueue } from "../jobs/queue.js";
+import type { JobQueue, RunState } from "../jobs/queue.js";
 import type { GetResult, HeadResult, Storage, UploadedPart } from "../storage/types.js";
 
 export interface FakeQueue extends JobQueue {
@@ -9,6 +9,12 @@ export interface FakeQueue extends JobQueue {
   failWith: Error | undefined;
   /** When set, cancel rejects with this error. */
   failCancelWith: Error | undefined;
+  /** Runs whose state was asked for, in order. */
+  asked: string[];
+  /** What each run's state is; `active` for a run not listed. An Error makes runState reject. */
+  states: Map<string, RunState | Error>;
+  /** Runs while a state is being asked for: what happens between the check and the update. */
+  whileAsked: ((runId: string) => Promise<void>) | undefined;
 }
 
 export function fakeQueue(): FakeQueue {
@@ -18,6 +24,9 @@ export function fakeQueue(): FakeQueue {
     cancelled: [],
     failWith: undefined,
     failCancelWith: undefined,
+    asked: [],
+    states: new Map(),
+    whileAsked: undefined,
     async enqueue(task, input) {
       if (queue.failWith) throw queue.failWith;
       const runId = `run-${++n}`;
@@ -27,6 +36,13 @@ export function fakeQueue(): FakeQueue {
     async cancel(runId) {
       if (queue.failCancelWith) throw queue.failCancelWith;
       queue.cancelled.push(runId);
+    },
+    async runState(runId) {
+      queue.asked.push(runId);
+      await queue.whileAsked?.(runId);
+      const state = queue.states.get(runId) ?? "active";
+      if (state instanceof Error) throw state;
+      return state;
     },
   };
   return queue;
@@ -44,6 +60,8 @@ export interface FakeStorage extends Storage {
   /** Size the object gets when a multipart upload completes. */
   completedSize: number | undefined;
   presigned: { kind: string; key: string; options: unknown }[];
+  /** Called with the key before an object or a multipart upload is deleted; may throw. */
+  beforeDelete: ((key: string) => Promise<void> | void) | undefined;
 }
 
 const notUsed = () => Promise.reject(new Error("not used by the fake storage"));
@@ -58,6 +76,7 @@ export function fakeStorage(): FakeStorage {
     completed: [],
     completedSize: undefined,
     presigned: [],
+    beforeDelete: undefined,
     async put(key, body) {
       const bytes =
         typeof body === "string"
@@ -88,6 +107,7 @@ export function fakeStorage(): FakeStorage {
       return size === undefined ? null : { size, etag: "etag" };
     },
     async delete(key) {
+      await s.beforeDelete?.(key);
       s.objects.delete(key);
       s.bodies.delete(key);
     },
@@ -116,7 +136,8 @@ export function fakeStorage(): FakeStorage {
       s.objects.set(key, s.completedSize ?? 0);
       return { etag: "etag-mp" };
     },
-    async abortMultipartUpload(_key, uploadId) {
+    async abortMultipartUpload(key, uploadId) {
+      await s.beforeDelete?.(key);
       s.multipart.delete(uploadId);
       s.aborted.push(uploadId);
     },
