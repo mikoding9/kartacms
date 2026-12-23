@@ -85,6 +85,20 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
     await storage.delete(k);
   });
 
+  it("a compressible type comes back as stored: size, strong ETag, raw bytes (D-154)", async () => {
+    // R2 gzips JSON for a client that accepts gzip, dropping Content-Length.
+    const k = key("points.geojson");
+    const text = JSON.stringify({ type: "FeatureCollection", features: [], pad: "x".repeat(4000) });
+    const put = await storage.put(k, text, { contentType: "application/geo+json" });
+    expect(await storage.head(k)).toEqual({ etag: put.etag, size: text.length });
+    const got = await storage.get(k);
+    expect(got?.etag).toBe(put.etag);
+    expect(new TextDecoder().decode(await got?.bytes())).toBe(text);
+    const part = await storage.get(k, { range: { start: 0, end: 9 } });
+    expect(part?.status).toBe(206);
+    expect(new TextDecoder().decode(await part?.bytes())).toBe(text.slice(0, 10));
+  });
+
   it("range GET", async () => {
     const k = key("range.bin");
     const data = pattern(1000, 7);

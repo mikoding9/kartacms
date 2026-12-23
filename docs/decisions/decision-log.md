@@ -1383,3 +1383,13 @@ Reason: a list of titles is hard to scan once there are more than a few maps, an
 - **Only rows in the map view:** `GET /api/layers/:id/items` and `…/items/count` accept `bbox=west,south,east,north` in longitude and latitude, the same box filter as OGC API Features. The export keeps the column filters only, so its button then reads "Export filtered rows".
 
 Reason: with the map above a long table, scrolling the rows pushed the map out of view, so a row could not be seen where it lies; and the map could not point back to a row.
+
+## Decisions from the first R2 deployment
+
+<a id="d-154"></a>
+**D-154. karta-app asks storage for the stored bytes, uncompressed. Refines [D-056](#d-056).**
+- Every request karta-app's storage module sends carries `Accept-Encoding: identity`, through the `fetch` it gives s3mini. Node's fetch otherwise sends `Accept-Encoding: gzip, deflate, br`, and Cloudflare R2 then answers a HEAD or GET of a compressible type (`application/json`, `application/geo+json`) gzipped: no `Content-Length`, a weak ETag, and bytes that are not the stored ones. Completing a GeoJSON upload read its size as 0 and refused it.
+- The worker needs nothing: obstore and GDAL's `/vsis3/` do not ask for compression (checked against R2).
+- The storage smoke test checks that a GeoJSON object comes back with its size, its ETag and its bytes, whole and ranged. `scripts/prod-smoke.sh` accepts R2's answer to an anonymous listing (400 `InvalidArgument`, beside RustFS's 403 `AccessDenied`), and a missing `/health` on a store that is not RustFS is information, not a failure.
+
+Reason: RustFS never compresses, so this only showed on the first deployment to R2 (demo.kartacms.com). Storage is a byte store for Karta: a size check, an ETag comparison and a range read are about the stored bytes.
