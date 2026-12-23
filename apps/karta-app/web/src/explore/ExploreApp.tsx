@@ -1,12 +1,13 @@
 /**
- * The public explore pages (D-122), part of the viewer page (D-073): light,
- * no sign-in, and nothing of the admin panel. Routes:
+ * The public explore pages (D-122), part of the viewer page (D-073): no
+ * sign-in, and nothing of the admin panel but its colour theme (D-150). Routes:
  * - /explore: the catalogue (CataloguePage)
  * - /explore/layers/:slug: one layer (LayerPage)
  */
 import { LuCompass } from "react-icons/lu";
 import { SWRConfig } from "swr";
 import { Link, Route, Switch } from "wouter";
+import { ThemeSync } from "../theme/theme.ts";
 import { CataloguePage } from "./CataloguePage.tsx";
 import { LayerPage } from "./LayerPage.tsx";
 import { BUTTON_SECONDARY, PageShell, StateMessage } from "./ui.tsx";
@@ -41,6 +42,7 @@ export function ExploreRoutes() {
 export function ExploreApp() {
   return (
     <SWRConfig value={{ revalidateOnFocus: false, errorRetryCount: 2 }}>
+      <ThemeSync />
       <ExploreRoutes />
     </SWRConfig>
   );

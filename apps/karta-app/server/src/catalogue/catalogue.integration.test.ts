@@ -149,6 +149,9 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       "layer zones",
     ]);
     expect(all.total).toBe(3);
+    expect(all.counts).toEqual({ maps: 1, layers: 2 });
+    // The counts ignore the filters.
+    expect((await catalogue.search({ q: "PARK" })).counts).toEqual({ maps: 1, layers: 2 });
     expect(all.items[0]).toMatchObject({
       title: "Town map",
       url: "/m/town-map",

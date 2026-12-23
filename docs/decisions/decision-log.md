@@ -1338,3 +1338,15 @@ Reason: the sign-in page is the first thing people see, and it was a bare card; 
 - The page states the limit of 100 icons per upload and checks it before sending.
 
 Reason: map icons are nearly always one colour, and black icons that can only be recoloured by editing the SVG are of little use; an empty set gave no hint where to get icons.
+
+## Decisions from the explore revamp
+
+<a id="d-150"></a>
+**D-150. The public catalogue (`/explore`) follows the theme, opens on the brand's painting, and helps people use what they find.**
+- **Theme:** Light, Dark or System from a menu in the top bar, the same stored choice as the admin panel (D-115). `viewer.html` applies it before the first paint, on `/explore` paths only; the map viewer (`/m/…`) stays light.
+- **Heading:** the catalogue's title, intro, counts ("1 map · 12 layers"), search and keyword filters sit on the *Ad Parnassum* painting of D-148, in a wide format with the mountain to the right (`brand/Parnassum.tsx`, shared with the sign-in page). `GET /pub/catalogue` gains `counts: { maps, layers }`, every listed item before any filter.
+- **Results:** a grid or a list, kept per browser (`karta.explore.view`). Cards carry the type badge on the thumbnail and lift on hover. When nothing matches, the most used keywords are offered.
+- **Top bar and footer:** "Sign in" (to `/login`); the footer names the version and links the OGC API landing page and the public OpenAPI document.
+- **Layer page:** breadcrumbs that lead back to the last search in this tab (`sessionStorage`); the preview wide at the top; "Use this layer" (links, QGIS steps, a MapLibre GL JS snippet), staying in view beside the description, details and attributes.
+
+Reason: the catalogue is the public face of a deployment; it looked like a plain list, ignored the theme visitors chose, and left developers to piece links together.

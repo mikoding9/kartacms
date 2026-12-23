@@ -43,6 +43,7 @@ function answer(overrides: Partial<CataloguePage> = {}): CataloguePage {
       { keyword: "parks", count: 4 },
       { keyword: "water", count: 2 },
     ],
+    counts: { maps: 1, layers: 1 },
     ...overrides,
   };
 }
@@ -250,5 +251,92 @@ describe("/explore", () => {
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Rivers")).toBeInTheDocument();
+  });
+});
+
+describe("/explore, D-150", () => {
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    document.documentElement.classList.remove("dark");
+  });
+
+  it("counts every listed map and layer on the painting", async () => {
+    stubFetch({ "GET /pub/catalogue": { body: answer({ counts: { maps: 1, layers: 12 } }) } });
+    renderAt("/explore", <ExploreRoutes />);
+    expect(await screen.findByText("1 map · 12 layers")).toBeInTheDocument();
+    expect(screen.getByTestId("explore-art")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("switches to the list view and keeps it for the next visit", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    const { unmount } = renderAt("/explore", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+    expect(screen.getByRole("button", { name: "Grid view" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "List view" }));
+    expect(screen.getByRole("button", { name: "List view" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("link", { name: "Rivers" })).toHaveAttribute(
+      "href",
+      "/explore/layers/rivers",
+    );
+    unmount();
+
+    renderAt("/explore", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+    expect(screen.getByRole("button", { name: "List view" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("remembers the search for the layer page's breadcrumbs", async () => {
+    stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    renderAt("/explore?q=river&type=layer", <ExploreRoutes />);
+    await screen.findByText("Rivers");
+    expect(sessionStorage.getItem("karta.explore.search")).toBe("q=river&type=layer");
+  });
+
+  it("suggests keywords when nothing matches", async () => {
+    const user = userEvent.setup();
+    stubFetch({
+      "GET /pub/catalogue": (request) =>
+        query(request).has("q") ? { body: answer({ total: 0, items: [] }) } : { body: answer() },
+    });
+    const { current } = renderAt("/explore?q=zebra", <ExploreRoutes />);
+    await screen.findByText("Nothing matches “zebra”.");
+    await user.click(screen.getByRole("button", { name: "water" }));
+    expect(current()).toBe("/explore?keyword=water");
+  });
+
+  it("chooses the theme from the top bar, as the admin panel does", async () => {
+    const user = userEvent.setup();
+    stubFetch({ "GET /pub/catalogue": { body: answer() } });
+    renderAt("/explore", <ExploreRoutes />);
+    await user.click(await screen.findByRole("button", { name: "Theme" }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Dark" }));
+    expect(JSON.parse(localStorage.getItem("karta.theme") ?? "{}").state.choice).toBe("dark");
+  });
+
+  it("links to sign-in and, in the footer, to the APIs with the version", async () => {
+    stubFetch({
+      "GET /pub/catalogue": { body: answer() },
+      "GET /api/health": { body: { status: "ok", version: "9.9.9" } },
+    });
+    renderAt("/explore", <ExploreRoutes />);
+    expect(await screen.findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    const developers = screen.getByRole("navigation", { name: "For developers" });
+    expect(within(developers).getByRole("link", { name: "OGC API" })).toHaveAttribute(
+      "href",
+      "/ogc",
+    );
+    expect(await screen.findByText(/9\.9\.9/)).toBeInTheDocument();
   });
 });

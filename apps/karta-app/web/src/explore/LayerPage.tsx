@@ -2,11 +2,21 @@
  * /explore/layers/:slug (D-122): one public layer with a preview map, its
  * metadata, the public maps that use it, and its links for developers with
  * steps to add it to QGIS.
+ *
+ * D-150: breadcrumbs back to the last search, the preview wide at the top, and
+ * "Use this layer" (links, QGIS, MapLibre) beside the description, staying in view.
  */
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Input } from "@base-ui/react/input";
+import { Tabs } from "@base-ui/react/tabs";
 import { lazy, type ReactNode, Suspense, useEffect } from "react";
-import { LuArrowLeft, LuArrowRight, LuLayers, LuTriangleAlert } from "react-icons/lu";
+import {
+  LuArrowLeft,
+  LuArrowRight,
+  LuChevronRight,
+  LuLayers,
+  LuTriangleAlert,
+} from "react-icons/lu";
 import useSWR from "swr";
 import { Link } from "wouter";
 import {
@@ -19,6 +29,7 @@ import {
   layerUrl,
 } from "./api.ts";
 import { formatDate, geometryLabel, kindLabel, sourceLabel, zoomRange } from "./format.ts";
+import { lastSearchHref } from "./prefs.ts";
 import { qgisSteps } from "./qgis.ts";
 import {
   Badge,
@@ -95,18 +106,31 @@ export function LayerPage({ slug }: { slug: string }) {
   return <PageShell>{content}</PageShell>;
 }
 
-function BackLink() {
+/** Explore › the layer; "Explore" leads back to the last search in this tab. */
+function Breadcrumbs({ title }: { title: string }) {
   return (
-    <Link
-      href="/explore"
-      className={cx(
-        "inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-neutral-600 hover:text-neutral-900",
-        FOCUS_RING,
-      )}
-    >
-      <LuArrowLeft aria-hidden className="size-4" />
-      All maps and layers
-    </Link>
+    <nav aria-label="Breadcrumb">
+      <ol className="flex min-w-0 items-center gap-1.5 text-sm">
+        <li>
+          <Link
+            href={lastSearchHref()}
+            className={cx(
+              "inline-flex items-center gap-1 rounded-md font-medium text-neutral-600 hover:text-neutral-900",
+              FOCUS_RING,
+            )}
+          >
+            <LuArrowLeft aria-hidden className="size-4" />
+            All maps and layers
+          </Link>
+        </li>
+        <li aria-hidden className="text-neutral-400">
+          <LuChevronRight className="size-4" />
+        </li>
+        <li className="min-w-0 truncate text-neutral-500" aria-current="page">
+          {title}
+        </li>
+      </ol>
+    </nav>
   );
 }
 
@@ -117,13 +141,15 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
 
   return (
     <div className="mx-auto max-w-7xl px-4 pt-6 pb-16 sm:px-6 lg:px-8">
-      <BackLink />
+      <Breadcrumbs title={layer.title} />
       <header className="mt-6">
         <div className="flex flex-wrap items-center gap-2">
           <Badge>{kindLabel(layer.kind)}</Badge>
           {geometry && <span className="text-sm text-neutral-500">{geometry}</span>}
         </div>
-        <h1 className="mt-2 text-2xl font-semibold text-neutral-900 sm:text-3xl">{layer.title}</h1>
+        <h1 className="mt-2 font-heading text-2xl font-semibold text-neutral-900 sm:text-4xl">
+          {layer.title}
+        </h1>
         {layer.keywords.length > 0 && (
           <ul aria-label="Keywords" className="mt-3 flex flex-wrap gap-2">
             {layer.keywords.map((keyword) => (
@@ -143,22 +169,30 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
         )}
       </header>
 
-      <div className="mt-8 grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
-        <div className="min-w-0 space-y-10 lg:col-start-1">
-          {style ? (
-            <Suspense
-              fallback={
-                <div className="h-72 motion-safe:animate-pulse rounded-lg bg-neutral-100 sm:h-96 lg:h-[28rem]" />
-              }
-            >
-              <PreviewMap styleUrl={style.href} extent={layer.extent} title={layer.title} />
-            </Suspense>
-          ) : (
-            <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-neutral-50 text-sm text-neutral-500">
-              No preview is available for this layer.
-            </div>
-          )}
+      {/* The preview first and wide: it is what people came to see. */}
+      <div className="mt-6">
+        {style ? (
+          <Suspense
+            fallback={
+              <div className="h-80 motion-safe:animate-pulse rounded-lg bg-neutral-100 sm:h-[28rem] lg:h-[34rem]" />
+            }
+          >
+            <PreviewMap
+              styleUrl={style.href}
+              extent={layer.extent}
+              title={layer.title}
+              className="h-80 sm:h-[28rem] lg:h-[34rem]"
+            />
+          </Suspense>
+        ) : (
+          <div className="flex h-48 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-neutral-50 text-sm text-neutral-500">
+            No preview is available for this layer.
+          </div>
+        )}
+      </div>
 
+      <div className="mt-10 grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="min-w-0 space-y-10">
           <Section title="About this layer">
             {layer.description ? (
               <p className="text-base whitespace-pre-line text-neutral-700">{layer.description}</p>
@@ -166,21 +200,20 @@ function LayerDetails({ page }: { page: CatalogueLayerPage }) {
               <p className="text-sm text-neutral-500">No description yet.</p>
             )}
           </Section>
-        </div>
-
-        {/* On a phone the details follow the description; beside everything on a wide screen. */}
-        <aside
-          className="space-y-6 lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start"
-          aria-label="Layer details"
-        >
-          <DetailsCard layer={layer} />
-          <MapsCard maps={maps} />
-        </aside>
-
-        <div className="min-w-0 space-y-10 lg:col-start-1">
+          <section
+            aria-label="Layer details"
+            className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2"
+          >
+            <DetailsCard layer={layer} />
+            <MapsCard maps={maps} />
+          </section>
           {layer.kind === "vector" && <Attributes attributes={layer.attributes} />}
-          <Developers layer={layer} links={links} />
         </div>
+
+        {/* Below the details on a phone; beside them, and staying in view, on a wide screen. */}
+        <aside className="lg:sticky lg:top-22 lg:self-start" aria-label="Use this layer">
+          <UsePanel layer={layer} links={links} />
+        </aside>
       </div>
     </div>
   );
@@ -197,7 +230,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-xs">
+    <section className="rounded-lg border border-neutral-200 bg-surface p-5 shadow-xs">
       <h2 className="text-sm font-semibold tracking-wide text-neutral-500 uppercase">{title}</h2>
       <div className="mt-3">{children}</div>
     </section>
@@ -318,45 +351,113 @@ function UrlField({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Developers({ layer, links }: { layer: CatalogueLayer; links: LayerLink[] }) {
+const TAB = cx(
+  "relative z-10 flex-1 rounded-md px-2 py-1.5 text-sm font-medium text-neutral-600 transition-colors hover:text-neutral-900 data-active:text-neutral-900",
+  FOCUS_RING,
+);
+
+/** "Use this layer": its links, the steps for QGIS, and a MapLibre snippet, each to copy. */
+function UsePanel({ layer, links }: { layer: CatalogueLayer; links: LayerLink[] }) {
   const steps = qgisSteps(layer, links);
+  const style = links.find((link) => link.rel === "style");
   return (
-    <Section title="For developers">
+    <Card title="Use this layer">
       {links.length === 0 ? (
         <p className="text-sm text-neutral-500">This layer has no public links.</p>
       ) : (
-        <>
-          <p className="text-sm text-neutral-600">
-            Use these links to show the layer in your own maps and tools.
-          </p>
-          <ul className="mt-4 space-y-4">
-            {links.map((link) => (
-              <li key={`${link.rel}:${link.href}`}>
-                <p className="mb-1.5 text-sm font-medium text-neutral-900">{link.title}</p>
-                <UrlField label={link.title} value={link.href} />
-              </li>
-            ))}
-          </ul>
-        </>
+        <Tabs.Root defaultValue="links">
+          <Tabs.List className="relative flex rounded-lg bg-neutral-100 p-1">
+            <Tabs.Tab value="links" className={TAB}>
+              Links
+            </Tabs.Tab>
+            {steps && (
+              <Tabs.Tab value="qgis" className={TAB}>
+                QGIS
+              </Tabs.Tab>
+            )}
+            {style && (
+              <Tabs.Tab value="maplibre" className={TAB}>
+                MapLibre
+              </Tabs.Tab>
+            )}
+            <Tabs.Indicator className="absolute top-1 left-0 h-[calc(100%-0.5rem)] w-(--active-tab-width) translate-x-(--active-tab-left) rounded-md bg-surface shadow-sm transition-all duration-200" />
+          </Tabs.List>
+          <Tabs.Panel value="links" className="mt-4 outline-none">
+            <ul className="space-y-3">
+              {links.map((link) => (
+                <li key={`${link.rel}:${link.href}`}>
+                  <p className="mb-1 text-xs font-medium text-neutral-700">{link.title}</p>
+                  <UrlField label={link.title} value={link.href} />
+                </li>
+              ))}
+            </ul>
+          </Tabs.Panel>
+          {steps && (
+            <Tabs.Panel value="qgis" className="mt-4 outline-none">
+              <h3 className="sr-only">Add to QGIS</h3>
+              <ol className="list-decimal space-y-3 pl-5 text-sm text-neutral-700 marker:text-neutral-400">
+                {steps.map((step) => (
+                  <li key={step.text}>
+                    {step.text}
+                    {step.copy && (
+                      <div className="mt-2">
+                        <UrlField label={step.copy.label} value={step.copy.value} />
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </Tabs.Panel>
+          )}
+          {style && (
+            <Tabs.Panel value="maplibre" className="mt-4 outline-none">
+              <MapLibreSnippet styleUrl={style.href} extent={layer.extent} />
+            </Tabs.Panel>
+          )}
+        </Tabs.Root>
       )}
-      {steps && (
-        <div className="mt-8 rounded-lg border border-neutral-200 bg-neutral-50 p-5">
-          <h3 className="text-base font-semibold text-neutral-900">Add to QGIS</h3>
-          <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-neutral-700 marker:text-neutral-400">
-            {steps.map((step) => (
-              <li key={step.text}>
-                {step.text}
-                {step.copy && (
-                  <div className="mt-2">
-                    <UrlField label={step.copy.label} value={step.copy.value} />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-    </Section>
+    </Card>
+  );
+}
+
+/** The few lines that show the layer in a MapLibre GL JS page. */
+export function mapLibreSnippet(styleUrl: string, extent: CatalogueLayer["extent"]): string {
+  const view = extent
+    ? `  bounds: [${extent.map((value) => Number(value.toFixed(5))).join(", ")}],`
+    : "  center: [0, 0],\n  zoom: 1,";
+  return [
+    `const map = new maplibregl.Map({`,
+    `  container: "map",`,
+    `  style: "${styleUrl}",`,
+    view,
+    `});`,
+  ].join("\n");
+}
+
+function MapLibreSnippet({
+  styleUrl,
+  extent,
+}: {
+  styleUrl: string;
+  extent: CatalogueLayer["extent"];
+}) {
+  const code = mapLibreSnippet(styleUrl, extent);
+  return (
+    <div>
+      <p className="text-sm text-neutral-600">
+        In a page that loads{" "}
+        <a href="https://maplibre.org/maplibre-gl-js/docs/" className="link-inline">
+          MapLibre GL JS
+        </a>{" "}
+        and has an element with the id <code className="font-mono text-xs">map</code>:
+      </p>
+      <pre className="mt-3 overflow-x-auto rounded-md border border-neutral-200 bg-neutral-50 p-3 font-mono text-xs leading-relaxed text-neutral-800">
+        <code>{code}</code>
+      </pre>
+      <div className="mt-2 flex justify-end">
+        <CopyButton text={code} label="MapLibre code" />
+      </div>
+    </div>
   );
 }
 

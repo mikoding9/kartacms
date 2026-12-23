@@ -29,6 +29,8 @@ export interface CataloguePage {
   total: number;
   items: CatalogueItem[];
   keywords: Array<{ keyword: string; count: number }>;
+  /** Every listed map and layer, before any filter (D-150). */
+  counts: { maps: number; layers: number };
 }
 
 export type LayerLinkRel = "style" | "tilejson" | "ogc-collection" | "ogc-tiles" | "ogc-items";

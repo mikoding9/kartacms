@@ -39,10 +39,13 @@ export function PreviewMap({
   styleUrl,
   extent,
   title,
+  className = "h-72 sm:h-96 lg:h-[28rem]",
 }: {
   styleUrl: string;
   extent: [number, number, number, number] | null;
   title: string;
+  /** The height. */
+  className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -74,7 +77,7 @@ export function PreviewMap({
   return (
     <section
       aria-label={`Preview map: ${title}`}
-      className="relative h-72 overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 sm:h-96 lg:h-[28rem]"
+      className={`relative overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 ${className}`}
     >
       <div ref={containerRef} className="h-full w-full" />
       {webglFailed && (

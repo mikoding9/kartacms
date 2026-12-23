@@ -1,10 +1,25 @@
 /** Building blocks shared by the explore pages: the page frame, badges, thumbnails and states. */
 import { Button as BaseButton } from "@base-ui/react/button";
+import { Menu } from "@base-ui/react/menu";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { LuCheck, LuCopy, LuLayers, LuMap } from "react-icons/lu";
+import type { IconType } from "react-icons";
+import {
+  LuCheck,
+  LuCopy,
+  LuLayers,
+  LuLogIn,
+  LuMap,
+  LuMonitor,
+  LuMoon,
+  LuSun,
+} from "react-icons/lu";
+import useSWR from "swr";
 import { Link } from "wouter";
 import logoUrl from "../brand/karta-logo.svg";
+import logoOnDarkUrl from "../brand/karta-logo-on-dark.svg";
 import { APP_NAME, PRODUCT_NAME } from "../brand/name.ts";
+import { THEME_CHOICES, type ThemeChoice, useResolvedTheme, useTheme } from "../theme/theme.ts";
+import { getJson } from "./api.ts";
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
   classes.filter(Boolean).join(" ");
@@ -12,41 +27,141 @@ export const cx = (...classes: (string | false | null | undefined)[]) =>
 export const FOCUS_RING =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600";
 
-/** The frame of every explore page: a top bar, the content, and a footer. */
+/** The frame of every explore page: a top bar, the content, and a footer (D-150). */
 export function PageShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-full flex-col bg-white text-neutral-900">
+    <div className="flex min-h-full flex-col bg-surface text-neutral-900">
       <a
         href="#explore-main"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:shadow"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:shadow"
       >
         Skip to content
       </a>
-      <header className="border-b border-neutral-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-30 border-b border-neutral-200 bg-surface/85 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <Link href="/explore" className={cx("rounded-md", FOCUS_RING)}>
-            <img src={logoUrl} alt={`${APP_NAME}: explore`} className="h-7 w-auto" />
+            <img src={logoUrl} alt={`${APP_NAME}: explore`} className="h-7 w-auto dark:hidden" />
+            <img
+              src={logoOnDarkUrl}
+              alt={`${APP_NAME}: explore`}
+              className="hidden h-7 w-auto dark:block"
+            />
           </Link>
-          <Link
-            href="/explore"
-            className={cx(
-              "rounded-md text-sm font-medium text-neutral-600 hover:text-neutral-900",
-              FOCUS_RING,
-            )}
-          >
-            Explore
-          </Link>
+          <nav aria-label="Site" className="flex items-center gap-1 sm:gap-2">
+            <Link
+              href="/explore"
+              className={cx(
+                "rounded-md px-2 py-1.5 text-sm font-medium text-neutral-600 hover:text-neutral-900",
+                FOCUS_RING,
+              )}
+            >
+              Explore
+            </Link>
+            <ThemeMenu />
+            {/* A full page load: sign-in is the admin panel's page. */}
+            <a
+              href="/login"
+              className={cx(
+                "ml-1 inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-100",
+                FOCUS_RING,
+              )}
+            >
+              <LuLogIn aria-hidden className="size-4" />
+              Sign in
+            </a>
+          </nav>
         </div>
       </header>
       <main id="explore-main" className="flex-1">
         {children}
       </main>
-      <footer className="border-t border-neutral-200 bg-neutral-50">
-        <div className="mx-auto max-w-7xl px-4 py-6 text-xs text-neutral-500 sm:px-6 lg:px-8">
-          Published with {PRODUCT_NAME}.
-        </div>
-      </footer>
+      <Footer />
     </div>
+  );
+}
+
+const THEME_ICONS: Record<ThemeChoice, IconType> = {
+  system: LuMonitor,
+  light: LuSun,
+  dark: LuMoon,
+};
+
+/** System, Light or Dark: the same choice as the admin panel's (D-115), kept per browser. */
+export function ThemeMenu() {
+  const choice = useTheme((state) => state.choice);
+  const setChoice = useTheme((state) => state.setChoice);
+  const resolved = useResolvedTheme();
+  const Shown = resolved === "dark" ? LuMoon : LuSun;
+  return (
+    <Menu.Root>
+      <Menu.Trigger
+        aria-label="Theme"
+        className={cx(
+          "inline-flex size-9 items-center justify-center rounded-md text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 data-popup-open:bg-neutral-100",
+          FOCUS_RING,
+        )}
+      >
+        <Shown aria-hidden className="size-4.5" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner sideOffset={6} align="end" className="z-50 outline-none">
+          <Menu.Popup className="min-w-36 rounded-md border border-neutral-200 bg-surface py-1 text-neutral-900 shadow-lg outline-none">
+            <Menu.RadioGroup
+              value={choice}
+              onValueChange={(value) => setChoice(value as ThemeChoice)}
+            >
+              {THEME_CHOICES.map(({ value, label }) => {
+                const Icon = THEME_ICONS[value];
+                return (
+                  <Menu.RadioItem
+                    key={value}
+                    value={value}
+                    closeOnClick
+                    className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm outline-none select-none data-highlighted:bg-neutral-100"
+                  >
+                    <Icon aria-hidden className="size-4 text-neutral-500" />
+                    <span className="flex-1">{label}</span>
+                    <Menu.RadioItemIndicator>
+                      <LuCheck aria-hidden className="size-4 text-primary-600" />
+                    </Menu.RadioItemIndicator>
+                  </Menu.RadioItem>
+                );
+              })}
+            </Menu.RadioGroup>
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
+
+const FOOTER_LINK = cx(
+  "rounded-sm text-neutral-600 hover:text-neutral-900 hover:underline",
+  FOCUS_RING,
+);
+
+function Footer() {
+  // The version, when the server says it; the footer stands without it.
+  const { data: health } = useSWR<{ version?: string }>("/api/health", getJson, {
+    shouldRetryOnError: false,
+  });
+  return (
+    <footer className="border-t border-neutral-200 bg-neutral-50">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-6 text-xs text-neutral-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+        <p>
+          Published with {PRODUCT_NAME}
+          {health?.version && <span> {health.version}</span>}.
+        </p>
+        <nav aria-label="For developers" className="flex flex-wrap gap-x-5 gap-y-2">
+          <a href="/ogc" className={FOOTER_LINK}>
+            OGC API
+          </a>
+          <a href="/pub/openapi.json" className={FOOTER_LINK}>
+            Public API (OpenAPI)
+          </a>
+        </nav>
+      </div>
+    </footer>
   );
 }
 
@@ -63,7 +178,7 @@ export function Badge({
       className={cx(
         "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
         tone === "blue" && "bg-primary-50 text-primary-800 ring-1 ring-primary-200 ring-inset",
-        tone === "orange" && "bg-orange-50 text-orange-800 ring-1 ring-orange-200 ring-inset",
+        tone === "orange" && "bg-amber-50 text-amber-800 ring-1 ring-amber-200 ring-inset",
         tone === "gray" && "bg-neutral-100 text-neutral-700 ring-1 ring-neutral-200 ring-inset",
       )}
     >
@@ -93,7 +208,7 @@ export function Thumbnail({
           loading="lazy"
           decoding="async"
           onError={() => setFailed(true)}
-          className="absolute inset-0 h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-105"
         />
       ) : (
         <div
@@ -159,7 +274,7 @@ export function CatalogueOff() {
 }
 
 export const BUTTON_SECONDARY = cx(
-  "inline-flex items-center justify-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3.5 py-2 text-sm font-medium text-neutral-800 shadow-xs hover:bg-neutral-50",
+  "inline-flex items-center justify-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-3.5 py-2 text-sm font-medium text-neutral-800 shadow-xs hover:bg-neutral-100",
   FOCUS_RING,
 );
 
@@ -191,7 +306,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
       onClick={copy}
       aria-label={`Copy ${label}`}
       className={cx(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-neutral-300 bg-surface px-2.5 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100",
         FOCUS_RING,
       )}
     >

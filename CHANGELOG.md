@@ -14,6 +14,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Audit log** (D-145): every change made through the admin API, and sign-ins, in `karta.audit_events`, shown to admins under Access › Audit log and listed by `GET /api/audit`. The worker's cleanup deletes entries older than `KARTA_AUDIT_RETENTION_DAYS` (default 365; 0 keeps them).
 - **Live job updates** (D-145): `GET /api/events` streams job changes as server-sent events, from a trigger on `karta.jobs`; lists refresh as jobs change, and a notification bell lists finished and failed jobs. `GET /api/jobs` takes `mine=true`.
 
+- **Explore** (D-150): light and dark themes, the painting behind the heading with counts, a grid or list view, keyword suggestions when nothing matches, "Sign in" and developer links, and on a layer's page breadcrumbs, a wide preview and "Use this layer" (links, QGIS, MapLibre). `GET /pub/catalogue` gains `counts`.
 - **Sign-in page** (D-148): a painting after Klee's *Ad Parnassum* beside the form, also on the invitation and reset pages, and a link to the public catalogue when it is on. `GET /api/health` gains `catalogue: { title } | null`.
 
 - **Deploy bundle** (D-147): each release attaches `kartacms-deploy-X.Y.Z.tar.gz`, which runs that version from the published images with Docker alone: the Compose presets, the files they mount, the backup and setup scripts, and an `.env.example` set to the version.
