@@ -8,7 +8,12 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Added
 
+- **Field settings and readable popups** (D-158, D-159): labels, descriptions, order, number and date formats, links and images per field, and a popup title, with a live preview on Layer detail. The shared viewer's popups, the panel, the catalogue and the OGC queryables use them. `PATCH /api/layers/{id}` takes `fields` and `popupTitle`; a map's style carries them in `karta:layers`. Hiding a field from popups does not remove it from tiles, the API or exports.
 - **Delete uploaded files** (D-156): `DELETE /api/uploads/{id}`, on Files › Uploads and on an upload's page, for files no layer or running job uses. Deleting a layer can delete its file too (`?deleteUpload=<upload id>`); by default the file stays.
+
+### Changed
+
+- Popups leave out empty values, so a click and a search hit show the same popup (D-159).
 
 ### Fixed
 
