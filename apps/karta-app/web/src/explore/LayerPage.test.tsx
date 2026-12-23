@@ -49,8 +49,8 @@ function page(overrides: Partial<CatalogueLayerPage["layer"]> = {}): CatalogueLa
       updatedAt: "2026-12-20T10:00:00Z",
       thumbnailUrl: null,
       attributes: [
-        { name: "id", type: "integer" },
-        { name: "name", type: "text" },
+        { name: "id", type: "integer", label: null, description: null },
+        { name: "name", type: "text", label: null, description: null },
       ],
       ...overrides,
     },
@@ -112,6 +112,20 @@ describe("/explore/layers/:slug", () => {
       "href",
       "/explore",
     );
+  });
+
+  it("shows an attribute's label and description with its column name (D-158)", async () => {
+    const attributes = [
+      { name: "area_ha", type: "numeric", label: "Area", description: "Measured in 2025." },
+      { name: "id", type: "integer", label: null, description: null },
+    ];
+    stubFetch({ "GET /pub/catalogue/layers/parks": { body: page({ attributes }) } });
+    renderAt("/explore/layers/parks", <ExploreRoutes />);
+    const row = (await screen.findByText("Area")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("area_ha")).toBeInTheDocument();
+    expect(within(row).getByText("Measured in 2025.")).toBeInTheDocument();
+    expect(within(row).getByText("numeric")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "id" })).toBeInTheDocument();
   });
 
   it("previews the layer's style, fitted to its extent", async () => {

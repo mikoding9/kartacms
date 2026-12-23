@@ -5,6 +5,7 @@
  */
 import type { StyleSpecification } from "maplibre-gl";
 import { APP_NAME } from "../brand/name.ts";
+import type { FieldView } from "../fields/format.ts";
 
 /** kartaCMS's sources and style layers are namespaced `karta:` (D-068). */
 export const KARTA_PREFIX = "karta:";
@@ -17,6 +18,10 @@ export interface ViewerLayer {
   /** The style layers that draw it, e.g. `karta:parks:fill`. */
   styleLayerIds: string[];
   visible: boolean;
+  /** How the popup shows the attributes that have settings (D-158). */
+  fields: FieldView[];
+  /** The attribute whose value heads the popup. */
+  popupTitle: string | null;
 }
 
 export interface ViewerMeta {
@@ -34,9 +39,12 @@ type Metadata = Record<string, unknown>;
 const isObject = (value: unknown): value is Metadata =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const isField = (value: unknown): value is FieldView =>
+  isObject(value) && typeof value.name === "string" && typeof value.kind === "string";
+
 function readLayer(value: unknown): ViewerLayer | null {
   if (!isObject(value)) return null;
-  const { layerId, slug, title, styleLayerIds, visible } = value;
+  const { layerId, slug, title, styleLayerIds, visible, fields, popupTitle } = value;
   if (typeof slug !== "string" || !Array.isArray(styleLayerIds)) return null;
   return {
     layerId: typeof layerId === "string" ? layerId : slug,
@@ -44,6 +52,8 @@ function readLayer(value: unknown): ViewerLayer | null {
     title: typeof title === "string" && title !== "" ? title : slug,
     styleLayerIds: styleLayerIds.filter((id): id is string => typeof id === "string"),
     visible: visible !== false,
+    fields: Array.isArray(fields) ? fields.filter(isField) : [],
+    popupTitle: typeof popupTitle === "string" ? popupTitle : null,
   };
 }
 

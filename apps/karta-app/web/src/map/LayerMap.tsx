@@ -63,12 +63,13 @@ import { LuMaximize } from "react-icons/lu";
 import useSWR from "swr";
 import { ApiError, fetcher } from "../api/client.ts";
 import type { Basemap, DemEncoding, StyleLayer } from "../api/types.ts";
+import type { FieldView } from "../fields/format.ts";
+import { popupContent, popupHeading } from "../fields/popup.ts";
 import { formatValue } from "../raster/raster.ts";
 import { createValueReader } from "../raster/readout.ts";
 import { applyPreview } from "../styles/preview.ts";
 import { Alert, Button, Select, Spinner } from "../ui/index.tsx";
 import { layerStyleUrl, useBasemapChoice } from "./basemapChoice.ts";
-import { featurePopupContent } from "./featurePopup.ts";
 import {
   applyHighlight,
   applyHover,
@@ -137,6 +138,8 @@ export function LayerMap({
   hover,
   onFeatureClick,
   onViewChange,
+  fields,
+  popupTitle,
 }: {
   slug: string;
   className?: string;
@@ -173,6 +176,10 @@ export function LayerMap({
     | undefined;
   /** The view after every move, as [west, south, east, north] (D-153). */
   onViewChange?: ((bbox: BBox) => void) | undefined;
+  /** How the popup shows the attributes, from `fieldViews(layer)` (D-158). */
+  fields?: readonly FieldView[] | undefined;
+  /** The attribute whose value heads the popup. */
+  popupTitle?: string | null | undefined;
 }) {
   const shared = useTileToken(tokenSource === undefined);
   const [own, setOwn] = useState<{ token: string | undefined; error: ApiError | null }>({
@@ -234,6 +241,8 @@ export function LayerMap({
     hover,
     onFeatureClick,
     onViewChange,
+    fields,
+    popupTitle,
   });
   latest.current = {
     slug,
@@ -247,6 +256,8 @@ export function LayerMap({
     hover,
     onFeatureClick,
     onViewChange,
+    fields,
+    popupTitle,
   };
   const [readout, setReadout] = useState<string | null>(null);
 
@@ -447,11 +458,17 @@ export function LayerMap({
         });
         return;
       }
+      const views = latest.current.fields ?? [];
+      const name = feature.id === undefined ? "Feature" : `Feature ${feature.id}`;
+      const heading = popupHeading(
+        name,
+        latest.current.popupTitle ?? null,
+        feature.properties,
+        views,
+      );
       popup = new Popup({ maxWidth: "320px" })
         .setLngLat(event.lngLat)
-        .setDOMContent(
-          featurePopupContent({ id: feature.id, properties: feature.properties ?? null }),
-        )
+        .setDOMContent(popupContent({ ...heading, properties: feature.properties, fields: views }))
         .addTo(map);
     });
 

@@ -27,12 +27,12 @@ import {
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuChevronDown, LuChevronUp, LuLayers, LuMaximize } from "react-icons/lu";
+import { popupContent, popupHeading } from "../fields/popup.ts";
 import { registerPmtilesProtocol } from "../map/pmtilesProtocol.ts";
 import { createTransformRequest } from "../map/transformRequest.ts";
 import { downloadPng, pngFileName } from "./exportPng.ts";
 import { isKey, parseViewerLocation } from "./location.ts";
 import { type LngLat, type MeasureMode, measureGeoJson, measureText } from "./measure.ts";
-import { popupContent } from "./popup.ts";
 import { featureProperties, hitTarget, type SearchHit } from "./search.ts";
 import {
   fetchMapStyle,
@@ -85,6 +85,17 @@ interface Measuring {
   mode: MeasureMode | null;
   points: LngLat[];
   finished: boolean;
+}
+
+/** A feature's popup, the same for a click and a search hit (D-159). */
+function featurePopup(
+  layer: ViewerLayer | undefined,
+  title: string,
+  properties: Record<string, unknown> | null,
+): HTMLElement {
+  const fields = layer?.fields ?? [];
+  const heading = popupHeading(title, layer?.popupTitle ?? null, properties, fields);
+  return popupContent({ ...heading, properties, fields });
 }
 
 /** After a tile 401, a new token is fetched at most this often. */
@@ -343,7 +354,7 @@ function ViewerMap({
       const layer = layerOfStyleLayer(latest.current.meta.layers, feature.layer.id);
       popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })
         .setLngLat(event.lngLat)
-        .setDOMContent(popupContent(layer?.title ?? "Feature", feature.properties))
+        .setDOMContent(featurePopup(layer, layer?.title ?? "Feature", feature.properties))
         .addTo(map);
     });
 
@@ -435,14 +446,15 @@ function ViewerMap({
     let content: HTMLElement;
     if (hit.kind === "place") {
       content = document.createElement("p");
-      content.className = "karta-viewer-popup-title";
+      content.className = "karta-popup-title";
       content.textContent = hit.label;
     } else {
       const slug = latest.current.meta.mapSlug;
       const properties = slug
         ? await featureProperties(hit, slug, latest.current.getToken(), fetchImpl)
         : null;
-      content = popupContent(hit.layerTitle, properties ?? { [hit.attribute]: hit.value });
+      const layer = latest.current.meta.layers.find((item) => item.layerId === hit.layerId);
+      content = featurePopup(layer, hit.layerTitle, properties ?? { [hit.attribute]: hit.value });
     }
     if (mapRef.current !== map) return;
     popupRef.current = new Popup({ maxWidth: "320px", className: "karta-viewer-popup-frame" })

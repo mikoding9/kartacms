@@ -57,7 +57,13 @@ export interface CatalogueLayer {
   maxZoom: number;
   updatedAt: string;
   thumbnailUrl: string | null;
-  attributes: Array<{ name: string; type: string }>;
+  /** In display order (D-158). */
+  attributes: Array<{
+    name: string;
+    type: string;
+    label: string | null;
+    description: string | null;
+  }>;
 }
 
 export interface CatalogueLayerPage {
