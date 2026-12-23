@@ -6,6 +6,10 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ## [Unreleased]
 
+### Fixed
+
+- **Published point layers keep their points when zoomed out.** A build dropped most points below its maximum zoom, however few there were: of 60 points, 6 were left at zoom 11. Now points are dropped only where a tile would be too large. Rebuild published point layers to get them back (Layer › Publishing › Rebuild).
+
 ## [0.4.0] - 2026-12-24
 
 Readable maps and real teams. Popups with named fields, legends, better filters and sorting; four fixed roles with teams that say who works with which layers; publishers who load and publish their team's data without an admin; and API keys for scripts.

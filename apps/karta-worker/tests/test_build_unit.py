@@ -270,6 +270,7 @@ def test_tippecanoe_args() -> None:
     assert args[0] == "tippecanoe"
     assert "--layer=-roads" in args
     assert "--minimum-zoom=2" in args and "--maximum-zoom=14" in args
+    assert "--drop-rate=1" in args
     assert "--drop-densest-as-needed" in args
     assert "--extend-zooms-if-still-dropping" in args
     assert "--use-attribute-for-id=__karta_fid" in args
