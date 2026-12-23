@@ -163,6 +163,7 @@ def test_cleanup_deletes_old_superseded_builds_and_orphans(env: Env) -> None:
         "dropped_tables": 0,
         "deleted_thumbnails": 0,
         "thumbnail_errors": 0,
+        "deleted_audit_events": 0,
         "bytes": 120,
     }
 

@@ -808,3 +808,36 @@ export const apiKeys = karta.table(
     check("api_keys_kind_map", sql`(${t.kind} = 'map') = (${t.mapId} is not null)`),
   ],
 );
+
+// --- Audit log ---------------------------------------------------------------
+
+/**
+ * Who changed what through the admin API (D-145). One row per successful
+ * change, written just after the request by a middleware on /api, best effort.
+ * The worker's cleanup task deletes rows older than KARTA_AUDIT_RETENTION_DAYS.
+ */
+export const auditEvents = karta.table(
+  "audit_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    actorId: uuid("actor_id").references((): AnyPgColumn => users.id, { onDelete: "set null" }),
+    // The actor's email at the time, kept when the user is deleted.
+    actorLabel: text("actor_label"),
+    // create, update, delete, sign_in, or another verb a route sets.
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id"),
+    title: text("title"),
+    method: text("method").notNull(),
+    // The Hono route pattern, e.g. /api/layers/:id.
+    route: text("route").notNull(),
+    status: integer("status").notNull(),
+    details: jsonb("details"),
+  },
+  (t) => [
+    index("audit_events_at_idx").on(t.at),
+    index("audit_events_entity_type_at_idx").on(t.entityType, t.at),
+    index("audit_events_actor_id_at_idx").on(t.actorId, t.at),
+  ],
+);

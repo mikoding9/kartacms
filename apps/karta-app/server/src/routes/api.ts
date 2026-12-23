@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import type { FontService } from "../assets/fonts.js";
 import type { SpriteSetService } from "../assets/sprites.js";
+import type { AuditService } from "../audit/service.js";
+import { auditTrail } from "../audit/trail.js";
 import { type AuthEnv, guardApi, type ResolveUser, requireUser } from "../auth/guard.js";
 import type { BasemapService } from "../basemaps/service.js";
 import type { CatalogSnapshot } from "../catalog/cache.js";
@@ -11,6 +13,7 @@ import type { DataService } from "../data/service.js";
 import type { FeatureEditService } from "../data/write.js";
 import { apiErrorResponse } from "../errors.js";
 import type { ExportService } from "../exports/service.js";
+import type { JobEventSource } from "../jobs/events.js";
 import type { JobService } from "../jobs/service.js";
 import type { ApiKeyService } from "../keys/service.js";
 import { roleUnreadableLayers, unreadableLayers } from "../maps/readable.js";
@@ -22,6 +25,7 @@ import type { PermissionService } from "../permissions/service.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import type { RemoteService } from "../remote/service.js";
 import type { RoleService } from "../roles/service.js";
+import type { StatsService } from "../stats/service.js";
 import type { StyleService } from "../styles/service.js";
 import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
@@ -29,7 +33,9 @@ import type { UserService } from "../users/service.js";
 import { VERSION } from "../version.js";
 import { apiKeyRoutes } from "./api-keys.js";
 import { assetRoutes } from "./assets.js";
+import { auditRoutes } from "./audit.js";
 import { basemapRoutes } from "./basemaps.js";
+import { eventRoutes } from "./events.js";
 import { exportRoutes } from "./exports.js";
 import { itemRoutes } from "./items.js";
 import { jobRoutes } from "./jobs.js";
@@ -38,6 +44,7 @@ import { mapRoutes } from "./maps.js";
 import { remoteRoutes } from "./remote.js";
 import { roleRoutes } from "./roles.js";
 import { settingsRoutes } from "./settings.js";
+import { statsRoutes } from "./stats.js";
 import { styleRoutes } from "./styles.js";
 import { thumbnailRoutes } from "./thumbnails.js";
 import { keyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
@@ -52,6 +59,8 @@ export interface ApiDeps {
   registry: LayerRegistry;
   uploads: UploadService;
   jobs: JobService;
+  /** Job changes for `GET /api/events` (D-145); without it the stream sends only pings. */
+  events?: JobEventSource | undefined;
   tokens: TileTokenService;
   styles: StyleService;
   spriteSets: SpriteSetService;
@@ -104,8 +113,12 @@ export interface ApiDeps {
   settings?: SettingsService | undefined;
   /** For the catalogue setting's counts of public items (D-122). */
   catalogue?: Pick<CatalogueService, "publicCounts"> | undefined;
+  /** The dashboard's figures (D-145); without it, styles count 0 and admin figures are null. */
+  stats?: StatsService | undefined;
   /** Thumbnails of maps and layers (D-123); without it, they answer 503. */
   thumbnails?: ThumbnailService | undefined;
+  /** The audit log (D-145); without it, changes are not recorded and the list is empty. */
+  audit?: AuditService | undefined;
 }
 
 /** `/api`: the admin API and the tile-token exchange, with session auth (D-053). */
@@ -157,6 +170,8 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     const change = c.req.method !== "GET" && c.req.method !== "HEAD";
     if (change && c.res.status < 400 && !c.req.path.endsWith("/tile-tokens")) deps.onChange?.();
   });
+  if (deps.audit)
+    api.use("*", auditTrail(deps.audit, deps.log ?? ((m) => console.warn(`[karta-app] ${m}`))));
 
   api.route("/", meRoutes(deps.users));
   // A layer a non-admin cannot read, and its styles, answer 404 (D-085).
@@ -186,10 +201,13 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
     ),
   );
   api.route("/", apiKeyRoutes(deps.apiKeys));
+  api.route("/", statsRoutes({ ...deps, unreadable: unreadableLayers(deps.catalog, deps.now) }));
   api.route("/", basemapRoutes(deps.basemaps));
   api.route("/", assetRoutes(deps.spriteSets, deps.fonts));
   api.route("/", uploadRoutes(deps.uploads));
   api.route("/", jobRoutes(deps.jobs));
+  api.route("/", auditRoutes(deps.audit));
+  api.route("/", eventRoutes(deps.events));
   api.route("/", userRoutes(deps.users));
   api.route("/", roleRoutes(deps.roles));
   api.route("/", settingsRoutes({ settings: deps.settings, catalogue: deps.catalogue }));

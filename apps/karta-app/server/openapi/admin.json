@@ -86,6 +86,10 @@
     {
       "name": "Settings",
       "description": "Instance settings, such as the public catalogue. Admins only."
+    },
+    {
+      "name": "Audit log",
+      "description": "Who changed what, and sign-ins. Admins only."
     }
   ],
   "paths": {
@@ -352,6 +356,156 @@
           },
           "404": {
             "description": "`api_key_not_found`: No such key, or another user's key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/audit": {
+      "get": {
+        "operationId": "listAuditEvents",
+        "tags": [
+          "Audit log"
+        ],
+        "summary": "List audit events",
+        "description": "Who changed what through the admin API, and sign-ins (D-145). One page, newest first by default (D-143). Events older than the retention period (`KARTA_AUDIT_RETENTION_DAYS`) are deleted. Empty parameters count as absent.\n\nAdmins only.",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "description": "Only events with this action, e.g. `create`, `delete`, `sign_in`: one value in snake_case, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entity_type",
+            "in": "query",
+            "required": false,
+            "description": "Only events about this kind of thing, e.g. `layer`, `map`, `user`: one value in snake_case, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "description": "Only events by this user id, or several separated by commas.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Text to find in the title, the actor's email and the route, ignoring case.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: one of `at`, with `-` in front for descending; `-at` by default. Ties go by id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "at",
+                "-at"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Rows per page, 1 to 200; 50 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "description": "Rows to skip; 0 by default.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page of events, and how many match.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AuditEvent"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Rows that match, before paging."
+                    }
+                  },
+                  "required": [
+                    "events",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_query`: The request does not match the schema; `message` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1292,6 +1446,45 @@
         ]
       }
     },
+    "/events": {
+      "get": {
+        "operationId": "streamEvents",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Stream job changes",
+        "description": "Server-sent events (`text/event-stream`, D-145). `event: job` carries a job change as JSON: `id`, `type`, `status`, `progress`, `createdBy`, `layerId`, `uploadId`, `finishedAt`. It is sent for every new job and every change of status, progress, error or end time. Admins receive every job; other users only the jobs they started. `event: ping` is sent every 25 seconds. The server ends a stream after 15 minutes; browsers reconnect after the `retry` of 5 seconds, and the session is checked again. Changes made while no stream is open are not replayed: read `GET /api/jobs` for the current state.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "x-internal-use": true,
+        "responses": {
+          "200": {
+            "description": "The event stream; it stays open.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/exports": {
       "get": {
         "operationId": "listExports",
@@ -2176,6 +2369,19 @@
             "in": "query",
             "required": false,
             "description": "`true`: include maintenance jobs.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "required": false,
+            "description": "`true`: only the jobs the caller started.",
             "schema": {
               "type": "string",
               "enum": [
@@ -12406,6 +12612,44 @@
         ]
       }
     },
+    "/stats": {
+      "get": {
+        "operationId": "getStats",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Dashboard figures",
+        "description": "Counts for the admin panel's dashboard (D-145): what the caller can read, and for admins the users, storage and jobs.\n\n**Internal:** used by the admin panel; may change without notice.",
+        "x-internal-use": true,
+        "responses": {
+          "200": {
+            "description": "The figures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stats"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/tile-tokens": {
       "post": {
         "operationId": "createTileToken",
@@ -14246,6 +14490,117 @@
         ],
         "description": "The job that builds a sprite set's sheets or an uploaded font's glyphs. The same record as in the Jobs routes."
       },
+      "AuditEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Null once the user is deleted."
+                  },
+                  "label": {
+                    "description": "The actor's email at the time of the change.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "label"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "description": "`create`, `update`, `delete`, `sign_in`, or the action a route names, such as `refresh`, `publish`, `cancel` or `set_default`."
+          },
+          "entityType": {
+            "type": "string",
+            "description": "The kind of thing changed: `layer`, `map`, `style`, `user`, `role`, `api_key`, `upload`, `export`, `job`, `basemap`, `font`, `sprite_set`, `icon`, `feature`, `permission`, `map_access`, `settings`."
+          },
+          "entityId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "The thing's title or name when the change was made, if known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "method": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string",
+            "description": "The route pattern, e.g. `/api/layers/:id`."
+          },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The HTTP status of the answer."
+          },
+          "details": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "More about the change, such as `parent`: the layer a style belongs to."
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "actor",
+          "action",
+          "entityType",
+          "entityId",
+          "title",
+          "method",
+          "route",
+          "status",
+          "details"
+        ],
+        "description": "One change made through the admin API, or a sign-in (D-145)."
+      },
       "AuthError": {
         "type": "object",
         "properties": {
@@ -16036,6 +16391,91 @@
           "job"
         ],
         "description": "A set of SVG icons, built into one sprite sheet. Styles name its icons as `karta-<slug>:<icon>`."
+      },
+      "Stats": {
+        "type": "object",
+        "properties": {
+          "layers": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Layers the caller can read."
+          },
+          "maps": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Maps the caller can open."
+          },
+          "styles": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Styles of the layers the caller can read."
+          },
+          "users": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All users; null for non-admins."
+          },
+          "storageBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Uploads, current builds and exports in storage, in bytes; null for non-admins."
+          },
+          "jobs": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "running": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "failed24h": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Jobs that failed in the last 24 hours."
+                  }
+                },
+                "required": [
+                  "running",
+                  "failed24h"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for non-admins."
+          }
+        },
+        "required": [
+          "layers",
+          "maps",
+          "styles",
+          "users",
+          "storageBytes",
+          "jobs"
+        ]
       },
       "Style": {
         "type": "object",
