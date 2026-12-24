@@ -10,6 +10,7 @@ from karta_worker import grants, raster, tools
 from karta_worker.schedule import reconcile_schedules
 from karta_worker.startup import ServiceUnavailable, wait_for_services
 from karta_worker.tasks import (
+    attachment_process,
     cleanup,
     drop_uploaded_table,
     export,
@@ -70,6 +71,7 @@ def main(argv: list[str] | None = None) -> None:
         *vector_tile_build.register(hatchet),
         *raster_build.register(hatchet),
         *export.register(hatchet),
+        *attachment_process.register(hatchet),
         *cleanup.register(hatchet),
     ]
     # Switching a schedule off stops it on Hatchet's side too (D-112).

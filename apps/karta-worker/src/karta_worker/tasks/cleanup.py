@@ -1,6 +1,7 @@
 """cleanup: delete superseded builds, expired exports, orphaned files and retired tables.
 
-Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157, D-177 and D-181.
+Decisions D-052, D-081, D-100, D-117, D-123, D-145, D-157, D-177, D-181 and
+D-187.
 
 Runs on the Hatchet cron in ``KARTA_CLEANUP_CRON`` (hourly by default, ``off``
 for none) and records its own job row of type ``cleanup`` with no layer.
@@ -51,6 +52,16 @@ for none) and records its own job row of type ``cleanup`` with no layer.
 10. **Old edit history** (D-181): rows of ``karta.feature_edits`` older than
    ``KARTA_EDIT_HISTORY_DAYS`` (365 by default; ``0`` keeps them forever), the
    same way.
+11. **Attachments** (D-186, D-187): deleted more than 30 days ago; those of a
+   deleted layer, or that no longer belong to a feature because the layer's data
+   was replaced, after the grace period; and those that never became ready, a
+   day after their last change, unless a job for them is still open. The files
+   go first, then the row, with the row locked, so that nobody restores one
+   halfway.
+12. **Orphaned attachment files**: objects named
+   ``attachments/<layer id>/<attachment id>/<file>`` that no row points at, once
+   older than the grace period. Storage errors in both steps are logged and
+   counted (``attachment_errors``), and the run goes on.
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
 at least the catalog-cache TTL and the signed-URL lifetime, so no replica and
@@ -73,10 +84,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import psycopg
 from hatchet_sdk import ConcurrencyStrategy, Context, Hatchet
 from hatchet_sdk.runnables.workflow import BaseWorkflow
 from psycopg import sql
 
+from karta_worker.attachments import BELONGS_SQL
 from karta_worker.db import Database
 from karta_worker.jobs import JobNotRunning, JobRecord
 from karta_worker.schedule import crons_from_env
@@ -92,6 +105,7 @@ EXPORTS_PREFIX = "exports/"
 THUMBNAILS_PREFIX = "thumbnails/"
 SPRITES_PREFIX = "sprites/"
 FONTS_PREFIX = "fonts/"
+ATTACHMENTS_PREFIX = "attachments/"
 
 CRON_ENV = "KARTA_CLEANUP_CRON"
 DEFAULT_CRON = "0 * * * *"
@@ -112,6 +126,7 @@ _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _BUILD_KEY = re.compile(rf"^{re.escape(BUILDS_PREFIX)}({_UUID})/({_UUID})\.(?:pmtiles|tif)$")
 _EXPORT_KEY = re.compile(rf"^{re.escape(EXPORTS_PREFIX)}({_UUID})/[^/]+$")
 _THUMBNAIL_KEY = re.compile(rf"^{re.escape(THUMBNAILS_PREFIX)}({_UUID})$")
+_ATTACHMENT_KEY = re.compile(rf"^{re.escape(ATTACHMENTS_PREFIX)}{_UUID}/({_UUID})/[^/]+$")
 # Group 1 is what a row points at (the whole key of an icon or a font's source, the
 # directory of a build), group 2 the set or font.
 _SPRITE_KEYS = (
@@ -214,6 +229,49 @@ WHERE status <> 'pending' AND created_at < now() - make_interval(days => %s)
 DELETE_EDITS_SQL = (
     "DELETE FROM karta.feature_edits WHERE created_at < now() - make_interval(days => %s)"
 )
+# Attachments (D-186, D-187). `layers` limits a run to some layers by the key, because
+# the row of a deleted layer no longer names it.
+ATTACHMENT_KEEP_DAYS = 30
+ATTACHMENT_UNFINISHED_HOURS = 24
+_ATTACHMENT_SCOPE = (
+    "(%(layers)s::text[] IS NULL OR split_part(a.original_key, '/', 2) = ANY(%(layers)s::text[]))"
+)
+_ATTACHMENT_LOST = f"""
+NOT EXISTS (SELECT 1 FROM karta.layers l WHERE l.id = a.layer_id AND {BELONGS_SQL})
+"""  # noqa: S608 (fixed text, no input)
+# Nothing says when a layer was deleted, so the grace period of its attachments starts
+# when the cleanup first sees them, as for builds. A replace marks its own.
+DELETE_LOST_ATTACHMENTS_SQL = f"""
+UPDATE karta.attachments a SET deleted_at = now(), updated_at = now()
+WHERE a.deleted_at IS NULL AND {_ATTACHMENT_LOST} AND {_ATTACHMENT_SCOPE}
+"""  # noqa: S608 (fixed text, no input)
+_ATTACHMENT_GONE = f"""
+(
+  a.deleted_at <= now() - make_interval(days => {ATTACHMENT_KEEP_DAYS})
+  OR (a.deleted_at <= now() - make_interval(secs => %(grace)s) AND {_ATTACHMENT_LOST})
+  OR (a.status <> 'ready'
+    AND a.updated_at <= now() - make_interval(hours => {ATTACHMENT_UNFINISHED_HOURS})
+    AND NOT EXISTS (
+      SELECT 1 FROM karta.jobs j
+      WHERE j.type = 'attachment_process' AND j.status IN ('queued', 'running')
+        AND lower(j.payload ->> 'attachment_id') = a.id::text
+    ))
+)
+"""  # noqa: S608 (fixed text, no input)
+ATTACHMENTS_SQL = f"""
+SELECT a.id FROM karta.attachments a WHERE {_ATTACHMENT_GONE} AND {_ATTACHMENT_SCOPE}
+ORDER BY a.created_at
+"""  # noqa: S608 (fixed text, no input)
+LOCK_ATTACHMENT_SQL = f"""
+SELECT a.original_key, a.large_key, a.small_key FROM karta.attachments a
+WHERE a.id = %(id)s AND {_ATTACHMENT_GONE} FOR UPDATE SKIP LOCKED
+"""  # noqa: S608 (fixed text, no input)
+# Which of these files a row points at.
+KNOWN_ATTACHMENT_FILES_SQL = """
+SELECT c.key FROM unnest(%(ids)s::uuid[], %(keys)s::text[]) AS c(id, key)
+JOIN karta.attachments a ON a.id = c.id
+WHERE c.key IN (a.original_key, a.large_key, a.small_key)
+"""
 # Retired tables (D-117): past the grace period, in the data schema, unused.
 _TABLE_UNUSED = """
 NOT EXISTS (
@@ -334,6 +392,12 @@ def parse_thumbnail_key(key: str) -> uuid.UUID | None:
     return uuid.UUID(match.group(1)) if match else None
 
 
+def parse_attachment_key(key: str) -> uuid.UUID | None:
+    """``attachments/<layer id>/<attachment id>/<file>`` -> the attachment id, else None."""
+    match = _ATTACHMENT_KEY.match(key)
+    return uuid.UUID(match.group(1)) if match else None
+
+
 def parse_asset_key(key: str) -> tuple[uuid.UUID, str] | None:
     """An icon, sprite or font file's key -> (set or font id, target), else None.
 
@@ -390,8 +454,8 @@ def cleanup(
     the export steps to some exports, ``only_thumbnails`` the thumbnail step
     to some thumbnail ids and ``only_assets`` the icon, sprite and font step to
     some sprite set and font ids; given any of them, the other kinds are
-    limited to what they name (nothing when absent). Retired tables follow
-    ``only_layers`` (their ``layer_id``). Tests use them so they never touch
+    limited to what they name (nothing when absent). Retired tables and
+    attachments follow ``only_layers``. Tests use them so they never touch
     files they did not make. ``keep_going`` is asked before each item; when it
     says no, the run stops with ``complete: False``. ``audit_retention_days``
     deletes older audit events (D-145) and ``edit_history_days`` older edits
@@ -415,6 +479,9 @@ def cleanup(
         "deleted_audit_events": 0,
         "deleted_webhook_deliveries": 0,
         "deleted_feature_edits": 0,
+        "deleted_attachments": 0,
+        "deleted_attachment_files": 0,
+        "attachment_errors": 0,
         "bytes": 0,
     }
 
@@ -490,6 +557,8 @@ def cleanup(
     if not cleanup_thumbnails(db, storage, counts, thumbnails, keep_going, now() - grace):
         return {**counts, "complete": False}
     if not cleanup_assets(db, storage, counts, assets, keep_going, now() - grace):
+        return {**counts, "complete": False}
+    if not cleanup_attachments(db, storage, counts, layers, keep_going, grace, now() - grace):
         return {**counts, "complete": False}
     if not scoped and audit_retention_days:
         if not keep_going():
@@ -669,6 +738,99 @@ def _delete_assets(
         counts["bytes"] += obj.size
         log.info("cleanup: deleted unused file %s", obj.key)
     return True
+
+
+def cleanup_attachments(
+    db: Database,
+    storage: Storage,
+    counts: dict[str, int],
+    layers: list[str] | None,
+    keep_going: Callable[[], bool],
+    grace: timedelta,
+    cutoff: datetime,
+) -> bool:
+    """Steps 11 and 12: attachments nobody can see again (D-187). False when stopped.
+
+    ``layers`` limits both to those layers' (None: all). A storage error is
+    logged and counted in ``attachment_errors``; the row then stays for the next run.
+    """
+    if layers == []:
+        return True
+    params = {"layers": layers, "grace": grace.total_seconds()}
+    with db.connect() as conn:
+        conn.execute(DELETE_LOST_ATTACHMENTS_SQL, params)
+        rows = conn.execute(ATTACHMENTS_SQL, params).fetchall()
+    for row in rows:
+        if not keep_going():
+            return False
+        _delete_attachment(db, storage, counts, str(row["id"]), params)
+
+    for prefix in (
+        [ATTACHMENTS_PREFIX] if layers is None else [f"{ATTACHMENTS_PREFIX}{i}/" for i in layers]
+    ):
+        if not keep_going():
+            return False
+        for batch in _batches(_listed(storage, prefix, counts, "attachment_errors"), 500):
+            files: dict[str, tuple[str, Any]] = {}
+            for obj in batch:
+                attachment_id = parse_attachment_key(obj.key)
+                if attachment_id is None:
+                    log.warning("cleanup: ignoring %s, not an attachment's file name", obj.key)
+                    continue
+                if obj.last_modified <= cutoff:
+                    files[obj.key] = (str(attachment_id), obj)
+            if not files:
+                continue
+            # A key is never used again (rule 7), so one that no row has stays unused.
+            with db.connect() as conn:
+                known = {
+                    str(r["key"])
+                    for r in conn.execute(
+                        KNOWN_ATTACHMENT_FILES_SQL,
+                        {"ids": [i for i, _ in files.values()], "keys": list(files)},
+                    ).fetchall()
+                }
+            for key, (_, obj) in files.items():
+                if key in known:
+                    continue
+                if not keep_going():
+                    return False
+                try:
+                    storage.delete(key)
+                except Exception:
+                    counts["attachment_errors"] += 1
+                    log.warning("cleanup: could not delete %s", key, exc_info=True)
+                    continue
+                counts["deleted_attachment_files"] += 1
+                counts["bytes"] += obj.size
+                log.info("cleanup: deleted orphaned attachment file %s", key)
+    return True
+
+
+def _delete_attachment(
+    db: Database, storage: Storage, counts: dict[str, int], attachment_id: str, params: Any
+) -> None:
+    """One attachment's files, then its row; the lock keeps a restore out meanwhile."""
+    size = 0
+    try:
+        with db.transaction() as conn:
+            row = conn.execute(LOCK_ATTACHMENT_SQL, {"id": attachment_id, **params}).fetchone()
+            if row is None:  # restored, or changed, since the list was read
+                return
+            for key in (row["original_key"], row["large_key"], row["small_key"]):
+                if key:
+                    size += _object_size(storage, key)
+                    storage.delete(key)
+            conn.execute("DELETE FROM karta.attachments WHERE id = %s", (attachment_id,))
+    except psycopg.Error:
+        raise
+    except Exception:
+        counts["attachment_errors"] += 1
+        log.warning("cleanup: could not delete attachment %s", attachment_id, exc_info=True)
+        return
+    counts["deleted_attachments"] += 1
+    counts["bytes"] += size
+    log.info("cleanup: deleted attachment %s", attachment_id)
 
 
 def _listed(storage: Storage, prefix: str, counts: dict[str, int], errors: str) -> Iterable[Any]:
@@ -853,7 +1015,8 @@ def run(
         "cleanup job %s: deleted %d builds, %d orphaned build files, %d exports, "
         "%d orphaned export files, %d orphaned thumbnails, %d unused icon, sprite and font "
         "files (%d bytes, %d storage errors), "
-        "%d retired tables, %d audit events, %d webhook deliveries and %d feature edits",
+        "%d retired tables, %d audit events, %d webhook deliveries, %d feature edits, "
+        "%d attachments and %d orphaned attachment files",
         job_id,
         result["deleted_builds"],
         result["deleted_orphans"],
@@ -862,11 +1025,13 @@ def run(
         result["deleted_thumbnails"],
         result["deleted_asset_files"],
         result["bytes"],
-        result["thumbnail_errors"] + result["asset_errors"],
+        result["thumbnail_errors"] + result["asset_errors"] + result["attachment_errors"],
         result["dropped_tables"],
         result["deleted_audit_events"],
         result["deleted_webhook_deliveries"],
         result["deleted_feature_edits"],
+        result["deleted_attachments"],
+        result["deleted_attachment_files"],
     )
     return {"job_id": str(job_id), **result}
 
@@ -902,12 +1067,14 @@ __all__ = [
     "check_settings",
     "cleanup",
     "cleanup_assets",
+    "cleanup_attachments",
     "cleanup_crons",
     "cleanup_thumbnails",
     "delete_old_audit_events",
     "delete_old_deliveries",
     "delete_old_feature_edits",
     "parse_asset_key",
+    "parse_attachment_key",
     "parse_build_key",
     "parse_duration",
     "parse_export_key",

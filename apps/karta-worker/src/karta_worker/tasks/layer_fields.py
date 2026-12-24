@@ -429,6 +429,7 @@ class _LayerFields:
         self._rename_in_maps(conn)
         self._rename_in_exports(conn)
         self._rename_in_history(conn)
+        self._move_attachments(conn, old, new)
         return _Change(
             attributes=attributes,
             # As in _add: what a dropped column left under the new name goes.
@@ -517,6 +518,9 @@ class _LayerFields:
             """,
             {"name": name, "layer": self.layer_id},
         )
+        # Deleted attachments may still name an earlier feature id column. None has the
+        # name "", so they can't come back on features that a new column numbers.
+        self._move_attachments(conn, name, "")
 
     # --- Renaming in the catalogue (field_names.FIELD_COLUMNS) ---
 
@@ -627,6 +631,13 @@ class _LayerFields:
               AND (before->'properties' ? %(old)s OR after->'properties' ? %(old)s)
             """,
             {"old": self.name, "new": self.new_name, "layer": self.layer_id},
+        )
+
+    def _move_attachments(self, conn: psycopg.Connection[Any], old: str, new: str) -> None:
+        """Attachments belong to a feature by the id column's name too (D-186)."""
+        conn.execute(
+            "UPDATE karta.attachments SET id_column = %s WHERE layer_id = %s AND id_column = %s",
+            (new, self.layer_id, old),
         )
 
     def _notify(self, conn: psycopg.Connection[Any], entity: str, entity_id: str) -> None:

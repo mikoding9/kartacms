@@ -46,6 +46,7 @@ FIELD_COLUMNS: dict[tuple[str, str], str] = {
     ("exports", "access_rule"): "exports",
     ("exports", "filters"): "exports",
     ("exports", "attributes"): "exports",
+    ("attachments", "id_column"): "attachments",
 }
 
 # Columns of a type that could name a field, which don't, or which record what
@@ -83,6 +84,7 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("styles", "name"): "text for people",
     ("builds", "storage_key"): "a storage key",
     ("builds", "tiles_key"): "a storage key",
+    ("builds", "source_table"): "a table",
     ("builds", "bounds"): "coordinates",
     ("builds", "encoding"): "a raster's values",
     ("tile_cache", "etag"): "a hash",
@@ -92,6 +94,15 @@ OTHER_COLUMNS: dict[tuple[str, str], str] = {
     ("exports", "storage_key"): "a storage key",
     ("exports", "filename"): "a file name",
     ("feature_edits", "feature_id"): "a feature's id",
+    ("attachments", "source_table"): "a table",
+    ("attachments", "feature_id"): "a feature's id",
+    ("attachments", "filename"): "a file name",
+    ("attachments", "content_type"): "a media type",
+    ("attachments", "caption"): "text for people",
+    ("attachments", "original_key"): "a storage key",
+    ("attachments", "large_key"): "a storage key",
+    ("attachments", "small_key"): "a storage key",
+    ("attachments", "error"): "text for people",
     ("maps", "opened_layer_ids"): "ids",
     ("maps", "view"): "a position",
     ("maps", "groups"): "groups of layers",
