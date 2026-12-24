@@ -1,10 +1,67 @@
 ---
 title: Requirements
-description: "What Karta needs to run: PostgreSQL with PostGIS, S3-compatible storage, and Hatchet."
+description: "What Karta needs to run: Docker, PostgreSQL with PostGIS, S3-compatible storage and Hatchet."
 ---
 
-What Karta needs to run: PostgreSQL with PostGIS, S3-compatible storage, and Hatchet.
+What you need before you install Karta. On one machine, Docker is enough: the Compose files start everything else for you.
 
-:::note[Not written yet]
-Until then, see [the deployment document](https://github.com/mikoding9/kartacms/blob/v0.2.0/docs/architecture/05-deployment.md) in the product repository. It is written for contributors.
-:::
+## A machine with Docker
+
+- **Docker with Compose.** Karta is published as container images. You do not need the source code.
+- **A 64-bit Intel or AMD processor, or an ARM one.** The images are built for `linux/amd64` and `linux/arm64`.
+- **Free disk space** for your data and the files made from it. Processing a raster needs temporary space of about three times the size of the upload.
+
+There are no measured figures yet for memory or processor use. They depend on your data and your traffic.
+
+## Three services
+
+Karta's own two containers need three services. The Compose files include all three, or you can use your own.
+
+| Service | What it holds | Included |
+|---|---|---|
+| **PostgreSQL with PostGIS** | Your tables, uploaded data, and Karta's own records | PostgreSQL 18 with PostGIS 3.6 |
+| **S3-compatible storage** | Uploads, published layers, exports, icons and fonts | RustFS |
+| **Hatchet** | The queue of background jobs | Hatchet Lite |
+
+If you use your own:
+
+- **PostgreSQL** must have PostGIS available. You create Karta's database roles once, with a script that comes with Karta.
+- **Storage** needs a bucket, its keys, and rules (CORS) that let browsers read from it.
+- **Hatchet** needs an access token from its dashboard.
+
+Karta is tested with the included versions. No oldest supported version of PostgreSQL or PostGIS has been set.
+
+Karta never needs a database superuser while it runs.
+
+## Two web addresses
+
+For a server that other people reach, you need:
+
+- **Two host names**, one for Karta and one for the storage. Browsers upload and download large files straight from the storage. If you use a provider's S3, its address takes the place of the second name.
+- **Ports 80 and 443** open to the internet. The included web server, Caddy, then gets the HTTPS certificates by itself.
+
+You can also put Karta behind a proxy of your own.
+
+## Access to the internet
+
+Karta itself runs without it, but some parts need a way out:
+
+- The default basemap comes from OpenFreeMap. Your visitors' browsers load it directly. Without internet access, layers show without a background until you add a basemap of your own.
+- Remote layers through the proxy, layers that reload from a web address, and webhooks connect to the addresses you give them.
+
+## Tables you want to register
+
+- A geometry column with a known coordinate system (SRID).
+- A primary key of one column. A view has no primary key, so you name a column with unique values.
+- Read access for Karta. The owner of the database grants it. Karta never grants itself access, and never changes the table.
+
+## Optional
+
+| To have | You need |
+|---|---|
+| Invitations and password resets by email | A mail server (SMTP) |
+| Sign-in with your organisation's accounts | An OpenID Connect provider, such as Keycloak, Entra ID or Google Workspace |
+| Place search in the map viewer | A geocoder: a service that turns a place name into a location |
+| Metrics | Prometheus |
+
+The [deployment document](https://github.com/mikoding9/kartacms/blob/release/docs/architecture/05-deployment.md) in the product repository describes every setup and setting. It is written for contributors.

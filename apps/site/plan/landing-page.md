@@ -1,5 +1,7 @@
 # Landing page: draft copy
 
+**A record of the first draft, written for 0.2.0.** The words now live in `src/pages/index.astro`; edit them there.
+
 A first draft for the owner to edit. Every claim here is taken from the product repository's `README.md` at version 0.2.0. Section order is a suggestion.
 
 Notes for whoever builds it:

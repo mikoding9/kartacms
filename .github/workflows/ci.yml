@@ -62,7 +62,7 @@ jobs:
       - name: Check links and anchors between the built pages
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --offline --include-fragments --no-progress --root-dir ${{ github.workspace }}/apps/site/dist './apps/site/dist/**/*.html'
+          args: --offline --include-fragments --index-files index.html --no-progress --root-dir ${{ github.workspace }}/apps/site/dist './apps/site/dist/**/*.html'
           fail: true
 
   docs-links:

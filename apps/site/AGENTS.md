@@ -23,22 +23,21 @@ The site has two readers:
 - **No tracking** scripts, cookie banners or third-party embeds without the owner's approval.
 - **Language:** English only for now. Keep the structure ready for Indonesian later (Starlight's i18n), but do not add it yet.
 - **Domain:** `kartacms.com`, registered at Cloudflare. Set it as Astro's `site`. The landing page is `https://kartacms.com/` and the documentation is under `https://kartacms.com/docs/`.
-- **Host:** Cloudflare, as a static site. Do not deploy, connect the domain or change DNS without the owner's go-ahead.
+- **Host:** a Cloudflare Worker with static assets, not Cloudflare Pages: Cloudflare advises Workers for new projects. The site is not deployed yet. Do not deploy, connect the domain or change DNS without the owner's go-ahead.
 - **Demo:** planned at `demo.kartacms.com` after 0.5.0. Do not link to it until the owner says it is ready.
 
 ## Not decided (ask the owner; do not choose)
 
 - The licence of the documentation text. The product's code is AGPL-3.0 and its SDKs and schemas are MIT; the text of this site has no licence yet.
-- Cloudflare Pages or a Worker with static assets. Check Cloudflare's current guidance for a new static Astro site, and propose one with your reason.
 
 ## Rules
 
-1. **Facts come from this repository, at the same commit as the site.** Use the root `README.md`, `docs/status.md`, `docs/architecture/05-deployment.md`, `docs/operations.md`, `CHANGELOG.md` and the OpenAPI documents in `apps/karta-app/server/openapi/`. Do not describe a feature, command, setting or limit that you have not found there. If the site and the product disagree, the product is right. The version shown on the site is read from the root `package.json` (`src/links.ts`): never write it by hand.
+1. **Facts come from this repository, at the same commit as the site.** Use the root `README.md`, `docs/status.md`, `docs/architecture/05-deployment.md`, `docs/operations.md`, `CHANGELOG.md` and the OpenAPI documents in `apps/karta-app/server/openapi/`. Do not describe a feature, command, setting or limit that you have not found there. If the site and the product disagree, the product is right. The version shown on the site is read from the root `package.json` (`src/links.ts`): never write it by hand. In Markdown, link to a file of the repository as `https://github.com/mikoding9/kartacms/blob/release/<path>`: `src/middleware.ts` puts the version in, and the build fails if the file does not exist.
 2. **Say what is not there.** Karta is before 1.0.0 and its API is not stable. The site says so plainly. Out of scope for version 1, and never to be implied: serving WMS or WMTS, server-rendered map images, tile grids other than Web Mercator, multi-tenancy, a Helm chart, SLD.
 3. **Names.** Write "Karta", capital K, wherever people read the name. Write "kartaCMS" (exactly so) only in the HTML title and meta description, in licence and legal text, in the link to the repository, and where a reader could not tell what "Karta" refers to. Technical names are never changed: `kartacms` (repository, packages), `karta-app`, `karta-worker`, the `karta` and `karta_data` schemas, `KARTA_*` environment variables.
 4. **Plain language.** Short sentences, common words, one idea per sentence. Explain a technical term the first time it appears. No marketing superlatives ("blazing fast", "powerful", "seamless") and no claims without a source in the product repository. Do not use the em dash.
 5. **No invented material.** No testimonials, user counts, customer logos, benchmarks or comparisons with other products unless the owner supplies them.
-6. **Screenshots** are taken from a running instance of the version the site shows, never mocked up. Do not take any, and do not write demo maps or step-by-step tutorials, until 0.5.0 is released and the owner says the screens have settled. Until they exist, leave a labelled placeholder; do not draw a fake interface.
+6. **Screenshots** are taken from a running instance of the version the site shows, never mocked up. Do not take any, and do not write demo maps or step-by-step tutorials, until the owner says the screens have settled. Until they exist, leave a labelled placeholder; do not draw a fake interface.
 7. **Accessibility.** Body text at least 4.5 to 1 against its background, visible keyboard focus, real headings in order, alt text on every image, and links inside running text underlined (the brand's link colour is too close to the text colour to mark a link by colour alone).
 8. **Ask before** adding a dependency beyond Astro, Starlight and their official integrations, and before anything in "Not decided".
 
@@ -58,8 +57,8 @@ The website and the admin panel should look like the same product: same colours,
 
 ## Where the work stands
 
-- Done: the project setup, a first landing page from `plan/landing-page.md` (copy) and `plan/landing-page-design.html` (layout, light theme, for reference only), and the documentation skeleton from `plan/site-map.md`.
-- Now: the landing page's wording and layout, the documentation's structure, titles and descriptions, and pages whose facts are stable (what Karta is, concepts, requirements, licence and brand, roadmap, changelog, contributing, security).
-- After 0.5.0: screenshots, tutorials and task guides. Until then keep the labelled placeholders and the "Not written yet" notes. Test every command in a guide against a clean checkout before publishing it.
+- Done: the project setup, a first landing page from `plan/landing-page.md` (copy) and `plan/landing-page-design.html` (layout, light theme, for reference only), the documentation skeleton from `plan/site-map.md`, and the pages whose facts are stable (what Karta is, concepts, requirements, and the Project group). `src/pages/index.astro` is now the source of the landing page's words; the two landing-page files in `plan/` are a record of the first draft.
+- With each release: add it to `docs/project/changelog.md`, and check the roadmap, the concepts and the landing page against the product's `CHANGELOG.md`.
+- Once the owner says the screens have settled: screenshots, tutorials and task guides. Until then keep the labelled placeholders and the "Not written yet" notes. Test every command in a guide against a clean checkout before publishing it.
 
 At each step, report what you checked and what you did not.
