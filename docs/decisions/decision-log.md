@@ -1743,7 +1743,7 @@ Reason: people who run Karta for others need to see trouble before their readers
 <a id="d-184"></a>
 **D-184. The public website lives in this repository, at `apps/site`.**
 - It holds the landing page and the user documentation, built with Astro and Starlight as a static site. It is a package of the pnpm workspace, and not part of the `karta-app` or `karta-worker` images or of a release.
-- The domain is `kartacms.com` and the host is Cloudflare. Pages or a Worker with static assets is still open. A demo at `demo.kartacms.com` is planned after 0.5.0.
+- The domain is `kartacms.com` and the host is Cloudflare: a Worker with static assets, because Cloudflare advises Workers over Pages for new projects. A second, small Worker redirects `www.kartacms.com`. Both are deployed by hand. A demo at `demo.kartacms.com` is planned after 0.5.0.
 - The site states facts as they are at its own commit, and reads the version it shows from the root `package.json`. It uses `docs/brand/` in place, without a copy.
 - CI builds the site only when its files, or files its build reads, change. A pull request that changes only `apps/site` does not run the product's test suites.
 - **The same holds for the product's parts** (`scripts/ci-scope.py`). Pages alone run no product job. A change to the panel alone leaves out the worker, storage, OGC and codegen jobs; one to the worker alone leaves out the TypeScript, OGC and codegen jobs. Both still run the production stack. Everything else, the server included, runs all of them, as does a file no rule names.

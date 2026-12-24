@@ -1,0 +1,9 @@
+# Read by Cloudflare, not served.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+
+# The file names change with the content.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable

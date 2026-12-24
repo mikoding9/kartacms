@@ -17,6 +17,23 @@ pnpm --filter @karta/site preview    # serve dist/ locally
 
 `/docs/style-check/` shows every text element in the brand's colours. It is a draft page, so it exists in `pnpm site:dev` but not in the built site or in the sidebar.
 
+## Deploy
+
+The site is a Cloudflare Worker that only serves the built files. `wrangler.jsonc` configures it, and `public/_headers` sets the response headers. Wrangler, Cloudflare's tool, is not a dependency of the repository. Ask the owner before you deploy. From `apps/site`:
+
+```sh
+pnpm build
+pnpm dlx wrangler@4.177.0 dev       # check it locally, as Cloudflare serves it
+pnpm dlx wrangler@4.177.0 login     # once, in the browser
+pnpm dlx wrangler@4.177.0 deploy
+```
+
+A merge does not deploy the site: someone runs these commands.
+
+`www/` is a second, tiny Worker that redirects `www.kartacms.com` to `kartacms.com`. It only needs deploying when it changes: `pnpm dlx wrangler@4.177.0 deploy --config www/wrangler.jsonc`.
+
+`pnpm dlx wrangler@4.177.0 rollback` puts the previous version back.
+
 ## Files
 
 | Path | What it is |

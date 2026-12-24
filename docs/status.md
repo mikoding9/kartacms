@@ -335,7 +335,7 @@ Each item says what is missing and where to look. None is a known security hole;
 - The CLA bot is configured (`.github/workflows/cla.yml`, pointing at `CLA.md`) but has not run yet; it runs on the first pull request from an outside contributor.
 - The API is not stable before 1.0.0. [`README.md:5`; D-110]
 - Changes are listed in [`CHANGELOG.md`](../CHANGELOG.md).
-- The public website is in [`apps/site`](../apps/site/README.md) and is not deployed yet; most of its documentation pages say "Not written yet". A demo at demo.kartacms.com is planned after 0.5.0. [D-184]
+- The public website is in [`apps/site`](../apps/site/README.md) and is live at <https://kartacms.com>, on a Cloudflare Worker with static assets. It is deployed by hand, so a merge does not update it. Most of its documentation pages say "Not written yet". The demo at demo.kartacms.com is not open to visitors yet. [D-184]
 - `main` is protected: the nine CI checks must pass and force pushes are refused. The maintainer can still push directly, and pull-request reviews aren't required while there is one maintainer. GitHub secret scanning with push protection is on, and gitleaks also scans every push and pull request, and the full history weekly. [`.github/workflows/secrets.yml`]
 
 ## Out of scope for version 1
