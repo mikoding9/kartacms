@@ -333,7 +333,7 @@ Each item says what is missing and where to look. None is a known security hole;
 
 ### Project
 
-- The CLA bot is configured (`.github/workflows/cla.yml`, pointing at `CLA.md`) but has not run yet; it runs on the first pull request from an outside contributor.
+- The CLA check is our own script (`scripts/cla/cla.mjs`, run by `.github/workflows/cla.yml`). No outside contributor has signed through it yet. It sets the commit status `CLA signed`, which is not one of `main`'s required checks yet. It does not look at `Co-authored-by` lines.
 - The API is not stable before 1.0.0. [`README.md:5`; D-110]
 - Changes are listed in [`CHANGELOG.md`](../CHANGELOG.md).
 - The public website is in [`apps/site`](../apps/site/README.md) and is live at <https://kartacms.com>, on a Cloudflare Worker with static assets. It is deployed by hand, so a merge does not update it. Most of its documentation pages say "Not written yet". The demo at demo.kartacms.com is not open to visitors yet. [D-184]

@@ -142,6 +142,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: node --test scripts/cla/cla.test.mjs
       - run: pnpm typecheck
       # The same PostgreSQL image and init script as the Compose setup.
       - name: Start PostgreSQL + PostGIS
