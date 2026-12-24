@@ -25,13 +25,13 @@ const STEP = 360 / COUNT;
 
 const SHAPE = {
   /**
-   * In the corner of the page. The radius, 44 px, is less than the way to the corner of
+   * In the corner of the page. The radius, 36 px, is less than the way to the corner of
    * the content (32 px each way, so 45), so it never touches a button there.
    */
   corner: {
     button:
-      "absolute top-0 right-0 z-10 size-11 rounded-bl-full border-b border-l border-neutral-300 bg-neutral-200 text-neutral-700 hover:bg-neutral-300",
-    icon: "top-[calc(50%+1.125rem)] left-[calc(50%-1.125rem)]",
+      "absolute top-0 right-0 z-10 size-9 rounded-bl-full border-b border-l border-neutral-300 bg-neutral-200 text-neutral-700 hover:bg-neutral-300",
+    icon: "top-[calc(50%+0.9375rem)] left-[calc(50%-0.9375rem)]",
   },
   /** A plain icon button, in a bar. */
   bar: {
