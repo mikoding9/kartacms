@@ -199,6 +199,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - An uploaded layer reloads from a web address on a schedule or on request; a registered table is refreshed on the same schedules. karta-app downloads through the outbound guard and runs the usual replace.
 - Webhooks tell other systems of changed layers and maps and of failed jobs, signed and retried. [`webhooks.md`](webhooks.md)
 
+**Milestone 32: fields, and layers that start empty** (D-178, D-179)
+- Whoever manages an uploaded layer can add, rename and remove its fields. The worker does it in one job, with everything that names the field. A name that was freed can't be used again for 90 seconds, on every layer.
+- A published layer is rebuilt afterwards; a rename waits until the layer is live or cached. A layer that reloads from an address refuses field changes.
+- A layer can start empty, with a geometry type and fields.
+
 **Milestone 34: restore a feature, undo while drawing** (D-181)
 - Each edit in the history can be undone, for a changed, added or deleted feature. A restore is an ordinary edit: it needs `write`, follows row rules and stands in the history itself.
 - A feature's own history is in its panel. `KARTA_EDIT_HISTORY_DAYS` says how long the history is kept.

@@ -12,6 +12,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Filters per map** (D-175): a map can show only some rows of a layer. This is for display, not a permission. Layers of `PUT /api/maps/{id}` take `filter`, and the map's search follows it.
 - **Layers that keep themselves up to date** (D-176): an uploaded layer reloads from a web address every hour, day or week, or when you press Reload now. It keeps its styles, permissions and maps, and nothing happens when the file hasn't changed. A registered table is refreshed on the same schedules. Failures show on the layer and in the bell. New setting: `KARTA_SCHEDULE_TIMEOUT_MS`.
 - **Webhooks** (D-177): admins can have Karta tell another system when a layer or map changes or a job fails, with signed messages that are sent again when they fail. See [`docs/webhooks.md`](docs/webhooks.md).
+- **Fields of an uploaded layer** (D-178) can be added, renamed and removed, without a new file. A rename follows into styles, field settings, map filters, row rules and the edit history. A field that a row rule or a map filter uses can't be removed. Registered tables are never changed.
+- **A layer can start empty** (D-179): choose a geometry type and fields, then draw.
 - **Restore one feature** (D-181): each edit in a layer's history can be undone, which also brings back a deleted feature. A feature has its own history in its panel. Edits made before this version can't be restored. The history is kept for `KARTA_EDIT_HISTORY_DAYS`, 365 by default.
 - **Undo and redo while drawing** (D-181), with buttons and with Ctrl or ⌘ + Z.
 - `GET /api/jobs?routine=false` leaves out successful jobs that nobody started.

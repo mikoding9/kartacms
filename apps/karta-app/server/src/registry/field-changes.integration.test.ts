@@ -333,6 +333,27 @@ describe.skipIf(!adminUrl)("changing a layer's fields (integration)", () => {
     });
   });
 
+  it("and a schedule that reloads from an address keep each other out (D-176)", async () => {
+    const path = `/layers/${layer.id}/schedule`;
+    const daily = { every: "day", url: "https://data.example/a.geojson" };
+    const open = await openJob("layer_fields");
+    expect(await said("PUT", path, daily)).toBe("409 layer_busy");
+    // One that stays off is no danger.
+    expect(await said("PUT", path, { ...daily, enabled: false })).toBe("200 ok");
+    expect(await said("PUT", path, { ...daily, enabled: true })).toBe("409 layer_busy");
+    await end(open, "failed");
+    expect(await said("PUT", path, { ...daily, enabled: true })).toBe("200 ok");
+    expect(await said("POST", fields(), { name: "height", type: "text" })).toBe(
+      "409 layer_scheduled",
+    );
+    expect(await said("POST", `/jobs/${open}/retry`)).toBe("409 layer_scheduled");
+    // By hand only is a reload too.
+    expect(await said("PUT", path, { ...daily, every: null })).toBe("200 ok");
+    expect((await add("height")).said).toBe("409 layer_scheduled");
+    expect(await said("DELETE", path)).toBe("204 ok");
+    expect((await add("height")).status).toBe(202);
+  });
+
   it("lets a freed name rest on a layer without row rules too", async () => {
     const removed = await call("DELETE", fields("/name"));
     await sql(
