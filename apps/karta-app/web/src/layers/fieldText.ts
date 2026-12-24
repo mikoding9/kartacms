@@ -5,7 +5,7 @@
  * (column)", since that is where the column's own name matters.
  */
 import type { Layer } from "../api/types.ts";
-import { type FieldView, formatField } from "../fields/format.ts";
+import { choiceLabel, type FieldView, formatField } from "../fields/format.ts";
 import { fieldLabel, fieldViews } from "../fields/layerFields.ts";
 import { cut, formatCell, formatNumber, orderColumns, TEXT_LIMIT } from "./items.ts";
 
@@ -55,8 +55,15 @@ export interface ShownValue {
   image?: string | undefined;
 }
 
-/** A value as the Data tab shows it: as before, unless its field has a format or a display. */
+/** A value as the Data tab shows it: as before, unless its field has a format, a display or a label for it. */
 export function showValue(value: unknown, field: FieldView | undefined): ShownValue {
+  if (value !== null && value !== undefined && typeof value !== "object" && field?.rules) {
+    const stored = String(value);
+    const label = choiceLabel(stored, value, field);
+    if (label !== undefined) {
+      return { text: cut(label, TEXT_LIMIT).text, whole: label, stored, isNull: false };
+    }
+  }
   if (value === null || value === undefined || !(field?.format || field?.display)) {
     const cell = formatCell(value);
     return {

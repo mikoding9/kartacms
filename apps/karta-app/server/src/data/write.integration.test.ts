@@ -885,4 +885,254 @@ describe.skipIf(!adminUrl)("feature editing (integration)", () => {
       expect(await jobsOf(id, "tile_cache_purge")).toHaveLength(0);
     });
   });
+
+  describe("the fields' rules (D-180)", () => {
+    const setRules = async (id: string, fields: object[]) => {
+      const res = await send(`/layers/${id}`, { method: "PATCH", body: { fields } });
+      return { status: res.status, body: await json(res) };
+    };
+    const post = async (id: string, properties: object, user = "ada") => {
+      const res = await send(`/layers/${id}/items`, {
+        method: "POST",
+        user,
+        body: { properties, geometry: null },
+      });
+      return { status: res.status, body: await json(res) };
+    };
+    const patch = async (id: string, fid: number, properties: object, user = "ada") => {
+      const { body } = await itemOf(id, fid);
+      const res = await send(`/layers/${id}/items/${fid}`, {
+        method: "PATCH",
+        user,
+        ifMatch: body.item.etag,
+        body: { properties },
+      });
+      return { status: res.status, body: await json(res) };
+    };
+    const broken = (body: { problems: { field: string; rule: string }[] }) =>
+      body.problems.map((p) => `${p.field} ${p.rule}`);
+    const brokenRows = async (id: string, query = "", user = "ada") => {
+      const list = await json(await send(`/layers/${id}/items?broken=true${query}`, { user }));
+      const count = await json(
+        await send(`/layers/${id}/items/count?broken=true${query.replace(/&sort=[^&]*/, "")}`, {
+          user,
+        }),
+      );
+      expectDocumented("listLayerItems", 200, list);
+      expect(count.count).toBe(list.rows.length);
+      return list.rows.map((r: { id: number }) => r.id);
+    };
+
+    const SCHOOL_RULES = [
+      { name: "name", label: "Name", rules: { required: true, maxLength: 5 } },
+      { name: "capacity", rules: { min: 150, max: 350, default: 200 } },
+      {
+        name: "region",
+        rules: { choices: [{ value: "West", label: "The west" }, { value: "East" }] },
+      },
+      { name: "opened", rules: { min: "2021-01-01" } },
+    ];
+
+    it("checks a new feature, all problems at once, and fills in defaults", async () => {
+      const { id } = await schools();
+      const revision = await revisionOf(id);
+      expect((await setRules(id, SCHOOL_RULES)).status).toBe(200);
+      // Presentation and input checks: tiles don't change.
+      expect(await revisionOf(id)).toBe(revision);
+
+      const refused = await post(id, {
+        name: "",
+        capacity: 100,
+        region: "North",
+        opened: "2020-12-31",
+      });
+      expect(refused.status).toBe(422);
+      expect(refused.body.error).toBe("rules_broken");
+      expect(broken(refused.body)).toEqual([
+        "name required",
+        "capacity min",
+        "region choices",
+        "opened min",
+      ]);
+      expect(refused.body.message).toContain("“Name”: Enter a value.");
+      expect(broken((await post(id, {})).body)).toEqual(["name required"]);
+      expect(broken((await post(id, { name: "Too long" })).body)).toEqual(["name maxLength"]);
+      expect(await revisionOf(id)).toBe(revision);
+
+      const made = await post(id, { name: "New", region: "" });
+      expect(made.status).toBe(201);
+      expect(made.body.item.properties).toMatchObject({ capacity: 200, region: "", opened: null });
+      // An explicit null is a value given: the default stays out.
+      const none = await post(id, { name: "None", capacity: null });
+      expect(none.body.item.properties.capacity).toBeNull();
+    });
+
+    it("checks on a change only what changes, so an old value doesn't block other edits", async () => {
+      const { id } = await schools();
+      await setRules(id, [
+        { name: "capacity", rules: { min: 150, required: true } },
+        { name: "region", rules: { required: true } },
+      ]);
+      // Row 1 has capacity 100, row 4 no region.
+      expect((await patch(id, 1, { name: "A2" })).status).toBe(200);
+      expect((await patch(id, 1, { name: "A3", capacity: 100 })).status).toBe(200);
+      expect((await patch(id, 4, { region: null, name: "D2" })).status).toBe(200);
+      expect(broken((await patch(id, 1, { capacity: 101 })).body)).toEqual(["capacity min"]);
+      expect(broken((await patch(id, 1, { capacity: null })).body)).toEqual(["capacity required"]);
+      expect((await patch(id, 1, { capacity: 150 })).status).toBe(200);
+    });
+
+    it("judges row rules first, and says nothing of a row outside them", async () => {
+      const { id } = await schools();
+      await setRules(id, SCHOOL_RULES);
+      await grant(id, WEST);
+      const outside = await post(id, { region: "East", capacity: 1 }, "vic");
+      expect(outside).toMatchObject({ status: 403, body: { error: "out_of_scope" } });
+      expect(outside.body.problems).toBeUndefined();
+      const hidden = await patch(id, 3, { capacity: 1 }, "vic");
+      expect(hidden).toMatchObject({ status: 412, body: { current: null } });
+      expect(broken((await patch(id, 1, { capacity: 1 }, "vic")).body)).toEqual(["capacity min"]);
+      // The rows that break a rule, within the row rule too: not row 4, which has 400.
+      expect(await brokenRows(id, "", "vic")).toEqual([1]);
+      expect(await brokenRows(id)).toEqual([1, 4]);
+    });
+
+    it("finds the rows that break a rule, with the other filters and sorting", async () => {
+      const { id } = await schools();
+      expect(await brokenRows(id)).toEqual([]);
+      await setRules(id, SCHOOL_RULES);
+      expect(await brokenRows(id, "&sort=-capacity")).toEqual([4, 1]);
+      expect(await brokenRows(id, "&eq.region=West")).toEqual([1]);
+      expect(await brokenRows(id, "&bbox=13.425,52,14,53")).toEqual([4]);
+      const odd = await send(`/layers/${id}/items?broken=yes`);
+      expect((await json(odd)).error).toBe("invalid_query");
+    });
+
+    it("tells a reader the choices' labels and nothing else", async () => {
+      const { id } = await schools();
+      await setRules(id, SCHOOL_RULES);
+      await permissions.put(id, editors.id, null);
+      const fieldsFor = async () => {
+        const body = await json(await send(`/layers/${id}`, { user: "vic" }));
+        expectDocumented("getLayer", 200, body);
+        return body.layer.fields;
+      };
+      expect(await fieldsFor()).toEqual([
+        { name: "name", label: "Name" },
+        { name: "capacity" },
+        { name: "region", rules: { choices: [{ value: "West", label: "The west" }] } },
+        { name: "opened" },
+      ]);
+      for (const path of ["items", "items/count"]) {
+        const res = await send(`/layers/${id}/${path}?broken=true`, { user: "vic" });
+        expect([res.status, (await json(res)).error]).toEqual([403, "write_required"]);
+      }
+      await grant(id, null);
+      expect(await fieldsFor()).toEqual(SCHOOL_RULES);
+    });
+
+    it("compares exactly: big numbers, decimals, real, moments, padded text", async () => {
+      const { id } = await uploadLayer(
+        `big bigint, exact numeric, rough real, at timestamptz, code char(4), extra jsonb,
+         geom geometry(Point, 4326)`,
+        `insert into $T (big, exact, rough, at, code, extra) values
+           (9007199254740993, 0.10000000000000000001, 0.1, '2020-01-01T08:00:00Z', 'ab', '1'),
+           (9007199254740992, 0.1, 0.2, '2020-01-01T07:59:59Z', 'abc', null);`,
+      );
+      const rules = [
+        { name: "big", rules: { min: "9007199254740993", default: "9007199254740993" } },
+        { name: "exact", rules: { min: "0.10000000000000000001" } },
+        { name: "rough", rules: { choices: [{ value: 0.1 }], max: 0.1 } },
+        { name: "at", rules: { min: "2020-01-01T10:00:00+02:00" } },
+        { name: "code", rules: { choices: [{ value: "ab" }] } },
+        { name: "extra", rules: { required: true } },
+      ];
+      expect((await setRules(id, rules)).status).toBe(200);
+      expect(await brokenRows(id)).toEqual([2]);
+      const all = await post(id, {
+        big: "9007199254740992",
+        exact: "0.1",
+        rough: 0.2,
+        at: "2020-01-01T07:59:59Z",
+        code: "abc",
+      });
+      expect(broken(all.body)).toEqual([
+        "big min",
+        "exact min",
+        "rough choices",
+        "rough max",
+        "at min",
+        "code choices",
+        "extra required",
+      ]);
+      const made = await post(id, { extra: { a: 1 }, at: "2020-01-01T09:00:00+01:00" });
+      expect(made.status).toBe(201);
+      const { rows } = await sql(`select big::text from karta_data.${await tableOf(id)}
+        where karta_fid = ${made.body.item.id}`);
+      expect(rows[0].big).toBe("9007199254740993");
+      // JSON has no equality in PostgreSQL: the same value again is no change.
+      expect((await patch(id, 1, { extra: 1 })).status).toBe(200);
+      expect(broken((await patch(id, 1, { extra: null })).body)).toEqual(["extra required"]);
+    });
+    const tableOf = async (id: string) =>
+      (await sql("select source_table from karta.layers where id = $1", [id])).rows[0].source_table;
+
+    it("ignores rules that no longer fit the type, or are on the feature id", async () => {
+      const { id } = await schools();
+      await setRules(id, SCHOOL_RULES);
+      // As after a replace: the settings stay, the columns are others.
+      await sql(
+        `update karta.layers set attributes = (select jsonb_agg(case
+           when a ->> 'name' = 'capacity' then '{"name": "capacity", "type": "text"}' else a end)
+           from jsonb_array_elements(attributes) as a) where id = $1`,
+        [id],
+      );
+      expect(await brokenRows(id)).toEqual([1]);
+      await sql(
+        `update karta.layers set attributes = (select jsonb_agg(a) from jsonb_array_elements(attributes)
+           as a where a ->> 'name' <> 'opened') where id = $1`,
+        [id],
+      );
+      expect(await brokenRows(id)).toEqual([]);
+    });
+
+    it("refuses rules that can't hold", async () => {
+      const { id } = await schools();
+      const why = async (name: string, rules: object) => {
+        const { status, body } = await setRules(id, [{ name, rules }]);
+        return [status, body.error, body.attribute, body.message];
+      };
+      expect(await why("capacity", { min: 5, max: 1 })).toEqual([
+        400,
+        "invalid_fields",
+        "capacity",
+        "“capacity”: the minimum is above the maximum.",
+      ]);
+      expect((await why("karta_fid", { required: true }))[3]).toContain("feature id");
+      expect((await why("name", { min: 1 }))[3]).toContain("can't have a minimum");
+      expect((await why("name", { required: false }))[1]).toBe("invalid_fields");
+    });
+
+    it("says so when finding the rows takes too long", async () => {
+      const { id } = await schools();
+      await setRules(id, SCHOOL_RULES);
+      const snapshot = await loadCatalog(db);
+      const layer = snapshot.layersById.get(id);
+      const slow = createDb(testDb.urlFor("karta_app"), "200ms");
+      const locker = new pg.Client({ connectionString: testDb.urlFor("superuser") });
+      await locker.connect();
+      try {
+        await locker.query("begin");
+        await locker.query(`lock table karta_data.${await tableOf(id)} in access exclusive mode`);
+        const query = { layer, rowFilter: null, filters: [], limit: 1, broken: true } as never;
+        await expect(createDataService(slow).count(query)).rejects.toMatchObject({
+          status: 503,
+          code: "query_timed_out",
+        });
+      } finally {
+        await locker.end();
+        await slow.$client.end();
+      }
+    });
+  });
 });

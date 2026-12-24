@@ -1696,6 +1696,16 @@ Reason: other systems should not have to ask Karta every minute whether somethin
 
 Reason: a list of twenty sites should not need a desktop GIS to begin, and a missing column should not need a new file.
 
+## Decisions from the Milestone 33 plan
+
+<a id="d-180"></a>
+**D-180. Fields can have rules for editing. Refines [D-125](#d-125) and [D-158](#d-158).**
+- Per field, in the field settings: required, a list of choices (each a value with an optional label), minimum and maximum for numbers and dates, longest text, and a default for new features.
+- **The server checks them on every insert, and on an update for the fields that changed,** so an old value that breaks a new rule doesn't block other edits. The form shows the same rules, and choices as a list.
+- **Loading or refreshing a file is not checked:** the file is the publisher's word. The Data tab can show the rows that break a rule.
+- A choice's label is shown in popups and tables; the stored value stays what it is.
+- Rules are presentation and input checks, not database constraints, and don't bump the revision.
+
 ## Decisions from the Milestone 34 plan
 
 <a id="d-181"></a>

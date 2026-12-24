@@ -5,11 +5,22 @@
  * was moved are left out; those before it are kept, by name only when nothing is
  * set, since dropping one would move it.
  */
+import { exactNumber, type FieldRules, ruleApplies } from "@karta/job-types/form-rules";
 import type { FieldFormat, Layer, LayerField } from "../api/types.ts";
 import type { FieldKind, FieldView } from "../fields/format.ts";
 import { fieldViews } from "../fields/layerFields.ts";
 
 export type DateStyle = NonNullable<FieldFormat["date"]>;
+
+/** A field's rules (D-180) as they are typed: numbers and dates as text, "" for none. */
+export interface RulesDraft {
+  required: boolean;
+  choices: { value: string; label: string }[];
+  min: string;
+  max: string;
+  maxLength: string;
+  default: string;
+}
 
 export interface FieldRow {
   name: string;
@@ -25,9 +36,52 @@ export interface FieldRow {
   suffix: string;
   date: DateStyle | "";
   display: "link" | "image" | "";
+  rules: RulesDraft;
 }
 
-type FieldsOf = Pick<Layer, "attributes" | "fields" | "geometryColumn">;
+type FieldsOf = Pick<Layer, "attributes" | "fields" | "geometryColumn"> &
+  Partial<Pick<Layer, "effectiveFeatureId">>;
+
+const textOf = (value: string | number | boolean | undefined) =>
+  value === undefined ? "" : String(value);
+
+export const toRulesDraft = (rules: FieldRules = {}): RulesDraft => ({
+  required: rules.required === true,
+  choices: (rules.choices ?? []).map(({ value, label }) => ({
+    value: String(value),
+    label: label ?? "",
+  })),
+  min: textOf(rules.min),
+  max: textOf(rules.max),
+  maxLength: textOf(rules.maxLength),
+  default: textOf(rules.default),
+});
+
+/** The rules as the API stores them, right or not (`rulesProblem` says); undefined for none. */
+export function toRules(kind: FieldKind, draft: RulesDraft): FieldRules | undefined {
+  const value = (text: string) => (kind === "number" ? exactNumber(text) : text.trim());
+  const has = (rule: keyof FieldRules, text: string) =>
+    ruleApplies(kind, rule) && text.trim() !== "";
+  const choices = ruleApplies(kind, "choices")
+    ? draft.choices
+        .filter((choice) => choice.value.trim() !== "" || choice.label.trim() !== "")
+        .map((choice) => ({
+          value: value(choice.value),
+          ...(choice.label.trim() && { label: choice.label.trim() }),
+        }))
+    : [];
+  const rules: FieldRules = {
+    ...(draft.required && { required: true as const }),
+    ...(choices.length > 0 && { choices }),
+    ...(has("min", draft.min) && { min: value(draft.min) }),
+    ...(has("max", draft.max) && { max: value(draft.max) }),
+    ...(has("maxLength", draft.maxLength) && { maxLength: Number(draft.maxLength) }),
+    ...(has("default", draft.default) && {
+      default: kind === "boolean" ? draft.default === "true" : value(draft.default),
+    }),
+  };
+  return Object.keys(rules).length > 0 ? rules : undefined;
+}
 
 export const isDateKind = (kind: FieldKind) =>
   kind === "date" || kind === "timestamp" || kind === "timestamptz";
@@ -50,6 +104,8 @@ export function toRows(layer: FieldsOf): FieldRow[] {
       suffix: number?.suffix ?? "",
       date: (isDateKind(field.kind) ? field.format?.date : undefined) ?? "",
       display: (field.kind === "text" ? field.display : undefined) ?? "",
+      // The feature id is never edited, so it has none.
+      rules: toRulesDraft(field.name === layer.effectiveFeatureId ? undefined : field.rules),
     };
   });
 }
@@ -57,23 +113,83 @@ export function toRows(layer: FieldsOf): FieldRow[] {
 /** Every attribute as it is without settings, in table order. */
 export const defaultRows = (layer: FieldsOf) => toRows({ ...layer, fields: [] });
 
+/** Unsaved rows, and the saved ones they were made from: the difference is what was edited. */
+export interface FieldsDraft {
+  rows: FieldRow[];
+  base: FieldRow[];
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const byName = (rows: FieldRow[]) => new Map(rows.map((row) => [row.name, row]));
+/** The names of `rows` that `others` have too, in order. */
+const orderIn = (rows: FieldRow[], others: FieldRow[]) => {
+  const names = byName(others);
+  return rows.filter((row) => names.has(row.name)).map((row) => row.name);
+};
+const isMoved = ({ rows, base }: FieldsDraft) => !same(orderIn(rows, base), orderIn(base, rows));
+const settingsOf = (row: FieldRow) =>
+  (Object.keys(row) as (keyof FieldRow)[]).filter(
+    (key) => key !== "name" && key !== "type" && key !== "kind",
+  );
+
 /**
- * Unsaved rows against the layer as it is now: a column that is gone goes, and a
- * new one joins at the end with what is saved for it, so that a save never clears
- * settings it has not seen (Refresh and field changes happen while the section is open).
+ * A draft against the layer as it is now: what was edited stays, everything else is
+ * what is saved now, so that a save never undoes what someone else changed meanwhile.
+ * A column that is gone goes, and a new one joins (Refresh and field changes happen
+ * while the section is open).
  */
-export function reconcile(rows: FieldRow[], layer: FieldsOf): FieldRow[] {
-  const current = defaultRows(layer);
-  const byName = new Map(current.map((row) => [row.name, row]));
-  const known = new Set(rows.map((row) => row.name));
+export function reconcile(draft: FieldsDraft, layer: FieldsOf): FieldRow[] {
+  const saved = toRows(layer);
+  const edited = byName(draft.rows);
+  const base = byName(draft.base);
+  const merged = saved.map((now) => {
+    const row = edited.get(now.name);
+    if (!row) return now;
+    const was = base.get(now.name);
+    const own = settingsOf(row).filter((key) => !was || !same(row[key], was[key]));
+    return own.length === 0
+      ? now
+      : { ...now, ...Object.fromEntries(own.map((key) => [key, row[key]])) };
+  });
+  if (!isMoved(draft)) return merged;
+  const now = byName(merged);
   return [
-    ...rows.flatMap((row) => {
-      const now = byName.get(row.name);
-      if (!now) return [];
-      return now.type === row.type ? [row] : [{ ...row, type: now.type, kind: now.kind }];
-    }),
-    ...toRows(layer).filter((row) => !known.has(row.name)),
+    ...draft.rows.flatMap((row) => now.get(row.name) ?? []),
+    ...merged.filter((row) => !edited.has(row.name)),
   ];
+}
+
+/** Whether something edited here was saved with another value meanwhile. */
+export function isContested(draft: FieldsDraft, layer: FieldsOf): boolean {
+  const saved = toRows(layer);
+  const edited = byName(draft.rows);
+  const base = byName(draft.base);
+  const differs = (a: unknown, b: unknown, c: unknown) => !same(a, b) && !same(b, c) && !same(a, c);
+  return (
+    saved.some((now) => {
+      const row = edited.get(now.name);
+      const was = base.get(now.name);
+      return row && was && settingsOf(row).some((key) => differs(row[key], was[key], now[key]));
+    }) ||
+    (isMoved(draft) &&
+      !same(orderIn(draft.base, saved), orderIn(saved, draft.base)) &&
+      !same(orderIn(draft.rows, saved), orderIn(saved, draft.rows)))
+  );
+}
+
+/**
+ * The draft with `rows`, made from what is saved now. Rows the layer no longer has
+ * stay in it: a rename may be about to claim them.
+ */
+export function redraft(
+  rows: FieldRow[],
+  layer: FieldsOf,
+  before: FieldsDraft | null,
+): FieldsDraft {
+  const saved = toRows(layer);
+  const names = byName(saved);
+  const gone = (list: FieldRow[] = []) => list.filter((row) => !names.has(row.name));
+  return { rows: [...rows, ...gone(before?.rows)], base: [...saved, ...gone(before?.base)] };
 }
 
 /**
@@ -98,6 +214,7 @@ export function toField(row: FieldRow): LayerField {
     if (row.prefix.trim() !== "") format.prefix = row.prefix;
     if (row.suffix.trim() !== "") format.suffix = row.suffix;
   } else if (isDateKind(row.kind) && row.date) format.date = row.date;
+  const rules = toRules(row.kind, row.rules);
   return {
     name: row.name,
     ...(row.label.trim() && { label: row.label.trim() }),
@@ -105,6 +222,7 @@ export function toField(row: FieldRow): LayerField {
     ...(!row.popup && { popup: false }),
     ...(Object.keys(format).length > 0 && { format }),
     ...(row.kind === "text" && row.display && { display: row.display }),
+    ...(rules && { rules }),
   };
 }
 

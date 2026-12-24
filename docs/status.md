@@ -204,6 +204,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A published layer is rebuilt afterwards; a rename waits until the layer is live or cached. A layer that reloads from an address refuses field changes.
 - A layer can start empty, with a geometry type and fields.
 
+**Milestone 33: form rules** (D-180)
+- A field of an uploaded layer can be required, have a list of choices with labels, limits, a longest text and a default. The server checks a new feature against all of them, and a change only for the values that change.
+- The feature form shows the same rules. The Data tab can show the rows that break one, with a count.
+- Popups, tables and legends show a choice's label; exports and `/ogc` keep the stored value. People who can't edit the layer get those labels and no other rule.
+
 **Milestone 34: restore a feature, undo while drawing** (D-181)
 - Each edit in the history can be undone, for a changed, added or deleted feature. A restore is an ordinary edit: it needs `write`, follows row rules and stands in the history itself.
 - A feature's own history is in its panel. `KARTA_EDIT_HISTORY_DAYS` says how long the history is kept.
@@ -222,6 +227,7 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Data and processing
 
 - A scheduled reload takes the file as it is: edits made in Karta are lost when the file at the address changes. A file with several tables must be replaced by hand once, to choose the table. An address whose server gives neither a length nor chunks is refused, because a cut-off file would look complete. [D-176]
+- Rules are not database constraints: a file, a scheduled reload and a restore can bring values that break them. Fields of other types (lists, JSON, times) can only be required. A choice's label is not shown for a whole number beyond ±(2^53 − 1) that arrives as a number. "Breaks a rule" reads the whole table, so on a very large one it can stop at the statement timeout, and an export doesn't follow it. [D-180]
 - A map filter can't use a shape, nor compare numbers beyond ±(2^52 − 1). On whole-number columns that hold values below −2^52, "less than" and "more than" can pick wrong rows on the map. [D-175]
 - A map filter with "contains" can miss text holding the Turkish "İ", which the database reads as "i" and the browser does not. In published layers it also misses rows whose number is NaN or infinite, because the build leaves such values out. [D-175]
 - In a large published point layer, a low zoom's tiles hold only some of the points, and a map filter picks from those. Zoom in to see all that match. [D-175]

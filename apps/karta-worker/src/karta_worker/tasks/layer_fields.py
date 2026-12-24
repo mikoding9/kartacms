@@ -394,7 +394,8 @@ class _LayerFields:
         attributes.append({"name": self.name, "type": COLUMN_TYPES[self.field_type][1]})
         return _Change(
             attributes=attributes,
-            fields=list(layer["fields"] or []),
+            # A replace can drop a column and leave its settings; they are not the new field's.
+            fields=[f for f in layer["fields"] or [] if f["name"] != self.name],
             popup_title=layer["popup_title"],
             search_attributes=list(layer["search_attributes"] or []),
             time_attribute=layer["time_attribute"],
@@ -430,7 +431,10 @@ class _LayerFields:
         self._rename_in_history(conn)
         return _Change(
             attributes=attributes,
-            fields=[{**f, "name": renamed(f["name"])} for f in layer["fields"] or []],
+            # As in _add: what a dropped column left under the new name goes.
+            fields=[
+                {**f, "name": renamed(f["name"])} for f in layer["fields"] or [] if f["name"] != new
+            ],
             popup_title=renamed(layer["popup_title"]),
             search_attributes=[str(renamed(n)) for n in layer["search_attributes"] or []],
             time_attribute=renamed(layer["time_attribute"]),

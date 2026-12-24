@@ -47,7 +47,8 @@ const PropertiesInput = z.record(z.string(), z.unknown());
 
 const InsertBody = z.strictObject({
   properties: PropertiesInput.optional().meta({
-    description: "Attribute values by name. Attributes left out get the column's default.",
+    description:
+      "Attribute values by name. Attributes left out get the default of their field's rules (D-180), else the column's; null means no value.",
   }),
   geometry: GeometryInput.refine((v) => v !== undefined, "geometry is required; null for none."),
 });
@@ -111,7 +112,7 @@ export function parseBbox(text: string): [number, number, number, number] {
 }
 
 /** Read by `query`, on both routes. */
-const COMMON_PARAMETERS = new Set(["bbox", "filter", "filter-lang"]);
+const COMMON_PARAMETERS = new Set(["bbox", "filter", "filter-lang", "broken"]);
 /** Read by `query`, on the list only. */
 const PAGE_PARAMETERS = new Set(["limit", "cursor", "sort"]);
 const FILTER_LANGS = ["cql2-text", "cql2-json", "rule"] as const satisfies FilterLang[];
@@ -213,8 +214,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
   const crs = parseCrs(CRS84);
 
   function query(
-    layer: CachedLayer,
-    rowFilter: RowRule | null,
+    { layer, rowFilter, editable }: NonNullable<Awaited<ReturnType<typeof readable>>>,
     search: URLSearchParams,
     paging: boolean,
   ): FeatureQuery {
@@ -227,6 +227,15 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
       limit: paging ? parseLimit(search.get("limit")) : ITEMS_MAX_LIMIT,
       crs,
     };
+    const broken = search.get("broken");
+    if (broken !== null) {
+      if (broken !== "true") throw new QueryError("broken must be true, or left out.");
+      // The rules are for whoever edits (D-180); a reader must not learn them this way.
+      if (editable === false) {
+        throw new ApiError(403, "write_required", "You do not have permission to edit this layer.");
+      }
+      q.broken = true;
+    }
     const bboxText = search.get("bbox");
     if (bboxText !== null) q.bbox = { box: parseBbox(bboxText), crs };
     const sortText = search.get("sort");
@@ -255,7 +264,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     if (!read || !deps.data) return notFound(c, id);
     const data = deps.data;
     try {
-      const q = query(read.layer, read.rowFilter, new URL(c.req.url).searchParams, true);
+      const q = query(read, new URL(c.req.url).searchParams, true);
       q.editable = read.editable;
       const started = performance.now();
       // The table's own statistics count every row: not for a caller under a row rule (D-113).
@@ -284,7 +293,7 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
     if (!read || !deps.data) return notFound(c, id);
     const data = deps.data;
     try {
-      const q = query(read.layer, read.rowFilter, new URL(c.req.url).searchParams, false);
+      const q = query(read, new URL(c.req.url).searchParams, false);
       const started = performance.now();
       const count = await data.count(q);
       return c.json({ count, elapsedMs: Math.round(performance.now() - started) });
@@ -400,6 +409,10 @@ const FilterQuery = {
     .enum(FILTER_LANGS)
     .optional()
     .meta({ description: "The language of `filter`; `cql2-text` by default." }),
+  broken: z.literal("true").optional().meta({
+    description:
+      "`true`: only rows that break a rule of their fields (D-180), such as those a file brought. For callers who may edit the layer.",
+  }),
 };
 
 const CountQuery = z.object(FilterQuery);
@@ -423,7 +436,7 @@ const ItemsQuery = z.object({
 });
 
 const FILTERS =
-  "Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). All of them must hold; any other parameter is refused.";
+  "Filter with `eq.<attribute>=<value>` (equality) and `contains.<attribute>=<text>` (text attributes), each at most once, with `filter` (D-163), and with `bbox=west,south,east,north` in longitude and latitude to keep the rows whose geometry meets that box (D-153). `broken=true` keeps the rows that break a field's rule (D-180). All of them must hold; any other parameter is refused.";
 
 const queryErrors = [
   {
@@ -432,6 +445,18 @@ const queryErrors = [
     when: "An unknown or repeated parameter, an unknown attribute, a value that does not fit its type, or a filter that does not parse or fit the layer.",
   },
 ] as const;
+const brokenErrors: ErrorDoc[] = [
+  {
+    status: 403,
+    code: "write_required",
+    when: "`broken` was sent, and the caller may not edit the layer.",
+  },
+  {
+    status: 503,
+    code: "query_timed_out",
+    when: "Finding the rows with `broken` took longer than the statement timeout.",
+  },
+];
 const notReadable = {
   status: 404,
   code: "layer_not_found",
@@ -609,6 +634,11 @@ const valueErrors: ErrorDoc[] = [
     code: "out_of_scope",
     when: "The new values are outside the rows the caller may edit.",
   },
+  {
+    status: 422,
+    code: "rules_broken",
+    when: "Values break rules of their fields (D-180). `problems` has them all: `{ field, rule, message }`, `rule` being `required`, `choices`, `min`, `max` or `maxLength`. On a change, only the values that change are checked.",
+  },
 ];
 
 export const itemDocs: RouteDoc[] = [
@@ -685,6 +715,7 @@ export const itemDocs: RouteDoc[] = [
         code: "offset_too_large",
         when: "Paging went too deep in a layer without a feature id; narrow it with filters.",
       },
+      ...brokenErrors,
       notReadable,
     ],
   },
@@ -705,7 +736,7 @@ export const itemDocs: RouteDoc[] = [
         schema: z.strictObject({ count: z.number().int(), elapsedMs: z.number().int() }),
       },
     },
-    errors: [...queryErrors, notReadable],
+    errors: [...queryErrors, ...brokenErrors, notReadable],
   },
   {
     method: "get",

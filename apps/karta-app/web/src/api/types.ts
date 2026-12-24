@@ -1,5 +1,7 @@
 /** Shapes of the /api responses the admin panel uses (see apps/karta-app/server/src). */
+
 import type { RasterSettings } from "@karta/job-types";
+import type { FieldRules } from "@karta/job-types/form-rules";
 import type { RowRule } from "@karta/job-types/row-rule";
 
 export type { RasterSettings };
@@ -52,6 +54,11 @@ export interface LayerField {
   format?: FieldFormat;
   /** Text attributes: an http(s) address as a link, or an https one as an image (D-159). */
   display?: "link" | "image";
+  /**
+   * What the field asks of an edit (D-180). Whoever only reads the layer gets just
+   * the choices that have a label.
+   */
+  rules?: FieldRules;
 }
 
 export type LayerMode = "live" | "cached" | "published";
@@ -358,6 +365,8 @@ export type LayerUpdate = {
   title?: string;
   /** The whole list (D-158); [] clears it. */
   fields?: LayerField[];
+  /** The list as it was read: 409 `fields_changed` when it is another now. */
+  previousFields?: LayerField[];
   popupTitle?: string | null;
   description?: string | null;
   attribution?: string | null;

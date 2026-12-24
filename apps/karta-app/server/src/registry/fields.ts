@@ -3,8 +3,10 @@
  * Presentation only. A stored entry that no longer fits is ignored where it is
  * read, never refused: its column may come back with a later Refresh.
  */
+import { fittingRules, labelledChoices, rulesProblem } from "@karta/job-types/form-rules";
 import { type AttributeKind, attributeKind } from "@karta/job-types/row-rule";
 import { z } from "zod";
+import { featureIdOf } from "../data/query.js";
 import type { FieldFormat, LayerAttribute, LayerField } from "../db/schema.js";
 import { named } from "../openapi/schemas.js";
 import { isCacheable, type Layer } from "./layers.js";
@@ -42,6 +44,42 @@ const FormatSchema = z
   })
   .meta({ description: "Only the keys that suit the attribute's type." });
 
+const RuleValue = z.union(
+  [z.string(), z.number()],
+  "a value must be text or a number, as the field's.",
+);
+const Bound = "Numbers, dates and timestamps (ISO 8601, with a time zone if the field has one).";
+
+/** What suits the field's type, and the limits, are `rulesProblem`'s. */
+const RulesSchema = z
+  .strictObject({
+    required: z
+      .literal(true, "required must be true, or left out.")
+      .optional()
+      .meta({ description: "A value must be given; empty text is none." }),
+    choices: z
+      .array(z.strictObject({ value: RuleValue, label: z.string().optional() }))
+      .optional()
+      .meta({
+        description:
+          "Text and numbers: the only values allowed, at most 200, each with an optional label that popups and tables show in its place.",
+      }),
+    min: RuleValue.optional().meta({ description: `The least value. ${Bound}` }),
+    max: RuleValue.optional().meta({ description: `The greatest value. ${Bound}` }),
+    maxLength: z
+      .number("maxLength must be a number.")
+      .optional()
+      .meta({ description: "Text: the most characters." }),
+    default: z
+      .union([z.string(), z.number(), z.boolean()], "default must be text, a number or a boolean.")
+      .optional()
+      .meta({ description: "For a new feature that doesn't say." }),
+  })
+  .meta({
+    description:
+      "What the field asks of an edit (D-180), on uploaded layers. Whole numbers above 2^53 are sent as text. A caller who neither edits nor manages the layer gets only the `choices` that have a label.",
+  });
+
 const settingsShape = {
   label: trimmed("label", 100).optional().meta({ description: "Shown in place of the name." }),
   description: trimmed("description", 500).optional(),
@@ -54,6 +92,7 @@ const settingsShape = {
     .enum(["link", "image"], "display must be link or image.")
     .optional()
     .meta({ description: "Text attributes: show an address as a link or an image (D-159)." }),
+  rules: RulesSchema.optional(),
 };
 
 /** One entry of `fields` in a request. */
@@ -86,6 +125,9 @@ export type FieldView = { name: string; kind: AttributeKind } & Omit<LayerField,
 
 type FieldsLayer = Pick<Layer, "attributes" | "geometryColumn">;
 
+const typeOf = (layer: Pick<Layer, "attributes">, name: string) =>
+  layer.attributes.find((a) => a.name === name)?.type ?? "";
+
 /** The attributes that can have settings: all but the geometry column. */
 function settable(layer: FieldsLayer): Map<string, AttributeKind> {
   return new Map(
@@ -101,6 +143,12 @@ function formatApplies(key: keyof FieldFormat, kind: AttributeKind): boolean {
   return kind === "number";
 }
 
+/** The most a layer's settings may take as JSON: whoever opens the layer loads them. */
+export const MAX_FIELDS_BYTES = 256 * 1024;
+
+export const fieldsTooLarge = (fields: readonly LayerField[]): boolean =>
+  Buffer.byteLength(JSON.stringify(fields)) > MAX_FIELDS_BYTES;
+
 export interface FieldsProblem {
   message: string;
   attribute?: string;
@@ -110,7 +158,7 @@ const NOT_VECTOR = "Only vector layers from a table or an upload have field sett
 
 /** Why a list of field settings is refused; undefined when it is fine. */
 export function fieldsProblem(
-  layer: FieldsLayer & Pick<Layer, "kind" | "sourceType">,
+  layer: FieldsLayer & Pick<Layer, "kind" | "sourceType" | "featureIdColumn" | "primaryKey">,
   fields: readonly LayerField[],
 ): FieldsProblem | undefined {
   // Clearing is always fine.
@@ -118,7 +166,7 @@ export function fieldsProblem(
   if (!isCacheable(layer)) return { message: NOT_VECTOR };
   const kinds = settable(layer);
   const seen = new Set<string>();
-  for (const { name, format, display } of fields) {
+  for (const { name, format, display, rules } of fields) {
     const refuse = (why: string): FieldsProblem => ({
       message: `“${name}” ${why}`,
       attribute: name,
@@ -139,6 +187,16 @@ export function fieldsProblem(
       return refuse(
         `cannot be shown as ${display === "link" ? "a link" : "an image"}: only text can.`,
       );
+    }
+    if (rules && Object.keys(rules).length > 0) {
+      if (layer.sourceType !== "upload") {
+        return refuse("cannot have rules: only an uploaded layer's features can be edited.");
+      }
+      if (name === featureIdOf(layer)) {
+        return refuse("cannot have rules: it is the feature id, which is never edited.");
+      }
+      const problem = rulesProblem(typeOf(layer, name), rules);
+      if (problem) return { message: `“${name}”: ${problem}`, attribute: name };
     }
   }
   return undefined;
@@ -186,16 +244,18 @@ export function fieldsBodyProblem(
 
 /**
  * The settings that apply now, in order: entries whose attribute is gone are
- * left out, and so are formats and displays that no longer fit its type.
+ * left out, and so are formats and displays that no longer fit its type. For
+ * everyone who sees the layer, so of the rules only the choices' labels (D-180).
  */
 export function fieldViews(layer: FieldsLayer & Pick<Layer, "fields">): FieldView[] {
   const kinds = settable(layer);
-  return layer.fields.flatMap(({ name, format, display, ...rest }): FieldView[] => {
+  return layer.fields.flatMap(({ name, format, display, rules, ...rest }): FieldView[] => {
     const kind = kinds.get(name);
     if (!kind) return [];
     const fits = Object.entries(format ?? {}).filter(([key]) =>
       formatApplies(key as keyof FieldFormat, kind),
     );
+    const labels = labelledChoices(fittingRules(typeOf(layer, name), rules));
     return [
       {
         name,
@@ -203,8 +263,17 @@ export function fieldViews(layer: FieldsLayer & Pick<Layer, "fields">): FieldVie
         ...rest,
         ...(fits.length > 0 ? { format: Object.fromEntries(fits) as FieldFormat } : {}),
         ...(display && kind === "text" ? { display } : {}),
+        ...(labels ? { rules: labels } : {}),
       },
     ];
+  });
+}
+
+/** The stored settings for a caller who only reads the layer: of the rules, the choices' labels. */
+export function readersFields(fields: readonly LayerField[]): LayerField[] {
+  return fields.map(({ rules, ...rest }) => {
+    const labels = labelledChoices(rules);
+    return labels ? { ...rest, rules: labels } : rest;
   });
 }
 

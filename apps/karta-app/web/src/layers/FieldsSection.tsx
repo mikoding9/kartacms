@@ -13,6 +13,7 @@
  * (fieldChanges.ts, FieldDialogs.tsx). Unsaved settings stay through one, under the
  * field's new name; Save waits for it.
  */
+import { rulesProblem } from "@karta/job-types/form-rules";
 import {
   type FormEvent,
   memo,
@@ -72,15 +73,20 @@ import {
   type DateStyle,
   defaultRows,
   type FieldRow,
+  type FieldsDraft,
+  isContested,
   isDateKind,
   moveRow,
   reconcile,
+  redraft,
   renameRow,
   toFields,
   toRows,
+  toRules,
   toViews,
 } from "./fieldsDraft.ts";
 import { MAX_FIELDS } from "./fieldTypes.ts";
+import { RulesFields } from "./RulesFields.tsx";
 import { Card, cx, SelectField, useStoreLayer } from "./shared.tsx";
 
 /** Lists longer than this get a search box. */
@@ -124,7 +130,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function FieldsSection({ layer }: { layer: Layer }) {
   const storeLayer = useStoreLayer();
   // Null: nothing edited, so the section follows the layer.
-  const [draft, setDraft] = useState<FieldRow[] | null>(null);
+  const [draft, setDraft] = useState<FieldsDraft | null>(null);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -140,12 +146,25 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   const fieldsChanged = useFieldsChanged(layer.id);
   const { job: changing, outcome } = useFieldChanges(layer.id);
   useFollowRename(layer, (from, to) => {
-    setDraft((current) => current && renameRow(current, from, to));
+    setDraft(
+      (current) =>
+        current && {
+          rows: renameRow(current.rows, from, to),
+          base: renameRow(current.base, from, to),
+        },
+    );
     setTitleDraft((current) => (current === from ? to : current));
     setOpen((current) => new Set([...current].map((name) => (name === from ? to : name))));
     setKeys((current) => ({ ...current, [to]: current[from] ?? from }));
     setError(null);
   });
+  // The same setting was changed here and by someone else: this one stays, and it is said.
+  // Not while saving: what comes back then is this section's own.
+  const contested = useMemo(() => draft !== null && isContested(draft, layer), [draft, layer]);
+  if (contested && !busy) {
+    setDraft((current) => current && redraft(reconcile(current, layer), layer, current));
+    setStale(true);
+  }
   const keyOf = (name: string) =>
     keys[name] ?? (Object.values(keys).includes(name) ? `new:${name}` : name);
 
@@ -171,15 +190,14 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   // Rows are memoised: with 60 of them, typing in one must not draw the others.
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const layerRef = useRef(layer);
+  layerRef.current = layer;
   const [change] = useState(() => (name: string, update: Partial<FieldRow>) => {
     setError(null);
     const next = rowsRef.current.map((row) => (row.name === name ? { ...row, ...update } : row));
-    // Rows the layer no longer has stay in the draft: a rename may be about to claim them.
-    setDraft((current) => [
-      ...next,
-      ...(current ?? []).filter((row) => !next.some((item) => item.name === row.name)),
-    ]);
+    setDraft((current) => redraft(next, layerRef.current, current));
   });
+  const edit = (next: FieldRow[]) => setDraft((current) => redraft(next, layer, current));
   const [toggleOpen] = useState(() => (name: string, next: boolean) => {
     setOpen((current) => {
       const names = new Set(current);
@@ -201,13 +219,15 @@ export function FieldsSection({ layer }: { layer: Layer }) {
     },
     onMove: (name, to) => {
       setError(null);
-      setDraft(moveRow(rows, name, to));
+      edit(moveRow(rows, name, to));
     },
   });
   const reorderRef = useRef(reorder);
   reorderRef.current = reorder;
 
   const own = hasOwnFields(layer);
+  // Only an upload's features can be edited (D-125), so only its fields have rules.
+  const takesRules = layer.sourceType === "upload" && layer.kind === "vector";
   const wait = changing
     ? "Wait until the field change is done."
     : busy
@@ -243,7 +263,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
   useEffect(() => () => clearFieldOutcome(layer.id), [layer.id]);
 
   const inPopup = rows.filter((row) => row.popup).length;
-  const setAll = (popup: boolean) => setDraft(rows.map((row) => ({ ...row, popup })));
+  const setAll = (popup: boolean) => edit(rows.map((row) => ({ ...row, popup })));
 
   function discard() {
     setDraft(null);
@@ -252,21 +272,39 @@ export function FieldsSection({ layer }: { layer: Layer }) {
     setStale(false);
   }
 
+  /** Brings the row into the list, with everything it holds. */
+  function showProblem(name: string, message: string) {
+    setQuery("");
+    toggleOpen(name, true);
+    setError({ message, attribute: name });
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
     // While a field changes, the names here can be the ones from before.
     if (!dirty || busy || changing) return;
+    for (const { name, rules } of changes.fields ?? []) {
+      const type = rows.find((row) => row.name === name)?.type;
+      const problem = rules && type && rulesProblem(type, rules);
+      if (!problem) continue;
+      showProblem(name, problem.charAt(0).toUpperCase() + problem.slice(1));
+      return;
+    }
     setBusy(true);
     setError(null);
     setStale(false);
     try {
       const result = await api<{ layer: Layer }>(`/api/layers/${layer.id}`, {
         method: "PATCH",
-        body: changes,
+        // What the rows were compared with: refused when it isn't what is saved any more.
+        body: { ...changes, ...(changes.fields && { previousFields: layer.fields ?? [] }) },
       });
       await storeLayer(result.layer);
       // What was typed while saving stays, unsaved.
-      setDraft((current) => (current === draft ? null : current));
+      setDraft((current) =>
+        current && current !== draft ? { ...current, base: toRows(result.layer) } : null,
+      );
+      setStale(false);
       setTitleDraft((current) => (current === titleDraft ? null : current));
       toast.success("Saved.");
     } catch (caught) {
@@ -282,10 +320,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
       if (caught instanceof ApiError && code === "invalid_fields") {
         const attribute = caught.details.attribute;
         if (typeof attribute === "string" && rows.some((row) => row.name === attribute)) {
-          // Bring the row into the list, with everything it holds.
-          setQuery("");
-          toggleOpen(attribute, true);
-          setError({ message: caught.message, attribute });
+          showProblem(attribute, caught.message);
         } else setError({ message: caught.message });
       } else if (caught instanceof ApiError && code === "invalid_popup_title") {
         setError({ message: caught.message });
@@ -422,6 +457,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
                       index={index}
                       isLast={index === rows.length - 1}
                       canMove={!text}
+                      hasRules={takesRules && row.name !== layer.effectiveFeatureId}
                       open={open.has(row.name)}
                       error={error?.attribute === row.name ? error.message : undefined}
                       draggable={reorder.isArmed(row.name)}
@@ -476,7 +512,7 @@ export function FieldsSection({ layer }: { layer: Layer }) {
             disabled={isDefault || busy}
             onClick={() => {
               setError(null);
-              setDraft(defaultRows(layer));
+              edit(defaultRows(layer));
               setTitleDraft("");
             }}
           >
@@ -515,6 +551,7 @@ const Row = memo(function Row({
   index,
   isLast,
   canMove,
+  hasRules,
   open,
   error,
   draggable,
@@ -530,6 +567,7 @@ const Row = memo(function Row({
   isLast: boolean;
   /** False while a search hides rows: a position among some rows means nothing. */
   canMove: boolean;
+  hasRules: boolean;
   open: boolean;
   error: string | undefined;
   draggable: boolean;
@@ -550,7 +588,8 @@ const Row = memo(function Row({
     row.prefix !== "" ||
     row.suffix !== "" ||
     row.date !== "" ||
-    row.display !== "";
+    row.display !== "" ||
+    (hasRules && toRules(row.kind, row.rules) !== undefined);
   return (
     <li
       aria-label={shown}
@@ -679,6 +718,7 @@ const Row = memo(function Row({
             onChange={(event) => onChange(name, { description: event.target.value })}
           />
           <FormatFields row={row} onChange={(update) => onChange(name, update)} />
+          {hasRules && <RulesFields row={row} onChange={(rules) => onChange(name, { rules })} />}
           {index > 0 && canMove && (
             <Button className="px-2 py-1 text-xs" onClick={() => reorder.current.move(name, 0)}>
               Move to the top

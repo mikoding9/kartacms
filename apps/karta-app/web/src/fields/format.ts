@@ -44,6 +44,8 @@ export function formatField(
   const plain = { text: stored, isNull: false };
   if (!field || stored.trim() === "") return plain;
   const { kind, format, display } = field;
+  const label = choiceLabel(stored, value, field);
+  if (label !== undefined) return { text: label, isNull: false, full: stored };
   if (kind === "text") {
     const href = display && webAddress(stored, display === "image");
     if (!href) return plain;
@@ -63,6 +65,33 @@ export function formatField(
     if (text !== null && text !== stored) return { ...plain, text, full: stored };
   }
   return plain;
+}
+
+/**
+ * The label of the choice with this value (D-180), or undefined. A whole number that a
+ * double can't hold may stand for another one, so it gets none.
+ */
+export function choiceLabel(
+  stored: string,
+  value: unknown,
+  { kind, rules }: FieldView,
+): string | undefined {
+  if (!rules?.choices) return undefined;
+  if (typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+    return undefined;
+  }
+  const same =
+    kind === "number"
+      ? (choice: string) => choice === stored || numberKey(choice) === numberKey(stored)
+      : (choice: string) => choice === stored;
+  return rules.choices.find((choice) => same(String(choice.value)))?.label;
+}
+
+/** The same for every way to write a number; the text itself for what isn't one. */
+function numberKey(text: string): string {
+  const digits = text.length > 400 ? null : digitsOf(text);
+  if (!digits) return text;
+  return text.startsWith("-") && digits.key !== "0" ? `-${digits.key}` : digits.key;
 }
 
 /** The names in display order: the configured ones first, in their order, then the rest. */

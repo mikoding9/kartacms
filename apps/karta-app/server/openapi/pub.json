@@ -2469,6 +2469,64 @@
                     "link",
                     "image"
                   ]
+                },
+                "rules": {
+                  "type": "object",
+                  "properties": {
+                    "required": {
+                      "description": "A value must be given; empty text is none.",
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "choices": {
+                      "description": "Text and numbers: the only values allowed, at most 200, each with an optional label that popups and tables show in its place.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "type": [
+                              "string",
+                              "number"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "value"
+                        ]
+                      }
+                    },
+                    "min": {
+                      "description": "The least value. Numbers, dates and timestamps (ISO 8601, with a time zone if the field has one).",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "max": {
+                      "description": "The greatest value. Numbers, dates and timestamps (ISO 8601, with a time zone if the field has one).",
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "maxLength": {
+                      "description": "Text: the most characters.",
+                      "type": "number"
+                    },
+                    "default": {
+                      "description": "For a new feature that doesn't say.",
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "description": "What the field asks of an edit (D-180), on uploaded layers. Whole numbers above 2^53 are sent as text. A caller who neither edits nor manages the layer gets only the `choices` that have a label."
                 }
               },
               "required": [

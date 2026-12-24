@@ -847,7 +847,8 @@ function build(input: LegendInput): Legend | null {
   for (const { lead, shapes } of groups) {
     if (lead.kind === "classes") {
       const field = fieldOf(lead.input.attribute);
-      const text = (value: string | number) => formatField(value, field, format).text;
+      const text = (value: string | number, bound?: boolean) =>
+        formatField(value, bound ? withoutLabels(field) : field, format).text;
       const rows = lead.keys.flatMap((key, index) =>
         row(keyOf(key), () => labelOf(key, text), symbolsAt(shapes, index, opacity)),
       );
@@ -858,7 +859,7 @@ function build(input: LegendInput): Legend | null {
       if (!place()) continue;
       const heatmap = shapes[0]?.kind === "heatmap";
       const field = fieldOf(lead.attribute);
-      const text = (value: number) => formatField(value, field, format).text;
+      const text = (value: number) => formatField(value, withoutLabels(field), format).text;
       blocks.push({
         kind: "gradient",
         heading: headingOf(lead.attribute),
@@ -905,7 +906,8 @@ function keyOf(key: ClassKey): string {
   }
 }
 
-function labelOf(key: ClassKey, text: (value: string | number) => string): string {
+/** `text` with `bound` is for the ends of a class. */
+function labelOf(key: ClassKey, text: (value: string | number, bound?: boolean) => string): string {
   switch (key.kind) {
     case "values": {
       const named = key.values.slice(0, MAX_VALUES).map((value) => text(value).trim() || "(empty)");
@@ -917,11 +919,19 @@ function labelOf(key: ClassKey, text: (value: string | number) => string): strin
     case "nodata":
       return "No data";
     case "class":
-      if (key.start === null) return key.end === null ? "Any value" : `Less than ${text(key.end)}`;
+      if (key.start === null)
+        return key.end === null ? "Any value" : `Less than ${text(key.end, true)}`;
       return key.end === null
-        ? `${text(key.start)} or more`
-        : `${text(key.start)} to ${text(key.end)}`;
+        ? `${text(key.start, true)} or more`
+        : `${text(key.start, true)} to ${text(key.end, true)}`;
   }
+}
+
+/** The field for the ends of a range: a choice's label (D-180) names one value, not a limit. */
+function withoutLabels(field: FieldView | undefined): FieldView | undefined {
+  if (!field?.rules) return field;
+  const { rules: _, ...rest } = field;
+  return rest;
 }
 
 /** `text` is null for a heatmap, whose density has no number to show. */

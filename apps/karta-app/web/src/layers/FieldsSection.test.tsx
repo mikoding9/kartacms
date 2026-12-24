@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import useSWR from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Layer } from "../api/types.ts";
@@ -27,6 +28,13 @@ afterEach(() => vi.unstubAllGlobals());
 function Host() {
   const { data } = useSWR<{ layer: Layer }>(PATH);
   return data ? <FieldsSection layer={data.layer} /> : null;
+}
+
+/** The same for a layer that the test loads again. */
+function Loaded({ box }: { box: { load?: (layer: Layer) => void } }) {
+  const [layer, setLayer] = useState(base);
+  box.load = setLayer;
+  return <FieldsSection layer={layer} />;
 }
 
 async function renderSection(
@@ -57,7 +65,14 @@ async function renderSection(
   });
   renderAt(`/layers/${layer.id}`, <Host />);
   await screen.findByRole("region", { name: "Fields" });
-  const sent = () => stub.calls.filter((call) => call.method === "PATCH").map((call) => call.body);
+  /** What is asked for; `previousFields` has a test of its own. */
+  const sent = () =>
+    stub.calls
+      .filter((call) => call.method === "PATCH")
+      .map(({ body }) => {
+        const { previousFields: _read, ...changes } = body as Record<string, unknown>;
+        return changes;
+      });
   return { sent };
 }
 
@@ -217,6 +232,50 @@ describe("FieldsSection", () => {
     await waitFor(() => expect(sent()[1]).toEqual({ fields: [{ name: "name", label: "Names" }] }));
   });
 
+  it("keeps the rules someone else saved while a label was typed here (D-180)", async () => {
+    const theirs = [{ name: "name", rules: { required: true as const } }];
+    let refused = false;
+    const layer = { ...base, fields: [] as Layer["fields"] };
+    const stub = stubFetch({
+      [`GET ${PATH}`]: () => ({ body: { layer } }),
+      [`GET ${PATH}/items`]: { body: { rows: [], next: null } },
+      [`PATCH ${PATH}`]: ({ body }) => {
+        if (!refused) {
+          refused = true;
+          layer.fields = theirs;
+          return { status: 409, body: { error: "fields_changed", message: "Changed." } };
+        }
+        layer.fields = (body as Layer).fields;
+        return { body: { layer: { ...layer } } };
+      },
+    });
+    renderAt(`/layers/${base.id}`, <Host />);
+    await userEvent.type(await screen.findByRole("textbox", { name: "Label of name" }), "Name");
+    await userEvent.click(save());
+    expect(await screen.findByText("The layer's fields changed meanwhile")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Label of name" })).toHaveValue("Name");
+    await userEvent.click(save());
+    await findToast("Saved.");
+    const bodies = stub.calls.filter((call) => call.method === "PATCH").map((call) => call.body);
+    expect(bodies).toEqual([
+      { fields: [{ name: "name", label: "Name" }], previousFields: [] },
+      { fields: [{ name: "name", label: "Name", ...theirs[0] }], previousFields: theirs },
+    ]);
+    expect(screen.queryByText("The layer's fields changed meanwhile")).toBeNull();
+  });
+
+  it("says when the same setting was saved by someone else, and keeps this one", async () => {
+    stubFetch({ [`GET ${PATH}/items`]: { body: { rows: [], next: null } } });
+    const box: { load?: (layer: Layer) => void } = {};
+    renderAt("/", <Loaded box={box} />);
+    await userEvent.type(screen.getByRole("textbox", { name: "Label of name" }), "Mine");
+    act(() => box.load?.({ ...base, fields: [{ name: "name", label: "Theirs" }] }));
+    expect(await screen.findByText("The layer's fields changed meanwhile")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Label of name" })).toHaveValue("Mine");
+    await userEvent.click(screen.getByRole("button", { name: "Load the saved settings" }));
+    expect(screen.getByRole("textbox", { name: "Label of name" })).toHaveValue("Theirs");
+  });
+
   it("lets text be dropped into a label, and says where images load", async () => {
     await renderSection({ fields: [{ name: "name", display: "image" }] });
     // fireEvent answers false when the drop was taken over.
@@ -292,5 +351,89 @@ describe("FieldsSection", () => {
   it("says when there is no feature to preview", async () => {
     await renderSection({}, { features: [] });
     expect(await screen.findByText("The layer has no features to show yet.")).toBeInTheDocument();
+  });
+});
+
+describe("rules for editing (D-180)", () => {
+  const upload = {
+    sourceType: "upload" as const,
+    attributes: [{ name: "karta_fid", type: "bigint" }, ...base.attributes],
+    primaryKey: "karta_fid",
+    effectiveFeatureId: "karta_fid",
+  };
+  const row = (name: string) => within(screen.getByRole("listitem", { name }));
+
+  it("are only on an uploaded layer, and not on its feature id", async () => {
+    await renderSection();
+    await more("name");
+    expect(screen.queryByRole("group", { name: "Rules" })).toBeNull();
+  });
+
+  it("offers what suits each type and saves it", async () => {
+    const { sent } = await renderSection(upload);
+    await more("karta_fid");
+    expect(screen.queryByRole("group", { name: "Rules" })).toBeNull();
+
+    await more("name");
+    const name = row("name");
+    await userEvent.click(name.getByRole("checkbox", { name: "Required" }));
+    expect(name.queryByLabelText("Minimum")).toBeNull();
+    await userEvent.click(name.getByRole("button", { name: "Add choice" }));
+    await waitFor(() => expect(name.getByLabelText("Choice 1")).toHaveFocus());
+    await userEvent.type(name.getByLabelText("Choice 1"), "park{Enter}");
+    await waitFor(() => expect(name.getByLabelText("Choice 2")).toHaveFocus());
+    await userEvent.type(name.getByLabelText("Choice 2"), "wood");
+    await userEvent.type(name.getByLabelText("Label of choice 1"), "A park");
+    await chooseOption(name.getByRole("combobox", { name: "Default for new features" }), "A park");
+
+    await more("area_ha");
+    await userEvent.type(row("area_ha").getByLabelText("Minimum"), "0.5");
+    expect(sent()).toEqual([]);
+    await userEvent.click(save());
+    await waitFor(() => expect(save()).toBeDisabled());
+    expect(sent()).toEqual([
+      {
+        fields: [
+          { name: "karta_fid" },
+          {
+            name: "name",
+            rules: {
+              required: true,
+              choices: [{ value: "park", label: "A park" }, { value: "wood" }],
+              default: "park",
+            },
+          },
+          { name: "area_ha", rules: { min: 0.5 } },
+        ],
+      },
+    ]);
+    expect(
+      screen.getByRole("button", { name: "More settings for name (some are set)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says what is wrong at the field, before a request", async () => {
+    const { sent } = await renderSection(upload);
+    await more("area_ha");
+    const area = row("area_ha");
+    await userEvent.type(area.getByLabelText("Minimum"), "5");
+    await userEvent.type(area.getByLabelText("Maximum"), "4");
+    await userEvent.click(save());
+    expect(await area.findByRole("alert")).toHaveTextContent("The minimum is above the maximum.");
+    expect(sent()).toEqual([]);
+  });
+
+  it("adds a pasted list, and removes a choice", async () => {
+    await renderSection(upload);
+    await more("name");
+    const name = row("name");
+    await userEvent.click(name.getByRole("button", { name: "Add choice" }));
+    await userEvent.click(name.getByLabelText("Choice 1"));
+    await userEvent.paste("a\tFirst\nb\nc");
+    expect(name.getByLabelText("Label of choice 1")).toHaveValue("First");
+    expect(name.getByLabelText("Choice 3")).toHaveValue("c");
+    await userEvent.click(name.getByRole("button", { name: "Remove choice 2" }));
+    expect(name.getByLabelText("Choice 2")).toHaveValue("c");
+    await waitFor(() => expect(name.getByLabelText("Choice 2")).toHaveFocus());
   });
 });

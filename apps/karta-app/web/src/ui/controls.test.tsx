@@ -76,6 +76,16 @@ describe("Select", () => {
     expect(screen.getByRole("status")).toHaveTextContent("(empty)");
   });
 
+  it.each([
+    ["short", FEW],
+    ["long", MANY],
+  ])("keeps the list of a %s one within the window", async (_what, options) => {
+    render(<Controlled options={options} initial="" />);
+    await userEvent.click(screen.getByRole("combobox", { name: "Pick" }));
+    const popup = (await screen.findByRole("listbox")).closest(".shadow-lg");
+    expect(popup).toHaveClass("max-w-[var(--available-width)]");
+  });
+
   it("is searchable past 15 options", async () => {
     render(<Controlled options={MANY} initial="col1" />);
     const input = screen.getByRole("combobox", { name: "Pick" });

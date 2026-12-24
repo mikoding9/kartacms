@@ -9,12 +9,15 @@ import {
   LayerFieldSchema,
   popupTitleOf,
   popupTitleProblem,
+  readersFields,
 } from "./fields.js";
 
 const layer = {
   kind: "vector" as const,
   sourceType: "postgis_table" as const,
   geometryColumn: "geom",
+  featureIdColumn: null,
+  primaryKey: "id",
   attributes: [
     { name: "id", type: "integer" },
     { name: "name", type: "text" },
@@ -142,6 +145,37 @@ describe("field settings (D-158)", () => {
       ["area", "Area", null],
       ["id", null, null],
       ["name", null, null],
+    ]);
+  });
+});
+
+describe("rules for editing (D-180)", () => {
+  const upload = { ...layer, sourceType: "upload" as const };
+  const labelled = { value: "a", label: "A" };
+
+  it("are for uploaded layers, and never for the feature id", () => {
+    const fields = [{ name: "name", rules: { required: true as const } }];
+    expect(fieldsProblem(upload, fields)).toBeUndefined();
+    expect(fieldsProblem(layer, fields)?.message).toContain("only an uploaded layer");
+    expect(fieldsProblem(layer, [{ name: "name", rules: {} }])).toBeUndefined();
+    const id = [{ name: "id", rules: { required: true as const } }];
+    expect(fieldsProblem(upload, id)?.message).toContain("feature id");
+    const chosen = { ...upload, featureIdColumn: "name" };
+    expect(fieldsProblem(chosen, fields)?.message).toContain("feature id");
+  });
+
+  it("reach maps and readers as the choices' labels only, while they fit the type", () => {
+    const fields: LayerField[] = [
+      { name: "name", rules: { required: true, choices: [labelled, { value: "b" }] } },
+      { name: "area", rules: { min: 1, choices: [{ value: "x", label: "X" }] } },
+    ];
+    expect(fieldViews({ ...upload, fields })).toEqual([
+      { name: "name", kind: "text", rules: { choices: [labelled] } },
+      { name: "area", kind: "number" },
+    ]);
+    expect(readersFields([fields[0] as LayerField, { name: "id", rules: { min: 1 } }])).toEqual([
+      { name: "name", rules: { choices: [labelled] } },
+      { name: "id" },
     ]);
   });
 });

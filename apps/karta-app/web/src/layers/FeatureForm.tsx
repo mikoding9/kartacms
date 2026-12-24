@@ -4,10 +4,13 @@
  * null); the feature id is read only. The geometry is drawn on the map beside the
  * form (EditableMap) and handed in. Saving sends one request: only the attributes
  * that changed and the geometry if it did, with the feature's etag in `If-Match`.
+ * The fields' rules (D-180) are checked before a request: all of them for a new
+ * feature, which starts with the defaults, and those of what changed for another.
  * The server's refusals show where they belong: a value on its field, a geometry,
  * scope or conflict above the buttons.
  */
-import { useId, useState } from "react";
+import type { FieldRules } from "@karta/job-types/form-rules";
+import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, api } from "../api/client.ts";
 import type {
   Geometry,
@@ -22,6 +25,7 @@ import { Alert, Button, Checkbox, ConfirmDialog, Input, Select } from "../ui/ind
 import { FieldName } from "./FieldName.tsx";
 import { useFollowRename } from "./fieldChanges.ts";
 import { displayAttributes } from "./fieldText.ts";
+import { choiceOptions, firstDraft, layerRules, ruleHint, valueProblems } from "./formRules.ts";
 import {
   type Draft,
   type FieldDraft,
@@ -29,7 +33,6 @@ import {
   fieldInput,
   fieldValue,
   sameField,
-  toDraft,
 } from "./items.ts";
 import { cx } from "./shared.tsx";
 
@@ -77,7 +80,14 @@ export function FeatureForm({
   const attributes = displayAttributes(layer, featureId);
   const editable = attributes.filter((attribute) => attribute.name !== featureId);
   // The form is mounted again for another item (its key), so the first values hold.
-  const [initial, setInitial] = useState<Draft>(() => toDraft(editable, item?.properties ?? {}));
+  const rules = layerRules(layer, featureId);
+  // The defaults this form opened with and shows, as the rules hold them.
+  const [defaults] = useState(
+    () => new Map([...rules].map(([name, own]) => [name, own.default] as const)),
+  );
+  const [initial, setInitial] = useState<Draft>(() =>
+    firstDraft(editable, item ? item.properties : null, rules),
+  );
   const [draft, setDraft] = useState<Draft>(initial);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<FormError | null>(null);
@@ -93,6 +103,13 @@ export function FeatureForm({
     setDraft(follow);
     setFieldErrors(follow);
   });
+  // A refused save puts the focus on the first field with a problem.
+  const formRef = useRef<HTMLFormElement>(null);
+  const [refusals, setRefusals] = useState(0);
+  useEffect(() => {
+    if (refusals === 0) return;
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refusals]);
   const isNew = item === null;
   const title = isNew ? "New feature" : `Feature ${item.id}`;
 
@@ -114,10 +131,28 @@ export function FeatureForm({
         const attribute = typeof details.attribute === "string" ? details.attribute : null;
         if (attribute && attributes.some((candidate) => candidate.name === attribute)) {
           setFieldErrors((current) => ({ ...current, [attribute]: cause.message }));
+          setRefusals((count) => count + 1);
           setError(null);
           return;
         }
         setError({ kind: "message", message: cause.message });
+        return;
+      }
+      case "rules_broken": {
+        const problems = Array.isArray(details.problems)
+          ? (details.problems as { field: string; message: string }[])
+          : [];
+        const known = problems.filter(({ field }) => editable.some(({ name }) => name === field));
+        const errors: Record<string, string> = {};
+        for (const { field, message } of known) {
+          errors[field] = errors[field] ? `${errors[field]} ${message}` : message;
+        }
+        setFieldErrors(errors);
+        setRefusals((count) => count + 1);
+        // A field this form doesn't have yet: its problem has no other place.
+        if (known.length === 0 || known.length < problems.length) {
+          setError({ kind: "message", message: cause.message });
+        }
         return;
       }
       case "invalid_geometry":
@@ -143,13 +178,28 @@ export function FeatureForm({
     const errors: Record<string, string> = {};
     for (const attribute of editable) {
       const field = draft[attribute.name];
-      if (!field || sameField(field, initial[attribute.name])) continue;
+      if (!field) continue;
+      const same = sameField(field, initial[attribute.name]);
+      if (same && !isNew) continue;
       const value = fieldValue(fieldLabel(layer, attribute.name), fieldInput(attribute), field);
-      if (value.ok) properties[attribute.name] = value.value;
-      else errors[attribute.name] = value.error;
+      if (!value.ok) {
+        errors[attribute.name] = value.error;
+        continue;
+      }
+      const problem = valueProblems(attribute, rules.get(attribute.name), value.value);
+      if (problem) errors[attribute.name] = problem;
+      if (!same) properties[attribute.name] = value.value;
+      else if (!field.empty) {
+        // An untouched default, whole: the field may show less of it (a moment's
+        // fraction), and the rule may have changed since the form opened.
+        properties[attribute.name] = defaults.get(attribute.name) ?? value.value;
+      }
     }
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0) {
+      setRefusals((count) => count + 1);
+      return;
+    }
 
     const changed = Object.keys(properties).length > 0;
     if (!isNew && !changed && !geometryChanged) {
@@ -202,7 +252,7 @@ export function FeatureForm({
   }
 
   return (
-    <form aria-label={title} onSubmit={save} noValidate className="space-y-4">
+    <form ref={formRef} aria-label={title} onSubmit={save} noValidate className="space-y-4">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold text-neutral-900">{title}</h3>
         {geometryChanged && <span className="text-xs text-neutral-500">Geometry changed</span>}
@@ -223,6 +273,8 @@ export function FeatureForm({
               layer={layer}
               attribute={attribute}
               input={fieldInput(attribute)}
+              rules={rules.get(attribute.name)}
+              was={initial[attribute.name]?.empty === false ? initial[attribute.name]?.text : ""}
               field={draft[attribute.name] ?? { text: "", empty: true }}
               error={fieldErrors[attribute.name]}
               onChange={(field) => setField(attribute.name, field)}
@@ -233,6 +285,11 @@ export function FeatureForm({
           <p className="text-sm text-neutral-500">No attributes to edit.</p>
         )}
       </div>
+      {editable.some((attribute) => rules.get(attribute.name)?.required) && (
+        <p aria-hidden className="text-xs text-neutral-500">
+          <span className="text-red-600">*</span> Required
+        </p>
+      )}
 
       {error?.kind === "message" && (
         <Alert {...(error.title ? { title: error.title } : {})}>{error.message}</Alert>
@@ -332,6 +389,8 @@ function AttributeField({
   layer,
   attribute,
   input,
+  rules,
+  was = "",
   field,
   error,
   onChange,
@@ -339,6 +398,9 @@ function AttributeField({
   layer: Layer;
   attribute: LayerAttribute;
   input: FieldInput;
+  rules: FieldRules | undefined;
+  /** The value when the form opened: it stays in a list it isn't part of. */
+  was?: string | undefined;
   field: FieldDraft;
   error: string | undefined;
   onChange: (field: FieldDraft) => void;
@@ -347,23 +409,41 @@ function AttributeField({
   const errorId = `${id}-error`;
   const helpId = `${id}-help`;
   const help = layer.fields?.find((item) => item.name === attribute.name)?.description;
-  const describedBy = cx(help && helpId, error && errorId) || undefined;
+  const hintId = `${id}-hint`;
+  const hint = rules && ruleHint(attribute, rules);
+  const listed = rules?.choices !== undefined;
+  const required = rules?.required;
+  const describedBy = cx(help && helpId, hint && hintId, error && errorId) || undefined;
   const shown = field.empty ? "" : field.text;
   const common = {
     id,
     "aria-invalid": error ? true : undefined,
     "aria-describedby": describedBy,
+    "aria-required": required,
   };
   // Typing a value ends the empty state; "Empty" sets it again.
   const type = (text: string) => onChange({ text, empty: false });
 
   let control: React.ReactNode;
-  if (input === "boolean") {
+  if (rules && listed) {
     control = (
       <Select
         id={id}
         invalid={Boolean(error)}
         aria-describedby={describedBy}
+        aria-required={required}
+        value={shown}
+        onValueChange={(next) => onChange({ text: next, empty: next === "" })}
+        options={choiceOptions(rules, was)}
+      />
+    );
+  } else if (input === "boolean") {
+    control = (
+      <Select
+        id={id}
+        invalid={Boolean(error)}
+        aria-describedby={describedBy}
+        aria-required={required}
         value={field.empty ? "" : field.text}
         onValueChange={(next) => onChange({ text: next, empty: next === "" })}
         options={[
@@ -414,8 +494,13 @@ function AttributeField({
         <label htmlFor={id} className="text-sm font-medium text-neutral-800">
           <FieldName name={attribute.name} label={fieldLabel(layer, attribute.name)} />{" "}
           <span className="font-normal text-neutral-500">{attribute.type}</span>
+          {required && (
+            <span aria-hidden className="text-red-600">
+              *
+            </span>
+          )}
         </label>
-        {input !== "boolean" && (
+        {input !== "boolean" && !listed && (
           <Checkbox
             label="Empty"
             aria-label={`${fieldLabel(layer, attribute.name)} is empty`}
@@ -429,6 +514,11 @@ function AttributeField({
       {help && (
         <p id={helpId} className="text-xs text-neutral-500">
           {help}
+        </p>
+      )}
+      {hint && (
+        <p id={hintId} className="text-xs text-neutral-500">
+          {hint}
         </p>
       )}
       {error && (

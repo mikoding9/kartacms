@@ -257,7 +257,7 @@ describe("changing fields", () => {
     await waitFor(() => expect(save()).toBeEnabled());
     await userEvent.click(save());
     await waitFor(() => expect(sent("PATCH")).toHaveLength(2));
-    expect(sent("PATCH")[1]).toEqual([
+    expect(sent("PATCH")[1]).toMatchObject([
       PATH,
       {
         fields: [
@@ -283,7 +283,9 @@ describe("changing fields", () => {
     await waitFor(() => expect(save()).toBeEnabled());
     await userEvent.click(save());
     await waitFor(() =>
-      expect(sent("PATCH")).toEqual([[PATH, { fields: [{ name: "size", label: "Area in ha" }] }]]),
+      expect(sent("PATCH")).toMatchObject([
+        [PATH, { fields: [{ name: "size", label: "Area in ha" }] }],
+      ]),
     );
   });
 
@@ -457,7 +459,10 @@ describe("changing fields", () => {
     expect(section().getByRole("textbox", { name: "Label of name" })).toHaveValue("Name");
     await userEvent.click(save());
     await waitFor(() =>
-      expect(page.sent("PATCH")[1]).toEqual([PATH, { fields: [{ name: "name", label: "Name" }] }]),
+      expect(page.sent("PATCH")[1]).toEqual([
+        PATH,
+        { fields: [{ name: "name", label: "Name" }], previousFields: [] },
+      ]),
     );
     expect(section().queryByText("The layer's fields changed meanwhile")).toBeNull();
   });

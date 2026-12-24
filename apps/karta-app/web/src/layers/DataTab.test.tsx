@@ -1097,3 +1097,57 @@ describe("a field renamed meanwhile (D-178)", () => {
     );
   });
 });
+
+describe("the rows that break a rule (D-180)", () => {
+  const ruled = {
+    ...layer,
+    canEdit: true,
+    fields: [
+      {
+        name: "name",
+        rules: { required: true as const, choices: [{ value: "Place 1", label: "First" }] },
+      },
+    ],
+  };
+  const COUNT = { [`GET ${ITEMS}/count`]: { body: { count: 1, elapsedMs: 3 } } };
+
+  it("are shown on request, with their count", async () => {
+    const { itemCalls, calls } = renderTab(
+      (request) => ({
+        body: page({
+          rows: params(request).get("broken") ? [row(2)] : [row(1), row(2)],
+          next: null,
+        }),
+      }),
+      { layer: ruled, routes: COUNT },
+    );
+    // A choice shows its label.
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("switch", { name: "Breaks a rule" }));
+    expect(await screen.findByText("1 row")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("First")).toBeNull());
+    expect(params(itemCalls().at(-1) as StubRequest).get("broken")).toBe("true");
+    const count = calls.find((call) => call.path === `${ITEMS}/count`) as StubRequest;
+    expect(params(count).get("broken")).toBe("true");
+  });
+
+  it("says beside the switch when counting them takes too long", async () => {
+    renderTab(() => ({ body: page() }), {
+      layer: ruled,
+      routes: {
+        [`GET ${ITEMS}/count`]: {
+          status: 503,
+          body: { error: "query_timed_out", message: "Counting took too long." },
+        },
+      },
+    });
+    await userEvent.click(await screen.findByRole("switch", { name: "Breaks a rule" }));
+    expect(await screen.findByText("Counting took too long.")).toHaveAttribute("role", "status");
+  });
+
+  it("aren't offered without rules, or to someone who can't edit", async () => {
+    renderTab(() => ({ body: page() }), { layer: { ...ruled, canEdit: false } });
+    await screen.findByText("First");
+    expect(screen.queryByRole("switch", { name: "Breaks a rule" })).toBeNull();
+  });
+});
