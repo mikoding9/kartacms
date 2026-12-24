@@ -172,6 +172,16 @@ describe("choosing a zip", () => {
     expect(screen.queryByRole("button", { name: "Send and check" })).not.toBeInTheDocument();
   });
 
+  it("refuses a zip that does not fit in the person's storage (D-196)", async () => {
+    setup(null, { routes: { "GET /api/me/storage": { body: { used: 95, limit: 100 } } } });
+    expect(await screen.findByText("You use 95 B of 100 B.")).toBeInTheDocument();
+    await choose(zip(6));
+    expect(await screen.findByText(/you have 5 B of storage left/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send and check" })).toBeNull();
+    await choose(zip(5));
+    expect(await button("Send and check")).toBeInTheDocument();
+  });
+
   it("leads to the import that isn't over yet", async () => {
     setup(makeImport(), { path: PAGE });
     expect(await screen.findByRole("link", { name: "Open it" })).toHaveAttribute(

@@ -58,6 +58,12 @@ export function contentDisposition(filename: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }
 
+/** For a signature. Browsers and curl set the header by themselves, from the body. */
+function contentLength(size: number): string {
+  if (!Number.isSafeInteger(size) || size < 0) throw new RangeError(`Invalid size ${size}`);
+  return String(size);
+}
+
 /** Path-style endpoint for s3mini: the bucket is the first path segment. */
 function bucketUrl(base: string, bucket: string): string {
   return `${base.replace(/\/+$/, "")}/${encodeURIComponent(bucket)}`;
@@ -217,13 +223,16 @@ export function createStorage(
       return signer.getPresignedUrl("GET", fullKey(key), expiresIn, query);
     },
 
-    async presignPut(key, { expiresIn, contentType }) {
+    async presignPut(key, { expiresIn, contentType, size }) {
       return signer.getPresignedUrl(
         "PUT",
         fullKey(key),
         expiresIn,
         {},
-        contentType ? { "content-type": contentType } : {},
+        {
+          "content-length": contentLength(size),
+          ...(contentType ? { "content-type": contentType } : {}),
+        },
       );
     },
 
@@ -234,15 +243,18 @@ export function createStorage(
       );
     },
 
-    async presignUploadPart(key, uploadId, partNumber, { expiresIn }) {
+    async presignUploadPart(key, uploadId, partNumber, { expiresIn, size }) {
       if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) {
         throw new RangeError(`partNumber must be an integer from 1 to ${MAX_PARTS}`);
       }
       if (uploadId === "") throw new TypeError("uploadId is empty");
-      return signer.getPresignedUrl("PUT", fullKey(key), expiresIn, {
-        partNumber: String(partNumber),
-        uploadId,
-      });
+      return signer.getPresignedUrl(
+        "PUT",
+        fullKey(key),
+        expiresIn,
+        { partNumber: String(partNumber), uploadId },
+        { "content-length": contentLength(size) },
+      );
     },
 
     async uploadPart(key, uploadId, partNumber, body) {

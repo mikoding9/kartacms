@@ -604,6 +604,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
           contentType: "application/octet-stream",
           teamId,
           scheduleLayerId: layer.id,
+          countsFor: schedule.setBy,
           body: answer.body,
           knownSha256: known?.contentSha256 ?? null,
         });

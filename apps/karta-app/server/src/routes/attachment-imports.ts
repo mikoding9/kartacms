@@ -13,7 +13,7 @@ import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import { DataToken } from "./attachments.js";
 import { anyOf, Offset, parseListQuery, Total } from "./list-query.js";
-import { SentParts, StartedUploadSchema } from "./uploads.js";
+import { SentParts, STILL_OVER, StartedUploadSchema, storageLimitDoc } from "./uploads.js";
 
 const Field = z.string().min(1).max(63).meta({
   description: "A text or whole-number field of the layer.",
@@ -392,6 +392,7 @@ export const attachmentImportDocs: RouteDoc[] = [
         code: "import_active",
         when: "Another import of the layer isn't over. `importId` says which.",
       },
+      storageLimitDoc("`size` is more than you may still store."),
       { status: 413, code: "file_too_large", when: "`size` is over `KARTA_UPLOAD_MAX_BYTES`." },
       { status: 415, code: "unsupported_format", when: "The name doesn't end in .zip." },
     ],
@@ -433,6 +434,7 @@ export const attachmentImportDocs: RouteDoc[] = [
         when: "Parts are missing or unknown, storage refused them, or the stored size differs from the declared one. A failed multipart upload ends the import.",
       },
       { status: 409, code: "upload_not_pending", when: "The upload was given up." },
+      storageLimitDoc(STILL_OVER),
     ],
   },
   {
@@ -521,6 +523,9 @@ export const attachmentImportDocs: RouteDoc[] = [
       notReady,
       changed,
       { status: 409, code: "nothing_matched", when: "No file would be added." },
+      storageLimitDoc(
+        "The files to add are more than the person who sent the zip may still store. The zip itself doesn't count here.",
+      ),
       slow,
     ],
   },

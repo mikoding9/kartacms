@@ -43,6 +43,9 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
       objects.set(key, { type: options?.contentType, size: (body as Uint8Array).byteLength });
       return { etag: "e" };
     },
+    async delete(key: string) {
+      objects.delete(key);
+    },
     async get(key: string) {
       const object = objects.get(key);
       if (!object) return null;
@@ -260,7 +263,8 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     expect(first).not.toBe(second);
     const id = second.split("/").pop() ?? "";
     expect(objects.get(`thumbnails/${id}`)).toEqual({ type: "image/png", size: PNG.byteLength });
-    expect(objects.size).toBe(2);
+    // The one before is deleted at once (D-196).
+    expect([...objects.keys()]).toEqual([`thumbnails/${id}`]);
     expect(await catalogue.thumbnailType(id)).toBe("image/png");
     // The superseded one is no longer pointed at.
     expect(await catalogue.thumbnailType(first.split("/").pop() ?? "")).toBeUndefined();
@@ -282,6 +286,31 @@ describe.skipIf(!adminUrl)("public catalogue (integration)", () => {
     expect(after.revision).toBe(map?.revision);
     expect(await catalogue.thumbnailType(mapThumb.split("/").pop() ?? "")).toBe("image/png");
     expect((await catalogue.search({ type: "map" })).items[0]?.thumbnailUrl).toBe(mapThumb);
+
+    // Several at once leave one, and so does one that is refused after it was stored.
+    const mapId = map?.id ?? "";
+    await Promise.all([1, 2, 3].map(() => thumbnails.forMap(mapId, "image/png", PNG, undefined)));
+    const now = (await maps.get(mapId)).thumbnailUrl?.split("/").pop();
+    const late = createThumbnailService(db, storage, {
+      ...maps,
+      setThumbnail: () => Promise.reject(new ApiError(403, "admin_required", "Not any more.")),
+    });
+    expect(await failure(late.forMap(mapId, "image/png", PNG, undefined))).toBe(
+      "403 admin_required",
+    );
+    expect(objects.size).toBe(3);
+    expect(objects.has(`thumbnails/${now}`)).toBe(true);
+    // The connection broke at the commit: the picture may be the map's, so it stays.
+    const unsure = createThumbnailService(db, storage, {
+      ...maps,
+      setThumbnail: async (...args) => {
+        await maps.setThumbnail(...args);
+        throw new Error("connection lost");
+      },
+    });
+    await expect(unsure.forMap(mapId, "image/png", PNG, undefined)).rejects.toThrow("lost");
+    const kept = (await maps.get(mapId)).thumbnailUrl?.split("/").pop();
+    expect(objects.has(`thumbnails/${kept}`)).toBe(true);
 
     // Another user's private map: refused before anything is stored.
     const plans = (await maps.list()).find((m) => m.slug === "private-plans");

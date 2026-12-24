@@ -190,7 +190,11 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
   it("pre-signed PUT on the public storage URL, with the signed content type", async () => {
     const k = key("signed-put.json");
     const body = JSON.stringify({ hello: "signed put" });
-    const url = await storage.presignPut(k, { expiresIn: 300, contentType: "application/json" });
+    const url = await storage.presignPut(k, {
+      expiresIn: 300,
+      contentType: "application/json",
+      size: body.length,
+    });
     const res = await fetch(url, {
       method: "PUT",
       body,
@@ -209,6 +213,41 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
       headers: { "Content-Type": "text/plain" },
     });
     expect(other.status).toBe(403);
+  });
+
+  it("refuses a body of another size than was signed, for a file and for a part (D-196)", async () => {
+    const k = key("signed-size.bin");
+    const send = async (url: string, bytes: number) =>
+      (await fetch(url, { method: "PUT", body: pattern(bytes, 9) })).status;
+    const url = await storage.presignPut(k, { expiresIn: 300, size: 1000 });
+    expect(await send(url, 1001)).toBe(403);
+    expect(await send(url, 999)).toBe(403);
+    expect(await storage.head(k)).toBeNull();
+    expect(await send(url, 1000)).toBe(200);
+    // The address still works, but can't make the file larger.
+    expect(await send(url, 5000)).toBe(403);
+    expect(await storage.head(k)).toMatchObject({ size: 1000 });
+
+    // Nor without saying the size.
+    const chunks = new ReadableStream({
+      start(controller) {
+        controller.enqueue(pattern(5000, 10));
+        controller.close();
+      },
+    });
+    const chunked = await fetch(url, {
+      method: "PUT",
+      body: chunks,
+      duplex: "half",
+    } as RequestInit);
+    expect(chunked.status).toBeGreaterThanOrEqual(400);
+    expect(await storage.head(k)).toMatchObject({ size: 1000 });
+
+    const uploadId = await storage.createMultipartUpload(k);
+    const part = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300, size: 2000 });
+    expect(await send(part, 2001)).toBe(403);
+    expect(await send(part, 2000)).toBe(200);
+    await storage.abortMultipartUpload(k, uploadId);
   });
 
   it("refuses a tampered or expired pre-signed URL", async () => {
@@ -252,7 +291,11 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
     const partSize = 5 * MiB;
     // Uploaded out of order, as parallel browser uploads finish in any order.
     for (const partNumber of [3, 1, 2]) {
-      const url = await storage.presignUploadPart(k, uploadId, partNumber, { expiresIn: 300 });
+      const size = partNumber === 3 ? MiB : partSize;
+      const url = await storage.presignUploadPart(k, uploadId, partNumber, {
+        expiresIn: 300,
+        size,
+      });
       expect(new URL(url).host).toBe(new URL(setting("KARTA_PUBLIC_STORAGE_URL")).host);
       const start = (partNumber - 1) * partSize;
       const res = await fetch(url, {
@@ -280,7 +323,9 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
   it("a part URL is bound to its upload, part number and key", async () => {
     const k = key("bound-part.bin");
     const uploadId = await storage.createMultipartUpload(k);
-    const url = new URL(await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300 }));
+    const url = new URL(
+      await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300, size: 1 }),
+    );
     const other = new URL(url);
     other.searchParams.set("partNumber", "2");
     expect((await fetch(other, { method: "PUT", body: "x" })).status).toBe(403);
@@ -293,7 +338,7 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
   it("an aborted browser upload leaves no object, and its part URLs stop working", async () => {
     const k = key("aborted-browser.bin");
     const uploadId = await storage.createMultipartUpload(k);
-    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300 });
+    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300, size: MiB });
     expect((await fetch(url, { method: "PUT", body: pattern(MiB, 5) })).status).toBe(200);
     await storage.abortMultipartUpload(k, uploadId);
     expect((await fetch(url, { method: "PUT", body: pattern(MiB, 6) })).status).toBe(404);
@@ -308,7 +353,7 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
   it("an abandoned multipart upload can no longer be completed, with its real part (D-155)", async () => {
     const k = key("abandoned.bin");
     const uploadId = await storage.createMultipartUpload(k);
-    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300 });
+    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300, size: MiB });
     const sent = await fetch(url, { method: "PUT", body: pattern(MiB, 7) });
     const etag = sent.headers.get("etag") ?? "";
     expect(etag).not.toBe("");
@@ -324,7 +369,7 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
   it("aborting a completed multipart upload is harmless; deleting then removes the object", async () => {
     const k = key("completed-then-aborted.bin");
     const uploadId = await storage.createMultipartUpload(k);
-    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300 });
+    const url = await storage.presignUploadPart(k, uploadId, 1, { expiresIn: 300, size: MiB });
     const sent = await fetch(url, { method: "PUT", body: pattern(MiB, 8) });
     await storage.completeMultipartUpload(k, uploadId, [
       { partNumber: 1, etag: sent.headers.get("etag") ?? "" },
@@ -339,6 +384,7 @@ describe.skipIf(!enabled)("storage smoke test (integration)", () => {
     const url = await storage.presignPut(key("cors.bin"), {
       expiresIn: 300,
       contentType: "application/octet-stream",
+      size: 10,
     });
     const res = await fetch(url, {
       method: "OPTIONS",

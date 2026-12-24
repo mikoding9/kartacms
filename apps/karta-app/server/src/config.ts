@@ -94,6 +94,8 @@ export interface Config {
   hatchet: HatchetSettings | undefined;
   /** Largest file a browser may upload, in bytes (D-060). */
   uploadMaxBytes: number;
+  /** The most each person may store, in bytes (D-196); undefined: no limit. */
+  userStorageMaxBytes: number | undefined;
   /** Photos and PDFs on features (D-186): the largest file, in bytes, and how many a feature may have. */
   attachments: { maxBytes: number; perFeature: number };
   /** Longest a schedule may take to fetch its file, in milliseconds (D-176). */
@@ -494,6 +496,16 @@ const EnvSchema = z
       .min(1)
       .max(5 * 1024 ** 4)
       .default(2 * 1024 ** 3),
+    // Unset by default: no limit (D-196). Compose passes an empty string for unset.
+    KARTA_USER_STORAGE_MAX_BYTES: z.preprocess(
+      (v) => (v === "" ? undefined : v),
+      z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(2 ** 50)
+        .optional(),
+    ),
     // 20 MB and 20 files by default (D-186). The worker reads a file whole.
     KARTA_ATTACHMENT_MAX_BYTES: z.coerce
       .number()
@@ -839,6 +851,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
           }
         : undefined,
     uploadMaxBytes: e.KARTA_UPLOAD_MAX_BYTES,
+    userStorageMaxBytes: e.KARTA_USER_STORAGE_MAX_BYTES,
     attachments: {
       maxBytes: e.KARTA_ATTACHMENT_MAX_BYTES,
       perFeature: e.KARTA_ATTACHMENTS_PER_FEATURE,

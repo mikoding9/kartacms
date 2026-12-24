@@ -84,6 +84,8 @@ services:
       KARTA_ADMIN_EMAIL:
       KARTA_ADMIN_PASSWORD:
       KARTA_UPLOAD_MAX_BYTES:
+      # The most each person may store (D-196). Empty counts as unset: no limit.
+      KARTA_USER_STORAGE_MAX_BYTES: ${KARTA_USER_STORAGE_MAX_BYTES:-}
       KARTA_ATTACHMENT_MAX_BYTES:
       KARTA_ATTACHMENTS_PER_FEATURE:
       KARTA_SCHEDULE_TIMEOUT_MS:

@@ -20,7 +20,7 @@ import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { createCatalogueService } from "./catalogue/service.js";
 import { createSettingsService } from "./catalogue/settings.js";
-import { createThumbnailService } from "./catalogue/thumbnails.js";
+import { createThumbnailService, thumbnailDropper } from "./catalogue/thumbnails.js";
 import { loadConfig, redactSmtpUrl } from "./config.js";
 import { validateExtraCrs } from "./data/crs.js";
 import { createDataService } from "./data/service.js";
@@ -149,7 +149,13 @@ async function main(): Promise<void> {
   const storage = createStorage(config.storage, config.publicStorageUrl, {
     requestTimeoutMs: 30_000,
   });
-  const uploads = createUploadService(db, storage, jobs, { maxBytes: config.uploadMaxBytes, log });
+  // How much each person may store (D-196).
+  const { userStorageMaxBytes } = config;
+  const uploads = createUploadService(db, storage, jobs, {
+    maxBytes: config.uploadMaxBytes,
+    userStorageMaxBytes,
+    log,
+  });
   // Bundled fonts (D-064): read once; a missing dir only means no bundled fonts.
   const glyphs = loadBundledGlyphs(config.glyphsDir, log);
   const pubBaseUrl = `${config.publicAppUrl}/pub`;
@@ -183,7 +189,7 @@ async function main(): Promise<void> {
   // The public catalogue (D-122 to D-124): one setting, read by /api, /pub and the viewer pages.
   const settings = createSettingsService(db);
   const catalogue = createCatalogueService(db);
-  const maps = createMapService(db);
+  const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
   // Email (D-120): off unless both mail settings are set. The URL is logged without its password.
   const mailer = createMailer(config.mail);
   if (role.api) {
@@ -204,6 +210,7 @@ async function main(): Promise<void> {
     dataSchema: config.dataSchema,
     jobs,
     endImports: createImportEnder(jobs, uploads, log),
+    dropThumbnail: thumbnailDropper(storage),
   });
   // Feature editing (D-125 to D-128): upload layers only, through the item API.
   const edits = createFeatureEditService(db, { dataSchema: config.dataSchema, jobs, log });
@@ -254,6 +261,7 @@ async function main(): Promise<void> {
         // better-auth's hasher, as for the first admin (D-082).
         hashPassword: async (password) => (await auth.$context).password.hash(password),
         mailer,
+        userStorageMaxBytes,
       }),
       email: mailer !== null,
       sso: config.sso ? { type: config.sso.type, name: config.sso.name } : undefined,
@@ -294,6 +302,7 @@ async function main(): Promise<void> {
         jobs,
         storage,
         ...config.attachments,
+        userStorageMaxBytes,
         signedUrlTtlSeconds: config.signedUrlTtlSeconds,
         log,
       }),
@@ -301,6 +310,7 @@ async function main(): Promise<void> {
         jobs,
         uploads,
         perFeature: config.attachments.perFeature,
+        userStorageMaxBytes,
         log,
       }),
       // On an api-only replica the catalog is not kept warm: it loads when asked, within its TTL.

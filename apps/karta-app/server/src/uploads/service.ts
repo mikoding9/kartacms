@@ -8,6 +8,7 @@ import {
   isNotNull,
   ne,
   notInArray,
+  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -34,6 +35,8 @@ import {
   uploadNotFound,
   uploadRights,
 } from "./access.js";
+import { cleanAddresses } from "./addresses.js";
+import { assertRoom, giveAddress, type Room, refusal, roomOf, type StorageLimit } from "./limit.js";
 
 export type UploadRow = typeof schema.uploads.$inferSelect;
 /** A reference to a layer (D-111): the rest is at `GET /api/layers/:id`. */
@@ -102,6 +105,8 @@ const MAX_PARTS = 10_000;
 export const UPLOAD_URL_LIFETIME = 3600;
 /** After this long, in milliseconds, no upload URL signed before works, clocks a little apart included. */
 export const UPLOAD_URLS_EXPIRED_MS = (UPLOAD_URL_LIFETIME + 5 * 60) * 1000;
+/** However often it is touched, an upload is over after this long (D-196). */
+const PENDING_AT_MOST_MS = 7 * 24 * 60 * 60_000;
 /** How long after an abort its late files are still looked for, and how often each process does. */
 const LATE_FILE_WINDOW_MS = 7 * 24 * 60 * 60_000;
 const LATE_FILE_DELETES = 3;
@@ -112,6 +117,8 @@ const LATE_FILE_DELETES = 3;
 const STORAGE_TRANSACTIONS = 2;
 /** Part URLs signed per call. */
 export const MAX_PARTS_PER_CALL = 100;
+
+const age = (ms: number) => sql`now() - make_interval(secs => ${ms / 1000}::float8)`;
 
 export interface UploadSettings {
   maxBytes: number;
@@ -426,6 +433,8 @@ export interface IncomingFile {
   teamId: string | null;
   /** The layer whose schedule fetches it. */
   scheduleLayerId: string;
+  /** Who set the schedule: it counts for their storage limit (D-196). */
+  countsFor: string | null;
   /** Throws when the file is cut short: only one read to its end is stored. */
   body: AsyncIterable<Uint8Array>;
   /** Of the file the layer has: the same one is not stored again. */
@@ -485,6 +494,7 @@ export interface UploadService {
   completeZip<T extends object>(
     id: string,
     parts: UploadedPart[] | undefined,
+    user: UploadUser,
     work: (tx: Tx) => Promise<T>,
   ): Promise<T>;
   /**
@@ -495,7 +505,8 @@ export interface UploadService {
   /**
    * Stores a file the server fetches (D-176) as a pending upload that nobody
    * started, a part at a time, never all of it in memory. Resolves to null, with
-   * nothing kept, when it is the known one.
+   * nothing kept, when it is the known one. Stops reading, with 409 storage_limit,
+   * as soon as the file is larger than what `countsFor` may still store.
    */
   receive(file: IncomingFile): Promise<{ id: string; sha256: string } | null>;
   /**
@@ -528,7 +539,8 @@ export interface UploadService {
    */
   checkUnused(id: string, exceptLayer: string, user: UploadUser): Promise<UploadJson>;
   /**
-   * Deletes the objects of aborted uploads again, once their signed URLs have
+   * Deletes what came to addresses whose upload or attachment is gone (D-196), and
+   * deletes the objects of aborted uploads again, once their signed URLs have
    * expired (D-155): a PUT under way during the abort stores its file after it.
    * Resolves to how many it deleted.
    */
@@ -586,11 +598,25 @@ function notPending(upload: UploadRow): ApiError {
   );
 }
 
+/** The body, until it is more than what the person may still store (D-196). */
+async function* whileItFits(
+  body: AsyncIterable<Uint8Array>,
+  room: Room | undefined,
+): AsyncGenerator<Uint8Array> {
+  let size = 0;
+  for await (const chunk of body) {
+    size += chunk.byteLength;
+    const refused = room && refusal({ ...room, used: room.used + size }, size, "schedule");
+    if (refused) throw refused;
+    yield chunk;
+  }
+}
+
 export function createUploadService(
   db: Db,
   storage: Storage,
   jobs: JobService,
-  options: { maxBytes: number; log?: (message: string) => void },
+  options: { maxBytes: number; log?: (message: string) => void } & StorageLimit,
 ): UploadService {
   const settings: UploadSettings = {
     maxBytes: options.maxBytes,
@@ -852,6 +878,24 @@ export function createUploadService(
   }
 
   /**
+   * Deletes a file of another size than announced, best effort. Its upload goes on: the
+   * right file can still be sent.
+   */
+  async function dropWrongFile(id: string): Promise<void> {
+    try {
+      await storageTransaction(async (tx) => {
+        // Again under the lock: the right one may have come, and be in use.
+        const upload = await lock(tx, id);
+        if (upload.status !== "pending") return;
+        const head = await storage.head(upload.storageKey);
+        if (head && head.size !== upload.size) await storage.delete(upload.storageKey);
+      });
+    } catch (e) {
+      log(`Could not delete the file of upload ${id}, which has another size: ${String(e)}`);
+    }
+  }
+
+  /**
    * Checks that a pending upload's file is in storage, joining its parts, and then
    * does `work` in a transaction, which marks the upload sent or resolves to
    * undefined when it no longer could.
@@ -904,17 +948,25 @@ export function createUploadService(
       const found = head ? `${head.size} bytes` : "no file";
       if (upload.multipartUploadId) {
         // The multipart upload is gone now; it cannot be resumed, so the upload fails.
-        await storage.delete(upload.storageKey).catch(() => {});
+        const gone = await storage.delete(upload.storageKey).then(
+          () => true,
+          (e: unknown) => {
+            log(`Could not delete the file of upload ${upload.id}: ${String(e)}`);
+            return false;
+          },
+        );
         await db
           .update(schema.uploads)
           .set({
             status: "failed",
             multipartUploadId: null,
+            // It counts as long as its file is there (D-196).
+            ...(gone ? { countsFor: null } : {}),
             error: `The stored file has ${found}; ${upload.size} bytes were declared.`,
           })
           .where(and(eq(schema.uploads.id, upload.id), eq(schema.uploads.status, "pending")));
         if (upload.forAttachments) await failWaitingImport(db, upload.id);
-      }
+      } else if (head) await dropWrongFile(upload.id);
       throw new ApiError(
         409,
         "upload_incomplete",
@@ -948,6 +1000,18 @@ export function createUploadService(
     }
     return recorded;
   }
+
+  /**
+   * The limit again, at the end of the transaction that completes an upload: it may have
+   * been lowered since the start. The upload is counted already.
+   */
+  const assertStillRoom = (tx: Tx, upload: UploadRow, user: UploadUser): Promise<void> =>
+    assertRoom(tx, options, {
+      userId: upload.countsFor,
+      adding: upload.size,
+      reader: upload.countsFor === user.id ? "self" : "other",
+      agreed: true,
+    });
 
   /** Records a planned upload and signs where to send it; see `createZip` for the steps. */
   async function begin<T = undefined>(
@@ -984,10 +1048,21 @@ export function createUploadService(
             multipartUploadId,
             partSize: plan.partSize ?? null,
             uploadedBy: user.id,
+            countsFor: user.id,
             ...owned,
           })
           .returning();
-        return { row, recorded: (await steps.record?.(tx, id)) as T };
+        if (plan.method === "single") {
+          await giveAddress(tx, {
+            key: storageKey,
+            userId: user.id,
+            size: plan.size,
+            seconds: UPLOAD_URL_LIFETIME,
+          });
+        }
+        const recorded = (await steps.record?.(tx, id)) as T;
+        await assertRoom(tx, options, { userId: user.id, adding: plan.size, reader: "self" });
+        return { row, recorded };
       });
     } catch (e) {
       if (multipartUploadId) {
@@ -1005,6 +1080,7 @@ export function createUploadService(
     const url = await storage.presignPut(storageKey, {
       expiresIn: signedSeconds(user, UPLOAD_URL_LIFETIME),
       contentType: plan.contentType,
+      size: plan.size,
     });
     const headers = { "Content-Type": plan.contentType };
     return { recorded, upload: { upload, method: "single", url, headers } };
@@ -1013,6 +1089,10 @@ export function createUploadService(
   function partCountOf(upload: UploadRow): number {
     return upload.partSize ? Math.ceil(upload.size / upload.partSize) : 0;
   }
+
+  /** Every part has the same size but the last, which has the rest. */
+  const partSizeOf = ({ size, partSize }: UploadRow, partNumber: number): number =>
+    partSize ? Math.min(partSize, size - (partNumber - 1) * partSize) : size;
 
   return {
     settings: () => ({
@@ -1061,6 +1141,7 @@ export function createUploadService(
           partNumber,
           url: await storage.presignUploadPart(upload.storageKey, multipartId, partNumber, {
             expiresIn: signedSeconds(user, UPLOAD_URL_LIFETIME),
+            size: partSizeOf(upload, partNumber),
           }),
         })),
       );
@@ -1138,19 +1219,22 @@ export function createUploadService(
           sourceSrid,
           createdBy: user.id,
         });
+        await assertStillRoom(tx, done, user);
         return { done, job };
       });
       const job = await jobs.enqueue(recorded.job);
       return { upload: await toJson(db, await load(id)), job: jobToJson(job, user) };
     },
 
-    async completeZip(id, parts, work) {
+    async completeZip(id, parts, user, work) {
       const upload = await load(id);
       if (upload.status !== "pending") throw notPending(upload);
       return arrive(upload, parts, async (tx) => {
         const done = await work(tx);
         // Thrown, so that nothing of the work stays.
-        if (!(await markUploaded(tx, upload.id))) throw notPending(await load(upload.id));
+        const sent = await markUploaded(tx, upload.id);
+        if (!sent) throw notPending(await load(upload.id));
+        await assertStillRoom(tx, sent, user);
         return done;
       });
     },
@@ -1181,11 +1265,12 @@ export function createUploadService(
     async receive(file) {
       const id = randomUUID();
       const storageKey = `uploads/${id}/${cleanFilename(file.filename)}`;
-      const { contentType } = file;
+      const { contentType, countsFor } = file;
+      const room = await roomOf(db, options, countsFor);
       const hash = createHash("sha256");
       const partSize = partSizeFor(settings.maxBytes, settings.partSize);
-      const insert = (values: { size: number; multipartUploadId?: string }) =>
-        db.insert(schema.uploads).values({
+      const insert = (tx: DbOrTx, values: { size: number; multipartUploadId?: string }) =>
+        tx.insert(schema.uploads).values({
           id,
           storageKey,
           filename: file.filename,
@@ -1193,6 +1278,7 @@ export function createUploadService(
           status: "pending",
           partSize: values.multipartUploadId ? partSize : null,
           uploadedBy: null,
+          countsFor,
           teamId: file.teamId,
           scheduleLayerId: file.scheduleLayerId,
           ...values,
@@ -1206,14 +1292,14 @@ export function createUploadService(
           if (multipartId === undefined) {
             multipartId = await storage.createMultipartUpload(storageKey, { contentType });
             // Before the parts: if this process dies, the abandoned-upload pass finds them (D-155).
-            await insert({ size: 0, multipartUploadId: multipartId });
+            await insert(db, { size: 0, multipartUploadId: multipartId });
             recorded = true;
           }
           parts.push(await storage.uploadPart(storageKey, multipartId, parts.length + 1, part));
         };
         // One part is held back: a file that fits in one is sent whole.
         let held: Uint8Array | undefined;
-        for await (const part of chunked(file.body, partSize)) {
+        for await (const part of chunked(whileItFits(file.body, room), partSize)) {
           if (held) await send(held);
           hash.update(part);
           size += part.byteLength;
@@ -1228,9 +1314,19 @@ export function createUploadService(
           }
           return null;
         }
+        // The size before the file is whole, so that nobody else takes the room meanwhile.
+        const known = multipartId !== undefined;
+        await transact(db, async (tx) => {
+          if (known) {
+            await tx
+              .update(schema.uploads)
+              .set({ size })
+              .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")));
+          } else await insert(tx, { size });
+          await assertRoom(tx, options, { userId: countsFor, adding: size, reader: "schedule" });
+        });
+        recorded = true;
         if (multipartId === undefined) {
-          await insert({ size });
-          recorded = true;
           await storage.put(storageKey, held, { contentType });
         } else {
           await send(held);
@@ -1242,7 +1338,7 @@ export function createUploadService(
         }
         await db
           .update(schema.uploads)
-          .set({ size, multipartUploadId: null, partSize: null })
+          .set({ multipartUploadId: null, partSize: null })
           .where(and(eq(schema.uploads.id, id), eq(schema.uploads.status, "pending")));
         return { id, sha256 };
       } catch (e) {
@@ -1273,7 +1369,10 @@ export function createUploadService(
     async abortAbandoned({ olderThanMs, signal }) {
       const abandoned = and(
         eq(schema.uploads.status, "pending"),
-        sql`${schema.uploads.updatedAt} < now() - make_interval(secs => ${olderThanMs / 1000}::float8)`,
+        or(
+          sql`${schema.uploads.updatedAt} < ${age(olderThanMs)}`,
+          sql`${schema.uploads.createdAt} < ${age(PENDING_AT_MOST_MS)}`,
+        ),
       );
       const found = await db
         .select({ id: schema.uploads.id })
@@ -1307,7 +1406,6 @@ export function createUploadService(
     },
 
     async deleteLateFiles({ signal } = {}) {
-      const age = (ms: number) => sql`now() - make_interval(secs => ${ms / 1000}::float8)`;
       const found = await db
         .select({ id: schema.uploads.id, storageKey: schema.uploads.storageKey })
         .from(schema.uploads)
@@ -1321,7 +1419,7 @@ export function createUploadService(
         .orderBy(schema.uploads.updatedAt);
       const inWindow = new Set(found.map((u) => u.id));
       for (const id of lateDeletes.keys()) if (!inWindow.has(id)) lateDeletes.delete(id);
-      let count = 0;
+      let count = await cleanAddresses(db, storage, { signal, log });
       for (const { id, storageKey } of found) {
         if (signal?.aborted) break;
         const done = lateDeletes.get(id) ?? 0;

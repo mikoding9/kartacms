@@ -1912,3 +1912,20 @@ Reason: GitHub is where many people who try Karta already have an account, and i
 - **Both or neither:** without its team the account is not made either, so nobody ends up without a place to upload. An admin who deletes the team later has to add the person to another one: no new one is made.
 
 Reason: a publisher uploads into a team, and someone who signs up has none. One shared team would let strangers change each other's data. It serves courses, trials and hosted Karta, not only the demo.
+
+<a id="d-196"></a>
+**D-196. An operator can limit how much each person stores.**
+- **`KARTA_USER_STORAGE_MAX_BYTES`,** unset by default: no limit. One number for everyone; admins have none.
+- **What counts:** the original files a person uploaded that still exist, and the attachments they added, deleted ones too until their file is gone. So bringing back a deleted photo needs no room.
+- **What doesn't:** tables, tiles, exports and the smaller versions of photos, which Karta makes. Nor the thumbnails of layers and maps, which people's browsers send: each has one of at most 512 KB, and it is now deleted at once when a new one is set or its layer or map is deleted (D-123 left it to the clean-up). So it is a guard, not an exact limit on disk use, and the docs say how much more to expect.
+- **Files that a schedule fetches** count for the person who set the schedule. Over the limit, the download stops and the run fails with that reason.
+- **Photos from a zip** count for who sent the zip. The zip counts until it is deleted, when the import ends. While it runs, its photos count beside what is left of the zip's size, or beside the photos still to come when those are more. So it never takes more than was checked at its start.
+- **Whose limit a file counts for is stored apart from who uploaded it** (`uploads.counts_for`), since the uploader has rights that a schedule's file must not give. When a person is deleted, their files count for nobody.
+- **Checked when an upload starts,** by its announced size, uploads under way included, and again when it completes. A lock on the person keeps two uploads at once from passing together. Refused with `409 storage_limit`, with the limit. What is used is said only to the person themselves.
+- **An address to send a file to takes exactly the announced size,** for each part too: the size is signed. Otherwise a small file could be announced and a large one sent, also after the upload was completed.
+- **An address goes on working after its file was aborted or deleted,** so a file can be sent again. Each address given out is written down (`send_addresses`), and the clean-up deletes what came to it once it has ended. Until then such files hold no room in what people are shown, since honest people delete and upload again. But together with what is used they may take 3 times the limit at most. Past that, new files are refused until about an hour and a half later. An address of a photo or a zip counts there from the start, since its record soon lets go of it. A file that was let in can always be completed, whatever is late. Nobody, admins included and also without a limit, gets a new address while 20,000 of theirs wait for the clean-up: very many would make the check slow. Without this, someone could fill the disk by deleting and sending again in a loop.
+- **Nothing holds room for ever:** a file of another size than announced is deleted, an upload that isn't completed ends after 7 days however often it is touched, and a refused photo counts until the clean-up removes it, a day later.
+- **Lowering it deletes nothing:** whoever is over it can't add more until they delete something. An upload under way then waits, and can be completed once there is room.
+- **Shown** to each person where they add files, and to admins in People.
+
+Reason: one person can fill the disk for everyone. That matters wherever people sign up by themselves, and in shared installations too.

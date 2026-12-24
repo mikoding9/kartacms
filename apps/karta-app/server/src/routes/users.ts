@@ -55,7 +55,9 @@ export function userRoutes(users: UserService): Hono<AuthEnv> {
   routes.use("/users", adminOnly);
   routes.use("/users/*", adminOnly);
 
-  routes.get("/users", async (c) => c.json({ users: await users.list() }));
+  routes.get("/users", async (c) =>
+    c.json({ users: await users.list(), limit: users.storageLimit() }),
+  );
 
   routes.post("/users", async (c) => {
     const body = await parse(CreateBody, c);
@@ -101,6 +103,8 @@ export function meRoutes(users: UserService): Hono<AuthEnv> {
   routes.onError(apiErrorResponse);
 
   routes.get("/me", (c) => c.json({ user: meJson(c.var.user) }));
+
+  routes.get("/me/storage", async (c) => c.json(await users.storage(c.var.user)));
 
   routes.patch("/me", async (c) => {
     const body = await parse(MeBody, c);
@@ -222,6 +226,10 @@ export const UserSchema = named(
     invitePending: z.boolean().meta({
       description: "There is an invite link that is unused and not expired.",
     }),
+    storageUsed: z.number().int().meta({
+      description:
+        "Bytes that count for the user's storage limit (D-196): the files they uploaded and the photos and PDFs they added. Also counted for an admin, who has no limit.",
+    }),
     createdAt: Timestamp,
   }),
 );
@@ -342,6 +350,28 @@ export const userDocs: RouteDoc[] = [
   },
   {
     method: "get",
+    path: "/me/storage",
+    operationId: "getMyStorage",
+    tag: "Account",
+    summary: "How much you store",
+    description:
+      "The files you uploaded and the photos and PDFs you added, in bytes, and the most you may store (D-196). Uploads under way count, and so do deleted photos and PDFs until they are removed for good. A file that a schedule fetched counts for the person who set the schedule. Tables and tiles made from the files don't count.",
+    auth: "user",
+    responses: {
+      200: {
+        description: "What is used, and the limit.",
+        schema: z.strictObject({
+          used: z.number().int().meta({ description: "Bytes." }),
+          limit: z.number().int().nullable().meta({
+            description:
+              "Bytes. `null`: there is no limit, as for every admin. Set with `KARTA_USER_STORAGE_MAX_BYTES`.",
+          }),
+        }),
+      },
+    },
+  },
+  {
+    method: "get",
     path: "/invitations/:token",
     operationId: "getInvitation",
     tag: "Account",
@@ -409,7 +439,13 @@ export const userDocs: RouteDoc[] = [
     responses: {
       200: {
         description: "Every user, by name.",
-        schema: z.strictObject({ users: z.array(UserSchema) }),
+        schema: z.strictObject({
+          users: z.array(UserSchema),
+          limit: z.number().int().nullable().meta({
+            description:
+              "The most each user may store, in bytes (D-196); `null` for no limit. Admins never have one.",
+          }),
+        }),
       },
     },
   },

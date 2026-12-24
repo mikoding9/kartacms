@@ -105,6 +105,13 @@ describe("loadConfig", () => {
     });
     expect(config.uploadMaxBytes).toBe(2 * 1024 ** 3);
     expect(loadConfig({ ...base, KARTA_UPLOAD_MAX_BYTES: "1048576" }).uploadMaxBytes).toBe(1048576);
+    expect(config.userStorageMaxBytes).toBeUndefined();
+    const limit = (value: string) =>
+      loadConfig({ ...base, KARTA_USER_STORAGE_MAX_BYTES: value }).userStorageMaxBytes;
+    expect(limit("")).toBeUndefined();
+    expect(limit("200000000")).toBe(200_000_000);
+    expect(() => limit("0")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
+    expect(() => limit("200MB")).toThrow(/KARTA_USER_STORAGE_MAX_BYTES/);
     expect(config.attachments).toEqual({ maxBytes: 20 * 1024 ** 2, perFeature: 20 });
     expect(loadConfig({ ...base, KARTA_ATTACHMENTS_PER_FEATURE: "3" }).attachments.perFeature).toBe(
       3,

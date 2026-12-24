@@ -28,6 +28,7 @@ import { ApiError } from "../errors.js";
 import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { replaceTeams, UUID } from "../teams/members.js";
+import { type StorageLimit, used, usedByAll } from "../uploads/limit.js";
 import { lockUser } from "./lock.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -49,7 +50,15 @@ export interface UserJson {
   hasPassword: boolean;
   /** There is an unused, unexpired invite link. */
   invitePending: boolean;
+  /** Bytes that count for their storage limit (D-196), also when they have none. */
+  storageUsed: number;
   createdAt: Date;
+}
+
+export interface StorageJson {
+  used: number;
+  /** Null: none. */
+  limit: number | null;
 }
 
 export interface LinkJson {
@@ -93,6 +102,10 @@ export interface AccessChanges {
 
 export interface UserService {
   list(): Promise<UserJson[]>;
+  /** The most each person may store, in bytes (D-196); null: no limit. Admins never have one. */
+  storageLimit(): number | null;
+  /** What the person uses, and the limit that holds for them. */
+  storage(user: { id: string; isAdmin: boolean }): Promise<StorageJson>;
   /** Active, with no password; answers the invite link to hand over, and its email's delivery. */
   create(
     input: NewUser,
@@ -121,7 +134,7 @@ export interface UserService {
   acceptInvitation(token: string, password: string): Promise<void>;
 }
 
-export interface UserServiceOptions {
+export interface UserServiceOptions extends StorageLimit {
   publicAppUrl: string;
   /** better-auth's hasher, as bootstrap uses it. */
   hashPassword: (password: string) => Promise<string>;
@@ -184,7 +197,9 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       .from(u)
       .where(id === undefined ? undefined : eq(u.id, id))
       .orderBy(asc(u.name), asc(u.id));
-    return rows;
+    const bytes =
+      id === undefined ? await usedByAll(tx) : new Map([[id, rows[0] ? await used(tx, id) : 0]]);
+    return rows.map((row) => ({ ...row, storageUsed: bytes.get(row.id) ?? 0 }));
   }
 
   async function one(tx: Db | Tx, id: string): Promise<UserJson> {
@@ -271,8 +286,15 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
     }
   }
 
+  const storageLimit = () => options.userStorageMaxBytes ?? null;
+
   return {
     list: () => select(db),
+    storageLimit,
+    storage: async (user) => ({
+      used: await used(db, user.id),
+      limit: user.isAdmin ? null : storageLimit(),
+    }),
 
     async create(input, actorId) {
       const email = input.email.trim().toLowerCase();

@@ -86,7 +86,7 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       {
         kind: "put",
         key,
-        options: { expiresIn: 3600, contentType: "application/octet-stream" },
+        options: { expiresIn: 3600, contentType: "application/octet-stream", size: 1234 },
       },
     ]);
 
@@ -99,6 +99,8 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       "409 upload_incomplete",
     );
     expect((await row(upload.id)).status).toBe("pending");
+    // The wrong one doesn't stay (D-196).
+    expect(storage.objects.has(key)).toBe(false);
 
     storage.objects.set(key, 1234);
     const done = await uploads.complete(upload.id, undefined, admin);
@@ -144,6 +146,13 @@ describe.skipIf(!adminUrl)("uploads and upload-layer delete (integration)", () =
       storage.presigned.every((p) => (p.options as { expiresIn: number }).expiresIn === 3600),
     ).toBe(true);
     expect(await apiError(uploads.signParts(id, [8], admin))).toBe("400 invalid_part_number");
+    // Each address takes a part of its size only; the last part has the rest (D-196).
+    await uploads.signParts(id, [7], admin);
+    expect(storage.presigned.map((p) => (p.options as { size: number }).size)).toEqual([
+      16 * MiB,
+      16 * MiB,
+      4 * MiB,
+    ]);
 
     const all = Array.from({ length: 7 }, (_, i) => ({ partNumber: i + 1, etag: `"e${i}"` }));
     expect(await apiError(uploads.complete(id, undefined, admin))).toBe("409 upload_incomplete");

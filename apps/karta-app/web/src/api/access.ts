@@ -14,7 +14,7 @@ export const layerPermissionsKey = (layerId: string) =>
   `/api/layers/${encodeURIComponent(layerId)}/permissions`;
 
 export function useUsers() {
-  return useSWR<{ users: UserJson[] }, ApiError>(USERS_KEY);
+  return useSWR<{ users: UserJson[]; limit: number | null }, ApiError>(USERS_KEY);
 }
 
 export function useTeams(enabled = true) {

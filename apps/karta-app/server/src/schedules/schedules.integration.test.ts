@@ -274,6 +274,103 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
   const put = (user: CurrentUser, layerId: string, body: Record<string, unknown>) =>
     ask(user, "PUT", `/layers/${layerId}/schedule`, { every: "day", ...body });
 
+  describe("the storage limit of who set it (D-196)", () => {
+    const REFUSED = /^The file does not fit in the storage of the person who set this schedule\./;
+    const countsFor = async (layerId: string) =>
+      sql(
+        `select counts_for, status, size::integer from karta.uploads
+         where schedule_layer_id = $1 order by created_at`,
+        [layerId],
+      );
+    const usedBy = async (user: CurrentUser) =>
+      (await ask<{ used: number }>(user, "GET", "/me/storage")).json.used;
+
+    beforeEach(() => sql("delete from karta.uploads where counts_for is not null"));
+
+    it("counts the file for them, and fails a run that goes over, once", async () => {
+      api = testApi(db, { userStorageMaxBytes: 10 });
+      const [first, second] = [await newLayer(), await newLayer()];
+      await newSchedule(first, { set_by: manager.id });
+      run();
+      await work((await withJob(first)).job_id);
+      expect((await ended(first)).last_status).toBe("ok");
+      expect(await countsFor(first)).toEqual([{ counts_for: manager.id, status: "done", size: 7 }]);
+      expect(await usedBy(manager)).toBe(7);
+
+      const stored = api.storage.objects.size;
+      await newSchedule(second, { set_by: manager.id });
+      const failed = await ended(second);
+      expect(failed).toMatchObject({ last_status: "failed", failures: 1 });
+      expect(failed.last_error).toMatch(REFUSED);
+      expect(requests).toHaveLength(2);
+      expect(await countsFor(second)).toEqual([]);
+      expect(api.storage.objects.size).toBe(stored);
+    });
+
+    it("has none when an admin set it, or nobody is left who did", async () => {
+      api = testApi(db, { userStorageMaxBytes: 1 });
+      const [byAdmin, byNobody] = [await newLayer(), await newLayer()];
+      await newSchedule(byAdmin);
+      await newSchedule(byNobody, { set_by: null });
+      run();
+      await withJob(byAdmin);
+      await withJob(byNobody);
+      expect((await countsFor(byAdmin))[0].counts_for).toBe(admin.id);
+      expect((await countsFor(byNobody))[0].counts_for).toBeNull();
+    });
+
+    it("stops the download as soon as it is too much", async () => {
+      api = testApi(db, { userStorageMaxBytes: 1024 * 1024 });
+      let sent = 0;
+      let closed = false;
+      handler = (_, res) => {
+        res.writeHead(200, { "content-length": 60 * 1024 * 1024 });
+        const more = () => {
+          if (closed) return;
+          sent += 64 * 1024;
+          if (res.write(Buffer.alloc(64 * 1024))) setImmediate(more);
+          else res.once("drain", more);
+        };
+        res.on("close", () => {
+          closed = true;
+        });
+        more();
+      };
+      const id = await newLayer();
+      await newSchedule(id, { set_by: manager.id });
+      run();
+      expect((await ended(id)).last_error).toMatch(REFUSED);
+      await until("the connection is closed", async () => closed);
+      expect(sent).toBeLessThan(30 * 1024 * 1024);
+      expect(await countsFor(id)).toEqual([]);
+    });
+
+    it("looks again when the file is there: the room may have gone meanwhile", async () => {
+      api = testApi(db, { userStorageMaxBytes: PART_SIZE * 3 });
+      handler = (_, res) => {
+        res.writeHead(200, { "content-length": PART_SIZE * 2 + 10 });
+        res.write(Buffer.alloc(PART_SIZE * 2 + 5));
+        letGo = () => res.end(Buffer.alloc(5));
+      };
+      const id = await newLayer();
+      await newSchedule(id, { set_by: manager.id });
+      run();
+      await until("the first part is stored", async () => (await countsFor(id)).length > 0);
+      const other = await ask(manager, "POST", "/uploads", {
+        filename: "x.geojson",
+        size: PART_SIZE,
+        contentType: "",
+        teamId: planners.id,
+      });
+      expect(other.status).toBe(201);
+      letGo();
+      expect((await ended(id)).last_error).toMatch(REFUSED);
+      expect(await countsFor(id)).toMatchObject([{ status: "aborted" }]);
+      expect(api.storage.multipart.size).toBe(0);
+      expect(await usedBy(manager)).toBe(PART_SIZE);
+    });
+  });
+
   describe("a run", () => {
     it("stores the file and replaces the data as the system, keeping row rules", async () => {
       const id = await newLayer();

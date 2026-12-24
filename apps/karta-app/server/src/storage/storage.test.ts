@@ -111,7 +111,7 @@ describe("pre-signed URLs", () => {
     const { calls, fetch } = recordingFetch();
     const storage = createStorage(settings, PUBLIC, { fetch });
     await storage.presignGet("a", { expiresIn: 60 });
-    await storage.presignPut("a", { expiresIn: 60, contentType: "text/plain" });
+    await storage.presignPut("a", { expiresIn: 60, contentType: "text/plain", size: 1 });
     expect(calls).toEqual([]);
   });
 
@@ -131,18 +131,20 @@ describe("pre-signed URLs", () => {
     expect(url.toString()).not.toContain(SECRET);
   });
 
-  it("PUT: signs the content type with the host", async () => {
+  it("PUT: signs the size and the content type with the host", async () => {
     const storage = createStorage(settings, "http://localhost:9000/");
     const url = new URL(
       await storage.presignPut("uploads/u1/data.gpkg", {
         expiresIn: 900,
         contentType: "application/geopackage+sqlite3",
+        size: 1234,
       }),
     );
     expect(url.host).toBe("localhost:9000");
     expect(url.pathname).toBe("/karta/site-a/uploads/u1/data.gpkg");
     expect(url.searchParams.get("X-Amz-Expires")).toBe("900");
     expect(url.searchParams.get("X-Amz-SignedHeaders")?.split(";")).toEqual([
+      "content-length",
       "content-type",
       "host",
     ]);
@@ -164,11 +166,15 @@ describe("pre-signed URLs", () => {
     const { calls, fetch } = recordingFetch();
     const storage = createStorage(settings, PUBLIC, { fetch });
     const url = new URL(
-      await storage.presignUploadPart("uploads/u1/big.gpkg", "upload-123", 7, { expiresIn: 600 }),
+      await storage.presignUploadPart("uploads/u1/big.gpkg", "upload-123", 7, {
+        expiresIn: 600,
+        size: 5,
+      }),
     );
     expect(calls).toHaveLength(0);
     expect(url.origin).toBe("http://storage.localhost");
     expect(url.pathname).toBe("/karta/site-a/uploads/u1/big.gpkg");
+    expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;host");
     expect(url.searchParams.get("partNumber")).toBe("7");
     expect(url.searchParams.get("uploadId")).toBe("upload-123");
     expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
@@ -178,11 +184,14 @@ describe("pre-signed URLs", () => {
   it("refuse a bad part number or an empty upload id", async () => {
     const storage = createStorage(settings, PUBLIC);
     for (const n of [0, 10_001, 1.5]) {
-      await expect(storage.presignUploadPart("a", "u", n, { expiresIn: 60 })).rejects.toThrow(
-        RangeError,
-      );
+      await expect(
+        storage.presignUploadPart("a", "u", n, { expiresIn: 60, size: 1 }),
+      ).rejects.toThrow(RangeError);
     }
-    await expect(storage.presignUploadPart("a", "", 1, { expiresIn: 60 })).rejects.toThrow();
+    await expect(
+      storage.presignUploadPart("a", "", 1, { expiresIn: 60, size: 1 }),
+    ).rejects.toThrow();
+    await expect(storage.presignPut("a", { expiresIn: 60, size: -1 })).rejects.toThrow(RangeError);
     await expect(storage.completeMultipartUpload("a", "u", [])).rejects.toThrow(RangeError);
   });
 

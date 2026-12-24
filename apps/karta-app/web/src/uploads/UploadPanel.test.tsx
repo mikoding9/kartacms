@@ -106,6 +106,39 @@ describe("Add layer › Upload a file", () => {
     ).toBeInTheDocument();
   });
 
+  it("says how much storage is used, and refuses a file that does not fit (D-196)", async () => {
+    let used = 40;
+    const { calls } = setup(undefined, {
+      "GET /api/me/storage": () => ({ body: { used, limit: 100 } }),
+    });
+    const input = await openUpload();
+    expect(await screen.findByText("You use 40 B of 100 B.")).toBeInTheDocument();
+    used = 10;
+    await events.upload(input, file(61));
+    expect(
+      await screen.findByText(/“roads.gpkg” is 61 B, and you have 60 B of storage left/),
+    ).toBeInTheDocument();
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+    // It has asked again: there is room by now.
+    expect(await screen.findByText("You use 10 B of 100 B.")).toBeInTheDocument();
+    await events.upload(input, file(61));
+    expect(await screen.findByRole("button", { name: "Upload" })).toBeInTheDocument();
+  });
+
+  it("shows no storage without a limit, and the server's word when it refuses (D-196)", async () => {
+    setup(undefined, {
+      "GET /api/me/storage": { body: { used: 40, limit: null } },
+      "POST /api/uploads": {
+        status: 409,
+        body: { error: "storage_limit", message: "There is not enough room for this." },
+      },
+    });
+    await events.upload(await openUpload(), file(61));
+    expect(screen.queryByText(/You use/)).toBeNull();
+    await events.click(await screen.findByRole("button", { name: "Upload" }));
+    expect(await screen.findByText("There is not enough room for this.")).toBeInTheDocument();
+  });
+
   it("checks the file before uploading anything", async () => {
     const { calls } = setup();
     const input = await openUpload();
@@ -313,7 +346,7 @@ describe("Add layer › Upload a file", () => {
       expect(screen.getByLabelText("Coordinate system")).toHaveValue("99999");
       expect(screen.getByText("places.csv")).toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(calls.at(-1)?.path).toBe("/api/uploads/up1/abort");
+      expect(calls.map((call) => call.path)).toContain("/api/uploads/up1/abort");
     });
   });
 

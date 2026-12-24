@@ -103,6 +103,7 @@ export function createSendQueue({
   let items: readonly Sending[] = [];
   const runs = new Map<string, Run>();
   const listeners = new Set<() => void>();
+  const discardListeners = new Set<() => void>();
   let nextKey = 0;
   let running = 0;
   // One after the other, so that the files get the order they were chosen in.
@@ -118,9 +119,11 @@ export function createSendQueue({
   /** Best effort: the server drops a record whose file never comes too. */
   const discard = (id: string | null) => {
     if (id === null) return;
-    void api(`${attachmentPath(layerId, id)}?forGood=true`, { method: "DELETE" }).catch(
-      () => undefined,
-    );
+    void api(`${attachmentPath(layerId, id)}?forGood=true`, { method: "DELETE" })
+      .catch(() => undefined)
+      .then(() => {
+        for (const listener of discardListeners) listener();
+      });
   };
 
   function pump() {
@@ -221,6 +224,13 @@ export function createSendQueue({
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    /** Called once a record given up here is deleted on the server, or could not be. */
+    onDiscarded(listener: () => void) {
+      discardListeners.add(listener);
+      return () => {
+        discardListeners.delete(listener);
       };
     },
     /** The same array until something changes. */
