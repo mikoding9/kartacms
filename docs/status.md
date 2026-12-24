@@ -234,6 +234,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - Replacing a layer's data removes them, and asks first. A layer has either attachments or a schedule that loads a file.
 - A field can lead to an address made from its value, as a link or an image, and a text field can be shown as Markdown.
 
+**Milestone 38: correcting data in registered tables** (D-192, D-193)
+- An admin can unlock a registered table, once its owner has granted `UPDATE`. People with edit permission then change its existing features, and never add or delete any.
+- The unlock shows which fields can change and why the others can't, the table's triggers, and who can edit straight away. It pauses when the table no longer fits, and locks again when the table was made again.
+- What triggers make of a change is what people get and what is logged. A restore puts back only what Karta changed.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -249,7 +254,10 @@ Each item says what is missing and where to look. None is a known security hole;
 - In a large published point layer, a low zoom's tiles hold only some of the points, and a map filter picks from those. Zoom in to see all that match. [D-175]
 - A map's legend, "Fit to layers" and a start view worked out from the layers don't follow a map filter: they cover the whole layer. [D-175]
 - For a view, kartaCMS does not check that the chosen key column is unique; a non-unique key gives wrong feature ids. [`server/registry/introspect.ts:21`]
-- Only upload layers can be edited; a registered PostGIS table stays read-only, even when its owner would grant Karta write. Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. An edit from before the data was replaced can't be restored, because its feature belongs to the old file. [D-125, D-126, D-128, D-181]
+- In a registered table, features can be changed, not added or deleted. Shapes with heights, with measures, of mixed types or without a coordinate system in the column's type stay as they are; their fields can change. A changed shape goes through WGS84 and back, so its other corners can move by a tiny amount. [D-192]
+- Karta can't see what a trigger does in other tables, and a restore doesn't undo that. The database sees every change as made by `karta_app`: who it was is in Karta's history, which holds only Karta's changes, with copies of the old and new state of each changed row. [D-193]
+- A view over an unlocked table shows old map tiles until its own refresh or maximum age. [D-126]
+- Editing a published layer rebuilds the whole file, so many edits to a large published layer queue rebuilds one after another. An edit from before the data was replaced can't be restored, because its feature belongs to the old file. [D-126, D-128, D-181]
 - A layer's extent comes from PostgreSQL statistics, so it is approximate and can go stale; it is only used to zoom to the layer.
 - A re-ingest loads one table of the file; a file with several tables needs `sourceTable`, and the panel asks for the name as text, not from a list. There is no check-before-upload step: a replace that would be refused fails its job, and the layer is untouched. So does a publisher's replace that would drop a row rule: it is refused in the job, not at once. [D-116, D-117, D-169]
 - CSV uploads must be UTF-8; there is no encoding option. Excel files (`.xlsx`) are not accepted: save them as CSV. [D-119]

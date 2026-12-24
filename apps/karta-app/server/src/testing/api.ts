@@ -36,6 +36,7 @@ import { createPermissionService } from "../permissions/service.js";
 import { createFieldChangeService } from "../registry/field-changes.js";
 import { createLayerRegistry } from "../registry/layers.js";
 import { allStartingStyles } from "../registry/starting-styles.js";
+import { createTableEditingService } from "../registry/table-editing.js";
 import { createRemoteService } from "../remote/service.js";
 import { apiRoutes } from "../routes/api.js";
 import { pubRoutes } from "../routes/pub.js";
@@ -120,6 +121,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         secrets: createSecretBox({ key: Buffer.alloc(32, 7) }),
       }),
       fields: createFieldChangeService(db, { dataSchema: "karta_data", jobs }),
+      tableEditing: createTableEditingService(db, { dataSchema: "karta_data" }),
       jobs,
       events,
       tokens,

@@ -45,6 +45,7 @@ import { createSafePoster } from "./net/safe-post.js";
 import { createPermissionService } from "./permissions/service.js";
 import { createFieldChangeService } from "./registry/field-changes.js";
 import { createLayerRegistry } from "./registry/layers.js";
+import { createTableEditingService } from "./registry/table-editing.js";
 import { createRemoteProxy } from "./remote/proxy.js";
 import { createRemoteService } from "./remote/service.js";
 import { createScheduleRunner } from "./schedules/runner.js";
@@ -236,6 +237,7 @@ async function main(): Promise<void> {
       schedules: createScheduleService(db, { downloader, secrets, wake: () => background?.wake() }),
       background: createBackgroundStatusService(db),
       fields: createFieldChangeService(db, { dataSchema: config.dataSchema, jobs }),
+      tableEditing: createTableEditingService(db, { dataSchema: config.dataSchema }),
       uploads,
       jobs,
       events: jobEvents,

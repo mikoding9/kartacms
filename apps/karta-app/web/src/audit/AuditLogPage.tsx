@@ -72,6 +72,8 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   test: { label: "Sent a test", tone: "gray" },
   resend: { label: "Sent again", tone: "blue" },
   stop: { label: "Turned off after failing", tone: "red" },
+  allow_editing: { label: "Allowed editing", tone: "amber" },
+  lock_editing: { label: "Locked editing", tone: "blue" },
   restore: { label: "Restored", tone: "green" },
   revoke: { label: "Revoked", tone: "red" },
   link: { label: "Made an invite or reset link", tone: "amber" },

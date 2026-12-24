@@ -75,6 +75,24 @@ function seenFeature(c: Context): SeenFeature {
   return c.req.header("if-none-match")?.trim() === "*" ? "gone" : undefined;
 }
 
+const RestoreBody = z.strictObject({
+  overwrite: z
+    .strictObject({ fields: z.array(z.string()).max(5000), shape: z.boolean() })
+    .optional()
+    .meta({
+      description:
+        "What of the plan's `changedElsewhere` goes back all the same; the rest stays as it is.",
+    }),
+});
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
 const EditsQuery = z.strictObject({
   limit: z.coerce
     .number()
@@ -377,11 +395,15 @@ export function itemRoutes(deps: ItemRoutesDeps): Hono<AuthEnv> {
 
   routes.post("/layers/:id/edits/:editId/restore", async (c) => {
     const editId = c.req.param("editId");
+    const text = await c.req.text();
+    const body = RestoreBody.safeParse(text === "" ? {} : parseJson(text));
+    if (!body.success) throw new ApiError(400, "invalid_body", z.prettifyError(body.error));
     const { featureId, ...result } = await editing().restore(
       c.var.user,
       c.req.param("id"),
       editId,
       seenFeature(c),
+      body.data.overwrite,
     );
     // In the audit log it is the feature that was restored, and from which edit.
     c.set("audit", { entityType: "feature", entityId: featureId, details: { edit: editId } });
@@ -587,7 +609,37 @@ const matchErrors: ErrorDoc[] = [
   { status: 428, code: "etag_required", when: "No `If-Match` header." },
 ];
 
+const changeOnly: ErrorDoc = {
+  status: 409,
+  code: "change_only",
+  when: "The layer is a registered table, whose features can be changed, not added or deleted (D-192).",
+};
+
+/** What only a registered table answers (D-193). */
+const tableErrors: ErrorDoc[] = [
+  {
+    status: 400,
+    code: "read_only_field",
+    when: "The table doesn't let Karta change this field; `attribute` names it, empty for the shape.",
+  },
+  {
+    status: 409,
+    code: "change_refused",
+    when: "A trigger, a constraint or a missing right in the table refused the change; `reason` says it in PostgreSQL's words.",
+  },
+  {
+    status: 409,
+    code: "row_busy",
+    when: "Another program holds the feature or the table; try again.",
+  },
+];
+
 const restoreErrors: ErrorDoc[] = [
+  {
+    status: 409,
+    code: "feature_gone",
+    when: "The feature isn't in the registered table any more; Karta adds no rows to it (D-193).",
+  },
   {
     status: 403,
     code: "row_not_editable",
@@ -793,7 +845,7 @@ export const itemDocs: RouteDoc[] = [
     responses: {
       201: { description: "The new feature and the layer's new revision.", schema: Saved },
     },
-    errors: [...writeErrors, ...valueErrors],
+    errors: [...writeErrors, ...valueErrors, changeOnly],
   },
   {
     method: "patch",
@@ -810,7 +862,7 @@ export const itemDocs: RouteDoc[] = [
     responses: {
       200: { description: "The feature and the layer's new revision.", schema: Saved },
     },
-    errors: [...writeErrors, ...matchErrors, ...valueErrors],
+    errors: [...writeErrors, ...matchErrors, ...valueErrors, ...tableErrors],
   },
   {
     method: "delete",
@@ -828,7 +880,7 @@ export const itemDocs: RouteDoc[] = [
         schema: z.strictObject({ revision: z.number().int() }),
       },
     },
-    errors: [...writeErrors, ...matchErrors],
+    errors: [...writeErrors, ...matchErrors, changeOnly],
   },
   {
     method: "get",
@@ -919,6 +971,18 @@ export const itemDocs: RouteDoc[] = [
               "Later edits of the feature that the caller can see, undone with this one.",
           }),
           leftOut: LeftOut,
+          changedElsewhere: z
+            .array(
+              z.strictObject({
+                field: z.string().nullable().meta({ description: "Null for the shape." }),
+                now: z.unknown(),
+                restored: z.unknown(),
+              }),
+            )
+            .meta({
+              description:
+                "In a registered table (D-193): what someone changed outside Karta since. It stays as it is unless the restore's `overwrite` names it. Empty for uploaded layers.",
+            }),
           etag: z.string().nullable().meta({
             description:
               "The feature's etag now, for `If-Match`; null when it is gone: send `If-None-Match: *`.",
@@ -938,6 +1002,8 @@ export const itemDocs: RouteDoc[] = [
     auth: "user",
     internal: true,
     params: EDIT_PARAMS,
+    body: RestoreBody,
+    bodyOptional: true,
     responses: {
       200: {
         description: "The feature as it is now and the layer's new revision.",
@@ -950,7 +1016,8 @@ export const itemDocs: RouteDoc[] = [
       },
     },
     errors: [
-      ...writeErrors.filter((e) => e.code !== "invalid_body"),
+      ...writeErrors,
+      ...tableErrors,
       ...restoreErrors,
       {
         status: 400,

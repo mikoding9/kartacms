@@ -162,6 +162,8 @@ export function makeLayer(overrides: Partial<Layer> = {}): Layer {
     maxZoom: 14,
     defaultStyleId: null,
     uploadId: null,
+    // As an uploaded layer's: a test of a registered table's says what it allows.
+    editing: { add: true, delete: true, shape: true, readOnlyFields: [] },
     canManage: true,
     canMakePublic: true,
     canDownloadOriginal: false,

@@ -57,6 +57,7 @@ function layer(over: Partial<CachedLayer>): CachedLayer {
     featureIdColumn: null,
     timeAttribute: null,
     searchAttributes: [],
+    editing: null,
     attachmentsEnabled: false,
     attachmentsPrivate: false,
     fields: [],

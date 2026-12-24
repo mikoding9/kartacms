@@ -488,7 +488,7 @@ describe("Permissions tab", () => {
         /limited to the rows this team reads. Editing also needs the Editor role or above/,
       ),
     ).toBeInTheDocument();
-    expect(table.queryByText(/Only layers loaded from an upload/)).not.toBeInTheDocument();
+    expect(table.queryByText(/no features to edit/)).not.toBeInTheDocument();
 
     await userEvent.click(viewer);
     await vi.waitFor(() =>
@@ -499,6 +499,37 @@ describe("Permissions tab", () => {
         manage: false,
       }),
     );
+  });
+
+  it.each([
+    ["locked", true],
+    ["paused", false],
+    [null, false],
+  ] as const)("Can edit on a registered table: %s", async (editBlock, off) => {
+    renderTab({
+      [`GET ${PATH}`]: { body: { layer: { ...layer, editBlock } } },
+      [`GET ${PATH}/permissions`]: {
+        body: {
+          ...PERMISSIONS,
+          permissions: [
+            permission({}),
+            permission({ id: "p2", teamId: "r-staff", teamName: "Staff", write: true }),
+          ],
+        },
+      },
+    });
+    const table = await teams();
+    const box = (team: string) =>
+      within(table.getByRole("row", { name: team })).getByRole("checkbox", {
+        name: `${team} may edit`,
+      });
+    if (off) expect(box("Viewer")).toHaveAttribute("aria-disabled", "true");
+    else expect(box("Viewer")).not.toHaveAttribute("aria-disabled", "true");
+    // A team that has it keeps it, and can lose it.
+    expect(box("Staff")).toBeChecked();
+    expect(box("Staff")).not.toHaveAttribute("aria-disabled", "true");
+    expect(table.queryAllByText(/This table is locked/)).toHaveLength(off ? 1 : 0);
+    expect(table.queryAllByRole("link", { name: "Open Editing" })).toHaveLength(off ? 1 : 0);
   });
 
   it("turns Can edit off with a note on a layer that cannot be edited", async () => {
@@ -528,7 +559,7 @@ describe("Permissions tab", () => {
     // The reason shows in a tooltip on the box (the note under the table says it in a sentence).
     await userEvent.hover(viewer.parentElement as HTMLElement);
     expect(
-      await screen.findByText("Only layers loaded from an upload can be edited."),
+      await screen.findByText("Rasters and remote layers have no features to edit."),
     ).toBeInTheDocument();
     // A team that has write already can still lose it.
     expect(
@@ -537,7 +568,7 @@ describe("Permissions tab", () => {
       }),
     ).not.toHaveAttribute("aria-disabled", "true");
     expect(
-      table.getByText(/Only layers loaded from an upload can be edited\./),
+      table.getByText(/Rasters and remote layers have no features to edit\./),
     ).toBeInTheDocument();
     // Export is not affected.
     expect(

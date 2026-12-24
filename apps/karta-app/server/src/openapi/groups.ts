@@ -27,6 +27,7 @@ import { scheduleDocs } from "../routes/schedules.js";
 import { settingsDocs } from "../routes/settings.js";
 import { statsDocs } from "../routes/stats.js";
 import { styleDocs } from "../routes/styles.js";
+import { tableEditingDocs } from "../routes/table-editing.js";
 import { teamDocs } from "../routes/teams.js";
 import { thumbnailDocs } from "../routes/thumbnails.js";
 import { tileTokenDocs } from "../routes/tile-tokens.js";
@@ -191,6 +192,7 @@ export const API_GROUP: DocGroup = {
       ...userDocs,
       ...layerDocs,
       ...scheduleDocs,
+      ...tableEditingDocs,
       ...layerFieldDocs,
       ...itemDocs,
       ...attachmentDocs,

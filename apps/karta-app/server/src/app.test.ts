@@ -67,7 +67,7 @@ function make(options: Omit<AppOptions, "api" | "pub" | "ogc">, api: Partial<Api
         publish: unused,
         builds: unused,
         rasterBuilds: unused,
-        editBlocks: unused,
+        editStates: unused,
         reprocess: unused,
         files: unused,
       },

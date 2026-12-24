@@ -1,0 +1,1 @@
+ALTER TABLE "karta"."layers" ADD COLUMN "editing" jsonb;

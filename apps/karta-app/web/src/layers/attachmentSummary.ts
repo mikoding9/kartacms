@@ -13,13 +13,12 @@ export interface AttachmentSummary {
 export const attachmentSummaryKey = (layerId: string) =>
   `/api/layers/${encodeURIComponent(layerId)}/attachments/summary`;
 
-/** Whether the layer's features can have photos and files: from an upload, with a feature id. */
+/**
+ * Whether the layer's features can have photos and files: from an upload, with a feature
+ * id. Never a registered table's, also when its features can be changed (D-192).
+ */
 export const canHaveAttachments = (layer: Layer) =>
-  layer.kind === "vector" &&
-  layer.sourceType === "upload" &&
-  !!layer.effectiveFeatureId &&
-  layer.editBlock !== "not_upload" &&
-  layer.editBlock !== "no_feature_id";
+  layer.kind === "vector" && layer.sourceType === "upload" && !!layer.effectiveFeatureId;
 
 /** Who sees the photos and files of a layer that doesn't keep them private. */
 export const layerAudience = (layer: Pick<Layer, "visibility">) =>

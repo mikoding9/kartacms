@@ -140,6 +140,8 @@ export interface Layer {
   managedBy: TeamRef[];
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
   editBlock?: EditBlock | null;
+  /** What an edit may do (D-192); null while `editBlock` is set. Says nothing of the caller: `canEdit` does. */
+  editing: LayerEditing | null;
   /**
    * A remote layer's source (D-091). Admins get every field; others only
    * `protocol` and `proxy`. Never the secret itself (D-093).
@@ -411,10 +413,20 @@ export interface FeatureSettings {
 }
 
 /**
- * Why a layer's features cannot be edited (D-125): not loaded from an upload
- * (registered table, remote, raster), no feature id, or a replace is queued or running.
+ * Why a layer's features cannot be edited (D-125): a raster or a remote layer
+ * (`not_upload`), no feature id, or a replace is queued or running. A registered table
+ * (D-192) is `locked` until an admin unlocks it, and `paused` while something no longer fits.
  */
-export type EditBlock = "not_upload" | "no_feature_id" | "replace_active";
+export type EditBlock = "not_upload" | "no_feature_id" | "replace_active" | "locked" | "paused";
+
+/** An uploaded layer allows everything; a registered table only changes, to what its owner allows. */
+export interface LayerEditing {
+  add: boolean;
+  delete: boolean;
+  shape: boolean;
+  /** Fields that are shown and never sent. */
+  readOnlyFields: string[];
+}
 
 /** One row of GET /api/layers/:id/items (D-090): attributes, the geometry summarised. */
 export interface ItemRow {

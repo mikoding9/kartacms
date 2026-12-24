@@ -46,7 +46,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 
 ## Rules that must hold
 
-1. **Never alter the user's tables.** kartaCMS registers existing PostGIS tables. Its own data lives in the `karta` schema, and datasets loaded from uploads live in the `karta_data` schema (D-048). Do not add columns, indexes or triggers to user tables, and never grant kartaCMS access to them: the database owner does that.
+1. **Never alter the structure of the user's tables.** kartaCMS registers existing PostGIS tables. It changes their rows only in a layer that an admin has unlocked, with the database owner's grant, and only by `UPDATE`: it never adds or deletes any (D-192). Its own data lives in the `karta` schema, and datasets loaded from uploads live in the `karta_data` schema (D-048). Do not add columns, indexes or triggers to user tables, and never grant kartaCMS access to them: the database owner does that.
 2. **No extra database round trip per tile request for auth or catalog data** (D-044).
    - Tokens are verified by signature and expiry only.
    - Layer configuration, permissions, row filters, map membership and visibility come from an in-memory catalog cache. It is invalidated by LISTEN/NOTIFY, with a TTL of about 60 s as a safety net.
@@ -82,7 +82,7 @@ Read `docs/architecture/README.md` before making structural changes, and `docs/d
 
 ## Out of scope for version 1
 
-Writing to registered user tables (editing covers only the tables Karta owns in `karta_data`, D-125), serving WMS or WMTS, server-rendered map images, tiles in grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. Sign-in with one OpenID Connect provider is in (D-137); other OAuth providers and a settings UI for them are not.
+Adding or deleting rows in registered user tables (existing ones can be changed where the owner and an admin allow it, D-192), serving WMS or WMTS, server-rendered map images, tiles in grids other than Web Mercator, multi-tenancy, a Helm chart, SLD import and export. Sign-in with one OpenID Connect provider is in (D-137); other OAuth providers and a settings UI for them are not.
 
 ## Licence
 

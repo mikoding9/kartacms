@@ -8,10 +8,13 @@
  * feature, which starts with the defaults, and those of what changed for another.
  * The server's refusals show where they belong: a value on its field, a geometry,
  * scope or conflict above the buttons.
+ * In a registered table (D-192) only what `layer.editing` allows: fields that can't be
+ * changed are shown and never sent, and there is no Delete.
  * Photos and files (FilesEditor) stand under it and save on their own.
  */
 import type { FieldRules } from "@karta/job-types/form-rules";
 import { useEffect, useId, useRef, useState } from "react";
+import { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type {
   Geometry,
@@ -44,8 +47,10 @@ import {
   fieldInput,
   fieldValue,
   sameField,
+  toFieldText,
 } from "./items.ts";
 import { cx } from "./shared.tsx";
+import { shapeReadOnlyText } from "./tableEditing.ts";
 
 export type SavedAction = "insert" | "update" | "delete";
 
@@ -59,7 +64,8 @@ export interface SavedResult {
 }
 
 type FormError =
-  { kind: "message"; title?: string; message: string } | { kind: "conflict"; current: Item | null };
+  | { kind: "message"; tone?: "warning"; title?: string; message: string }
+  | { kind: "conflict"; current: Item | null };
 
 const CONFLICT = "Someone changed this feature since you opened it.";
 
@@ -94,7 +100,11 @@ export function FeatureForm({
   files?: React.ReactNode;
 }) {
   const attributes = displayAttributes(layer, featureId);
-  const editable = attributes.filter((attribute) => attribute.name !== featureId);
+  const fields = attributes.filter((attribute) => attribute.name !== featureId);
+  const readOnly = new Set(layer.editing?.readOnlyFields);
+  const editable = fields.filter((attribute) => !readOnly.has(attribute.name));
+  const shapeNote = shapeReadOnlyText(layer);
+  const { mutate } = useSWRConfig();
   // The form is mounted again for another item (its key), so the first values hold.
   const rules = layerRules(layer, featureId);
   const markdown = new Set(
@@ -105,7 +115,7 @@ export function FeatureForm({
     () => new Map([...rules].map(([name, own]) => [name, own.default] as const)),
   );
   const [initial, setInitial] = useState<Draft>(() =>
-    firstDraft(editable, item ? item.properties : null, rules),
+    firstDraft(fields, item ? item.properties : null, rules),
   );
   const [draft, setDraft] = useState<Draft>(initial);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -137,6 +147,9 @@ export function FeatureForm({
     setFieldErrors(({ [name]: _gone, ...rest }) => rest);
     setNotice(null);
   };
+
+  // What the table allows changed under the open form: the layer says what is left.
+  const reloadLayer = () => void mutate(`/api/layers/${encodeURIComponent(layer.id)}`);
 
   /** Reads the server's refusal into the form. */
   const refuse = (cause: unknown) => {
@@ -180,6 +193,44 @@ export function FeatureForm({
           title: "The geometry was refused",
           message: typeof details.reason === "string" ? details.reason : cause.message,
         });
+        return;
+      case "read_only_field": {
+        const attribute = typeof details.attribute === "string" ? details.attribute : "";
+        if (fields.some(({ name }) => name === attribute)) {
+          setFieldErrors((current) => ({ ...current, [attribute]: cause.message }));
+          setRefusals((count) => count + 1);
+        } else {
+          setError({
+            kind: "message",
+            title: "The shape can't be changed",
+            message: cause.message,
+          });
+        }
+        reloadLayer();
+        return;
+      }
+      case "change_refused":
+        setError({
+          kind: "message",
+          title: "The table refused the change",
+          message: typeof details.reason === "string" ? details.reason : cause.message,
+        });
+        return;
+      case "row_busy":
+        setError({
+          kind: "message",
+          tone: "warning",
+          title: "Another program is changing this feature",
+          message: "Nothing was saved. Try again in a moment.",
+        });
+        return;
+      case "not_editable":
+        setError({
+          kind: "message",
+          title: "This feature can't be edited now",
+          message: cause.message,
+        });
+        reloadLayer();
         return;
       case "edit_conflict":
         setError({ kind: "conflict", current: (details.current as Item | null) ?? null });
@@ -291,11 +342,23 @@ export function FeatureForm({
         <div className="max-h-[26rem] space-y-3 overflow-y-auto pr-1">
           {attributes.map((attribute) =>
             attribute.name === featureId ? (
-              <ReadOnlyId
+              <ReadOnlyField
                 key={attribute.name}
                 layer={layer}
                 name={attribute.name}
-                value={item?.id ?? null}
+                note="feature id"
+                value={item?.id == null ? "" : String(item.id)}
+                placeholder="Set when saved"
+              />
+            ) : readOnly.has(attribute.name) ? (
+              <ReadOnlyField
+                key={attribute.name}
+                layer={layer}
+                name={attribute.name}
+                note="read-only"
+                value={toFieldText(fieldInput(attribute), item?.properties[attribute.name])}
+                placeholder="Empty"
+                error={fieldErrors[attribute.name]}
               />
             ) : (
               <AttributeField
@@ -317,6 +380,7 @@ export function FeatureForm({
             <p className="text-sm text-neutral-500">No attributes to edit.</p>
           )}
         </div>
+        {shapeNote && <p className="text-xs text-neutral-500">{shapeNote}</p>}
         {editable.some((attribute) => rules.get(attribute.name)?.required) && (
           <p aria-hidden className="text-xs text-neutral-500">
             <span className="text-red-600">*</span> Required
@@ -324,7 +388,9 @@ export function FeatureForm({
         )}
 
         {error?.kind === "message" && (
-          <Alert {...(error.title ? { title: error.title } : {})}>{error.message}</Alert>
+          <Alert tone={error.tone ?? "error"} {...(error.title ? { title: error.title } : {})}>
+            {error.message}
+          </Alert>
         )}
         {error?.kind === "conflict" && (
           <Alert tone="warning" title={CONFLICT}>
@@ -353,7 +419,7 @@ export function FeatureForm({
           <Button onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          {!isNew && (
+          {!isNew && layer.editing?.delete && (
             <Button
               variant="ghost"
               className="ml-auto text-red-700"
@@ -383,29 +449,46 @@ export function FeatureForm({
   );
 }
 
-function ReadOnlyId({
+/** The feature id, or a field the table keeps as it is: shown, reachable, never sent. */
+function ReadOnlyField({
   layer,
   name,
+  note,
   value,
+  placeholder,
+  error,
 }: {
   layer: Layer;
   name: string;
-  value: string | number | null;
+  note: string;
+  value: string;
+  placeholder: string;
+  error?: string | undefined;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const multiline = value.length > 60 || value.includes("\n");
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium text-neutral-800">
         <FieldName name={name} label={fieldLabel(layer, name)} />{" "}
-        <span className="font-normal text-neutral-500">(feature id)</span>
+        <span className="font-normal text-neutral-500">({note})</span>
       </label>
       <Input
         id={id}
         readOnly
-        value={value === null ? "" : String(value)}
-        placeholder="Set when saved"
+        render={multiline ? <textarea rows={2} /> : undefined}
+        value={value}
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
         className="border-neutral-200 bg-neutral-50 font-mono text-neutral-700"
       />
+      {error && (
+        <p id={errorId} className="text-xs text-red-600">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

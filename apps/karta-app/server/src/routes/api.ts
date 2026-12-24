@@ -36,6 +36,7 @@ import { API_GROUP, groupDocument } from "../openapi/groups.js";
 import type { PermissionService } from "../permissions/service.js";
 import type { FieldChangeService } from "../registry/field-changes.js";
 import type { LayerRegistry } from "../registry/layers.js";
+import type { TableEditingService } from "../registry/table-editing.js";
 import type { RemoteService } from "../remote/service.js";
 import type { ScheduleService } from "../schedules/service.js";
 import type { StatsService } from "../stats/service.js";
@@ -65,6 +66,7 @@ import { scheduleRoutes } from "./schedules.js";
 import { settingsRoutes } from "./settings.js";
 import { statsRoutes } from "./stats.js";
 import { styleRoutes } from "./styles.js";
+import { tableEditingRoutes } from "./table-editing.js";
 import { teamRoutes } from "./teams.js";
 import { thumbnailRoutes } from "./thumbnails.js";
 import { mapKeyTileTokens, tileTokenRoutes } from "./tile-tokens.js";
@@ -80,6 +82,8 @@ export interface ApiDeps {
   registry: LayerRegistry;
   /** Field changes and empty layers (D-178, D-179); without it, neither is possible. */
   fields?: FieldChangeService | undefined;
+  /** Unlocking registered tables for editing (D-192). */
+  tableEditing?: TableEditingService | undefined;
   uploads: UploadService;
   jobs: JobService;
   /** Job changes for `GET /api/events` (D-145); without it the stream sends only pings. */
@@ -239,6 +243,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
   if (deps.remote) api.route("/", remoteRoutes(deps.remote, present));
   if (deps.exports) api.route("/", exportRoutes(deps.exports));
   if (deps.fields) api.route("/", layerFieldRoutes(deps.fields));
+  if (deps.tableEditing) api.route("/", tableEditingRoutes(deps.tableEditing));
   // Before the map routes: the thumbnail's own body limit applies first (D-123).
   api.route("/", thumbnailRoutes(deps.thumbnails, unreadableLayers(deps.catalog, deps.now)));
   api.route(

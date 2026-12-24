@@ -43,6 +43,7 @@ function remoteLayer(
     featureIdColumn: null,
     timeAttribute: null,
     searchAttributes: [],
+    editing: null,
     attachmentsEnabled: false,
     attachmentsPrivate: false,
     fields: [],

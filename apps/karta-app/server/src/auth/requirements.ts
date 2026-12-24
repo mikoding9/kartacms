@@ -94,6 +94,9 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["GET", "/layers/:id/maps", manage, "read"],
   ["PUT", "/layers/:id/thumbnail", manage],
   // Who reads a layer is decided by admins (D-169).
+  // Whether a registered table can be edited is an admin's to say, never a key's (D-192).
+  ["GET", "/layers/:id/editing", admin],
+  ["PUT", "/layers/:id/editing", admin],
   ["GET", "/layers/:id/permissions", admin],
   ["PUT", "/layers/:id/permissions/:teamId", admin],
   ["DELETE", "/layers/:id/permissions/:teamId", admin],

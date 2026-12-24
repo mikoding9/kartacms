@@ -502,8 +502,8 @@ function RegisterDialog({ table, onClose }: { table: SourceTable; onClose: () =>
             Register layer
           </Dialog.Title>
           <Dialog.Description className="mt-1 text-sm text-neutral-600">
-            From <span className="font-mono">{`${table.schema}.${table.table}`}</span>. {APP_NAME}
-            reads the table; it never changes it.
+            From <span className="font-mono">{`${table.schema}.${table.table}`}</span>. The table is
+            only read, unless an admin later allows changing its features.
           </Dialog.Description>
           <form className="mt-4 space-y-4" onSubmit={submit} noValidate>
             <TextField

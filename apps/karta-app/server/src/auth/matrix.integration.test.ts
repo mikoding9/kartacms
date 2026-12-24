@@ -102,6 +102,9 @@ const EXPECTED: Record<string, string> = {
   // Not a remote layer: 409 to an admin.
   updateRemoteSource:
     "admin_required admin_required admin_required admin_required admin_required layer_not_remote",
+  // Who may let a registered table be changed (D-192).
+  getLayerEditing: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  setLayerEditing: "admin_required admin_required admin_required admin_required admin_required 2xx",
   listLayerPermissions:
     "admin_required admin_required admin_required admin_required admin_required 2xx",
   putLayerPermission:
@@ -682,6 +685,12 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
         if (!route.path.includes(":id")) return {};
         const id = await newLayer(person);
         if (route.path.includes("/schedule")) await newSchedule(id);
+        if (route.path.endsWith("/editing")) {
+          await sql(
+            "update karta.layers set source_type = 'postgis_table', source_schema = 'elsewhere' where id = $1",
+            [id],
+          );
+        }
         const styleId = await idOf(
           "insert into karta.styles (layer_id, name, spec) values ($1, 'Second', '{\"layers\":[]}')",
           [id],
@@ -803,6 +812,7 @@ describe.skipIf(!adminUrl)("who may call what (integration, D-171)", () => {
       refreshLayer: {},
       publishLayer: {},
       setLayerSchedule: { every: "day", atHour: 3 },
+      setLayerEditing: { unlocked: false },
       reprocessRaster: { settings: { kind: "imagery" } },
       createStyle: { name: "Third" },
       updateStyle: { name: "Renamed" },

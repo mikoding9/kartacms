@@ -475,3 +475,99 @@ describe("a Markdown field (D-189)", () => {
     expect(box()).toBeInvalid();
   });
 });
+
+describe("a registered table's feature (D-192, D-193)", () => {
+  const PATCH = `PATCH ${ITEMS}/7`;
+  const table = makeLayer({
+    ...layer,
+    sourceType: "postgis_table",
+    sourceSchema: "public",
+    editing: { add: false, delete: false, shape: true, readOnlyFields: ["capacity", "tags"] },
+  });
+  const refusal = (error: string, details = {}, status = 409) => ({
+    [PATCH]: { status, body: { error, message: "The server's words.", ...details } },
+    [`GET /api/layers/${layer.id}`]: { body: { layer: table } },
+  });
+  const saveName = async () => {
+    await userEvent.type(screen.getByLabelText("name text"), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+
+  it("shows read-only fields with their value, and never sends them", async () => {
+    const { calls } = renderForm({ [PATCH]: saved() }, { layer: table });
+    const capacity = screen.getByLabelText("capacity (read-only)");
+    expect(capacity).toHaveAttribute("readonly");
+    expect(capacity).toHaveValue("12");
+    expect(screen.queryByLabelText("capacity is empty")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete feature" })).toBeNull();
+    await saveName();
+    expect(calls[0]?.body).toEqual({ properties: { name: "Depot!" } });
+  });
+
+  it("leaves out a field that turned read-only after it was changed", async () => {
+    stubFetch({ [PATCH]: saved() });
+    const props = {
+      featureId: "karta_fid",
+      item: item(),
+      geometry: point,
+      geometryChanged: false,
+      onSaved: vi.fn(),
+      onCancel: vi.fn(),
+      onLoadVersion: vi.fn(),
+    };
+    const { rerender } = render(<FeatureForm layer={layer} {...props} />);
+    await userEvent.type(screen.getByLabelText("capacity integer"), "3");
+    rerender(<FeatureForm layer={table} {...props} />);
+    expect(screen.getByLabelText("capacity (read-only)")).toHaveValue("12");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("No changes to save.")).toBeInTheDocument();
+  });
+
+  it("puts a refused read-only field on that field", async () => {
+    renderForm(refusal("read_only_field", { attribute: "name" }, 400), { layer: table });
+    await saveName();
+    await waitFor(() =>
+      expect(screen.getByLabelText("name text")).toHaveAccessibleDescription("The server's words."),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("puts a broken link to another table on its field", async () => {
+    renderForm(refusal("invalid_value", { attribute: "name" }, 400), { layer: table });
+    await saveName();
+    await waitFor(() =>
+      expect(screen.getByLabelText("name text")).toHaveAccessibleDescription("The server's words."),
+    );
+  });
+
+  it.each([
+    ["read_only_field", { attribute: "" }, "The shape can't be changed", "The server's words."],
+    [
+      "change_refused",
+      { reason: "Locked by audit." },
+      "The table refused the change",
+      "Locked by audit.",
+    ],
+    ["row_busy", {}, "Another program is changing this feature", "Try again in a moment."],
+    ["not_editable", {}, "This feature can't be edited now", "The server's words."],
+  ])("says %s above the buttons and keeps what was typed", async (code, details, title, text) => {
+    const { onSaved } = renderForm(refusal(code, details), { layer: table });
+    await saveName();
+    const alert = (await screen.findByText(title)).parentElement;
+    expect(alert).toHaveTextContent(text);
+    expect(screen.getByLabelText("name text")).toHaveValue("Depot!");
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Geometry", 4326, /shapes of any kind/],
+    ["PointZ", 4326, /have heights/],
+    ["PointZM", 4326, /have measured values/],
+    ["Point", 0, /doesn't name its coordinate system/],
+    ["Point", 4326, /the table doesn't allow it/],
+  ])("says why a %s (%i) stays as it is", (geometryType, srid, text) => {
+    const editing = { add: false, delete: false, shape: false, readOnlyFields: [] };
+    renderForm({}, { layer: { ...table, geometryType, srid, editing } });
+    expect(screen.getByText(/^The shape can't be changed here/)).toHaveTextContent(text);
+  });
+});

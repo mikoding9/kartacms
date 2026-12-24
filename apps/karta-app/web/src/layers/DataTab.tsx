@@ -24,6 +24,9 @@
  * After a save the rows, the layer and the map's tiles are loaded again, and a
  * note says when the tiles show the change for the mode.
  *
+ * What an edit may do is `layer.editing` (D-192): a registered table takes changes to
+ * existing features only, and not always to their shape.
+ *
  * `?draw=1` opens with a new feature to draw: where a layer that starts empty lands
  * (D-179). Photos and files (D-186) show in the panel and are changed under the form; the
  * queue that sends them is this tab's, so it goes on when either closes. A field change that ends meanwhile (D-178) loads the rows and the map
@@ -85,6 +88,7 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { canHaveAttachments } from "./attachmentSummary.ts";
 import {
   clampSplit,
   SPLIT_DEFAULT,
@@ -115,6 +119,7 @@ import {
   type ViewBox,
 } from "./items.ts";
 import { Card, cx, useReloadLayerData } from "./shared.tsx";
+import { editingSectionHref, isRegisteredTable } from "./tableEditing.ts";
 
 // MapLibre is most of the bundle: load it only where a map is shown.
 const EditableMap = lazy(() =>
@@ -139,9 +144,14 @@ export function readOnlyReason(
   user: Pick<CurrentUser, "abilities">,
   editable: boolean | undefined,
 ): string | null {
-  if (layer.editBlock) return EDIT_BLOCK_REASON[layer.editBlock];
+  const mayEdit = can(user, "edit_features");
+  // A lock is worth telling only to whoever could edit without it.
+  const { editBlock } = layer;
+  if (editBlock && (mayEdit || (editBlock !== "locked" && editBlock !== "paused"))) {
+    return EDIT_BLOCK_REASON[editBlock];
+  }
   if (layer.canEdit !== true) {
-    return can(user, "edit_features")
+    return mayEdit
       ? "Read-only: none of your teams may edit this layer."
       : "Read-only: editing needs the Editor role or above.";
   }
@@ -149,10 +159,36 @@ export function readOnlyReason(
 }
 
 const EDIT_BLOCK_REASON: Record<EditBlock, string> = {
-  not_upload: "Read-only: only layers loaded from an upload can be edited.",
+  not_upload: "Read-only: this layer has no features to edit.",
   no_feature_id: "Read-only: the layer's rows have no id.",
   replace_active: "Read-only while the layer's data is being replaced.",
+  locked: "Read-only: changes to this table are locked. An admin can allow them.",
+  paused: "Read-only for now: editing this table is paused. An admin can see why.",
 };
+
+/** The reason, and for an admin the way to what decides it. */
+function ReadOnlyLine({
+  layer,
+  user,
+  reason,
+}: {
+  layer: Pick<Layer, "id" | "editBlock">;
+  user: Pick<CurrentUser, "abilities">;
+  reason: string;
+}) {
+  const decides = layer.editBlock === "locked" || layer.editBlock === "paused";
+  if (!decides || !can(user, "administer")) return reason;
+  return (
+    <>
+      {layer.editBlock === "locked"
+        ? "Read-only: changes to this table are locked."
+        : "Read-only for now: editing this table is paused."}{" "}
+      <Link href={editingSectionHref(layer.id)} className="link-inline">
+        Open Editing
+      </Link>
+    </>
+  );
+}
 
 /** What the panel says after a save: when the map shows it depends on the mode (D-126). */
 export function savedMessage(action: SavedAction, mode: LayerMode): string {
@@ -367,9 +403,10 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
     selectedItem && selected && String(selectedItem.item.id) === String(selected.id)
       ? selectedItem.item
       : null;
+  const hasFiles = canHaveAttachments(layer) && layer.attachments?.enabled === true;
   /** The feature with the data its id is of; null where photos and files are off. */
   const targetOf = (id: string | number, data: string | undefined): Target | null =>
-    layer.attachments?.enabled && data !== undefined ? { id, data } : null;
+    hasFiles && data !== undefined ? { id, data } : null;
   const selectedTarget = selectedFeature ? targetOf(selectedFeature.id, selectedItem?.data) : null;
   const highlight = useMemo<HighlightTarget | null>(() => {
     if (!selected) return null;
@@ -385,6 +422,8 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   // Editing (D-125): only for editors, and only on a layer with a geometry to draw.
   const canEdit = layer.canEdit === true;
   const family = geometryFamily(layer.geometryType);
+  const canAdd = canEdit && layer.editing?.add === true && drawModes(family).length > 0;
+  const canReshape = layer.editing?.shape !== false;
   // The item is newer than the row; neither is known yet for a feature just clicked on the map.
   const rowEditable = selectedFeature?.editable ?? selectedRow?.editable;
   const openEdit = (toFiles: boolean) => {
@@ -413,7 +452,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the address it opened with.
   useEffect(() => {
     if (!wantsToDraw) return;
-    if (canEdit && !editing && drawModes(family).length > 0) startNew();
+    if (canAdd && !editing) startNew();
     navigate(`/layers/${layer.id}/data`, { replace: true });
   }, [wantsToDraw]);
 
@@ -452,14 +491,15 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
           : null;
   const geometry =
     drawn && drawn.key === sessionKey ? drawn.geometry : (editItem?.geometry ?? null);
-  const geometryChanged = drawn !== null && drawn.key === sessionKey;
+  // Not once the shape turned read-only under the form: then it is left out of the save.
+  const geometryChanged = canReshape && drawn !== null && drawn.key === sessionKey;
   const sessionKeyRef = useRef(sessionKey);
   sessionKeyRef.current = sessionKey;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key names the item and version.
   const session = useMemo<EditSession | null>(
     () =>
-      sessionKey === null
+      sessionKey === null || !canReshape
         ? null
         : {
             key: sessionKey,
@@ -472,7 +512,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
               if (key) setDrawn(changed ? { key, geometry: next } : null);
             },
           },
-    [sessionKey],
+    [sessionKey, canReshape],
   );
 
   const editTarget = editItem
@@ -534,6 +574,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
   };
 
   const filtered = rule !== null || bbox !== null || broken;
+  const reason = readOnlyReason(layer, user, rowEditable);
   const hideable = columns.filter((column) => column.name !== featureId);
   const panel =
     selected && !editing ? (
@@ -553,7 +594,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
         fields={fields}
         featureId={featureId}
         canEdit={canEdit && rowEditable === true}
-        readOnly={readOnlyReason(layer, user, rowEditable)}
+        readOnly={reason && <ReadOnlyLine layer={layer} user={user} reason={reason} />}
         onEdit={startEdit}
         onZoom={
           showMap && highlight?.bbox
@@ -578,6 +619,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
             <FeatureHistory
               key={String(selected.id)}
               layerId={layer.id}
+              registered={isRegisteredTable(layer)}
               featureId={selected.id}
               fields={fields}
               onRestored={(result) => {
@@ -606,6 +648,15 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
       {canManage && layer.editBlock === "replace_active" && (
         <Alert tone="info">
           The layer's data is being replaced. Editing is back once that finishes.
+        </Alert>
+      )}
+
+      {layer.editBlock === "paused" && can(user, "administer") && (
+        <Alert tone="warning">
+          Editing this table is paused.{" "}
+          <Link href={editingSectionHref(layer.id)} className="underline">
+            See why
+          </Link>
         </Alert>
       )}
 
@@ -655,7 +706,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {canEdit && drawModes(family).length > 0 && (
+                {canAdd && (
                   <Button onClick={startNew} disabled={editing !== null}>
                     <LuPlus className="size-4" aria-hidden />
                     Add feature
@@ -812,7 +863,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                           ? "No rows in the map view."
                           : rule
                             ? "No rows match the filters."
-                            : canEdit && drawModes(family).length > 0
+                            : canAdd
                               ? "No rows yet. Use Add feature to draw the first one."
                               : "No rows."
                       : null
@@ -916,7 +967,7 @@ export function DataTab({ layer, canManage }: { layer: Layer; canManage: boolean
                     }}
                     onLoadVersion={loadVersion}
                     files={
-                      layer.attachments?.enabled &&
+                      hasFiles &&
                       (editTarget || editing.kind === "new") && (
                         <FilesEditor
                           layerId={layer.id}

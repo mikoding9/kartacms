@@ -31,7 +31,7 @@ import {
   popupTitleProblem,
   readersFields,
 } from "../registry/fields.js";
-import type { Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
+import type { Editing, Layer, LayerRegistry, RasterBuildJson } from "../registry/layers.js";
 import { uploadChanged } from "../registry/layers.js";
 import { RasterSettings } from "../registry/raster.js";
 import { REMOTE_PROTOCOLS, RemoteOptions } from "../remote/options.js";
@@ -251,12 +251,23 @@ export type FeatureSettingsData = Pick<DataService, "featureIdCandidates" | "tim
  */
 export function layerJson<T extends Layer>(
   layer: T,
-): Omit<T, "thumbnailId" | "thumbnailType" | "attachmentsEnabled" | "attachmentsPrivate"> & {
+): Omit<
+  T,
+  "thumbnailId" | "thumbnailType" | "attachmentsEnabled" | "attachmentsPrivate" | "editing"
+> & {
   effectiveFeatureId: string | null;
   thumbnailUrl: string | null;
   attachments: { enabled: boolean; private: boolean };
 } {
-  const { thumbnailId, thumbnailType: _, attachmentsEnabled, attachmentsPrivate, ...rest } = layer;
+  const {
+    thumbnailId,
+    thumbnailType: _,
+    attachmentsEnabled,
+    attachmentsPrivate,
+    // The admin's decision is `GET /layers/:id/editing`; what follows from it, the presenter's.
+    editing: __,
+    ...rest
+  } = layer;
   return {
     ...rest,
     attachments: { enabled: attachmentsEnabled, private: attachmentsPrivate },
@@ -277,6 +288,8 @@ export type LayerView = ReturnType<typeof layerJson<Layer>> & {
   canEdit: boolean;
   /** Why the layer cannot be edited now, for anyone; null when it can (D-125). */
   editBlock: EditBlock | null;
+  /** What can be done with its features now; null with an `editBlock` (D-192). */
+  editing: Editing | null;
   /** Whether the caller manages the layer (D-169). */
   canManage: boolean;
   /** Whether the caller may make it public, or private again (D-170). */
@@ -305,7 +318,7 @@ export interface LayerPresenter {
  * open that upload.
  */
 export function layerPresenter(
-  registry: Pick<LayerRegistry, "rasterBuilds" | "editBlocks">,
+  registry: Pick<LayerRegistry, "rasterBuilds" | "editStates">,
   permissions: Pick<
     PermissionService,
     "access" | "managers" | "openUploads" | "downloadableOriginals"
@@ -320,7 +333,7 @@ export function layerPresenter(
     const rasters = readable.some((l) => l.kind === "raster" && l.sourceType === "upload")
       ? await registry.rasterBuilds(readable)
       : new Map<string, RasterBuildJson>();
-    const blocks = await registry.editBlocks(readable);
+    const states = await registry.editStates(readable);
     const managers = user.isAdmin
       ? await permissions.managers(readable.map((l) => l.id))
       : undefined;
@@ -350,8 +363,9 @@ export function layerPresenter(
           : {}),
         access: mine ? mine.read : null,
         canExport: mine ? mine.export : isExportable(l),
-        canEdit: (mine ? mine.write : user.isAdmin) && (blocks.get(l.id) ?? null) === null,
-        editBlock: blocks.get(l.id) ?? null,
+        canEdit: (mine ? mine.write : user.isAdmin) && states.get(l.id)?.block === null,
+        editBlock: states.get(l.id)?.block ?? null,
+        editing: states.get(l.id)?.editing ?? null,
         canManage: mine ? mine.manage : user.isAdmin,
         canMakePublic: mine ? mine.makePublic : user.isAdmin,
         managedBy: mine ? mine.managedBy : (managers?.get(l.id) ?? []),
@@ -901,10 +915,25 @@ export const LayerSchema = named(
       description:
         "The caller may edit the layer's features now: an admin, or an editor or publisher in a team with `write`, and `editBlock` is null (D-125).",
     }),
-    editBlock: z.enum(["not_upload", "no_feature_id", "replace_active"]).nullable().meta({
-      description:
-        "Why the layer cannot be edited now: `not_upload` (a registered table, a remote or raster layer), `no_feature_id`, or `replace_active` (its data is being replaced). Null when it can.",
-    }),
+    editBlock: z
+      .enum(["not_upload", "no_feature_id", "replace_active", "locked", "paused"])
+      .nullable()
+      .meta({
+        description:
+          "Why the layer cannot be edited now: `not_upload` (a remote or raster layer), `no_feature_id`, `replace_active` (its data is being replaced), or for a registered table `locked` (no admin has allowed it, D-192) and `paused` (the table doesn't allow it any more). Null when it can.",
+      }),
+    editing: z
+      .strictObject({
+        add: z.boolean(),
+        delete: z.boolean(),
+        shape: z.boolean(),
+        readOnlyFields: z.array(z.string()),
+      })
+      .nullable()
+      .meta({
+        description:
+          "What can be done with the layer's features (D-192): in a registered table they can be changed, not added or deleted, and some fields or the shape may be read-only. Null with an `editBlock`.",
+      }),
     canManage: z.boolean().meta({
       description:
         "The caller manages the layer (D-169): an admin, or a publisher in a team with `manage` on it.",
