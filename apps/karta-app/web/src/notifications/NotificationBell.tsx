@@ -12,15 +12,25 @@
  */
 import { Button as BaseButton } from "@base-ui/react/button";
 import { Popover } from "@base-ui/react/popover";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { LuBell, LuCircleCheck, LuCircleX } from "react-icons/lu";
 import useSWR from "swr";
 import { Link, useLocation } from "wouter";
 import { excerpt, jobTypeLabel } from "../activity/shared.tsx";
-import type { ApiError } from "../api/client.ts";
-import type { BackgroundStatus, ExportJson, Job, ScheduleFailure, Webhook } from "../api/types.ts";
+import { type ApiError, api } from "../api/client.ts";
+import type {
+  BackgroundStatus,
+  ExportJson,
+  Job,
+  Layer,
+  ScheduleFailure,
+  Webhook,
+} from "../api/types.ts";
 import { can } from "../auth/can.ts";
 import { useCurrentUser } from "../auth/RequireSession.tsx";
+import { importPage, importsKey } from "../photoImport/api.ts";
+import { importTitle, isPhotoImport, refusal } from "../photoImport/notices.ts";
+import type { PhotoImport } from "../photoImport/types.ts";
 import { WEBHOOKS_KEY } from "../settings/webhooks.ts";
 import { Tooltip } from "../ui/controls.tsx";
 import { toast } from "../ui/toast.tsx";
@@ -39,7 +49,7 @@ const FINISHED = "succeeded,failed";
  * What the bell lists: the finished jobs the server lists for publishers and
  * admins, the user's own exports for others. What a schedule did without
  * trouble is left out (`routine`), or an hourly reload would fill the bell; so is
- * each photo or PDF that was processed.
+ * each photo or PDF that was processed, and a zip of photos somebody else sent.
  */
 export function notificationsUrl(hasJobs: boolean): string {
   return hasJobs
@@ -58,6 +68,8 @@ export interface Notice {
   /** `at` only places it in the list: when it happened is not known. */
   undated?: boolean;
   href: string | null;
+  /** A photo import's job (D-190): the title names its layer, whose name is asked for. */
+  photos?: { type: string; layerId: string };
 }
 
 /** The answer of either list, as notices. */
@@ -67,8 +79,11 @@ export function toNotices(
 ): Notice[] {
   if (!data) return [];
   if (data.jobs) {
-    return data.jobs.flatMap((job) =>
-      job.finishedAt && (job.status === "succeeded" || job.status === "failed")
+    const { jobs } = data;
+    return jobs.flatMap((job) =>
+      !isAnswered(job, jobs) &&
+      job.finishedAt &&
+      (job.status === "succeeded" || job.status === "failed")
         ? [
             {
               id: job.id,
@@ -77,6 +92,7 @@ export function toNotices(
               error: job.error,
               at: job.finishedAt,
               href: jobHref(job, hasJobs),
+              ...photoNotice(job),
             },
           ]
         : [],
@@ -97,6 +113,28 @@ export function toNotices(
       : [],
   );
 }
+
+function photoNotice(job: Job): Partial<Notice> {
+  if (!isPhotoImport(job.type) || !job.layerId) return {};
+  const refused = refusal(job.result);
+  const failed = job.status === "failed" || refused !== null;
+  return {
+    title: importTitle(job.type, failed, undefined),
+    failed,
+    error: refused ?? job.error,
+    photos: { type: job.type, layerId: job.layerId },
+  };
+}
+
+/** A zip that was ready to check, and whose photos have been added since: no news any more. */
+const isAnswered = (job: Job, jobs: Job[]) =>
+  job.type === "attachment_import_read" &&
+  jobs.some(
+    (other) =>
+      other.type === "attachment_import" &&
+      other.layerId === job.layerId &&
+      other.createdAt > job.createdAt,
+  );
 
 const newestFirst = (notices: Notice[]) =>
   notices.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
@@ -195,13 +233,6 @@ function readSeen(userId: string): string {
   }
 }
 
-/** Told only when they fail. */
-const QUIET: ReadonlySet<string> = new Set(["attachment_process", "attachment_import_read"]);
-
-/** An import of many photos (D-190): it is followed on a page of its own. */
-const isPhotoImport = (type: string) =>
-  type === "attachment_import_read" || type === "attachment_import";
-
 /**
  * Where a job leads: the job for those with the Jobs page, a photo import to its
  * layer's imports, My exports for others' exports.
@@ -216,6 +247,39 @@ export function jobHref(
   return null;
 }
 
+/**
+ * Tells of an import that is ready to check, or over (D-190). The event only says that
+ * the job went well, as it does for a zip that was refused: the layer's newest import
+ * says what came of it. Without an answer the bell's list still tells.
+ */
+async function toastImport(event: JobEvent, layerId: string, location: () => string) {
+  const [layer, imports] = await Promise.all([
+    api<{ layer: Layer }>(`/api/layers/${encodeURIComponent(layerId)}`).catch(() => null),
+    api<{ imports: PhotoImport[] }>(importsKey(layerId)).catch(() => null),
+  ]);
+  const newest = imports?.imports[0];
+  if (!newest) return;
+  const failed = event.status === "failed" || newest.status === "failed";
+  // Answered, or stopped, in the meantime.
+  const over = newest.status === "done" || newest.status === "undone";
+  if (!failed && !(event.type === "attachment_import_read" ? newest.status === "preview" : over)) {
+    return;
+  }
+  // Already looking at it, or at the page that leads to it.
+  const href = importPage(layerId, newest.id);
+  if (location() === href || location() === importPage(layerId)) return;
+  const reason = failed ? newest.error : null;
+  (failed ? toast.error : toast.success)(
+    <>
+      {reason && <>{reason} </>}
+      <Link href={href} className="font-medium underline">
+        {event.type === "attachment_import_read" && !failed ? "Check them" : "See the import"}
+      </Link>
+    </>,
+    importTitle(event.type, failed, layer?.layer.title),
+  );
+}
+
 // The bell is drawn twice (sidebar and the small-screen top bar); a job is toasted once.
 const toasted = new Set<string>();
 
@@ -227,6 +291,8 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   const user = useCurrentUser();
   const hasJobs = can(user, "manage_layers");
   const [location] = useLocation();
+  const locationRef = useRef(location);
+  locationRef.current = location;
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(() => readSeen(user.id));
   const { data, mutate } = useSWR<{ jobs?: Job[]; exports?: ExportJson[] }, ApiError>(
@@ -250,8 +316,9 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
   useJobEvents((event: JobEvent) => {
     if (!isJobFinished(event.status) || event.status === "cancelled") return;
     if (hasJobs) void schedules.mutate();
-    // A feature's form and an import's page show these themselves, and the list leaves them out.
-    if (event.routine && QUIET.has(event.type)) return;
+    // A feature's form shows its files itself, and the list leaves them out; so it does
+    // somebody else's zip of photos.
+    if (event.routine && (event.type === "attachment_process" || isPhotoImport(event.type))) return;
     // For a routine job too: a retry that went well takes its failure off the list.
     void mutate();
     if (event.routine) return;
@@ -260,16 +327,15 @@ export function NotificationBell({ collapsed }: { collapsed: boolean }) {
     // Already looking at it: the page shows the outcome.
     if (location === `/jobs/${event.id}`) return;
     if (event.type === "export" && location.startsWith("/files/exports")) return;
+    if (isPhotoImport(event.type) && event.layerId) {
+      void toastImport(event, event.layerId, () => locationRef.current);
+      return;
+    }
     const href = jobHref(event, hasJobs);
-    if (isPhotoImport(event.type) && href !== null && location.startsWith(href)) return;
     const label = jobTypeLabel(event.type);
     const content = href ? (
       <Link href={href} className="font-medium underline">
-        {event.type === "export" && !hasJobs
-          ? "Open My exports"
-          : isPhotoImport(event.type)
-            ? "See the import"
-            : "View job"}
+        {event.type === "export" && !hasJobs ? "Open My exports" : "View job"}
       </Link>
     ) : undefined;
     if (event.status === "failed") toast.error(content, `${label} failed`);
@@ -372,7 +438,11 @@ function NotificationItem({
   unread: boolean;
   onFollow: () => void;
 }) {
-  const { failed, href } = notice;
+  const { failed, href, photos } = notice;
+  const { data } = useSWR<{ layer: Layer }, ApiError>(
+    photos ? `/api/layers/${encodeURIComponent(photos.layerId)}` : null,
+  );
+  const title = photos ? importTitle(photos.type, failed, data?.layer.title) : notice.title;
   const Icon = failed ? LuCircleX : LuCircleCheck;
   const body = (
     <>
@@ -381,7 +451,7 @@ function NotificationItem({
         aria-hidden
       />
       <span className="min-w-0 flex-1">
-        <span className="block font-medium text-neutral-900">{notice.title}</span>
+        <span className="block font-medium text-neutral-900">{title}</span>
         {failed && notice.error && (
           <span className="block truncate text-xs text-red-700">{excerpt(notice.error, 60)}</span>
         )}

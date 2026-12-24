@@ -5,6 +5,7 @@ import { Link } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import type { Job, Layer, UploadDetail } from "../api/types.ts";
 import { Card } from "../layers/shared.tsx";
+import { isPhotoImport as isPhotoImportType, refusal } from "../photoImport/notices.ts";
 import {
   Alert,
   Button,
@@ -202,7 +203,8 @@ function JobDetail({ job }: { job: Job }) {
  */
 function JobResult({ job }: { job: Job }) {
   // The zip of a photo import isn't one of the files, and is deleted when the import ends (D-190).
-  const isPhotoImport = job.type === "attachment_import" || job.type === "attachment_import_read";
+  const isPhotoImport = isPhotoImportType(job.type);
+  const refused = refusal(job.result);
   const uploadId = isPhotoImport ? null : job.uploadId;
   const upload = useSWR<UploadDetail, ApiError>(
     uploadId ? `/api/uploads/${encodeURIComponent(uploadId)}` : null,
@@ -249,6 +251,7 @@ function JobResult({ job }: { job: Job }) {
             </Link>
           </Row>
         )}
+        {isPhotoImport && refused !== null && <Row label="Refused">{refused}</Row>}
         {uploadId && (
           <Row label="Upload">
             <Link href={`/files/uploads/${uploadId}`} className="text-link hover:underline">

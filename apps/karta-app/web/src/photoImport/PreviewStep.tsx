@@ -5,7 +5,7 @@
  */
 import { isWholeNumber } from "@karta/job-types/field-display";
 import { attributeKind } from "@karta/job-types/row-rule";
-import { type RefObject, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { ApiError, api } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
@@ -101,7 +101,22 @@ export function PreviewStep({
   // While another choice loads, the last answer stays in sight but can't be started.
   const preview = error ? undefined : data?.preview;
   const waiting = isValidating || starting;
-  const field = choice.field ?? preview?.field ?? undefined;
+  // A chosen field that went, or changed its type, isn't offered again.
+  const fieldGone = error?.code === "field_not_found" || error?.code === "invalid_field";
+  const field = fieldGone ? undefined : (choice.field ?? preview?.field ?? undefined);
+
+  const code = error?.code;
+  const latest = useRef({ onChanged, mutate });
+  latest.current = { onChanged, mutate };
+  useEffect(() => {
+    // Begun, stopped or ended elsewhere: the page shows what it is now.
+    if (code === "import_not_found" || code === "import_not_ready" || code === "data_replaced") {
+      latest.current.onChanged().catch(() => undefined);
+    }
+    if (code === "field_not_found" || code === "invalid_field") {
+      void latest.current.mutate(`/api/layers/${layer.id}`);
+    }
+  }, [code, layer.id]);
   const options = fieldOptions(layer, field);
 
   function change(next: Choice) {

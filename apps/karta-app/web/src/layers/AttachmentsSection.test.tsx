@@ -17,12 +17,21 @@ const upload = (enabled: boolean, isPrivate = false, overrides: Partial<Layer> =
     ...overrides,
   });
 
-function setup(layer: Layer, { count = 0, url = null as string | null, schedules = false } = {}) {
+function setup(
+  layer: Layer,
+  {
+    count = 0,
+    url = null as string | null,
+    schedules = false,
+    patch = { body: { layer } } as { status?: number; body: unknown },
+  } = {},
+) {
   const path = `/api/layers/${layer.id}`;
   const stub = stubFetch({
     [`GET ${path}/attachments/summary`]: { body: { count, bytes: count * 1024 } },
     [`GET ${path}/schedule`]: { body: { schedule: url ? { url } : null } },
-    [`PATCH ${path}`]: { body: { layer } },
+    [`GET ${path}/attachment-imports`]: { body: { imports: [] } },
+    [`PATCH ${path}`]: patch,
   });
   renderAt(
     "/",
@@ -60,6 +69,15 @@ describe("Photos and files on the overview (D-186)", () => {
     await userEvent.click(screen.getByRole("switch", { name: ON }));
     await findToast(/Nothing was deleted/);
     expect(sent()).toEqual([{ attachments: { enabled: false } }]);
+  });
+
+  it("can't be turned off while photos are being added, and says what to do (D-190)", async () => {
+    const layer = upload(true);
+    setup(layer, {
+      patch: { status: 409, body: { error: "import_active", message: "Busy.", importId: "i1" } },
+    });
+    await userEvent.click(await screen.findByRole("switch", { name: ON }));
+    expect(await findToast(/Wait until that is done, or stop it/)).toBeInTheDocument();
   });
 
   it("asks before others see what was private", async () => {

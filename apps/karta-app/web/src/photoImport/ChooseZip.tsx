@@ -21,9 +21,6 @@ import { Step } from "./parts.tsx";
 import { sendZip, zipProblem } from "./sendZip.ts";
 import type { PhotoImport } from "./types.ts";
 
-/** What the server takes in one zip (D-190). */
-const MAX_FILES = 10_000;
-
 interface Sending {
   file: File;
   progress: UploadProgress;
@@ -237,8 +234,9 @@ export function ChooseZip({
             Drop a zip here, or <span className="link-inline">choose one</span>
           </span>
           <span id={helpId} className="text-xs text-neutral-500">
-            Up to {formatBytes(settings.maxBytes)} and {MAX_FILES.toLocaleString()} files. Folders
-            in it are fine.
+            Up to {formatBytes(settings.maxBytes)}
+            {limit && ` and ${limit.importMaxFiles.toLocaleString()} files`}. Folders in it are
+            fine.
           </span>
           <input
             ref={inputRef}

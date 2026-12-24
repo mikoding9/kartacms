@@ -7,7 +7,7 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { Link, useLocation } from "wouter";
-import { ApiError, api } from "../api/client.ts";
+import { type ApiError, api } from "../api/client.ts";
 import type { Layer } from "../api/types.ts";
 import { filesText } from "../attachments/files.ts";
 import { canHaveAttachments } from "../layers/attachmentSummary.ts";
@@ -187,15 +187,12 @@ function OneImport({
   async function stop() {
     setStopping(true);
     try {
-      await api(`${importKey(layer.id, id)}/stop`, { method: "POST" });
-      // It may have begun in another tab: then there is a report to see.
-      const now = await api<{ import: PhotoImport }>(importKey(layer.id, id)).catch(
-        (caught: unknown) => {
-          if (caught instanceof ApiError && caught.status === 404) return null;
-          throw caught;
-        },
+      const { import: now } = await api<{ import: PhotoImport | null }>(
+        `${importKey(layer.id, id)}/stop`,
+        { method: "POST" },
       );
-      if (now) await reload(now, { revalidate: false });
+      // It may have begun in another tab: then there is a report to see.
+      if (now) await reload({ import: now }, { revalidate: false });
       else {
         toast.success("The import was cancelled. Nothing was added.");
         navigate(importPage(layer.id), { replace: true });

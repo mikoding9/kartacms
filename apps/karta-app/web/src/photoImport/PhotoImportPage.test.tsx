@@ -30,7 +30,9 @@ function setup(
     [`GET /api/layers/${layer.id}`]: { body: { layer } },
     [`GET /api/layers/${layer.id}/items`]: { body: { rows: [{}], data: "token-1" } },
     "GET /api/uploads/settings": { body: { maxBytes: 1000 } },
-    "GET /api/attachments/settings": { body: { maxBytes: 2048, perFeature: 20 } },
+    "GET /api/attachments/settings": {
+      body: { maxBytes: 2048, perFeature: 20, importMaxFiles: 5000 },
+    },
     [`GET ${IMPORTS}`]: () => ({ body: { imports: server.item ? [server.item] : [] } }),
     [`GET ${ONE}`]: () => (server.item ? { body: { import: server.item } } : UNKNOWN),
     ...routes,
@@ -101,6 +103,7 @@ describe("choosing a zip", () => {
     expect(await screen.findByText("The photo is named after the feature")).toBeInTheDocument();
     expect(screen.getByText("The feature lists its photos")).toBeInTheDocument();
     expect(await screen.findByText(/at most 20 for a feature/)).toBeInTheDocument();
+    expect(screen.getByText(/and 5,000 files/)).toBeInTheDocument();
     expect(screen.getByText(/Whoever sees the layer sees them/)).toBeInTheDocument();
     expect(screen.getByText(/Replacing the layer's file later/)).toBeInTheDocument();
   });
@@ -344,6 +347,33 @@ describe("the preview", () => {
     expect(sent("POST", `${ONE}/start`)[1]?.body).toMatchObject({ fingerprint: "print-2" });
   });
 
+  it("offers another field when the chosen one is gone", async () => {
+    sessionStorage.setItem("karta.photoImport.i1", JSON.stringify({ field: "old" }));
+    setup(makeImport(), {
+      routes: {
+        [`GET ${ONE}/preview`]: ({ url }) =>
+          query(url).get("field") === "old"
+            ? { status: 404, body: { error: "field_not_found", message: "No field." } }
+            : { body: { preview: makePreview() } },
+      },
+    });
+    expect(await screen.findByText(/That field is not there any more/)).toBeInTheDocument();
+    await chooseOption(screen.getByRole("combobox", { name: /Which field/ }), "Code (code)");
+    expect(await screen.findByText(/912 of 940/)).toBeInTheDocument();
+  });
+
+  it("follows an import that was started elsewhere", async () => {
+    const view = setup(makeImport(), {
+      routes: {
+        [`GET ${ONE}/preview`]: () => {
+          view.server.item = makeImport({ status: "importing", counts: { waiting: 3 } });
+          return { status: 409, body: { error: "import_not_ready", message: "Started." } };
+        },
+      },
+    });
+    expect(await screen.findByRole("heading", { name: "Adding the photos" })).toBeInTheDocument();
+  });
+
   it("the second time, says that everything is already there", async () => {
     setup(makeImport(), {
       routes: {
@@ -452,9 +482,30 @@ describe("while it adds, and afterwards", () => {
   it("reports, and undoes after saying how many and until when", async () => {
     const counts = { files: 940, added: 912, unmatched: 25, refused: 3 };
     const view = setup(
-      makeImport({ status: "done", counts, canUndo: true, undoUntil: "2027-01-23T10:00:00Z" }),
+      makeImport({
+        status: "done",
+        size: null,
+        counts,
+        canUndo: true,
+        undoUntil: "2027-01-23T10:00:00Z",
+      }),
       {
         routes: {
+          [`GET ${ONE}/files`]: {
+            body: {
+              files: [
+                {
+                  path: "A-12.jpg",
+                  size: 5,
+                  outcome: "added",
+                  problem: null,
+                  value: "Code A-12",
+                  featureId: "12",
+                },
+              ],
+              total: 1,
+            },
+          },
           [`POST ${ONE}/undo`]: () => {
             view.server.item = makeImport({ status: "undone", counts });
             return { body: { removed: 910 } };
@@ -464,6 +515,8 @@ describe("while it adds, and afterwards", () => {
     );
     expect(await screen.findByText("912 photos and files were added.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Could not be added (3)" })).toBeInTheDocument();
+    await userEvent.click(await button("Added (912)"));
+    expect(await screen.findByText("Code A-12")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the data" })).toHaveAttribute(
       "href",
       `/layers/${LAYER.id}/data`,
