@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Says which CI jobs a pull request needs (D-184), from its changed files on stdin.
+
+Prints `name=true|false` lines for $GITHUB_OUTPUT. A file that no rule names counts as
+shared, and needs every product job: a rule only ever takes jobs away.
+"""
+
+import re
+import sys
+
+# The pages that nothing runs. docs/automation.md is not one: the tests run its commands.
+PAGES = re.compile(r"(?!docs/automation\.md$)(.*\.md|docs/brand/(png|svg)/.*)")
+SITE = re.compile(r"apps/site/.*")
+WEB = re.compile(r"apps/karta-app/web/.*")
+WORKER = re.compile(r"apps/karta-worker/.*")
+# What the website's build and lint read, besides its own files.
+SITE_READS = re.compile(
+    r"docs/brand/.*|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs"
+    r"|\.node-version|biome\.json|\.github/workflows/ci\.yml|scripts/ci-scope\.py"
+)
+
+
+def scope(files: list[str]) -> dict[str, bool]:
+    code = [f for f in files if not SITE.fullmatch(f) and not PAGES.fullmatch(f)]
+    web = any(WEB.fullmatch(f) for f in code)
+    worker = any(WORKER.fullmatch(f) for f in code)
+    # The server too: its migrations and rules reach the panel and the worker.
+    shared = any(not WEB.fullmatch(f) and not WORKER.fullmatch(f) for f in code) or not files
+    return {
+        "code": web or worker or shared,
+        "typescript": web or shared,
+        "worker": worker or shared,
+        "shared": shared,
+        "site": any(SITE.fullmatch(f) or SITE_READS.fullmatch(f) for f in files) or not files,
+    }
+
+
+if __name__ == "__main__":
+    for name, needed in scope(sys.stdin.read().splitlines()).items():
+        print(f"{name}={str(needed).lower()}")

@@ -8,41 +8,38 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of the one before. On main every
+# commit keeps its run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
-  # Which parts a change touches (D-184). The jobs below are skipped through
-  # `if`, not through a `paths` filter on the workflow: a skipped job counts as
-  # passed for a required check, a workflow that never ran leaves it pending.
-  # They compare with 'false', so if this job fails, everything runs.
+  # Which jobs a pull request needs (D-184): scripts/ci-scope.py has the rules.
+  # A push to main runs everything. The jobs below are skipped through `if`, not
+  # through a `paths` filter on the workflow: a skipped job counts as passed for
+  # a required check, a workflow that never ran leaves it pending. They compare
+  # with 'false', so if this job fails, or sets nothing, everything runs.
   changes:
     name: What changed
     runs-on: ubuntu-latest
     outputs:
-      product: ${{ steps.diff.outputs.product }}
-      site: ${{ steps.diff.outputs.site }}
+      code: ${{ steps.scope.outputs.code }}
+      typescript: ${{ steps.scope.outputs.typescript }}
+      worker: ${{ steps.scope.outputs.worker }}
+      shared: ${{ steps.scope.outputs.shared }}
+      site: ${{ steps.scope.outputs.site }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - id: diff
-        env:
-          BEFORE: ${{ github.event.before }}
+      - id: scope
+        if: github.event_name == 'pull_request'
+        # A pull request is checked out as its merge commit, so its first parent
+        # is the base.
         run: |
-          # A pull request is checked out as its merge commit, so its first
-          # parent is the base. A push is compared with what the branch held.
-          base=HEAD^1
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            git fetch --quiet --depth=1 origin "$BEFORE"
-            base="$BEFORE"
-          fi
-          git diff --name-only --no-renames "$base" HEAD > "$RUNNER_TEMP/changed"
-          cat "$RUNNER_TEMP/changed"
-          product=false
-          site=false
-          if grep -qv '^apps/site/' "$RUNNER_TEMP/changed"; then product=true; fi
-          # The site, the brand files, and what its build and lint read.
-          if grep -qE '^(apps/site/|docs/brand/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.pnpmfile\.cjs|\.node-version|biome\.json|\.github/workflows/ci\.yml)$)' "$RUNNER_TEMP/changed"; then site=true; fi
-          echo "product=$product" | tee -a "$GITHUB_OUTPUT"
-          echo "site=$site" | tee -a "$GITHUB_OUTPUT"
+          git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | tee "$RUNNER_TEMP/changed"
+          python3 -I scripts/ci-scope.py < "$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"
 
   site:
     name: Website (lint, build, links)
@@ -84,7 +81,7 @@ jobs:
   compose-presets:
     name: Compose presets and the deploy bundle
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -127,7 +124,7 @@ jobs:
   typescript:
     name: TypeScript (lint, typecheck, test, build)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.typescript != 'false' }}
     runs-on: ubuntu-latest
     env:
       KARTA_POSTGRES_SUPERUSER_PASSWORD: ci-superuser
@@ -175,7 +172,7 @@ jobs:
   python:
     name: Python (lint, format, test)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.worker != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,7 +185,7 @@ jobs:
   codegen:
     name: Generated types are up to date
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.shared != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -206,7 +203,7 @@ jobs:
   ogc-conformance:
     name: OGC API - Tiles and Features conformance (official test suites)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.shared != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -303,7 +300,7 @@ jobs:
   prod-smoke:
     name: Production stack smoke test (the deploy bundle behind Caddy, then a split stack)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     # The worker image builds GDAL tools from source.
     timeout-minutes: 60
@@ -477,7 +474,7 @@ jobs:
   storage-smoke:
     name: Storage smoke test (s3mini and obstore against RustFS)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.worker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -526,7 +523,7 @@ jobs:
   worker-ingest:
     name: Worker ingest tests (GDAL, inside the worker image)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.product != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.worker != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

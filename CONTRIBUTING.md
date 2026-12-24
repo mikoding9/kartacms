@@ -39,6 +39,8 @@ Follow **Development** in the [`README`](README.md). You need Docker, Node (the 
   pnpm codegen:check
   ```
 
+  CI leaves out the jobs a pull request can't affect (`scripts/ci-scope.py`), and runs everything on `main`.
+
 ## Commits and pull requests
 
 - Write commit messages as a short summary line, then a body that says what changed and why.
