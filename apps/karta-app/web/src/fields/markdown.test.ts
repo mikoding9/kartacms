@@ -210,6 +210,11 @@ describe("what the parser is slow with", () => {
     expect(renderMarkdown("\uE101 *a*")).toBeNull();
   });
 
+  it("leaves a text with many escaped backticks as it is", () => {
+    expect(isTangled("``\\".repeat(900))).toBe(true);
+    expect(isTangled("a \\` b ".repeat(100))).toBe(false);
+  });
+
   it("draws a table with code in two columns of 300 rows", () => {
     const table = `|a|b|\n|-|-|\n${"| `tree_name` | `text` |\n".repeat(300)}`;
     expect(renderMarkdown(table)?.querySelectorAll("code")).toHaveLength(600);

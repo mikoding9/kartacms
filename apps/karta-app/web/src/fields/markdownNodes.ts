@@ -30,6 +30,8 @@ const LIMITS: [RegExp, number][] = [
   [/^[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])/gm, 500],
   [/([*_~])\1*/g, 2000],
   [/`+/g, 1300],
+  // Each can begin code that never ends, which the parser looks for to the end of the text.
+  [/\\`/g, 150],
   [/\[/g, 1100],
   [/!\[/g, 300],
   [/\]\(/g, 1000],
