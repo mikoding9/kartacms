@@ -1,24 +1,40 @@
 ---
+import Balloon from "../art/Balloon.astro";
+import Castle from "../art/Castle.astro";
+import Flora from "../art/Flora.astro";
+import Highways from "../art/Highways.astro";
+import Icon from "../art/Icon.astro";
+import Mode from "../art/Mode.astro";
+import Senecio from "../art/Senecio.astro";
 import heroTiles from "../assets/hero-tiles.svg?url";
 import ButtonLink from "../components/ButtonLink.astro";
 import Site from "../layouts/Site.astro";
 import { links, VERSION } from "../links";
 
+// Each step hangs beside a picture drawn in code after a work by Paul Klee.
 const steps = [
   {
     title: "Bring your data",
+    Art: Flora,
+    after: "Flora on Sand, 1927",
     text: "Register a PostGIS table, which Karta never changes. Or upload a GeoPackage, GeoJSON, FlatGeobuf, Shapefile, CSV, KML or raster file.",
   },
   {
     title: "Style it",
+    Art: Castle,
+    after: "Castle and Sun, 1928",
     text: "Set colours, lines, labels and icons in the browser, and see the map change as you work.",
   },
   {
     title: "Make a map",
+    Art: Highways,
+    after: "Highway and Byways, 1929",
     text: "Put layers in order over a basemap. Group them, and choose which rows each map shows.",
   },
   {
     title: "Share it",
+    Art: Balloon,
+    after: "Red Balloon, 1922",
     text: "Send a link, put the map in a web page, or give other software an address to read from.",
   },
 ];
@@ -26,20 +42,23 @@ const steps = [
 const modes = [
   {
     title: "Live",
+    mode: "live",
     text: "Tiles are made from PostGIS on every request.",
     goodFor: "Data that changes often",
   },
   {
     title: "Cached",
+    mode: "cached",
     text: "Tiles are kept after first use, and made again when they reach an age you set.",
     goodFor: "Data that is read far more than it changes",
   },
   {
     title: "Published",
+    mode: "published",
     text: "Tiles are read from one PMTiles file in object storage.",
     goodFor: "Data that rarely changes, and heavy traffic",
   },
-];
+] as const;
 
 const groups = [
   {
@@ -47,18 +66,22 @@ const groups = [
     features: [
       {
         name: "Scheduled reloads",
+        icon: "reload",
         text: "A layer reloads from a web address every hour, day or week.",
       },
       {
         name: "Editing",
+        icon: "editing",
         text: "Draw and change features of uploaded layers, and undo an edit from the history.",
       },
       {
         name: "Fields and rules",
+        icon: "fields",
         text: "Add or rename fields, and say which values each one takes.",
       },
       {
         name: "Exports",
+        icon: "exports",
         text: "GeoPackage, GeoJSON, CSV, Shapefile, FlatGeobuf and KML.",
       },
     ],
@@ -68,18 +91,22 @@ const groups = [
     features: [
       {
         name: "Legends and popups",
+        icon: "legend",
         text: "The legend comes from the style, and popups use names people understand.",
       },
       {
         name: "Search and measure",
+        icon: "search",
         text: "Visitors find features, measure distances and save the view as a picture.",
       },
       {
         name: "Rasters",
+        icon: "rasters",
         text: "Imagery and elevation, with colour relief and hillshade.",
       },
       {
         name: "Public catalogue",
+        icon: "catalogue",
         text: "An optional page where visitors search your public maps and layers.",
       },
     ],
@@ -89,23 +116,27 @@ const groups = [
     features: [
       {
         name: "Roles and teams",
+        icon: "teams",
         text: "A role says what a person may do. Teams say with which layers and maps.",
       },
       {
         name: "Row rules",
+        icon: "rows",
         text: "Show a team only some rows of a live layer, such as one district.",
       },
       {
         name: "Single sign-on",
+        icon: "key",
         text: "Sign in with your organisation's accounts, through OpenID Connect.",
       },
       {
         name: "Audit log",
+        icon: "audit",
         text: "Admins see who changed what, and with which API key.",
       },
     ],
   },
-];
+] as const;
 
 const addresses = [
   {
@@ -131,40 +162,38 @@ const addresses = [
 ];
 
 const parts = [
-  { name: "karta-app", text: "The admin panel, the APIs and the tiles" },
-  { name: "karta-worker", text: "Loads files and builds layers in the background" },
-  { name: "PostgreSQL and PostGIS", text: "Your tables, uploaded data and Karta's records" },
-  { name: "S3-compatible storage", text: "Uploads, published layers and exports" },
-  { name: "Hatchet", text: "The queue of background jobs" },
-];
+  { name: "karta-app", icon: "app", text: "The admin panel, the APIs and the tiles" },
+  { name: "karta-worker", icon: "worker", text: "Loads files and builds layers in the background" },
+  { name: "PostgreSQL and PostGIS", icon: "database", text: "Your tables, uploaded data and Karta's records" },
+  { name: "S3-compatible storage", icon: "storage", text: "Uploads, published layers and exports" },
+  { name: "Hatchet", icon: "queue", text: "The queue of background jobs" },
+] as const;
 ---
 
 <Site
   title="kartaCMS: an open-source CMS for publishing spatial data"
   description="kartaCMS turns PostGIS tables and uploaded files into styled maps, vector tiles and standard OGC APIs. Open source, on your own server."
 >
-  <section class="hero wrap">
-    <div class="opening">
+  <section class="hero night">
+    <canvas data-parnassum aria-hidden="true"></canvas>
+    <div class="wrap opening">
       <h1>Publish your spatial data.</h1>
-      <div>
-        <p class="lead">
-          Karta is an open-source content management system for maps. Take a PostGIS table or a file,
-          style it in the browser, and share it as a map or through standard APIs.
-        </p>
-        <div class="actions">
-          <ButtonLink href={links.getStarted}>Read the documentation</ButtonLink>
-          <ButtonLink href={links.github} variant="secondary">View on GitHub</ButtonLink>
-        </div>
-        <p class="small">
-          Version {VERSION}, under AGPL-3.0. Runs on your own server.
-        </p>
+      <p class="lead">
+        Karta is an open-source content management system for maps. Take a PostGIS table or a file,
+        style it in the browser, and share it as a map or through standard APIs.
+      </p>
+      <div class="actions">
+        <ButtonLink href={links.getStarted}>Read the documentation</ButtonLink>
+        <ButtonLink href={links.github} variant="secondary">View on GitHub</ButtonLink>
       </div>
+      <p class="small">
+        Version {VERSION}, under AGPL-3.0. Runs on your own server.
+      </p>
     </div>
-    {/* Replace with a screenshot of the map editor, taken from a running instance. */}
-    <figure class="shot">
-      <img src={heroTiles} alt="" width="1083" height="411" />
-      <figcaption>Placeholder. A screenshot of the map editor goes here.</figcaption>
-    </figure>
+    <div class="wrap plate">
+      <p>After Paul Klee, <cite>Ad Parnassum</cite>, 1932</p>
+      <button type="button" data-motion-button hidden>Pause motion</button>
+    </div>
   </section>
 
   <section class="wrap how">
@@ -173,15 +202,27 @@ const parts = [
       {
         steps.map((step, i) => (
           <li>
-            <span class="number" aria-hidden="true">
-              {i + 1}
-            </span>
-            <h3>{step.title}</h3>
+            <div class="frame">
+              <step.Art />
+            </div>
+            <h3>
+              {i + 1}. {step.title}
+            </h3>
             <p>{step.text}</p>
+            <p class="label">
+              After Paul Klee, <cite>{step.after}</cite>
+            </p>
           </li>
         ))
       }
     </ol>
+    {/* Replace with a screenshot of the map editor, taken from a running instance. */}
+    <figure class="shot">
+      <div class="frame">
+        <img src={heroTiles} alt="" width="1083" height="411" loading="lazy" />
+      </div>
+      <figcaption>Placeholder. A screenshot of the map editor goes here.</figcaption>
+    </figure>
   </section>
 
   <section class="band sand">
@@ -195,6 +236,7 @@ const parts = [
         {
           modes.map((mode) => (
             <div class="card">
+              <Mode mode={mode.mode} />
               <h3>{mode.title}</h3>
               <p>{mode.text}</p>
               <dl>
@@ -219,8 +261,11 @@ const parts = [
               <h3>{group.title}</h3>
               <dl>
                 {group.features.map((feature) => (
-                  <div>
-                    <dt>{feature.name}</dt>
+                  <div class="pictured">
+                    <dt>
+                      <Icon name={feature.icon} />
+                      {feature.name}
+                    </dt>
                     <dd>{feature.text}</dd>
                   </div>
                 ))}
@@ -261,7 +306,7 @@ const parts = [
     </div>
   </section>
 
-  <section class="band run">
+  <section class="band run night">
     <div class="wrap halves">
       <div>
         <h2>Run it on your own server</h2>
@@ -280,8 +325,11 @@ const parts = [
       <dl class="parts">
         {
           parts.map((part) => (
-            <div>
-              <dt>{part.name}</dt>
+            <div class="pictured">
+              <dt>
+                <Icon name={part.icon} />
+                {part.name}
+              </dt>
               <dd>{part.text}</dd>
             </div>
           ))
@@ -320,14 +368,22 @@ const parts = [
       <div>
         <h2>Help build it</h2>
         <p class="intro">Report a problem, suggest a feature, or send a change.</p>
+        <div class="actions">
+          <ButtonLink href={links.contributing}>How to contribute</ButtonLink>
+          <ButtonLink href={links.github} variant="secondary">View on GitHub</ButtonLink>
+        </div>
       </div>
-      <div class="actions">
-        <ButtonLink href={links.contributing}>How to contribute</ButtonLink>
-        <ButtonLink href={links.github} variant="secondary">View on GitHub</ButtonLink>
+      <div class="portrait">
+        <div class="frame"><Senecio /></div>
+        <p class="label">After Paul Klee, <cite>Senecio, 1922</cite></p>
       </div>
     </div>
   </section>
 </Site>
+
+<script>
+  import "../art/motion";
+</script>
 
 <style>
   h2 {
@@ -382,22 +438,49 @@ const parts = [
     background: var(--karta-color-surface);
   }
 
-  /* Hero */
+  /* A dark room in both themes, so its colours are the dark theme's. */
+  .night {
+    --karta-color-primary: #a6b276;
+    --karta-color-primary-hover: #bac591;
+    --karta-color-on-primary: var(--karta-ink);
+    --karta-color-link: #b8c68a;
+    --karta-color-text: #f6f0e5;
+    --karta-color-text-secondary: #d3c5b1;
+    --karta-color-border: #3a2f26;
+    --karta-color-input-border: #8a7763;
+    color: var(--karta-color-text);
+  }
+
+  /* The entrance */
   .hero {
-    padding-block: clamp(48px, 7vw, 88px) 64px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: min(760px, 92svh);
+    overflow: hidden;
+    background: #2b1f17;
+  }
+  .hero canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
   }
   .opening {
-    display: grid;
-    gap: 24px 64px;
-    align-items: end;
+    position: relative;
+    flex: 1;
+    padding-block: clamp(48px, 9vw, 120px) 340px;
+  }
+  .opening > * {
+    max-width: 540px;
   }
   h1 {
-    font-size: clamp(44px, 7.4vw, 80px);
+    font-size: clamp(46px, 7.4vw, 84px);
     letter-spacing: -0.03em;
-    line-height: 1.02;
+    line-height: 1;
   }
   .lead {
-    color: var(--karta-color-text-secondary);
+    margin-top: 24px;
     font-size: clamp(18px, 2vw, 20px);
   }
   .small {
@@ -405,17 +488,82 @@ const parts = [
     color: var(--karta-color-text-secondary);
     font-size: 14px;
   }
-  .shot {
-    margin: clamp(40px, 6vw, 64px) 0 0;
-    padding: clamp(12px, 2vw, 20px);
-    border: 1px solid var(--karta-color-border);
-    border-radius: var(--karta-radius-card);
-    background: var(--karta-color-sidebar);
+  .plate {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding-bottom: 20px;
+    font-size: 13px;
   }
-  .shot img {
+  .plate p,
+  .plate button {
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: #2b1f17;
+    color: var(--karta-color-text);
+    font: inherit;
+  }
+  .plate button {
+    min-height: 32px;
+    border: 1px solid var(--karta-color-input-border);
+    cursor: pointer;
+  }
+  .plate button:hover {
+    border-color: var(--karta-color-text);
+  }
+
+  /* Pictures on the wall */
+  .frame {
+    padding: 10px;
+    border: 5px solid var(--karta-soil);
+    background: var(--karta-paper);
+    box-shadow: 0 14px 28px -14px rgb(43 31 23 / 0.45);
+  }
+  @media screen {
+    :global([data-theme="dark"]) .frame {
+      border-color: #6b4a34;
+      background: #e3d8c6;
+    }
+  }
+  .frame :global(svg),
+  .frame img {
+    display: block;
     width: 100%;
     height: auto;
+    overflow: hidden;
+  }
+  .label {
+    margin-top: 12px;
+    color: var(--karta-color-text-secondary);
+    font-size: 13px;
+  }
+
+  /* From a table to a shared map */
+  .how {
+    padding-block: clamp(56px, 8vw, 104px);
+  }
+  .steps {
+    display: grid;
+    gap: 48px 32px;
+    margin-top: 40px;
+  }
+  .steps h3 {
+    margin-top: 20px;
+  }
+  .steps h3 + p {
+    margin-top: 8px;
+    color: var(--karta-color-text-secondary);
+  }
+  .shot {
+    margin: clamp(56px, 8vw, 96px) 0 0;
+  }
+  .shot img {
     min-height: 200px;
+    background: var(--karta-sand);
     object-fit: cover;
     object-position: 0 0;
   }
@@ -423,48 +571,6 @@ const parts = [
     margin-top: 12px;
     color: var(--karta-color-text-secondary);
     font-size: 14px;
-  }
-
-  /* How it works */
-  .how {
-    padding-block: 40px clamp(56px, 8vw, 88px);
-  }
-  .steps {
-    display: grid;
-    gap: 32px;
-    margin-top: 40px;
-  }
-  .steps h3 {
-    margin-top: 16px;
-  }
-  .steps p {
-    margin-top: 12px;
-    color: var(--karta-color-text-secondary);
-  }
-  .number {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 8px;
-    color: var(--karta-white);
-    font-family: var(--karta-font-heading);
-    font-size: 20px;
-    font-weight: 700;
-  }
-  li:nth-child(1) .number {
-    background: var(--karta-clay);
-  }
-  li:nth-child(2) .number {
-    background: var(--karta-ochre);
-    color: var(--karta-ink);
-  }
-  li:nth-child(3) .number {
-    background: var(--karta-sage);
-  }
-  li:nth-child(4) .number {
-    background: var(--karta-moss);
   }
 
   /* Three ways to serve a layer */
@@ -525,6 +631,16 @@ const parts = [
   :is(.groups, .addresses, .parts) dt {
     font-weight: 600;
   }
+  .pictured {
+    position: relative;
+    min-height: 80px;
+    padding-left: 64px;
+  }
+  .pictured :global(svg) {
+    position: absolute;
+    top: 16px;
+    left: 0;
+  }
   .groups dl > div,
   .addresses > div,
   .parts > div {
@@ -548,17 +664,9 @@ const parts = [
     margin-top: 4px;
   }
 
-  /* Run it on your own server: a dark band in both themes, so its colours are the dark theme's. */
+  /* Run it on your own server */
   .run {
-    --karta-color-primary: #a6b276;
-    --karta-color-primary-hover: #bac591;
-    --karta-color-on-primary: var(--karta-ink);
-    --karta-color-link: #b8c68a;
-    --karta-color-text: #f6f0e5;
-    --karta-color-text-secondary: #b3a38e;
-    --karta-color-border: #3a2f26;
     background: #271f19;
-    color: var(--karta-color-text);
   }
   .run .halves {
     align-items: start;
@@ -596,7 +704,26 @@ const parts = [
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 48px;
+    gap: 40px 48px;
+  }
+  .portrait {
+    width: min(100%, 280px);
+  }
+
+  /* Stillness: with the button or the system's setting, before a picture is
+     first seen, and while it is out of sight. */
+  :global([data-motion="off"] [data-art] *) {
+    animation: none !important;
+    transition: none !important;
+  }
+  :global(.wait *) {
+    animation-play-state: paused !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(:root:not([data-motion="on"]) [data-art] *) {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 
   @media (min-width: 40rem) {
@@ -606,7 +733,7 @@ const parts = [
   }
   @media (min-width: 52rem) {
     .opening {
-      grid-template-columns: 1.15fr 1fr;
+      padding-bottom: 72px;
     }
     .modes,
     .groups {

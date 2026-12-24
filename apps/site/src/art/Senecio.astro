@@ -1,0 +1,55 @@
+---
+/* The way out, after "Senecio" (1922). The eyes follow the pointer (src/art/motion.ts). */
+---
+
+<svg viewBox="0 0 220 220" aria-hidden="true" data-art data-senecio>
+  <rect width="220" height="220" fill="#d9a441"></rect>
+  <path d="M0 0H220V60H0Z" fill="#c98a3a"></path>
+  <path d="M84 176H136V220H84Z" fill="#e8c98a"></path>
+  <path d="M110 176H136V220H110Z" fill="#b5703f"></path>
+  <clipPath id="face"><circle cx="110" cy="104" r="82"></circle></clipPath>
+  <g clip-path="url(#face)">
+    <path d="M28 22H110V104H28Z" fill="#f1e9da"></path>
+    <path d="M110 22H192V104H110Z" fill="#e8c98a"></path>
+    <path d="M28 104H110V186H28Z" fill="#d99a63"></path>
+    <path d="M110 104H192V186H110Z" fill="#f0d9a6"></path>
+    <path d="M28 22H78V70H28Z" fill="#c4713f"></path>
+    <path d="M150 104H192V150H150Z" fill="#b5703f"></path>
+    <path d="M60 140H110V186H60Z" fill="#e8c98a"></path>
+    <path d="M110 150H140V186H110Z" fill="#a6b276"></path>
+  </g>
+  <path d="M50 76Q76 52 104 78" fill="none" stroke="#4a2e1f" stroke-width="4"></path>
+  <path d="M116 66L170 62L150 50Z" fill="#f1e9da" stroke="#4a2e1f" stroke-width="2"></path>
+  <path d="M110 72V126H124" fill="none" stroke="#4a2e1f" stroke-width="3"></path>
+  {
+    [78, 144].map((x) => (
+      <g class="eye" style={`transform-origin:${x}px 94px`}>
+        <ellipse cx={x} cy="94" rx="22" ry="14" fill="#fbf7ef" stroke="#4a2e1f" stroke-width="2.5" />
+        <g data-pupil>
+          <circle cx={x} cy="94" r="11" fill="#a8432a" />
+          <circle cx={x} cy="94" r="4.5" fill="#2b1f17" />
+        </g>
+      </g>
+    ))
+  }
+  <path d="M98 150H110V160H98ZM112 152H124V162H112Z" fill="#8c4a26"></path>
+</svg>
+
+<style>
+  .eye {
+    animation: blink 6.5s ease-in-out infinite;
+  }
+  [data-pupil] {
+    transition: transform 160ms ease-out;
+  }
+  @keyframes blink {
+    0%,
+    94%,
+    100% {
+      transform: none;
+    }
+    97% {
+      transform: scaleY(0.06);
+    }
+  }
+</style>

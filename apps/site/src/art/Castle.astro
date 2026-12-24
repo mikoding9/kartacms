@@ -1,0 +1,99 @@
+---
+/* Step 2, after "Castle and Sun" (1928): the same town, in one style after another. */
+import { CLAY, MOSS, OCHRE, pick, random, round, SAGE, SOIL, WHEAT } from "./palette";
+
+const next = random(23);
+const warm = [WHEAT, OCHRE, CLAY, "#b5703f", SOIL];
+const green = [SAGE, MOSS, "#a6b276", WHEAT, "#5d6a3a"];
+const dusk = [SOIL, CLAY, OCHRE, SAGE, "#6b4430"];
+const paint = () =>
+  `--a:${pick(next, warm)};--b:${pick(next, green)};--c:${pick(next, dusk)};--d:${Math.round(next() * 900)}ms`;
+
+const heights = [62, 98, 132, 88, 168, 120, 148, 76];
+const blocks = heights.flatMap((height, tower) => {
+  const x = tower * 30;
+  const top = 240 - height;
+  const list = [
+    { d: `M${x + 1} ${top}L${x + 15} ${top - 22}L${x + 29} ${top}Z`, style: paint() },
+  ];
+  let y = top;
+  while (y < 240) {
+    const step = Math.min(240 - y, 14 + next() * 16);
+    const split = next() < 0.45 ? 8 + next() * 14 : 30;
+    const box = (from: number, to: number) => ({
+      d: `M${round(x + from + 0.8)} ${round(y + 0.8)}H${round(x + to - 0.8)}V${round(y + step - 0.8)}H${round(x + from + 0.8)}Z`,
+      style: paint(),
+    });
+    list.push(box(0, split));
+    if (split < 30) list.push(box(split, 30));
+    y += step;
+  }
+  return list;
+});
+---
+
+<svg viewBox="0 0 240 240" aria-hidden="true" data-art>
+  <rect class="sky" width="240" height="240"></rect>
+  <circle class="sun" cx="66" cy="54" r="25"></circle>
+  {blocks.map((block) => <path class="block" d={block.d} style={block.style} />)}
+</svg>
+
+<style>
+  .sky {
+    fill: #6b4430;
+    animation: sky 15s ease-in-out infinite;
+  }
+  .sun {
+    fill: #e8c98a;
+    animation: sun 15s ease-in-out infinite;
+  }
+  .block {
+    fill: var(--a);
+    animation: restyle 15s ease-in-out var(--d) infinite;
+  }
+  @keyframes restyle {
+    0%,
+    26%,
+    100% {
+      fill: var(--a);
+    }
+    33%,
+    59% {
+      fill: var(--b);
+    }
+    66%,
+    93% {
+      fill: var(--c);
+    }
+  }
+  @keyframes sky {
+    0%,
+    26%,
+    100% {
+      fill: #6b4430;
+    }
+    33%,
+    59% {
+      fill: #d8cfa9;
+    }
+    66%,
+    93% {
+      fill: #2b1f17;
+    }
+  }
+  @keyframes sun {
+    0%,
+    26%,
+    100% {
+      fill: #e8c98a;
+    }
+    33%,
+    59% {
+      fill: #d9a441;
+    }
+    66%,
+    93% {
+      fill: #f1e9da;
+    }
+  }
+</style>

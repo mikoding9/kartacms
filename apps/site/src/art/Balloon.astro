@@ -1,0 +1,71 @@
+---
+/* Step 4, after "Red Balloon" (1922): something small leaves the town, for everyone to see. */
+import { CLAY, OCHRE, SAGE, SAND, WHEAT } from "./palette";
+
+const town = [
+  ["M0 176H46V240H0Z", "#b5703f"],
+  ["M46 150H84V240H46Z", WHEAT],
+  ["M46 150L65 122L84 150Z", CLAY],
+  ["M84 184H128V240H84Z", SAGE],
+  ["M128 160H166V240H128Z", "#c9b98f"],
+  ["M128 160L147 134L166 160Z", SAGE],
+  ["M166 190H204V240H166Z", OCHRE],
+  ["M204 142H240V240H204Z", "#a6b276"],
+  ["M204 142L240 112V142Z", OCHRE],
+  ["M12 150H34V176H12Z", "#a6b276"],
+  ["M96 164H114V184H96Z", OCHRE],
+  ["M178 172H192V190H178Z", CLAY],
+  ["M58 196H72V240H58Z", "#5a4636"],
+  ["M140 176H154V190H140Z", "#5a4636"],
+  ["M214 160H228V178H214Z", SAND],
+  ["M14 200H26V216H14Z", SAND],
+  ["M96 206H108V222H96Z", WHEAT],
+] as const;
+---
+
+<svg viewBox="0 0 240 240" aria-hidden="true" data-art>
+  <rect width="240" height="240" fill="#d8cfa9"></rect>
+  <path d="M0 0H92V70H0Z" fill="#c9c08f"></path>
+  <path d="M150 0H240V96H150Z" fill="#e3d2a4"></path>
+  <path d="M0 70H60V130H0Z" fill="#e8dcb9"></path>
+  <path class="tree" d="M222 112V62m0 14l-9-9m9 20l9-9m-9 22l-9-9" stroke="#3f4a2a" stroke-width="2.5" fill="none" stroke-linecap="round"></path>
+  {town.map(([d, fill], i) => <path class="house" d={d} fill={fill} stroke="#5a4636" stroke-width="1.4" style={`--d:${i * 60}ms`} />)}
+  <g class="rise">
+    <g class="float">
+      <path d="M106 92L113 112M134 92L127 112" stroke="#4a2e1f" stroke-width="1.6"></path>
+      <circle cx="120" cy="66" r="32" fill="#a8432a"></circle>
+      <path d="M120 34A32 32 0 0 1 120 98Z" fill="#8c4a26" opacity="0.55"></path>
+      <rect x="112" y="112" width="16" height="11" fill="#e8c98a" stroke="#4a2e1f" stroke-width="1.6"></rect>
+    </g>
+  </g>
+</svg>
+
+<style>
+  .house {
+    animation: build 600ms ease-out var(--d) backwards;
+  }
+  .rise {
+    animation: rise 2600ms cubic-bezier(0.2, 0.7, 0.3, 1) 600ms backwards;
+  }
+  .float {
+    animation: float 7s ease-in-out infinite alternate;
+  }
+  @keyframes build {
+    from {
+      transform: translateY(130px);
+    }
+  }
+  @keyframes rise {
+    from {
+      transform: translateY(190px);
+    }
+  }
+  @keyframes float {
+    from {
+      transform: translate(-7px, 5px) rotate(-1.5deg);
+    }
+    to {
+      transform: translate(9px, -9px) rotate(1.5deg);
+    }
+  }
+</style>

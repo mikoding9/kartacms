@@ -1,0 +1,100 @@
+---
+/* Step 3, after "Highway and Byways" (1929): fields, byways and a highway, laid on one another. */
+import { CLAY, OCHRE, pick, random, round, SAGE, SAND, WHEAT } from "./palette";
+
+const next = random(5);
+const TOP = 44;
+const ROWS = 11;
+// Where each road's edges are at the bottom, and how far they lean in at the top.
+const edges = [-70, -34, 0, 28, 56, 82, 104, 140, 164, 190, 218, 250, 290];
+const at = (edge: number, t: number) => 122 + (edge - 122) * (0.36 + 0.64 * t);
+const colours = {
+  field: [SAGE, "#a6b276", "#8f9a63", WHEAT, "#c9b98f"],
+  byway: [OCHRE, WHEAT, "#b5703f", CLAY, "#c9b98f"],
+  highway: [SAND, WHEAT, "#f0d9a6", SAND],
+};
+const kind = (index: number) =>
+  index === 6 ? "highway" : index > 2 && index < 10 ? "byway" : "field";
+
+const pieces = edges.slice(0, -1).flatMap((left, index) => {
+  const right = edges[index + 1] as number;
+  const name = kind(index);
+  // Byways have more and more pieces the closer they are to the highway.
+  const rows = name === "highway" ? ROWS : ROWS + 6 - Math.abs(index - 6) * 2;
+  return Array.from({ length: rows }, (_, row) => {
+    const t0 = (row / rows) ** 1.35;
+    const t1 = ((row + 1) / rows) ** 1.35;
+    const y = (t: number) => round(TOP + t * (242 - TOP));
+    return {
+      name,
+      points: [
+        [at(left, t0), y(t0)],
+        [at(right, t0), y(t0)],
+        [at(right, t1), y(t1)],
+        [at(left, t1), y(t1)],
+      ]
+        .map(([x, py]) => `${round(x as number)},${py}`)
+        .join(" "),
+      fill: pick(next, colours[name]),
+      delay: Math.round(((rows - row) / rows) * 3200),
+    };
+  });
+});
+const sky = ["#cfc7a4", "#b9b98c", "#d9c79b", "#a6b276"];
+---
+
+<svg viewBox="0 0 240 240" aria-hidden="true" data-art>
+  <rect width="240" height="240" fill="#5a4636"></rect>
+  {sky.map((fill, i) => <rect class="sky" y={i * 11} width="240" height="10" fill={fill} style={`--d:${i * 90}ms`} />)}
+  {
+    ["field", "byway", "highway"].map((name, layer) => (
+      <g class="layer" style={`--d:${300 + layer * 650}ms`}>
+        {pieces
+          .filter((piece) => piece.name === name)
+          .map((piece) => (
+            <polygon
+              class:list={[{ travel: name === "highway" }]}
+              points={piece.points}
+              fill={piece.fill}
+              stroke="#5a4636"
+              stroke-width="1.1"
+              style={name === "highway" ? `--t:${piece.delay}ms` : undefined}
+            />
+          ))}
+      </g>
+    ))
+  }
+</svg>
+
+<style>
+  .sky {
+    animation: slide 700ms ease-out var(--d) backwards;
+  }
+  .layer {
+    animation: lay 900ms cubic-bezier(0.2, 0.8, 0.3, 1) var(--d) backwards;
+  }
+  .travel {
+    animation: travel 3200ms linear var(--t) infinite;
+  }
+  @keyframes slide {
+    from {
+      transform: translateX(-240px);
+    }
+  }
+  @keyframes lay {
+    from {
+      opacity: 0;
+      transform: translateY(70px);
+    }
+  }
+  @keyframes travel {
+    0%,
+    30%,
+    100% {
+      filter: none;
+    }
+    12% {
+      filter: brightness(0.72) saturate(1.7);
+    }
+  }
+</style>
