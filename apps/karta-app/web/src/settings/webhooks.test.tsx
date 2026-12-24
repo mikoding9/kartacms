@@ -106,7 +106,9 @@ describe("Settings › Webhooks", () => {
       "href",
       "/settings/webhooks/w1",
     );
-    expect(screen.getByText(/Turned off because nothing was delivered/)).toHaveTextContent("“Old”");
+    expect(
+      screen.getByText(/Turned off because messages could not be delivered/),
+    ).toHaveTextContent("“Old”");
   });
 
   it("adds a webhook for chosen layers and shows its secret once", async () => {

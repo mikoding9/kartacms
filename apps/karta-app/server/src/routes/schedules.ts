@@ -27,7 +27,7 @@ const PutBody = z.strictObject({
     .optional()
     .meta({
       description:
-        "One request header for the address, such as a token. Left out, or a name without a value: the stored value stays while the address stays on the same origin, and is dropped otherwise. Null removes it.",
+        "One request header for the address, such as a token. Left out, or a name without a value: the stored value stays while the address stays the same, and is dropped otherwise. Null removes it.",
     }),
   every: Every,
   atMinute: z.number().int().min(0).max(59).default(0).meta({ description: "UTC." }),
@@ -124,7 +124,7 @@ const ScheduleSchema = named(
     }),
     lastStatus: z.enum(schema.scheduleStatus.enumValues).nullable().meta({
       description:
-        "running: from the request until its job has ended; ok: new data; unchanged: the file was the same, so nothing was done; failed: the data is as it was; cancelled: someone cancelled its job.",
+        "running: from the request until its job has ended; ok: new data; unchanged: the file was the same, so nothing was done; failed: the data is as it was, or, on a published layer, loaded without new tiles; cancelled: someone cancelled its job.",
     }),
     lastError: z.string().nullable(),
     failures: z.number().int().meta({ description: "In a row." }),
@@ -172,7 +172,7 @@ export const scheduleDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Set a layer's schedule",
     description: [
-      "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again. It doesn't run at once: ask for that with `POST …/schedule/run`.",
+      "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again; a new address or header also clears the last failure. It doesn't run at once: ask for that with `POST …/schedule/run`.",
       "",
       "Row rules, permissions and settings are never changed by a run: a file that lacks a column they need fails it.",
     ].join("\n"),

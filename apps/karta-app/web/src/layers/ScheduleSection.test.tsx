@@ -154,6 +154,42 @@ describe("Keep up to date (D-176)", () => {
     expect(within(dialog).getByLabelText("Address")).toHaveAttribute("aria-invalid", "true");
   });
 
+  it("shows a refused header change at the header, and keeps what was typed", async () => {
+    const message = "Only an admin can change its header.";
+    const { calls } = setup(schedule(), {
+      [`PUT ${PATH}`]: { status: 403, body: { error: "admin_required", message } },
+    });
+    await menuItem("Edit");
+    const dialog = await screen.findByRole("dialog");
+    const value = within(dialog).getByLabelText("Header value");
+    await userEvent.type(value, "Bearer new");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(value).toHaveAttribute("aria-invalid", "true");
+    expect(value).toHaveValue("Bearer new");
+
+    // Without the change, the header is left out.
+    await userEvent.clear(value);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.filter((call) => call.method === "PUT")).toHaveLength(2));
+    expect(calls.findLast((call) => call.method === "PUT")?.body).not.toHaveProperty("header");
+  });
+
+  it("says whether saving turns the schedule on, and why the value is asked again", async () => {
+    setup(schedule({ enabled: false, nextRunAt: null }));
+    await menuItem("Edit");
+    let dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/stays off when you save/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText("Address"), "2");
+    expect(within(dialog).getByText(/The address changed, so enter the value again/)).toBeVisible();
+    cleanup();
+
+    setup(schedule({ enabled: false, stopped: true, failures: 10, nextRunAt: null }));
+    await menuItem("Edit");
+    dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Saving turns it on again/)).toBeInTheDocument();
+  });
+
   it("turns off, and removes after asking", async () => {
     const { calls } = setup(schedule(), {
       [`PUT ${PATH}`]: { body: { schedule: schedule({ enabled: false, nextRunAt: null }) } },

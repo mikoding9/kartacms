@@ -133,3 +133,22 @@ describe("isMetadataAddress", () => {
     }
   });
 });
+
+describe("special IPv6 addresses", () => {
+  it("refuses site-local and both documentation ranges", () => {
+    for (const a of ["fec0::1", "feff:ffff::1", "3fff::1", "3fff:fff:ffff::1", "2001:db8::1"]) {
+      expect(isAllowedAddress(a, false), a).toBe(false);
+    }
+    expect(isAllowedAddress("3fff:1000::1", false)).toBe(true);
+  });
+
+  it("judges an IPv4-translated address by its IPv4 address", () => {
+    expect(isAllowedAddress("::ffff:0:10.0.0.1", false)).toBe(false);
+    expect(isAllowedAddress("::ffff:0:7f00:1", false)).toBe(false);
+    expect(isAllowedAddress("::ffff:0:8.8.8.8", false)).toBe(true);
+    expect(isMetadataAddress("::ffff:0:169.254.169.254")).toBe(true);
+    // Metadata stays refused whatever is allowed.
+    expect(isAllowedAddress("::ffff:0:169.254.169.254", true)).toBe(false);
+    expect(parseAllowPrivate("10.0.0.0/8").allows("h", "::ffff:0:10.1.2.3")).toBe(true);
+  });
+});

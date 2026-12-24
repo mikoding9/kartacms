@@ -54,8 +54,10 @@ for (const [net, prefix] of [
   ["100::", 64], // discard-only
   ["2001::", 32], // Teredo (embeds an obfuscated IPv4)
   ["2001:db8::", 32], // documentation
+  ["3fff::", 20], // documentation
   ["fc00::", 7], // unique local
   ["fe80::", 10], // link-local
+  ["fec0::", 10], // site-local (deprecated)
   ["ff00::", 8], // multicast
 ] as const) {
   PRIVATE_V6.addSubnet(net, prefix, "ipv6");
@@ -92,8 +94,8 @@ function v4FromGroups(hi: number, lo: number): string {
 
 /**
  * The IPv4 address an IPv6 address stands for, when it embeds one in a way
- * that routes to that IPv4 host: IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible
- * (::a.b.c.d), NAT64 well-known prefix (64:ff9b::a.b.c.d) and 6to4
+ * that routes to that IPv4 host: IPv4-mapped (::ffff:a.b.c.d), IPv4-translated
+ * (::ffff:0:a.b.c.d), IPv4-compatible (::a.b.c.d), NAT64 well-known prefix (64:ff9b::a.b.c.d) and 6to4
  * (2002:aabb:ccdd::).
  */
 function embeddedIPv4(address: string): string | undefined {
@@ -102,6 +104,9 @@ function embeddedIPv4(address: string): string | undefined {
   const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = g;
   const zeroMiddle = g2 === 0 && g3 === 0 && g4 === 0;
   if (g0 === 0 && g1 === 0 && zeroMiddle && (g5 === 0xffff || g5 === 0)) {
+    return v4FromGroups(g6, g7);
+  }
+  if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0xffff && g5 === 0) {
     return v4FromGroups(g6, g7);
   }
   if (g0 === 0x64 && g1 === 0xff9b && zeroMiddle && g5 === 0) return v4FromGroups(g6, g7);

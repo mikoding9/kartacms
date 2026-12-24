@@ -41,3 +41,7 @@ class VectorIngestJob(BaseModel):
         None,
         description="Re-ingest: the person who asked isn't an admin, so a replace that would remove a row rule is refused, whatever allow_dropped_columns says (D-169).",
     )
+    refuse_empty: bool | None = Field(
+        None,
+        description="Re-ingest: fail when the new data has no rows and the layer's data has some (D-176). A schedule sets it, since nobody looks at the file before it goes in.",
+    )

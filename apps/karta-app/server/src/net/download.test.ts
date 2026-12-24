@@ -57,6 +57,12 @@ const make = (options: Partial<DownloaderOptions> = {}, addresses?: Record<strin
       : {},
   );
 
+/** As if this computer's own address were a public one. */
+const open = createDownloader(
+  { timeoutMs: 2000, maxBytes: 1024 * 1024, allowPrivate: NO_PRIVATE },
+  { allowAddress: (address) => address === "127.0.0.1" },
+);
+
 const init = (more: Partial<DownloadInit> = {}): DownloadInit => ({
   byAdmin: true,
   idleTimeoutMs: 1000,
@@ -206,7 +212,7 @@ describe("download", () => {
     });
     routes.set("/end", (_, res) => res.writeHead(200, { "content-length": 1 }).end("a"));
     asked.length = 0;
-    await make().download(
+    await open.download(
       `${base}/moved`,
       init({ headers: { "X-Token": "s" }, unlessMatches: { etag: "v", lastModified: null } }),
       read,
@@ -248,6 +254,50 @@ describe("download", () => {
     expect(await codeOf(all.download(`${base}/metadata`, init(), read))).toBe("blocked_address");
     expect(await codeOf(all.download(`${base}/file`, init(), read))).toBe("bad_url");
     expect(await codeOf(all.download(`${base}/loop`, init(), read))).toBe("too_many_redirects");
+  });
+
+  it("lets an approved internal server lead to itself and outside, and nowhere else", async () => {
+    // The other server is on the operator's list too.
+    routes.set("/other", (_, res) => res.writeHead(302, { location: `${other}/end` }).end());
+    routes.set("/self", (_, res) => res.writeHead(302, { location: "/end" }).end());
+    routes.set("/end", (_, res) => res.writeHead(200, { "content-length": 1 }).end("a"));
+    expect(await make().download(`${base}/self`, init(), read)).toBe("a");
+    asked.length = 0;
+    expect(await codeOf(make().download(`${base}/other`, init(), read))).toBe("blocked_address");
+    expect(asked.map((a) => a.path)).toEqual(["/other"]);
+    // A name on the list is no better than an address on it.
+    const { port } = new URL(other);
+    routes.set("/named", (_, res) =>
+      res.writeHead(302, { location: `http://inside.example:${port}/end` }).end(),
+    );
+    const named = make(
+      { allowPrivate: parseAllowPrivate("127.0.0.1 inside.example") },
+      { "inside.example": "127.0.0.1" },
+    );
+    expect(await codeOf(named.download(`${base}/named`, init(), read))).toBe("blocked_address");
+  });
+
+  it("gives up a server below the least speed, measured once it is sending", async () => {
+    const slowest = { bytesPerSecond: 10_000, afterMs: 100 };
+    routes.set("/slow", (_, res) => {
+      const timer = setInterval(() => res.write("abc"), 10);
+      res.on("close", () => clearInterval(timer));
+    });
+    const error = await make()
+      .download(`${base}/slow`, init({ slowest }), read)
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: "too_slow",
+      message: expect.stringMatching(/10 KB a second/),
+    });
+    // The time before the first byte, when the file is being made, doesn't count.
+    routes.set("/late", (_, res) => {
+      setTimeout(() => {
+        res.write("a");
+        setTimeout(() => res.end("b"), 20);
+      }, 200);
+    });
+    expect(await make().download(`${base}/late`, init({ slowest }), read)).toBe("ab");
   });
 
   it("holds little of a large file in memory", async () => {

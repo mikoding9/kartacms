@@ -27,6 +27,7 @@ import { toast } from "../ui/toast.tsx";
 import { layerMessage } from "./messages.ts";
 import { formatRelative } from "./PublishingTab.tsx";
 import {
+  enabledAfterSave,
   formFor,
   formTime,
   keepsHeader,
@@ -355,13 +356,16 @@ function ScheduleDetails({
 }
 
 /** The form field a refusal belongs to; the rest goes under the form. */
-function fieldOf(error: unknown): keyof ScheduleErrors | null {
+function fieldOf(error: unknown, form: ScheduleForm): keyof ScheduleErrors | null {
   if (!(error instanceof ApiError)) return null;
   switch (error.code) {
     case "url_not_allowed":
     case "url_required":
     case "invalid_url":
       return "url";
+    // Only an admin changes the header of a private address an admin set.
+    case "admin_required":
+      return form.headerValue.trim() ? "headerValue" : "headerName";
     case "invalid_header":
       return "headerName";
     case "secrets_key_missing":
@@ -411,7 +415,7 @@ function ScheduleDialog({
       });
       await onSaved(answer.schedule);
     } catch (caught) {
-      const field = fieldOf(caught);
+      const field = fieldOf(caught, form);
       if (field) setErrors({ [field]: layerMessage(caught) });
       else setFormError(layerMessage(caught));
       setBusy(false);
@@ -467,7 +471,9 @@ function ScheduleDialog({
               description={
                 kept
                   ? "Leave it empty to keep the stored value."
-                  : "Stored encrypted and never shown again."
+                  : schedule?.hasHeader && form.headerName.trim()
+                    ? "The address changed, so enter the value again. The stored one is only for the old address."
+                    : "Stored encrypted and never shown again."
               }
               value={form.headerValue}
               error={errors.headerValue}
@@ -523,6 +529,17 @@ function ScheduleDialog({
             {time && "."}
           </p>
         </div>
+      )}
+      {schedule?.stopped ? (
+        <p className="text-sm text-neutral-600">
+          The schedule stopped after too many failures. Saving turns it on again.
+        </p>
+      ) : (
+        !enabledAfterSave(schedule) && (
+          <p className="text-sm text-neutral-600">
+            The schedule is off, and stays off when you save.
+          </p>
+        )
       )}
       {formError && <Alert>{formError}</Alert>}
     </FormDialog>

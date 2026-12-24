@@ -20,6 +20,7 @@ export type OutboundErrorCode =
   | "bad_url" // not http(s), credentials in the URL, unparsable
   | "blocked_address" // resolves to an address that is not allowed
   | "timeout"
+  | "too_slow" // a download below its least speed (D-176)
   | "too_large"
   | "too_many_redirects"
   | "bad_status" // a final status outside 200-299
@@ -82,7 +83,10 @@ export interface SafeFetcher {
 
 /** Options of one download (D-176). */
 export interface DownloadInit {
-  /** An admin set the address, so the operator's list of internal hosts applies. */
+  /**
+   * An admin approved the address on an internal host, so the operator's list
+   * applies to it: to its own origin only, never to where it redirects.
+   */
   byAdmin: boolean;
   /** Checked and dropped on another origin, as in SafeFetchInit. */
   headers?: Record<string, string> | undefined;
@@ -90,6 +94,8 @@ export interface DownloadInit {
   unlessMatches?: { etag: string | null; lastModified: string | null } | undefined;
   /** How long the server may say nothing, before its answer or in the middle of the file. */
   idleTimeoutMs: number;
+  /** The least average speed once the server has been sending for `afterMs`. */
+  slowest?: { bytesPerSecond: number; afterMs: number } | undefined;
   /** Aborts the download; reported as a timeout. */
   signal?: AbortSignal | undefined;
 }

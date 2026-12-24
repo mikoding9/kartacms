@@ -99,14 +99,6 @@ export function shownAddress(url: string): string {
   }
 }
 
-export const originOf = (url: string): string | null => {
-  try {
-    return new URL(url.trim()).origin;
-  } catch {
-    return null;
-  }
-};
-
 /** Why an address can't be used, as far as the panel can tell; the server checks the rest. */
 export function addressProblem(url: string): string | undefined {
   if (url.trim() === "") return "Enter an address.";
@@ -164,9 +156,16 @@ export function formTime(form: ScheduleForm): ScheduleTime | null {
   return form.every === "" ? { ...base, atHour: 0, atMinute: 0 } : null;
 }
 
-/** Whether the stored header value can stay: it goes only to the origin it was given for. */
+/** Whether the stored header value can stay: it goes only to the address it was given for. */
 export const keepsHeader = (form: ScheduleForm, stored: LayerSchedule | null): boolean =>
-  stored?.hasHeader === true && stored.url !== null && originOf(form.url) === originOf(stored.url);
+  stored?.hasHeader === true && form.url.trim() === stored.url;
+
+/**
+ * Whether the schedule is on once the form is saved: a new one, and one the
+ * server stopped, which a save starts afresh. One that a person turned off stays off.
+ */
+export const enabledAfterSave = (stored: LayerSchedule | null): boolean =>
+  stored === null || stored.enabled || stored.stopped;
 
 /** The form as PUT is sent it, or what is wrong with it. */
 export function scheduleInput(
@@ -188,14 +187,15 @@ export function scheduleInput(
     const value = form.headerValue.trim();
     if (name === "") {
       if (value !== "") errors.headerName = "Enter the header's name.";
-      else header = null;
+      // Left out when there was none: only a real change of the header is sent.
+      else if (stored?.headerName) header = null;
     } else if (!HEADER_NAME.test(name)) {
       errors.headerName = "This is not a valid header name.";
     } else if (value !== "") {
       header = { name, value };
     } else if (!keepsHeader(form, stored)) {
       errors.headerValue = stored?.hasHeader
-        ? "Enter the value again: the stored one isn't sent to another host."
+        ? "Enter the value again: the stored one is only for the old address."
         : "Enter the header's value.";
     } else if (name !== stored?.headerName) {
       header = { name };
@@ -208,7 +208,7 @@ export function scheduleInput(
       ...(withAddress ? { url: form.url.trim() } : {}),
       ...(header !== undefined ? { header } : {}),
       ...time,
-      enabled: true,
+      enabled: enabledAfterSave(stored),
     },
   };
 }

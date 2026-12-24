@@ -95,6 +95,7 @@ function make(
     recordReplace: record("recordReplace", JOB),
     discard: record("discard", undefined),
     tidyScheduled: record("tidyScheduled", 0),
+    deleteLeftScheduled: record("deleteLeftScheduled", 0),
     delete: record("delete", undefined),
     checkUnused: record("checkUnused", UPLOAD),
     deleteLateFiles: record("deleteLateFiles", 0),

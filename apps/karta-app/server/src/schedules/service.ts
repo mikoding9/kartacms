@@ -31,7 +31,7 @@ const FAILURE_LIST_LIMIT = 20;
 export interface ScheduleInput extends Timing {
   /** Left out: the address stays. */
   url?: string | undefined;
-  /** Left out: the header stays, at the same origin. Null removes it. */
+  /** Left out: the header stays while the address does. Null removes it. */
   header?: { name: string; value?: string | undefined } | null | undefined;
   enabled: boolean;
 }
@@ -104,13 +104,14 @@ const notAllowed = (message: string) => new ApiError(422, "url_not_allowed", mes
 const invalidHeader = (message: string) => new ApiError(400, "invalid_header", message);
 
 /** What a saved address and header come to, given the stored row. */
-function source(row: ScheduleRow | undefined, input: ScheduleInput, isAdmin: boolean) {
+function source(row: ScheduleRow | undefined, input: ScheduleInput) {
   const url = input.url?.trim() ?? row?.url ?? null;
   if (!url) throw new ApiError(422, "url_required", "Give the address to load the file from.");
   if (!URL.canParse(url)) throw notAllowed("The address is not a web address.");
   const moved = url !== row?.url;
-  const sameOrigin = !!row?.url && new URL(url).origin === new URL(row.url).origin;
-  const stored = sameOrigin && row.headerName ? row.headerName : null;
+  // For the very address it was given for: another path of the same server may
+  // be another one's.
+  const stored = moved ? null : (row?.headerName ?? null);
 
   let header: { name: string; value: string | undefined } | null;
   if (input.header === undefined) header = stored ? { name: stored, value: undefined } : null;
@@ -122,23 +123,13 @@ function source(row: ScheduleRow | undefined, input: ScheduleInput, isAdmin: boo
       throw invalidHeader("The header's value holds characters that can't be sent.");
     }
     if (value !== undefined || stored) header = { name, value };
-    // Its value was for another server: dropped, not refused.
-    else if (row?.headerName && !sameOrigin) header = null;
+    // Its value was for the old address: dropped, not refused.
+    else if (row?.headerName && moved) header = null;
     else throw invalidHeader("Give the header's value.");
   }
   const headerChanged =
     header?.value !== undefined || (header?.name ?? null) !== (row?.headerName ?? null);
-  return {
-    url,
-    header,
-    changed: moved || headerChanged,
-    moved,
-    /** Someone else's header for an address that only an admin could approve. */
-    adminsHeader: !moved && headerChanged && !isAdmin && (row?.addressByAdmin ?? false),
-    // Whoever sets the address answers for where it goes. Changing only the
-    // header or the times neither approves an address nor takes that back.
-    byAdmin: moved ? isAdmin : (row?.addressByAdmin ?? false),
-  };
+  return { url, header, moved, headerChanged };
 }
 
 export function createScheduleService(
@@ -202,9 +193,8 @@ export function createScheduleService(
   }
 
   /**
-   * Whether anyone could have set this address. Otherwise its header is the
-   * admin's too: what is sent to a private host is theirs to say. An address
-   * that can't be judged now counts as private.
+   * Whether anyone could have set this address: it then needs no approval, and
+   * gets none, so that it can't lead inside later.
    */
   async function isPublic(url: string): Promise<boolean> {
     try {
@@ -252,13 +242,16 @@ export function createScheduleService(
       if (!isUpload && (input.url || input.header)) {
         throw notAllowed("A registered table is refreshed where it is: it has no address.");
       }
-      let publicUrl: string | undefined;
+      // An address on an internal host that an admin sets, and so approves.
+      let approvedUrl: string | undefined;
       if (isUpload) {
         // Outside the transaction, since it asks the DNS. For the answer only:
         // the download makes the same check on every connection.
-        const wanted = source(await find(db, layerId), input, user.isAdmin);
-        if (wanted.moved) await checkAddress(wanted.url, wanted.byAdmin);
-        if (wanted.adminsHeader && (await isPublic(wanted.url))) publicUrl = wanted.url;
+        const { url, moved } = source(await find(db, layerId), input);
+        if (moved) {
+          await checkAddress(url, user.isAdmin);
+          if (user.isAdmin && !(await isPublic(url))) approvedUrl = url;
+        }
       }
       try {
         return await transact(db, async (tx) => {
@@ -267,9 +260,14 @@ export function createScheduleService(
           if (row && isRunning(row)) throw running();
           const { every, atMinute, atHour, onWeekday, enabled } = input;
           const timing = { every, atMinute, atHour, onWeekday };
-          const wanted = isUpload ? source(row, input, isAdmin) : undefined;
-          // The address judged above, not one that an admin has set since.
-          if (wanted?.adminsHeader && wanted.url !== publicUrl) {
+          const wanted = isUpload ? source(row, input) : undefined;
+          // Changing the header or the times neither approves an address nor
+          // takes that back; a new one has only what was found of it above.
+          const approved = wanted?.moved
+            ? isAdmin && wanted.url === approvedUrl
+            : (row?.addressByAdmin ?? false);
+          // What is sent to an internal host is the admin's to say.
+          if (wanted?.headerChanged && !wanted.moved && approved && !isAdmin) {
             throw new ApiError(
               403,
               "admin_required",
@@ -280,12 +278,15 @@ export function createScheduleService(
           let secretCiphertext: Buffer | null = null;
           if (header?.value !== undefined) secretCiphertext = encrypt(header.value);
           else if (header) secretCiphertext = row?.secretCiphertext ?? null;
+          const changed = wanted !== undefined && (wanted.moved || wanted.headerChanged);
+          // That failure is dealt with: the bell need not show it any more.
+          const settled = row?.lastStatus === "failed" && (changed || isStopped(row));
           const values = {
             ...timing,
             url: wanted?.url ?? null,
             headerName: header?.name ?? null,
             secretCiphertext,
-            addressByAdmin: wanted?.byAdmin ?? false,
+            addressByAdmin: approved,
             enabled,
             nextRunAt: enabled ? nextRun(timing, await databaseNow(tx)) : null,
             failures: 0,
@@ -293,7 +294,8 @@ export function createScheduleService(
             updatedAt: new Date(),
             // What another request was answered with says nothing about this one.
             // The hash stays: the same file is the same file.
-            ...(wanted?.changed ? { etag: null, lastModified: null } : {}),
+            ...(changed ? { etag: null, lastModified: null } : {}),
+            ...(settled ? { lastStatus: null, lastError: null } : {}),
           };
           const [saved] = await tx
             .insert(schema.layerSchedules)

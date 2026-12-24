@@ -22,9 +22,9 @@ import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
-import type { JobRow, JobService } from "../jobs/service.js";
+import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { reason, type TryLock } from "../maintenance.js";
-import { type Downloader, OutboundError } from "../net/types.js";
+import { type Downloader, type DownloadInit, OutboundError } from "../net/types.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import { type SecretBox, SecretDecryptError } from "../secrets.js";
 import {
@@ -39,10 +39,12 @@ import { databaseNow, isStopped, MAX_FAILURES, type ScheduleRow } from "./servic
 import { nextRun } from "./when.js";
 
 const INTERVAL_MS = 30_000;
-/** Runs that fetch at a time: each holds a part of its file in memory. */
-const MAX_RUNS = 2;
+/** Runs at a time, one per host at most: each holds a part of its file in memory. */
+const MAX_RUNS = 4;
 /** How long the server at the address may say nothing. */
 const IDLE_TIMEOUT_MS = 2 * 60_000;
+/** A slower server would keep the others waiting for as long as a download may take. */
+const SLOWEST = { bytesPerSecond: 10_000, afterMs: 60_000 };
 /** A run without a job that nobody has spoken for since is dead: several rounds missed. */
 const LOST_AFTER_SECONDS = 180;
 /** Longer validators are not kept: the hash still tells. */
@@ -66,7 +68,7 @@ export interface ScheduleRunnerOptions {
   lock: TryLock;
   downloader: Pick<Downloader, "download">;
   uploads: Pick<UploadService, "receive" | "recordReplace" | "discard" | "tidyScheduled">;
-  registry: Pick<LayerRegistry, "refresh">;
+  registry: Pick<LayerRegistry, "refresh" | "rebuildFailed">;
   jobs: Pick<JobService, "enqueue">;
   secrets: Pick<SecretBox, "decrypt">;
   audit?: Pick<AuditService, "record"> | undefined;
@@ -74,6 +76,7 @@ export interface ScheduleRunnerOptions {
   firstDelayMs?: number | undefined;
   intervalMs?: number | undefined;
   idleTimeoutMs?: number | undefined;
+  slowest?: DownloadInit["slowest"];
 }
 
 type Layer = Pick<
@@ -93,6 +96,17 @@ type Outcome =
       validators?: Pick<ScheduleRow, "etag" | "lastModified">;
     }
   | { status: "failed"; error: string };
+
+interface OwnRun {
+  layerId: string;
+  id: string;
+}
+
+/** A row whose run has ended, as it was, and whether that stopped the schedule. */
+interface Closed {
+  row: ScheduleRow;
+  stops: boolean;
+}
 
 /** The run's row is no longer its own: turned off, or taken for dead. */
 class RunGone extends Error {}
@@ -133,12 +147,19 @@ export function failureMessage(error: unknown, started: boolean): string | undef
   return undefined;
 }
 
+/** Whose server a run waits for; null for a registered table. */
+const hostnameOf = (url: string | null): string | null =>
+  url !== null && URL.canParse(url) ? new URL(url).hostname : null;
+
 export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
   const { db, uploads, registry, jobs } = options;
   const log = options.log ?? (() => {});
   const intervalMs = options.intervalMs ?? INTERVAL_MS;
   /** The runs this process is working on. */
-  const active = new Map<string, { abort: AbortController; done: Promise<void> }>();
+  const active = new Map<
+    string,
+    { host: string | null; abort: AbortController; done: Promise<void> }
+  >();
   /** Deletions of old files: nothing waits for them but the end. */
   const tidying = new Set<Promise<void>>();
   const stopTidying = new AbortController();
@@ -148,8 +169,7 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
   let again = false;
   let release: (() => Promise<void>) | undefined;
 
-  const mine = (run: { layerId: string; id: string }) =>
-    and(eq(s.layerId, run.layerId), eq(s.runId, run.id));
+  const mine = (run: OwnRun) => and(eq(s.layerId, run.layerId), eq(s.runId, run.id));
 
   /** In the audit log as the schedule's own doing, with who set it. */
   async function record(
@@ -186,40 +206,51 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     }
   }
 
-  /** Ends a run, if it still is the row's. */
-  async function finish(run: { layerId: string; id: string }, outcome: Outcome): Promise<void> {
+  /** Ends a run in the caller's transaction, if it still is the row's; `afterwards` after it. */
+  async function close(tx: DbOrTx, run: OwnRun, outcome: Outcome): Promise<Closed | undefined> {
     const failed = outcome.status === "failed";
-    const ended = await transact(db, async (tx) => {
-      const [row] = await tx.select().from(s).where(mine(run)).for("update");
-      if (!row) return undefined;
-      const wasStopped = isStopped(row);
-      let { failures, enabled } = row;
-      // A cancelled job says nothing about the address. A run asked for while the
-      // schedule is off doesn't count towards stopping it.
-      if (failed && (enabled || wasStopped)) failures++;
-      else if (outcome.status === "ok" || outcome.status === "unchanged") failures = 0;
-      // What stopped it is over; what a person turned off stays off.
-      if (wasStopped && failures === 0) enabled = true;
-      const stops = enabled && failures >= MAX_FAILURES;
-      if (stops) enabled = false;
-      await tx
-        .update(s)
-        .set({
-          runId: null,
-          runSeenAt: null,
-          lastEndedAt: sql`now()`,
-          lastStatus: outcome.status,
-          lastError: failed ? outcome.error.slice(0, MAX_ERROR) : null,
-          failures,
-          enabled,
-          ...(stops ? { nextRunAt: null } : {}),
-          ...(enabled && wasStopped ? { nextRunAt: nextRun(row, await databaseNow(tx)) } : {}),
-          ...("validators" in outcome ? outcome.validators : {}),
-        })
-        .where(mine(run));
-      return { row, stops };
-    });
-    if (failed) log(`Schedules: the run of layer ${run.layerId} failed: ${outcome.error}`);
+    const [row] = await tx.select().from(s).where(mine(run)).for("update");
+    if (!row) return undefined;
+    const wasStopped = isStopped(row);
+    let { failures, enabled } = row;
+    // A cancelled job says nothing about the address. A run asked for while the
+    // schedule is off doesn't count towards stopping it.
+    if (failed && (enabled || wasStopped)) failures++;
+    else if (outcome.status === "ok" || outcome.status === "unchanged") failures = 0;
+    // What stopped it is over; what a person turned off stays off.
+    if (wasStopped && failures === 0) enabled = true;
+    const stops = enabled && failures >= MAX_FAILURES;
+    if (stops) enabled = false;
+    await tx
+      .update(s)
+      .set({
+        runId: null,
+        runSeenAt: null,
+        lastEndedAt: sql`now()`,
+        lastStatus: outcome.status,
+        lastError: failed ? outcome.error.slice(0, MAX_ERROR) : null,
+        failures,
+        enabled,
+        ...(stops ? { nextRunAt: null } : {}),
+        ...(enabled && wasStopped ? { nextRunAt: nextRun(row, await databaseNow(tx)) } : {}),
+        ...("validators" in outcome ? outcome.validators : {}),
+      })
+      .where(mine(run));
+    return { row, stops };
+  }
+
+  async function finish(run: OwnRun, outcome: Outcome): Promise<void> {
+    const closed = await transact(db, (tx) => close(tx, run, outcome));
+    await afterwards(run, outcome, closed);
+  }
+
+  async function afterwards(
+    run: OwnRun,
+    outcome: Outcome,
+    ended: Closed | undefined,
+  ): Promise<void> {
+    if (outcome.status === "failed")
+      log(`Schedules: the run of layer ${run.layerId} failed: ${outcome.error}`);
     if (ended?.stops) {
       await record(run.layerId, ended.row.setBy, "schedule_stopped", { failures: MAX_FAILURES });
     }
@@ -253,25 +284,67 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     for (const id of ids) if (!found.has(id)) active.get(id)?.abort.abort();
   }
 
-  /** The outcome of a run is its job's. */
+  /** Gives the run its job, in the transaction that records it: both or neither. */
+  async function giveJob(tx: DbOrTx, run: OwnRun, jobId: string): Promise<void> {
+    const kept = await tx
+      .update(s)
+      .set({ jobId })
+      .where(mine(run))
+      .returning({ layerId: s.layerId });
+    if (kept.length === 0) throw new RunGone();
+  }
+
+  /**
+   * The run of a published layer goes on with the build that its replace
+   * recorded (D-118). False when there is none, or it is gone.
+   */
+  async function goOnWithBuild(run: OwnRun, result: unknown): Promise<boolean> {
+    const buildId = (result as { rebuild_job_id?: unknown } | null)?.rebuild_job_id;
+    if (typeof buildId !== "string") return false;
+    const [build] = await db
+      .select({ id: schema.jobs.id })
+      .from(schema.jobs)
+      .where(eq(schema.jobs.id, buildId));
+    if (!build) return false;
+    await db.update(s).set({ jobId: build.id }).where(mine(run));
+    return true;
+  }
+
+  /** The outcome of a run is its last job's. */
   async function settle(): Promise<void> {
     const ended = await db
       .select({
         layerId: s.layerId,
         id: s.runId,
+        type: schema.jobs.type,
         status: schema.jobs.status,
         error: schema.jobs.error,
+        result: schema.jobs.result,
       })
       .from(s)
       .innerJoin(schema.jobs, eq(schema.jobs.id, s.jobId))
       .where(
         and(isNotNull(s.runId), inArray(schema.jobs.status, ["succeeded", "failed", "cancelled"])),
       );
-    for (const { layerId, id, status, error } of ended) {
+    for (const { layerId, id, type, status, error, result } of ended) {
       if (id === null) continue;
+      if (type === "vector_ingest" && status === "succeeded") {
+        if (await goOnWithBuild({ layerId, id }, result)) {
+          // It may have ended already.
+          again = true;
+          continue;
+        }
+      }
+      const failure = error ?? "The job failed.";
       const outcome: Outcome =
         status === "failed"
-          ? { status: "failed", error: error ?? "The job failed." }
+          ? {
+              status: "failed",
+              error:
+                type === "vector_tile_build"
+                  ? `The new data is loaded, but its tiles could not be built: ${failure}`
+                  : failure,
+            }
           : { status: status === "cancelled" ? "cancelled" : "ok" };
       await finish({ layerId, id }, outcome);
     }
@@ -298,22 +371,35 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
 
   /** Takes the runs that are due, the longest waiting first. One missed for days is due once. */
   async function claim(limit: number): Promise<Run[]> {
+    const isDue = and(
+      isNull(s.runId),
+      or(isNotNull(s.runRequestedAt), and(s.enabled, sql`${s.nextRunAt} <= now()`)),
+      // It waits for a replace or a build that is going on (D-116).
+      sql`not exists (select 1 from ${schema.jobs} j where j.layer_id = ${s.layerId}
+        and j.type = any(${sql.param(REPLACE_JOB_TYPES)}::text[])
+        and j.status in ('queued', 'running'))`,
+    );
+    const waiting = await db
+      .select({ layerId: s.layerId, url: s.url })
+      .from(s)
+      .where(isDue)
+      .orderBy(asc(sql`coalesce(${s.runRequestedAt}, ${s.nextRunAt})`), asc(s.layerId));
+    // One slow server then holds up nobody but its own.
+    const busy = new Set([...active.values()].map((a) => a.host));
+    const chosen: string[] = [];
+    for (const { layerId, url } of waiting) {
+      if (chosen.length === limit) break;
+      const host = hostnameOf(url);
+      if (host !== null && busy.has(host)) continue;
+      busy.add(host);
+      chosen.push(layerId);
+    }
+    if (chosen.length === 0) return [];
     return transact(db, async (tx) => {
       const due = await tx
         .select()
         .from(s)
-        .where(
-          and(
-            isNull(s.runId),
-            or(isNotNull(s.runRequestedAt), and(s.enabled, sql`${s.nextRunAt} <= now()`)),
-            // It waits for a replace or a build that is going on (D-116).
-            sql`not exists (select 1 from ${schema.jobs} j where j.layer_id = ${s.layerId}
-              and j.type = any(${sql.param(REPLACE_JOB_TYPES)}::text[])
-              and j.status in ('queued', 'running'))`,
-          ),
-        )
-        .orderBy(asc(sql`coalesce(${s.runRequestedAt}, ${s.nextRunAt})`), asc(s.layerId))
-        .limit(limit)
+        .where(and(inArray(s.layerId, chosen), isDue))
         .for("update", { skipLocked: true });
       if (due.length === 0) return [];
       const layers = await tx
@@ -433,6 +519,7 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
         headers,
         unlessMatches: known,
         idleTimeoutMs: options.idleTimeoutMs ?? IDLE_TIMEOUT_MS,
+        slowest: options.slowest ?? SLOWEST,
         signal,
       },
       async (answer) => {
@@ -455,9 +542,17 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
         return { stored, kind, extension, validators };
       },
     );
-    if (file === null) return { status: "unchanged" };
+    if (file === null || file.stored === null) {
+      const validators = file?.validators;
+      // The data is there, but a build that didn't succeed left the old tiles.
+      const own = { layerId: layer.id, id };
+      const build = await registry.rebuildFailed(layer.id, async (tx, job) => {
+        await giveJob(tx, own, job.id);
+        if (validators) await tx.update(s).set(validators).where(mine(own));
+      });
+      return build ?? { status: "unchanged", ...(validators ? { validators } : {}) };
+    }
     const { stored, kind, extension, validators } = file;
-    if (stored === null) return { status: "unchanged", validators };
     try {
       const chosen = kind === "vector" ? await choices(layer, extension) : {};
       signal.throwIfAborted();
@@ -486,16 +581,26 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     }
   }
 
-  /** What the Refresh button does, and a build when the layer is published. */
-  async function refresh({ id, layer }: Run): Promise<Outcome | JobRow> {
+  /**
+   * What the Refresh button does, and a build when the layer is published. The
+   * run gets its build, or its end, in the refresh's transaction, so a crash
+   * can't make a refresh that worked look failed. Null: the run has ended.
+   */
+  async function refresh({ id, layer }: Run): Promise<JobRow | null> {
+    const own = { layerId: layer.id, id };
+    const ok: Outcome = { status: "ok" };
+    let closed: Closed | undefined;
     // The server's own right is an admin's, so nothing that no longer fits is
     // ever allowed: a table that lost a row rule's column fails the run.
-    const { build } = await registry.refresh(layer.id, null, { rebuild: true });
-    if (!build) return { status: "ok" };
-    await db
-      .update(s)
-      .set({ jobId: build.id })
-      .where(mine({ layerId: layer.id, id }));
+    const { build } = await registry.refresh(layer.id, null, {
+      rebuild: true,
+      within: async (tx, job) => {
+        if (job) return giveJob(tx, own, job.id);
+        closed = await close(tx, own, ok);
+        if (!closed) throw new RunGone();
+      },
+    });
+    if (!build) await afterwards(own, ok, closed);
     return build;
   }
 
@@ -503,7 +608,7 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     const { id, schedule, layer } = run;
     const own = { layerId: layer.id, id };
     let started = false;
-    let result: Outcome | JobRow;
+    let result: Outcome | JobRow | null;
     try {
       result =
         layer.sourceType === "upload"
@@ -514,11 +619,12 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     } catch (e) {
       if (e instanceof RunGone) return;
       if (signal.aborted) {
-        // Stopping: the next start takes it up again. Nothing matches a run that is gone.
+        // Stopping: the next start takes it up again. Not one that is
+        // gone, or that has its job: that one ends with it.
         await db
           .update(s)
           .set({ runId: null, runSeenAt: null, lastStatus: null, runRequestedAt: sql`now()` })
-          .where(mine(own));
+          .where(and(mine(own), isNull(s.jobId)));
         return;
       }
       const error = failureMessage(e, started);
@@ -529,16 +635,10 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
       });
       return;
     }
-    if ("payload" in result) {
-      // A replace is enqueued here, after its commit; a build already is (D-061).
-      if (layer.sourceType === "upload") await jobs.enqueue(result);
-      await record(layer.id, schedule.setBy, "scheduled_refresh", { jobId: result.id });
-      return;
-    }
-    await finish(own, result);
-    if (result.status === "ok") {
-      await record(layer.id, schedule.setBy, "scheduled_refresh", { jobId: null });
-    }
+    if (result && !("payload" in result)) return finish(own, result);
+    // A replace is enqueued here, after its commit; a build already is (D-061).
+    if (result && result.type !== "vector_tile_build") await jobs.enqueue(result);
+    await record(layer.id, schedule.setBy, "scheduled_refresh", { jobId: result?.id ?? null });
   }
 
   function start(run: Run): void {
@@ -550,7 +650,7 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
         active.delete(run.id);
         wake();
       });
-    active.set(run.id, { abort, done });
+    active.set(run.id, { host: hostnameOf(run.schedule.url), abort, done });
   }
 
   async function runRound(): Promise<void> {

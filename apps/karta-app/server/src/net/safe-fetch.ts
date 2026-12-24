@@ -40,6 +40,7 @@ import zlib from "node:zlib";
 import { type AllowPrivate, isAllowedAddress, isMetadataAddress } from "./addresses.js";
 import { HostLimiter } from "./limiter.js";
 import {
+  type Download,
   type Downloader,
   type DownloadInit,
   OutboundError,
@@ -272,24 +273,31 @@ class AgentPool {
   }
 }
 
+type Allowed = CoreOptions["allowed"];
+
 interface Core extends SafeFetcher {
-  check(url: string): Promise<void>;
-  download: Downloader["download"];
+  check(url: string, allowed?: Allowed): Promise<void>;
+  /** `ownAllowed` replaces `allowed` for the address's own origin. */
+  download<T>(
+    url: string,
+    init: DownloadInit,
+    consume: (file: Download) => Promise<T>,
+    ownAllowed?: Allowed,
+  ): Promise<T | null>;
 }
 
 function createCore(core: CoreOptions): Core {
-  const lookup = guardedLookup(core.resolveHost, core.allowed);
-
   /** Refuses a literal-IP host before any connection is attempted. */
-  function checkLiteralHost(url: URL): void {
+  function checkLiteralHost(url: URL, allowed: Allowed): void {
     const host = hostOf(url);
-    if (isIP(host) !== 0 && !core.allowed(host, host)) throw blocked();
+    if (isIP(host) !== 0 && !allowed(host, host)) throw blocked();
   }
 
   function sendRequest(
     url: URL,
     headers: Record<string, string>,
     signal: AbortSignal,
+    allowed: Allowed,
   ): Promise<http.IncomingMessage> {
     return new Promise((resolve, reject) => {
       const transport = url.protocol === "https:" ? https : http;
@@ -302,7 +310,7 @@ function createCore(core: CoreOptions): Core {
             // A fresh socket per request runs `lookup` every time; a pooled
             // agent carries the same `lookup` for every socket it opens.
             agent: core.agents ? core.agents.get(url) : false,
-            lookup,
+            lookup: guardedLookup(core.resolveHost, allowed),
             signal,
             headers,
           },
@@ -412,16 +420,20 @@ function createCore(core: CoreOptions): Core {
       /** Dropped on another origin: a secret in a header never follows a redirect there. */
       ownOrigin: Record<string, string>;
       sameOriginOnly?: boolean | undefined;
+      ownAllowed?: Allowed | undefined;
     },
     signal: AbortSignal,
   ): Promise<{ res: http.IncomingMessage; url: URL }> {
     let url = start;
     for (let redirects = 0; ; redirects++) {
-      checkLiteralHost(url);
+      const own = url.origin === start.origin;
+      const allowed = (own ? request.ownAllowed : undefined) ?? core.allowed;
+      checkLiteralHost(url, allowed);
       const res = await sendRequest(
         url,
-        { ...request.headers, ...(url.origin === start.origin ? request.ownOrigin : {}) },
+        { ...request.headers, ...(own ? request.ownOrigin : {}) },
         signal,
+        allowed,
       );
       const location = res.headers.location;
       if (!REDIRECT_STATUSES.has(res.statusCode ?? 0) || !location) return { res, url };
@@ -497,19 +509,19 @@ function createCore(core: CoreOptions): Core {
     }
   }
 
-  async function check(input: string): Promise<void> {
+  async function check(input: string, allowed: Allowed = core.allowed): Promise<void> {
     const url = parseUrl(input);
-    checkLiteralHost(url);
+    checkLiteralHost(url, allowed);
     const host = hostOf(url);
     if (isIP(host) !== 0) return;
     const found = await core.resolveHost(host).catch(() => []);
     if (found.length === 0) {
       throw new OutboundError("network", "The host name could not be resolved.");
     }
-    if (!found.every((a) => core.allowed(a.address, host))) throw blocked();
+    if (!found.every((a) => allowed(a.address, host))) throw blocked();
   }
 
-  const download: Downloader["download"] = async (input, init, consume) => {
+  const download: Core["download"] = async (input, init, consume, ownAllowed) => {
     const controller = new AbortController();
     const { signal } = controller;
     const abort = () => controller.abort();
@@ -546,6 +558,7 @@ function createCore(core: CoreOptions): Core {
               ...conditional,
             },
             ownOrigin: { ...checkedHeaders(init.headers), ...conditional },
+            ownAllowed,
           },
           signal,
         ),
@@ -573,11 +586,26 @@ function createCore(core: CoreOptions): Core {
       const body = async function* (): AsyncGenerator<Uint8Array> {
         const pieces = source[Symbol.asyncIterator]();
         let total = 0;
+        // Of waiting for the server: what the reader does meanwhile isn't its fault.
+        let waitedMs = 0;
         for (;;) {
+          const asked = performance.now();
           const piece = await hear(pieces.next() as Promise<IteratorResult<Buffer>>);
+          waitedMs += performance.now() - asked;
           if (piece.done) return;
           total += piece.value.length;
           if (total > core.maxBytes) throw tooLarge();
+          const { slowest } = init;
+          if (
+            slowest &&
+            waitedMs > slowest.afterMs &&
+            total < (slowest.bytesPerSecond * waitedMs) / 1000
+          ) {
+            throw new OutboundError(
+              "too_slow",
+              `The server sends the file too slowly: less than ${Math.round(slowest.bytesPerSecond / 1000)} KB a second.`,
+            );
+          }
           yield piece.value;
         }
       };
@@ -724,32 +752,31 @@ export interface DownloaderOptions {
 
 /**
  * Fetches files for schedules (D-176), a fresh socket per request. Private
- * addresses are refused at every hop, but for those of the operator's list, and
- * these only with `byAdmin`.
+ * addresses are refused at every hop. Only the origin of an address that an
+ * admin approved on an internal host (`byAdmin`) may be one of the operator's
+ * list: a server that is approved can't lead to another one inside.
  */
 export function createDownloader(
   options: DownloaderOptions,
-  internals: Pick<SafeFetchInternals, "lookup"> = {},
+  internals: SafeFetchInternals = {},
 ): Downloader {
-  const core = (allowed: CoreOptions["allowed"]) =>
-    createCore({
-      timeoutMs: options.timeoutMs,
-      maxBytes: options.maxBytes,
-      maxRedirects: options.maxRedirects ?? 5,
-      accept: undefined,
-      resolveHost: internals.lookup ?? defaultResolver(),
-      allowed,
-    });
-  const anyone = core((address) => isAllowedAddress(address, false));
-  const admin = core(
-    (address, hostname) =>
-      isAllowedAddress(address, false) || options.allowPrivate.allows(hostname, address),
-  );
-  const guard = (byAdmin: boolean) => (byAdmin ? admin : anyone);
+  const anywhere = (address: string): boolean =>
+    isAllowedAddress(address, false) ||
+    (internals.allowAddress?.(address) === true && !isMetadataAddress(address));
+  const core = createCore({
+    timeoutMs: options.timeoutMs,
+    maxBytes: options.maxBytes,
+    maxRedirects: options.maxRedirects ?? 5,
+    accept: undefined,
+    resolveHost: internals.lookup ?? defaultResolver(),
+    allowed: anywhere,
+  });
+  const approved: Allowed = (address, hostname) =>
+    anywhere(address) || options.allowPrivate.allows(hostname, address);
   return {
-    check: (url, { byAdmin }) => guard(byAdmin).check(url),
-    download: (url, init: DownloadInit, consume) =>
-      guard(init.byAdmin).download(url, init, consume),
+    check: (url, { byAdmin }) => core.check(url, byAdmin ? approved : undefined),
+    download: (url, init, consume) =>
+      core.download(url, init, consume, init.byAdmin ? approved : undefined),
   };
 }
 

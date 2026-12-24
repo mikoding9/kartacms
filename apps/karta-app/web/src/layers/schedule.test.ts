@@ -108,12 +108,28 @@ describe("the schedule form", () => {
     expect(removed.ok && removed.input.header).toBeNull();
   });
 
-  it("asks for the value again when the address moves to another host", () => {
-    const moved = { ...form, url: "https://other.example.org/roads.gpkg" };
+  it("asks for the value again on any change of the address", () => {
+    const moved = { ...form, url: "https://data.example.org/rivers.gpkg" };
     const checked = scheduleInput(moved, stored, true);
-    expect(!checked.ok && checked.errors.headerValue).toMatch(/isn't sent to another host/);
+    expect(!checked.ok && checked.errors.headerValue).toMatch(/only for the old address/);
     const again = scheduleInput({ ...moved, headerValue: "Bearer x" }, stored, true);
     expect(again.ok && again.input.header).toEqual({ name: "Authorization", value: "Bearer x" });
+  });
+
+  it("leaves the header out when there was none and none is given", () => {
+    const bare = { ...stored, headerName: null, hasHeader: false };
+    const checked = scheduleInput(formFor(bare), bare, true);
+    expect(checked.ok && checked.input).not.toHaveProperty("header");
+  });
+
+  it("keeps a schedule off that a person turned off, and starts a stopped one", () => {
+    const enabled = (schedule: LayerSchedule) => {
+      const checked = scheduleInput(formFor(schedule), schedule, true);
+      return checked.ok && checked.input.enabled;
+    };
+    expect(enabled({ ...stored, enabled: false })).toBe(false);
+    expect(enabled({ ...stored, enabled: false, stopped: true })).toBe(true);
+    expect(enabled(stored)).toBe(true);
   });
 
   it("names what is wrong", () => {

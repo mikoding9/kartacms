@@ -332,6 +332,7 @@ async function main(): Promise<void> {
             "abandoned uploads": (signal) =>
               uploads.abortAbandoned({ olderThanMs: ABANDONED_UPLOAD_AFTER_MS, signal }),
             "late files": (signal) => uploads.deleteLateFiles({ signal }),
+            "files of old schedules": (signal) => uploads.deleteLeftScheduled({ signal }),
           },
           log,
         });

@@ -1281,7 +1281,7 @@ export interface ScheduleFailure {
 export interface LayerScheduleInput {
   url?: string;
   /**
-   * Left out keeps the stored one while the address stays on its origin, a name
+   * Left out keeps the stored one while the address stays the same, a name
    * alone keeps its value under that name; null removes it.
    */
   header?: { name: string; value?: string } | null;

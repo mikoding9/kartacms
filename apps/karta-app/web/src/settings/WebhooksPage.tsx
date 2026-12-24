@@ -145,7 +145,7 @@ export function WebhooksPage() {
       {stopped.length > 0 && (
         <div className="mb-4">
           <Alert tone="warning">
-            Turned off because nothing was delivered for days:{" "}
+            Turned off because messages could not be delivered:{" "}
             {stopped.map((webhook) => `“${webhook.name}”`).join(", ")}. Open it to see why.
           </Alert>
         </div>

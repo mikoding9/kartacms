@@ -1,5 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, count, desc, eq, inArray, ne, notInArray, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  ne,
+  notInArray,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
@@ -362,6 +373,8 @@ function recordLoad(
     kind: UploadKind;
     replace: ReplaceTarget | undefined;
     keepRowRules: boolean;
+    /** Fail rather than replace rows with none (D-176). */
+    refuseEmpty?: boolean | undefined;
     sourceSrid: number | undefined;
     createdBy: string | null;
   },
@@ -389,6 +402,7 @@ function recordLoad(
       ...(replace?.sourceTable !== undefined ? { source_table: replace.sourceTable } : {}),
       ...(replace?.allowDroppedColumns ? { allow_dropped_columns: true } : {}),
       ...(replace && load.keepRowRules ? { keep_row_rules: true } : {}),
+      ...(replace && load.refuseEmpty ? { refuse_empty: true } : {}),
       ...(load.sourceSrid !== undefined ? { source_srid: load.sourceSrid } : {}),
     },
     ...common,
@@ -498,6 +512,11 @@ export interface UploadService {
     currentId: string,
     signal?: AbortSignal | undefined,
   ): Promise<number>;
+  /**
+   * Deletes what schedules fetched for layers that are gone, or that have no
+   * schedule any more, as `tidyScheduled` does. The file in use stays.
+   */
+  deleteLeftScheduled(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /** An admin sees every upload; anyone else those of their teams. */
   list(filter: UploadFilter, user: UploadUser): Promise<{ uploads: UploadJson[]; total: number }>;
   /** With the jobs and layers of it that the person may see. */
@@ -740,6 +759,24 @@ export function createUploadService(
       // Last, so a storage failure brings the record back.
       await deleteStored(upload);
     });
+  }
+
+  /** Files that schedules fetched, best effort: how many went. */
+  async function deleteScheduled(
+    files: { id: string }[],
+    signal: AbortSignal | undefined,
+  ): Promise<number> {
+    let count = 0;
+    for (const { id } of files) {
+      if (signal?.aborted) break;
+      try {
+        await deleteUpload(id, null);
+        count++;
+      } catch (e) {
+        log(`Could not delete upload ${id} of a schedule; it is tried again later: ${String(e)}`);
+      }
+    }
+    return count;
   }
 
   function partCountOf(upload: UploadRow): number {
@@ -1076,6 +1113,7 @@ export function createUploadService(
         kind,
         replace: { layerId, sourceTable },
         keepRowRules: true,
+        refuseEmpty: true,
         sourceSrid,
         createdBy: null,
       });
@@ -1199,18 +1237,31 @@ export function createUploadService(
         )
         .orderBy(desc(u.createdAt), desc(u.id));
       const before = older.find((o) => o.loaded)?.id;
-      let count = 0;
-      for (const { id } of older) {
-        if (id === before) continue;
-        if (signal?.aborted) break;
-        try {
-          await deleteUpload(id, null);
-          count++;
-        } catch (e) {
-          log(`Could not delete upload ${id} of a schedule; it is tried again later: ${String(e)}`);
-        }
-      }
-      return count;
+      return deleteScheduled(
+        older.filter((o) => o.id !== before),
+        signal,
+      );
+    },
+
+    async deleteLeftScheduled({ signal } = {}) {
+      const u = schema.uploads;
+      const left = await db
+        .select({ id: u.id })
+        .from(u)
+        .where(
+          and(
+            isNotNull(u.scheduleLayerId),
+            notInArray(u.status, ["pending", "aborted"]),
+            sql`not exists (select 1 from ${schema.layerSchedules} s
+              where s.layer_id = ${u}.schedule_layer_id)`,
+            // The delete looks again; this only spares it the attempt.
+            sql`not exists (select 1 from ${schema.layers} l where l.upload_id = ${u}.id)`,
+            sql`not exists (select 1 from ${schema.jobs} j
+              where j.upload_id = ${u}.id and j.status in ('queued', 'running'))`,
+          ),
+        )
+        .orderBy(u.createdAt);
+      return deleteScheduled(left, signal);
     },
 
     async list(filter, user) {

@@ -136,7 +136,7 @@ export function withStoppedWebhooks(notices: Notice[], webhooks: Webhook[] | und
             id: `webhook:${webhook.id}:${webhook.stoppedAt}`,
             title: `The webhook ${webhook.name} was turned off`,
             failed: true,
-            error: "Nothing was delivered for days.",
+            error: "Messages could not be delivered.",
             at: webhook.stoppedAt,
             href: `/settings/webhooks/${webhook.id}`,
           },

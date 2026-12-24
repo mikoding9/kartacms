@@ -201,6 +201,8 @@ export interface RefreshOptions {
    * A layer in another mode only refreshes: this never publishes one.
    */
   rebuild?: boolean | undefined;
+  /** Runs last in the refresh's own transaction, with the build it has recorded. */
+  within?: ((tx: DbOrTx, build: JobRow | null) => Promise<void>) | undefined;
 }
 
 /** What a refresh changed in the layer's description of its table (D-132). */
@@ -258,6 +260,16 @@ export interface LayerRegistry {
    * removes a row rule: 403 row_rule_admin_only for anyone else.
    */
   refresh(id: string, actor: Manager | null, options?: RefreshOptions): Promise<RefreshResult>;
+  /**
+   * Builds a published layer again, at the zoom it has, when its last build
+   * failed or was cancelled, so that its tiles are older than its data. As the
+   * server itself (D-176). Null when there is nothing to do. `within` runs in
+   * the transaction that records the build.
+   */
+  rebuildFailed(
+    id: string,
+    within: (tx: DbOrTx, build: JobRow) => Promise<void>,
+  ): Promise<JobRow | null>;
   cacheStats(id: string): Promise<LayerCacheStats>;
   /**
    * Starts a purge of all of the layer's cached tiles, in any mode. Returns
@@ -633,6 +645,20 @@ export function createLayerRegistry(
     return layer;
   }
 
+  /** A published layer's build at the maximum zoom it has now; undefined for one in another mode. */
+  async function buildAgain(
+    tx: DbOrTx,
+    layer: Layer,
+    createdBy: string | null,
+  ): Promise<{ job: JobRow; created: boolean } | undefined> {
+    if (layer.mode !== "published" || !isPublishable(layer)) return undefined;
+    const [current] = await tx
+      .select({ maxZoom: schema.builds.maxZoom })
+      .from(schema.builds)
+      .where(eq(schema.builds.id, sql`${layer.currentBuildId}::uuid`));
+    return current && recordBuild(tx, options.jobs, layer.id, current.maxZoom, createdBy);
+  }
+
   return {
     async editBlocks(layers) {
       const result = new Map<string, EditBlock | null>();
@@ -923,21 +949,33 @@ export function createLayerRegistry(
           layer.mode === "cached"
             ? await recordPurge(tx, options.jobs, id, "stale", actor?.id ?? null)
             : undefined;
-        const [current] =
-          refreshOptions.rebuild && layer.mode === "published" && isPublishable(layer)
-            ? await tx
-                .select({ maxZoom: schema.builds.maxZoom })
-                .from(schema.builds)
-                .where(eq(schema.builds.id, sql`${layer.currentBuildId}::uuid`))
-            : [];
-        const build = current
-          ? await recordBuild(tx, options.jobs, id, current.maxZoom, actor?.id ?? null)
+        const build = refreshOptions.rebuild
+          ? await buildAgain(tx, layer, actor?.id ?? null)
           : undefined;
+        await refreshOptions.within?.(tx, build?.job ?? null);
         return { layer, purge, columns, build };
       });
       if (purge?.created) await options.jobs.enqueue(purge.job);
       const built = build?.created ? await options.jobs.enqueue(build.job) : build?.job;
       return { layer, columns, build: built ?? null };
+    },
+
+    async rebuildFailed(id, within) {
+      const build = await transact(db, async (tx) => {
+        const { layer } = await lockForChange(tx, null, id);
+        const [last] = await tx
+          .select({ status: schema.jobs.status })
+          .from(schema.jobs)
+          .where(and(eq(schema.jobs.type, "vector_tile_build"), eq(schema.jobs.layerId, id)))
+          .orderBy(desc(schema.jobs.createdAt), desc(schema.jobs.id))
+          .limit(1);
+        if (last?.status !== "failed" && last?.status !== "cancelled") return undefined;
+        const again = await buildAgain(tx, layer, null);
+        if (again) await within(tx, again.job);
+        return again;
+      });
+      if (!build) return null;
+      return build.created ? await options.jobs.enqueue(build.job) : build.job;
     },
 
     async cacheStats(id) {

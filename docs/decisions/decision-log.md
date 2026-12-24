@@ -1654,7 +1654,7 @@ Reason: the usual way around this is a second copy of the layer, with its own st
 - **An uploaded vector or raster layer** reloads from a web address: every hour, day or week, at a chosen time in UTC, or when someone presses "Reload now". It goes through the replace that a person would do, so the layer keeps its id, styles, permissions and maps, and a published layer is rebuilt.
 - **A registered table** has no address: on the same schedules it is refreshed as the Refresh button does, and rebuilt when published.
 - **karta-app downloads,** through the outbound guard of rule 13 (public addresses only, limits on redirects, time and size), straight into storage as an upload of the layer's team. The worker never fetches an address. Only an admin may set an address on a host that `KARTA_PROXY_ALLOW_PRIVATE` allows.
-- **A header for the source,** such as a token, is stored encrypted, never returned, and forgotten when the address moves to another host.
+- **A header for the source,** such as a token, is stored encrypted, never returned, and forgotten when the address changes.
 - **Nothing new, nothing done:** an unchanged `ETag`, `Last-Modified` or content hash ends the run without a job.
 - Of the files it loaded, the present one and the one before are kept.
 - **It never widens access:** row rules are kept, and a file that would drop one fails. Whoever manages the layer sets the schedule; an API key can start a reload and never sets the address.

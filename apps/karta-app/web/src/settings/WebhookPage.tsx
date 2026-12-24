@@ -171,7 +171,7 @@ function WebhookDetail({ webhook, reload }: { webhook: Webhook; reload: () => Pr
       />
       <div className="space-y-6">
         {webhook.stopped ? (
-          <Alert title="Turned off because nothing was delivered for days">
+          <Alert title="Turned off because messages could not be delivered">
             <p>Check the address and the last answers below, then turn it on.</p>
             <div className="mt-2">
               <Button onClick={() => void turn(true)} disabled={busy !== null}>

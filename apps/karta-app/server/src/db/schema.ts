@@ -989,8 +989,8 @@ export const layerSchedules = karta.table(
     // One request header for the address, its value encrypted (secrets.ts).
     headerName: text("header_name"),
     secretCiphertext: bytea("secret_ciphertext"),
-    // An admin set this address, so it may be on a host that
-    // KARTA_PROXY_ALLOW_PRIVATE allows, for as long as that does.
+    // An admin set this address on an internal host, which
+    // KARTA_PROXY_ALLOW_PRIVATE allows. False for one that anyone could set.
     addressByAdmin: boolean("address_by_admin").notNull().default(false),
     // Null: only when someone asks. Times are UTC; the weekday is ISO's, Monday 1.
     every: scheduleEvery("every"),
