@@ -1,15 +1,16 @@
 import { Hono } from "hono";
 import { mountRootFiles, type PageDeps, viewerPages } from "./catalogue/pages.js";
-import type { ServerRole } from "./config.js";
+import type { ServerRoles } from "./config.js";
 import { errorJson } from "./errors.js";
 import type { Metrics } from "./metrics/metrics.js";
 import { type ApiDeps, apiRoutes } from "./routes/api.js";
 import { type OgcDeps, ogcRoutes } from "./routes/ogc.js";
 import { type PubDeps, pubRoutes } from "./routes/pub.js";
 import { mountSpa } from "./spa.js";
+import { VERSION } from "./version.js";
 
 export interface AppOptions {
-  serverRole: ServerRole;
+  serverRole: ServerRoles;
   webDist?: string | undefined;
   api: ApiDeps;
   /** Public delivery on /pub: styles now; sprites, glyphs and redirects later. */
@@ -29,7 +30,8 @@ export interface AppOptions {
  * Builds the HTTP application: three route prefixes, then the SPA fallback
  * mounted last (rule 11, D-053). The role flag decides which groups exist:
  * `tiles` serves /ogc and /pub; `api` serves /api, the SPA and its root files
- * (robots.txt, sitemap.xml, D-124); `all` everything.
+ * (robots.txt, sitemap.xml, D-124); `background` alone only health and metrics
+ * (D-185).
  */
 export function createApp(options: AppOptions): Hono {
   const app = new Hono();
@@ -49,8 +51,10 @@ export function createApp(options: AppOptions): Hono {
     // Before the groups: a tiles replica serves no /api, and no session is needed.
     app.get("/api/metrics", options.metrics.handler);
   }
-  const servesApi = options.serverRole !== "tiles";
-  const servesTiles = options.serverRole !== "api";
+  const { api: servesApi, tiles: servesTiles, background } = options.serverRole;
+  if (background && !servesApi) {
+    app.get("/api/health", (c) => c.json({ status: "ok", version: VERSION }));
+  }
 
   // biome-ignore lint/suspicious/noExplicitAny: route groups differ only in their Env type.
   const groups: [prefix: string, routes: Hono<any>, served: boolean][] = [
@@ -75,6 +79,12 @@ export function createApp(options: AppOptions): Hono {
     // The two root files search engines ask for: before the SPA fallback, also in development.
     if (options.pages) mountRootFiles(app, options.pages);
     mountSpa(app, options.webDist, options.pages ? viewerPages(options.pages) : undefined);
+  } else if (!servesTiles) {
+    const nothing = errorJson(
+      "not_served_by_this_replica",
+      "This replica works in the background and serves no pages.",
+    );
+    app.all("*", (c) => c.json(nothing, 404));
   }
   return app;
 }

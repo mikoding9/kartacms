@@ -3,7 +3,12 @@ import type { JobQueue, RunState } from "../jobs/queue.js";
 import type { GetResult, HeadResult, Storage, UploadedPart } from "../storage/types.js";
 
 export interface FakeQueue extends JobQueue {
-  enqueued: { task: string; input: Record<string, unknown>; runId: string }[];
+  enqueued: {
+    task: string;
+    input: Record<string, unknown>;
+    runId: string;
+    metadata?: Record<string, string>;
+  }[];
   cancelled: string[];
   /** When set, enqueue rejects with this error. */
   failWith: Error | undefined;
@@ -27,10 +32,10 @@ export function fakeQueue(): FakeQueue {
     asked: [],
     states: new Map(),
     whileAsked: undefined,
-    async enqueue(task, input) {
+    async enqueue(task, input, metadata) {
       if (queue.failWith) throw queue.failWith;
       const runId = `run-${++n}`;
-      queue.enqueued.push({ task, input, runId });
+      queue.enqueued.push({ task, input, runId, ...(metadata ? { metadata } : {}) });
       return runId;
     },
     async cancel(runId) {

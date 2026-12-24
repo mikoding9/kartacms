@@ -1,4 +1,5 @@
-// The only module that imports the Hatchet SDK (the same one-module rule as storage).
+// With ../background/hatchet.ts, the worker side, the only module that imports the
+// Hatchet SDK (the same one-module rule as storage).
 import { HatchetClient, type JsonObject } from "@hatchet-dev/typescript-sdk/v1";
 import type { HatchetSettings } from "../config.js";
 import type { JobQueue, RunState } from "./queue.js";
@@ -14,7 +15,7 @@ const RUN_STATES = new Map<unknown, RunState>([
   ["RUNNING", "active"],
   ["COMPLETED", "ended"],
   ["FAILED", "ended"],
-  ["CANCELLED", "ended"],
+  ["CANCELLED", "cancelled"],
 ]);
 
 /** A status this version does not know is an error, never a lost run. */
@@ -62,10 +63,14 @@ export function createHatchetQueue(settings: HatchetSettings): JobQueue {
     log_level: "WARN",
   });
   return {
-    async enqueue(task, input) {
+    async enqueue(task, input, metadata) {
       const ref = await withTimeout(
         // The payload is JSON: it came from, and is stored in, a jsonb column.
-        hatchet.runNoWait(task, input as JsonObject),
+        hatchet.runNoWait(
+          task,
+          input as JsonObject,
+          metadata ? { additionalMetadata: metadata } : {},
+        ),
         ENQUEUE_TIMEOUT_MS,
         "enqueueing on Hatchet",
       );

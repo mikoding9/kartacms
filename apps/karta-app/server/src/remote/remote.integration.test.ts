@@ -10,6 +10,7 @@ import type { StyleSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { CatalogCache, type CatalogSnapshot, loadCatalog } from "../catalog/cache.js";
+import { parseServerRoles } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { createJobService } from "../jobs/service.js";
@@ -129,7 +130,7 @@ describe.skipIf(!adminUrl)("remote layers (integration)", () => {
       jobs: createJobService(db, fakeQueue()),
     });
     app = createApp({
-      serverRole: "all",
+      serverRole: parseServerRoles("all"),
       pub: {
         catalog: cache,
         tokens,

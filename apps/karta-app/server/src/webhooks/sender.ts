@@ -70,7 +70,7 @@ export interface WebhookSender {
   start(): void;
   /** Starts no more, and gives what is under way a moment to finish. */
   stop(): Promise<void>;
-  /** Looks for due messages now. */
+  /** Looks for due messages now; on a replica that doesn't send, does nothing: one that does looks every few seconds. */
   poke(): void;
   /** Sends what is due, and resolves when all of it has been tried (tests). */
   drain(): Promise<void>;

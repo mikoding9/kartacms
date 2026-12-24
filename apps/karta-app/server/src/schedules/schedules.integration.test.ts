@@ -1,16 +1,17 @@
 /**
  * Schedules over PostgreSQL (D-176): the API, and the runner with a real server
- * to fetch from. The worker's part is played by updates of the job.
+ * to fetch from. Hatchet's part is played by `replica` (D-185), the Python
+ * worker's by updates of the job.
  */
 import { randomUUID } from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuditService } from "../audit/service.js";
 import type { CurrentUser } from "../auth/guard.js";
+import { type TaskContext, TaskFailed, TaskTryAgain } from "../background/tasks.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
-import { advisoryLock, SCHEDULE_LOCK_KEY } from "../maintenance.js";
 import { parseAllowPrivate } from "../net/addresses.js";
 import { createDownloader } from "../net/safe-fetch.js";
 import { OutboundError } from "../net/types.js";
@@ -19,7 +20,12 @@ import { addUploadLayer, givePermission, TEST_APP_URL, testApi } from "../testin
 import { addPerson, addTeam, type TestTeam } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
 import { PART_SIZE } from "../uploads/service.js";
-import { type ScheduleRunner, type ScheduleRunnerOptions, startSchedules } from "./runner.js";
+import {
+  createScheduleRunner,
+  MAX_RETRIES,
+  type ScheduleRunner,
+  type ScheduleRunnerOptions,
+} from "./runner.js";
 import { createScheduleService, type ScheduleFailure, type ScheduleJson } from "./service.js";
 
 const SECRET = "Bearer s3cr3t-value";
@@ -36,10 +42,12 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
   let base: string;
   let handler: http.RequestListener;
   let requests: http.IncomingMessage[] = [];
-  let runners: ScheduleRunner[] = [];
+  let runners: { stop(): Promise<unknown> }[] = [];
   let logged: string[] = [];
   /** Lets go of what a test holds up, also when it fails: a runner waits for it to stop. */
   let letGo = () => {};
+  /** The runs that a replica has started. */
+  let taken = new Set<string>();
 
   const sql = async (text: string, params?: unknown[]) =>
     (await testDb.query("superuser", text, params)).rows;
@@ -72,6 +80,7 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
   });
   beforeEach(() => {
     api = testApi(db);
+    taken = new Set();
     requests = [];
     logged = [];
     handler = (_, res) => res.writeHead(200, { "content-length": 7, etag: '"v1"' }).end("content");
@@ -85,10 +94,11 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
     expect(logged.join("\n")).not.toMatch(/127\.0\.0\.1|token=|s3cr3t/);
   });
 
-  function run(options: Partial<ScheduleRunnerOptions> = {}): ScheduleRunner {
-    const runner = startSchedules({
+  function runner(options: Partial<ScheduleRunnerOptions> = {}): ScheduleRunner {
+    const made = createScheduleRunner({
       db,
-      lock: advisoryLock(testDb.urlFor("karta_app"), { key: SCHEDULE_LOCK_KEY }),
+      queue: api.queue,
+      hostKey: (host) => `hashed-${host.length}`,
       downloader: createDownloader({
         timeoutMs: 5000,
         maxBytes: 64 * 1024 * 1024,
@@ -100,12 +110,60 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       secrets,
       audit: createAuditService(db),
       log: (m) => logged.push(m),
-      firstDelayMs: 0,
-      intervalMs: 25,
       ...options,
     });
-    runners.push(runner);
-    return runner;
+    runners.push(made);
+    return made;
+  }
+
+  const context = (values: Partial<TaskContext> = {}): TaskContext => ({
+    runId: "run-of-the-test",
+    retries: 0,
+    signal: new AbortController().signal,
+    ...values,
+  });
+  /** The runs that rounds have sent to Hatchet, oldest first. */
+  const sentRuns = () => api.queue.enqueued.filter((e) => e.task === "app_schedule_run");
+
+  /** One replica as Hatchet drives it: rounds all the time, and each run at once, tried again without a pause. */
+  function run(options: Partial<ScheduleRunnerOptions> = {}): { stop(): Promise<void> } {
+    const made = runner(options);
+    const work = new Set<Promise<void>>();
+    let stopped = false;
+    const start = async (input: Record<string, unknown>, runId: string) => {
+      for (let retries = 0; ; retries++) {
+        try {
+          await made.run(input, context({ runId, retries }));
+          return;
+        } catch (e) {
+          if (e instanceof TaskFailed || retries === MAX_RETRIES) return;
+        }
+      }
+    };
+    const loop = (async () => {
+      while (!stopped) {
+        await made.round().catch((e: unknown) => logged.push(`a round failed: ${String(e)}`));
+        for (const sent of sentRuns()) {
+          if (taken.has(sent.runId)) continue;
+          taken.add(sent.runId);
+          const done: Promise<void> = start(sent.input, sent.runId).finally(() =>
+            work.delete(done),
+          );
+          work.add(done);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    })();
+    const replica = {
+      async stop() {
+        stopped = true;
+        await made.stop();
+        await loop;
+        await Promise.all(work);
+      },
+    };
+    runners.push(replica);
+    return replica;
   }
 
   async function newLayer(): Promise<string> {
@@ -249,7 +307,9 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
         "content",
       );
       expect(requests[0]?.headers.authorization).toBe(SECRET);
-      await until("it is enqueued", async () => api.queue.enqueued.length === 1);
+      await until("it is enqueued", async () =>
+        api.queue.enqueued.some((e) => e.task === "vector_ingest"),
+      );
 
       await work(job.id);
       const done = await ended(id);
@@ -501,7 +561,8 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
         "select upload_id from karta.layers where id = $1",
         [theirs],
       );
-      await newSchedule(id);
+      // `load` makes it due.
+      await newSchedule(id, { next_run_at: null });
       run();
       let n = 0;
       handler = (_, res) => {
@@ -640,43 +701,24 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(await ended(id)).toMatchObject({ last_status: "unchanged", job_id: null });
     });
 
-    it("downloads four at once, and one at a time from one host", async () => {
-      const waiting: http.ServerResponse[] = [];
-      handler = (_, res) => void waiting.push(res);
-      const slow = [await newLayer(), await newLayer()];
-      for (const id of slow) await newSchedule(id);
-      const asked: string[] = [];
-      const others = await Promise.all([1, 2, 3, 4].map(newLayer));
-      for (const [i, id] of others.entries()) {
-        await newSchedule(id, { url: `https://h${i}.example/a.geojson` });
+    it("tells Hatchet the ids and a hash of the host, and nothing else", async () => {
+      const [id, table] = [await newLayer(), await newLayer()];
+      await newSchedule(id);
+      await newSchedule(table, { url: null });
+      await runner().round();
+      const [first, second] = await Promise.all([row(id), row(table)]);
+      expect(sentRuns()).toHaveLength(2);
+      for (const [r, host] of [
+        [first, "hashed-9"],
+        [second, second.run_id],
+      ]) {
+        const sent = sentRuns().find((e) => e.input.layer_id === r.layer_id);
+        expect(sent?.input).toEqual({ layer_id: r.layer_id, run_id: r.run_id });
+        expect(sent?.metadata).toEqual({ host });
+        expect(r).toMatchObject({ hatchet_run_id: sent?.runId, run_token: null });
       }
-      const real = createDownloader({
-        timeoutMs: 5000,
-        maxBytes: 1000,
-        allowPrivate: parseAllowPrivate("127.0.0.1"),
-      });
-      run({
-        downloader: {
-          download: (url, init, consume) => {
-            asked.push(new URL(url).hostname);
-            return url.startsWith("https:")
-              ? new Promise((_, reject) =>
-                  init.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
-                )
-              : real.download(url, init, consume);
-          },
-        },
-      });
-      await until("four are under way", async () => asked.length === 4);
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      expect(asked).toHaveLength(4);
-      expect(asked.filter((h) => h === "127.0.0.1")).toHaveLength(1);
-      expect(waiting).toHaveLength(1);
-      waiting[0]?.writeHead(200, { "content-length": 7 }).end("content");
-      await until(
-        "the next of that host follows",
-        async () => waiting.length === 2 || asked.length > 4,
-      );
+      expect(JSON.stringify(api.queue.enqueued)).not.toMatch(/127\.0\.0\.1|token=/);
+      expect(requests).toHaveLength(0);
     });
 
     it("refuses a public name that now leads to a host on the operator's list", async () => {
@@ -861,13 +903,11 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
   });
 
   describe("two replicas, and those that die", () => {
-    it("runs each schedule once, whatever the lock does", async () => {
+    it("runs each schedule once, also when two rounds meet", async () => {
       const ids = await Promise.all([1, 2, 3, 4].map(newLayer));
       for (const id of ids) await newSchedule(id);
-      // Both believe they have the lock.
-      const lock = async () => async () => {};
-      run({ lock });
-      run({ lock });
+      run();
+      run();
       for (const id of ids) await withJob(id);
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(requests).toHaveLength(4);
@@ -876,69 +916,422 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       }
     });
 
-    it("starts nothing while another replica has the lock", async () => {
-      const release = await advisoryLock(testDb.urlFor("karta_app"), { key: SCHEDULE_LOCK_KEY })();
+    const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000);
+    /** Sent to Hatchet, and not heard of for so many minutes. */
+    async function quiet(minutes: number, values: Record<string, unknown> = {}) {
       const id = await newLayer();
-      await newSchedule(id);
-      run();
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      expect(requests).toHaveLength(0);
-      await release?.();
-      await withJob(id);
-    });
-
-    it("fails a run whose process died, and follows one that had its job", async () => {
-      const dead = await newLayer();
-      const running = { next_run_at: null, last_status: "running", last_run_at: new Date() };
-      await newSchedule(dead, {
-        ...running,
+      await newSchedule(id, {
+        next_run_at: null,
+        last_status: "running",
+        last_run_at: new Date(),
         run_id: randomUUID(),
-        run_seen_at: new Date(Date.now() - 10 * 60_000),
+        run_token: randomUUID(),
+        hatchet_run_id: `lost-${id}`,
+        run_seen_at: minutesAgo(minutes),
+        ...values,
       });
-      const alive = await newLayer();
-      await newSchedule(alive, { ...running, run_id: randomUUID(), run_seen_at: new Date() });
-      const loading = await newLayer();
+      return id;
+    }
+
+    it("ends the runs that Hatchet has lost, and no others", async () => {
+      const state = (id: string, s: "ended" | "unknown" | "cancelled") => {
+        api.queue.states.set(`lost-${id}`, s);
+        return id;
+      };
+      const [ended, unknown] = [state(await quiet(16), "ended"), state(await quiet(16), "unknown")];
+      const cancelled = state(await quiet(16), "cancelled");
+      const [active, recent] = [await quiet(60), state(await quiet(14), "ended")];
       const [job] = await sql(
         `insert into karta.jobs (type, status, layer_id, payload)
          values ('vector_ingest', 'running', $1, '{}') returning id`,
-        [loading],
+        [active],
       );
-      await newSchedule(loading, {
-        ...running,
-        run_id: randomUUID(),
-        run_seen_at: new Date(Date.now() - 10 * 60_000),
-        job_id: job.id,
-      });
-      run();
-      expect(await ended(dead)).toMatchObject({ last_status: "failed", failures: 1 });
-      expect((await row(alive)).last_status).toBe("running");
-      expect((await row(loading)).last_status).toBe("running");
-      await sql("update karta.jobs set status = 'succeeded' where id = $1", [job.id]);
-      expect(await ended(loading)).toMatchObject({ last_status: "ok" });
+      const loading = state(await quiet(60, { job_id: job.id }), "ended");
+      const made = runner();
+      expect(await made.failLost()).toBe(3);
+      for (const id of [ended, unknown]) {
+        expect(await row(id)).toMatchObject({ last_status: "failed", failures: 1, run_id: null });
+        expect((await row(id)).last_error).toMatch(/stopped in the middle/);
+      }
+      expect(await row(cancelled)).toMatchObject({ last_status: "cancelled", failures: 0 });
+      for (const id of [active, recent, loading]) {
+        expect((await row(id)).last_status).toBe("running");
+      }
+
+      // Hatchet can't be asked: nothing is known.
+      const asked = await quiet(16);
+      api.queue.states.set(`lost-${asked}`, new Error("no answer"));
+      // Heard of while Hatchet was being asked.
+      expect(await made.failLost()).toBe(0);
+      state(asked, "ended");
+      api.queue.whileAsked = async (runId) => {
+        await sql(
+          "update karta.layer_schedules set run_seen_at = now() where hatchet_run_id = $1",
+          [runId],
+        );
+      };
+      expect(await made.failLost()).toBe(0);
+      expect((await row(asked)).last_status).toBe("running");
     });
 
-    it("gives a run up when it is no longer its own, before anything is replaced", async () => {
+    it("follows a job after everything has stopped", async () => {
       const id = await newLayer();
-      let finish = () => {};
+      await newSchedule(id);
+      const first = run();
+      const { job_id } = await withJob(id);
+      await first.stop();
+      expect((await row(id)).run_id).not.toBeNull();
+      await work(job_id);
+      await runner().round();
+      expect(await row(id)).toMatchObject({ last_status: "ok", run_id: null, run_token: null });
+    });
+
+    /** A server that holds each answer until told: the first request is `finish[0]`. */
+    function holdAnswers(): ((text?: string) => void)[] {
+      const finish: ((text?: string) => void)[] = [];
       handler = (_, res) => {
         res.writeHead(200, { "content-length": 7 });
         res.write("con");
-        finish = () => res.end("tent");
+        finish.push((text = "tent") => res.end(text));
       };
+      letGo = () => {
+        for (const f of finish) f();
+      };
+      return finish;
+    }
+    const files = async (layerId: string) =>
+      sql("select id, status, storage_key from karta.uploads where schedule_layer_id = $1", [
+        layerId,
+      ]);
+    /** The run that a round has just sent for the layer. */
+    async function sent(layerId: string, made: ScheduleRunner) {
+      await made.round();
+      const found = sentRuns().find((e) => e.input.layer_id === layerId);
+      if (!found) throw new Error("no run was sent");
+      return found;
+    }
+
+    it("lets only the last to claim a run write: the first wakes before there is a job", async () => {
+      const id = await newLayer();
       await newSchedule(id);
-      run({ intervalMs: 60_000 });
-      await until("it downloads", async () => requests.length === 1);
+      const finish = holdAnswers();
+      const [frozen, other] = [runner(), runner()];
+      const { input, runId } = await sent(id, frozen);
+      const first = frozen.run(input, context({ runId }));
+      await until("the first downloads", async () => finish.length === 1);
+      const second = other.run(input, context({ runId, retries: 1 }));
+      await until("the second downloads", async () => finish.length === 2);
+      const { run_token } = await row(id);
+
+      finish[0]?.();
+      expect(await first).toEqual({ outcome: "gone" });
+      expect(await row(id)).toMatchObject({ run_token, job_id: null, last_status: "running" });
+      expect(await sql("select 1 from karta.jobs where layer_id = $1", [id])).toEqual([]);
+      expect((await files(id)).map((f) => f.status)).toEqual(["aborted"]);
+      expect(api.storage.objects.size).toBe(0);
+
+      finish[1]?.();
+      expect(await second).toEqual({ outcome: "loading" });
+      expect(await sql("select 1 from karta.jobs where layer_id = $1", [id])).toHaveLength(1);
+    });
+
+    it("lets only the last to claim a run write: the first wakes after the job was made", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      const finish = holdAnswers();
+      const [frozen, other] = [runner(), runner()];
+      const { input, runId } = await sent(id, frozen);
+      const first = frozen.run(input, context({ runId }));
+      await until("the first downloads", async () => finish.length === 1);
+      const second = other.run(input, context({ runId, retries: 1 }));
+      await until("the second downloads", async () => finish.length === 2);
+      finish[1]?.();
+      expect(await second).toEqual({ outcome: "loading" });
+      const before = await row(id);
+
+      finish[0]?.();
+      expect(await first).toEqual({ outcome: "gone" });
+      expect(await row(id)).toEqual(before);
+      const [job, ...more] = await sql("select * from karta.jobs where layer_id = $1", [id]);
+      expect(more).toEqual([]);
+      const mine = await files(id);
+      expect(mine.find((f) => f.id === job.upload_id)?.status).toBe("uploaded");
+      expect(mine.filter((f) => f.status === "aborted")).toHaveLength(1);
+      expect([...api.storage.objects.keys()]).toEqual([
+        mine.find((f) => f.id === job.upload_id)?.storage_key,
+      ]);
+      expect(api.queue.enqueued.filter((e) => e.task === "vector_ingest")).toHaveLength(1);
+
+      const entries = await sql(
+        "select 1 from karta.audit_events where entity_id = $1 and action = 'scheduled_refresh'",
+        [id],
+      );
+      expect(entries).toHaveLength(1);
+
+      // The same when the run has ended meanwhile.
+      await work(job.id);
+      await other.round();
+      const done = await row(id);
+      expect(done).toMatchObject({ last_status: "ok", run_id: null });
+      expect(await frozen.run(input, context({ runId, retries: 2 }))).toEqual({ outcome: "gone" });
+      expect(await row(id)).toEqual(done);
+    });
+
+    it("neither fails, nor ends, nor refreshes a run that another has claimed", async () => {
+      for (const [answer, extra] of [
+        [(res: http.ServerResponse) => res.writeHead(404).end(), {}],
+        [(res: http.ServerResponse) => res.destroy(), {}],
+        [(res: http.ServerResponse) => res.destroy(), { retries: MAX_RETRIES }],
+        [(res: http.ServerResponse) => res.writeHead(304).end(), {}],
+      ] as const) {
+        const id = await newLayer();
+        await newSchedule(id);
+        const waiting: http.ServerResponse[] = [];
+        handler = (_, res) => void waiting.push(res);
+        const made = runner();
+        const { input, runId } = await sent(id, made);
+        const first = made.run(input, context({ runId, ...extra }));
+        await until("it asks", async () => waiting.length === 1);
+        await sql("update karta.layer_schedules set run_token = $1 where layer_id = $2", [
+          randomUUID(),
+          id,
+        ]);
+        const before = await row(id);
+        const [res] = waiting;
+        if (res) answer(res);
+        expect(await first).toEqual({ outcome: "gone" });
+        expect(await row(id)).toEqual(before);
+      }
+    });
+
+    it("sends the job of an execution that died right after recording it", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      let died = () => {};
+      const dead = new Promise<void>((resolve) => {
+        died = resolve;
+      });
+      const dying = runner({
+        jobs: {
+          enqueue: () => {
+            died();
+            return new Promise((_, reject) => {
+              letGo = () => reject(new Error("the end of the test"));
+            });
+          },
+        },
+      });
+      const { input, runId } = await sent(id, dying);
+      const first = dying.run(input, context({ runId }));
+      first.catch(() => {});
+      await dead;
+      const { job_id } = await row(id);
+      const again = () => runner().run(input, context({ runId, retries: 1 }));
+      expect(await again()).toEqual({ outcome: "gone" });
+      expect(await again()).toEqual({ outcome: "gone" });
+      const loads = api.queue.enqueued.filter((e) => e.task === "vector_ingest");
+      expect(loads.map((e) => e.input.job_id)).toEqual([job_id]);
+      const entries = await sql(
+        "select details from karta.audit_events where entity_id = $1 and action = 'scheduled_refresh'",
+        [id],
+      );
+      expect(entries.map((e) => e.details.jobId)).toEqual([job_id]);
+      expect(requests).toHaveLength(1);
+    });
+
+    it("gives a run up as soon as it is no longer its own", async () => {
+      const id = await newLayer();
+      const finish = holdAnswers();
+      await newSchedule(id);
+      const made = runner({ beatMs: 20 });
+      const { input, runId } = await sent(id, made);
+      await sql("update karta.layer_schedules set run_seen_at = now() - interval '10 min'");
+      const done = made.run(input, context({ runId }));
+      await until("it downloads", async () => finish.length === 1);
+      const { run_seen_at } = await row(id);
+      await until("it is heard of", async () => (await row(id)).run_seen_at > run_seen_at);
       expect((await put(manager, id, {})).json.error).toBe("schedule_running");
       expect((await ask(manager, "DELETE", `/layers/${id}/schedule`)).status).toBe(204);
-      finish();
-      await until("the file is given up", async () => {
-        const [upload] = await sql(
-          "select status from karta.uploads where filename <> 'first.geojson' order by created_at desc limit 1",
-        );
-        return upload?.status === "aborted";
-      });
+      // Without the rest of the file.
+      expect(await done).toEqual({ outcome: "gone" });
       expect(await sql("select 1 from karta.jobs where layer_id = $1", [id])).toEqual([]);
       expect(api.storage.objects.size).toBe(0);
+    });
+
+    it("tries a broken connection again, and counts one failure at the last try", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      handler = (_, res) => res.destroy();
+      const made = runner();
+      const { input, runId } = await sent(id, made);
+      for (let retries = 0; retries < MAX_RETRIES; retries++) {
+        const tried = made.run(input, context({ runId, retries }));
+        await expect(tried).rejects.toBeInstanceOf(TaskTryAgain);
+        expect(await row(id)).toMatchObject({ last_status: "running", failures: 0 });
+      }
+      const last = made.run(input, context({ runId, retries: MAX_RETRIES }));
+      await expect(last).rejects.toBeInstanceOf(TaskFailed);
+      await expect(last).rejects.toThrow(/can't find the address/);
+      expect(await row(id)).toMatchObject({ last_status: "failed", failures: 1, run_id: null });
+      expect(requests).toHaveLength(MAX_RETRIES + 1);
+    });
+
+    it("tries again what may pass, and nothing else", async () => {
+      const download = (error: Error) => ({
+        downloader: { download: () => Promise.reject(error) },
+      });
+      const cases: [Error, boolean, boolean][] = [
+        // The error, and whether it is tried again: by schedule, and by hand.
+        [new OutboundError("network", "x"), true, false],
+        [new OutboundError("timeout", "x"), true, false],
+        // Else the time would tell which internal names exist.
+        [new OutboundError("blocked_address", "x"), true, false],
+        [new OutboundError("bad_status", "x"), false, false],
+        [new OutboundError("too_slow", "x"), false, false],
+        [new Error("storage is down"), true, true],
+      ];
+      for (const [error, scheduled, byHand] of cases) {
+        for (const [asked, again] of [
+          [false, scheduled],
+          [true, byHand],
+        ]) {
+          const id = await newLayer();
+          await newSchedule(id, asked ? { next_run_at: null } : {});
+          if (asked) {
+            expect((await ask(manager, "POST", `/layers/${id}/schedule/run`)).status).toBe(202);
+          }
+          const made = runner(download(error));
+          const { input } = await sent(id, made);
+          await expect(made.run(input, context())).rejects.toBeInstanceOf(
+            again ? TaskTryAgain : TaskFailed,
+          );
+          expect((await row(id)).last_status).toBe(again ? "running" : "failed");
+        }
+      }
+    });
+
+    it("ends as cancelled when it is cancelled in Hatchet", async () => {
+      const id = await newLayer();
+      await newSchedule(id, { failures: 2 });
+      const finish = holdAnswers();
+      const made = runner();
+      const { input, runId } = await sent(id, made);
+      const cancel = new AbortController();
+      const done = made.run(input, context({ runId, signal: cancel.signal }));
+      await until("it downloads", async () => finish.length === 1);
+      cancel.abort();
+      expect(await done).toEqual({ outcome: "cancelled" });
+      expect(await row(id)).toMatchObject({
+        last_status: "cancelled",
+        failures: 2,
+        run_id: null,
+        run_requested_at: null,
+      });
+      expect(api.storage.objects.size).toBe(0);
+    });
+
+    it("gives the row back when Hatchet doesn't take the run, or a round dies before it asks", async () => {
+      const id = await newLayer();
+      await newSchedule(id, { next_run_at: null });
+      await ask(manager, "POST", `/layers/${id}/schedule/run`);
+      api.queue.failWith = new Error("no Hatchet");
+      const made = runner();
+      await expect(made.round()).rejects.toThrow("no Hatchet");
+      const wanted = { run_id: null, hatchet_run_id: null, last_status: null, run_by_hand: true };
+      expect(await row(id)).toMatchObject(wanted);
+      expect((await row(id)).run_requested_at).not.toBeNull();
+
+      // Claimed, and the process died: not for the first two minutes, a round may be at it.
+      const dead = async (minutes: number) => {
+        await sql(
+          `update karta.layer_schedules set run_id = gen_random_uuid(), run_requested_at = null,
+             run_token = null, hatchet_run_id = null, last_status = 'running', run_seen_at = $2
+           where layer_id = $1`,
+          [id, minutesAgo(minutes)],
+        );
+        return (await row(id)).run_id;
+      };
+      api.queue.failWith = undefined;
+      const young = await dead(1);
+      await made.round();
+      expect((await row(id)).run_id).toBe(young);
+      const old = await dead(3);
+      await made.round();
+      const now = await row(id);
+      expect(now.run_id).not.toBe(old);
+      expect(now).toMatchObject({ failures: 0, hatchet_run_id: sentRuns()[0]?.runId });
+      // Hatchet had that one after all: it finds its run gone.
+      expect(await made.run({ layer_id: id, run_id: old }, context())).toEqual({ outcome: "gone" });
+      expect(requests).toHaveLength(0);
+      expect(await row(id)).toEqual(now);
+    });
+
+    it("keeps a run that has started although the answer of Hatchet got lost", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      const finish = holdAnswers();
+      let done: Promise<unknown> = Promise.resolve();
+      const made: ScheduleRunner = runner({
+        queue: {
+          ...api.queue,
+          enqueue: async (_, input) => {
+            done = made.run(input, context());
+            await until("it downloads", async () => finish.length === 1);
+            throw new Error("no answer");
+          },
+        },
+      });
+      await expect(made.round()).rejects.toThrow("no answer");
+      expect((await row(id)).run_token).not.toBeNull();
+      finish[0]?.();
+      expect(await done).toEqual({ outcome: "loading" });
+    });
+
+    it("waits for a replace that began while the run waited for its turn", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      const made = runner();
+      const { input, runId } = await sent(id, made);
+      await sql(
+        `insert into karta.jobs (type, status, layer_id, payload)
+         values ('vector_ingest', 'running', $1, '{}')`,
+        [id],
+      );
+      expect(await made.run(input, context({ runId }))).toEqual({ outcome: "given_back" });
+      expect(requests).toHaveLength(0);
+      expect(await row(id)).toMatchObject({ run_id: null, failures: 0 });
+      expect((await row(id)).run_requested_at).not.toBeNull();
+    });
+
+    it("gives the downloads under way back at once when it is stopped", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      const finish = holdAnswers();
+      // Storage that takes its time to let go of the file.
+      const discard = vi.fn(() => new Promise<void>(() => {}));
+      const made = runner({ stopGraceMs: 50, uploads: { ...api.uploads, discard } });
+      const { input, runId } = await sent(id, made);
+      const done = made.run(input, context({ runId }));
+      await until("it downloads", async () => finish.length === 1);
+      expect(await made.stop()).toBe(true);
+      expect(await row(id)).toMatchObject({
+        run_id: null,
+        run_token: null,
+        run_by_hand: false,
+        failures: 0,
+      });
+      expect((await row(id)).run_requested_at).not.toBeNull();
+      expect(await done).toEqual({ outcome: "given_back" });
+
+      // One that Hatchet still gives it is another replica's; it starts no round.
+      const other = runner();
+      const next = await sent(id, other).then(() => sentRuns().at(-1));
+      expect(next?.input.run_id).not.toBe(input.run_id);
+      expect(await made.run(next?.input ?? {}, context())).toEqual({ outcome: "given_back" });
+      expect((await row(id)).run_id).toBeNull();
+      await made.round();
+      expect((await row(id)).run_id).toBeNull();
+      expect(finish).toHaveLength(1);
     });
 
     it("begins again after a restart in the middle of a download", async () => {

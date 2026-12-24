@@ -1,10 +1,13 @@
 /**
- * Runs the schedules (D-176), on one replica at a time: a round every half
- * minute settles the runs whose jobs have ended, and starts those that are due.
+ * Runs the schedules (D-176), as tasks of the background worker (D-185). A round
+ * each minute settles the runs whose jobs have ended, and gives those that are
+ * due to Hatchet, which starts them one by one, on any replica.
  *
- * A run is a row's `run_id`. Everything it writes holds only while the row still
- * has it, so nothing here depends on the lock: a second runner, or one that
- * comes back after losing its connection, finds its run gone and stops.
+ * A run is a row's `run_id`. Hatchet starts it again elsewhere when a worker
+ * goes silent, and one that was only frozen carries on when it wakes. So each
+ * execution first writes a `run_token` of its own, and everything it writes
+ * holds only while the row still has that token: the last to claim a run has it,
+ * and the others find it gone, change nothing and give up their file.
  *
  * A schedule belongs to its layer, not to who set it. It goes on when that
  * person leaves or loses the layer, because it can do nothing they could not
@@ -15,15 +18,24 @@
  * and to the operator's list as it is at each run.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { AuditService } from "../audit/service.js";
+import { recordRound } from "../background/status.js";
+import {
+  HOST_KEY,
+  RUN_TASK,
+  type TaskContext,
+  TaskFailed,
+  TaskTryAgain,
+} from "../background/tasks.js";
 import { APP_NAME } from "../brand.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import type { JobQueue, RunState } from "../jobs/queue.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
-import { reason, type TryLock } from "../maintenance.js";
+import { reason } from "../maintenance.js";
 import { type Downloader, type DownloadInit, OutboundError } from "../net/types.js";
 import type { LayerRegistry } from "../registry/layers.js";
 import { type SecretBox, SecretDecryptError } from "../secrets.js";
@@ -38,15 +50,20 @@ import { fileExtension } from "./file-type.js";
 import { databaseNow, isStopped, MAX_FAILURES, type ScheduleRow } from "./service.js";
 import { nextRun } from "./when.js";
 
-const INTERVAL_MS = 30_000;
-/** Runs at a time, one per host at most: each holds a part of its file in memory. */
-const MAX_RUNS = 4;
+/** How often a run that broke is tried again (Hatchet does it). */
+export const MAX_RETRIES = 3;
+/** How often a run asks whether it is still the row's. */
+const BEAT_MS = 30_000;
 /** How long the server at the address may say nothing. */
 const IDLE_TIMEOUT_MS = 2 * 60_000;
 /** A slower server would keep the others waiting for as long as a download may take. */
 const SLOWEST = { bytesPerSecond: 10_000, afterMs: 60_000 };
-/** A run without a job that nobody has spoken for since is dead: several rounds missed. */
-const LOST_AFTER_SECONDS = 180;
+/** A run without a job that nobody has spoken for since: Hatchet is asked about it. */
+const LOST_AFTER_SECONDS = 15 * 60;
+/** A claimed run that Hatchet was never told of: the round died in between. */
+const NEVER_SENT_AFTER_SECONDS = 2 * 60;
+/** How long `stop` waits for the downloads to let go. */
+const STOP_GRACE_MS = 4_000;
 /** Longer validators are not kept: the hash still tells. */
 const MAX_VALIDATOR = 1000;
 const MAX_ERROR = 500;
@@ -54,18 +71,29 @@ const MAX_ERROR = 500;
 const s = schema.layerSchedules;
 
 export interface ScheduleRunner {
-  /** Starts a round now, for a run just asked for or a job just ended. */
-  wake(): void;
+  /** Settles the runs that have ended, then sends those that are due to Hatchet. */
+  round(): Promise<void>;
   /**
-   * Starts nothing more and gives up the downloads under way, which begin again
-   * at the next start; then waits for all of it.
+   * One run, as Hatchet starts it. Resolves when there is nothing more to do for
+   * it, also when it is another's by now. Throws TaskFailed when the run has
+   * failed, and anything else to be started again.
    */
-  stop(): Promise<void>;
+  run(input: Record<string, unknown>, ctx: TaskContext): Promise<{ outcome: string }>;
+  /** Ends the runs that Hatchet no longer has, whose process died. Resolves to how many. */
+  failLost(options?: { signal?: AbortSignal | undefined }): Promise<number>;
+  /**
+   * Starts nothing more, gives the downloads under way back, to begin again on
+   * another replica, and waits a few seconds for them to let go. Resolves to
+   * whether there was any.
+   */
+  stop(): Promise<boolean>;
 }
 
 export interface ScheduleRunnerOptions {
   db: Db;
-  lock: TryLock;
+  queue: Pick<JobQueue, "enqueue" | "runState">;
+  /** What a host is called in Hatchet: a hash that doesn't tell its name. */
+  hostKey: (hostname: string) => string;
   downloader: Pick<Downloader, "download">;
   uploads: Pick<UploadService, "receive" | "recordReplace" | "discard" | "tidyScheduled">;
   registry: Pick<LayerRegistry, "refresh" | "rebuildFailed">;
@@ -73,10 +101,10 @@ export interface ScheduleRunnerOptions {
   secrets: Pick<SecretBox, "decrypt">;
   audit?: Pick<AuditService, "record"> | undefined;
   log?: ((message: string) => void) | undefined;
-  firstDelayMs?: number | undefined;
-  intervalMs?: number | undefined;
+  beatMs?: number | undefined;
   idleTimeoutMs?: number | undefined;
   slowest?: DownloadInit["slowest"];
+  stopGraceMs?: number | undefined;
 }
 
 type Layer = Pick<
@@ -85,7 +113,7 @@ type Layer = Pick<
 >;
 
 interface Run {
-  id: string;
+  own: OwnRun;
   schedule: ScheduleRow;
   layer: Layer;
 }
@@ -97,10 +125,18 @@ type Outcome =
     }
   | { status: "failed"; error: string };
 
+/** A run, and what its row must still say for a change to hold. */
 interface OwnRun {
   layerId: string;
   id: string;
+  /** The execution that has it. */
+  token?: string;
+  /** The job that it waits for. */
+  jobId?: string;
 }
+
+/** Why a run under way was told to stop. */
+type Halt = "stopping" | "cancelled" | "gone";
 
 /** A row whose run has ended, as it was, and whether that stopped the schedule. */
 interface Closed {
@@ -108,7 +144,7 @@ interface Closed {
   stops: boolean;
 }
 
-/** The run's row is no longer its own: turned off, or taken for dead. */
+/** The run's row is no longer its own: removed, taken for dead, or another execution's. */
 class RunGone extends Error {}
 
 /**
@@ -147,29 +183,69 @@ export function failureMessage(error: unknown, started: boolean): string | undef
   return undefined;
 }
 
+/** The server's own failure, for whoever manages the layer. */
+const BROKEN = `Something went wrong in ${APP_NAME}. The server's log says more.`;
+
+/**
+ * Whether another try may help: a connection that failed. A refused address is
+ * among them: were it the only one to end at once, the time a run takes would
+ * tell which internal names exist.
+ */
+const isConnectionFailure = (error: unknown): boolean =>
+  error instanceof OutboundError && ["network", "timeout", "blocked_address"].includes(error.code);
+
 /** Whose server a run waits for; null for a registered table. */
 const hostnameOf = (url: string | null): string | null =>
   url !== null && URL.canParse(url) ? new URL(url).hostname : null;
 
-export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
-  const { db, uploads, registry, jobs } = options;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Not while a replace or a build of the layer is going on (D-116). */
+const layerIsFree = (layerId: SQL) => sql`not exists (select 1 from ${schema.jobs} j
+  where j.layer_id = ${layerId} and j.type = any(${sql.param(REPLACE_JOB_TYPES)}::text[])
+    and j.status in ('queued', 'running'))`;
+
+export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRunner {
+  const { db, uploads, registry, jobs, queue } = options;
   const log = options.log ?? (() => {});
-  const intervalMs = options.intervalMs ?? INTERVAL_MS;
-  /** The runs this process is working on. */
-  const active = new Map<
-    string,
-    { host: string | null; abort: AbortController; done: Promise<void> }
-  >();
+  /** The executions of this process, by their token. */
+  const active = new Map<string, { halt: (why: Halt) => void; done: Promise<unknown> }>();
   /** Deletions of old files: nothing waits for them but the end. */
   const tidying = new Set<Promise<void>>();
   const stopTidying = new AbortController();
   let stopping = false;
-  let timer: NodeJS.Timeout | undefined;
-  let round: Promise<void> | undefined;
-  let again = false;
-  let release: (() => Promise<void>) | undefined;
 
-  const mine = (run: OwnRun) => and(eq(s.layerId, run.layerId), eq(s.runId, run.id));
+  const mine = ({ layerId, id, token, jobId }: OwnRun) =>
+    and(
+      eq(s.layerId, layerId),
+      eq(s.runId, id),
+      token === undefined ? undefined : eq(s.runToken, token),
+      jobId === undefined ? undefined : eq(s.jobId, jobId),
+    );
+
+  /** Nobody has spoken for the run for so long. */
+  const quietFor = (seconds: number) =>
+    or(isNull(s.runSeenAt), lt(s.runSeenAt, sql`now() - make_interval(secs => ${seconds})`));
+
+  /** Whether this process has given back a run that it had begun. */
+  let gaveBack = false;
+
+  /** Takes runs without a job from their rows, which want one again: the next round sees to it. */
+  async function giveBack(which: SQL | undefined): Promise<void> {
+    const given = await db
+      .update(s)
+      .set({
+        runId: null,
+        runToken: null,
+        hatchetRunId: null,
+        runSeenAt: null,
+        lastStatus: null,
+        runRequestedAt: sql`now()`,
+      })
+      .where(and(which, isNotNull(s.runId), isNull(s.jobId)))
+      .returning({ layerId: s.layerId });
+    if (stopping && given.length > 0) gaveBack = true;
+  }
 
   /** In the audit log as the schedule's own doing, with who set it. */
   async function record(
@@ -207,9 +283,18 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
   }
 
   /** Ends a run in the caller's transaction, if it still is the row's; `afterwards` after it. */
-  async function close(tx: DbOrTx, run: OwnRun, outcome: Outcome): Promise<Closed | undefined> {
+  async function close(
+    tx: DbOrTx,
+    run: OwnRun,
+    outcome: Outcome,
+    also?: SQL,
+  ): Promise<Closed | undefined> {
     const failed = outcome.status === "failed";
-    const [row] = await tx.select().from(s).where(mine(run)).for("update");
+    const [row] = await tx
+      .select()
+      .from(s)
+      .where(and(mine(run), also))
+      .for("update");
     if (!row) return undefined;
     const wasStopped = isStopped(row);
     let { failures, enabled } = row;
@@ -225,6 +310,9 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
       .update(s)
       .set({
         runId: null,
+        runToken: null,
+        hatchetRunId: null,
+        runByHand: false,
         runSeenAt: null,
         lastEndedAt: sql`now()`,
         lastStatus: outcome.status,
@@ -239,23 +327,21 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     return { row, stops };
   }
 
-  async function finish(run: OwnRun, outcome: Outcome): Promise<void> {
-    const closed = await transact(db, (tx) => close(tx, run, outcome));
-    await afterwards(run, outcome, closed);
+  /** Whether the run was still there to end. */
+  async function finish(run: OwnRun, outcome: Outcome, also?: SQL): Promise<boolean> {
+    const closed = await transact(db, (tx) => close(tx, run, outcome, also));
+    if (closed) await afterwards(run, outcome, closed);
+    return closed !== undefined;
   }
 
-  async function afterwards(
-    run: OwnRun,
-    outcome: Outcome,
-    ended: Closed | undefined,
-  ): Promise<void> {
+  async function afterwards(run: OwnRun, outcome: Outcome, { row, stops }: Closed): Promise<void> {
     if (outcome.status === "failed")
       log(`Schedules: the run of layer ${run.layerId} failed: ${outcome.error}`);
-    if (ended?.stops) {
-      await record(run.layerId, ended.row.setBy, "schedule_stopped", { failures: MAX_FAILURES });
+    if (stops) {
+      await record(run.layerId, row.setBy, "schedule_stopped", { failures: MAX_FAILURES });
     }
     const worked = outcome.status === "ok" || outcome.status === "unchanged";
-    if (ended?.row.fileUploadId && worked) tidy(run.layerId, ended.row.fileUploadId);
+    if (row.fileUploadId && worked) tidy(run.layerId, row.fileUploadId);
   }
 
   /** Of the files the schedule loaded, the present one and the one before are kept. */
@@ -271,17 +357,14 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     tidying.add(done);
   }
 
-  /** Says that the runs of this process are alive, and ends those that aren't theirs any more. */
-  async function beat(): Promise<void> {
-    const ids = [...active.keys()];
-    if (ids.length === 0) return;
+  /** Says that the run is alive. False when it is no longer this execution's. */
+  async function beat(own: OwnRun): Promise<boolean> {
     const kept = await db
       .update(s)
       .set({ runSeenAt: sql`now()` })
-      .where(inArray(s.runId, ids))
+      .where(mine(own))
       .returning({ id: s.runId });
-    const found = new Set(kept.map((k) => k.id));
-    for (const id of ids) if (!found.has(id)) active.get(id)?.abort.abort();
+    return kept.length > 0;
   }
 
   /** Gives the run its job, in the transaction that records it: both or neither. */
@@ -310,12 +393,14 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     return true;
   }
 
-  /** The outcome of a run is its last job's. */
-  async function settle(): Promise<void> {
+  /** The outcome of a run is its last job's. True when a run got another job, which may have ended. */
+  async function settle(): Promise<boolean> {
+    let again = false;
     const ended = await db
       .select({
         layerId: s.layerId,
         id: s.runId,
+        jobId: schema.jobs.id,
         type: schema.jobs.type,
         status: schema.jobs.status,
         error: schema.jobs.error,
@@ -326,11 +411,11 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
       .where(
         and(isNotNull(s.runId), inArray(schema.jobs.status, ["succeeded", "failed", "cancelled"])),
       );
-    for (const { layerId, id, type, status, error, result } of ended) {
+    for (const { layerId, id, jobId, type, status, error, result } of ended) {
       if (id === null) continue;
+      const own = { layerId, id, jobId };
       if (type === "vector_ingest" && status === "succeeded") {
-        if (await goOnWithBuild({ layerId, id }, result)) {
-          // It may have ended already.
+        if (await goOnWithBuild(own, result)) {
           again = true;
           continue;
         }
@@ -346,102 +431,75 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
                   : failure,
             }
           : { status: status === "cancelled" ? "cancelled" : "ok" };
-      await finish({ layerId, id }, outcome);
+      await finish(own, outcome);
     }
-    // Without a job, and its process gone.
-    const lost = await db
-      .select({ layerId: s.layerId, id: s.runId })
-      .from(s)
-      .where(
-        and(
-          isNotNull(s.runId),
-          isNull(s.jobId),
-          or(
-            isNull(s.runSeenAt),
-            lt(s.runSeenAt, sql`now() - make_interval(secs => ${LOST_AFTER_SECONDS})`),
-          ),
-        ),
-      );
-    for (const { layerId, id } of lost) {
-      if (id === null) continue;
-      const error = `${APP_NAME} stopped in the middle of the run.`;
-      await finish({ layerId, id }, { status: "failed", error });
-    }
+    return again;
   }
 
-  /** Takes the runs that are due, the longest waiting first. One missed for days is due once. */
-  async function claim(limit: number): Promise<Run[]> {
-    const isDue = and(
-      isNull(s.runId),
-      or(isNotNull(s.runRequestedAt), and(s.enabled, sql`${s.nextRunAt} <= now()`)),
-      // It waits for a replace or a build that is going on (D-116).
-      sql`not exists (select 1 from ${schema.jobs} j where j.layer_id = ${s.layerId}
-        and j.type = any(${sql.param(REPLACE_JOB_TYPES)}::text[])
-        and j.status in ('queued', 'running'))`,
-    );
-    const waiting = await db
-      .select({ layerId: s.layerId, url: s.url })
-      .from(s)
-      .where(isDue)
-      .orderBy(asc(sql`coalesce(${s.runRequestedAt}, ${s.nextRunAt})`), asc(s.layerId));
-    // One slow server then holds up nobody but its own.
-    const busy = new Set([...active.values()].map((a) => a.host));
-    const chosen: string[] = [];
-    for (const { layerId, url } of waiting) {
-      if (chosen.length === limit) break;
-      const host = hostnameOf(url);
-      if (host !== null && busy.has(host)) continue;
-      busy.add(host);
-      chosen.push(layerId);
-    }
-    if (chosen.length === 0) return [];
+  /**
+   * Takes the run that has been due longest. One missed for days is due once.
+   * One at a time, so that a round that dies leaves one behind at most.
+   */
+  async function claim(): Promise<{ own: OwnRun; host: string | null } | undefined> {
     return transact(db, async (tx) => {
-      const due = await tx
+      const [due] = await tx
         .select()
         .from(s)
-        .where(and(inArray(s.layerId, chosen), isDue))
-        .for("update", { skipLocked: true });
-      if (due.length === 0) return [];
-      const layers = await tx
-        .select({
-          id: schema.layers.id,
-          slug: schema.layers.slug,
-          kind: schema.layers.kind,
-          sourceType: schema.layers.sourceType,
-          uploadId: schema.layers.uploadId,
-        })
-        .from(schema.layers)
         .where(
-          inArray(
-            schema.layers.id,
-            due.map((d) => d.layerId),
+          and(
+            isNull(s.runId),
+            or(isNotNull(s.runRequestedAt), and(s.enabled, sql`${s.nextRunAt} <= now()`)),
+            layerIsFree(sql`${s.layerId}`),
           ),
-        );
+        )
+        .orderBy(asc(sql`coalesce(${s.runRequestedAt}, ${s.nextRunAt})`), asc(s.layerId))
+        .limit(1)
+        .for("update", { skipLocked: true });
+      if (!due) return undefined;
       const now = await databaseNow(tx);
-      const runs: Run[] = [];
-      for (const schedule of due) {
-        const layer = layers.find((l) => l.id === schedule.layerId);
-        if (!layer) continue;
-        const id = randomUUID();
-        await tx
-          .update(s)
-          .set({
-            runId: id,
-            runSeenAt: sql`now()`,
-            runRequestedAt: null,
-            nextRunAt: schedule.enabled ? nextRun(schedule, now) : null,
-            lastRunAt: now,
-            lastStatus: "running",
-            lastError: null,
-            lastEndedAt: null,
-            // The last run's: this one has none yet.
-            jobId: null,
-          })
-          .where(eq(s.layerId, schedule.layerId));
-        runs.push({ id, schedule, layer });
-      }
-      return runs;
+      const id = randomUUID();
+      await tx
+        .update(s)
+        .set({
+          runId: id,
+          runToken: null,
+          hatchetRunId: null,
+          runSeenAt: sql`now()`,
+          runRequestedAt: null,
+          nextRunAt: due.enabled ? nextRun(due, now) : null,
+          lastRunAt: now,
+          lastStatus: "running",
+          lastError: null,
+          lastEndedAt: null,
+          // The last run's: this one has none yet.
+          jobId: null,
+        })
+        .where(eq(s.layerId, due.layerId));
+      return { own: { layerId: due.layerId, id }, host: hostnameOf(due.url) };
     });
+  }
+
+  /** Hands a claimed run to Hatchet, or back to its row. */
+  async function send({ own, host }: { own: OwnRun; host: string | null }): Promise<void> {
+    let hatchetRunId: string;
+    try {
+      hatchetRunId = await queue.enqueue(
+        RUN_TASK,
+        { layer_id: own.layerId, run_id: own.id },
+        // One at a time from a host. A table has none, so it waits for nobody.
+        { [HOST_KEY]: host === null ? own.id : options.hostKey(host) },
+      );
+    } catch (e) {
+      // Hatchet may have it all the same: one that has started keeps its row, and
+      // one that starts later finds its run gone.
+      await giveBack(and(mine(own), isNull(s.runToken)));
+      throw e;
+    }
+    // One that has started has written it itself.
+    await db
+      .update(s)
+      .set({ hatchetRunId })
+      .where(and(mine(own), isNull(s.hatchetRunId)));
   }
 
   /**
@@ -497,7 +555,7 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
 
   /** Fetches the file and starts its replace; an outcome when there is nothing to replace. */
   async function reload(
-    { id, schedule, layer }: Run,
+    { own, schedule, layer }: Run,
     signal: AbortSignal,
     onStart: () => void,
   ): Promise<Outcome | JobRow> {
@@ -545,7 +603,6 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
     if (file === null || file.stored === null) {
       const validators = file?.validators;
       // The data is there, but a build that didn't succeed left the old tiles.
-      const own = { layerId: layer.id, id };
       const build = await registry.rebuildFailed(layer.id, async (tx, job) => {
         await giveJob(tx, own, job.id);
         if (validators) await tx.update(s).set(validators).where(mine(own));
@@ -557,6 +614,10 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
       const chosen = kind === "vector" ? await choices(layer, extension) : {};
       signal.throwIfAborted();
       return await transact(db, async (tx) => {
+        // Before the layer is locked and judged: another execution may have
+        // loaded its file by now. What decides is the update below.
+        const [still] = await tx.select({ id: s.runId }).from(s).where(mine(own));
+        if (!still) throw new RunGone();
         const job = await uploads.recordReplace(tx, stored.id, {
           layerId: layer.id,
           kind,
@@ -570,7 +631,7 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
             contentSha256: stored.sha256,
             ...validators,
           })
-          .where(mine({ layerId: layer.id, id }))
+          .where(mine(own))
           .returning({ layerId: s.layerId });
         if (kept.length === 0) throw new RunGone();
         return job;
@@ -586,8 +647,7 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
    * run gets its build, or its end, in the refresh's transaction, so a crash
    * can't make a refresh that worked look failed. Null: the run has ended.
    */
-  async function refresh({ id, layer }: Run): Promise<JobRow | null> {
-    const own = { layerId: layer.id, id };
+  async function refresh({ own, layer }: Run): Promise<JobRow | null> {
     const ok: Outcome = { status: "ok" };
     let closed: Closed | undefined;
     // The server's own right is an admin's, so nothing that no longer fits is
@@ -600,16 +660,68 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
         if (!closed) throw new RunGone();
       },
     });
-    if (!build) await afterwards(own, ok, closed);
+    if (!build && closed) await afterwards(own, ok, closed);
     return build;
   }
 
-  async function work(run: Run, signal: AbortSignal): Promise<void> {
-    const { id, schedule, layer } = run;
-    const own = { layerId: layer.id, id };
+  /** Its job was recorded, but the process died before Hatchet had it: only one run of a job counts. */
+  async function sendLeftJob({ layerId, id }: OwnRun): Promise<void> {
+    const [left] = await db
+      .select({ job: schema.jobs })
+      .from(s)
+      .innerJoin(schema.jobs, eq(schema.jobs.id, s.jobId))
+      .where(
+        and(
+          mine({ layerId, id }),
+          eq(schema.jobs.status, "queued"),
+          isNull(schema.jobs.hatchetRunId),
+        ),
+      );
+    if (left) await jobs.enqueue(left.job);
+  }
+
+  async function execute(
+    own: OwnRun & { token: string },
+    ctx: TaskContext,
+    signal: AbortSignal,
+  ): Promise<string> {
+    const [schedule] = await db
+      .update(s)
+      .set({ runToken: own.token, hatchetRunId: ctx.runId, runSeenAt: sql`now()` })
+      .where(and(mine({ layerId: own.layerId, id: own.id }), isNull(s.jobId)))
+      .returning();
+    if (!schedule) {
+      await sendLeftJob(own);
+      return "gone";
+    }
+    const [found] = await db
+      .select({
+        layer: {
+          id: schema.layers.id,
+          slug: schema.layers.slug,
+          kind: schema.layers.kind,
+          sourceType: schema.layers.sourceType,
+          uploadId: schema.layers.uploadId,
+        },
+        free: sql<boolean>`${layerIsFree(sql`${schema.layers.id}`)}`,
+      })
+      .from(schema.layers)
+      .where(eq(schema.layers.id, own.layerId));
+    if (!found) return "gone";
+    // It may have waited long for its turn, and someone replaces the data now.
+    if (stopping || !found.free) {
+      await giveBack(mine(own));
+      return "given_back";
+    }
+    return work({ own, schedule, layer: found.layer }, ctx, signal);
+  }
+
+  async function work(run: Run, ctx: TaskContext, signal: AbortSignal): Promise<string> {
+    const { own, schedule, layer } = run;
     let started = false;
     let result: Outcome | JobRow | null;
     try {
+      signal.throwIfAborted();
       result =
         layer.sourceType === "upload"
           ? await reload(run, signal, () => {
@@ -617,97 +729,146 @@ export function startSchedules(options: ScheduleRunnerOptions): ScheduleRunner {
             })
           : await refresh(run);
     } catch (e) {
-      if (e instanceof RunGone) return;
-      if (signal.aborted) {
-        // Stopping: the next start takes it up again. Not one that is
-        // gone, or that has its job: that one ends with it.
-        await db
-          .update(s)
-          .set({ runId: null, runSeenAt: null, lastStatus: null, runRequestedAt: sql`now()` })
-          .where(and(mine(own), isNull(s.jobId)));
-        return;
+      if (e instanceof RunGone) return "gone";
+      const halt = signal.aborted ? (signal.reason as Halt) : undefined;
+      if (halt === "gone") return "gone";
+      if (halt === "stopping") {
+        // Not one that has its job: that one ends with it.
+        await giveBack(mine(own));
+        return "given_back";
       }
-      const error = failureMessage(e, started);
-      if (error === undefined) log(`Schedules: layer ${layer.id}: ${reason(e)}`);
-      await finish(own, {
-        status: "failed",
-        error: error ?? `Something went wrong in ${APP_NAME}. The server's log says more.`,
-      });
-      return;
+      if (halt === "cancelled") {
+        return (await finish(own, { status: "cancelled" })) ? "cancelled" : "gone";
+      }
+      const known = failureMessage(e, started);
+      const error = known ?? BROKEN;
+      if (known === undefined) log(`Schedules: layer ${layer.id}: ${reason(e)}`);
+      const again = known === undefined || (isConnectionFailure(e) && !schedule.runByHand);
+      if (again && ctx.retries < MAX_RETRIES) {
+        // The row stays running until the last try.
+        if (!(await beat(own))) return "gone";
+        throw new TaskTryAgain(error);
+      }
+      if (!(await finish(own, { status: "failed", error }))) return "gone";
+      throw new TaskFailed(error);
     }
-    if (result && !("payload" in result)) return finish(own, result);
+    if (result && !("payload" in result)) {
+      return (await finish(own, result)) ? result.status : "gone";
+    }
+    // First, and by this execution only: if it dies now, the next one enqueues the
+    // job, and the audit log still has the run once.
+    await record(layer.id, schedule.setBy, "scheduled_refresh", { jobId: result?.id ?? null });
     // A replace is enqueued here, after its commit; a build already is (D-061).
     if (result && result.type !== "vector_tile_build") await jobs.enqueue(result);
-    await record(layer.id, schedule.setBy, "scheduled_refresh", { jobId: result?.id ?? null });
+    return result ? "loading" : "ok";
   }
 
-  function start(run: Run): void {
-    const abort = new AbortController();
-    const done = work(run, abort.signal)
-      // The row keeps the run: with its job, or for a later round to call it lost.
-      .catch((e: unknown) => log(`Schedules: a run of layer ${run.layer.id} broke: ${reason(e)}`))
-      .finally(() => {
-        active.delete(run.id);
-        wake();
-      });
-    active.set(run.id, { host: hostnameOf(run.schedule.url), abort, done });
-  }
-
-  async function runRound(): Promise<void> {
-    try {
-      // Held while runs are under way, so that another replica starts none.
-      release ??= (await options.lock()) ?? undefined;
-      if (!release) return;
-      await beat();
-      await settle();
-      const free = MAX_RUNS - active.size;
-      if (free > 0 && !stopping) for (const run of await claim(free)) start(run);
-    } catch (e) {
-      log(`Schedules: a round failed: ${reason(e)}`);
-    } finally {
-      if (active.size === 0 && release) {
-        const free = release;
-        release = undefined;
-        await free();
-      }
-    }
-  }
-
-  function schedule(delayMs: number): void {
-    clearTimeout(timer);
-    if (stopping) return;
-    timer = setTimeout(tick, delayMs);
-    timer.unref();
-  }
-
-  function tick(): void {
-    if (round) {
-      again = true;
-      return;
-    }
-    again = false;
-    round = runRound().finally(() => {
-      round = undefined;
-      schedule(again ? 0 : intervalMs);
-    });
-  }
-
-  function wake(): void {
-    if (!stopping) tick();
-  }
-
-  schedule(options.firstDelayMs ?? intervalMs);
   return {
-    wake,
+    async round() {
+      if (stopping) return;
+      await recordRound(db);
+      await giveBack(
+        and(isNull(s.runToken), isNull(s.hatchetRunId), quietFor(NEVER_SENT_AFTER_SECONDS)),
+      );
+      while (await settle());
+      while (!stopping) {
+        const claimed = await claim();
+        if (!claimed) return;
+        await send(claimed);
+      }
+    },
+
+    async run(input, ctx) {
+      const { layer_id: layerId, run_id: id } = input;
+      if (typeof layerId !== "string" || typeof id !== "string") throw new TaskFailed("No run.");
+      if (!UUID.test(layerId) || !UUID.test(id)) throw new TaskFailed("No run.");
+      const own = { layerId, id, token: randomUUID() };
+      const abort = new AbortController();
+      const halt = (why: Halt) => abort.abort(why);
+      const cancel = () => halt("cancelled");
+      if (ctx.signal.aborted) cancel();
+      ctx.signal.addEventListener("abort", cancel, { once: true });
+      const beats = setInterval(() => {
+        // Only an answer counts: a database that is away says nothing of the run.
+        beat(own).then(
+          (kept) => {
+            if (!kept) halt("gone");
+          },
+          () => {},
+        );
+      }, options.beatMs ?? BEAT_MS);
+      beats.unref();
+      const done = execute(own, ctx, abort.signal);
+      active.set(own.token, { halt, done });
+      try {
+        return { outcome: await done };
+      } finally {
+        clearInterval(beats);
+        ctx.signal.removeEventListener("abort", cancel);
+        active.delete(own.token);
+      }
+    },
+
+    async failLost({ signal } = {}) {
+      const lost = await db
+        .select({ layerId: s.layerId, id: s.runId, hatchetRunId: s.hatchetRunId })
+        .from(s)
+        .where(
+          and(
+            isNotNull(s.runId),
+            isNull(s.jobId),
+            // Without one, a round gives the run back.
+            isNotNull(s.hatchetRunId),
+            quietFor(LOST_AFTER_SECONDS),
+          ),
+        );
+      let count = 0;
+      for (const { layerId, id, hatchetRunId } of lost) {
+        if (signal?.aborted) break;
+        if (id === null || hatchetRunId === null) continue;
+        let state: RunState;
+        try {
+          state = await queue.runState(hatchetRunId);
+        } catch (e) {
+          log(`Schedules: could not ask Hatchet about quiet runs; left as they are: ${reason(e)}`);
+          break;
+        }
+        if (state === "active") continue;
+        const outcome: Outcome =
+          state === "cancelled"
+            ? { status: "cancelled" }
+            : { status: "failed", error: `${APP_NAME} stopped in the middle of the run.` };
+        // Unless it has got a job or been heard of since.
+        const still = and(
+          isNull(s.jobId),
+          eq(s.hatchetRunId, hatchetRunId),
+          quietFor(LOST_AFTER_SECONDS),
+        );
+        if (await finish({ layerId, id }, outcome, still)) count++;
+      }
+      return count;
+    },
+
     async stop() {
       stopping = true;
-      clearTimeout(timer);
       stopTidying.abort();
-      await round;
-      for (const { abort } of active.values()) abort.abort();
-      await Promise.all([...[...active.values()].map((a) => a.done), ...tidying]);
-      await release?.();
-      release = undefined;
+      const tokens = [...active.keys()];
+      const letGo = [...[...active.values()].map((a) => a.done), ...tidying];
+      for (const { halt } of active.values()) halt("stopping");
+      // At once, not when each download has let go: storage may take its time.
+      // What an execution still writes finds its token gone.
+      if (tokens.length > 0) {
+        await giveBack(inArray(s.runToken, tokens)).catch((e: unknown) =>
+          log(`Schedules: could not give back what was under way: ${reason(e)}`),
+        );
+      }
+      let timer: NodeJS.Timeout | undefined;
+      const grace = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, options.stopGraceMs ?? STOP_GRACE_MS);
+      });
+      await Promise.race([Promise.allSettled(letGo), grace]);
+      clearTimeout(timer);
+      return gaveBack;
     },
   };
 }

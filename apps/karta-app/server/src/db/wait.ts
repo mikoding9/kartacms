@@ -1,4 +1,6 @@
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import pg from "pg";
+import * as schema from "./schema.js";
 
 /** How long karta-app waits for PostgreSQL at start (D-144). */
 export const DATABASE_WAIT_MS = 120_000;
@@ -75,5 +77,75 @@ export async function waitForDatabase(url: string, options: WaitOptions = {}): P
       await sleep(delay);
       delay = Math.min(delay * 2, 5_000);
     }
+  }
+}
+
+/** Every column this version uses, as `table.column` in the karta schema. */
+const COLUMNS = Object.values(schema).flatMap((table) => {
+  if (!(table instanceof PgTable)) return [];
+  const { name, columns } = getTableConfig(table);
+  return columns.map((column) => `${name}.${column.name}`);
+});
+
+/** A column that the database lacks; undefined when it has them all. Any role may ask. */
+async function missingColumn(url: string): Promise<string | undefined> {
+  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  try {
+    await client.connect();
+    const { rows } = await client.query<{ name: string }>(
+      `select c.relname || '.' || a.attname as name
+       from pg_attribute a
+       join pg_class c on c.oid = a.attrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       where n.nspname = 'karta' and a.attnum > 0 and not a.attisdropped`,
+    );
+    const present = new Set(rows.map((r) => r.name));
+    return COLUMNS.find((column) => !present.has(column));
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+/**
+ * Waits until the database has the tables of this version, for a replica that
+ * doesn't migrate itself (D-185): on an install or an upgrade it may start
+ * before the one that does. Throws when they don't come, so that whatever
+ * started the process starts it again.
+ */
+export async function waitForSchema(
+  url: string,
+  options: Pick<WaitOptions, "timeoutMs" | "log" | "sleep" | "now"> & {
+    /** For tests. */
+    missing?: (url: string) => Promise<string | undefined>;
+  } = {},
+): Promise<void> {
+  const {
+    timeoutMs = DATABASE_WAIT_MS,
+    log = () => {},
+    missing = missingColumn,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now = Date.now,
+  } = options;
+  const deadline = now() + timeoutMs;
+  let logged = false;
+  for (;;) {
+    const column = await missing(url);
+    if (column === undefined) {
+      if (logged) log("The database is migrated.");
+      return;
+    }
+    if (now() >= deadline) {
+      throw new Error(
+        `The database is not migrated to this version: karta.${column} is missing. ` +
+          "Start a karta-app of this version with KARTA_MIGRATE_ON_START=true first.",
+      );
+    }
+    if (!logged) {
+      log(
+        `Waiting for another karta-app to migrate the database (karta.${column} is missing), up to ${timeoutMs / 1000} s.`,
+      );
+      logged = true;
+    }
+    await sleep(2_000);
   }
 }

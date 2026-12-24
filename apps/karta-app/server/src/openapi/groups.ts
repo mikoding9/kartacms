@@ -9,6 +9,7 @@ import { APP_NAME } from "../brand.js";
 import { apiKeyDocs } from "../routes/api-keys.js";
 import { assetDocs } from "../routes/assets.js";
 import { auditDocs } from "../routes/audit.js";
+import { backgroundDocs } from "../routes/background.js";
 import { basemapDocs } from "../routes/basemaps.js";
 import { catalogueDocs } from "../routes/catalogue.js";
 import { eventDocs } from "../routes/events.js";
@@ -207,6 +208,7 @@ export const API_GROUP: DocGroup = {
       ...auditDocs,
       ...thumbnailDocs,
       ...statsDocs,
+      ...backgroundDocs,
     ];
   },
 };

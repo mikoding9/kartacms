@@ -7,6 +7,7 @@ import type { AuthEnv, CurrentUser } from "../auth/guard.js";
 import type { BasemapCheckResult } from "../basemaps/check.js";
 import { type BasemapService, createBasemapService } from "../basemaps/service.js";
 import { CatalogCache, type CatalogSnapshot, loadCatalog } from "../catalog/cache.js";
+import { parseServerRoles } from "../config.js";
 import { createDb, type Db } from "../db/client.js";
 import { setupDatabase } from "../db/setup.js";
 import { ApiError } from "../errors.js";
@@ -501,7 +502,7 @@ describe.skipIf(!adminUrl)("maps and basemaps (integration)", () => {
       layers: [{ id: "background", type: "background" }],
     } as StyleSpecification;
     const app = createApp({
-      serverRole: "all",
+      serverRole: parseServerRoles("all"),
       pub: {
         catalog: cache,
         tokens,

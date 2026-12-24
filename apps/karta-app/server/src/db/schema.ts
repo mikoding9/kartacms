@@ -1017,11 +1017,18 @@ export const layerSchedules = karta.table(
     // False: turned off, by a person or after too many failures in a row.
     enabled: boolean("enabled").notNull().default(true),
     nextRunAt: timestamp("next_run_at", { withTimezone: true }),
-    // Someone asked for a run now, which no replica has taken yet.
+    // A run is wanted now: someone asked, or one was given back. No round has taken it yet.
     runRequestedAt: timestamp("run_requested_at", { withTimezone: true }),
     // The run under way; null when there is none. Whoever holds it writes to
     // this row only while it is still theirs.
     runId: uuid("run_id"),
+    // The execution that has the run: the last one that claimed it (D-185). Null
+    // until one has.
+    runToken: uuid("run_token"),
+    // The run in Hatchet; null until it is stored, or when a crash came between.
+    hatchetRunId: text("hatchet_run_id"),
+    // The run under way, or the one wanted, was asked for by a person.
+    runByHand: boolean("run_by_hand").notNull().default(false),
     // When the replica that fetches last said so. An old one is a run that died.
     runSeenAt: timestamp("run_seen_at", { withTimezone: true }),
     // When the last run started, and when it ended.
@@ -1053,6 +1060,17 @@ export const layerSchedules = karta.table(
       sql`(${t.headerName} is null) = (${t.secretCiphertext} is null) and (${t.headerName} is null or ${t.url} is not null)`,
     ),
   ],
+);
+
+/** When the background work last ran (D-185). One row, made by its migration. */
+export const backgroundStatus = karta.table(
+  "background_status",
+  {
+    id: smallint("id").primaryKey().default(1),
+    lastRoundAt: timestamp("last_round_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("background_status_one_row", sql`${t.id} = 1`)],
 );
 
 /** An address that is told what changed (D-177). */

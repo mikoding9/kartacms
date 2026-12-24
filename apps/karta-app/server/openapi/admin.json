@@ -906,6 +906,88 @@
         ]
       }
     },
+    "/background": {
+      "get": {
+        "operationId": "getBackgroundStatus",
+        "tags": [
+          "Service"
+        ],
+        "summary": "Get the state of the background work",
+        "description": "Whether the background work runs (D-185): a round each minute starts the schedules that are due. When it stands still, webhooks and clean-up may too: check the replicas with the `background` role, and Hatchet.\n\nAdmins only.\n\n**API key:** any personal key.",
+        "responses": {
+          "200": {
+            "description": "The state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lastRoundAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "When the last round ran; null before the first."
+                    },
+                    "stalled": {
+                      "type": "boolean",
+                      "description": "No round for more than 5 minutes."
+                    }
+                  },
+                  "required": [
+                    "lastRoundAt",
+                    "stalled"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: No valid session.\n\n`invalid_api_key`: The API key is unknown, revoked or expired, or its user is disabled or gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`admin_required`: The user is not an admin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`background_unavailable`: This replica has no background status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKeyBearer": []
+          }
+        ]
+      }
+    },
     "/basemaps": {
       "get": {
         "operationId": "listBasemaps",
@@ -20252,7 +20334,7 @@
                 "type": "null"
               }
             ],
-            "description": "running: from the request until its job has ended; ok: new data; unchanged: the file was the same, so nothing was done; failed: the data is as it was, or, on a published layer, loaded without new tiles; cancelled: someone cancelled its job."
+            "description": "running: from the request until its job has ended; ok: new data; unchanged: the file was the same, so nothing was done; failed: the data is as it was, or, on a published layer, loaded without new tiles; cancelled: someone cancelled it, or its job."
           },
           "lastError": {
             "type": [

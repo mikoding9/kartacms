@@ -6,7 +6,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import type { CatalogCache } from "../catalog/cache.js";
-import type { ServerRole } from "../config.js";
+import type { ServerRoles } from "../config.js";
 import type { Db } from "../db/client.js";
 import { errorJson } from "../errors.js";
 import { VERSION } from "../version.js";
@@ -25,7 +25,7 @@ export interface Metrics {
 
 export interface MetricsOptions {
   token: string;
-  role: ServerRole;
+  role: ServerRoles;
   db: Db;
   catalog: Pick<CatalogCache, "ageMs" | "listening">;
   log: (message: string) => void;
@@ -45,12 +45,12 @@ export function createMetrics(options: MetricsOptions): Metrics {
   const expected = digest(options.token);
   const requests = createRequestMetrics();
   const process = createProcessMetrics();
-  // The replicas with /api run the jobs, schedules and webhooks; a tiles replica
-  // leaves their numbers to them, and its pool to the tiles.
+  // The replicas with /api and those in the background run the jobs, schedules and
+  // webhooks; a tiles replica leaves their numbers to them, and its pool to the tiles.
   const readDatabase =
-    role === "tiles"
-      ? async () => []
-      : createSourceReader(databaseSources(db), { log: options.log });
+    role.api || role.background
+      ? createSourceReader(databaseSources(db), { log: options.log })
+      : async () => [];
 
   function own(): Family[] {
     const pool = db.$client;
@@ -59,7 +59,7 @@ export function createMetrics(options: MetricsOptions): Metrics {
         name: "karta_build_info",
         help: "The version and role of this replica; always 1.",
         type: "gauge",
-        samples: [{ labels: { version: VERSION, role }, value: 1 }],
+        samples: [{ labels: { version: VERSION, role: role.name }, value: 1 }],
       },
       {
         name: "karta_db_pool_connections",
@@ -83,8 +83,8 @@ export function createMetrics(options: MetricsOptions): Metrics {
         samples: [{ value: pool.waitingCount }],
       },
     ];
-    // An api replica keeps no catalogue: it loads one when asked, so its age says nothing.
-    if (role !== "api") {
+    // Without tiles a replica keeps no catalogue: it loads one when asked, so its age says nothing.
+    if (role.tiles) {
       const age = catalog.ageMs();
       families.push(
         {

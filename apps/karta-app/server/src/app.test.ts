@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { type AppOptions, createApp } from "./app.js";
 import type { CurrentUser } from "./auth/guard.js";
+import { parseServerRoles } from "./config.js";
 import { clientAddress } from "./net/client-address.js";
 import { createRateLimits } from "./net/rate-limit.js";
 import type { ApiDeps } from "./routes/api.js";
@@ -128,13 +129,13 @@ const status = async (app: ReturnType<typeof createApp>, path: string) =>
 
 describe("createApp: role flag (D-053)", () => {
   it("serves everything with role all", async () => {
-    const app = make({ serverRole: "all" });
+    const app = make({ serverRole: parseServerRoles("all") });
     expect(await status(app, "/api/health")).toBe(200);
     expect(await status(app, "/pub/health")).toBe(200);
   });
 
   it("serves only /api and the SPA with role api", async () => {
-    const app = make({ serverRole: "api" });
+    const app = make({ serverRole: parseServerRoles("api") });
     expect(await status(app, "/api/health")).toBe(200);
     const res = await app.request("/pub/health");
     expect(res.status).toBe(404);
@@ -145,7 +146,7 @@ describe("createApp: role flag (D-053)", () => {
   });
 
   it("answers unknown /api and /pub paths with route_not_found and a message (D-111)", async () => {
-    const app = make({ serverRole: "all" });
+    const app = make({ serverRole: parseServerRoles("all") });
     for (const prefix of ["/api", "/pub"]) {
       const res = await app.request(`${prefix}/no-such-route`, {
         headers: { "x-test-user": "admin" },
@@ -166,10 +167,43 @@ describe("createApp: role flag (D-053)", () => {
   });
 
   it("serves only /ogc and /pub with role tiles, and no SPA", async () => {
-    const app = make({ serverRole: "tiles" });
+    const app = make({ serverRole: parseServerRoles("tiles") });
     expect(await status(app, "/pub/health")).toBe(200);
     expect(await status(app, "/api/health")).toBe(404);
     expect(await status(app, "/maps")).toBe(404);
+  });
+});
+
+describe("createApp: the background role (D-185)", () => {
+  it("answers only health, also beside tiles", async () => {
+    const app = make({ serverRole: parseServerRoles("background"), webDist: "/nowhere" });
+    expect(await status(app, "/api/health")).toBe(200);
+    for (const path of [
+      "/",
+      "/layers",
+      "/robots.txt",
+      "/api",
+      "/api/layers",
+      "/ogc",
+      "/pub/health",
+    ]) {
+      const res = await app.request(path);
+      expect(res.status, path).toBe(404);
+      expect(((await res.json()) as { error: string }).error, path).toBe(
+        "not_served_by_this_replica",
+      );
+    }
+    const withTiles = make({ serverRole: parseServerRoles("background,tiles") });
+    expect(await status(withTiles, "/api/health")).toBe(200);
+    expect(await status(withTiles, "/pub/health")).toBe(200);
+    expect(await status(withTiles, "/api/layers")).toBe(404);
+  });
+
+  it("changes nothing for replicas that answer requests", async () => {
+    const app = make({ serverRole: parseServerRoles("api,tiles") });
+    expect(await status(app, "/api/health")).toBe(200);
+    expect(await status(app, "/pub/health")).toBe(200);
+    expect(await status(app, "/api/layers")).toBe(401);
   });
 });
 
@@ -180,15 +214,16 @@ describe("createApp: metrics (D-183)", () => {
   } as AppOptions["metrics"];
 
   it("are there in every role, without a session, and only when set up", async () => {
-    for (const serverRole of ["all", "api", "tiles"] as const) {
-      expect(await status(make({ serverRole, metrics }), "/api/metrics"), serverRole).toBe(200);
+    for (const role of ["all", "api", "tiles", "background"]) {
+      const app = make({ serverRole: parseServerRoles(role), metrics });
+      expect(await status(app, "/api/metrics"), role).toBe(200);
     }
-    expect(await status(make({ serverRole: "all" }), "/api/metrics")).toBe(401);
-    const none = await make({ serverRole: "all" }).request("/api/metrics", {
+    expect(await status(make({ serverRole: parseServerRoles("all") }), "/api/metrics")).toBe(401);
+    const none = await make({ serverRole: parseServerRoles("all") }).request("/api/metrics", {
       headers: { "x-test-user": "admin" },
     });
     expect(none.status).toBe(404);
-    expect(await status(make({ serverRole: "tiles" }), "/api/metrics")).toBe(404);
+    expect(await status(make({ serverRole: parseServerRoles("tiles") }), "/api/metrics")).toBe(404);
   });
 });
 
@@ -198,7 +233,7 @@ describe("createApp: SPA fallback, mounted last", () => {
   writeFileSync(join(dist, "app.js"), "console.log(1)");
   mkdirSync(join(dist, "assets"));
   writeFileSync(join(dist, "assets", "index-Ab12.js"), "console.log(2)");
-  const app = make({ serverRole: "all", webDist: dist });
+  const app = make({ serverRole: parseServerRoles("all"), webDist: dist });
 
   it("serves files and falls back to index.html for client routes", async () => {
     expect(await (await app.request("/app.js")).text()).toBe("console.log(1)");
@@ -241,7 +276,7 @@ describe("createApp: SPA fallback, mounted last", () => {
   });
 
   it("answers 404 when the SPA is not built", async () => {
-    expect(await status(make({ serverRole: "all" }), "/layers")).toBe(404);
+    expect(await status(make({ serverRole: parseServerRoles("all") }), "/layers")).toBe(404);
   });
 });
 
@@ -251,7 +286,7 @@ describe("createApp: the shared map viewer (D-073)", () => {
   writeFileSync(join(dist, "viewer.html"), "<!doctype html><title>Viewer</title>");
   mkdirSync(join(dist, "assets"));
   writeFileSync(join(dist, "assets", "viewer-Cd34.js"), "console.log(3)");
-  const app = make({ serverRole: "all", webDist: dist });
+  const app = make({ serverRole: parseServerRoles("all"), webDist: dist });
   const ADMIN_HEADERS = { csp: "frame-ancestors 'none'", xfo: "DENY" };
 
   it("serves viewer.html for /m/<slug>, revalidated, and framable by any site", async () => {
@@ -296,7 +331,9 @@ describe("createApp: the shared map viewer (D-073)", () => {
   it("answers /m/* with 404 text when the viewer is not built", async () => {
     const adminOnly = mkdtempSync(join(tmpdir(), "karta-web-"));
     writeFileSync(join(adminOnly, "index.html"), "<!doctype html><title>kartaCMS</title>");
-    const res = await make({ serverRole: "all", webDist: adminOnly }).request("/m/city");
+    const res = await make({ serverRole: parseServerRoles("all"), webDist: adminOnly }).request(
+      "/m/city",
+    );
     expect(res.status).toBe(404);
     expect(await res.text()).toBe("The map viewer is not built here.");
   });
@@ -330,7 +367,7 @@ describe("createApp: the catalogue's pages and root files (D-124)", () => {
       ],
     },
   };
-  const app = make({ serverRole: "all", webDist: dist, pages });
+  const app = make({ serverRole: parseServerRoles("all"), webDist: dist, pages });
 
   it("serves viewer.html with escaped tags for a public map, noindex while off", async () => {
     enabled = false;
@@ -368,7 +405,7 @@ describe("createApp: the catalogue's pages and root files (D-124)", () => {
   });
 
   it("serves robots.txt and sitemap.xml by the setting, also without a built SPA", async () => {
-    for (const target of [app, make({ serverRole: "api", pages })]) {
+    for (const target of [app, make({ serverRole: parseServerRoles("api"), pages })]) {
       enabled = false;
       const robotsOff = await target.request("/robots.txt");
       expect(robotsOff.status).toBe(200);
@@ -386,12 +423,14 @@ describe("createApp: the catalogue's pages and root files (D-124)", () => {
       expect(xml).toContain("<loc>http://localhost:5173/m/city</loc>");
     }
     // The tiles role serves no SPA, so neither file.
-    expect((await make({ serverRole: "tiles", pages }).request("/robots.txt")).status).toBe(404);
+    expect(
+      (await make({ serverRole: parseServerRoles("tiles"), pages }).request("/robots.txt")).status,
+    ).toBe(404);
   });
 });
 
 describe("createApp: /api guards (D-045)", () => {
-  const app = make({ serverRole: "all" });
+  const app = make({ serverRole: parseServerRoles("all") });
   const as = (who: string | undefined, method = "GET", origin?: string) =>
     app.request("/api/me", {
       method,
@@ -417,7 +456,7 @@ describe("createApp: /api guards (D-045)", () => {
 });
 
 describe("createApp: tile-token exchange (D-044)", () => {
-  const app = make({ serverRole: "all" });
+  const app = make({ serverRole: parseServerRoles("all") });
   const exchange = (who: string | undefined) =>
     app.request("/api/tile-tokens", {
       method: "POST",
@@ -444,13 +483,13 @@ describe("createApp: tile-token exchange (D-044)", () => {
   });
 
   it("is not served under /ogc or reachable without the api role", async () => {
-    const tilesOnly = make({ serverRole: "tiles" });
+    const tilesOnly = make({ serverRole: parseServerRoles("tiles") });
     expect((await tilesOnly.request("/api/tile-tokens", { method: "POST" })).status).toBe(404);
   });
 });
 
 describe("createApp: /ogc mounted, both landing forms", () => {
-  const app = make({ serverRole: "tiles" });
+  const app = make({ serverRole: parseServerRoles("tiles") });
   it.each(["/ogc", "/ogc/"])("answers %s", async (path) => {
     const res = await app.request(path, { headers: { accept: "application/json" } });
     expect(res.status).toBe(200);
@@ -462,7 +501,10 @@ describe("createApp: health says whether email is on (D-120)", () => {
     [false, undefined],
     [true, true],
   ])("email: %s", async (email, setting) => {
-    const app = make({ serverRole: "all" }, setting === undefined ? {} : { email: setting });
+    const app = make(
+      { serverRole: parseServerRoles("all") },
+      setting === undefined ? {} : { email: setting },
+    );
     const body = await (await app.request("/api/health")).json();
     expect(body).toMatchObject({ status: "ok", email });
     expectDocumented("apiHealth", 200, body);
@@ -491,7 +533,9 @@ describe("createApp: forgot password (D-120)", () => {
 
   it("answers 404 email_off when email is off, and asks for nothing", async () => {
     const { asked, users } = recording();
-    const res = await ask(make({ serverRole: "all" }, { users }), { email: "a@example.test" });
+    const res = await ask(make({ serverRole: parseServerRoles("all") }, { users }), {
+      email: "a@example.test",
+    });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({
       error: "email_off",
@@ -502,7 +546,7 @@ describe("createApp: forgot password (D-120)", () => {
 
   it("answers 202 accepted, then asks the service, with the address in lower case", async () => {
     const { asked, users } = recording();
-    const app = make({ serverRole: "all" }, { users, email: true });
+    const app = make({ serverRole: parseServerRoles("all") }, { users, email: true });
     const res = await ask(app, { email: " Ada@Example.TEST " });
     expect(res.status).toBe(202);
     const body = await res.json();
@@ -512,7 +556,10 @@ describe("createApp: forgot password (D-120)", () => {
   });
 
   it("refuses a bad body with 400 invalid_body", async () => {
-    const app = make({ serverRole: "all" }, { users: recording().users, email: true });
+    const app = make(
+      { serverRole: parseServerRoles("all") },
+      { users: recording().users, email: true },
+    );
     for (const body of [{}, { email: "nope" }, { email: "a@b.test", extra: 1 }]) {
       const res = await ask(app, body);
       expect(res.status).toBe(400);
@@ -523,7 +570,7 @@ describe("createApp: forgot password (D-120)", () => {
   it("logs a failed send without the full address", async () => {
     const { users } = recording({ status: "failed", to: "ada@example.test", error: "Nope" });
     const log = vi.fn();
-    const app = make({ serverRole: "all" }, { users, email: true, log });
+    const app = make({ serverRole: parseServerRoles("all") }, { users, email: true, log });
     expect((await ask(app, { email: "ada@example.test" })).status).toBe(202);
     await vi.waitFor(() => expect(log).toHaveBeenCalledOnce());
     const line = String(log.mock.calls[0]?.[0]);
@@ -535,7 +582,7 @@ describe("createApp: forgot password (D-120)", () => {
   it("limits each client address to 10 an hour (429), each email to 3 an hour (silent 202)", async () => {
     const { asked, users } = recording();
     const app = make(
-      { serverRole: "all" },
+      { serverRole: parseServerRoles("all") },
       { users, email: true, rateLimits: createRateLimits(), clientAddress: clientAddress(true) },
     );
     const from = (ip: string) => ({ "x-forwarded-for": ip });
@@ -570,7 +617,7 @@ describe("createApp: auth rate limits (D-121)", () => {
     });
   const make429 = () =>
     make(
-      { serverRole: "all" },
+      { serverRole: parseServerRoles("all") },
       { rateLimits: createRateLimits(), clientAddress: clientAddress(true) },
     );
 
@@ -598,7 +645,7 @@ describe("createApp: auth rate limits (D-121)", () => {
   });
 
   it("limits nothing without the limits (tests and integration suites)", async () => {
-    const app = make({ serverRole: "all" });
+    const app = make({ serverRole: parseServerRoles("all") });
     for (let i = 0; i < 20; i++)
       expect((await post(app, "sign-in/email", "4.4.4.4")).status).toBe(200);
   });

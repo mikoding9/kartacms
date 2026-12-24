@@ -18,7 +18,7 @@ const base = {
 describe("loadConfig", () => {
   it("applies defaults", () => {
     const config = loadConfig(base);
-    expect(config.serverRole).toBe("all");
+    expect(config.serverRole).toMatchObject({ name: "all", background: true });
     expect(config.port).toBe(3000);
     expect(config.statementTimeout).toBe("30s");
     expect(config.dataSchema).toBe("karta_data");
@@ -125,6 +125,33 @@ describe("loadConfig", () => {
     const tiles = loadConfig({ ...noHatchet, KARTA_SERVER_ROLE: "tiles" });
     expect(tiles.hatchet).toBeUndefined();
     expect(loadConfig({ ...base, KARTA_SERVER_ROLE: "tiles" }).hatchet).toBeUndefined();
+  });
+
+  it("takes a list of roles (D-185)", () => {
+    const roles = (KARTA_SERVER_ROLE: string) =>
+      loadConfig({ ...base, KARTA_SERVER_ROLE }).serverRole;
+    expect(roles("all")).toEqual({ api: true, tiles: true, background: true, name: "all" });
+    expect(roles("tiles, api")).toEqual({
+      api: true,
+      tiles: true,
+      background: false,
+      name: "api,tiles",
+    });
+    expect(roles("background")).toEqual({
+      api: false,
+      tiles: false,
+      background: true,
+      name: "background",
+    });
+    expect(() => roles("api,api")).toThrow(/"api" twice/);
+    expect(() => roles("api,all")).toThrow(/stands alone/);
+    expect(() => roles("api,worker")).toThrow(/"worker" is not a role/);
+    expect(() => roles("api,")).toThrow(/"" is not a role/);
+    expect(() => roles("")).toThrow(/KARTA_SERVER_ROLE/);
+    const { HATCHET_CLIENT_TOKEN: _, ...noHatchet } = base;
+    expect(() => loadConfig({ ...noHatchet, KARTA_SERVER_ROLE: "background,tiles" })).toThrow(
+      /HATCHET_CLIENT_TOKEN/,
+    );
   });
 
   it("reads the published-mode settings (D-079, D-080)", () => {

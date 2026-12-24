@@ -1,0 +1,53 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import type { AuthEnv } from "../auth/guard.js";
+import type { BackgroundStatusService } from "../background/status.js";
+import { ApiError, apiErrorResponse } from "../errors.js";
+import { Timestamp } from "../openapi/schemas.js";
+import type { RouteDoc } from "../openapi/types.js";
+
+/** `GET /api/background` (D-185), for admins. */
+export function backgroundRoutes(background: BackgroundStatusService | undefined): Hono<AuthEnv> {
+  const routes = new Hono<AuthEnv>();
+  routes.onError(apiErrorResponse);
+  routes.get("/background", async (c) => {
+    if (!background) {
+      throw new ApiError(503, "background_unavailable", "This replica has no background status.");
+    }
+    return c.json(await background.get());
+  });
+  return routes;
+}
+
+export const backgroundDocs: RouteDoc[] = [
+  {
+    method: "get",
+    path: "/background",
+    operationId: "getBackgroundStatus",
+    tag: "Service",
+    summary: "Get the state of the background work",
+    description:
+      "Whether the background work runs (D-185): a round each minute starts the schedules that are due. When it stands still, webhooks and clean-up may too: check the replicas with the `background` role, and Hatchet.",
+    auth: "admin",
+    responses: {
+      200: {
+        description: "The state.",
+        schema: z.strictObject({
+          lastRoundAt: Timestamp.nullable().meta({
+            description: "When the last round ran; null before the first.",
+          }),
+          stalled: z.boolean().meta({
+            description: "No round for more than 5 minutes.",
+          }),
+        }),
+      },
+    },
+    errors: [
+      {
+        status: 503,
+        code: "background_unavailable",
+        when: "This replica has no background status.",
+      },
+    ],
+  },
+];

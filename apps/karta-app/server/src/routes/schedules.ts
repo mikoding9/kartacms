@@ -124,7 +124,7 @@ const ScheduleSchema = named(
     }),
     lastStatus: z.enum(schema.scheduleStatus.enumValues).nullable().meta({
       description:
-        "running: from the request until its job has ended; ok: new data; unchanged: the file was the same, so nothing was done; failed: the data is as it was, or, on a published layer, loaded without new tiles; cancelled: someone cancelled its job.",
+        "running: from the request until its job has ended; ok: new data; unchanged: the file was the same, so nothing was done; failed: the data is as it was, or, on a published layer, loaded without new tiles; cancelled: someone cancelled it, or its job.",
     }),
     lastError: z.string().nullable(),
     failures: z.number().int().meta({ description: "In a row." }),

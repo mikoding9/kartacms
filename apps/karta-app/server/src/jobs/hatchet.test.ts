@@ -14,7 +14,7 @@ describe("the state of a Hatchet run (D-155)", () => {
     expect(["COMPLETED", "FAILED", "CANCELLED"].map(runStateOf)).toEqual([
       "ended",
       "ended",
-      "ended",
+      "cancelled",
     ]);
     for (const status of ["EVICTED", "", undefined, null, {}, "constructor"]) {
       expect(() => runStateOf(status)).toThrow(/unknown run status/);

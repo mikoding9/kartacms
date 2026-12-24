@@ -75,7 +75,7 @@ export interface ScheduleService {
   ): Promise<ScheduleJson>;
   /** Resolves to whether there was one. A job it has started goes on. */
   remove(layerId: string, user: Manager): Promise<boolean>;
-  /** "Reload now": the runner takes it, on this replica or another. */
+  /** "Reload now": a round takes it, on a replica that works in the background (D-185). */
   requestRun(layerId: string, user: Manager): Promise<ScheduleJson>;
   /** Of the layers the person manages, those whose last run failed, newest first. */
   failures(user: Pick<CurrentUser, "id" | "isAdmin">): Promise<ScheduleFailure[]>;
@@ -140,7 +140,7 @@ export function createScheduleService(
   options: {
     downloader: Pick<Downloader, "check">;
     secrets: Pick<SecretBox, "encrypt">;
-    /** Tells this replica's runner that there is something to do. */
+    /** Asks for a round of the background work, on whichever replica does it. */
     wake?: (() => void) | undefined;
   },
 ): ScheduleService {
@@ -342,7 +342,7 @@ export function createScheduleService(
         if (layer.sourceType === "upload") await checkReplace(tx, layerId, layer.kind);
         const [wanted] = await tx
           .update(schema.layerSchedules)
-          .set({ runRequestedAt: sql`now()` })
+          .set({ runRequestedAt: sql`now()`, runByHand: true })
           .where(eq(schema.layerSchedules.layerId, layerId))
           .returning();
         if (!wanted) throw new Error("Asking for a run returned no row.");
