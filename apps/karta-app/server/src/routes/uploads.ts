@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AuthEnv } from "../auth/guard.js";
 import { apiErrorResponse, errorJson } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
-import type { RouteDoc } from "../openapi/types.js";
+import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
 import {
   MAX_PARTS_PER_CALL,
   UPLOAD_SORTS,
@@ -205,6 +205,14 @@ const notYours = [
   { status: 403, code: "not_your_upload", when: "Someone else of the team started the upload." },
   { status: 403, code: "not_in_team", when: "The caller is no longer in the upload's team." },
 ] as const;
+/** For every route that adds or completes a file (D-196). */
+export const storageLimitDoc = (when: string): ErrorDoc => ({
+  status: 409,
+  code: "storage_limit",
+  when: `${when} \`limit\` says how much a person may store, in bytes, and \`used\` how much you do; \`used\` is left out when the file counts for someone else. Also when files deleted a moment ago, whose upload addresses still work, would make it more than three times the limit, or when you have 20,000 such addresses (then without \`limit\`, for admins too): try again in about an hour and a half.`,
+});
+export const STILL_OVER =
+  "The person whose file it is stores more than they may, as the limit was lowered since. It can be completed once there is room.";
 const UPLOAD_ID = { id: "The upload's id." };
 
 export const uploadDocs: RouteDoc[] = [
@@ -290,6 +298,7 @@ export const uploadDocs: RouteDoc[] = [
       { status: 422, code: "team_required", when: "A non-admin names no team." },
       { status: 422, code: "team_not_found", when: "An admin names a team that doesn't exist." },
       { status: 400, code: "empty_file", when: "`size` is 0." },
+      storageLimitDoc("`size` is more than you may still store."),
       { status: 413, code: "file_too_large", when: "`size` is above the limit." },
       {
         status: 415,
@@ -400,6 +409,7 @@ export const uploadDocs: RouteDoc[] = [
         code: "manage_required",
         when: "A non-admin replaces the data of a layer none of their teams manages, but they can read.",
       },
+      storageLimitDoc(STILL_OVER),
       { status: 400, code: "invalid_kind", when: "`kind` does not fit the file's extension." },
       {
         status: 400,

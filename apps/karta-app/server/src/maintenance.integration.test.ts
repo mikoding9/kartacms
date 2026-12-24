@@ -116,7 +116,7 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
   beforeEach(async () => {
     await testDb.query(
       "superuser",
-      "delete from karta.layers; delete from karta.jobs; delete from karta.uploads; delete from karta.fonts",
+      "delete from karta.layers; delete from karta.jobs; delete from karta.uploads; delete from karta.send_addresses; delete from karta.fonts",
     );
     logged = [];
     const log = (m: string) => logged.push(m);
@@ -393,6 +393,21 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       expect((await uploadRow(upload.id)).status).toBe("pending");
     });
 
+    it("but nothing keeps one for longer than a week (D-196)", async () => {
+      const [old, young] = [await multipart(), await multipart()];
+      const born = (id: string, days: number) =>
+        one(
+          "update karta.uploads set created_at = now() - make_interval(days => $2) where id = $1",
+          [id, days],
+        );
+      await born(old.id, 8);
+      await born(young.id, 6);
+      await uploads.signParts(old.id, [1], admin);
+      expect(await abortAbandoned()).toBe(1);
+      expect((await uploadRow(old.id)).status).toBe("aborted");
+      expect((await uploadRow(young.id)).status).toBe("pending");
+    });
+
     it("keeps one that storage refused for the next pass, and goes on with the others", async () => {
       const [bad, good] = [await multipart(), await multipart()];
       await age("uploads", bad.id, 26 * 60);
@@ -569,6 +584,62 @@ describe.skipIf(!adminUrl)("maintenance and deleting uploads (integration)", () 
       expect((await jobRow(job.id)).status).toBe("cancelled");
       expect(await apiError(uploads.delete(id, admin))).toBe("404 upload_not_found");
       expect(await apiError(uploads.delete("nope", admin))).toBe("404 upload_not_found");
+    });
+
+    it("finds a file sent again to an address whose upload is gone (D-196)", async () => {
+      const { upload } = await uploads.create(
+        { filename: "again.gpkg", size: 10, contentType: "" },
+        admin,
+      );
+      const key = (await uploadRow(upload.id)).storage_key;
+      storage.objects.set(key, 10);
+      const { job } = await uploads.complete(upload.id, undefined, admin);
+      await jobs.cancel(job.id, "system");
+      const minutesAgo = (column: string, minutes: number) =>
+        one(
+          `update karta.send_addresses set ${column} = now() - make_interval(mins => $2)
+           where storage_key = $1`,
+          [key, minutes],
+        );
+      const address = () => one("select * from karta.send_addresses where storage_key = $1", [key]);
+      // As long as the upload has its file, the clean-up leaves it alone.
+      await minutesAgo("ends_at", 21);
+      expect(await uploads.deleteLateFiles()).toBe(0);
+      expect(storage.objects.has(key)).toBe(true);
+
+      await uploads.delete(upload.id, admin);
+      expect(await uploadRow(upload.id)).toBeUndefined();
+      storage.objects.set(key, 10);
+      // Not while a file may be on its way.
+      await minutesAgo("ends_at", 19);
+      expect(await uploads.deleteLateFiles()).toBe(0);
+      await minutesAgo("ends_at", 21);
+      storage.beforeDelete = () => {
+        throw new Error("storage is down");
+      };
+      expect(await uploads.deleteLateFiles()).toBe(0);
+      storage.beforeDelete = undefined;
+      expect(await uploads.deleteLateFiles()).toBe(1);
+      expect(storage.objects.has(key)).toBe(false);
+
+      // Once more a day later, for one that was sent very slowly.
+      storage.objects.set(key, 10);
+      expect(await uploads.deleteLateFiles()).toBe(0);
+      await minutesAgo("cleaned_at", 24 * 60 + 1);
+      expect(await uploads.deleteLateFiles()).toBe(1);
+      expect(storage.objects.has(key)).toBe(false);
+      expect(await address()).toBeUndefined();
+
+      // One whose upload stays is forgotten after that day.
+      const kept = (
+        await uploads.create({ filename: "kept.gpkg", size: 10, contentType: "" }, admin)
+      ).upload.id;
+      const keptKey = (await uploadRow(kept)).storage_key;
+      storage.objects.set(keptKey, 10);
+      await one("update karta.send_addresses set ends_at = now() - interval '25 hours'");
+      expect(await uploads.deleteLateFiles()).toBe(0);
+      expect(await one("select * from karta.send_addresses")).toBeUndefined();
+      expect(storage.objects.has(keptKey)).toBe(true);
     });
 
     it("refuses a pending upload, and an aborted one until its URLs have expired", async () => {

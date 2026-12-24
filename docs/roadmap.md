@@ -401,6 +401,13 @@ People can sign in with an account they have already, also where the provider sp
 2. Verified addresses only, and people known by the provider's own id.
 3. A team of one's own with an account that sign-in makes (D-195).
 
+## Milestone 40: a storage limit
+
+One person can't fill the disk for everyone (D-196).
+
+1. One limit for each person, over what they upload, attach and have fetched by schedules.
+2. What is used, shown where people add files and to admins in People.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

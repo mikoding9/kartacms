@@ -754,6 +754,8 @@ export function createLayerRegistry(
     jobs: Pick<JobService, "record" | "enqueue">;
     /** Stops what the imports of a deleted layer had going (D-190); never throws. */
     endImports?: ((work: ImportWork) => Promise<void>) | undefined;
+    /** Deletes the picture of a layer that is gone, best effort. */
+    dropThumbnail?: ((id: string | null) => Promise<void>) | undefined;
   },
 ): LayerRegistry {
   async function get(id: string): Promise<Layer> {
@@ -1034,7 +1036,7 @@ export function createLayerRegistry(
     },
 
     async remove(id, actor, { uploadId } = {}) {
-      const { job, work } = await transact(db, async (tx) => {
+      const { job, work, thumbnailId } = await transact(db, async (tx) => {
         // Locked and read again: a replace finishing now (D-116) swaps the
         // layer's upload and its table.
         const management = await lockForChange(tx, actor, id);
@@ -1101,7 +1103,7 @@ export function createLayerRegistry(
           layer.sourceSchema !== options.dataSchema ||
           layer.sourceTable === null
         ) {
-          return { job: undefined, work };
+          return { job: undefined, work, thumbnailId: layer.thumbnailId };
         }
         // An upload layer owns its table in the data schema; the worker drops it
         // (D-049). Recording the job in the same transaction means the table is
@@ -1112,11 +1114,12 @@ export function createLayerRegistry(
           uploadId: layer.uploadId,
           createdBy: actor?.id ?? null,
         });
-        return { job, work };
+        return { job, work, thumbnailId: layer.thumbnailId };
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
       if (job) await options.jobs.enqueue(job);
       await options.endImports?.(work);
+      await options.dropThumbnail?.(thumbnailId);
     },
 
     async refresh(id, actor, refreshOptions = {}) {

@@ -7,6 +7,7 @@ import * as schema from "../db/schema.js";
 import { ApiError, apiErrorResponse } from "../errors.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import { STILL_OVER, storageLimitDoc } from "./uploads.js";
 
 const MAX_CAPTION = 500;
 
@@ -353,6 +354,7 @@ export const attachmentDocs: RouteDoc[] = [
       itemGone,
       replaced,
       tooMany,
+      storageLimitDoc("`size` is more than you may still store."),
       { status: 413, code: "file_too_large", when: "`size` is over the limit." },
       { status: 415, code: "unsupported_format", when: "Another type of file." },
       {
@@ -420,6 +422,7 @@ export const attachmentDocs: RouteDoc[] = [
         ...tooMany,
         when: `The file came after \`expiresAt\`, and others took its place. ${tooMany.when}`,
       },
+      storageLimitDoc(STILL_OVER),
       { status: 409, code: "upload_incomplete", when: "Storage doesn't have the file yet." },
       {
         status: 409,

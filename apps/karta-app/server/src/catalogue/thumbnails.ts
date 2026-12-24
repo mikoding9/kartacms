@@ -1,7 +1,8 @@
 /**
  * Thumbnails captured in the browser (D-123): PNG, JPEG or WebP, checked by
  * their first bytes, at most 512 KiB, stored under a new key each time
- * (rule 7). The old object is left for `cleanup`.
+ * (rule 7). The one before is deleted at once: every request looks up which one the
+ * item has, so nothing leads to it any more. So is that of a layer or map that is deleted. What is left over is for `cleanup`.
  */
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -85,6 +86,13 @@ export async function storeThumbnail(
   return id;
 }
 
+/** Deletes a picture nothing points at any more, best effort: what stays is for the clean-up. */
+export const thumbnailDropper =
+  (storage: Pick<Storage, "delete">) =>
+  async (id: string | null): Promise<void> => {
+    if (id) await storage.delete(thumbnailKey(id)).catch(() => undefined);
+  };
+
 export interface ThumbnailService {
   /**
    * Checks, stores and points the layer at a new thumbnail; returns its URL. For
@@ -121,30 +129,48 @@ export interface ThumbnailService {
  */
 export function createThumbnailService(
   db: Db,
-  storage: Pick<Storage, "put" | "get">,
+  storage: Pick<Storage, "put" | "get" | "delete">,
   maps: Pick<MapService, "checkEditable" | "setThumbnail" | "thumbnailOf">,
 ): ThumbnailService {
+  const drop = thumbnailDropper(storage);
+
+  /** Stores the image, and `point`s the item at it, which resolves to the one it had. */
+  async function replace(
+    bytes: Uint8Array,
+    type: ThumbnailType,
+    point: (id: string) => Promise<string | null>,
+  ): Promise<string> {
+    const id = await storeThumbnail(storage, bytes, type);
+    const before = await point(id).catch(async (e: unknown) => {
+      // Refused, so nothing points at it. After any other error it may be the item's
+      // picture all the same, with the answer lost: the clean-up looks.
+      if (e instanceof ApiError) await drop(id);
+      throw e;
+    });
+    await drop(before);
+    return `/pub/thumbnails/${id}`;
+  }
+
   return {
     async forLayer(layerId, contentType, bytes, actor) {
       const { type } = checkThumbnail(contentType, bytes);
       await transact(db, (tx) => lockForChange(tx, actor, layerId));
-      const id = await storeThumbnail(storage, bytes, type);
-      await transact(db, async (tx) => {
-        await lockForChange(tx, actor, layerId);
-        await tx
-          .update(schema.layers)
-          .set({ thumbnailId: id, thumbnailType: type })
-          .where(eq(schema.layers.id, layerId));
-      });
-      return `/pub/thumbnails/${id}`;
+      return replace(bytes, type, (id) =>
+        transact(db, async (tx) => {
+          const { layer } = await lockForChange(tx, actor, layerId);
+          await tx
+            .update(schema.layers)
+            .set({ thumbnailId: id, thumbnailType: type })
+            .where(eq(schema.layers.id, layerId));
+          return layer.thumbnailId;
+        }),
+      );
     },
 
     async forMap(mapId, contentType, bytes, actor) {
       const { type } = checkThumbnail(contentType, bytes);
       await maps.checkEditable(mapId, actor);
-      const id = await storeThumbnail(storage, bytes, type);
-      await maps.setThumbnail(mapId, { id, type }, actor);
-      return `/pub/thumbnails/${id}`;
+      return replace(bytes, type, (id) => maps.setThumbnail(mapId, { id, type }, actor));
     },
 
     async ofMap(mapId, actor) {

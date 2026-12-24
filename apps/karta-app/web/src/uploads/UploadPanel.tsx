@@ -16,6 +16,7 @@ import { APP_NAME } from "../brand/name.ts";
 import { Card, cx } from "../layers/shared.tsx";
 import { Alert, Button, Fieldset, ProgressBar, Radio, RadioGroup, Spinner } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "./CsvOptions.tsx";
+import { roomLeft, roomProblem, StorageLine, useStorage } from "./storage.tsx";
 import { TeamField, type TeamOptions, useTeamChoice, WithTeams } from "./TeamField.tsx";
 import {
   acceptedExtensions,
@@ -78,6 +79,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
   const [srid, setSrid] = useState("");
   const [sridError, setSridError] = useState<string | null>(null);
   const teamChoice = useTeamChoice(options);
+  const { storage, reload: reloadStorage } = useStorage();
 
   // Leaving the page cancels an upload in progress.
   useEffect(() => () => controller.current?.abort(), []);
@@ -92,7 +94,10 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
 
   function choose(file: File | undefined) {
     if (!file || uploading) return;
-    const problem = checkFile(file, settings);
+    const tooMuch = roomProblem(file, roomLeft(storage));
+    // Perhaps they made room elsewhere: choosing it again then works.
+    if (tooMuch) reloadStorage();
+    const problem = checkFile(file, settings) ?? tooMuch;
     setSrid("");
     setSridError(null);
     setState(
@@ -144,9 +149,11 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
         mutate("/api/uploads"),
         mutate(`/api/uploads/${upload.id}`),
       ]);
+      reloadStorage();
       navigate(`/jobs/${job.id}`);
     } catch (error) {
       controller.current = null;
+      reloadStorage();
       if (abort.signal.aborted && isAbortError(error)) {
         setState({
           phase: "idle",
@@ -267,6 +274,7 @@ function Uploader({ settings, options }: { settings: UploadSettings; options: Te
               onChange={(event) => choose(event.target.files?.[0])}
             />
           </label>
+          <StorageLine storage={storage} />
           {state.phase === "idle" && state.notice && (
             <Alert
               tone={state.notice.tone}

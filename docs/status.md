@@ -244,6 +244,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - People are known by the provider's own id. Only verified email addresses link or make an account, and the provider's tokens are not kept.
 - An account that sign-in makes can come with a team of its own (D-195), which admins see marked as personal.
 
+**Milestone 40: a storage limit per person** (D-196)
+- An operator can limit how much each person stores, with `KARTA_USER_STORAGE_MAX_BYTES`. It counts uploads, files that their schedules fetch, and the photos and PDFs they add. Admins have no limit.
+- A file that doesn't fit is refused before it is sent. Two uploads at the same moment can't pass together.
+- People see what they use where they add files, and admins see it for everyone in People.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).
@@ -251,6 +256,10 @@ Each item says what is missing and where to look. None is a known security hole;
 ### Data and processing
 
 - Photos from a zip find their features by name only, by one field for the whole zip; not by the place they were taken, and without captions. One import runs at a time in the whole instance; others wait. [D-190]
+- The storage limit counts original files only. Tables, tiles, exports, the smaller versions of photos, and one thumbnail for each layer and map come on top: roughly, plan for 3 to 5 times the files, and more for zipped or compact ones. Files sent again after they were aborted or deleted are not in the number people see, until the clean-up removes them within about an hour and a half. With them someone can store up to 3 times the limit for that time, and is then refused new files. Several schedules of one person at once can each fill the room that is left until their last check; each is bounded by `KARTA_UPLOAD_MAX_BYTES`. A file whose person was deleted, and one of a schedule that nobody is left for, counts for nobody. A file in a team that someone has left still counts for them, though only the team or an admin can delete it. [D-196]
+- A schedule keeps the present file and the one before, and both count for who set it. While a new one is fetched there must be room for a third. Someone near their limit can see a run fail although the file hasn't changed, when the server at the address sends no `ETag` or `Last-Modified`. [D-196]
+- An upload or a photo that was broken off, and a photo that was refused, count until the clean-up removes them, about a day later. [D-196]
+- A file whose sending began while its address worked, and that is held open for more than a day after that, could stay in storage with nothing that names it. Only a store that lets a request run that long makes this possible. [D-196]
 - A scheduled reload takes the file as it is: edits made in Karta are lost when the file at the address changes. A file with several tables must be replaced by hand once, to choose the table. An address whose server gives neither a length nor chunks is refused, because a cut-off file would look complete. [D-176]
 - A download that moves to another replica starts from the beginning: nothing goes on where it was cut. [D-185]
 - Rules are not database constraints: a file, a scheduled reload and a restore can bring values that break them. Fields of other types (lists, JSON, times) can only be required. A choice's label is not shown for a whole number beyond ±(2^53 − 1) that arrives as a number. "Breaks a rule" reads the whole table, so on a very large one it can stop at the statement timeout, and an export doesn't follow it. [D-180]

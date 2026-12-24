@@ -369,13 +369,14 @@ export interface MapService {
   checkEditable(id: string, actor?: MapActor): Promise<void>;
   /**
    * Points the map at a stored thumbnail (D-123), checked as `update`. Not part
-   * of the editor's draft: no revision bump, no catalog change.
+   * of the editor's draft: no revision bump, no catalog change. Resolves to the id of
+   * the one before.
    */
   setThumbnail(
     id: string,
     thumbnail: { id: string; type: string },
     actor?: MapActor,
-  ): Promise<void>;
+  ): Promise<string | null>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -493,7 +494,13 @@ async function maySeeTeam(tx: Tx, teamId: string, actor: MapActor | undefined): 
   return member !== undefined;
 }
 
-export function createMapService(db: Db): MapService {
+export function createMapService(
+  db: Db,
+  options: {
+    /** Deletes the picture of a map that is gone, best effort. */
+    dropThumbnail?: ((id: string | null) => Promise<void>) | undefined;
+  } = {},
+): MapService {
   async function summary(tx: Db | Tx, where: SQL | undefined, actor: MapActor | undefined) {
     return tx
       .select({
@@ -1502,12 +1509,14 @@ export function createMapService(db: Db): MapService {
 
     async remove(id, actor) {
       if (!UUID.test(id)) throw mapNotFound(id);
-      await transact(db, async (tx) => {
+      const thumbnailId = await transact(db, async (tx) => {
         const { row, by } = await lockFor(tx, id, actor);
         await checkWithdrawable(tx, row, by);
         await tx.delete(schema.maps).where(eq(schema.maps.id, id));
         await notifyCatalog(tx, { entity: "map", id, action: "delete" });
+        return row.thumbnailId;
       });
+      await options.dropThumbnail?.(thumbnailId);
     },
 
     async checkEditable(id, actor) {
@@ -1518,13 +1527,14 @@ export function createMapService(db: Db): MapService {
     },
 
     async setThumbnail(id, thumbnail, actor) {
-      await transact(db, async (tx) => {
+      return transact(db, async (tx) => {
         const { row, by } = await lockFor(tx, id, actor);
         await checkEditable(tx, row, by);
         await tx
           .update(schema.maps)
           .set({ thumbnailId: thumbnail.id, thumbnailType: thumbnail.type })
           .where(eq(schema.maps.id, id));
+        return row.thumbnailId;
       });
     },
 

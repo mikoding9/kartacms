@@ -28,6 +28,7 @@ import {
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
 import { useReorder } from "../ui/useReorder.ts";
+import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
 import {
   ACCEPT,
   type AttachmentSettings,
@@ -87,6 +88,7 @@ export function FilesEditor({
   const sending = useSending(queue, target);
   const known = new Set(sending.map((item) => item.attachmentId));
   const { data, error, key, mutate: reload } = useAttachments(layerId, target, true, known);
+  const { storage, reload: reloadStorage } = useStorage();
   const { openPhoto } = useOpenAttachment(key, data);
   const [changed, setChanged] = useState<DataChange | null>(null);
   const [over, setOver] = useState(false);
@@ -123,6 +125,20 @@ export function FilesEditor({
     live.some((item) => item.kind === "pdf") ||
     sending.some((item) => attachmentType(item.file) === "application/pdf");
 
+  // A file counts for the storage once the server has its record.
+  const recorded = sending.map((item) => item.attachmentId).join();
+  const seenRecords = useRef(recorded);
+  useEffect(() => {
+    if (seenRecords.current === recorded) return;
+    seenRecords.current = recorded;
+    reloadStorage();
+  });
+
+  // And one that is given up counts until that record is deleted.
+  const reloadLatest = useRef(reloadStorage);
+  reloadLatest.current = reloadStorage;
+  useEffect(() => queue.onDiscarded(() => reloadLatest.current()), [queue]);
+
   const dataChanged = changed ?? sending.find((item) => item.dataChanged)?.dataChanged ?? null;
 
   /** Says why a change was refused; that the data changed has a place of its own. */
@@ -137,14 +153,27 @@ export function FilesEditor({
   };
 
   function add(files: readonly File[]) {
-    let room = settings ? settings.perFeature - taken : Infinity;
+    let places = settings ? settings.perFeature - taken : Infinity;
+    // Those of all features that wait for their turn, and don't count yet.
+    let bytes = roomLeft(storage);
+    for (const item of queue.items()) {
+      if (item.attachmentId === null && item.status !== "failed") bytes -= item.file.size;
+    }
     queue.add(
       target,
       files.map((file) => {
         const problem = attachmentProblem(file, settings);
         if (problem !== null) return { file, problem };
-        room -= 1;
-        return { file, problem: settings && room < 0 ? tooManyText(settings.perFeature) : null };
+        if (settings && places <= 0) return { file, problem: tooManyText(settings.perFeature) };
+        const tooMuch = roomProblem(file, Math.max(bytes, 0));
+        if (tooMuch !== null) {
+          // Perhaps they made room elsewhere: adding it again then works.
+          reloadStorage();
+          return { file, problem: tooMuch };
+        }
+        places -= 1;
+        bytes -= file.size;
+        return { file, problem: null };
       }),
     );
   }
@@ -240,6 +269,7 @@ export function FilesEditor({
       refuse(caught, `${nameOf(item)} could not be deleted`);
     } finally {
       change((list) => list);
+      reloadStorage();
     }
   }
 
@@ -252,6 +282,7 @@ export function FilesEditor({
       await api(`${attachmentPath(layerId, item.id)}?forGood=true`, { method: "DELETE" });
       change((list) => list.filter((other) => other.id !== item.id));
       goneForGood.current = true;
+      reloadStorage();
     } catch (caught) {
       refuse(caught, `${nameOf(item)} could not be deleted`);
     } finally {
@@ -419,16 +450,18 @@ export function FilesEditor({
                           {item.status === "processing" ? "Processing" : "Being sent"}
                         </p>
                       )}
-                      <Caption
-                        layerId={layerId}
-                        item={item}
-                        onSaved={(saved) => change(withAttachment(saved))}
-                        onRefused={(caught) => {
-                          if (!dataChange(caught)) return false;
-                          refuse(caught, `The caption of ${name} was not saved`);
-                          return true;
-                        }}
-                      />
+                      {item.status !== "pending" && (
+                        <Caption
+                          layerId={layerId}
+                          item={item}
+                          onSaved={(saved) => change(withAttachment(saved))}
+                          onRefused={(caught) => {
+                            if (!dataChange(caught)) return false;
+                            refuse(caught, `The caption of ${name} was not saved`);
+                            return true;
+                          }}
+                        />
+                      )}
                     </>
                   )}
                 </div>
@@ -498,6 +531,7 @@ export function FilesEditor({
             ? tooManyText(settings.perFeature)
             : `JPEG, PNG, WebP or PDF${limits}. Others see photos without the place and time they were taken; only people who can edit the feature can download the original.`}
         </p>
+        <StorageLine storage={storage} />
         {live.length === 0 && (
           <p className="mt-1 text-xs text-neutral-700">
             Replacing the layer's file later removes all its photos and files.
@@ -512,7 +546,11 @@ export function FilesEditor({
 
       {deleted.length > 0 && (
         <Collapsible summary={`Deleted (${deleted.length})`} triggerClassName="text-sm">
-          <p className="mb-2 text-xs text-neutral-600">Kept for 30 days after they were deleted.</p>
+          <p className="mb-2 text-xs text-neutral-600">
+            Kept for 30 days after they were deleted.
+            {roomLeft(storage) !== Infinity &&
+              " Those you added count for your storage until then."}
+          </p>
           <ul
             aria-label="Deleted photos and files"
             className="divide-y divide-neutral-100 rounded-md border border-neutral-200"

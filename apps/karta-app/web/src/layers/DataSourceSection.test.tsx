@@ -425,6 +425,17 @@ describe("Replace data dialog", () => {
     expect(within(dialog).getByText("Skipped 2 rows without coordinates")).toBeInTheDocument();
   });
 
+  it("refuses a file that does not fit in the person's storage (D-196)", async () => {
+    const { calls } = setup({ "GET /api/me/storage": { body: { used: 95, limit: 100 } } });
+    const dialog = await openDialog();
+    expect(await within(dialog).findByText("You use 95 B of 100 B.")).toBeInTheDocument();
+    await events.upload(await within(dialog).findByLabelText("New file"), file(6));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "you have 5 B of storage left",
+    );
+    expect(calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
   it("shows an SRID PostGIS does not know beside the field", async () => {
     const message = "PostGIS does not know the coordinate system with SRID 99999.";
     setup({
@@ -497,7 +508,7 @@ describe("Replace data dialog", () => {
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("The data could not be replaced");
     expect(alert).toHaveTextContent(message);
-    expect(calls.at(-1)?.path).toBe("/api/uploads/up1/abort");
+    expect(calls.map((call) => call.path)).toContain("/api/uploads/up1/abort");
     // The form stays, to try again.
     expect(within(dialog).getByRole("button", { name: "Upload and replace" })).toBeInTheDocument();
   });

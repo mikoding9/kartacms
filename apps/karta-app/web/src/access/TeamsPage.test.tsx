@@ -60,6 +60,7 @@ const user = (overrides: Partial<UserJson>): UserJson => ({
   personalTeam: null,
   hasPassword: true,
   invitePending: false,
+  storageUsed: 0,
   createdAt: "",
   ...overrides,
 });

@@ -313,6 +313,7 @@ function makeUser(overrides: Partial<UserJson>): UserJson {
     personalTeam: null,
     hasPassword: true,
     invitePending: false,
+    storageUsed: 0,
     createdAt: "2026-12-01T10:00:00Z",
     ...overrides,
   };

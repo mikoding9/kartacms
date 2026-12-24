@@ -21,6 +21,7 @@ import { ApiError } from "../errors.js";
 import type { DbOrTx, JobRow, JobService } from "../jobs/service.js";
 import { assertManages } from "../permissions/manage.js";
 import { layersBeingReplaced } from "../registry/layers.js";
+import { assertRoom, type StorageLimit } from "../uploads/limit.js";
 import type { CreatedUpload, UploadService } from "../uploads/service.js";
 import {
   ACTIVE_IMPORT,
@@ -243,7 +244,7 @@ export function createAttachmentImportService(
     uploads: Pick<UploadService, "createZip" | "completeZip" | "dropZip">;
     perFeature: number;
     log?: ((message: string) => void) | undefined;
-  },
+  } & StorageLimit,
 ): AttachmentImportService {
   const { jobs, uploads, perFeature } = options;
   const log = options.log ?? ((m: string) => console.warn(`[karta-app] ${m}`));
@@ -691,7 +692,7 @@ export function createAttachmentImportService(
       if (seen.status !== "uploading" || !seen.uploadId) return showOne(db, layer, seen.id);
       let job: JobRow;
       try {
-        ({ job } = await uploads.completeZip(seen.uploadId, parts, async (tx) => {
+        ({ job } = await uploads.completeZip(seen.uploadId, parts, user, async (tx) => {
           const data = dataOf(await wholeLayer(tx, user, layerId));
           const row = await find(tx, layer.id, id, true);
           if (row.status !== "uploading") throw importNotFound(id);
@@ -769,7 +770,7 @@ export function createAttachmentImportService(
           // The preview's statement, which also writes what it finds. The layer's lock
           // keeps its data and its attachments as they are until the commit; another
           // result than the preview's is rolled back.
-          const { rows } = await tx.execute<{ result: string; matched: number }>(sql`
+          const { rows } = await tx.execute<{ result: string; matched: number; more: number }>(sql`
             with ${matchSql(m)},
             written as (
               update ${f} as w set
@@ -785,7 +786,10 @@ export function createAttachmentImportService(
               returning 1
             )
             select ${resultHashSql} as result,
-              (count(*) filter (where outcome = 'matched'))::integer as matched
+              (count(*) filter (where outcome = 'matched'))::integer as matched,
+              greatest(coalesce(sum(size) filter (where outcome = 'matched'), 0)
+                - coalesce((select u.size from ${schema.uploads} u
+                    where u.id = ${row.uploadId}::uuid and u.status <> 'aborted'), 0), 0)::float8 as more
             from match`);
           const [found] = rows;
           if (!found || fingerprintOf(m, found.result) !== fingerprint) throw previewChanged();
@@ -801,6 +805,12 @@ export function createAttachmentImportService(
             payload: { import_id: row.id },
             layerId: layer.id,
             createdBy: user.id,
+          });
+          // The photos will be of who sent the zip. From here on the larger of both counts.
+          await assertRoom(tx, options, {
+            userId: row.createdBy,
+            adding: found.more,
+            reader: row.createdBy === user.id ? "self" : "other",
           });
           return { layer, matched: found.matched, job };
         }),

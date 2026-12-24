@@ -20,7 +20,7 @@ import { createBasemapService } from "../basemaps/service.js";
 import { loadCatalog } from "../catalog/cache.js";
 import { createCatalogueService } from "../catalogue/service.js";
 import { createSettingsService } from "../catalogue/settings.js";
-import { createThumbnailService } from "../catalogue/thumbnails.js";
+import { createThumbnailService, thumbnailDropper } from "../catalogue/thumbnails.js";
 import { createDataService } from "../data/service.js";
 import { createFeatureEditService } from "../data/write.js";
 import type { Db } from "../db/client.js";
@@ -60,6 +60,8 @@ export interface TestApiOptions {
   rateLimits?: RateLimits;
   /** The clock of API keys and tile tokens; the database keeps its own. */
   now?: () => Date;
+  /** How much each person may store (D-196). Read at each request, so a test can change it. */
+  userStorageMaxBytes?: number | undefined;
 }
 
 export function testApi(db: Db, options: TestApiOptions = {}) {
@@ -68,8 +70,14 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
   const storage = fakeStorage();
   const events = new JobEventHub();
   const jobs = createJobService(db, queue);
-  const uploads = createUploadService(db, storage, jobs, { maxBytes: 1024 ** 3, log: () => {} });
-  const maps = createMapService(db);
+  const uploads = createUploadService(db, storage, jobs, {
+    maxBytes: 1024 ** 3,
+    get userStorageMaxBytes() {
+      return options.userStorageMaxBytes;
+    },
+    log: () => {},
+  });
+  const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
   const data = createDataService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
   const edits = createFeatureEditService(db, { dataSchema: "karta_data", jobs, log: () => {} });
@@ -77,6 +85,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     dataSchema: "karta_data",
     jobs,
     endImports: createImportEnder(jobs, uploads, () => {}),
+    dropThumbnail: thumbnailDropper(storage),
   });
   // Read fresh for each request: no NOTIFY needed.
   const catalog = { listening: true, current: () => loadCatalog(db) };
@@ -144,6 +153,9 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
       users: createUserService(db, {
         publicAppUrl: TEST_APP_URL,
         hashPassword: async () => "hash",
+        get userStorageMaxBytes() {
+          return options.userStorageMaxBytes;
+        },
       }),
       teams: createTeamService(db),
       permissions,
@@ -157,6 +169,9 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         storage,
         maxBytes: 20 * 1024 ** 2,
         perFeature: 3,
+        get userStorageMaxBytes() {
+          return options.userStorageMaxBytes;
+        },
         signedUrlTtlSeconds: 60,
         log: () => {},
       }),
@@ -164,6 +179,9 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
         jobs,
         uploads,
         perFeature: 3,
+        get userStorageMaxBytes() {
+          return options.userStorageMaxBytes;
+        },
         log: () => {},
       }),
       exports: createExportService({

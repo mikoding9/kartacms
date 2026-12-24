@@ -38,6 +38,7 @@ type Person = (typeof PEOPLE)[number];
 const EXPECTED: Record<string, string> = {
   // One's own account.
   getMe: "2xx 2xx 2xx 2xx 2xx 2xx",
+  getMyStorage: "2xx 2xx 2xx 2xx 2xx 2xx",
   updateMe: "2xx 2xx 2xx 2xx 2xx 2xx",
   getStats: "2xx 2xx 2xx 2xx 2xx 2xx",
   streamEvents: "2xx 2xx 2xx 2xx 2xx 2xx",

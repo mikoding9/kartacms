@@ -14,6 +14,7 @@ import { layerAudience } from "../layers/attachmentSummary.ts";
 import { cx } from "../layers/shared.tsx";
 import { Alert, Button, ProgressBar, Spinner } from "../ui/index.tsx";
 import { useUnsavedChangesGuard } from "../ui/useUnsavedChangesGuard.tsx";
+import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
 import { formatBytes, isAbortError, type UploadProgress } from "../uploads/uploadFile.ts";
 import { importPage, importsKey } from "./api.ts";
 import { importMessage } from "./messages.ts";
@@ -46,6 +47,7 @@ export function ChooseZip({
   const items = useSWR<ItemPage, ApiError>(
     `/api/layers/${encodeURIComponent(layer.id)}/items?limit=1`,
   );
+  const { storage, reload: reloadStorage } = useStorage();
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState<Sending | null>(null);
   const [notice, setNotice] = useState<{ title?: string; text: string; error: boolean } | null>(
@@ -72,10 +74,13 @@ export function ChooseZip({
   function choose(files: ArrayLike<File>) {
     const picked = files[0];
     if (!picked || !settings) return;
+    const tooMuch = roomProblem(picked, roomLeft(storage));
+    // Perhaps they made room elsewhere: choosing it again then works.
+    if (tooMuch) reloadStorage();
     const problem =
       files.length > 1
         ? "Put the photos in one zip first: select them on your computer, right-click, and choose Compress."
-        : zipProblem(picked, settings.maxBytes);
+        : (zipProblem(picked, settings.maxBytes) ?? tooMuch);
     setNotice(problem ? { title: "Choose a zip", text: problem, error: true } : null);
     setFile(problem ? null : picked);
     // Picking the same file again must fire `change` again.
@@ -110,6 +115,7 @@ export function ChooseZip({
       });
     } finally {
       controller.current = null;
+      reloadStorage();
     }
   }
 
@@ -244,6 +250,7 @@ export function ChooseZip({
             onChange={(event) => choose(event.target.files ?? [])}
           />
         </label>
+        <StorageLine storage={storage} />
 
         {notice &&
           (notice.error ? (

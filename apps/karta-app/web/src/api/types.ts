@@ -1098,7 +1098,16 @@ export interface UserJson {
   hasPassword: boolean;
   /** An unused, unexpired invite link exists. */
   invitePending: boolean;
+  /** Bytes that count for their storage limit (D-196). */
+  storageUsed: number;
   createdAt: string;
+}
+
+/** GET /api/me/storage (D-196) */
+export interface MyStorage {
+  used: number;
+  /** Null: no limit. */
+  limit: number | null;
 }
 
 /** A one-time link an admin hands over (D-082): invite (7 days) or password reset (24 hours). */

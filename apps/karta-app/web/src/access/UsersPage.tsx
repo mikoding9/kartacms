@@ -35,6 +35,7 @@ import type {
 import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { SESSION_KEY } from "../auth/session.ts";
 import { APP_NAME } from "../brand/name.ts";
+import { formatBytes } from "../fields/bytes.ts";
 import { BulkAction, runBulk } from "../ui/bulk.tsx";
 import {
   Alert,
@@ -124,6 +125,8 @@ export function UsersPage() {
       toast.success(`${user.name} was enabled.`);
     });
 
+  /** The same for everyone; admins have none (D-196). */
+  const storageLimit = users.data?.limit ?? null;
   const columns: TableColumn<UserJson>[] = [
     {
       id: "name",
@@ -188,6 +191,17 @@ export function UsersPage() {
           )}
         </span>
       ),
+    },
+    {
+      id: "storage",
+      header: "Storage",
+      accessorFn: (user) => user.storageUsed,
+      enableSorting: true,
+      meta: { className: "whitespace-nowrap text-neutral-700" },
+      cell: ({ row: { original: user } }) =>
+        storageLimit !== null && user.role !== "admin"
+          ? `${formatBytes(user.storageUsed)} of ${formatBytes(storageLimit)}`
+          : formatBytes(user.storageUsed),
     },
     {
       id: "actions",
@@ -299,7 +313,7 @@ export function UsersPage() {
         )}
         searchPlaceholder="Search name or email"
         searchText={(user) => `${user.name} ${user.email}`}
-        skeletonColumns={5}
+        skeletonColumns={6}
         empty={<EmptyState title="No users yet" />}
       />
     );

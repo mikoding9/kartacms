@@ -35,6 +35,7 @@ import { ApiError } from "../errors.js";
 import type { JobService } from "../jobs/service.js";
 import { signedSeconds } from "../keys/use.js";
 import type { Storage } from "../storage/types.js";
+import { assertRoom, giveAddress, type StorageLimit } from "../uploads/limit.js";
 import {
   belongsSql,
   dataToken,
@@ -146,7 +147,7 @@ export function createAttachmentService(
     perFeature: number;
     signedUrlTtlSeconds: number;
     log?: ((message: string) => void) | undefined;
-  },
+  } & StorageLimit,
 ): AttachmentService {
   const { storage, jobs, maxBytes, perFeature } = options;
   const log = options.log ?? ((m: string) => console.warn(`[karta-app] ${m}`));
@@ -305,12 +306,20 @@ export function createAttachmentService(
           originalKey: `attachments/${layer}/${id}/original`,
           createdBy: user.id,
         });
+        await giveAddress(tx, {
+          key: `attachments/${layer}/${id}/original`,
+          userId: user.id,
+          size: file.size,
+          seconds: UPLOAD_URL_SECONDS,
+        });
+        await assertRoom(tx, options, { userId: user.id, adding: file.size, reader: "self" });
         return reload(tx, id);
       });
       const seconds = signedSeconds(user, UPLOAD_URL_SECONDS);
       const url = await storage.presignPut(view.row.originalKey, {
         expiresIn: seconds,
         contentType: file.contentType,
+        size: file.size,
       });
       return {
         attachment: await toJson(view, user),
@@ -359,12 +368,20 @@ export function createAttachmentService(
         // One that comes after its address ended no longer had its place.
         const position = (await isGivenUp(tx, row.id)) ? await nextPosition(tx, of) : row.position;
         await tx.update(a).set({ status: "processing", position }).where(eq(a.id, row.id));
-        return jobs.record(tx, {
+        const job = await jobs.record(tx, {
           type: "attachment_process",
           payload: { attachment_id: row.id },
           layerId: row.layerId,
           createdBy: user.id,
         });
+        // The limit may have been lowered since. The file is counted already.
+        await assertRoom(tx, options, {
+          userId: row.createdBy,
+          adding: row.size,
+          reader: row.createdBy === user.id ? "self" : "other",
+          agreed: true,
+        });
+        return job;
       });
       // After commit (D-061). A failure frees the attachment.
       if (job) await jobs.enqueue(job);
@@ -374,7 +391,9 @@ export function createAttachmentService(
     async setCaption(user, layerId, id, caption) {
       const view = await transact(db, async (tx) => {
         const { view } = await find(tx, user, layerId, id, "write");
-        if (view.row.deletedAt) throw notFound(id);
+        // One without a usable file is about to go: a change would keep it for longer.
+        const kept = view.row.status === "processing" || view.row.status === "ready";
+        if (view.row.deletedAt || !kept) throw notFound(id);
         await tx.update(a).set({ caption }).where(eq(a.id, view.row.id));
         return reload(tx, view.row.id);
       });

@@ -104,7 +104,7 @@ const imageErrors: ErrorDoc[] = [
 ];
 
 const stored =
-  "Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted later by cleanup. No revision is bumped (D-123).";
+  "Stores the image under a new id, never reused, and points the item at it; the previous picture is deleted. No revision is bumped (D-123).";
 
 export const thumbnailDocs: RouteDoc[] = [
   {

@@ -231,6 +231,8 @@ describe.skipIf(!adminUrl)("attachments (integration)", () => {
       expect(upload.headers).toEqual({ "Content-Type": "image/jpeg" });
       expect(upload.url).toContain(`attachments/${layer.id}/${attachment.id}/original`);
       expect(upload.url).not.toContain("garden");
+      // The address takes a file of the announced size only (D-196).
+      expect(api.storage.presigned.at(-1)).toMatchObject({ kind: "put", options: { size: 100 } });
 
       const complete = `/layers/${layer.id}/attachments/${attachment.id}/complete`;
       expect(code(await post(complete))).toBe("409 upload_incomplete");

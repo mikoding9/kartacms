@@ -99,6 +99,72 @@ describe("photos and files in the feature form (D-186)", () => {
     queue.cancelAll();
   });
 
+  it("refuses what no longer fits in the person's storage, file by file (D-196)", async () => {
+    const { queue } = setup(
+      [],
+      { "GET /api/me/storage": { body: { used: 850, limit: 1000 } } },
+      null,
+    );
+    expect(await screen.findByText("You use 850 B of 1000 B.")).toBeInTheDocument();
+    await screen.findByText(/up to 100 B/);
+    const input = screen.getByLabelText("Choose photos and files");
+    const add = (name: string, size: number) =>
+      events.upload(input, [photoFile(name, "image/jpeg", size)]);
+    await add("one.jpg", 90);
+    // The first waits and has no record yet, so 60 are left.
+    await add("two.jpg", 61);
+    await add("three.jpg", 60);
+    const two = await screen.findByRole("listitem", { name: "two.jpg" });
+    expect(within(two).getByRole("alert")).toHaveTextContent(/you have 60 B of storage left/);
+    expect(queue.items().map((item) => item.status)).toEqual(["held", "failed", "held"]);
+  });
+
+  it("asks for the storage again once the record of a cancelled file is deleted (D-196)", async () => {
+    const server = { used: 100 };
+    let answer = () => {};
+    const deleted = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { queue } = setup([], {
+      "GET /api/me/storage": () => ({ body: { used: server.used, limit: 1000 } }),
+      [`POST ${LIST}`]: () => {
+        server.used = 190;
+        return {
+          status: 201,
+          body: {
+            attachment: attachment("new", { status: "pending" }),
+            upload: { url: "https://s3.test/new", headers: {}, expiresAt: "" },
+          },
+        };
+      },
+      [`DELETE ${ONE}/new`]: () => {
+        server.used = 100;
+        return { status: 204 };
+      },
+    });
+    await screen.findByText(/up to 100 B/);
+    await events.upload(screen.getByLabelText("Choose photos and files"), [photoFile("new.jpg")]);
+    expect(await screen.findByText("You use 190 B of 1000 B.")).toBeInTheDocument();
+    // The server takes a moment for the delete.
+    const answered = globalThis.fetch;
+    const slow = vi.fn(async (...args: Parameters<typeof fetch>) => {
+      if (args[1]?.method === "DELETE") await deleted;
+      return answered(...args);
+    });
+    vi.stubGlobal("fetch", slow);
+    act(() => queue.cancelAll());
+    await waitFor(() =>
+      expect(slow.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true),
+    );
+    // It has asked before that, and still has the old number.
+    await waitFor(() =>
+      expect(slow.mock.calls.some(([url]) => String(url).includes("me/storage"))).toBe(true),
+    );
+    expect(screen.getByText("You use 190 B of 1000 B.")).toBeInTheDocument();
+    answer();
+    expect(await screen.findByText("You use 100 B of 1000 B.")).toBeInTheDocument();
+  });
+
   it("takes dropped files, and keeps those of a new feature until it is saved", async () => {
     const { calls, queue } = setup([], {}, null);
     const section = await screen.findByRole("region", { name: "Photos and files" });
@@ -108,7 +174,7 @@ describe("photos and files in the feature form (D-186)", () => {
     expect(await screen.findByText("Sent once the feature is saved")).toBeInTheDocument();
     expect(screen.getByText("These are sent once you have saved the feature.")).toBeInTheDocument();
     expect(queue.items()).toHaveLength(1);
-    expect(calls.every((call) => call.path === "/api/attachments/settings")).toBe(true);
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
   });
 
   it("saves a caption on Enter or when the field is left, and shows a refusal beside it", async () => {

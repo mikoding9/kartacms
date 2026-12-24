@@ -30,6 +30,7 @@ import { useCurrentUser } from "../auth/RequireSession.tsx";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Checkbox, ProgressBar, Spinner, TextField } from "../ui/index.tsx";
 import { CsvOptions, parseSrid, SRID_INVALID } from "../uploads/CsvOptions.tsx";
+import { roomLeft, roomProblem, StorageLine, useStorage } from "../uploads/storage.tsx";
 import {
   checkFile,
   extensionOf,
@@ -102,6 +103,7 @@ export function ReplaceDataDialog({
   const canAdminister = can(useCurrentUser(), "administer");
   const team = canAdminister ? undefined : layer.managedBy[0];
   const settings = useSWR<UploadSettings, ApiError>(open ? SETTINGS_KEY : null);
+  const { storage, reload: reloadStorage } = useStorage(open);
   const [state, setState] = useState<Phase>({ phase: "form" });
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -167,8 +169,11 @@ export function ReplaceDataDialog({
     setSrid("");
     setSridError(null);
     const extension = extensionOf(picked.name);
+    const tooMuch = roomProblem(picked, roomLeft(storage));
+    // Perhaps they made room elsewhere: choosing it again then works.
+    if (tooMuch) reloadStorage();
     const why = allowed.includes(extension)
-      ? checkFile(picked, settings.data, allowed)
+      ? (checkFile(picked, settings.data, allowed) ?? tooMuch)
       : `“${picked.name}” is not a ${vector ? "vector" : "raster"} file. Upload one of: ${allowed.join(", ")}.`;
     setProblem(why);
     setFile(why ? null : picked);
@@ -232,9 +237,11 @@ export function ReplaceDataDialog({
       void mutate("/api/jobs");
       void mutate("/api/uploads");
       void mutate(`/api/uploads/${upload.id}`);
+      reloadStorage();
       setState({ phase: "job", jobId: started.id });
     } catch (caught) {
       controller.current = null;
+      reloadStorage();
       setState({ phase: "form" });
       if (abort.signal.aborted && isAbortError(caught)) {
         setError(null);
@@ -352,6 +359,7 @@ export function ReplaceDataDialog({
                     ? " A Shapefile goes in a .zip with its .shp, .dbf, .shx and .prj files."
                     : " A raster with sidecar files goes in a .zip."}
                 </p>
+                <StorageLine storage={storage} />
                 {file && (
                   <p className="text-sm">
                     <span className="font-medium break-all text-neutral-900">{file.name}</span>{" "}

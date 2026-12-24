@@ -62,6 +62,13 @@ export interface PresignGetOptions extends PresignOptions {
 export interface PresignPutOptions extends PresignOptions {
   /** Signed into the URL: the client must send exactly this Content-Type. */
   contentType?: string;
+  /** Signed into the URL as Content-Length: storage refuses a body of another size (D-196). */
+  size: number;
+}
+
+export interface PresignPartOptions extends PresignOptions {
+  /** As for a single PUT: the exact size of this part. */
+  size: number;
 }
 
 export interface MultipartOptions {
@@ -110,7 +117,7 @@ export interface Storage {
     key: string,
     uploadId: string,
     partNumber: number,
-    options: PresignOptions,
+    options: PresignPartOptions,
   ): Promise<string>;
   /** Sends one part itself, for a file the app fetches (D-176). */
   uploadPart(

@@ -594,6 +594,8 @@ export const attachments = karta.table(
   },
   (t) => [
     index("attachments_layer_feature_idx").on(t.layerId, t.featureId),
+    // For the storage limit (D-196).
+    index("attachments_created_by_idx").on(t.createdBy),
     index("attachments_import_idx").on(t.importId).where(sql`${t.importId} is not null`),
     // For the clean-up.
     index("attachments_deleted_idx").on(t.deletedAt).where(sql`${t.deletedAt} is not null`),
@@ -823,6 +825,11 @@ export const uploads = karta.table(
     uploadedBy: uuid("uploaded_by").references((): AnyPgColumn => users.id, {
       onDelete: "set null",
     }),
+    // Whose storage limit it counts for (D-196): the uploader's, or, for a file that a
+    // schedule fetched, of who set the schedule. It gives no rights, as uploadedBy does.
+    countsFor: uuid("counts_for").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
     // The team that gets the layers made from it (D-169). Null: for admins only,
     // chosen so by an admin, or the team is gone.
     teamId: uuid("team_id").references((): AnyPgColumn => teams.id, { onDelete: "set null" }),
@@ -838,9 +845,33 @@ export const uploads = karta.table(
     uniqueIndex("uploads_storage_key_key").on(t.storageKey),
     index("uploads_created_at_idx").on(t.createdAt),
     index("uploads_team_id_idx").on(t.teamId),
+    // For the storage limit (D-196).
+    index("uploads_counts_for_idx").on(t.countsFor),
     index("uploads_schedule_layer_id_idx")
       .on(t.scheduleLayerId)
       .where(sql`${t.scheduleLayerId} is not null`),
+  ],
+);
+
+/**
+ * The addresses given out to send one file to (D-196), kept after their upload or attachment
+ * is gone: a file can still come until they end. See uploads/addresses.ts.
+ */
+export const sendAddresses = karta.table(
+  "send_addresses",
+  {
+    // The upload's or attachment's key. No foreign key: this outlives them.
+    storageKey: text("storage_key").primaryKey(),
+    countsFor: uuid("counts_for").references((): AnyPgColumn => users.id, {
+      onDelete: "set null",
+    }),
+    size: bigint("size", { mode: "number" }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    // When the clean-up first deleted what had come; null: not yet.
+    cleanedAt: timestamp("cleaned_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("send_addresses_counts_for_idx").on(t.countsFor).where(sql`${t.cleanedAt} is null`),
   ],
 );
 

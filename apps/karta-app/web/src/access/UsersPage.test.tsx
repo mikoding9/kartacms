@@ -35,6 +35,7 @@ function makeUser(overrides: Partial<UserJson> = {}): UserJson {
     personalTeam: null,
     hasPassword: true,
     invitePending: false,
+    storageUsed: 0,
     createdAt: "2026-12-01T10:00:00Z",
     ...overrides,
   };
@@ -54,7 +55,7 @@ const VERA = makeUser({
 
 function renderUsers(routes: StubRoutes = {}) {
   const stub = stubFetch({
-    "GET /api/users": { body: { users: [ADA, VERA] } },
+    "GET /api/users": { body: { users: [ADA, VERA], limit: null } },
     "GET /api/teams": { body: { teams: TEAMS } },
     ...routes,
   });
@@ -93,6 +94,19 @@ describe("UsersPage", () => {
     expect(within(ada).getByText("You")).toBeInTheDocument();
     expect(within(ada).getByText("Active")).toBeInTheDocument();
     expect(screen.getByText(/reach map tiles within about 5 minutes/)).toBeInTheDocument();
+  });
+
+  it("says how much each person stores, and the limit of those who have one (D-196)", async () => {
+    const MB = 1024 * 1024;
+    const users = [
+      { ...ADA, storageUsed: 900 * MB },
+      { ...VERA, storageUsed: 120 * MB },
+    ];
+    renderUsers({ "GET /api/users": { body: { users, limit: 200 * MB } } });
+    const vera = await screen.findByRole("row", { name: "Vera Viewer" });
+    expect(within(vera).getByText("120 MB of 200 MB")).toBeInTheDocument();
+    const ada = screen.getByRole("row", { name: "Ada Admin" });
+    expect(within(ada).getByText("900 MB")).toBeInTheDocument();
   });
 
   it("marks a user with no password and no pending invite", async () => {

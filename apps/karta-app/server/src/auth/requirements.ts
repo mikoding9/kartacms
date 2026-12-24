@@ -40,6 +40,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   // One's own account and dashboard.
   ["GET", "/me", user, "read"],
   ["PATCH", "/me", user],
+  ["GET", "/me/storage", user],
   ["GET", "/stats", user, "read"],
   // Whether the background work stands still (D-185).
   ["GET", "/background", admin, "read"],
