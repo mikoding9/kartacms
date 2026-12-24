@@ -518,6 +518,24 @@ describe("loadConfig", () => {
       expect(loadConfig(local).sso).toBeDefined();
     });
 
+    it("takes empty switches as unset, and says when settings have no type", () => {
+      const empty = { KARTA_SSO_PKCE: "", KARTA_SSO_TRUST_EMAIL: "", KARTA_SSO_CREATE_USERS: "" };
+      expect(loadConfig({ ...base, ...sso, ...empty }).sso?.createUsers).toBe(false);
+      for (const [name, value] of Object.entries({
+        KARTA_SSO_NAME: "Us",
+        KARTA_SSO_CREATE_USERS: "true",
+        KARTA_SSO_DEFAULT_ROLE: "viewer",
+        KARTA_SSO_PKCE: "false",
+      })) {
+        expect(() => loadConfig({ ...base, [name]: value }), name).toThrow(/KARTA_SSO_TYPE/);
+      }
+      const defaults = { KARTA_SSO_PKCE: "true", KARTA_SSO_CREATE_USERS: "false" };
+      expect(loadConfig({ ...base, ...defaults }).sso).toBeUndefined();
+      expect(() =>
+        loadConfig({ ...base, ...sso, KARTA_SSO_ISSUER: "https://u:hunter2@login.example.org" }),
+      ).toThrow(/must not hold a user name or password/);
+    });
+
     it("refuses the names of 0.5.0, and says the new ones", () => {
       expect(() =>
         loadConfig({ ...base, KARTA_OIDC_ISSUER: "https://x.example", KARTA_OIDC_NAME: "" }),

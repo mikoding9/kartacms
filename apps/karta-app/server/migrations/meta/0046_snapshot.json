@@ -1,5 +1,5 @@
 {
-  "id": "6b9f3dca-db39-4a6b-b559-fd6ad57a2d37",
+  "id": "51b4bf33-c3c4-4b26-8780-3834cb18aba6",
   "prevId": "87c0bcc7-4e2d-41ee-8e5e-77e312970e26",
   "version": "7",
   "dialect": "postgresql",
@@ -117,6 +117,27 @@
             },
             {
               "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "accounts_provider_user_idx": {
+          "name": "accounts_provider_user_idx",
+          "columns": [
+            {
+              "expression": "provider_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

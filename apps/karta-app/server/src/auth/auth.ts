@@ -63,12 +63,23 @@ export function createAuth({
     basePath: "/api/auth",
     secret,
     trustedOrigins: [publicAppUrl],
+    // Karta uses none of these, and they go round its rules on accounts (D-194).
+    disabledPaths: [
+      "/link-social",
+      "/unlink-account",
+      "/list-accounts",
+      "/get-access-token",
+      "/refresh-token",
+      "/account-info",
+    ],
     // Off: Karta limits /api/auth/* itself, keyed on its own client-address rule
     // (D-121). better-auth's limiter trusts X-Forwarded-For whatever the deployment.
     rateLimit: { enabled: false },
     database: drizzleAdapter(db, {
       provider: "pg",
       usePlural: true,
+      // A person and their account are made together, or neither is.
+      transaction: true,
       schema: {
         users: schema.users,
         sessions: schema.sessions,
@@ -122,7 +133,15 @@ export function createAuth({
                 after: (user) => sso.afterUserCreate(user),
               },
             },
-            account: { create: { before: async () => sso.dropTokens() } },
+            account: {
+              create: {
+                before: async (account) => {
+                  await sso.beforeAccountCreate(account.userId);
+                  return sso.dropTokens();
+                },
+              },
+              update: { before: async () => sso.dropTokens() },
+            },
           }
         : {}),
       session: {
@@ -137,6 +156,16 @@ export function createAuth({
             return sso ? sso.beforeSession(session.userId, context?.path) : true;
           },
           after: async (session, context) => {
+            // Disabled between the check above and now: the sessions that ended with
+            // it did not include this one.
+            const [user] = await db
+              .select({ status: schema.users.status })
+              .from(schema.users)
+              .where(eq(schema.users.id, session.userId));
+            if (user?.status !== "active") {
+              await db.delete(schema.sessions).where(eq(schema.sessions.token, session.token));
+              return;
+            }
             await onSignIn?.(session.userId, `/api/auth${context?.path ?? ""}`).catch((error) =>
               (log ?? console.warn)(
                 `audit: could not record a sign-in: ${(error as Error).message}`,
@@ -150,7 +179,17 @@ export function createAuth({
   return {
     ...auth,
     // Each request has its own sign-in claims, gone when it ends (D-167).
-    handler: (request: Request) => claims.run(() => auth.handler(request)),
+    handler: async (request: Request) => {
+      const answer = await claims.run(() => auth.handler(request));
+      // A person coming back from the provider gets the sign-in page, never a bare
+      // error: say, when an admin deletes them at this moment.
+      const callback = new URL(request.url).pathname.startsWith("/api/auth/callback/");
+      if (!callback || answer.status < 500) return answer;
+      return new Response(null, {
+        status: 302,
+        headers: { location: `${publicAppUrl.replace(/\/+$/, "")}/login?error=sign_in_failed` },
+      });
+    },
   };
 }
 

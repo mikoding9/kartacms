@@ -18,6 +18,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
@@ -69,8 +70,45 @@ export interface MappedClaims {
 }
 
 interface Pending extends MappedClaims {
-  /** The provider's id for the person (`sub` in OpenID Connect): with the provider, the account the claims are about. */
+  /** The id of the account the claims are about, as `accountIdOf` writes it. */
   subject: string;
+  /** Whether the address, as the provider wrote it, is one. */
+  validEmail: boolean;
+}
+
+/**
+ * What an account id starts with: where the ids come from (D-194). Another
+ * provider of the same type counts its people from 1 too, so its id 1 must not
+ * be this one's. There is only one GitHub.
+ */
+export function accountOrigin(settings: SsoSettings): string {
+  if (settings.type === "oidc") return `${settings.issuer} `;
+  if (settings.type === "oauth2") return `${settings.profileUrl}#${settings.fields.id} `;
+  return "";
+}
+
+/** The provider's id for the person (`sub` in OpenID Connect), as `accounts` holds it. */
+export const accountIdOf = (settings: SsoSettings, subject: string): string =>
+  `${accountOrigin(settings)}${subject}`;
+
+/**
+ * As for people an admin adds: letters of other scripts can look like, and
+ * lower-case to, someone else's address.
+ */
+const isEmail = (v: unknown): boolean =>
+  typeof v === "string" && v.length <= 320 && z.email().safeParse(v).success;
+
+const MAX_USER_NAME = 100;
+
+/** The subject of an ID token that has been verified already. */
+function subjectOf(idToken: string | undefined): string | undefined {
+  try {
+    const part = idToken?.split(".")[1] ?? "";
+    const { sub } = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+    return typeof sub === "string" && sub !== "" ? sub : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What a sign-in's claims said, from `mapProfileToUser` to the hooks of the same request. */
@@ -96,9 +134,10 @@ export function createSignInClaims(): SignInClaims {
 /** The generic OAuth plugin for the operator's provider. */
 export function ssoPlugin(settings: SsoSettings, claims: SignInClaims, log: Log) {
   /** Keeps what the maps make of the groups, with whom it is about. */
-  const keep = (subject: string, raw: Record<string, unknown>) =>
+  const keep = (subject: string, email: unknown, raw: Record<string, unknown>) =>
     claims.set({
-      subject,
+      subject: accountIdOf(settings, subject),
+      validEmail: isEmail(email),
       role: settings.roleMapping ? (mappedRole(raw, settings.roleMapping) ?? null) : undefined,
       teams: settings.teamMapping ? mappedTeams(raw, settings.teamMapping) : undefined,
     });
@@ -111,6 +150,8 @@ export function ssoPlugin(settings: SsoSettings, claims: SignInClaims, log: Log)
     scopes: settings.scopes,
     // Off: someone with no Karta user is refused (D-137).
     disableImplicitSignUp: !settings.createUsers,
+    // And this: whoever signs in can ask better-auth to lift the other one.
+    disableSignUp: !settings.createUsers,
   };
   if (settings.type === "oidc") {
     return genericOAuth({
@@ -121,12 +162,14 @@ export function ssoPlugin(settings: SsoSettings, claims: SignInClaims, log: Log)
           pkce: true,
           // The ID token is checked against the provider's keys, issuer and audience.
           requireIdTokenVerification: true,
+          accountSubject: ({ tokens }) => {
+            const subject = subjectOf(tokens.idToken);
+            return subject ? accountIdOf(settings, subject) : "";
+          },
           mapProfileToUser: (profile) => {
             const raw = profile as Record<string, unknown>;
             const email = typeof raw.email === "string" ? raw.email : undefined;
-            if (typeof raw.sub === "string" || typeof raw.sub === "number") {
-              keep(String(raw.sub), raw);
-            }
+            if (typeof raw.sub === "string") keep(raw.sub, raw.email, raw);
             const name =
               (typeof raw.name === "string" && raw.name.trim()) ||
               (typeof raw.preferred_username === "string" && raw.preferred_username.trim()) ||
@@ -158,7 +201,7 @@ export function ssoPlugin(settings: SsoSettings, claims: SignInClaims, log: Log)
             if (!profile.email) {
               log(`single sign-on: ${settings.name} gave no email address; refused.`);
             }
-            keep(profile.id, profile.raw);
+            keep(profile.id, profile.email, profile.raw);
             return {
               id: profile.id,
               email: profile.email,
@@ -170,7 +213,8 @@ export function ssoPlugin(settings: SsoSettings, claims: SignInClaims, log: Log)
             return null;
           }
         },
-        accountSubject: ({ profile }) => String(profile.id ?? ""),
+        accountSubject: ({ profile }) =>
+          profile.id ? accountIdOf(settings, String(profile.id)) : "",
       },
     ],
   });
@@ -284,6 +328,11 @@ export function ssoHooks(
      * that no account has the subject. Sign-ins by a linked account pass.
      */
     async refuseUser(user: { id?: unknown; emailVerified?: unknown }, action: string) {
+      const matched = action === "create-user" || action === "link-account";
+      if (matched && claims.current()?.validEmail === false) {
+        log("single sign-on: the provider gave something that is no email address; refused.");
+        return { error: "email_not_valid" };
+      }
       // Anyone can enter someone else's address at a provider that doesn't check it.
       if (action === "create-user" && user.emailVerified !== true) {
         log("single sign-on: the provider did not confirm the email of a new person; refused.");
@@ -297,12 +346,29 @@ export function ssoHooks(
           and(
             eq(schema.accounts.providerId, settings.type),
             eq(schema.accounts.userId, String(user.id ?? "")),
+            sql`starts_with(${schema.accounts.accountId}, ${accountOrigin(settings)})`,
           ),
         )
         .limit(1);
       if (!other) return undefined;
       log("single sign-on: the email belongs to someone linked to another account; refused.");
       return { error: "account_not_linked" };
+    },
+
+    /**
+     * Someone's account at the provider that was set up before this one goes: it
+     * opens nothing any more, and a person has one of each type.
+     */
+    async beforeAccountCreate(userId: string) {
+      await db
+        .delete(schema.accounts)
+        .where(
+          and(
+            eq(schema.accounts.providerId, settings.type),
+            eq(schema.accounts.userId, userId),
+            sql`not starts_with(${schema.accounts.accountId}, ${accountOrigin(settings)})`,
+          ),
+        );
     },
 
     /** The provider's tokens are not kept: Karta asks it nothing after the sign-in (D-194). */
@@ -320,7 +386,10 @@ export function ssoHooks(
     async beforeUserCreate(user: { email: string } & Record<string, unknown>) {
       const role = roleFor(settings, claims.current(), user.email, log);
       if (!role) return false;
-      return { data: { ...user, role, status: "active" } };
+      const name = Array.from(String(user.name ?? ""))
+        .slice(0, MAX_USER_NAME)
+        .join("");
+      return { data: { ...user, name, role, status: "active" } };
     },
 
     async afterUserCreate(user: { id: string } & Record<string, unknown>) {
@@ -363,6 +432,8 @@ export function ssoHooks(
         const locked = await lockUser(tx, userId);
         if (!locked) return false;
         const { target: user, otherAdmins } = locked;
+        // Disabled since this sign-in began.
+        if (user.status !== "active") return false;
         if (settings.roleMapping) {
           const role = roleFor(settings, pending, user.email, log);
           if (!role) return false;

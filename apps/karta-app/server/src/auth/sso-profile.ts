@@ -46,12 +46,14 @@ const text = (v: unknown): string | undefined =>
  */
 function idText(v: unknown): string | undefined {
   if (typeof v === "number") return Number.isSafeInteger(v) ? String(v) : undefined;
-  return text(v);
+  // Taken as it is: trimmed, two people's could become one.
+  return typeof v === "string" && v !== "" && v === v.trim() ? v : undefined;
 }
 
 async function request(what: string, url: string, init: RequestInit): Promise<unknown> {
   let res: Response;
   let body = "";
+  let size = 0;
   try {
     res = await fetch(url, {
       ...init,
@@ -59,7 +61,6 @@ async function request(what: string, url: string, init: RequestInit): Promise<un
       signal: AbortSignal.timeout(SSO_TIMEOUT_MS),
       headers: { accept: "application/json", "user-agent": "kartaCMS", ...init.headers },
     });
-    let size = 0;
     const decoder = new TextDecoder();
     for await (const chunk of res.body ?? []) {
       size += chunk.byteLength;
@@ -68,8 +69,10 @@ async function request(what: string, url: string, init: RequestInit): Promise<un
     }
     body += decoder.decode();
   } catch (error) {
-    const cause = (error as Error).cause as { code?: string } | undefined;
-    throw new Error(`${what} failed: ${cause?.code ?? (error as Error).message}`);
+    // Never the message: fetch's own can quote the address or a header.
+    const { name, cause } = error as Error & { cause?: { code?: unknown } };
+    const code = typeof cause?.code === "string" ? cause.code : name;
+    throw new Error(`${what} failed (${size > MAX_ANSWER_BYTES ? "too large" : code})`);
   }
   if (!res.ok) throw new Error(`${what} answered ${res.status}`);
   if (res.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded")) {
@@ -99,7 +102,7 @@ export async function exchangeCode(
     }),
   });
   const token = isObject(answer) ? text(answer.access_token) : undefined;
-  if (token) return { accessToken: token };
+  if (token && /^[\x21-\x7e]+$/.test(token)) return { accessToken: token };
   // GitHub refuses a code with 200 and `error`, a short word.
   const error = isObject(answer) ? text(answer.error) : undefined;
   const word = error && /^[\w.-]{1,60}$/.test(error) ? ` (${error})` : "";

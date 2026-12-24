@@ -1896,6 +1896,7 @@ Reason: on Karta's own tables nobody else writes and nothing hangs on them. Here
   - Without this, someone could enter another person's address at the provider and get their Karta account, an admin's too.
 - **PKCE and `state`** always, as today. An `oauth2` provider that refuses PKCE can turn it off with a setting.
 - **The provider's tokens are not kept.** Karta asks for the profile once, at sign-in. An id of the provider belongs to one person, and the database holds that too, so two first sign-ins at the same moment make one account.
+- **An id counts only with the provider it came from.** Many providers number people from 1. After a change of provider, nobody gets in by an old number; people are matched by verified address again.
 - **Groups** (role and team maps) work with `oauth2` when the profile holds them. GitHub sends none, so the maps can't be set with `github`: the server says so at start. GitHub organisations and teams are left for later.
 - **Addresses must be HTTPS,** except to localhost.
 

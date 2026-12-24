@@ -314,7 +314,16 @@ const ssoAddress = z
       new URL(v).protocol !== "http:" ||
       isLocalhost(new URL(v).hostname),
     { message: "must be HTTPS: only localhost may be plain HTTP (D-194)" },
+  )
+  .refine(
+    (v) => v === undefined || !URL.canParse(v) || !(new URL(v).username || new URL(v).password),
+    {
+      message: "must not hold a user name or password",
+    },
   );
+
+/** Off or on, with an empty value as if it were not set. */
+const ssoBool = (or: boolean) => z.preprocess((v) => (v === "" ? undefined : v), bool.default(or));
 
 /** Where the provider's profile holds a value (D-194). */
 const ssoField = z
@@ -352,7 +361,14 @@ function checkSsoType(
     ctx.addIssue({ code: "custom", path: [name], message });
   if (type === undefined) {
     const set = ["KARTA_SSO_CLIENT_ID", "KARTA_SSO_CLIENT_SECRET", ...Object.keys(SSO_ONLY)];
-    if (set.some((name) => e[name] !== undefined)) {
+    // Their defaults may be passed on by Compose; anything else was meant.
+    const meant =
+      e.KARTA_SSO_NAME !== undefined ||
+      e.KARTA_SSO_DEFAULT_ROLE !== undefined ||
+      e.KARTA_SSO_TRUST_EMAIL === true ||
+      e.KARTA_SSO_CREATE_USERS === true ||
+      e.KARTA_SSO_PKCE === false;
+    if (meant || set.some((name) => e[name] !== undefined)) {
       problem(
         "KARTA_SSO_TYPE",
         "set it to oidc, github or oauth2 to turn single sign-on on (D-194)",
@@ -591,7 +607,7 @@ const EnvSchema = z
     KARTA_SSO_FIELD_EMAIL: ssoField,
     KARTA_SSO_FIELD_EMAIL_VERIFIED: ssoField,
     KARTA_SSO_FIELD_NAME: ssoField,
-    KARTA_SSO_PKCE: bool.default(true),
+    KARTA_SSO_PKCE: ssoBool(true),
     KARTA_SSO_CLIENT_ID: z.string().optional().transform(emptyAsUnset),
     KARTA_SSO_CLIENT_SECRET: z.string().optional().transform(emptyAsUnset),
     KARTA_SSO_NAME: z
@@ -609,8 +625,8 @@ const EnvSchema = z
           ?.split(/[\s,]+/)
           .filter(Boolean),
       ),
-    KARTA_SSO_TRUST_EMAIL: bool.default(false),
-    KARTA_SSO_CREATE_USERS: bool.default(false),
+    KARTA_SSO_TRUST_EMAIL: ssoBool(false),
+    KARTA_SSO_CREATE_USERS: ssoBool(false),
     KARTA_SSO_DEFAULT_ROLE: z
       .string()
       .optional()

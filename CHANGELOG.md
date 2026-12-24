@@ -8,8 +8,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Upgrading from 0.5.0
 
-- **Back up first** (`scripts/backup.sh`). The first start runs migrations that only add columns and tables.
-- **If you use single sign-on, rename its settings** from `KARTA_OIDC_*` to `KARTA_SSO_*` and add `KARTA_SSO_TYPE=oidc`. `karta-app` refuses to start until then and names each one. The redirect address stays the same.
+- **Back up first** (`scripts/backup.sh`). The first start runs migrations that add columns, tables and indexes, and remove duplicate sign-in accounts and the tokens that single sign-on had stored.
+- **If you use single sign-on, rename its settings** from `KARTA_OIDC_*` to `KARTA_SSO_*` and add `KARTA_SSO_TYPE=oidc`. `karta-app` refuses to start until then and names each one. The redirect address stays the same. The issuer must now be HTTPS, except on localhost. People are matched by their verified email address once more at their next sign-in.
 - **If you run replicas with `KARTA_SERVER_ROLE=api`, add one with `background`.** They no longer run schedules, send webhooks or clean up. Without a `background` replica that work stands still, and admins see a warning. In Compose, add `deploy/compose.background.yaml` to `COMPOSE_FILE`, or set the role to `api,background`. With the default, `all`, there is nothing to do.
 
 ### Added
@@ -32,8 +32,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Only the reloads themselves use Hatchet** (D-191). Looking for schedules that are due, and cleaning up uploads, are timers in `karta-app`, so an idle Karta adds no runs to Hatchet for them.
 - A schedule can be changed or turned off while its run still waits to begin; that drops the run.
 
+### Security
+
+- **Single sign-on could make an account although `KARTA_OIDC_CREATE_USERS` was off,** when a default role was set or a role map matched. Versions 0.1.0 to 0.5.0 with an OpenID Connect provider are affected; without a default role and a role map they are not. Until you upgrade, remove `KARTA_OIDC_DEFAULT_ROLE`, and look in People for accounts that no admin made.
+
 ### Fixed
 
+- A sign-in at the very moment an admin disabled the person could leave a session that worked again once they were enabled.
 - **`karta-app` stops within 8 seconds.** Before, a panel left open kept it running until Compose killed it, which cut the requests under way.
 
 ## [0.5.0] - 2026-12-24

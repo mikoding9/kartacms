@@ -42,6 +42,8 @@ export function ssoErrorMessage(code: string): string {
       return "This sign-in could not be matched to your account: your email address is not confirmed there, or the account already uses another sign-in. Ask an administrator.";
     case "email_not_verified":
       return "Your email address is not confirmed there. Confirm it with that provider first, then sign in again.";
+    case "email_not_valid":
+      return `The email address you have there can't be used in ${APP_NAME}. Ask an administrator.`;
     case "email_not_found":
       return "That provider gave no email address for you. Add one there and confirm it, then sign in again.";
     case "unable_to_get_user_info":
@@ -50,7 +52,7 @@ export function ssoErrorMessage(code: string): string {
     case "unable_to_create_session":
       return "This account is disabled, or your groups give it no role. Ask an administrator.";
     case "unable_to_create_user":
-      return "No role is set for new accounts. Ask an administrator.";
+      return "Your account could not be made. Try once more, and if that does not help, ask an administrator.";
     default:
       return "Single sign-on failed. Please try again.";
   }
