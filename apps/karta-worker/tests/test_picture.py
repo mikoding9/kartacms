@@ -369,13 +369,24 @@ def jpeg_header(width: int, height: int) -> bytes:
         ("PNG", png_header(50_000, 50_000), 2500),
         ("PNG", png_header(5001, 10_000), 51),
         ("WEBP", webp_canvas(16_000_000, 200), 3200),
-        ("WEBP", webp_canvas(16_383, 16_383), 269),
+        ("WEBP", webp_canvas(5001, 5000), 26),
         ("JPEG", jpeg_header(65_000, 65_000), 4225),
     ],
 )
 def test_too_many_pixels(tmp_path: Path, form: str, data: bytes, megapixels: int) -> None:
     said = refused(tmp_path, data, form)
-    assert said.startswith(f"The picture has {megapixels} megapixels, and at most 50 can")
+    most = 25 if form == "WEBP" else 50
+    assert said.startswith(f"The picture has {megapixels} megapixels, and a {form} file can ")
+    assert f"at most {most}. " in said
+    # Only where it helps: as JPEG it may have twice as many.
+    assert ("Save it as JPEG" in said) == (megapixels == 26)
+
+
+def test_webp_at_its_limit(tmp_path: Path) -> None:
+    im = Image.new("RGBA", (5000, 5000), (0, 0, 255, 128))
+    said, large, _ = versions(tmp_path, saved(im, "WEBP", method=0), "WEBP")
+    assert said == {"width": 5000, "height": 5000}
+    assert large.size == (2000, 2000)
 
 
 def test_a_bomb(tmp_path: Path) -> None:

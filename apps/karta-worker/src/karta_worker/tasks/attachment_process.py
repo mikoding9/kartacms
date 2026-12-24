@@ -8,10 +8,15 @@
    PNG, WebP and PDF are taken, anything else is refused.
 4. A photo goes to :mod:`karta_worker.picture`, **in a process of its own** with a
    timeout and a memory limit. It writes two WebP versions without metadata.
-5. They get new keys, ``attachments/<layer>/<attachment>/large-<job>-<attempt>.webp`` and
-   ``small-…`` (rule 7). The attempt is there because a job can be started twice, by a
-   retry or by Hatchet: the run that loses deletes its own files, never the winner's.
-6. One transaction (D-049): the attachment ``ready``, if it still waits, and the job.
+5. The versions, and the very bytes that were looked at, get new keys (rule 7):
+   ``attachments/<layer>/<attachment>/large-<job>-<attempt>.webp``, ``small-…`` and
+   ``original-….<ext>``. The upload's address still works for some minutes, so what lies
+   there can be replaced after the check; nobody is ever given that object.
+   The attempt is in the name because a job can be started twice, by a retry or by
+   Hatchet: the run that loses deletes its own files, never the winner's.
+6. One transaction (D-049): the attachment ``ready`` with the new keys, if it still
+   waits, and the job. Then the uploaded object is deleted. What is put there later is
+   a file that no row names, and goes with the cleanup.
 
 A refused file is a job that did its work: the attachment is ``failed`` with a message,
 the original is deleted and the job ``succeeded`` with ``{"refused": …}``. Only a fault of
@@ -44,7 +49,7 @@ log = logging.getLogger(__name__)
 TASK_NAME = "attachment_process"
 TIMEOUT_SECONDS = 300
 PICTURE_TIMEOUT_SECONDS = 60.0
-# Each may take a gigabyte for a moment (picture.MEMORY_LIMIT). Over all workers, as exports.
+# Each may take 0.7 GB for a moment (picture.MEMORY_LIMIT). Over all workers, as exports.
 MAX_AT_ONCE = 2
 # How long one may wait for its turn: someone may add hundreds of photos at once, and
 # Hatchet's own limit is 5 minutes.
@@ -58,6 +63,7 @@ CONTENT_TYPES = {
     "WEBP": "image/webp",
     "PDF": "application/pdf",
 }
+EXTENSIONS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "PDF": "pdf"}
 # The brands of the HEIF family, at byte 8 of the file: HEIC, HEIF and AVIF.
 HEIF_BRANDS = frozenset(
     b"heic heix hevc hevx heim heis hevm hevs mif1 mif2 msf1 miaf avif avis".split()
@@ -82,8 +88,9 @@ RETURNING layer_id, original_key, size
 """
 READY_SQL = """
 UPDATE karta.attachments SET status = 'ready', kind = %(kind)s, content_type = %(content_type)s,
-  large_key = %(large_key)s, small_key = %(small_key)s, versions_size = %(versions_size)s,
-  width = %(width)s, height = %(height)s, error = NULL, updated_at = now()
+  original_key = %(original_key)s, large_key = %(large_key)s, small_key = %(small_key)s,
+  versions_size = %(versions_size)s, width = %(width)s, height = %(height)s,
+  error = NULL, updated_at = now()
 WHERE id = %(id)s AND status = 'processing'
 RETURNING layer_id
 """
@@ -200,6 +207,7 @@ class AttachmentProcess:
             result = {name: ready[name] for name in ("kind", "content_type", "width", "height")}
             self.job.complete(conn, result, done["layer_id"])
         self.uploaded.clear()  # they belong to the attachment now
+        self._delete(str(row["original_key"]))
         log.info("job %s: attachment %s is ready: %s", self.job_id, self.id, result)
         return result
 
@@ -218,21 +226,28 @@ class AttachmentProcess:
             "width": None,
             "height": None,
         }
-        if form == "PDF":
-            return ready
         self.job.progress(0.2)
-        files = {name: tmp / f"{name}.webp" for name in ("large", "small")}
-        ready.update(kind="image", **self._picture(form, original, files["large"], files["small"]))
-        self.job.progress(0.8)
-        for name, path in files.items():
-            key = (
-                f"attachments/{row['layer_id']}/{self.id}/{name}-{self.job_id}-{self.attempt}.webp"
-            )
-            self.uploaded.append(key)
-            self.storage.put(key, path.read_bytes(), "image/webp")
-            ready[f"{name}_key"] = key
-            ready["versions_size"] += path.stat().st_size
+        if form != "PDF":
+            files = {name: tmp / f"{name}.webp" for name in ("large", "small")}
+            size = self._picture(form, original, files["large"], files["small"])
+            ready.update(kind="image", **size)
+            self.job.progress(0.8)
+            for name, path in files.items():
+                ready[f"{name}_key"] = self._store(row, name, path, "WEBP")
+                ready["versions_size"] += path.stat().st_size
+        # What was looked at, not what lies at the upload's address by now.
+        ready["original_key"] = self._store(row, "original", original, form)
         return ready
+
+    def _store(self, row: dict[str, Any], name: str, path: Path, form: str) -> str:
+        """Under a key of this attempt's own; deleted again unless the attempt succeeds."""
+        key = (
+            f"attachments/{row['layer_id']}/{self.id}/"
+            f"{name}-{self.job_id}-{self.attempt}.{EXTENSIONS[form]}"
+        )
+        self.uploaded.append(key)
+        self.storage.put_file(key, path, CONTENT_TYPES[form])
+        return key
 
     def _download(self, key: str, size: int, path: Path) -> None:
         """The original, in parts; never more than the size karta-app checked."""
@@ -249,6 +264,8 @@ class AttachmentProcess:
                         raise gdal.ToolCancelled("download")
                     end = min(start + DEFAULT_PART_SIZE, size)
                     out.write(self.storage.get_range(key, start, end))
+            if path.stat().st_size != size:  # replaced while it was read
+                raise Refused(CHANGED_REFUSED)
         except FileNotFoundError as e:
             raise Refused(GONE_REFUSED) from e
 

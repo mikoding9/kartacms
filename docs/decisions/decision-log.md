@@ -1789,8 +1789,8 @@ Reason: people waiting for this publish inspections, sites and assets, where the
 <a id="d-187"></a>
 **D-187. A photo is shown in versions Karta makes; the original is for those who edit. Extends [D-059](#d-059).**
 - **Upload** as other files: a signed address straight to storage, then a job. A file shows once its job is done.
-- **The worker** decides the type from the content, not the name; refuses pictures above 50 megapixels; turns the photo upright; and writes two WebP versions, 400 and 2000 pixels on the long side. **They carry no metadata:** no location, camera or time.
-- **The original** is kept as it came, location included, and only people who may edit the feature can download it.
+- **The worker** decides the type from the content, not the name; refuses pictures above 50 megapixels (25 for WebP, whose decoder takes far more memory); turns the photo upright; and writes two WebP versions, 400 and 2000 pixels on the long side. **They carry no metadata:** no location, camera or time.
+- **The original** is kept as it came, location included, and only people who may edit the feature can download it. What is kept is the worker's own copy of the bytes it checked, under a new key, so nothing sent to the upload's address later can take its place.
 - **PDFs** are served as they are, as a download and never shown inside Karta's pages. Their own metadata (author, title) is not removed, and the form says so.
 - **Files** have new keys that are never reused, `attachments/<layer>/<attachment>/…`, and are reached through short-lived signed addresses. Someone who was given such an address can use it until it runs out (5 minutes by default).
 - The hourly clean-up deletes what nothing points at. The backup already holds the prefix.

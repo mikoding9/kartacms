@@ -59,8 +59,9 @@ for none) and records its own job row of type ``cleanup`` with no layer.
    go first, then the row, with the row locked, so that nobody restores one
    halfway.
 12. **Orphaned attachment files**: objects named
-   ``attachments/<layer id>/<attachment id>/<file>`` that no row points at, once
-   older than the grace period. Storage errors in both steps are logged and
+   ``attachments/<layer id>/<attachment id>/<file>`` that no row points at, also
+   beside those of an attachment that is in use, once older than the grace period and
+   when no job for the attachment is open. Storage errors in both steps are logged and
    counted (``attachment_errors``), and the run goes on.
 
 The grace period (``KARTA_BUILD_GRACE_PERIOD``, 24 hours by default) must be
@@ -266,11 +267,17 @@ LOCK_ATTACHMENT_SQL = f"""
 SELECT a.original_key, a.large_key, a.small_key FROM karta.attachments a
 WHERE a.id = %(id)s AND {_ATTACHMENT_GONE} FOR UPDATE SKIP LOCKED
 """  # noqa: S608 (fixed text, no input)
-# Which of these files a row points at.
+# Which of these files a row points at, or may soon: a job names the files it stored only
+# at its end, and the grace period can be set as short as a job may take.
 KNOWN_ATTACHMENT_FILES_SQL = """
 SELECT c.key FROM unnest(%(ids)s::uuid[], %(keys)s::text[]) AS c(id, key)
 JOIN karta.attachments a ON a.id = c.id
 WHERE c.key IN (a.original_key, a.large_key, a.small_key)
+  OR EXISTS (
+    SELECT 1 FROM karta.jobs j
+    WHERE j.type = 'attachment_process' AND j.status IN ('queued', 'running')
+      AND lower(j.payload ->> 'attachment_id') = a.id::text
+  )
 """
 # Retired tables (D-117): past the grace period, in the data schema, unused.
 _TABLE_UNUSED = """

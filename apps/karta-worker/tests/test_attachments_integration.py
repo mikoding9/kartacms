@@ -158,15 +158,15 @@ class Env:
         return task.run(payload, db=self.db, storage=self.storage, **kw)
 
     def before_first_put(self, monkeypatch: pytest.MonkeyPatch, do: Callable[[], None]) -> None:
-        """Something that happens after the picture was made, before its files are stored."""
-        put, waiting = self.storage.put, [do]
+        """Something that happens after the file was looked at, before anything is stored."""
+        put, waiting = self.storage.put_file, [do]
 
         def first(*args: Any) -> None:
             if waiting:
                 waiting.pop()()
             put(*args)
 
-        monkeypatch.setattr(self.storage, "put", first)
+        monkeypatch.setattr(self.storage, "put_file", first)
 
     def clean(self, grace: timedelta = timedelta(hours=1), ahead: bool = False) -> dict[str, Any]:
         """The cleanup of this layer. ``ahead``: files count as older than the grace period."""
@@ -221,9 +221,11 @@ def test_a_photo(env: Env, status: str) -> None:
     assert (row["status"], row["kind"], row["content_type"]) == ("ready", "image", "image/jpeg")
     assert (row["width"], row["height"], row["error"]) == (900, 600, None)
     names = {n: f"{n}-{env.jobs[-1]}-1.webp" for n in ("large", "small")}
+    names["original"] = f"original-{env.jobs[-1]}-1.jpg"
+    assert row["original_key"] == env.key(attachment_id, names["original"])
     assert row["large_key"] == env.key(attachment_id, names["large"])
     assert row["small_key"] == env.key(attachment_id, names["small"])
-    assert env.files(attachment_id) == {"original", *names.values()}
+    assert env.files(attachment_id) == set(names.values())
     sizes = [int(env.storage.head(row[k])["size"]) for k in ("large_key", "small_key")]
     assert row["versions_size"] == sum(sizes)
     assert env.storage.get(row["large_key"])[8:12] == b"WEBP"
@@ -243,7 +245,45 @@ def test_a_pdf(env: Env) -> None:
     assert row is not None
     assert (row["status"], row["kind"], row["content_type"]) == ("ready", "pdf", "application/pdf")
     assert (row["large_key"], row["width"], row["versions_size"]) == (None, None, 0)
-    assert env.files(attachment_id) == {"original"}
+    name = f"original-{env.jobs[-1]}-1.pdf"
+    assert row["original_key"] == env.key(attachment_id, name)
+    assert env.files(attachment_id) == {name}
+    assert env.storage.get(row["original_key"]) == PDF
+
+
+@pytest.mark.parametrize("when", ["before the commit", "after it"])
+@pytest.mark.parametrize("kind", ["image", "pdf"])
+def test_nothing_takes_the_place_of_what_was_checked(
+    env: Env, monkeypatch: pytest.MonkeyPatch, when: str, kind: str
+) -> None:
+    """The upload's address works for some minutes after the check (D-187)."""
+    data = photo() if kind == "image" else PDF
+    attachment_id = env.attachment(data)
+    address = env.key(attachment_id, "original")
+
+    def overwrite() -> None:
+        env.storage.put(address, b"<script>" + b"x" * 100, "text/html")
+
+    if when == "before the commit":
+        env.before_first_put(monkeypatch, overwrite)
+    env.process(attachment_id)
+    row = env.row(attachment_id)
+    assert row is not None and row["original_key"] != address
+    assert not env.storage.exists(address)
+    if when == "after it":
+        overwrite()
+        # In the folder of an attachment that is in use, and named by nobody.
+        assert env.clean()["deleted_attachment_files"] == 0
+        assert env.clean(ahead=True)["deleted_attachment_files"] == 1
+    assert not env.storage.exists(address)
+    assert env.storage.get(row["original_key"]) == data
+    assert len(env.files(attachment_id)) == (3 if kind == "image" else 1)
+
+
+def test_replaced_while_it_is_read(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    attachment_id = env.attachment(PDF)
+    monkeypatch.setattr(env.storage, "get_range", lambda *_: PDF[:-1])
+    assert "not the one" in refused(env, attachment_id)
 
 
 def refused(env: Env, attachment_id: str, **kw: Any) -> str:
@@ -319,7 +359,7 @@ def test_a_fault_of_ours_keeps_the_file(
 
 
 def test_storage_that_fails_leaves_no_versions(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    put, calls = env.storage.put, []
+    put, calls = env.storage.put_file, []
 
     def second_fails(*args: Any) -> None:
         calls.append(args)
@@ -328,7 +368,7 @@ def test_storage_that_fails_leaves_no_versions(env: Env, monkeypatch: pytest.Mon
             raise OSError("the answer got lost")
 
     attachment_id = env.attachment(photo())
-    monkeypatch.setattr(env.storage, "put", second_fails)
+    monkeypatch.setattr(env.storage, "put_file", second_fails)
     with pytest.raises(task.AttachmentError):
         env.process(attachment_id)
     assert env.files(attachment_id) == {"original"}
@@ -377,7 +417,7 @@ def test_a_job_started_twice(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     assert row is not None and row["status"] == "ready"
     assert row["large_key"].endswith(f"{job_id}-2.webp")
     assert env.files(attachment_id) == {
-        "original",
+        f"original-{job_id}-2.jpg",
         f"large-{job_id}-2.webp",
         f"small-{job_id}-2.webp",
     }
@@ -471,6 +511,17 @@ def test_files_no_row_points_at(env: Env) -> None:
     assert env.files(ready) == {"original", "large-x-1.webp", "small-x-1.webp"}
     assert env.files(pending) == {"original"}
     assert "readme.txt" in env.files()
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_files_a_job_is_about_to_name_are_kept(env: Env, status: str) -> None:
+    attachment_id = env.attachment(b"uploaded")
+    env.storage.put(env.key(attachment_id, "large-y-1.webp"), b"stored a moment ago")
+    job_id = env.job(attachment_id, status)
+    assert env.clean(ahead=True)["deleted_attachment_files"] == 0
+    env.q("UPDATE karta.jobs SET status = 'failed' WHERE id = %s", job_id)
+    assert env.clean(ahead=True)["deleted_attachment_files"] == 1
+    assert env.files(attachment_id) == {"original"}
 
 
 def test_storage_errors_are_counted_and_tried_again(

@@ -20,10 +20,12 @@ from PIL import Image, ImageCms
 
 LARGE, SMALL = 2000, 400
 MAX_PIXELS = 50_000_000
+# Its decoder holds the picture several times, so it takes twice the memory of a PNG.
+MAX_WEBP_PIXELS = 25_000_000
 QUALITY = 82
-# Of address space. 50 megapixels take 0.14 GB as JPEG, 0.5 GB as PNG and, because its
-# decoder holds the picture several times, almost 1 GB as WebP.
-MEMORY_LIMIT = 1280 * 1024**2
+# Of address space. The largest pictures allowed take up to 0.5 GB as JPEG, 0.7 GB as PNG
+# (with one colour that means transparent) and 0.55 GB as WebP.
+MEMORY_LIMIT = 896 * 1024**2
 
 UNREADABLE = "The picture can't be read. It may be damaged or incomplete."
 TOO_MUCH_MEMORY = "The picture takes too much memory to open. Save it again as JPEG, or smaller."
@@ -68,13 +70,15 @@ def webp_size(head: bytes) -> tuple[int, int] | None:
     return None
 
 
-def check_size(size: tuple[int, int]) -> None:
+def check_size(size: tuple[int, int], form: str) -> None:
     pixels = size[0] * size[1]
-    if pixels > MAX_PIXELS:
-        # Rounded up, so that one just above the limit doesn't read as 50.
+    limit = MAX_WEBP_PIXELS if form == "WEBP" else MAX_PIXELS
+    if pixels > limit:
+        advice = "Save it as JPEG" if limit < pixels <= MAX_PIXELS else "Make it smaller"
+        # Rounded up, so that one just above the limit doesn't read as the limit.
         raise Refused(
             f"The picture has {-(-pixels // 1_000_000)} megapixels, "
-            f"and at most {MAX_PIXELS // 1_000_000} can be used. Make it smaller and add it again."
+            f"and a {form} file can have at most {limit // 1_000_000}. {advice} and add it again."
         )
 
 
@@ -146,11 +150,11 @@ def read(form: str, original: str) -> tuple[Image.Image, tuple[int, int]]:
             size = webp_size(f.read(30))
         if size is None:
             raise Refused(UNREADABLE)
-        check_size(size)
+        check_size(size, form)
     # Only the format the caller found; no other decoder ever sees the file.
     with Image.open(original, formats=[form]) as im:
         width, height = im.size
-        check_size((width, height))
+        check_size((width, height), form)
         profile = im.info.get("icc_profile")
         if form == "JPEG":
             # The decoder itself leaves out detail that would be thrown away: less memory
