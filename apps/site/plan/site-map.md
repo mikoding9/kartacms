@@ -83,7 +83,7 @@ One task per page, in five groups in the sidebar: Add data, Edit data, Make and 
 | Contributing | Short page linking to `CONTRIBUTING.md` and `CLA.md` in the product repository |
 | Security | Short page linking to `SECURITY.md` |
 | Architecture | Short overview, linking to `docs/architecture/` and the decision log in the product repository. Do not reproduce them |
-| Licence and brand | AGPL-3.0 for the server, MIT for SDKs and schemas, the logo and names are not under either (`docs/brand/README.md`) |
+| Licence and brand | AGPL-3.0 for the server, MIT for SDKs and schemas, CC BY 4.0 for this site's text and MIT for its code examples, the logo and names are not under any of them (`docs/brand/README.md`) |
 
 ## Open points for the owner
 

@@ -1,9 +1,9 @@
 ---
 title: Licence and brand
-description: The licences of Karta's code, and how you may use its name and logo.
+description: The licences of Karta's code and of this website, and how you may use the name and logo.
 ---
 
-The licences of Karta's code, and how you may use its name and logo.
+The licences of Karta's code and of this website, and how you may use the name and logo.
 
 ## Code
 
@@ -12,9 +12,16 @@ The licences of Karta's code, and how you may use its name and logo.
 
 Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors.
 
+## This website
+
+- The text is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). You may copy, translate and change it, also for commercial use, if you give credit.
+- The code examples in the text, such as commands and scripts, are licensed under [MIT](https://github.com/mikoding9/kartacms/blob/main/apps/site/LICENSE-MIT.txt).
+
+To give credit, name "kartaCMS contributors", link to the page you used and to the licence, and say if you changed something.
+
 ## Name and logo
 
-The Karta logo and the names Karta and kartaCMS are not covered by either licence.
+The Karta logo and the names Karta and kartaCMS are not covered by any of these licences.
 
 You may use the names and the unchanged logo to refer to the project, for example in an article, in a talk or in a link.
 

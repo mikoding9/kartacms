@@ -37,6 +37,7 @@ export default defineConfig({
           href: "https://github.com/mikoding9/kartacms",
         },
       ],
+      components: { Footer: "./src/components/DocsFooter.astro" },
       expressiveCode: {
         styleOverrides: { borderRadius: "var(--karta-radius-inner)" },
       },

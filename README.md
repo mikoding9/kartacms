@@ -96,4 +96,4 @@ The Compose presets in `deploy/` cover the common shapes: `deploy/compose.yaml` 
 
 Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors.
 
-The server is licensed under AGPL-3.0 (see `LICENSE`). Client SDKs, the JSON Schemas and the types generated from them are MIT (see `packages/schemas/LICENSE`). The core will stay under an OSI-approved licence.
+The server is licensed under AGPL-3.0 (see `LICENSE`). Client SDKs, the JSON Schemas and the types generated from them are MIT (see `packages/schemas/LICENSE`). The text of the website in `apps/site` is CC BY 4.0, and the code examples in it are MIT (see `apps/site/LICENSE.md`). The core will stay under an OSI-approved licence.

@@ -23,5 +23,6 @@ export const links = {
   requirements: "/docs/operate/requirements/",
   modes: "/docs/concepts/#three-ways-to-serve-a-layer",
   licence: "/docs/project/licence-and-brand/",
+  textLicence: "/docs/project/licence-and-brand/#this-website",
   security: "/docs/project/security/",
 };

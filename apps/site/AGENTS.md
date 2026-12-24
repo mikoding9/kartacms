@@ -24,11 +24,12 @@ The site has two readers:
 - **Language:** English only for now. Keep the structure ready for Indonesian later (Starlight's i18n), but do not add it yet.
 - **Domain:** `kartacms.com`, registered at Cloudflare. Set it as Astro's `site`. The landing page is `https://kartacms.com/` and the documentation is under `https://kartacms.com/docs/`.
 - **Host:** a Cloudflare Worker with static assets, not Cloudflare Pages: Cloudflare advises Workers for new projects. The site is not deployed yet. Do not deploy, connect the domain or change DNS without the owner's go-ahead.
+- **Licence:** the site's text is under CC BY 4.0 and the code examples in it under MIT; the code that builds the site is AGPL-3.0 like the rest of the repository (`LICENSE.md`). Do not copy text or examples from elsewhere into a page unless their licence allows it.
 - **Demo:** planned at `demo.kartacms.com` after 0.5.0. Do not link to it until the owner says it is ready.
 
 ## Not decided (ask the owner; do not choose)
 
-- The licence of the documentation text. The product's code is AGPL-3.0 and its SDKs and schemas are MIT; the text of this site has no licence yet.
+Nothing at the moment.
 
 ## Rules
 

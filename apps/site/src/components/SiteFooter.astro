@@ -10,7 +10,10 @@ import { links } from "../links";
     <div class="copyright">
       <img class="light-only" src={markLight} alt="" width="24" height="24" />
       <img class="dark-only" src={markDark} alt="" width="24" height="24" />
-      <span>Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors</span>
+      <p>
+        Copyright (c) 2026 Jatmiko Herjati and kartaCMS contributors.<br />
+        Text under <a href={links.textLicence}>CC BY 4.0</a>, code examples under MIT.
+      </p>
     </div>
     <nav aria-label="Footer">
       <a href={links.docs}>Documentation</a>
@@ -44,6 +47,13 @@ import { links } from "../links";
   }
   .copyright img {
     flex-shrink: 0;
+  }
+  .copyright a {
+    color: inherit;
+    text-underline-offset: 3px;
+  }
+  .copyright a:hover {
+    color: var(--karta-color-text);
   }
   nav {
     display: flex;
