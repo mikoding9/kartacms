@@ -420,7 +420,7 @@ def test_geopackage_with_two_layers(env: Env) -> None:
     assert set(result) == {"layer_ids", "tables"}
     assert len(result["tables"]) == 2  # the attribute table "notes" is skipped
     rivers, parks = sorted(result["tables"], key=lambda t: not t.startswith("rivers_"))
-    assert rivers.startswith("rivers_") and len(rivers) == len("rivers_") + 4
+    assert rivers.startswith("rivers_") and len(rivers) == len("rivers_") + 12
     assert parks.startswith("parks_area_")
     assert_table_shape(env, rivers, "MultiLineString", 32748)  # source SRID kept
     assert_table_shape(env, parks, "MultiPolygon", 4326)
