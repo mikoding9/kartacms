@@ -99,6 +99,17 @@ describe("GET /api/events (D-145)", () => {
     expect(text).toContain(`"status":"succeeded"`);
   });
 
+  it("ends when the server stops, also one opened after that", async () => {
+    const hub = new JobEventHub();
+    const app = make(ADMIN, hub);
+    const stream = await open(app);
+    await stream.until("retry: 5000");
+    await hub.stop();
+    // Resolves at the end of the stream, and would time out before it.
+    await stream.until("the end");
+    await (await open(app)).until("the end");
+  });
+
   it("sends a non-admin only the jobs they started", async () => {
     const hub = new JobEventHub();
     const stream = await open(make(EDITOR, hub));

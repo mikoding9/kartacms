@@ -41,6 +41,8 @@ export function parseJobEvent(payload: string | undefined): JobEvent | undefined
 export interface JobEventSource {
   /** Calls `listener` for each change until the returned function is called. */
   subscribe(listener: (event: JobEvent) => void): () => void;
+  /** Aborted when this process stops: an open stream would hold it up. */
+  readonly stopping?: AbortSignal | undefined;
 }
 
 export interface JobEventHubOptions {
@@ -60,7 +62,7 @@ export class JobEventHub implements JobEventSource {
   private listener: pg.Client | undefined;
   private reconnectTimer: NodeJS.Timeout | undefined;
   private reconnectDelayMs = 500;
-  private stopped = false;
+  private readonly stopController = new AbortController();
   private readonly log: (message: string) => void;
 
   constructor(private readonly options: JobEventHubOptions = {}) {
@@ -79,11 +81,15 @@ export class JobEventHub implements JobEventSource {
   }
 
   async stop(): Promise<void> {
-    this.stopped = true;
+    this.stopController.abort();
     clearTimeout(this.reconnectTimer);
     const listener = this.listener;
     this.listener = undefined;
     await listener?.end().catch(() => {});
+  }
+
+  get stopping(): AbortSignal {
+    return this.stopController.signal;
   }
 
   /** True while the LISTEN connection is up. */
@@ -141,7 +147,7 @@ export class JobEventHub implements JobEventSource {
   }
 
   private scheduleReconnect(): void {
-    if (this.stopped) return;
+    if (this.stopping.aborted) return;
     this.reconnectTimer = setTimeout(async () => {
       try {
         await this.connect();

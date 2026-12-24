@@ -51,6 +51,8 @@ const POLL_MS = 3 * SECOND;
 const PAUSE_MS = 30 * SECOND;
 /** How long `stop` waits for the requests under way. */
 const STOP_GRACE_MS = 3 * SECOND;
+/** And how long the outcomes then have to be recorded. */
+const RECORD_GRACE_MS = 1 * SECOND;
 
 /** The actor of what the sender does to a webhook, in the audit log. */
 const ACTOR = "Webhooks";
@@ -68,7 +70,7 @@ interface Claimed extends Record<string, unknown> {
 
 export interface WebhookSender {
   start(): void;
-  /** Starts no more, and gives what is under way a moment to finish. */
+  /** Starts no more, and gives what is under way a moment to finish: a few seconds, whatever happens. */
   stop(): Promise<void>;
   /** Looks for due messages now; on a replica that doesn't send, does nothing: one that does looks every few seconds. */
   poke(): void;
@@ -319,11 +321,21 @@ export function createWebhookSender(db: Db, options: WebhookSenderOptions): Webh
       stopped = true;
       running = false;
       clearTimeout(timer);
-      await round;
-      const all = Promise.all([...inFlight.values()].map((f) => f.done));
-      const grace = setTimeout(() => abort.abort(), options.stopGraceMs ?? STOP_GRACE_MS);
-      await all;
+      const all = (async () => {
+        await round;
+        await Promise.all([...inFlight.values()].map((f) => f.done));
+      })();
+      const graceMs = options.stopGraceMs ?? STOP_GRACE_MS;
+      const grace = setTimeout(() => abort.abort(), graceMs);
+      // With a database that doesn't answer, an outcome is not recorded: the
+      // lease runs out and the message is sent again.
+      let last: NodeJS.Timeout | undefined;
+      const limit = new Promise<void>((resolve) => {
+        last = setTimeout(resolve, graceMs + RECORD_GRACE_MS);
+      });
+      await Promise.race([all, limit]);
       clearTimeout(grace);
+      clearTimeout(last);
     },
 
     poke() {

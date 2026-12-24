@@ -1,6 +1,8 @@
 /** The background tasks, as Hatchet is told of them, and how a replica starts and stops (D-185). */
+import { HatchetClient } from "@hatchet-dev/typescript-sdk/v1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isAboutConnection, outageLog, shownError } from "./hatchet.js";
+import type { HatchetSettings } from "../config.js";
+import { isAboutConnection, outageLog, shownError, startHatchetWorker } from "./hatchet.js";
 import { type BackgroundOptions, backgroundTasks, roundWaker, startBackground } from "./service.js";
 import { type TaskContext, TaskFailed, TaskTryAgain } from "./tasks.js";
 
@@ -119,6 +121,18 @@ describe("a replica that stops", () => {
     expect(stopped).toHaveBeenCalled();
   });
 
+  it("asks for a round each time it is connected to Hatchet, and not before", () => {
+    const { options } = make();
+    let connected = () => {};
+    startBackground(options, (_, onConnected) => {
+      connected = onConnected;
+      return { stop: async () => {} };
+    });
+    expect(options.queue.enqueue).not.toHaveBeenCalled();
+    connected();
+    expect(options.queue.enqueue).toHaveBeenCalledExactlyOnceWith("app_schedule_round", {});
+  });
+
   it("ends a clean-up under way", async () => {
     let signal: AbortSignal | undefined;
     const { options } = make();
@@ -133,6 +147,35 @@ describe("a replica that stops", () => {
     expect(signal?.aborted).toBe(false);
     await background.stop();
     expect(signal?.aborted).toBe(true);
+  });
+});
+
+describe("the worker", () => {
+  it("says when it is ready to take runs", async () => {
+    let ready = () => {};
+    const worker = {
+      start: () => new Promise<void>(() => {}),
+      stop: async () => {},
+      waitUntilReady: () =>
+        new Promise<void>((resolve) => {
+          ready = resolve;
+        }),
+    };
+    const init = vi
+      .spyOn(HatchetClient, "init")
+      .mockReturnValue({ worker: async () => worker } as unknown as HatchetClient);
+    const onConnected = vi.fn();
+    const started = startHatchetWorker(
+      { token: "x".repeat(32), hostPort: "127.0.0.1:1", tlsStrategy: "none" } as HatchetSettings,
+      { tasks: [], slots: 1, onConnected, log: () => {} },
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(onConnected).not.toHaveBeenCalled();
+    ready();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(onConnected).toHaveBeenCalledOnce();
+    await started.stop();
+    init.mockRestore();
   });
 });
 

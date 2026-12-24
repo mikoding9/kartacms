@@ -1,5 +1,6 @@
 """The background check of CI (D-185): a schedule's download moves to another replica when
-its own is stopped, and requests are answered all along, also without any background replica.
+its own is stopped, and requests are answered all along, also without any background replica
+and while one of the replicas that answer them is stopped.
 
     python3 -I scripts/smoke/background-failover.py APP_URL FILE_HOST
 
@@ -10,15 +11,17 @@ KARTA_PROXY_ALLOW_PRIVATE: this script serves the schedule's file there. Signs i
 KARTA_ADMIN_EMAIL / KARTA_ADMIN_PASSWORD from the environment.
 
 Prints one `ok`/`FAIL` line per check and exits non-zero on any failure. It leaves the
-background replicas stopped.
+background replicas and one karta-app stopped.
 """
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -138,6 +141,16 @@ def docker(*args: str) -> str:
         timeout=60,
     )
     return done.stdout
+
+
+def stop_replica(container: str) -> None:
+    """Stops it as `docker compose up` would, and checks that it wasn't killed."""
+    begun = time.monotonic()
+    docker("stop", "-t", "10", container)
+    took = time.monotonic() - begun
+    code = docker("inspect", "--format", "{{.State.ExitCode}}", container).strip()
+    # 137: killed, because it didn't end in time.
+    check(code != "137", f"the replica stops by itself, in {took:.1f} s", f"exit code {code}")
 
 
 def running(service: str) -> list[str]:
@@ -261,11 +274,7 @@ def move_a_run(c, layer: str, files: FileServer, url: str) -> bool:
 
     files.slow = False
     stopped_at = time.monotonic()
-    docker("stop", "-t", "10", found[0])
-    took = time.monotonic() - stopped_at
-    code = docker("inspect", "--format", "{{.State.ExitCode}}", found[0]).strip()
-    # 137: killed, because it didn't end in time.
-    check(code != "137", f"the replica stops by itself, in {took:.1f} s", f"exit code {code}")
+    stop_replica(found[0])
 
     seen: set[str | None] = set()
 
@@ -338,6 +347,44 @@ def without_background(c, layer: str, visitor: Visitor) -> None:
     visitor.report("without any background replica")
 
 
+#: Run in a karta-app container, so that the stream is that replica's own.
+OPEN_EVENTS = """
+fetch(`http://127.0.0.1:${process.env.KARTA_PORT || 3000}/api/events`, {
+  headers: { cookie: process.env.CHECK_COOKIE },
+  signal: AbortSignal.timeout(60_000),
+}).then(async (r) => {
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  for await (const part of r.body) process.stdout.write(part);
+});
+"""
+
+
+def cookies_of(c) -> str:
+    jar = next(
+        h.cookiejar for h in c.opener.handlers if isinstance(h, urllib.request.HTTPCookieProcessor)
+    )
+    return "; ".join(f"{cookie.name}={cookie.value}" for cookie in jar)
+
+
+def without_one_web_replica(c, visitor: Visitor) -> None:
+    web = running("karta-app")
+    if not check(len(web) >= 2, "two replicas answer requests", str(len(web))):
+        return
+    with subprocess.Popen(  # noqa: S603
+        ["docker", "exec", "-e", "CHECK_COOKIE", web[0], "node", "-e", OPEN_EVENTS],  # noqa: S607
+        env={**os.environ, "CHECK_COOKIE": cookies_of(c)},
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as stream:
+        first = stream.stdout.readline().strip()
+        if not check(first == "event: ping", "an event stream is open", first):
+            return
+        stop_replica(web[0])
+    time.sleep(5)
+    check(running("karta-app") == web[1:], "the other replica still runs")
+    visitor.report("while a replica that answers them was stopped")
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
@@ -356,6 +403,7 @@ def main() -> int:
     info("the layer is there")
     if move_a_run(c, layer, files, f"http://{host}:{files.port}/points.geojson"):
         without_background(c, layer, visitor)
+        without_one_web_replica(c, visitor)
     visitor.done.set()
     info("done")
     return 1 if rt.failures else 0

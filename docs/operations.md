@@ -52,7 +52,7 @@ On a fresh machine, or to roll back on the same one:
 
 1. Get kartaCMS's files at the version the backup was made with (`git checkout vX.Y.Z`, or that release's deploy bundle), and the same `KARTA_VERSION`.
 2. Put `.env` in place, or leave it out and let the restore take the one in the backup.
-3. Stop kartaCMS, if it runs: `docker compose stop karta-app karta-worker caddy`.
+3. Stop kartaCMS, if it runs: `docker compose stop karta-app karta-worker caddy`, and `karta-background` where you have one. Do it on every machine that runs one of them: the restore sees only those in its own Compose setup. One left running would send old webhook messages and start schedules before the files are back.
 4. Restore:
 
    ```sh
@@ -69,7 +69,7 @@ On a fresh machine, or to roll back on the same one:
 
 The restore refuses:
 
-- while `karta-app` or a worker runs;
+- while `karta-app`, `karta-background` or a worker runs here;
 - when the storage prefix already holds files (`--force` copies over them, adding what is missing);
 - when `.env`'s `KARTA_AUTH_SECRET` or `KARTA_SECRETS_KEY` differ from the backup's (`--force` goes on: everyone signs in again, and proxy secrets must be entered again).
 
@@ -180,14 +180,14 @@ groups:
 
 ### When background work stands still
 
-Schedules, webhook messages and clean-up run in the background, on the replicas of `karta-app` with the role `background` or `all` (D-185). When nothing has run for five minutes, admins see "Background work has stopped" in the panel, and the metric above grows old. Maps, layers and sign-in are not affected. Check, in this order:
+Schedules, webhook messages and clean-up run in the background, on the replicas of `karta-app` with the role `background` or `all` (D-185). When nothing has run for five minutes, admins see "Background work has stopped" in the panel, and the metric above grows old. After a pause, a replica that starts has two minutes before the panel says so again; one that starts over and over gets them only once. Maps, layers and sign-in are not affected. Check, in this order:
 
 1. **Does such a replica run?** `docker compose ps`. With `KARTA_SERVER_ROLE=api,tiles` in `.env`, there must be a `karta-background` (`deploy/compose.background.yaml` in `COMPOSE_FILE`).
 2. **What does it say?** `docker compose logs karta-app`, or `karta-background` where there is one. It logs once when it loses Hatchet, and connects again by itself.
 3. **Does Hatchet run?** `docker compose ps hatchet-lite` and its log. If uploads stay queued too, it is Hatchet.
 4. **Is the token right?** After Hatchet's database was made anew, run `deploy/hatchet/create-token.sh --force`, then `docker compose up -d`.
 
-Nothing is lost meanwhile: what is due runs once when the work goes on.
+Nothing is lost meanwhile: what is due runs once when the work goes on. A schedule whose run still waits can be changed, turned off or removed, which drops that run.
 
 ### Hatchet's dashboard
 

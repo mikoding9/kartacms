@@ -936,7 +936,7 @@
                     },
                     "stalled": {
                       "type": "boolean",
-                      "description": "No round for more than 5 minutes."
+                      "description": "No round for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again."
                     }
                   },
                   "required": [
@@ -9476,7 +9476,7 @@
           "Layers"
         ],
         "summary": "Set a layer's schedule",
-        "description": "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again; a new address or header also clears the last failure. It doesn't run at once: ask for that with `POST …/schedule/run`.\n\nRow rules, permissions and settings are never changed by a run: a file that lacks a column they need fails it.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
+        "description": "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again; a new address or header also clears the last failure. It doesn't run at once: ask for that with `POST …/schedule/run`. A run that still waits to begin is dropped.\n\nRow rules, permissions and settings are never changed by a run: a file that lacks a column they need fails it.\n\nFor admins, and publishers in a team that manages the layer (D-169).\n\n**API key:** none; sign in.",
         "parameters": [
           {
             "name": "id",
@@ -9657,7 +9657,7 @@
             }
           },
           "409": {
-            "description": "`schedule_running`: A run is wanted or under way.\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
+            "description": "`schedule_running`: A run has begun and not ended.\n\n`secrets_key_missing`: A header's value is given, and the server has no `KARTA_SECRETS_KEY`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -9832,7 +9832,7 @@
             }
           },
           "409": {
-            "description": "`schedule_running`: A run is wanted or under way.\n\n`replace_active`: A replace or build of the layer is queued or running.",
+            "description": "`schedule_running`: A run waits or is under way.\n\n`replace_active`: A replace or build of the layer is queued or running.",
             "content": {
               "application/json": {
                 "schema": {

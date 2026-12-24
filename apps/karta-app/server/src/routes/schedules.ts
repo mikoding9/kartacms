@@ -145,7 +145,7 @@ const unavailable = {
 const running = {
   status: 409,
   code: "schedule_running",
-  when: "A run is wanted or under way.",
+  when: "A run waits or is under way.",
 } as const;
 
 export const scheduleDocs: RouteDoc[] = [
@@ -172,7 +172,7 @@ export const scheduleDocs: RouteDoc[] = [
     tag: "Layers",
     summary: "Set a layer's schedule",
     description: [
-      "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again; a new address or header also clears the last failure. It doesn't run at once: ask for that with `POST …/schedule/run`.",
+      "Makes or changes the schedule (D-176). An uploaded layer reloads its file from `url`, as when a person replaces its data; a registered table is refreshed, and built again when it is published. Saving clears the failures and turns a stopped schedule on again; a new address or header also clears the last failure. It doesn't run at once: ask for that with `POST …/schedule/run`. A run that still waits to begin is dropped.",
       "",
       "Row rules, permissions and settings are never changed by a run: a file that lacks a column they need fails it.",
     ].join("\n"),
@@ -207,7 +207,7 @@ export const scheduleDocs: RouteDoc[] = [
         when: "An admin set the address on a private host, and someone else changes its header. They may still change the times, turn it off, or set another address.",
       },
       layerNotFound,
-      running,
+      { ...running, when: "A run has begun and not ended." },
       {
         status: 409,
         code: "secrets_key_missing",

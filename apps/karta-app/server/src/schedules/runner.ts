@@ -7,7 +7,8 @@
  * goes silent, and one that was only frozen carries on when it wakes. So each
  * execution first writes a `run_token` of its own, and everything it writes
  * holds only while the row still has that token: the last to claim a run has it,
- * and the others find it gone, change nothing and give up their file.
+ * and the others find it gone, change nothing and give up their file. An earlier
+ * attempt of Hatchet's can't claim what a later one has claimed.
  *
  * A schedule belongs to its layer, not to who set it. It goes on when that
  * person leaves or loses the layer, because it can do nothing they could not
@@ -18,7 +19,20 @@
  * and to the operator's list as it is at each run.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import type { AuditService } from "../audit/service.js";
 import { recordRound } from "../background/status.js";
 import {
@@ -62,7 +76,7 @@ const SLOWEST = { bytesPerSecond: 10_000, afterMs: 60_000 };
 const LOST_AFTER_SECONDS = 15 * 60;
 /** A claimed run that Hatchet was never told of: the round died in between. */
 const NEVER_SENT_AFTER_SECONDS = 2 * 60;
-/** How long `stop` waits for the downloads to let go. */
+/** How long `stop` waits for the downloads to let go, and for a database that may not answer. */
 const STOP_GRACE_MS = 4_000;
 /** Longer validators are not kept: the hash still tells. */
 const MAX_VALIDATOR = 1000;
@@ -79,7 +93,10 @@ export interface ScheduleRunner {
    * failed, and anything else to be started again.
    */
   run(input: Record<string, unknown>, ctx: TaskContext): Promise<{ outcome: string }>;
-  /** Ends the runs that Hatchet no longer has, whose process died. Resolves to how many. */
+  /**
+   * Ends the runs that Hatchet no longer has, whose process died, and gives those
+   * back that never started. Resolves to how many have ended.
+   */
   failLost(options?: { signal?: AbortSignal | undefined }): Promise<number>;
   /**
    * Starts nothing more, gives the downloads under way back, to begin again on
@@ -237,6 +254,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       .set({
         runId: null,
         runToken: null,
+        runAttempt: null,
         hatchetRunId: null,
         runSeenAt: null,
         lastStatus: null,
@@ -311,6 +329,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       .set({
         runId: null,
         runToken: null,
+        runAttempt: null,
         hatchetRunId: null,
         runByHand: false,
         runSeenAt: null,
@@ -463,6 +482,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
         .set({
           runId: id,
           runToken: null,
+          runAttempt: null,
           hatchetRunId: null,
           runSeenAt: sql`now()`,
           runRequestedAt: null,
@@ -687,8 +707,21 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
   ): Promise<string> {
     const [schedule] = await db
       .update(s)
-      .set({ runToken: own.token, hatchetRunId: ctx.runId, runSeenAt: sql`now()` })
-      .where(and(mine({ layerId: own.layerId, id: own.id }), isNull(s.jobId)))
+      .set({
+        runToken: own.token,
+        runAttempt: ctx.retries,
+        hatchetRunId: ctx.runId,
+        runSeenAt: sql`now()`,
+      })
+      .where(
+        and(
+          mine({ layerId: own.layerId, id: own.id }),
+          isNull(s.jobId),
+          // Hatchet has given up an earlier attempt: if it took the run back and
+          // failed, nobody would try again.
+          or(isNull(s.runAttempt), lte(s.runAttempt, ctx.retries)),
+        ),
+      )
       .returning();
     if (!schedule) {
       await sendLeftJob(own);
@@ -811,7 +844,12 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
 
     async failLost({ signal } = {}) {
       const lost = await db
-        .select({ layerId: s.layerId, id: s.runId, hatchetRunId: s.hatchetRunId })
+        .select({
+          layerId: s.layerId,
+          id: s.runId,
+          token: s.runToken,
+          hatchetRunId: s.hatchetRunId,
+        })
         .from(s)
         .where(
           and(
@@ -823,7 +861,7 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
           ),
         );
       let count = 0;
-      for (const { layerId, id, hatchetRunId } of lost) {
+      for (const { layerId, id, token, hatchetRunId } of lost) {
         if (signal?.aborted) break;
         if (id === null || hatchetRunId === null) continue;
         let state: RunState;
@@ -834,16 +872,21 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
           break;
         }
         if (state === "active") continue;
-        const outcome: Outcome =
-          state === "cancelled"
-            ? { status: "cancelled" }
-            : { status: "failed", error: `${APP_NAME} stopped in the middle of the run.` };
         // Unless it has got a job or been heard of since.
         const still = and(
           isNull(s.jobId),
           eq(s.hatchetRunId, hatchetRunId),
           quietFor(LOST_AFTER_SECONDS),
         );
+        if (state === "unknown" && token === null) {
+          // It never started, and Hatchet has lost it, with its database perhaps.
+          await giveBack(and(mine({ layerId, id }), isNull(s.runToken), still));
+          continue;
+        }
+        const outcome: Outcome =
+          state === "cancelled"
+            ? { status: "cancelled" }
+            : { status: "failed", error: `${APP_NAME} stopped in the middle of the run.` };
         if (await finish({ layerId, id }, outcome, still)) count++;
       }
       return count;
@@ -853,13 +896,15 @@ export function createScheduleRunner(options: ScheduleRunnerOptions): ScheduleRu
       stopping = true;
       stopTidying.abort();
       const tokens = [...active.keys()];
-      const letGo = [...[...active.values()].map((a) => a.done), ...tidying];
+      const letGo: Promise<unknown>[] = [...[...active.values()].map((a) => a.done), ...tidying];
       for (const { halt } of active.values()) halt("stopping");
       // At once, not when each download has let go: storage may take its time.
       // What an execution still writes finds its token gone.
       if (tokens.length > 0) {
-        await giveBack(inArray(s.runToken, tokens)).catch((e: unknown) =>
-          log(`Schedules: could not give back what was under way: ${reason(e)}`),
+        letGo.push(
+          giveBack(inArray(s.runToken, tokens)).catch((e: unknown) =>
+            log(`Schedules: could not give back what was under way: ${reason(e)}`),
+          ),
         );
       }
       let timer: NodeJS.Timeout | undefined;

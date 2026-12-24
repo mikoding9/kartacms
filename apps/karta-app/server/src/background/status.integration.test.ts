@@ -8,7 +8,7 @@ import { testApi } from "../testing/api.js";
 import { expectDocumented } from "../testing/openapi.js";
 import { addPerson } from "../testing/people.js";
 import { adminUrl, createTestDatabase, type TestDatabase } from "../testing/pg.js";
-import { recordRound } from "./status.js";
+import { recordRound, recordStart } from "./status.js";
 
 describe.skipIf(!adminUrl)("background status (integration)", () => {
   let testDb: TestDatabase;
@@ -91,5 +91,40 @@ describe.skipIf(!adminUrl)("background status (integration)", () => {
     expect((await status()).stalled).toBe(false);
     await sql("update karta.background_status set last_round_at = now() - interval '6 min'");
     expect((await status()).stalled).toBe(true);
+  });
+
+  it("gives a replica that starts after a pause two minutes, once until a round has run", async () => {
+    const admin = await addPerson(testDb, "Eve", "admin");
+    const { app } = testApi(db);
+    const stalled = async () => {
+      const res = await app.request("/api/background", { headers: { "x-test-user": admin.id } });
+      return ((await res.json()) as { stalled: boolean }).stalled;
+    };
+    /** All that is stored was so many minutes earlier. */
+    const pass = (minutes: number) =>
+      sql(`update karta.background_status set created_at = created_at - interval '${minutes} min',
+        last_round_at = last_round_at - interval '${minutes} min',
+        started_at = started_at - interval '${minutes} min'`);
+
+    // Installed without a replica for it, which comes later.
+    await sql(`update karta.background_status set created_at = now() - interval '1 h',
+      last_round_at = null, started_at = null`);
+    expect(await stalled()).toBe(true);
+    await recordStart(db);
+    expect(await stalled()).toBe(false);
+    await recordRound(db);
+
+    await pass(60);
+    expect(await stalled()).toBe(true);
+    await recordStart(db);
+    expect(await stalled()).toBe(false);
+    // It never gets to a round, and starts over and over.
+    for (let i = 0; i < 3; i++) {
+      await pass(1);
+      await recordStart(db);
+    }
+    expect(await stalled()).toBe(true);
+    await recordRound(db);
+    expect(await stalled()).toBe(false);
   });
 });

@@ -1025,6 +1025,9 @@ export const layerSchedules = karta.table(
     // The execution that has the run: the last one that claimed it (D-185). Null
     // until one has.
     runToken: uuid("run_token"),
+    // Which attempt of Hatchet's that is, from 0: an earlier one that wakes late
+    // doesn't take the run back.
+    runAttempt: integer("run_attempt"),
     // The run in Hatchet; null until it is stored, or when a crash came between.
     hatchetRunId: text("hatchet_run_id"),
     // The run under way, or the one wanted, was asked for by a person.
@@ -1068,6 +1071,9 @@ export const backgroundStatus = karta.table(
   {
     id: smallint("id").primaryKey().default(1),
     lastRoundAt: timestamp("last_round_at", { withTimezone: true }),
+    // When a replica began the work, for the first time since the last round:
+    // one that starts again and again doesn't move it.
+    startedAt: timestamp("started_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("background_status_one_row", sql`${t.id} = 1`)],

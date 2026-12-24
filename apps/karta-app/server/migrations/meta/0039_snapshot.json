@@ -1,5 +1,5 @@
 {
-  "id": "a620c8ea-f44f-4fd2-b8d0-b4af88499080",
+  "id": "2bff0cb1-8d85-46ef-a520-bd0d889832a4",
   "prevId": "fa8ee0ff-d9e0-4384-9064-d20e28e79196",
   "version": "7",
   "dialect": "postgresql",
@@ -488,6 +488,12 @@
         },
         "last_round_at": {
           "name": "last_round_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -1831,6 +1837,12 @@
         "run_token": {
           "name": "run_token",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_attempt": {
+          "name": "run_attempt",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },

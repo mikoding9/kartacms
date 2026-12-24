@@ -29,6 +29,8 @@ export interface HatchetWorkerOptions {
   tasks: BackgroundTask[];
   /** Tasks at once in this process. */
   slots: number;
+  /** Called each time this worker is ready to take runs. */
+  onConnected: () => void;
   log: (message: string) => void;
 }
 
@@ -168,7 +170,10 @@ export function startHatchetWorker(
     if (stopping.signal.aborted) return;
     const ended = made.start();
     made.waitUntilReady(60_000).then(
-      () => outage.up(),
+      () => {
+        outage.up();
+        if (!stopping.signal.aborted) options.onConnected();
+      },
       () => {},
     );
     await ended;

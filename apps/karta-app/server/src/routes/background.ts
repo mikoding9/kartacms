@@ -37,7 +37,8 @@ export const backgroundDocs: RouteDoc[] = [
             description: "When the last round ran; null before the first.",
           }),
           stalled: z.boolean().meta({
-            description: "No round for more than 5 minutes.",
+            description:
+              "No round for more than 5 minutes. Not in the first 2 minutes after a replica has started the work again.",
           }),
         }),
       },

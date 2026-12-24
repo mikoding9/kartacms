@@ -20,6 +20,11 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 - **Scheduled reloads run in Hatchet** (D-185), one task for each file, and show in its dashboard. When a replica is stopped in the middle of a download, another one starts it again. A download that broke, or whose connection failed, is tried again up to 3 times before the schedule counts a failure.
 - A schedule that is due starts within a minute; before, it was half a minute. Reload now still starts at once.
+- A schedule can be changed or turned off while its run still waits to begin; that drops the run.
+
+### Fixed
+
+- **`karta-app` stops within 9 seconds.** Before, a panel left open kept it running until Compose killed it, which cut the requests under way.
 
 ## [0.5.0] - 2026-12-24
 

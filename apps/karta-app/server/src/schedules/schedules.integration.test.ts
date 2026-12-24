@@ -974,6 +974,32 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect((await row(asked)).last_status).toBe("running");
     });
 
+    it("gives back a run that never started and that Hatchet has lost", async () => {
+      const waiting = await quiet(16, { run_token: null });
+      const claimed = await quiet(16, { run_token: null });
+      const busy = await quiet(60, { run_token: null });
+      api.queue.states.set(`lost-${waiting}`, "unknown");
+      api.queue.states.set(`lost-${claimed}`, "unknown");
+      // It starts after all while Hatchet is asked about it.
+      api.queue.whileAsked = async (runId) => {
+        if (runId !== `lost-${claimed}`) return;
+        await sql(
+          `update karta.layer_schedules set run_token = gen_random_uuid(), run_seen_at = now()
+           where layer_id = $1`,
+          [claimed],
+        );
+      };
+      const made = runner();
+      expect(await made.failLost()).toBe(0);
+      expect(await row(waiting)).toMatchObject({ run_id: null, last_status: null, failures: 0 });
+      expect((await row(waiting)).run_requested_at).not.toBeNull();
+      for (const id of [claimed, busy]) {
+        expect(await row(id)).toMatchObject({ hatchet_run_id: `lost-${id}`, failures: 0 });
+      }
+      // And runs.
+      expect((await sent(waiting, made)).input.layer_id).toBe(waiting);
+    });
+
     it("follows a job after everything has stopped", async () => {
       const id = await newLayer();
       await newSchedule(id);
@@ -1075,6 +1101,33 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(done).toMatchObject({ last_status: "ok", run_id: null });
       expect(await frozen.run(input, context({ runId, retries: 2 }))).toEqual({ outcome: "gone" });
       expect(await row(id)).toEqual(done);
+    });
+
+    it("doesn't let an earlier attempt take the run from a later one", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      handler = (_, res) => res.destroy();
+      const [frozen, other] = [runner(), runner()];
+      const { input, runId } = await sent(id, frozen);
+      await expect(other.run(input, context({ runId, retries: 1 }))).rejects.toBeInstanceOf(
+        TaskTryAgain,
+      );
+      const before = await row(id);
+      expect(before).toMatchObject({ run_attempt: 1, last_status: "running" });
+      // The first, given up by Hatchet, wakes only now: its failure would be the end.
+      expect(await frozen.run(input, context({ runId }))).toEqual({ outcome: "gone" });
+      expect(await row(id)).toEqual(before);
+      expect(requests).toHaveLength(1);
+
+      handler = (_, res) => res.writeHead(200, { "content-length": 7 }).end("content");
+      expect(await other.run(input, context({ runId, retries: 2 }))).toEqual({
+        outcome: "loading",
+      });
+      const { job_id } = await row(id);
+      await work(job_id);
+      await other.round();
+      // The next run counts from the start again.
+      expect(await row(id)).toMatchObject({ run_attempt: null, run_token: null });
     });
 
     it("neither fails, nor ends, nor refreshes a run that another has claimed", async () => {
@@ -1334,6 +1387,31 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect(finish).toHaveLength(1);
     });
 
+    it("stops in time with a database that doesn't answer", async () => {
+      const id = await newLayer();
+      await newSchedule(id);
+      const finish = holdAnswers();
+      let silent = false;
+      const update: Db["update"] = (table) => {
+        if (!silent) return db.update(table);
+        const never = new Promise(() => {});
+        const query = { set: () => query, where: () => query, returning: () => never };
+        return query as never;
+      };
+      const made = runner({
+        db: new Proxy(db, { get: (d, key) => (key === "update" ? update : Reflect.get(d, key)) }),
+        stopGraceMs: 50,
+      });
+      const { input, runId } = await sent(id, made);
+      void made.run(input, context({ runId }));
+      await until("it downloads", async () => finish.length === 1);
+      silent = true;
+      const late = new Promise((resolve) => setTimeout(resolve, 2_000, "late"));
+      const stopped = await Promise.race([made.stop(), late]);
+      silent = false;
+      expect(stopped).toBe(false);
+    });
+
     it("begins again after a restart in the middle of a download", async () => {
       const id = await newLayer();
       handler = (_, res) => void res.writeHead(200, { "content-length": 7 }).write("con");
@@ -1553,6 +1631,59 @@ describe.skipIf(!adminUrl)("schedules (integration, D-176)", () => {
       expect((await ask(manager, "POST", `/layers/${busy}/schedule/run`)).json.error).toBe(
         "replace_active",
       );
+    });
+
+    it("lets a schedule be changed or removed while its run only waits", async () => {
+      const dropped = {
+        run_id: null,
+        run_token: null,
+        run_attempt: null,
+        hatchet_run_id: null,
+        run_seen_at: null,
+        run_requested_at: null,
+        run_by_hand: false,
+      };
+      const status = async (id: string) =>
+        (await ask(manager, "GET", `/layers/${id}/schedule`)).json.schedule?.lastStatus;
+      const reloadNow = async () => {
+        const id = await newLayer();
+        await put(manager, id, { url });
+        expect((await ask(manager, "POST", `/layers/${id}/schedule/run`)).status).toBe(202);
+        expect(await status(id)).toBe("running");
+        return id;
+      };
+
+      // Nothing runs in the background, so no round comes.
+      const waiting = await reloadNow();
+      const off = await put(manager, waiting, { enabled: false });
+      expect([off.status, off.json.schedule.lastStatus]).toEqual([200, null]);
+      expect(await row(waiting)).toMatchObject(dropped);
+
+      // In Hatchet, behind others.
+      const queued = await reloadNow();
+      const made = runner();
+      await made.round();
+      const { input } = sentRuns().find((e) => e.input.layer_id === queued) ?? { input: {} };
+      expect((await row(queued)).run_id).not.toBeNull();
+      expect((await put(manager, queued, { every: "week" })).status).toBe(200);
+      expect(await row(queued)).toMatchObject({ ...dropped, last_status: null, enabled: true });
+      expect(await status(queued)).toBeNull();
+      expect(await made.run(input, context())).toEqual({ outcome: "gone" });
+      expect(requests).toHaveLength(0);
+
+      const removed = await reloadNow();
+      expect((await ask(manager, "DELETE", `/layers/${removed}/schedule`)).status).toBe(204);
+
+      // One whose job is under way has begun.
+      const loading = await reloadNow();
+      await sql(
+        `with j as (insert into karta.jobs (type, status, layer_id, payload)
+           values ('vector_ingest', 'running', $1, '{}') returning id)
+         update karta.layer_schedules set run_id = gen_random_uuid(), run_requested_at = null,
+           job_id = (select id from j) where layer_id = $1`,
+        [loading],
+      );
+      expect((await put(manager, loading, {})).json.error).toBe("schedule_running");
     });
 
     it("lists what fails to those who manage it, until it is turned off", async () => {

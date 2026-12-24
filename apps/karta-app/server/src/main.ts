@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { createFontService } from "./assets/fonts.js";
@@ -10,7 +11,7 @@ import { ensureFirstAdmin } from "./auth/bootstrap.js";
 import { sessionResolver } from "./auth/guard.js";
 import { startHatchetWorker } from "./background/hatchet.js";
 import { roundWaker, startBackground, WORKER_SLOTS } from "./background/service.js";
-import { createBackgroundStatusService } from "./background/status.js";
+import { createBackgroundStatusService, recordStart } from "./background/status.js";
 import { createBasemapService } from "./basemaps/service.js";
 import { CatalogCache, loadCatalog } from "./catalog/cache.js";
 import { createCatalogueService } from "./catalogue/service.js";
@@ -46,6 +47,7 @@ import { createRemoteService } from "./remote/service.js";
 import { createScheduleRunner } from "./schedules/runner.js";
 import { createScheduleService } from "./schedules/service.js";
 import { createSecretBox } from "./secrets.js";
+import { shutDown } from "./shutdown.js";
 import { createStatsService } from "./stats/service.js";
 import { createStorage } from "./storage/storage.js";
 import { createBasemapStyleCache } from "./styles/basemap-cache.js";
@@ -362,6 +364,11 @@ async function main(): Promise<void> {
   // The background work (D-185). Its replicas share it: Hatchet deals out the
   // tasks, and the webhooks' messages are claimed one by one.
   const { hatchet } = config;
+  if (role.background) {
+    await recordStart(db).catch((e: unknown) =>
+      log(`Background: could not record the start: ${describe(e)}`),
+    );
+  }
   const background =
     role.background && hatchet
       ? startBackground(
@@ -372,7 +379,8 @@ async function main(): Promise<void> {
             downloadTimeoutMs: config.scheduleTimeoutMs,
             log,
           },
-          (tasks) => startHatchetWorker(hatchet, { tasks, slots: WORKER_SLOTS, log }),
+          (tasks, onConnected) =>
+            startHatchetWorker(hatchet, { tasks, slots: WORKER_SLOTS, onConnected, log }),
         )
       : undefined;
   if (role.background) {
@@ -388,22 +396,20 @@ async function main(): Promise<void> {
   const shutdown = () => {
     log("Shutting down.");
     proxyFetcher.close();
-    const maintenanceStopped = maintenance?.stop();
-    const backgroundStopped = background?.stop();
-    const webhooksStopped = webhookSender.stop();
-    server.close(
-      () =>
-        void Promise.all([
-          catalog.stop(),
-          jobEvents.stop(),
-          maintenanceStopped,
-          backgroundStopped,
-          webhooksStopped,
-        ])
-          // A pass under way still uses the pool.
-          .then(() => db.$client.end())
-          .then(() => process.exit(0)),
-    );
+    void shutDown({
+      server: server as Server,
+      stops: {
+        // Ends the event streams, which would keep the server open.
+        "job events": () => jobEvents.stop(),
+        catalog: () => catalog.stop(),
+        maintenance: () => maintenance?.stop(),
+        "background work": () => background?.stop(),
+        webhooks: () => webhookSender.stop(),
+      },
+      end: () => db.$client.end(),
+      exit: () => process.exit(0),
+      log,
+    });
   };
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);

@@ -104,10 +104,15 @@ export function backgroundTasks(options: Omit<BackgroundOptions, "queue">, stopp
 /** Starts the work on this replica. `stop` takes a few seconds at most. */
 export function startBackground(
   options: BackgroundOptions,
-  startWorker: (tasks: BackgroundTask[]) => BackgroundWorker,
+  startWorker: (tasks: BackgroundTask[], onConnected: () => void) => BackgroundWorker,
 ): BackgroundWorker {
   const stopping = new AbortController();
-  const worker = startWorker(backgroundTasks(options, stopping.signal));
+  // At once after a pause, and not at the next full minute: the panel says that
+  // the work has stopped until a round has run.
+  const worker = startWorker(
+    backgroundTasks(options, stopping.signal),
+    roundWaker(options.queue, options.log),
+  );
   return {
     async stop() {
       stopping.abort();

@@ -136,7 +136,7 @@ The same images, with some parts on other machines or from a provider (D-144). S
 
 **Hatchet elsewhere:** `HATCHET_CLIENT_TOKEN` from its dashboard, `HATCHET_CLIENT_HOST_PORT` and `HATCHET_CLIENT_SERVER_URL` as its token names them, and `HATCHET_CLIENT_TLS_STRATEGY=tls`. For Hatchet Lite on another machine, `create-token.sh` runs there, and the token goes into each `.env`.
 
-CI checks every preset and the combinations above with `docker compose config`, in the repository and in a deploy bundle (every mounted file present, nothing built in the bundle), and runs the smoke test against a split stack from the bundle: Hatchet Lite and RustFS in one Compose project, a plain PostgreSQL set up by `scripts/db-setup.sh`, and `deploy/compose.full.yaml` in another project, joined only by addresses in the environment. Before that, it runs two replicas for requests and two for background work (`scripts/smoke/background-failover.py`): it stops the one that downloads a schedule's file in the middle, and checks that the run ends once, that the data is loaded once, and that requests are answered all along, also without any background replica.
+CI checks every preset and the combinations above with `docker compose config`, in the repository and in a deploy bundle (every mounted file present, nothing built in the bundle), and runs the smoke test against a split stack from the bundle: Hatchet Lite and RustFS in one Compose project, a plain PostgreSQL set up by `scripts/db-setup.sh`, and `deploy/compose.full.yaml` in another project, joined only by addresses in the environment. Before that, it runs two replicas for requests and two for background work (`scripts/smoke/background-failover.py`): it stops the one that downloads a schedule's file in the middle, and checks that the run ends once, that the data is loaded once, and that requests are answered all along, also without any background replica. It then stops one of those for requests, with an event stream open, and checks the same.
 
 ### Published images
 
@@ -194,7 +194,7 @@ kartaCMS never needs superuser at runtime (D-047).
 ## Option B: Kubernetes (a sketch, not shipped)
 
 - An ingress in front of a `karta-app` deployment with `KARTA_SERVER_ROLE=api,tiles`: two or more replicas without state, which can be scaled by load and moved at any time.
-- A second deployment of the same image with `KARTA_SERVER_ROLE=background`: two replicas, no service and no ingress. The default grace period of 30 seconds is plenty, because a replica that stops hands its downloads back within seconds.
+- A second deployment of the same image with `KARTA_SERVER_ROLE=background`: two replicas, no service and no ingress. The default grace period of 30 seconds is plenty: a replica stops within 9 seconds, and hands its downloads back first.
 - Probes on `/api/health` for both (`/pub/health` for replicas with `tiles` alone).
 - Migrations with one deployment only: `KARTA_MIGRATE_ON_START=false` on the background one.
 - `karta-worker` as a deployment scaled by queue length.
