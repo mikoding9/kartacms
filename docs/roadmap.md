@@ -401,12 +401,15 @@ People can sign in with an account they have already, also where the provider sp
 2. Verified addresses only, and people known by the provider's own id.
 3. A team of one's own with an account that sign-in makes (D-195).
 
-## Milestone 40: a storage limit
+## Milestone 40: a storage limit, and deleting a person with their data
 
-One person can't fill the disk for everyone (D-196).
+One person can't fill the disk for everyone (D-196), and someone who leaves can be deleted together with what is theirs alone (D-197).
 
 1. One limit for each person, over what they upload, attach and have fetched by schedules.
 2. What is used, shown where people add files and to admins in People.
+3. What would go with a person, worked out in one place for the dialog and the deletion.
+4. The deletion, which can stop at any point and go on.
+5. The dialog that shows what goes and what stays.
 
 ## Then
 

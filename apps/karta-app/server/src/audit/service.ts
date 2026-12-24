@@ -1,6 +1,7 @@
 import { and, count, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import type { DbOrTx } from "../jobs/service.js";
 import { containsPattern, DEFAULT_LIST_LIMIT, type Sort } from "../routes/list-query.js";
 
 /** One change, as the middleware or the sign-in hook records it (D-145). */
@@ -55,7 +56,8 @@ export interface AuditFilter {
 }
 
 export interface AuditService {
-  record(entry: AuditEntry): Promise<void>;
+  /** In the caller's transaction, when given. */
+  record(entry: AuditEntry, tx?: DbOrTx): Promise<void>;
   /** A sign-in through better-auth: password or single sign-on. */
   recordSignIn(userId: string, route: string): Promise<void>;
   /**
@@ -122,8 +124,8 @@ const toJson = (row: Row): AuditEventJson => ({
 /** The audit log (D-145): append-only for karta-app; the worker deletes old rows. */
 export function createAuditService(db: Db): AuditService {
   const service: AuditService = {
-    async record(entry) {
-      await db.insert(schema.auditEvents).values({
+    async record(entry, tx = db) {
+      await tx.insert(schema.auditEvents).values({
         actorId: entry.actorId,
         actorLabel: entry.actorLabel,
         action: entry.action,

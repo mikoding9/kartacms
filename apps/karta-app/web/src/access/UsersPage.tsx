@@ -16,6 +16,7 @@ import { formatDateTime } from "../activity/shared.tsx";
 import {
   accessMessage,
   MAX_TEAMS_PER_USER,
+  patchUser,
   TEAMS_KEY,
   USERS_KEY,
   useTeams,
@@ -54,6 +55,7 @@ import {
   useTableView,
 } from "../ui/index.tsx";
 import { toast } from "../ui/toast.tsx";
+import { DeleteUserDialog } from "./DeleteUserDialog.tsx";
 import { PeopleTabs } from "./PeopleTabs.tsx";
 import { lacksTeam, NO_TEAM_WARNING, ROLE_ORDER, ROLES, RoleBadge, RolePicker } from "./roles.tsx";
 
@@ -184,6 +186,7 @@ export function UsersPage() {
           ) : (
             <Badge tone="red">Disabled</Badge>
           )}
+          {user.deletionStarted && <Badge tone="amber">Deletion not finished</Badge>}
           {user.invitePending ? (
             <Badge tone="amber">Invite pending</Badge>
           ) : (
@@ -379,9 +382,10 @@ export function UsersPage() {
         />
       )}
       {action?.kind === "delete" && (
-        <DeleteDialog
+        <DeleteUserDialog
           user={action.user}
           onClose={close}
+          onChanged={reload}
           onDone={async (text) => {
             close();
             await reload();
@@ -456,17 +460,6 @@ function UsersBulkActions({
       />
     </>
   );
-}
-
-async function patchUser(
-  id: string,
-  body: { name?: string; role?: UserRole; teamIds?: string[]; status?: UserJson["status"] },
-): Promise<UserJson> {
-  const result = await api<{ user: UserJson }>(`/api/users/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    body,
-  });
-  return result.user;
 }
 
 const teamOptions = (teams: TeamJson[]) =>
@@ -694,83 +687,6 @@ function DisableDialog({
         </div>
       )}
     </ConfirmDialog>
-  );
-}
-
-function DeleteDialog({
-  user,
-  onClose,
-  onDone,
-}: {
-  user: UserJson;
-  onClose: () => void;
-  onDone: (notice: string) => Promise<void>;
-}) {
-  const [busy, setBusy] = useState<"delete" | "disable" | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function act(kind: "delete" | "disable") {
-    setBusy(kind);
-    setError(null);
-    try {
-      if (kind === "delete") {
-        await api<void>(`/api/users/${encodeURIComponent(user.id)}`, { method: "DELETE" });
-        await onDone(`${user.name} was deleted.`);
-      } else {
-        await patchUser(user.id, { status: "disabled" });
-        await onDone(`${user.name} was disabled.`);
-      }
-    } catch (caught) {
-      setError(accessMessage(caught));
-      setBusy(null);
-    }
-  }
-
-  return (
-    <Dialog.Root open onOpenChange={(open) => !open && !busy && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 bg-black/30" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-5 shadow-xl">
-          <Dialog.Title className="text-base font-semibold text-neutral-900">
-            Delete {user.name}?
-          </Dialog.Title>
-          <Dialog.Description render={<div />} className="mt-2 space-y-2 text-sm text-neutral-600">
-            <p>
-              Their maps stay, without an owner, for admins to edit. Their personal keys stop
-              reading. This cannot be undone.
-            </p>
-            <p>Disabling keeps the account, so it can be enabled again.</p>
-          </Dialog.Description>
-          {error && (
-            <div className="mt-3">
-              <Alert>{error}</Alert>
-            </div>
-          )}
-          <div className="mt-5 flex flex-wrap justify-end gap-2">
-            <Dialog.Close render={<Button variant="secondary" />} disabled={busy !== null}>
-              Cancel
-            </Dialog.Close>
-            {user.status === "active" && (
-              <Button
-                busy={busy === "disable"}
-                disabled={busy !== null}
-                onClick={() => void act("disable")}
-              >
-                Disable instead
-              </Button>
-            )}
-            <Button
-              variant="danger"
-              busy={busy === "delete"}
-              disabled={busy !== null}
-              onClick={() => void act("delete")}
-            >
-              Delete user
-            </Button>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }
 

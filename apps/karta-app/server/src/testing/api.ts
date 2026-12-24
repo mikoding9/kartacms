@@ -47,6 +47,7 @@ import { createStyleService } from "../styles/service.js";
 import { createTeamService } from "../teams/service.js";
 import { createTileTokenService } from "../tiles/token.js";
 import { createUploadService } from "../uploads/service.js";
+import { createPersonDataService } from "../users/deletion.js";
 import { createUserService } from "../users/service.js";
 import { createWebhookSender } from "../webhooks/sender.js";
 import { createWebhookService } from "../webhooks/service.js";
@@ -62,6 +63,8 @@ export interface TestApiOptions {
   now?: () => Date;
   /** How much each person may store (D-196). Read at each request, so a test can change it. */
   userStorageMaxBytes?: number | undefined;
+  /** How long a deletion with the data works in one request (D-197). */
+  deletionBudgetMs?: number;
 }
 
 export function testApi(db: Db, options: TestApiOptions = {}) {
@@ -78,6 +81,7 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
     log: () => {},
   });
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
+  const teams = createTeamService(db);
   const data = createDataService(db);
   const permissions = createPermissionService(db, { dataSchema: "karta_data" });
   const edits = createFeatureEditService(db, { dataSchema: "karta_data", jobs, log: () => {} });
@@ -157,7 +161,16 @@ export function testApi(db: Db, options: TestApiOptions = {}) {
           return options.userStorageMaxBytes;
         },
       }),
-      teams: createTeamService(db),
+      personData: createPersonDataService(db, {
+        registry,
+        maps,
+        uploads,
+        teams,
+        jobs,
+        audit: createAuditService(db),
+        budgetMs: options.deletionBudgetMs,
+      }),
+      teams,
       permissions,
       catalog,
       data,

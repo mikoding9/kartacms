@@ -211,6 +211,7 @@ export const REQUIREMENTS: readonly (readonly [Method, string, Requirement, KeyA
   ["POST", "/users", admin],
   ["PATCH", "/users/:id", admin],
   ["DELETE", "/users/:id", admin],
+  ["GET", "/users/:id/data", admin],
   ["POST", "/users/:id/link", admin],
   ["GET", "/teams", admin],
   ["POST", "/teams", admin],

@@ -8,6 +8,7 @@ import { type ClientAddress, connectionAddress } from "../net/client-address.js"
 import { type RateLimits, rateLimited } from "../net/rate-limit.js";
 import { named, Timestamp, Uuid } from "../openapi/schemas.js";
 import type { ErrorDoc, RouteDoc } from "../openapi/types.js";
+import type { PersonDataService } from "../users/deletion.js";
 import type { UserService } from "../users/service.js";
 
 export const MAX_USER_NAME = 100;
@@ -48,8 +49,26 @@ async function parse<T>(schema: z.ZodType<T>, c: { req: { json(): Promise<unknow
   return parsed.data;
 }
 
+const DataQuery = z.strictObject({
+  data: z.literal("true").optional().meta({
+    description:
+      "`true`: also delete the data that is the person's alone (D-197). Needs `fingerprint`.",
+  }),
+  fingerprint: z.string().min(1).max(100).optional().meta({
+    description:
+      "`fingerprint` of `GET /api/users/{id}/data`: what you looked at before you decided.",
+  }),
+  othersMaps: z.literal("true").optional().meta({
+    description: "`true`: other people's maps may lose layers (`otherMaps`).",
+  }),
+  continue: z.literal("true").optional().meta({
+    description:
+      "`true`: only go on with a deletion that has begun. Send it with each repeat, so that a repeat never begins again what an admin has ended.",
+  }),
+});
+
 /** Users (D-082), admin only, reads included. */
-export function userRoutes(users: UserService): Hono<AuthEnv> {
+export function userRoutes(users: UserService, personData?: PersonDataService): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>();
   routes.onError(apiErrorResponse);
   routes.use("/users", adminOnly);
@@ -78,9 +97,39 @@ export function userRoutes(users: UserService): Hono<AuthEnv> {
     c.json(await users.createLink(c.req.param("id"), c.var.user.id)),
   );
 
+  const data = () => {
+    if (!personData) throw new ApiError(503, "unavailable", "People's data isn't served here.");
+    return personData;
+  };
+
+  // What `DELETE` with `data=true` would delete (D-197).
+  routes.get("/users/:id/data", async (c) => c.json({ data: await data().get(c.req.param("id")) }));
+
   routes.delete("/users/:id", async (c) => {
-    await users.remove(c.req.param("id"), c.var.user.id);
-    return c.body(null, 204);
+    // Strict: a misspelt parameter must not delete something else than was meant.
+    const query = DataQuery.safeParse(c.req.query());
+    if (!query.success) {
+      throw new ApiError(400, "invalid_query", z.prettifyError(query.error));
+    }
+    const { data: withData, fingerprint, othersMaps, continue: goOn } = query.data;
+    if (!withData) {
+      if ([fingerprint, othersMaps, goOn].some((value) => value !== undefined)) {
+        throw new ApiError(400, "invalid_query", "The other parameters need `data=true`.");
+      }
+      await users.remove(c.req.param("id"), c.var.user.id);
+      return c.body(null, 204);
+    }
+    if (fingerprint === undefined) {
+      throw new ApiError(400, "invalid_query", "Deleting with the data needs `fingerprint`.");
+    }
+    // It writes its own entries, each with what it deletes.
+    c.set("audit", false);
+    const result = await data().remove(
+      c.req.param("id"),
+      { fingerprint, othersMaps: othersMaps === "true", goOn: goOn === "true" },
+      c.var.user,
+    );
+    return c.json(result, result.status === "deleted" ? 200 : 202);
   });
 
   return routes;
@@ -223,6 +272,14 @@ export const UserSchema = named(
       description: "A disabled user cannot sign in, and their sessions have ended.",
     }),
     hasPassword: z.boolean().meta({ description: "The user has set a password." }),
+    signsInWith: z.array(z.string()).meta({
+      description:
+        "How the user can sign in or has signed in: `password`, and `oidc`, `github` or `oauth2` for the sign-in provider (D-194). Empty until they first do.",
+    }),
+    deletionStarted: z.boolean().meta({
+      description:
+        "A deletion with their data has begun and is not finished (D-197). The account is disabled. Delete the user with `data=true` again to go on.",
+    }),
     invitePending: z.boolean().meta({
       description: "There is an invite link that is unused and not expired.",
     }),
@@ -257,6 +314,97 @@ export const MeSchema = named(
       })
       .nullable()
       .meta({ description: "The API key the request was made with (D-172); null for a session." }),
+  }),
+);
+
+const LayerName = z.strictObject({ id: Uuid, title: z.string() });
+
+/** What goes with a person (`PersonDataJson`). */
+const PersonDataSchema = named(
+  "PersonData",
+  "The data that is a person's alone (D-197): what `DELETE /api/users/{id}?data=true` deletes, and what of their personal team's stays.",
+  z.strictObject({
+    started: z.boolean().meta({
+      description: "A deletion has begun and is not finished; this is what is left.",
+    }),
+    team: z.strictObject({ id: Uuid, name: z.string(), otherMembers: z.int() }).nullable().meta({
+      description:
+        "Their personal team (D-195) and how many other people are in it. It stays when the user is deleted without the data.",
+    }),
+    layers: z
+      .array(
+        z.strictObject({
+          id: Uuid,
+          slug: z.string(),
+          title: z.string(),
+          visibility: z.enum(["public", "private"]),
+          sourceType: z.enum(["postgis_table", "upload", "remote"]),
+          readers: z.array(z.string()).meta({ description: "Other teams that read it." }),
+        }),
+      )
+      .meta({
+        description:
+          "Layers that their personal team manages and no other team does. The table of a registered layer (`postgis_table`) stays.",
+      }),
+    maps: z
+      .array(
+        z.strictObject({
+          id: Uuid,
+          slug: z.string(),
+          title: z.string(),
+          visibility: z.enum(["public", "private"]),
+          keys: z.int().meta({ description: "Map keys that work now and stop working." }),
+          teams: z.array(z.string()).meta({ description: "Other teams it is shared with." }),
+        }),
+      )
+      .meta({ description: "Maps they own. Their public addresses stop working." }),
+    files: z
+      .array(
+        z.strictObject({
+          id: Uuid,
+          filename: z.string(),
+          size: z.int(),
+          pending: z.boolean().meta({ description: "Still being sent." }),
+        }),
+      )
+      .meta({ description: "Uploaded files of their personal team that nothing else uses." }),
+    fileBytes: z.int(),
+    attachments: z.strictObject({ count: z.int(), bytes: z.int() }).meta({
+      description: "Photos and PDFs on the features of these layers.",
+    }),
+    loading: z.int().meta({
+      description: "Jobs that are making new layers for the team; they are cancelled.",
+    }),
+    exports: z.int().meta({ description: "Their exports that can still be downloaded." }),
+    keys: z.int().meta({ description: "Their personal API keys." }),
+    stays: z
+      .array(
+        z.strictObject({
+          id: Uuid,
+          slug: z.string(),
+          title: z.string(),
+          reason: z.enum(["managed", "unmanaged"]),
+          teams: z.array(z.string()),
+        }),
+      )
+      .meta({
+        description:
+          "Layers of the personal team, or made from its files, that stay with their files. `managed`: the other teams in `teams` manage it; `unmanaged`: no team does.",
+      }),
+    otherMaps: z
+      .array(
+        z.strictObject({
+          id: Uuid,
+          slug: z.string(),
+          title: z.string(),
+          owner: z.strictObject({ id: Uuid, name: z.string() }).nullable(),
+          layers: z.array(LayerName),
+        }),
+      )
+      .meta({
+        description: "Maps of other people, or of nobody, and the layers they would lose.",
+      }),
+    fingerprint: z.string().meta({ description: "Send it with the deletion." }),
   }),
 );
 
@@ -514,10 +662,71 @@ export const userDocs: RouteDoc[] = [
     tag: "Users",
     summary: "Delete a user",
     description:
-      "Deletes the user, their sessions and links. Their maps and API keys stay, with no user.",
+      "Deletes the user, their sessions and links. Their maps and API keys stay, with no user, and so does their personal team (D-195) with its layers.\n\nWith `data=true` (D-197), first read `GET /api/users/{id}/data` and send its `fingerprint`. This disables the account at once, then deletes what that answer lists, then the personal team and the user. Tables are dropped by a job, and published files go after their grace period. A request works for about 15 seconds: `202` says that there is more to do, and the same request with `continue=true` goes on. So it does after `deletion_stopped`, or a server that stopped. Enabling the user ends a deletion that has begun; what is gone stays gone.",
     auth: "admin",
     params: { id: "The user's id." },
-    responses: { 204: { description: "Deleted." } },
-    errors: [userNotFound, cannotChangeSelf, lastAdmin],
+    query: DataQuery,
+    responses: {
+      204: { description: "Deleted, without the data." },
+      200: {
+        description: "Deleted with the data: how much, over all requests.",
+        schema: z.strictObject({
+          status: z.literal("deleted"),
+          deleted: z.strictObject({
+            layers: z.int(),
+            maps: z.int(),
+            files: z.int(),
+            fileBytes: z.int(),
+          }),
+        }),
+      },
+      202: {
+        description: "Not finished. Send the same request again, with `continue=true`.",
+        schema: z.strictObject({
+          status: z.literal("unfinished"),
+          left: z.strictObject({ layers: z.int(), maps: z.int(), files: z.int() }),
+        }),
+      },
+    },
+    errors: [
+      userNotFound,
+      cannotChangeSelf,
+      lastAdmin,
+      {
+        status: 409,
+        code: "data_changed",
+        when: "With `data`: something else would go than you were shown. `started` says whether the deletion has begun. Read the data again.",
+      },
+      {
+        status: 409,
+        code: "used_by_others",
+        when: "With `data`: other people's maps, in `otherMaps`, use the layers, and `othersMaps` is missing. Nothing more was deleted.",
+      },
+      {
+        status: 409,
+        code: "deletion_ended",
+        when: "With `data`: an admin enabled the user meanwhile, which ends the deletion. With `continue`, also when none has begun.",
+      },
+      {
+        status: 503,
+        code: "deletion_stopped",
+        when: "With `data`: a step failed, named in `step`. The account is disabled. Send the same request again, with `continue=true`.",
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/users/:id/data",
+    operationId: "getUserData",
+    tag: "Users",
+    summary: "What goes with a user",
+    description:
+      "What is the user's alone, and would go with `DELETE /api/users/{id}?data=true` (D-197). Changes nothing.",
+    auth: "admin",
+    params: { id: "The user's id." },
+    responses: {
+      200: { description: "The data.", schema: z.strictObject({ data: PersonDataSchema }) },
+    },
+    errors: [userNotFound],
   },
 ];

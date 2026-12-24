@@ -6,6 +6,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  isNull,
   ne,
   notInArray,
   or,
@@ -449,6 +450,11 @@ export interface SystemReplace {
   sourceSrid?: number | undefined;
 }
 
+/** Runs in the transaction, with the upload locked, before it goes; may refuse. */
+export interface Within {
+  within?: ((tx: DbOrTx, upload: UploadRow) => Promise<void>) | undefined;
+}
+
 /**
  * Every method that takes a person checks what they may do (D-169; see
  * access.ts), for a change inside its transaction.
@@ -475,7 +481,7 @@ export interface UploadService {
     replace?: ReplaceTarget | undefined,
     sourceSrid?: number | undefined,
   ): Promise<{ upload: UploadJson; job: JobJson }>;
-  abort(id: string, user: UploadUser): Promise<UploadJson>;
+  abort(id: string, user: UploadUser, options?: Within): Promise<UploadJson>;
   /**
    * Starts sending the zip of an import of photos (D-190). Whoever manages the
    * layer sends its parts and aborts it, as any upload; else nobody finds it here.
@@ -531,7 +537,7 @@ export interface UploadService {
    * layer came from it or a job that reads it is queued or running, and 409
    * upload_pending while the browser may still be sending the file.
    */
-  delete(id: string, user: UploadUser): Promise<void>;
+  delete(id: string, user: UploadUser, options?: Within): Promise<void>;
   /**
    * The upload, if nothing but `exceptLayer` uses it; 409 upload_in_use
    * otherwise, and 403 not_in_team when it isn't a file of the person's teams.
@@ -827,7 +833,11 @@ export function createUploadService(
   }
 
   /** `user` null: the server itself, tidying up. */
-  async function deleteUpload(id: string, user: UploadUser | null): Promise<void> {
+  async function deleteUpload(
+    id: string,
+    user: UploadUser | null,
+    { within }: Within = {},
+  ): Promise<void> {
     await storageTransaction(async (tx) => {
       const assert = user && (await check(tx, id, user, "delete"));
       // The lock holds off whatever would use the file: a layer or a job that
@@ -853,6 +863,7 @@ export function createUploadService(
         );
       }
       await refuseInUse(tx, upload.id, user ?? { id: "", isAdmin: true });
+      await within?.(tx, upload);
       await tx.delete(schema.uploads).where(eq(schema.uploads.id, upload.id));
       // Last, so a storage failure brings the record back.
       await deleteStored(upload);
@@ -1252,12 +1263,13 @@ export function createUploadService(
       }
     },
 
-    async abort(id, user) {
+    async abort(id, user, { within } = {}) {
       return storageTransaction(async (tx) => {
         const assert = await check(tx, id, user, "abort");
         const upload = await lock(tx, id);
         assert(upload);
         if (upload.status !== "pending") throw notPending(upload);
+        await within?.(tx, upload);
         return toJson(tx, await abortLocked(tx, upload));
       });
     },
@@ -1406,6 +1418,17 @@ export function createUploadService(
     },
 
     async deleteLateFiles({ signal } = {}) {
+      const age = (ms: number) => sql`now() - make_interval(secs => ${ms / 1000}::float8)`;
+      await db.delete(schema.uploads).where(
+        and(
+          eq(schema.uploads.status, "aborted"),
+          // Nobody's any more (D-197). The zip of an import is the worker's to forget.
+          isNull(schema.uploads.teamId),
+          isNull(schema.uploads.uploadedBy),
+          eq(schema.uploads.forAttachments, false),
+          sql`${schema.uploads.updatedAt} < ${age(LATE_FILE_WINDOW_MS)}`,
+        ),
+      );
       const found = await db
         .select({ id: schema.uploads.id, storageKey: schema.uploads.storageKey })
         .from(schema.uploads)
@@ -1436,7 +1459,7 @@ export function createUploadService(
       return count;
     },
 
-    delete: (id, user) => deleteUpload(id, user),
+    delete: (id, user, options) => deleteUpload(id, user, options),
 
     async checkUnused(id, exceptLayer, user) {
       const upload = await load(id);

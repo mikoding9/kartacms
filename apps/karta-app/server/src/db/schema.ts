@@ -474,7 +474,8 @@ export const maps = karta.table(
 
 /**
  * Instance-wide settings an admin changes in the panel, one row per key
- * (D-122). `catalogue`: `{ enabled, title, intro }`.
+ * (D-122). `catalogue`: `{ enabled, title, intro }`. Also `person_deletion:<user id>`,
+ * the approval of a deletion with the data that is not finished (D-197).
  */
 export const instanceSettings = karta.table("instance_settings", {
   key: text("key").primaryKey(),

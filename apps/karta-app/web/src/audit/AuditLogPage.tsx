@@ -48,6 +48,7 @@ const ACTIONS: Record<string, { label: string; tone: Tone }> = {
   create: { label: "Created", tone: "green" },
   update: { label: "Updated", tone: "blue" },
   delete: { label: "Deleted", tone: "red" },
+  delete_with_data: { label: "Started deleting with data", tone: "red" },
   rename: { label: "Renamed", tone: "blue" },
   add_member: { label: "Added a member", tone: "green" },
   remove_member: { label: "Removed a member", tone: "red" },

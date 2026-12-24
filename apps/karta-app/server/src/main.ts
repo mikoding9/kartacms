@@ -63,6 +63,7 @@ import { createLiveTileEngine } from "./tiles/live.js";
 import { createPmtilesReader, rasterTiles } from "./tiles/pmtiles.js";
 import { createTileTokenService } from "./tiles/token.js";
 import { createUploadService } from "./uploads/service.js";
+import { createPersonDataService } from "./users/deletion.js";
 import { createUserService } from "./users/service.js";
 import { createWebhookSender, SEND_TIMEOUT_MS } from "./webhooks/sender.js";
 import { createWebhookService } from "./webhooks/service.js";
@@ -190,6 +191,7 @@ async function main(): Promise<void> {
   const settings = createSettingsService(db);
   const catalogue = createCatalogueService(db);
   const maps = createMapService(db, { dropThumbnail: thumbnailDropper(storage) });
+  const teams = createTeamService(db);
   // Email (D-120): off unless both mail settings are set. The URL is logged without its password.
   const mailer = createMailer(config.mail);
   if (role.api) {
@@ -263,6 +265,8 @@ async function main(): Promise<void> {
         mailer,
         userStorageMaxBytes,
       }),
+      // Deleting a person with their data (D-197), through the services above.
+      personData: createPersonDataService(db, { registry, maps, uploads, teams, jobs, audit, log }),
       email: mailer !== null,
       sso: config.sso ? { type: config.sso.type, name: config.sso.name } : undefined,
       // In memory, per replica (D-121); the client address follows KARTA_TRUST_PROXY.
@@ -274,7 +278,7 @@ async function main(): Promise<void> {
       thumbnails: createThumbnailService(db, storage, maps),
       audit,
       webhooks: createWebhookService(db, { secrets, poster: webhookPoster, sender: webhookSender }),
-      teams: createTeamService(db),
+      teams,
       stats: createStatsService(db),
       permissions,
       // Exports (D-097 to D-101): rights from the database, files through signed URLs.
