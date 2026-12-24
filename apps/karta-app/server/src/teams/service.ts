@@ -12,6 +12,7 @@ import { pgError } from "../db/errors.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { ApiError } from "../errors.js";
+import type { DbOrTx } from "../jobs/service.js";
 import { liveAttributesFor, ruleFits } from "../permissions/fit.js";
 import { lockUser } from "../users/lock.js";
 import { addTo, removeFrom, teamIdsOf, tooManyTeams, UUID } from "./members.js";
@@ -100,9 +101,13 @@ export interface TeamService {
   ): Promise<TeamJson>;
   /**
    * With members too: its memberships, permissions and shares go, never a layer
-   * or a map. Returns who was in it, for the audit log.
+   * or a map. Returns who was in it, for the audit log. `within` runs in the
+   * transaction, with the team locked, and may refuse.
    */
-  remove(id: string): Promise<{ members: { id: string; name: string; email: string }[] }>;
+  remove(
+    id: string,
+    options?: { within?: ((tx: DbOrTx) => Promise<void>) | undefined },
+  ): Promise<{ members: { id: string; name: string; email: string }[] }>;
   /** The team's permissions, by layer title. */
   permissions(id: string): Promise<PermissionJson[]>;
   /** Adds someone; `changed` is false when they were in the team already. */
@@ -313,7 +318,7 @@ export function createTeamService(db: Db): TeamService {
       }
     },
 
-    async remove(id) {
+    async remove(id, { within } = {}) {
       if (!UUID.test(id)) throw notFound(id);
       return transact(db, async (tx) => {
         // Locked, so nobody joins between the list of members and the delete.
@@ -322,6 +327,7 @@ export function createTeamService(db: Db): TeamService {
           .from(schema.teams)
           .where(eq(schema.teams.id, id))
           .for("update");
+        await within?.(tx);
         const members = await tx
           .select({ id: schema.users.id, name: schema.users.name, email: schema.users.email })
           .from(schema.teamMembers)

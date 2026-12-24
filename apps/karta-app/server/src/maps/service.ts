@@ -349,7 +349,12 @@ export interface MapService {
    * revision bump. Without an actor, the server itself.
    */
   setVisibility(id: string, visibility: MapVisibility, actor?: MapActor): Promise<MapJson>;
-  remove(id: string, actor?: MapActor): Promise<void>;
+  /** `within` runs in the transaction, with the map locked, and may refuse. */
+  remove(
+    id: string,
+    actor?: MapActor,
+    options?: { within?: ((tx: Tx, map: MapRow) => Promise<void>) | undefined },
+  ): Promise<void>;
   /**
    * The maps a layer is in, for the layer's delete dialog; those the actor can't
    * read are only counted. A non-admin must manage the layer (D-169), and someone
@@ -1507,11 +1512,12 @@ export function createMapService(
       });
     },
 
-    async remove(id, actor) {
+    async remove(id, actor, { within } = {}) {
       if (!UUID.test(id)) throw mapNotFound(id);
       const thumbnailId = await transact(db, async (tx) => {
         const { row, by } = await lockFor(tx, id, actor);
         await checkWithdrawable(tx, row, by);
+        await within?.(tx, row);
         await tx.delete(schema.maps).where(eq(schema.maps.id, id));
         await notifyCatalog(tx, { entity: "map", id, action: "delete" });
         return row.thumbnailId;

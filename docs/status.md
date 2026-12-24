@@ -249,6 +249,11 @@ In the evidence brackets, `server/` is `apps/karta-app/server/src/`, `web/` is `
 - A file that doesn't fit is refused before it is sent. Two uploads at the same moment can't pass together.
 - People see what they use where they add files, and admins see it for everyone in People.
 
+**Milestone 40: deleting a person with their data** (D-197)
+- An admin can delete a person together with the layers and files of their personal team and the maps they own. The dialog shows by name what goes and what stays, and nothing goes that was not shown.
+- What another team manages too is never part of it. Maps of other people that lose layers are confirmed separately.
+- A deletion that stops halfway leaves the account disabled, and goes on with the same request.
+
 ## Known limitations and open items
 
 Each item says what is missing and where to look. None is a known security hole; report one through [`SECURITY.md`](../SECURITY.md).

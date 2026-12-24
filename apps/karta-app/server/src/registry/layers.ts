@@ -261,12 +261,17 @@ export interface LayerRegistry {
    * 409 upload_changed otherwise (D-156). Someone who isn't an admin deletes
    * only layers made from an upload (409 not_uploaded), that no row rule is on
    * and nobody else's map uses (409 layer_in_use with `otherMaps`, D-169).
+   * `within` runs in the transaction, with the layer locked, and may refuse.
+   * Resolves to the job that drops its table, if it has one.
    */
   remove(
     id: string,
     actor: Manager | null,
-    options?: { uploadId?: string | undefined },
-  ): Promise<void>;
+    options?: {
+      uploadId?: string | undefined;
+      within?: ((tx: DbOrTx, layer: Layer) => Promise<void>) | undefined;
+    },
+  ): Promise<JobRow | undefined>;
   /**
    * The refresh action (D-051). A vector layer read from a table also captures
    * its columns, geometry type, SRID and extent again (D-132): refused when a
@@ -1035,7 +1040,7 @@ export function createLayerRegistry(
       return layer;
     },
 
-    async remove(id, actor, { uploadId } = {}) {
+    async remove(id, actor, { uploadId, within } = {}) {
       const { job, work, thumbnailId } = await transact(db, async (tx) => {
         // Locked and read again: a replace finishing now (D-116) swaps the
         // layer's upload and its table.
@@ -1075,6 +1080,7 @@ export function createLayerRegistry(
           }
         }
         if (uploadId !== undefined && layer.uploadId !== uploadId) throw uploadChanged();
+        await within?.(tx, layer);
         if (uploadId === undefined && layer.uploadId !== null) {
           // The person keeps the file: from now on it is an upload like any
           // other, not one that maintenance deletes with its schedule (D-176).
@@ -1117,9 +1123,10 @@ export function createLayerRegistry(
         return { job, work, thumbnailId: layer.thumbnailId };
       });
       // After commit (D-061). A failure is recorded on the job, which can be retried.
-      if (job) await options.jobs.enqueue(job);
+      const drop = job && (await options.jobs.enqueue(job));
       await options.endImports?.(work);
       await options.dropThumbnail?.(thumbnailId);
+      return drop;
     },
 
     async refresh(id, actor, refreshOptions = {}) {

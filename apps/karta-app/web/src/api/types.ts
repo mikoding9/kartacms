@@ -1098,6 +1098,10 @@ export interface UserJson {
   hasPassword: boolean;
   /** An unused, unexpired invite link exists. */
   invitePending: boolean;
+  /** `password`, and `oidc`, `github` or `oauth2` for the sign-in provider (D-194). */
+  signsInWith: string[];
+  /** A deletion with their data has begun and is not finished (D-197). */
+  deletionStarted: boolean;
   /** Bytes that count for their storage limit (D-196). */
   storageUsed: number;
   createdAt: string;
@@ -1109,6 +1113,63 @@ export interface MyStorage {
   /** Null: no limit. */
   limit: number | null;
 }
+
+/** What goes when a person is deleted with their data (D-197): `GET /api/users/:id/data`. */
+export interface PersonDataJson {
+  /** The deletion has begun; this is what is left. */
+  started: boolean;
+  team: { id: string; name: string; otherMembers: number } | null;
+  layers: {
+    id: string;
+    slug: string;
+    title: string;
+    visibility: "public" | "private";
+    sourceType: "postgis_table" | "upload" | "remote";
+    /** Other teams that read it. */
+    readers: string[];
+  }[];
+  maps: {
+    id: string;
+    slug: string;
+    title: string;
+    visibility: "public" | "private";
+    /** Map keys that work now. */
+    keys: number;
+    /** Other teams it is shared with. */
+    teams: string[];
+  }[];
+  files: { id: string; filename: string; size: number; pending: boolean }[];
+  fileBytes: number;
+  attachments: { count: number; bytes: number };
+  /** Jobs that are making new layers; they are cancelled. */
+  loading: number;
+  exports: number;
+  keys: number;
+  stays: {
+    id: string;
+    slug: string;
+    title: string;
+    reason: "managed" | "unmanaged";
+    teams: string[];
+  }[];
+  /** Maps of other people, or of nobody, that lose layers. */
+  otherMaps: {
+    id: string;
+    slug: string;
+    title: string;
+    owner: { id: string; name: string } | null;
+    layers: { id: string; title: string }[];
+  }[];
+  fingerprint: string;
+}
+
+/** `DELETE /api/users/:id?data=true`: `unfinished` asks for the same request again, with `continue=true`. */
+export type PersonDeletion =
+  | {
+      status: "deleted";
+      deleted: { layers: number; maps: number; files: number; fileBytes: number };
+    }
+  | { status: "unfinished"; left: { layers: number; maps: number; files: number } };
 
 /** A one-time link an admin hands over (D-082): invite (7 days) or password reset (24 hours). */
 export interface InviteLink {

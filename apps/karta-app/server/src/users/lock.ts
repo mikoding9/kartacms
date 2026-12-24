@@ -11,6 +11,7 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * change of a user takes them in this order, so two changes cannot deadlock,
  * and two demotions cannot both leave the other as the last admin. A row
  * changed by a concurrent transaction is rechecked once that one commits.
+ * Callers go on with `target.id`, never with the id they were given.
  */
 export async function lockUser(tx: Tx, id: string) {
   // An alias: Postgres wants `for update of` an unqualified name.
@@ -26,5 +27,6 @@ export async function lockUser(tx: Tx, id: string) {
     .from(u)
     .where(eq(u.id, id))
     .for("update", { of: u });
-  return target && { target, otherAdmins: admins.filter((a) => a.id !== id).length };
+  // By the row's own id: the given one may be in upper case.
+  return target && { target, otherAdmins: admins.filter((a) => a.id !== target.id).length };
 }

@@ -208,7 +208,11 @@ export interface JobService {
    */
   retry(id: string, user: JobUser): Promise<JobRow>;
   /** queued/running → cancelled, then asks the queue to cancel the run (best effort). */
-  cancel(id: string, user: JobUser): Promise<JobRow>;
+  cancel(
+    id: string,
+    user: JobUser,
+    options?: { within?: ((tx: DbOrTx) => Promise<void>) | undefined },
+  ): Promise<JobRow>;
   /**
    * Fails the jobs whose run is lost (D-155): queued or running, unchanged for
    * `olderThanMs`, and with a run the queue no longer knows or says has ended;
@@ -573,11 +577,12 @@ export function createJobService(
       return enqueue(reset);
     },
 
-    async cancel(id, user) {
+    async cancel(id, user, { within } = {}) {
       const seen = await get(id, user);
       const job = await transact(db, async (tx) => {
         await holdImport(tx, seen);
         await assertMayCancel(tx, user, seen);
+        await within?.(tx);
         const [cancelled] = await tx
           .update(schema.jobs)
           .set({ status: "cancelled", finishedAt: new Date() })

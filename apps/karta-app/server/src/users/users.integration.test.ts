@@ -372,9 +372,11 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
         ["PATCH", { role: "viewer" }],
         ["DELETE", undefined],
       ] as const) {
-        const res = await asAdmin(method, `/users/${adminId}`, body);
-        expect(res.status).toBe(409);
-        expect((await json(res)).error).toBe("cannot_change_self");
+        for (const id of [adminId, adminId.toUpperCase()]) {
+          const res = await asAdmin(method, `/users/${id}`, body);
+          expect(res.status).toBe(409);
+          expect((await json(res)).error).toBe("cannot_change_self");
+        }
       }
       // Its own role again is no change.
       expect((await asAdmin("PATCH", `/users/${adminId}`, { role: "admin" })).status).toBe(200);
@@ -402,6 +404,12 @@ describe.skipIf(!adminUrl)("users, teams and invite links (integration)", () => 
       await users.remove(gus.user.id, adminId);
       expect(await failure(users.remove(adminId, gus.user.id))).toBe("409 last_admin");
       expect(await failure(users.update(adminId, { role: "viewer" }, "x"))).toBe("409 last_admin");
+      // Nor by the same id in upper case.
+      const upper = adminId.toUpperCase();
+      expect(await failure(users.remove(upper, gus.user.id))).toBe("409 last_admin");
+      expect(await failure(users.update(upper, { status: "disabled" }, "x"))).toBe(
+        "409 last_admin",
+      );
     });
 
     it("deletes a user; their maps stay, without an owner", async () => {

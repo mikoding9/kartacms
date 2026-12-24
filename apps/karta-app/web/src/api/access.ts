@@ -3,8 +3,15 @@
  * the messages for their error codes. All of these are admin-only on the server.
  */
 import useSWR from "swr";
-import { ApiError } from "./client.ts";
-import type { LayerPermissions, PermissionJson, TeamDetail, TeamJson, UserJson } from "./types.ts";
+import { ApiError, api } from "./client.ts";
+import type {
+  LayerPermissions,
+  PermissionJson,
+  TeamDetail,
+  TeamJson,
+  UserJson,
+  UserRole,
+} from "./types.ts";
 
 export const USERS_KEY = "/api/users";
 export const TEAMS_KEY = "/api/teams";
@@ -15,6 +22,17 @@ export const layerPermissionsKey = (layerId: string) =>
 
 export function useUsers() {
   return useSWR<{ users: UserJson[]; limit: number | null }, ApiError>(USERS_KEY);
+}
+
+export async function patchUser(
+  id: string,
+  body: { name?: string; role?: UserRole; teamIds?: string[]; status?: UserJson["status"] },
+): Promise<UserJson> {
+  const result = await api<{ user: UserJson }>(`/api/users/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body,
+  });
+  return result.user;
 }
 
 export function useTeams(enabled = true) {
@@ -48,6 +66,10 @@ const MESSAGES: Record<string, string> = {
   manage_needs_whole_read:
     "A team that manages the layer reads all of it. Remove its row rule first, or take “Can manage” away.",
   admin_required: "Only admins can do this.",
+  user_not_found: "That user does not exist any more. Reload the page.",
+  data_changed: "Their data changed meanwhile. Look at it again, then delete.",
+  deletion_ended: "The deletion was ended, because an admin enabled the user. What is left stays.",
+  used_by_others: "Other people’s maps use these layers. Confirm that they may lose them.",
 };
 
 export function accessMessage(error: unknown): string {

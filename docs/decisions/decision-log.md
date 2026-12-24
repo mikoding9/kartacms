@@ -618,6 +618,8 @@ Reason: files are deleted only when no replica or signed URL can still point at 
 
 Reason: invite links need no mail server, and nobody but the user ever knows their password.
 
+*Refined by [D-197](#d-197): a person can also be deleted together with the data that is theirs alone.*
+
 <a id="d-083"></a>
 **D-083. Roles grant read on layers, one permission per role and layer. Refines [D-032](#d-032) and [D-044](#d-044).**
 - An admin role sees and does everything; permissions are set on non-admin roles only. Roles can be created, renamed, and deleted when no user has them. The admin flag is fixed at creation.
@@ -1929,3 +1931,18 @@ Reason: a publisher uploads into a team, and someone who signs up has none. One 
 - **Shown** to each person where they add files, and to admins in People.
 
 Reason: one person can fill the disk for everyone. That matters wherever people sign up by themselves, and in shared installations too.
+
+<a id="d-197"></a>
+**D-197. A person can be deleted together with the data that is theirs alone. Refines [D-082](#d-082).**
+- **The admin asks for it each time,** in the dialog that deletes a user; it is off by default. Without it, deleting works as before: maps stay without an owner, and the personal team stays with its layers.
+- **What goes:** layers that their personal team ([D-195](#d-195)) manages and no other team does; that team's uploaded files that nothing else uses; the maps they own; their exports, personal keys and sessions; then the team and the account.
+- **What stays:** everything of other teams, whoever uploaded it; layers that another team manages too, or that no team manages, with their files; the table of a registered layer; the audit log.
+- **The admin sees all of it first,** by name, with what stays and why. Maps of other people that would lose layers are confirmed separately. It also says what is public, which maps have keys that work, and which teams a map is shared with, because public addresses and keys stop working.
+- **Only what was shown goes.** The request carries a fingerprint of what the admin saw: what goes, what of it is public or shared, whether a deletion had begun, and who else is in the personal team. Each layer, map and file is judged again under its lock, just before it goes:
+  - A layer that another team manages by then stays, with its jobs, and the deletion goes on without it.
+  - A layer that is in someone else's map by then, something that became public or shared, or anything else new, stops the deletion until an admin has looked again. The exceptions are a layer made from a file or a load that was on the list, and a file that the schedule of a layer on the list fetched.
+- **The account is shut first.** It is disabled, and its sessions and keys end, before anything goes. Then loads, builds, uploads and schedules are stopped, and then the maps, layers and files go, each in a transaction of its own. They go the same way as when someone deletes them by hand, with the same audit entries and grace periods.
+- **It can stop at any point and go on.** What the admin agreed to is kept in `karta.instance_settings` until the account is gone. After a failure, or when the server stopped, the account is still there, disabled, and the same request goes on. Enabling the account ends the deletion; what is gone stays gone. A repeat says that it only goes on (`continue=true`), so it never begins again what an admin has ended.
+- **One request works for about 15 seconds,** then answers that there is more to do. The panel sends it again by itself.
+
+Reason: someone who only tried Karta leaves a team, layers and files that nobody else needs, and deleting them one by one is slow and easy to get wrong. What a shared team has is that team's, so it is never part of this.

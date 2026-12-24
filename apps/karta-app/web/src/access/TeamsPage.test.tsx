@@ -61,6 +61,8 @@ const user = (overrides: Partial<UserJson>): UserJson => ({
   hasPassword: true,
   invitePending: false,
   storageUsed: 0,
+  signsInWith: ["password"],
+  deletionStarted: false,
   createdAt: "",
   ...overrides,
 });

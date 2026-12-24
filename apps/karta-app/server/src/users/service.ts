@@ -29,6 +29,7 @@ import type { Mailer } from "../mail/mailer.js";
 import { inviteMail, type MailContent, resetMail } from "../mail/templates.js";
 import { replaceTeams, UUID } from "../teams/members.js";
 import { type StorageLimit, used, usedByAll } from "../uploads/limit.js";
+import { forgetApproval } from "./approval.js";
 import { lockUser } from "./lock.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -48,6 +49,10 @@ export interface UserJson {
   status: UserStatus;
   /** There is a credential account. */
   hasPassword: boolean;
+  /** `password`, and the type of a sign-in provider they have used (D-194). */
+  signsInWith: string[];
+  /** A deletion with their data has begun and is not finished (D-197). */
+  deletionStarted: boolean;
   /** There is an unused, unexpired invite link. */
   invitePending: boolean;
   /** Bytes that count for their storage limit (D-196), also when they have none. */
@@ -125,6 +130,7 @@ export interface UserService {
    * returned.
    */
   requestPasswordReset(email: string): Promise<Delivery>;
+  /** The account only: their maps and personal team stay. With the data: deletion.ts (D-197). */
   remove(id: string, actorId: string): Promise<void>;
   /** The user's own name (PATCH /api/me). */
   rename(id: string, name: string): Promise<void>;
@@ -146,11 +152,12 @@ export interface UserServiceOptions extends StorageLimit {
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const RESET_TTL_MS = 24 * 60 * 60 * 1000;
 
-const notFound = (id: string) => new ApiError(404, "user_not_found", `No user with id ${id}.`);
+export const userNotFound = (id: string) =>
+  new ApiError(404, "user_not_found", `No user with id ${id}.`);
 const invalidLink = () =>
   new ApiError(404, "invalid_link", "This link is unknown, used or expired.");
-const lastAdmin = () => new ApiError(409, "last_admin", "This would leave no active admin.");
-const cannotChangeSelf = () =>
+export const lastAdmin = () => new ApiError(409, "last_admin", "This would leave no active admin.");
+export const cannotChangeSelf = () =>
   new ApiError(
     409,
     "cannot_change_self",
@@ -185,6 +192,14 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
           where ${schema.accounts.userId} = ${OUTER_USER_ID}
             and ${schema.accounts.providerId} = 'credential'
         )`,
+        signsInWith: sql<string[]>`array(
+          select case sa.provider_id when 'credential' then 'password' else sa.provider_id end
+          from ${schema.accounts} sa where sa.user_id = ${OUTER_USER_ID} order by sa.provider_id
+        )`,
+        deletionStarted: sql<boolean>`exists (
+          select 1 from ${schema.instanceSettings} pd
+          where pd.key = 'person_deletion:' || ${OUTER_USER_ID}::text
+        )`,
         invitePending: sql<boolean>`exists (
           select 1 from ${schema.invitations}
           where ${schema.invitations.userId} = ${OUTER_USER_ID}
@@ -204,13 +219,13 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
 
   async function one(tx: Db | Tx, id: string): Promise<UserJson> {
     const [user] = await select(tx, id);
-    if (!user) throw notFound(id);
+    if (!user) throw userNotFound(id);
     return user;
   }
 
   async function lock(tx: Tx, id: string) {
     const locked = UUID.test(id) ? await lockUser(tx, id) : undefined;
-    if (!locked) throw notFound(id);
+    if (!locked) throw userNotFound(id);
     return locked;
   }
 
@@ -244,7 +259,7 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       .select({ name: schema.users.name, email: schema.users.email })
       .from(schema.users)
       .where(eq(schema.users.id, id));
-    if (!row) throw notFound(id);
+    if (!row) throw userNotFound(id);
     return row;
   }
 
@@ -330,9 +345,10 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       }
     },
 
-    update(id, changes, actorId) {
+    update(givenId, changes, actorId) {
       return transact(db, async (tx) => {
-        const { target, otherAdmins } = await lock(tx, id);
+        const { target, otherAdmins } = await lock(tx, givenId);
+        const { id } = target;
         const before = await one(tx, id);
         const role = changes.role ?? target.role;
         const roleChanges = role !== target.role;
@@ -360,6 +376,8 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
         // that began just as they were disabled must not come back to life.
         if (changes.status !== undefined && changes.status !== target.status) {
           await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
+          // An admin who enables them wants them back: no deletion goes on (D-197).
+          await forgetApproval(tx, id);
         }
         await notifyCatalog(tx, { entity: "user", id, action: "update" });
         const user = await one(tx, id);
@@ -376,9 +394,10 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       });
     },
 
-    async createLink(id, actorId) {
+    async createLink(givenId, actorId) {
       const { link, email, mail } = await transact(db, async (tx) => {
-        const { target } = await lock(tx, id);
+        const { target } = await lock(tx, givenId);
+        const { id } = target;
         if (target.status !== "active") {
           throw new ApiError(409, "user_disabled", "Enable the user before making a link.");
         }
@@ -414,12 +433,14 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
       return deliver(made.email, contentOf(made.link, undefined));
     },
 
-    async remove(id, actorId) {
+    async remove(givenId, actorId) {
       await transact(db, async (tx) => {
-        const { target, otherAdmins } = await lock(tx, id);
+        const { target, otherAdmins } = await lock(tx, givenId);
+        const { id } = target;
         if (id === actorId) throw cannotChangeSelf();
         if (target.status === "active" && can(target, "administer") && otherAdmins === 0)
           throw lastAdmin();
+        await forgetApproval(tx, id);
         // Sessions, accounts and links cascade; maps and keys keep a null user.
         await tx.delete(schema.users).where(eq(schema.users.id, id));
         await notifyCatalog(tx, { entity: "user", id, action: "delete" });

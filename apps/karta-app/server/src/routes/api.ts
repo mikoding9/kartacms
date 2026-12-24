@@ -44,6 +44,7 @@ import type { StyleService } from "../styles/service.js";
 import type { TeamService } from "../teams/service.js";
 import type { TileTokenService } from "../tiles/types.js";
 import type { UploadService } from "../uploads/service.js";
+import type { PersonDataService } from "../users/deletion.js";
 import type { UserService } from "../users/service.js";
 import { VERSION } from "../version.js";
 import type { WebhookService } from "../webhooks/service.js";
@@ -96,6 +97,8 @@ export interface ApiDeps {
   basemaps: BasemapService;
   apiKeys: ApiKeyService;
   users: UserService;
+  /** What is a person's alone, and deleting it with them (D-197); without it, 503. */
+  personData?: PersonDataService | undefined;
   teams: TeamService;
   /** Layer permissions (D-083); without it a non-admin reads no layer. */
   permissions?: PermissionService | undefined;
@@ -275,7 +278,7 @@ export function apiRoutes(deps: ApiDeps): Hono<AuthEnv> {
       managedOf: deps.permissions?.managedOf,
     }),
   );
-  api.route("/", userRoutes(deps.users));
+  api.route("/", userRoutes(deps.users, deps.personData));
   api.route("/", teamRoutes(deps.teams));
   api.route("/", webhookRoutes(deps.webhooks));
   api.route("/", settingsRoutes({ settings: deps.settings, catalogue: deps.catalogue }));

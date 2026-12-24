@@ -226,6 +226,7 @@ const EXPECTED: Record<string, string> = {
   updateUser: "admin_required admin_required admin_required admin_required admin_required 2xx",
   createUserLink: "admin_required admin_required admin_required admin_required admin_required 2xx",
   deleteUser: "admin_required admin_required admin_required admin_required admin_required 2xx",
+  getUserData: "admin_required admin_required admin_required admin_required admin_required 2xx",
   listTeams: "admin_required admin_required admin_required admin_required admin_required 2xx",
   createTeam: "admin_required admin_required admin_required admin_required admin_required 2xx",
   getTeam: "admin_required admin_required admin_required admin_required admin_required 2xx",
