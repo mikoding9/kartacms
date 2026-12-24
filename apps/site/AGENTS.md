@@ -19,13 +19,14 @@ The site has two readers:
 - **Package:** `@karta/site`, in the root pnpm workspace, with the root lockfile and Node version. Run it with `pnpm site:dev` and `pnpm site:build` from the repository root. It is not in the product's images.
 - **Lint:** Biome covers the TypeScript, config and CSS files, and leaves out `plan/`, `src/assets/` and `.astro` files. CI lints and builds the site and checks its links when its files, `docs/brand/` or the root files its build reads change. When the build starts to read another file, add it to the `changes` job in `.github/workflows/ci.yml`.
 - **Fonts:** Plus Jakarta Sans for headings and Inter for body text, self-hosted from npm (`@fontsource-variable`). Never load fonts from a font service.
+- **Landing page art:** the page is a walk through a small museum. The pictures, icons and motion are drawn in code in `src/art/`, after works by Paul Klee, in the brand's colours: no image files and no copies of the paintings. Each picture has a wall label ("After Paul Klee, title, year"); check the title and year before adding one. Pictures are decoration (`aria-hidden`), so the words beside them must say everything. All motion must stop with the "Pause motion" button and with the system's reduced-motion setting, and must work without JavaScript.
 - **Themes:** light and dark, using the brand's colour values (see "Brand" below).
 - **No tracking** scripts, cookie banners or third-party embeds without the owner's approval.
 - **Language:** English only for now. Keep the structure ready for Indonesian later (Starlight's i18n), but do not add it yet.
 - **Domain:** `kartacms.com`, registered at Cloudflare. Set it as Astro's `site`. The landing page is `https://kartacms.com/` and the documentation is under `https://kartacms.com/docs/`.
 - **Host:** a Cloudflare Worker with static assets, not Cloudflare Pages: Cloudflare advises Workers for new projects. The site is not deployed yet. Do not deploy, connect the domain or change DNS without the owner's go-ahead.
 - **Licence:** the site's text is under CC BY 4.0 and the code examples in it under MIT; the code that builds the site is AGPL-3.0 like the rest of the repository (`LICENSE.md`). Do not copy text or examples from elsewhere into a page unless their licence allows it.
-- **Demo:** planned at `demo.kartacms.com` after 0.5.0. Do not link to it until the owner says it is ready.
+- **Demo:** `demo.kartacms.com`: a visitor signs in with GitHub and works as a publisher for 3 days. The landing page says "Opening soon" and does not link to it until the owner says that works; then set `demo.ready` in `src/links.ts`.
 
 ## Not decided (ask the owner; do not choose)
 

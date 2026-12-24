@@ -1,19 +1,25 @@
 ---
+import { Icon } from "@astrojs/starlight/components";
+import type { ComponentProps } from "astro/types";
+
 interface Props {
   href: string;
+  /** One of Starlight's own icons, before the words. */
+  icon?: ComponentProps<typeof Icon>["name"];
   variant?: "primary" | "secondary";
   size?: "regular" | "small";
 }
-const { href, variant = "primary", size = "regular" } = Astro.props;
+const { href, icon, variant = "primary", size = "regular" } = Astro.props;
 ---
 
-<a href={href} class:list={["button", variant, size]}><slot /></a>
+<a href={href} class:list={["button", variant, size]}>{icon && <Icon name={icon} size="1.2em" />}<slot /></a>
 
 <style>
   .button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 10px;
     min-height: 48px;
     padding: 8px 22px;
     border: 1px solid transparent;

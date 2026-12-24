@@ -1,0 +1,160 @@
+---
+/*
+ * What happens to a layer's tiles in each mode. Live: made again and again.
+ * Cached: kept, and renewed one at a time. Published: one finished block.
+ */
+import { CLAY, HUES, MOSS, OCHRE, pick, random, SAGE, SOIL, WHEAT } from "./palette";
+
+interface Props {
+  mode: "live" | "cached" | "published";
+}
+const { mode } = Astro.props;
+const next = random(17);
+const SIZE = 22;
+const gap = mode === "published" ? 0 : 4;
+const tiles = Array.from({ length: 32 }, (_, i) => {
+  const column = i % 8;
+  const row = Math.floor(i / 8);
+  const pitch = SIZE + gap;
+  const wide = 8 * pitch - gap;
+  const high = 4 * pitch - gap;
+  return {
+    x: 126 + (204 - wide) / 2 + column * pitch,
+    y: 10 + (100 - high) / 2 + row * pitch,
+    fill: pick(next, HUES),
+    other: pick(next, [WHEAT, OCHRE, SAGE, CLAY, MOSS]),
+    delay: mode === "live" ? column * 240 + row * 70 : Math.round(next() * 32) * 500,
+  };
+});
+const rows = [0, 1, 2, 3, 4];
+---
+
+<svg viewBox="0 0 340 120" class={mode} aria-hidden="true" data-art>
+  {
+    mode === "published" ? (
+      <g>
+        <path d="M20 22H58L74 38V98H20Z" fill={OCHRE} />
+        <path d="M58 22V38H74Z" fill={SOIL} opacity="0.55" />
+        <path d="M32 54H62M32 66H62M32 78H50" stroke={SOIL} stroke-width="4" />
+      </g>
+    ) : (
+      <g>
+        {rows.map((row) => (
+          <g class="row" style={`--d:${row * 380}ms`}>
+            <rect x="14" y={16 + row * 18} width="14" height="14" fill={HUES[row]} rx="2" />
+            <rect x="32" y={16 + row * 18} width={[44, 34, 48, 28, 40][row]} height="14" fill={WHEAT} rx="2" />
+          </g>
+        ))}
+      </g>
+    )
+  }
+  <path class="flow" d="M88 60H116" stroke="currentColor" stroke-width="3" stroke-dasharray="3 6" stroke-linecap="round"></path>
+  {
+    tiles.map((tile) => (
+      <rect
+        class="tile"
+        x={tile.x}
+        y={tile.y}
+        width={SIZE}
+        height={SIZE}
+        rx={gap ? 3 : 0}
+        style={`--fill:${tile.fill};--other:${tile.other};--d:${tile.delay}ms`}
+      />
+    ))
+  }
+  {
+    mode === "published" && (
+      <>
+        <rect x="140" y="16" width="176" height="88" fill="none" stroke="currentColor" stroke-width="3" rx="2" />
+        <rect class="gleam" x="140" y="16" width="30" height="88" fill="#fff3d6" opacity="0" />
+      </>
+    )
+  }
+</svg>
+
+<style>
+  svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    color: var(--karta-color-text-secondary);
+  }
+  .tile {
+    fill: var(--fill);
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  .flow {
+    animation: flow 1.2s linear infinite;
+  }
+  .published .flow {
+    animation: none;
+  }
+  .live .row {
+    animation: change 1.9s ease-in-out var(--d) infinite;
+  }
+  .live .tile {
+    animation: make 2.6s ease-in-out var(--d) infinite backwards;
+  }
+  .cached .tile {
+    animation: renew 16s ease-in-out var(--d) infinite;
+  }
+  .cached .flow {
+    animation-duration: 4s;
+  }
+  .gleam {
+    animation: gleam 6s ease-in-out 1s infinite;
+  }
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -9;
+    }
+  }
+  @keyframes change {
+    50% {
+      transform: translateX(5px);
+    }
+  }
+  @keyframes make {
+    0%,
+    100% {
+      transform: scale(0.25);
+      opacity: 0.2;
+    }
+    30%,
+    75% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes renew {
+    0%,
+    6%,
+    94%,
+    100% {
+      fill: var(--fill);
+      transform: none;
+    }
+    2% {
+      transform: rotate(90deg) scale(0.4);
+    }
+    7%,
+    93% {
+      fill: var(--other);
+    }
+  }
+  @keyframes gleam {
+    0% {
+      opacity: 0;
+      transform: none;
+    }
+    12% {
+      opacity: 0.45;
+    }
+    30%,
+    100% {
+      opacity: 0;
+      transform: translateX(146px);
+    }
+  }
+</style>
