@@ -171,7 +171,7 @@ describe("safeNextPath", () => {
 });
 
 describe("LoginPage, single sign-on (D-137)", () => {
-  const health = (sso: { name: string } | null) => ({
+  const health = (sso: { type: string; name: string } | null) => ({
     body: { status: "ok", version: "0.1.0", email: false, sso },
   });
 
@@ -187,7 +187,7 @@ describe("LoginPage, single sign-on (D-137)", () => {
     vi.stubGlobal("location", { ...window.location, assign });
     const { calls } = stubFetch({
       "GET /api/me": { status: 401, body: {} },
-      "GET /api/health": health({ name: "Keycloak" }),
+      "GET /api/health": health({ type: "oidc", name: "Keycloak" }),
       "POST /api/auth/sign-in/social": {
         status: 200,
         body: { url: "https://idp.example.org/authorize?x=1", redirect: true },
@@ -206,7 +206,23 @@ describe("LoginPage, single sign-on (D-137)", () => {
     expect(screen.getByLabelText("Password")).toBeVisible();
   });
 
+  it("asks for GitHub by its own type", async () => {
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
+    const { calls } = stubFetch({
+      "GET /api/me": { status: 401, body: {} },
+      "GET /api/health": health({ type: "github", name: "GitHub" }),
+      "POST /api/auth/sign-in/social": { status: 200, body: { url: "https://github.com/x" } },
+    });
+    renderAt("/login", app);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in with GitHub" }));
+    const post = calls.find((call) => call.path === "/api/auth/sign-in/social");
+    expect(post?.body).toMatchObject({ provider: "github" });
+  });
+
   it.each([
+    ["email_not_verified", /not confirmed there/],
+    ["email_not_found", /gave no email address/],
+    ["unable_to_get_user_info", /did not answer as expected/],
     ["signup_disabled", /no Karta account yet/],
     ["account_not_linked", /could not be matched to your account/],
     ["unable_to_create_session", /disabled, or your groups give it no role/],
@@ -214,7 +230,7 @@ describe("LoginPage, single sign-on (D-137)", () => {
   ])("explains a refused sign-in (%s)", async (code, message) => {
     stubFetch({
       "GET /api/me": { status: 401, body: {} },
-      "GET /api/health": health({ name: "Keycloak" }),
+      "GET /api/health": health({ type: "oidc", name: "Keycloak" }),
     });
     renderAt(`/login?error=${code}`, app);
     expect(await screen.findByRole("alert")).toHaveTextContent(message);

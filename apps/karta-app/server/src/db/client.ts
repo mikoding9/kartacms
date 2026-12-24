@@ -16,6 +16,8 @@ export function createDb(url: string, statementTimeout: string): Db {
     // ISO dates too: a map's display filter compares them as text (D-175).
     options: `-c statement_timeout=${statementTimeout} -c TimeZone=UTC -c DateStyle=ISO`,
     application_name: "karta-app",
+    // Waiting for a free one ends in an error, not in a standstill.
+    connectionTimeoutMillis: 30_000,
   });
   // An idle connection the server ends (a restart, a failover) is reported here;
   // without a listener it would crash the process. The pool replaces it on the next query.

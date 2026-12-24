@@ -120,30 +120,68 @@ export interface Config {
   metricsToken: string | undefined;
   /** The client address is the last X-Forwarded-For entry (D-121): only behind a proxy. */
   trustProxy: boolean;
-  /** Sign-in with one OpenID Connect provider (D-137); undefined: off. */
-  oidc: OidcSettings | undefined;
+  /** Sign-in with one OpenID Connect provider (D-137, D-194); undefined: off. */
+  sso: SsoSettings | undefined;
 }
 
-export interface OidcSettings {
-  /** The issuer; its discovery document is `<issuer>/.well-known/openid-configuration`. */
-  issuer: string;
+/** What every kind of provider has (D-137, D-167, D-194). */
+interface SsoShared {
   clientId: string;
   /** Never log it. */
   clientSecret: string;
   /** The sign-in button says "Sign in with <name>". */
   name: string;
-  scopes: string[];
-  /** Links an existing user by email even without `email_verified` (Entra ID). */
+  /** Match existing users by email even when the provider doesn't say it is verified. */
   trustEmail: boolean;
-  /** Just-in-time accounts; off by default. */
+  /** Make an account for someone who has none; off: refused. */
   createUsers: boolean;
-  /** The role of a new user, or of a user with no mapped group; never admin (D-167). */
+  /** For new users, and for people with no mapped group; never admin (D-167). */
   defaultRole: Exclude<UserRole, "admin"> | undefined;
-  /** Groups to roles, the first match winning, re-read at each sign-in; undefined: roles stay as set in Karta. */
-  roleMapping: { claim: string; map: [group: string, role: UserRole][] } | undefined;
-  /** Groups to team names, every match counting (D-167); undefined: teams stay as set in Karta. */
-  teamMapping: { claim: string; map: [group: string, team: string][] } | undefined;
+  /** Groups to roles: the first in the map's order wins. */
+  roleMapping: { claim: string; map: [string, UserRole][] } | undefined;
+  /** Groups to teams: every one counts. */
+  teamMapping: { claim: string; map: [string, string][] } | undefined;
 }
+
+export interface OidcSettings extends SsoShared {
+  type: "oidc";
+  /** The issuer; its discovery document is `<issuer>/.well-known/openid-configuration`. */
+  issuer: string;
+  scopes: string[];
+}
+
+/** The addresses of a provider without discovery. */
+interface PlainOAuth {
+  authorizeUrl: string;
+  tokenUrl: string;
+  profileUrl: string;
+  scopes: string[];
+  pkce: boolean;
+}
+
+export interface GitHubSettings extends SsoShared, PlainOAuth {
+  type: "github";
+  /** The profile often has no address; this lists them, with which are verified. */
+  emailsUrl: string;
+}
+
+export interface OAuth2Settings extends SsoShared, PlainOAuth {
+  type: "oauth2";
+  /** Where the profile holds each value: a name, or a dotted path. */
+  fields: { id: string; email: string; emailVerified: string; name: string };
+}
+
+/** The one sign-in provider (D-194). Its `type` is also its id: `/api/auth/callback/<type>`. */
+export type SsoSettings = OidcSettings | GitHubSettings | OAuth2Settings;
+
+const GITHUB = {
+  authorizeUrl: "https://github.com/login/oauth/authorize",
+  tokenUrl: "https://github.com/login/oauth/access_token",
+  profileUrl: "https://api.github.com/user",
+  emailsUrl: "https://api.github.com/user/emails",
+  scopes: ["user:email"],
+  pkce: true,
+};
 
 export interface MailSettings {
   /** smtp:// or smtps://, user and password in the URL. Never log it: see redactSmtpUrl. */
@@ -256,6 +294,121 @@ export function redactSmtpUrl(value: string): string {
 const needsHatchet = (role: ServerRoles) => role.api || role.background;
 
 const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
+
+/** Only this machine may be spoken to without TLS: secrets and tokens travel there. */
+const isLocalhost = (host: string) =>
+  host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
+
+/** An address of the sign-in provider (D-194). */
+const ssoAddress = z
+  .string()
+  .optional()
+  .transform((v) => emptyAsUnset(v)?.trim())
+  .refine((v) => v === undefined || (URL.canParse(v) && /^https?:\/\//.test(v)), {
+    message: 'must be an HTTPS address, e.g. "https://login.example.org/realms/main"',
+  })
+  .refine(
+    (v) =>
+      v === undefined ||
+      !URL.canParse(v) ||
+      new URL(v).protocol !== "http:" ||
+      isLocalhost(new URL(v).hostname),
+    { message: "must be HTTPS: only localhost may be plain HTTP (D-194)" },
+  )
+  .refine(
+    (v) => v === undefined || !URL.canParse(v) || !(new URL(v).username || new URL(v).password),
+    {
+      message: "must not hold a user name or password",
+    },
+  );
+
+/** Off or on, with an empty value as if it were not set. */
+const ssoBool = (or: boolean) => z.preprocess((v) => (v === "" ? undefined : v), bool.default(or));
+
+/** Where the provider's profile holds a value (D-194). */
+const ssoField = z
+  .string()
+  .optional()
+  .transform((v) => emptyAsUnset(v)?.trim())
+  .refine((v) => v === undefined || /^[\w:-]+(\.[\w:-]+)*$/.test(v), {
+    message: 'must be a field name or a dotted path, e.g. "id" or "user.id"',
+  });
+
+/** The settings that only some kinds of provider have (D-194). */
+const SSO_ONLY: Record<string, readonly string[]> = {
+  KARTA_SSO_ISSUER: ["oidc"],
+  KARTA_SSO_AUTHORIZE_URL: ["oauth2"],
+  KARTA_SSO_TOKEN_URL: ["oauth2"],
+  KARTA_SSO_PROFILE_URL: ["oauth2"],
+  KARTA_SSO_FIELD_ID: ["oauth2"],
+  KARTA_SSO_FIELD_EMAIL: ["oauth2"],
+  KARTA_SSO_FIELD_EMAIL_VERIFIED: ["oauth2"],
+  KARTA_SSO_FIELD_NAME: ["oauth2"],
+  KARTA_SSO_SCOPES: ["oidc", "oauth2"],
+  // GitHub sends no groups, and says itself which addresses are verified.
+  KARTA_SSO_ROLE_CLAIM: ["oidc", "oauth2"],
+  KARTA_SSO_ROLE_MAP: ["oidc", "oauth2"],
+  KARTA_SSO_TEAM_MAP: ["oidc", "oauth2"],
+};
+
+/** The provider's kind, and the settings that go with it. */
+function checkSsoType(
+  e: { KARTA_SSO_TYPE?: string | undefined } & Record<string, unknown>,
+  ctx: z.RefinementCtx,
+): void {
+  const type = e.KARTA_SSO_TYPE;
+  const problem = (name: string, message: string) =>
+    ctx.addIssue({ code: "custom", path: [name], message });
+  if (type === undefined) {
+    const set = ["KARTA_SSO_CLIENT_ID", "KARTA_SSO_CLIENT_SECRET", ...Object.keys(SSO_ONLY)];
+    // Their defaults may be passed on by Compose; anything else was meant.
+    const meant =
+      e.KARTA_SSO_NAME !== undefined ||
+      e.KARTA_SSO_DEFAULT_ROLE !== undefined ||
+      e.KARTA_SSO_TRUST_EMAIL === true ||
+      e.KARTA_SSO_CREATE_USERS === true ||
+      e.KARTA_SSO_PKCE === false;
+    if (meant || set.some((name) => e[name] !== undefined)) {
+      problem(
+        "KARTA_SSO_TYPE",
+        "set it to oidc, github or oauth2 to turn single sign-on on (D-194)",
+      );
+    }
+    return;
+  }
+  const required = ["KARTA_SSO_CLIENT_ID", "KARTA_SSO_CLIENT_SECRET"];
+  if (type === "oidc") required.push("KARTA_SSO_ISSUER");
+  if (type === "oauth2") {
+    required.push("KARTA_SSO_AUTHORIZE_URL", "KARTA_SSO_TOKEN_URL", "KARTA_SSO_PROFILE_URL");
+  }
+  for (const name of required) {
+    if (e[name] === undefined) problem(name, `is required with KARTA_SSO_TYPE=${type} (D-194)`);
+  }
+  for (const [name, types] of Object.entries(SSO_ONLY)) {
+    if (e[name] !== undefined && !types.includes(type)) {
+      problem(name, `does not go with KARTA_SSO_TYPE=${type}, only with ${types.join(" or ")}`);
+    }
+  }
+  if (e.KARTA_SSO_PKCE === false && type !== "oauth2") {
+    problem("KARTA_SSO_PKCE", "can be turned off only with KARTA_SSO_TYPE=oauth2");
+  }
+  if (e.KARTA_SSO_TRUST_EMAIL === true && type === "github") {
+    problem("KARTA_SSO_TRUST_EMAIL", "does not go with github, which says what is verified");
+  }
+  const scopes = e.KARTA_SSO_SCOPES as string[] | undefined;
+  if (type === "oidc" && scopes && !scopes.includes("openid")) {
+    problem("KARTA_SSO_SCOPES", 'must include "openid"');
+  }
+}
+
+/** The settings of 0.5.0, before there were other kinds: refused, or sign-in would be off unnoticed. */
+function refuseOldSsoNames(env: Record<string, string | undefined>): void {
+  const old = Object.keys(env).filter((k) => k.startsWith("KARTA_OIDC_") && emptyAsUnset(env[k]));
+  if (old.length === 0) return;
+  throw new Error(
+    `Invalid configuration:\n${old.map((k) => `✖ ${k} is now ${k.replace("KARTA_OIDC_", "KARTA_SSO_")}`).join("\n")}\nRename every KARTA_OIDC_ setting and add KARTA_SSO_TYPE=oidc (D-194).`,
+  );
+}
 
 const EnvSchema = z
   .object({
@@ -436,32 +589,45 @@ const EnvSchema = z
         message: "must be printable ASCII without spaces: it travels in a header",
       }),
     KARTA_TRUST_PROXY: bool.default(false),
-    // Single sign-on (D-137): issuer, client id and secret, all or none.
-    KARTA_OIDC_ISSUER: z
+    // Single sign-on (D-137, D-194). Which settings go with which type is checked below.
+    KARTA_SSO_TYPE: z
       .string()
       .optional()
-      .transform(emptyAsUnset)
-      .refine(
-        (v) => v === undefined || (URL.canParse(v) && /^https?:$/.test(new URL(v).protocol)),
-        {
-          message: "must be the provider's issuer URL, e.g. https://login.example.org/realms/main",
-        },
+      .transform((v) => emptyAsUnset(v)?.trim().toLowerCase())
+      .pipe(
+        z
+          .enum(["oidc", "github", "oauth2"], { message: "must be oidc, github or oauth2 (D-194)" })
+          .optional(),
       ),
-    KARTA_OIDC_CLIENT_ID: z.string().optional().transform(emptyAsUnset),
-    KARTA_OIDC_CLIENT_SECRET: z.string().optional().transform(emptyAsUnset),
-    KARTA_OIDC_NAME: z
+    KARTA_SSO_ISSUER: ssoAddress,
+    KARTA_SSO_AUTHORIZE_URL: ssoAddress,
+    KARTA_SSO_TOKEN_URL: ssoAddress,
+    KARTA_SSO_PROFILE_URL: ssoAddress,
+    KARTA_SSO_FIELD_ID: ssoField,
+    KARTA_SSO_FIELD_EMAIL: ssoField,
+    KARTA_SSO_FIELD_EMAIL_VERIFIED: ssoField,
+    KARTA_SSO_FIELD_NAME: ssoField,
+    KARTA_SSO_PKCE: ssoBool(true),
+    KARTA_SSO_CLIENT_ID: z.string().optional().transform(emptyAsUnset),
+    KARTA_SSO_CLIENT_SECRET: z.string().optional().transform(emptyAsUnset),
+    KARTA_SSO_NAME: z
       .string()
       .optional()
-      .transform((v) => emptyAsUnset(v)?.trim() ?? "single sign-on")
-      .refine((v) => v.length <= 60, { message: "must be at most 60 characters" }),
-    KARTA_OIDC_SCOPES: z
+      .transform((v) => emptyAsUnset(v)?.trim())
+      .refine((v) => v === undefined || v.length <= 60, {
+        message: "must be at most 60 characters",
+      }),
+    KARTA_SSO_SCOPES: z
       .string()
       .optional()
-      .transform((v) => (emptyAsUnset(v) ?? "openid email profile").split(/[\s,]+/).filter(Boolean))
-      .refine((v) => v.includes("openid"), { message: 'must include "openid"' }),
-    KARTA_OIDC_TRUST_EMAIL: bool.default(false),
-    KARTA_OIDC_CREATE_USERS: bool.default(false),
-    KARTA_OIDC_DEFAULT_ROLE: z
+      .transform((v) =>
+        emptyAsUnset(v)
+          ?.split(/[\s,]+/)
+          .filter(Boolean),
+      ),
+    KARTA_SSO_TRUST_EMAIL: ssoBool(false),
+    KARTA_SSO_CREATE_USERS: ssoBool(false),
+    KARTA_SSO_DEFAULT_ROLE: z
       .string()
       .optional()
       .transform((v, ctx) => {
@@ -473,21 +639,21 @@ const EnvSchema = z
             code: "custom",
             message:
               role === "admin"
-                ? "cannot be admin: map a group to it in KARTA_OIDC_ROLE_MAP instead (D-167)"
-                : `"${text}" is not a role: use publisher, editor or viewer. For a team, use KARTA_OIDC_TEAM_MAP (D-167)`,
+                ? "cannot be admin: map a group to it in KARTA_SSO_ROLE_MAP instead (D-167)"
+                : `"${text}" is not a role: use publisher, editor or viewer. For a team, use KARTA_SSO_TEAM_MAP (D-167)`,
           });
           return z.NEVER;
         }
         return role;
       }),
-    KARTA_OIDC_ROLE_CLAIM: z
+    KARTA_SSO_ROLE_CLAIM: z
       .string()
       .optional()
       .transform((v) => emptyAsUnset(v)?.trim())
       .refine((v) => v === undefined || /^[\w:-]+(\.[\w:-]+)*$/.test(v), {
         message: 'must be a claim name or a dotted path, e.g. "groups" or "realm_access.roles"',
       }),
-    KARTA_OIDC_ROLE_MAP: z
+    KARTA_SSO_ROLE_MAP: z
       .string()
       .optional()
       .transform((v, ctx) => {
@@ -500,7 +666,7 @@ const EnvSchema = z
           return z.NEVER;
         }
       }),
-    KARTA_OIDC_TEAM_MAP: z
+    KARTA_SSO_TEAM_MAP: z
       .string()
       .optional()
       .transform((v, ctx) => {
@@ -535,38 +701,26 @@ const EnvSchema = z
     message: "set both KARTA_SMTP_URL and KARTA_MAIL_FROM to send email, or neither (D-120)",
     path: ["KARTA_MAIL_FROM"],
   })
+  .superRefine(checkSsoType)
   .refine(
     (e) =>
-      new Set([
-        e.KARTA_OIDC_ISSUER === undefined,
-        e.KARTA_OIDC_CLIENT_ID === undefined,
-        e.KARTA_OIDC_CLIENT_SECRET === undefined,
-      ]).size === 1,
+      (e.KARTA_SSO_ROLE_CLAIM === undefined) ===
+      (e.KARTA_SSO_ROLE_MAP === undefined && e.KARTA_SSO_TEAM_MAP === undefined),
     {
       message:
-        "set KARTA_OIDC_ISSUER, KARTA_OIDC_CLIENT_ID and KARTA_OIDC_CLIENT_SECRET together, or none (D-137)",
-      path: ["KARTA_OIDC_ISSUER"],
+        "names the groups for KARTA_SSO_ROLE_MAP and KARTA_SSO_TEAM_MAP: set it with one of them or both, or set none (D-167)",
+      path: ["KARTA_SSO_ROLE_CLAIM"],
     },
   )
   .refine(
     (e) =>
-      (e.KARTA_OIDC_ROLE_CLAIM === undefined) ===
-      (e.KARTA_OIDC_ROLE_MAP === undefined && e.KARTA_OIDC_TEAM_MAP === undefined),
+      !e.KARTA_SSO_CREATE_USERS ||
+      e.KARTA_SSO_DEFAULT_ROLE !== undefined ||
+      e.KARTA_SSO_ROLE_MAP !== undefined,
     {
       message:
-        "names the groups for KARTA_OIDC_ROLE_MAP and KARTA_OIDC_TEAM_MAP: set it with one of them or both, or set none (D-167)",
-      path: ["KARTA_OIDC_ROLE_CLAIM"],
-    },
-  )
-  .refine(
-    (e) =>
-      !e.KARTA_OIDC_CREATE_USERS ||
-      e.KARTA_OIDC_DEFAULT_ROLE !== undefined ||
-      e.KARTA_OIDC_ROLE_MAP !== undefined,
-    {
-      message:
-        "needs KARTA_OIDC_DEFAULT_ROLE or KARTA_OIDC_ROLE_MAP, so a new user gets a role (D-137)",
-      path: ["KARTA_OIDC_CREATE_USERS"],
+        "needs KARTA_SSO_DEFAULT_ROLE or KARTA_SSO_ROLE_MAP, so a new user gets a role (D-137)",
+      path: ["KARTA_SSO_CREATE_USERS"],
     },
   );
 
@@ -596,7 +750,7 @@ function parseGroupMap(text: string, what: string, example: string): [string, st
 }
 
 /**
- * KARTA_OIDC_ROLE_MAP: a JSON object from group to one of the four roles, in
+ * KARTA_SSO_ROLE_MAP: a JSON object from group to one of the four roles, in
  * order; the first group a user has wins (D-167). A name that is no role stops
  * the start, instead of refusing people at sign-in.
  */
@@ -605,20 +759,21 @@ export function parseRoleMap(text: string): [string, UserRole][] {
     const role = roleNamed(name);
     if (role === undefined) {
       throw new Error(
-        `maps "${group}" to "${name}", which is not a role: use ${USER_ROLES.join(", ")}. For a team, use KARTA_OIDC_TEAM_MAP (D-167)`,
+        `maps "${group}" to "${name}", which is not a role: use ${USER_ROLES.join(", ")}. For a team, use KARTA_SSO_TEAM_MAP (D-167)`,
       );
     }
     return [group, role];
   });
 }
 
-/** KARTA_OIDC_TEAM_MAP: a JSON object from group to team name; every group a user has counts (D-167). */
+/** KARTA_SSO_TEAM_MAP: a JSON object from group to team name; every group a user has counts (D-167). */
 export function parseTeamMap(text: string): [string, string][] {
   return parseGroupMap(text, "team name", '{"gis-team":"Forestry"}');
 }
 
 /** Reads the configuration from the environment; throws one error listing every problem. */
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  refuseOldSsoNames(env);
   const parsed = EnvSchema.safeParse(env);
   if (!parsed.success) {
     throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
@@ -701,26 +856,46 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
         : undefined,
     metricsToken: e.KARTA_METRICS_TOKEN,
     trustProxy: e.KARTA_TRUST_PROXY,
-    oidc:
-      e.KARTA_OIDC_ISSUER && e.KARTA_OIDC_CLIENT_ID && e.KARTA_OIDC_CLIENT_SECRET
-        ? {
-            issuer: e.KARTA_OIDC_ISSUER.replace(/\/+$/, ""),
-            clientId: e.KARTA_OIDC_CLIENT_ID,
-            clientSecret: e.KARTA_OIDC_CLIENT_SECRET,
-            name: e.KARTA_OIDC_NAME,
-            scopes: e.KARTA_OIDC_SCOPES,
-            trustEmail: e.KARTA_OIDC_TRUST_EMAIL,
-            createUsers: e.KARTA_OIDC_CREATE_USERS,
-            defaultRole: e.KARTA_OIDC_DEFAULT_ROLE,
-            roleMapping:
-              e.KARTA_OIDC_ROLE_CLAIM && e.KARTA_OIDC_ROLE_MAP
-                ? { claim: e.KARTA_OIDC_ROLE_CLAIM, map: e.KARTA_OIDC_ROLE_MAP }
-                : undefined,
-            teamMapping:
-              e.KARTA_OIDC_ROLE_CLAIM && e.KARTA_OIDC_TEAM_MAP
-                ? { claim: e.KARTA_OIDC_ROLE_CLAIM, map: e.KARTA_OIDC_TEAM_MAP }
-                : undefined,
-          }
-        : undefined,
+    sso: ssoSettings(e),
+  };
+}
+
+function ssoSettings(e: z.output<typeof EnvSchema>): SsoSettings | undefined {
+  const type = e.KARTA_SSO_TYPE;
+  if (!type || !e.KARTA_SSO_CLIENT_ID || !e.KARTA_SSO_CLIENT_SECRET) return undefined;
+  const claim = e.KARTA_SSO_ROLE_CLAIM;
+  const shared = {
+    clientId: e.KARTA_SSO_CLIENT_ID,
+    clientSecret: e.KARTA_SSO_CLIENT_SECRET,
+    name: e.KARTA_SSO_NAME ?? (type === "github" ? "GitHub" : "single sign-on"),
+    trustEmail: e.KARTA_SSO_TRUST_EMAIL,
+    createUsers: e.KARTA_SSO_CREATE_USERS,
+    defaultRole: e.KARTA_SSO_DEFAULT_ROLE,
+    roleMapping: claim && e.KARTA_SSO_ROLE_MAP ? { claim, map: e.KARTA_SSO_ROLE_MAP } : undefined,
+    teamMapping: claim && e.KARTA_SSO_TEAM_MAP ? { claim, map: e.KARTA_SSO_TEAM_MAP } : undefined,
+  };
+  if (type === "github") return { type, ...GITHUB, ...shared };
+  if (type === "oidc") {
+    return {
+      type,
+      issuer: (e.KARTA_SSO_ISSUER ?? "").replace(/\/+$/, ""),
+      scopes: e.KARTA_SSO_SCOPES ?? ["openid", "email", "profile"],
+      ...shared,
+    };
+  }
+  return {
+    type,
+    authorizeUrl: e.KARTA_SSO_AUTHORIZE_URL ?? "",
+    tokenUrl: e.KARTA_SSO_TOKEN_URL ?? "",
+    profileUrl: e.KARTA_SSO_PROFILE_URL ?? "",
+    scopes: e.KARTA_SSO_SCOPES ?? [],
+    pkce: e.KARTA_SSO_PKCE,
+    fields: {
+      id: e.KARTA_SSO_FIELD_ID ?? "id",
+      email: e.KARTA_SSO_FIELD_EMAIL ?? "email",
+      emailVerified: e.KARTA_SSO_FIELD_EMAIL_VERIFIED ?? "email_verified",
+      name: e.KARTA_SSO_FIELD_NAME ?? "name",
+    },
+    ...shared,
   };
 }

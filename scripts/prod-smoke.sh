@@ -386,8 +386,9 @@ fi
 # Single sign-on (D-137): health names the provider, or says null. Off, starting
 # it is refused; on, it answers the provider's sign-in URL.
 sso="$(json '"off" if d.get("sso", 1) is None else (d["sso"]["name"] if isinstance(d.get("sso"), dict) else "missing")' || true)"
+sso_type="$(json 'd["sso"]["type"] if d.get("sso") else "oidc"' || true)"
 code="$(req POST "$app/api/auth/sign-in/social" -H 'content-type: application/json' -H "Origin: $app" \
-  --data '{"provider":"oidc","callbackURL":"/","errorCallbackURL":"/login"}')"
+  --data '{"provider":"'"$sso_type"'","callbackURL":"/","errorCallbackURL":"/login"}')"
 if [[ "$sso" == off ]]; then
   if [[ "$code" =~ ^4 ]]; then
     ok "sso: off in health, and starting it is refused ($code)"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { claimValues, createSignInClaims, mappedRole, mappedTeams } from "./oidc.js";
 import type { UserRole } from "./roles.js";
+import { claimValues, createSignInClaims, mappedRole, mappedTeams } from "./sso.js";
 
 describe("claimValues", () => {
   const claims = {
@@ -62,7 +62,12 @@ describe("mappedTeams", () => {
 });
 
 describe("createSignInClaims", () => {
-  const pending = { subject: "s-1", role: "editor" as const, teams: ["Forestry"] };
+  const pending = {
+    subject: "s-1",
+    validEmail: true,
+    role: "editor" as const,
+    teams: ["Forestry"],
+  };
 
   it("shows a sign-in's claims to the request that read them, and to no other", async () => {
     const claims = createSignInClaims();

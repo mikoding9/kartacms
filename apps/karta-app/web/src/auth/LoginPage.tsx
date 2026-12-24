@@ -1,9 +1,11 @@
 import { Button as BaseButton } from "@base-ui/react/button";
 import type { FormEvent } from "react";
 import { useState } from "react";
+import { LuGithub } from "react-icons/lu";
 import { Redirect, useSearch } from "wouter";
 import { ApiError, api } from "../api/client.ts";
 import { useEmailEnabled, useSso } from "../api/health.ts";
+import type { SsoProvider } from "../api/types.ts";
 import { APP_NAME } from "../brand/name.ts";
 import { Alert, Button, Spinner, TextField } from "../ui/index.tsx";
 import { AuthLayout } from "./AuthLayout.tsx";
@@ -38,10 +40,19 @@ export function ssoErrorMessage(code: string): string {
       return `You have no ${APP_NAME} account yet. Ask an administrator to invite you with the email address you use there.`;
     case "account_not_linked":
       return "This sign-in could not be matched to your account: your email address is not confirmed there, or the account already uses another sign-in. Ask an administrator.";
+    case "email_not_verified":
+      return "Your email address is not confirmed there. Confirm it with that provider first, then sign in again.";
+    case "email_not_valid":
+      return `The email address you have there can't be used in ${APP_NAME}. Ask an administrator.`;
+    case "email_not_found":
+      return "That provider gave no email address for you. Add one there and confirm it, then sign in again.";
+    case "unable_to_get_user_info":
+    case "invalid_code":
+      return "The provider did not answer as expected. Try again in a moment, or sign in with a password.";
     case "unable_to_create_session":
       return "This account is disabled, or your groups give it no role. Ask an administrator.";
     case "unable_to_create_user":
-      return "No role is set for new accounts. Ask an administrator.";
+      return "Your account could not be made. Try once more, and if that does not help, ask an administrator.";
     default:
       return "Single sign-on failed. Please try again.";
   }
@@ -117,7 +128,7 @@ export function LoginPage() {
           {ssoError && !error && <Alert>{ssoErrorMessage(ssoError)}</Alert>}
           {sso && (
             <>
-              <SsoButton name={sso.name} next={next} onError={setError} />
+              <SsoButton provider={sso} next={next} onError={setError} />
               <div className="flex items-center gap-3 text-xs text-neutral-500">
                 <span className="h-px flex-1 bg-neutral-200" />
                 or with a password
@@ -169,11 +180,11 @@ export function LoginPage() {
  * provider sends the browser back to `next`, or to this page with `?error=`.
  */
 function SsoButton({
-  name,
+  provider,
   next,
   onError,
 }: {
-  name: string;
+  provider: SsoProvider;
   next: string;
   onError: (message: string) => void;
 }) {
@@ -184,7 +195,7 @@ function SsoButton({
       const back = next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
       const { url } = await api<{ url: string }>("/api/auth/sign-in/social", {
         method: "POST",
-        body: { provider: "oidc", callbackURL: next, errorCallbackURL: back },
+        body: { provider: provider.type, callbackURL: next, errorCallbackURL: back },
       });
       window.location.assign(url);
     } catch (caught) {
@@ -198,7 +209,8 @@ function SsoButton({
   };
   return (
     <Button type="button" busy={busy} onClick={start}>
-      Sign in with {name}
+      {provider.type === "github" && <LuGithub aria-hidden className="size-4" />}
+      Sign in with {provider.name}
     </Button>
   );
 }

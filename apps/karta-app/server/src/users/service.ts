@@ -328,8 +328,11 @@ export function createUserService(db: Db, options: UserServiceOptions): UserServ
           changes.teamIds === undefined
             ? undefined
             : await replaceTeams(tx, id, changes.teamIds, actorId);
-        // Disabling ends the user's sessions at once (D-082).
-        if (disables) await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
+        // Disabling ends the user's sessions at once (D-082). Enabling does so too: one
+        // that began just as they were disabled must not come back to life.
+        if (changes.status !== undefined && changes.status !== target.status) {
+          await tx.delete(schema.sessions).where(eq(schema.sessions.userId, id));
+        }
         await notifyCatalog(tx, { entity: "user", id, action: "update" });
         const user = await one(tx, id);
         const teamsAdded = user.teams.filter((t) => moved?.added.includes(t.id));

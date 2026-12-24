@@ -1,9 +1,11 @@
 /**
- * Sign-in with one OpenID Connect provider (D-137): better-auth's generic
- * OAuth plugin, from the environment, and the rules on roles and teams (D-167)
- * that better-auth leaves to Karta.
+ * Sign-in with one provider (D-137, D-194): better-auth's generic OAuth plugin,
+ * from the environment, and the rules on roles and teams (D-167) that better-auth
+ * leaves to Karta. The provider speaks OpenID Connect, or plain OAuth 2.0 as
+ * GitHub does (`sso-profile.ts`); after that everything is the same.
  *
- * - The provider's claims are read once per sign-in, in `mapProfileToUser`.
+ * - What the provider says about someone (its claims, or profile) is read once
+ *   per sign-in.
  *   What they say about the role and the teams is kept for the rest of that
  *   request only (`SignInClaims`), with the subject they are about, for its
  *   database hooks: one gives a just-in-time user a role, one applies the mapped
@@ -15,18 +17,19 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { z } from "zod";
 import { notifyCatalog } from "../catalog/notify.js";
-import type { OidcSettings } from "../config.js";
+import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import { transact } from "../db/retry.js";
 import * as schema from "../db/schema.js";
 import { addTo, removeFrom, teamIdsOf } from "../teams/members.js";
 import { lockUser } from "../users/lock.js";
 import { can, MAX_TEAMS_PER_USER, type UserRole } from "./roles.js";
+import { exchangeCode, fetchProfile } from "./sso-profile.js";
 
-/** The provider id: the redirect URI is `<app>/api/auth/callback/oidc`. */
-export const OIDC_PROVIDER = "oidc";
+type Log = (message: string) => void;
 
 /** The values at a dotted path of the claims, as strings: a string, or an array's strings. */
 export function claimValues(claims: Record<string, unknown>, path: string): string[] {
@@ -43,7 +46,7 @@ export function claimValues(claims: Record<string, unknown>, path: string): stri
 /** The role of the first mapped group the claims hold; undefined when none. */
 export function mappedRole(
   claims: Record<string, unknown>,
-  mapping: NonNullable<OidcSettings["roleMapping"]>,
+  mapping: NonNullable<SsoSettings["roleMapping"]>,
 ): UserRole | undefined {
   const groups = new Set(claimValues(claims, mapping.claim));
   return mapping.map.find(([group]) => groups.has(group))?.[1];
@@ -52,7 +55,7 @@ export function mappedRole(
 /** The team names of every mapped group the claims hold (D-167), each once. */
 export function mappedTeams(
   claims: Record<string, unknown>,
-  mapping: NonNullable<OidcSettings["teamMapping"]>,
+  mapping: NonNullable<SsoSettings["teamMapping"]>,
 ): string[] {
   const groups = new Set(claimValues(claims, mapping.claim));
   return [...new Set(mapping.map.filter(([group]) => groups.has(group)).map(([, team]) => team))];
@@ -67,8 +70,64 @@ export interface MappedClaims {
 }
 
 interface Pending extends MappedClaims {
-  /** The provider's `sub`: with the provider, the account the claims are about. */
+  /** The id of the account the claims are about, as `accountIdOf` writes it. */
   subject: string;
+  /** Whether the address, as the provider wrote it, is one. */
+  validEmail: boolean;
+}
+
+/**
+ * What an account id starts with: where the ids come from (D-194). Another
+ * provider of the same type counts its people from 1 too, so its id 1 must not
+ * be this one's. There is only one GitHub.
+ */
+export function accountOrigin(settings: SsoSettings): string {
+  if (settings.type === "oidc") return `${settings.issuer} `;
+  if (settings.type === "oauth2") return `${settings.profileUrl}#${settings.fields.id} `;
+  return "";
+}
+
+/** The provider's id for the person (`sub` in OpenID Connect), as `accounts` holds it. */
+export const accountIdOf = (settings: SsoSettings, subject: string): string =>
+  `${accountOrigin(settings)}${subject}`;
+
+/** What migration 0046 put before the ids of accounts from before 0.6.0. */
+const UNNAMED = "0.5 ";
+
+/**
+ * Accounts from before 0.6.0 held the provider's id alone. They came from the
+ * issuer that is set now, as only the settings' names change with the upgrade.
+ * Until they say so, a new person with a reused address could take one over.
+ */
+export async function nameAccountOrigins(db: Db, settings: SsoSettings): Promise<void> {
+  if (settings.type !== "oidc") return;
+  const id = schema.accounts.accountId;
+  await db
+    .update(schema.accounts)
+    .set({
+      accountId: sql`${accountOrigin(settings)}::text || substr(${id}, ${UNNAMED.length + 1}::integer)`,
+    })
+    .where(and(eq(schema.accounts.providerId, "oidc"), sql`starts_with(${id}, ${UNNAMED})`));
+}
+
+/**
+ * As for people an admin adds: letters of other scripts can look like, and
+ * lower-case to, someone else's address.
+ */
+const isEmail = (v: unknown): boolean =>
+  typeof v === "string" && v.length <= 320 && z.email().safeParse(v).success;
+
+const MAX_USER_NAME = 100;
+
+/** The subject of an ID token that has been verified already. */
+function subjectOf(idToken: string | undefined): string | undefined {
+  try {
+    const part = idToken?.split(".")[1] ?? "";
+    const { sub } = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+    return typeof sub === "string" && sub !== "" ? sub : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What a sign-in's claims said, from `mapProfileToUser` to the hooks of the same request. */
@@ -92,50 +151,93 @@ export function createSignInClaims(): SignInClaims {
 }
 
 /** The generic OAuth plugin for the operator's provider. */
-export function oidcPlugin(settings: OidcSettings, claims: SignInClaims) {
+export function ssoPlugin(settings: SsoSettings, claims: SignInClaims, log: Log) {
+  /** Keeps what the maps make of the groups, with whom it is about. */
+  const keep = (subject: string, email: unknown, raw: Record<string, unknown>) =>
+    claims.set({
+      subject: accountIdOf(settings, subject),
+      validEmail: isEmail(email),
+      role: settings.roleMapping ? (mappedRole(raw, settings.roleMapping) ?? null) : undefined,
+      teams: settings.teamMapping ? mappedTeams(raw, settings.teamMapping) : undefined,
+    });
+  const shared = {
+    // The callback is /api/auth/callback/<type>.
+    providerId: settings.type,
+    name: settings.name,
+    clientId: settings.clientId,
+    clientSecret: settings.clientSecret,
+    scopes: settings.scopes,
+    // Off: someone with no Karta user is refused (D-137).
+    disableImplicitSignUp: !settings.createUsers,
+    // And this: whoever signs in can ask better-auth to lift the other one.
+    disableSignUp: !settings.createUsers,
+  };
+  if (settings.type === "oidc") {
+    return genericOAuth({
+      config: [
+        {
+          ...shared,
+          discoveryUrl: `${settings.issuer}/.well-known/openid-configuration`,
+          pkce: true,
+          // The ID token is checked against the provider's keys, issuer and audience.
+          requireIdTokenVerification: true,
+          accountSubject: ({ tokens }) => {
+            const subject = subjectOf(tokens.idToken);
+            return subject ? accountIdOf(settings, subject) : "";
+          },
+          mapProfileToUser: (profile) => {
+            const raw = profile as Record<string, unknown>;
+            const email = typeof raw.email === "string" ? raw.email : undefined;
+            if (typeof raw.sub === "string") keep(raw.sub, raw.email, raw);
+            const name =
+              (typeof raw.name === "string" && raw.name.trim()) ||
+              (typeof raw.preferred_username === "string" && raw.preferred_username.trim()) ||
+              email ||
+              "";
+            return {
+              name,
+              // A provider whose addresses are its own, but that sends no email_verified (Entra ID).
+              ...(settings.trustEmail ? { emailVerified: true } : {}),
+            };
+          },
+        },
+      ],
+    });
+  }
   return genericOAuth({
     config: [
       {
-        providerId: OIDC_PROVIDER,
-        name: settings.name,
-        discoveryUrl: `${settings.issuer}/.well-known/openid-configuration`,
-        clientId: settings.clientId,
-        clientSecret: settings.clientSecret,
-        scopes: settings.scopes,
-        pkce: true,
-        // The ID token is checked against the provider's keys, issuer and audience.
-        requireIdTokenVerification: true,
-        // Off: someone with no Karta user is refused (D-137).
-        disableImplicitSignUp: !settings.createUsers,
-        mapProfileToUser: (profile) => {
-          const raw = profile as Record<string, unknown>;
-          const email = typeof raw.email === "string" ? raw.email : undefined;
-          if (typeof raw.sub === "string" || typeof raw.sub === "number") {
-            claims.set({
-              subject: String(raw.sub),
-              role: settings.roleMapping
-                ? (mappedRole(raw, settings.roleMapping) ?? null)
-                : undefined,
-              teams: settings.teamMapping ? mappedTeams(raw, settings.teamMapping) : undefined,
-            });
+        ...shared,
+        authorizationUrl: settings.authorizeUrl,
+        tokenUrl: settings.tokenUrl,
+        userInfoUrl: settings.profileUrl,
+        pkce: settings.pkce,
+        getToken: (data) => exchangeCode(settings, data),
+        getUserInfo: async ({ accessToken }) => {
+          if (!accessToken) return null;
+          try {
+            const profile = await fetchProfile(settings, accessToken);
+            if (!profile.email) {
+              log(`single sign-on: ${settings.name} gave no email address; refused.`);
+            }
+            keep(profile.id, profile.email, profile.raw);
+            return {
+              id: profile.id,
+              email: profile.email,
+              emailVerified: profile.emailVerified,
+              name: profile.name ?? profile.email,
+            };
+          } catch (error) {
+            log(`single sign-on: ${(error as Error).message}; refused.`);
+            return null;
           }
-          const name =
-            (typeof raw.name === "string" && raw.name.trim()) ||
-            (typeof raw.preferred_username === "string" && raw.preferred_username.trim()) ||
-            email ||
-            "";
-          return {
-            name,
-            // A provider whose addresses are its own, but that sends no email_verified (Entra ID).
-            ...(settings.trustEmail ? { emailVerified: true } : {}),
-          };
         },
+        accountSubject: ({ profile }) =>
+          profile.id ? accountIdOf(settings, String(profile.id)) : "",
       },
     ],
   });
 }
-
-type Log = (message: string) => void;
 
 /** A team as the audit log names it. */
 type NamedTeam = { id: string; name: string };
@@ -155,7 +257,7 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * admin (checked at start). Undefined, logged: the sign-in is refused.
  */
 function roleFor(
-  settings: OidcSettings,
+  settings: SsoSettings,
   pending: Pending | undefined,
   email: string,
   log: Log,
@@ -176,7 +278,7 @@ function roleFor(
 async function syncTeams(
   tx: Tx,
   user: { id: string; email: string },
-  mapping: NonNullable<OidcSettings["teamMapping"]>,
+  mapping: NonNullable<SsoSettings["teamMapping"]>,
   mapped: readonly string[],
   log: Log,
 ): Promise<{ added: NamedTeam[]; removed: NamedTeam[] }> {
@@ -229,8 +331,8 @@ async function syncTeams(
  * The database hooks single sign-on needs (D-137, D-167); each returns what
  * better-auth's hooks take: false refuses.
  */
-export function oidcHooks(
-  settings: OidcSettings,
+export function ssoHooks(
+  settings: SsoSettings,
   claims: SignInClaims,
   db: Db,
   log: Log,
@@ -238,20 +340,34 @@ export function oidcHooks(
 ) {
   return {
     /**
-     * Refuses to link the provider's account to someone who already has one
+     * Refuses a new person whose email the provider does not confirm (D-194), and
+     * to link the provider's account to someone who already has one
      * with another subject (D-167): the provider gave a reused address to
      * someone else. Better-auth asks before it links by email, once it knows
      * that no account has the subject. Sign-ins by a linked account pass.
      */
-    async refuseLink(userId: string | undefined, action: string) {
+    async refuseUser(user: { id?: unknown; emailVerified?: unknown }, action: string) {
+      const matched = action === "create-user" || action === "link-account";
+      if (matched && claims.current()?.validEmail === false) {
+        log("single sign-on: the provider gave something that is no email address; refused.");
+        return { error: "email_not_valid" };
+      }
+      // Anyone can enter someone else's address at a provider that doesn't check it.
+      if (action === "create-user" && user.emailVerified !== true) {
+        log("single sign-on: the provider did not confirm the email of a new person; refused.");
+        return { error: "email_not_verified" };
+      }
       if (action !== "link-account") return undefined;
       const [other] = await db
         .select({ id: schema.accounts.id })
         .from(schema.accounts)
         .where(
           and(
-            eq(schema.accounts.providerId, OIDC_PROVIDER),
-            eq(schema.accounts.userId, userId ?? ""),
+            eq(schema.accounts.providerId, settings.type),
+            eq(schema.accounts.userId, String(user.id ?? "")),
+            sql`starts_with(${schema.accounts.accountId}, ${accountOrigin(settings)})`,
+            // Their own, which another sign-in of theirs has made at this moment.
+            ne(schema.accounts.accountId, claims.current()?.subject ?? ""),
           ),
         )
         .limit(1);
@@ -260,11 +376,42 @@ export function oidcHooks(
       return { error: "account_not_linked" };
     },
 
+    /**
+     * Someone's account at the provider that was set up before this one goes: it
+     * opens nothing any more, and a person has one of each type. When the link then
+     * fails, they are linked by their verified address the next time.
+     */
+    async beforeAccountCreate(userId: string) {
+      await db
+        .delete(schema.accounts)
+        .where(
+          and(
+            eq(schema.accounts.providerId, settings.type),
+            eq(schema.accounts.userId, userId),
+            sql`not starts_with(${schema.accounts.accountId}, ${accountOrigin(settings)})`,
+          ),
+        );
+    },
+
+    /** The provider's tokens are not kept: Karta asks it nothing after the sign-in (D-194). */
+    dropTokens: () => ({
+      data: {
+        accessToken: null,
+        refreshToken: null,
+        idToken: null,
+        accessTokenExpiresAt: null,
+        refreshTokenExpiresAt: null,
+      },
+    }),
+
     /** A just-in-time user: the mapped role, or the default one. Teams follow with the session. */
     async beforeUserCreate(user: { email: string } & Record<string, unknown>) {
       const role = roleFor(settings, claims.current(), user.email, log);
       if (!role) return false;
-      return { data: { ...user, role, status: "active" } };
+      const name = Array.from(String(user.name ?? ""))
+        .slice(0, MAX_USER_NAME)
+        .join("");
+      return { data: { ...user, name, role, status: "active" } };
     },
 
     async afterUserCreate(user: { id: string } & Record<string, unknown>) {
@@ -291,7 +438,7 @@ export function oidcHooks(
         .from(schema.accounts)
         .where(
           and(
-            eq(schema.accounts.providerId, OIDC_PROVIDER),
+            eq(schema.accounts.providerId, settings.type),
             eq(schema.accounts.accountId, pending.subject),
             eq(schema.accounts.userId, userId),
           ),
@@ -307,6 +454,8 @@ export function oidcHooks(
         const locked = await lockUser(tx, userId);
         if (!locked) return false;
         const { target: user, otherAdmins } = locked;
+        // Disabled since this sign-in began.
+        if (user.status !== "active") return false;
         if (settings.roleMapping) {
           const role = roleFor(settings, pending, user.email, log);
           if (!role) return false;

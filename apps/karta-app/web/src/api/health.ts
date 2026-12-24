@@ -5,7 +5,7 @@
  */
 import useSWR from "swr";
 import type { ApiError } from "./client.ts";
-import type { HealthJson } from "./types.ts";
+import type { HealthJson, SsoProvider } from "./types.ts";
 
 export const HEALTH_KEY = "/api/health";
 
@@ -20,7 +20,7 @@ export function useEmailEnabled(): boolean | undefined {
 }
 
 /** The single sign-on provider, or null when off; undefined while loading or when it failed. */
-export function useSso(): { name: string } | null | undefined {
+export function useSso(): SsoProvider | null | undefined {
   const { data } = useHealth();
   if (!data) return undefined;
   return data.sso ?? null;

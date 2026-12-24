@@ -393,6 +393,13 @@ A name or a boundary can be corrected where people see it, also in a table that 
 3. Changing existing features, where triggers and other programs have their say, and a restore that leaves their changes alone.
 4. The screens for both.
 
+## Milestone 39: sign-in with GitHub and OAuth 2.0
+
+People can sign in with an account they have already, also where the provider speaks no OpenID Connect (D-194).
+
+1. Three kinds of provider behind one set of settings, still one at a time.
+2. Verified addresses only, and people known by the provider's own id.
+
 ## Then
 
 Milestone 12 completes the version 1 scope in `01-overview.md`, and Milestone 13 documents its API. What remains is hardening and release work. `status.md` lists what is known to be missing or limited.

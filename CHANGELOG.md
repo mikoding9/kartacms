@@ -8,7 +8,8 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Upgrading from 0.5.0
 
-- **Back up first** (`scripts/backup.sh`). The first start runs migrations that only add columns and tables.
+- **Back up first** (`scripts/backup.sh`). The first start runs migrations that add columns, tables and indexes, and remove duplicate sign-in accounts and the tokens that single sign-on had stored.
+- **If you use single sign-on, rename its settings** from `KARTA_OIDC_*` to `KARTA_SSO_*` and add `KARTA_SSO_TYPE=oidc`. `karta-app` refuses to start until then and names each one. The redirect address stays the same. The issuer must now be HTTPS, except on localhost. Don't change the issuer in the same step: accounts made before are taken to be from the one set now.
 - **If you run replicas with `KARTA_SERVER_ROLE=api`, add one with `background`.** They no longer run schedules, send webhooks or clean up. Without a `background` replica that work stands still, and admins see a warning. In Compose, add `deploy/compose.background.yaml` to `COMPOSE_FILE`, or set the role to `api,background`. With the default, `all`, there is nothing to do.
 
 ### Added
@@ -19,6 +20,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Addresses made from a value** (D-188): a field shown as a link or an image can have an address such as `https://photos.example.com/{value}.jpg`, so an asset number is enough to show its photo. Works for text and whole numbers. New in a layer's `fields`: `template`.
 - **Markdown fields** (D-189): a text field can be shown with headings, lists, tables and links in popups and the feature panel, and is written with a preview. HTML in it stays text, and pictures become links. New value of `display`: `markdown`.
 - **Correct data in registered tables** (D-192, D-193): an admin can unlock a registered PostGIS table once its owner has granted `UPDATE`, for all or some columns. People with edit permission then change existing features; adding and deleting stays with the table's own tools. The unlock shows the table's triggers, a save answers what they made of it, and a restore puts back only what Karta changed. Tables stay locked until someone unlocks them. New: `GET` and `PUT /api/layers/{id}/editing`, `editing` on a layer, `editBlock` values `locked` and `paused`, and `changedElsewhere` and `overwrite` for a restore. A registered table's `editBlock` was `not_upload` before.
+- **Sign in with GitHub, or another OAuth 2.0 provider** (D-194), where single sign-on needed OpenID Connect before: `KARTA_SSO_TYPE` is `oidc`, `github` or `oauth2`. Still one provider at a time, beside passwords. Only verified email addresses count, and the provider's tokens are not kept. `sso` in `GET /api/health` has the `type`.
 - **A role for background work** (D-185): `KARTA_SERVER_ROLE` takes a list, such as `api,tiles`, and has a new value, `background`. Replicas that answer requests can then be stopped and scaled at any time, because no download runs in them. New preset: `deploy/compose.background.yaml`. See [`docs/architecture/05-deployment.md`](docs/architecture/05-deployment.md#option-a-split-services-elsewhere).
 - **A warning when background work stands still,** for admins, on the Dashboard and in the bell. For Prometheus: `karta_background_last_round_timestamp_seconds`, with an alert in [`docs/operations.md`](docs/operations.md#when-background-work-stands-still). `GET /api/background` says the same.
 
@@ -30,8 +32,13 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 - **Only the reloads themselves use Hatchet** (D-191). Looking for schedules that are due, and cleaning up uploads, are timers in `karta-app`, so an idle Karta adds no runs to Hatchet for them.
 - A schedule can be changed or turned off while its run still waits to begin; that drops the run.
 
+### Security
+
+- **Single sign-on could make an account although `KARTA_OIDC_CREATE_USERS` was off,** when a default role was set or a role map matched. Versions 0.2.0 to 0.5.0 with an OpenID Connect provider are affected; without a default role and a role map they are not. Until you upgrade, remove `KARTA_OIDC_DEFAULT_ROLE`, and look in People for accounts that no admin made.
+
 ### Fixed
 
+- A sign-in at the very moment an admin disabled the person could leave a session that worked again once they were enabled.
 - **`karta-app` stops within 8 seconds.** Before, a panel left open kept it running until Compose killed it, which cut the requests under way.
 
 ## [0.5.0] - 2026-12-24
