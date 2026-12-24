@@ -17,7 +17,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { notifyCatalog } from "../catalog/notify.js";
 import type { SsoSettings } from "../config.js";
@@ -90,6 +90,24 @@ export function accountOrigin(settings: SsoSettings): string {
 /** The provider's id for the person (`sub` in OpenID Connect), as `accounts` holds it. */
 export const accountIdOf = (settings: SsoSettings, subject: string): string =>
   `${accountOrigin(settings)}${subject}`;
+
+/**
+ * Accounts from before 0.6.0 hold the provider's id alone. They came from the
+ * issuer that is set now, as only their settings' names change with the upgrade.
+ * Until they say so, a new person with a reused address could take one over.
+ */
+export async function nameAccountOrigins(db: Db, settings: SsoSettings): Promise<void> {
+  if (settings.type !== "oidc") return;
+  await db
+    .update(schema.accounts)
+    .set({ accountId: sql`${accountOrigin(settings)}::text || ${schema.accounts.accountId}` })
+    .where(
+      and(
+        eq(schema.accounts.providerId, "oidc"),
+        sql`${schema.accounts.accountId} !~ '^https?://[^ ]+ '`,
+      ),
+    );
+}
 
 /**
  * As for people an admin adds: letters of other scripts can look like, and
@@ -347,6 +365,8 @@ export function ssoHooks(
             eq(schema.accounts.providerId, settings.type),
             eq(schema.accounts.userId, String(user.id ?? "")),
             sql`starts_with(${schema.accounts.accountId}, ${accountOrigin(settings)})`,
+            // Their own, which another sign-in of theirs has made at this moment.
+            ne(schema.accounts.accountId, claims.current()?.subject ?? ""),
           ),
         )
         .limit(1);
@@ -357,7 +377,8 @@ export function ssoHooks(
 
     /**
      * Someone's account at the provider that was set up before this one goes: it
-     * opens nothing any more, and a person has one of each type.
+     * opens nothing any more, and a person has one of each type. When the link then
+     * fails, they are linked by their verified address the next time.
      */
     async beforeAccountCreate(userId: string) {
       await db

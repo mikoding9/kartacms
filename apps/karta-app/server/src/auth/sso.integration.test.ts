@@ -11,7 +11,7 @@ import { startTestProvider, type TestProvider } from "../testing/sso-provider.js
 import { type Auth, createAuth } from "./auth.js";
 import { ensureFirstAdmin } from "./bootstrap.js";
 import { MAX_TEAMS_PER_USER, type UserRole } from "./roles.js";
-import type { SignOnChange } from "./sso.js";
+import { nameAccountOrigins, type SignOnChange } from "./sso.js";
 
 const APP_URL = "http://localhost:5173";
 const ADMIN = { email: "admin@example.test", password: "correct horse battery" };
@@ -800,6 +800,86 @@ describe.skipIf(!adminUrl)("single sign-on (integration, D-137)", () => {
         );
         expect(rows).toEqual([]);
       }
+    });
+
+    it("signs in many new people at once, and needs one connection for each", async () => {
+      const auth = authFor(oauth2());
+      let n = 0;
+      provider.intercept = (path, res) => {
+        if (path !== "/user") return false;
+        const id = `crowd${n++}`;
+        res.end(JSON.stringify({ id, email: `${id}@x.test`, email_verified: true }));
+        return true;
+      };
+      const all = await Promise.all(Array.from({ length: 25 }, () => ssoSignIn(auth, "oauth2")));
+      expect(all.map((r) => r.location)).toEqual(all.map(() => "/"));
+
+      const narrow = createDb(testDb.urlFor("karta_app"), "5s");
+      narrow.$client.options.max = 1;
+      try {
+        const alone = createAuth({
+          db: narrow,
+          secret: "s".repeat(40),
+          publicAppUrl: APP_URL,
+          sso: oauth2({ roleMapping: { claim: "groups", map: [["g", "editor"]] } }),
+        });
+        const { location, cookie } = await ssoSignIn(alone, "oauth2");
+        expect(location).toBe("/");
+        const password = await alone.handler(
+          new Request(`${APP_URL}/api/auth/sign-in/email`, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: APP_URL },
+            body: JSON.stringify(ADMIN),
+          }),
+        );
+        expect(password.status).toBe(200);
+        const change = (from: string, to: string, as: string) =>
+          alone.handler(
+            new Request(`${APP_URL}/api/auth/change-password`, {
+              method: "POST",
+              headers: { "content-type": "application/json", origin: APP_URL, cookie: as },
+              body: JSON.stringify({
+                currentPassword: from,
+                newPassword: to,
+                revokeOtherSessions: true,
+              }),
+            }),
+          );
+        const cookies = (r: Response) =>
+          r.headers
+            .getSetCookie()
+            .map((c) => c.split(";")[0])
+            .join("; ");
+        const other = "another long password";
+        const changed = await change(ADMIN.password, other, cookies(password));
+        expect(changed.status).toBe(200);
+        expect((await change(other, ADMIN.password, cookies(changed))).status).toBe(200);
+        expect(cookie).not.toBe("");
+      } finally {
+        await narrow.$client.end();
+      }
+    });
+
+    it("keeps an account from before 0.6.0 for the person it was made for", async () => {
+      await addUser("boss@x.test", "admin");
+      await testDb.query(
+        "superuser",
+        `insert into karta.accounts (provider_id, account_id, user_id)
+         select 'oidc', 'old-boss', id from karta.users where email = 'boss@x.test'`,
+      );
+      await nameAccountOrigins(db, settings());
+      await nameAccountOrigins(db, settings());
+      provider.user = { sub: "newcomer", email: "boss@x.test", email_verified: true };
+      expect(errorOf(await ssoSignIn(authWith()))).toBe("account_not_linked");
+      // Known by the id, whatever the address is now.
+      provider.user = { sub: "old-boss", email: "moved@x.test", email_verified: false };
+      const auth = authWith();
+      const { cookie } = await ssoSignIn(auth);
+      const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+      expect(session?.user.email).toBe("boss@x.test");
+      expect(await accountsOf("boss@x.test")).toMatchObject([
+        { account_id: `${provider.issuer} old-boss` },
+      ]);
     });
 
     it("never logs what a failed request said", async () => {

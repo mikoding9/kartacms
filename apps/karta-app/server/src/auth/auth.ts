@@ -5,6 +5,7 @@ import type { SsoSettings } from "../config.js";
 import type { Db } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { createSignInClaims, type SignOnChange, ssoHooks, ssoPlugin } from "./sso.js";
+import { createAuthDb } from "./transactions.js";
 
 export interface AuthOptions {
   db: Db;
@@ -46,10 +47,11 @@ export function createAuth({
   onSignIn,
   onSignOnChange,
 }: AuthOptions) {
+  const authDb = createAuthDb(db);
   const claims = createSignInClaims();
   const warn = log ?? ((m: string) => console.warn(`[karta-app] ${m}`));
   const sso = settings
-    ? ssoHooks(settings, claims, db, warn, async (userId, change) => {
+    ? ssoHooks(settings, claims, authDb.hooks, warn, async (userId, change) => {
         await onSignOnChange?.(userId, change).catch((error) =>
           (log ?? console.warn)(
             `audit: could not record a change by single sign-on: ${(error as Error).message}`,
@@ -75,7 +77,7 @@ export function createAuth({
     // Off: Karta limits /api/auth/* itself, keyed on its own client-address rule
     // (D-121). better-auth's limiter trusts X-Forwarded-For whatever the deployment.
     rateLimit: { enabled: false },
-    database: drizzleAdapter(db, {
+    database: drizzleAdapter(authDb.adapter, {
       provider: "pg",
       usePlural: true,
       // A person and their account are made together, or neither is.
@@ -148,7 +150,7 @@ export function createAuth({
         create: {
           // A disabled user cannot start a session.
           before: async (session, context) => {
-            const [user] = await db
+            const [user] = await authDb.hooks
               .select({ status: schema.users.status })
               .from(schema.users)
               .where(eq(schema.users.id, session.userId));
@@ -158,12 +160,14 @@ export function createAuth({
           after: async (session, context) => {
             // Disabled between the check above and now: the sessions that ended with
             // it did not include this one.
-            const [user] = await db
+            const [user] = await authDb.hooks
               .select({ status: schema.users.status })
               .from(schema.users)
               .where(eq(schema.users.id, session.userId));
             if (user?.status !== "active") {
-              await db.delete(schema.sessions).where(eq(schema.sessions.token, session.token));
+              await authDb.hooks
+                .delete(schema.sessions)
+                .where(eq(schema.sessions.token, session.token));
               return;
             }
             await onSignIn?.(session.userId, `/api/auth${context?.path ?? ""}`).catch((error) =>

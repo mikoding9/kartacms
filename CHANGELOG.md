@@ -9,7 +9,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 ### Upgrading from 0.5.0
 
 - **Back up first** (`scripts/backup.sh`). The first start runs migrations that add columns, tables and indexes, and remove duplicate sign-in accounts and the tokens that single sign-on had stored.
-- **If you use single sign-on, rename its settings** from `KARTA_OIDC_*` to `KARTA_SSO_*` and add `KARTA_SSO_TYPE=oidc`. `karta-app` refuses to start until then and names each one. The redirect address stays the same. The issuer must now be HTTPS, except on localhost. People are matched by their verified email address once more at their next sign-in.
+- **If you use single sign-on, rename its settings** from `KARTA_OIDC_*` to `KARTA_SSO_*` and add `KARTA_SSO_TYPE=oidc`. `karta-app` refuses to start until then and names each one. The redirect address stays the same. The issuer must now be HTTPS, except on localhost. Don't change the issuer in the same step: accounts made before are taken to be from the one set now.
 - **If you run replicas with `KARTA_SERVER_ROLE=api`, add one with `background`.** They no longer run schedules, send webhooks or clean up. Without a `background` replica that work stands still, and admins see a warning. In Compose, add `deploy/compose.background.yaml` to `COMPOSE_FILE`, or set the role to `api,background`. With the default, `all`, there is nothing to do.
 
 ### Added
@@ -34,7 +34,7 @@ Decision numbers (D-NNN) refer to the [decision log](docs/decisions/decision-log
 
 ### Security
 
-- **Single sign-on could make an account although `KARTA_OIDC_CREATE_USERS` was off,** when a default role was set or a role map matched. Versions 0.1.0 to 0.5.0 with an OpenID Connect provider are affected; without a default role and a role map they are not. Until you upgrade, remove `KARTA_OIDC_DEFAULT_ROLE`, and look in People for accounts that no admin made.
+- **Single sign-on could make an account although `KARTA_OIDC_CREATE_USERS` was off,** when a default role was set or a role map matched. Versions 0.2.0 to 0.5.0 with an OpenID Connect provider are affected; without a default role and a role map they are not. Until you upgrade, remove `KARTA_OIDC_DEFAULT_ROLE`, and look in People for accounts that no admin made.
 
 ### Fixed
 
