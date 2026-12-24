@@ -216,10 +216,11 @@ function assertAllowed(row: { in_scope: boolean; broken: number[] }, tests: Rule
   if (row.broken.length > 0) throw rulesBroken(tests.filter((_, i) => row.broken.includes(i)));
 }
 
-/** How long a change waits for a row or table of the user's that another program holds (D-193). */
+/**
+ * How long a change waits for a row or table of the user's that another program
+ * holds (D-193), and for the layer, which another save may hold while it waits so.
+ */
 const LOCK_WAIT = "2s";
-/** And for the layer, which another save may hold while it waits like that. */
-const LAYER_WAIT = "1s";
 
 const rowBusy = () =>
   new ApiError(
@@ -569,7 +570,7 @@ export function createFeatureEditService(
     const lock = async () => {
       // A save of a registered table may wait for another program, and those behind it
       // for the layer: not for long, as each holds a connection.
-      await tx.execute(sql`select set_config('lock_timeout', ${LAYER_WAIT}, true)
+      await tx.execute(sql`select set_config('lock_timeout', ${LOCK_WAIT}, true)
         from ${schema.layers} where id = ${layerId} and source_type = 'postgis_table'`);
       try {
         return await tx.transaction((sp) =>
